@@ -324,6 +324,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = view_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PANEL_CONTAINERS_PROBE").is_some() {
+        let launch = panel_containers_probe::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_COMPOSING_PROBE").is_some() {
         let launch = pairs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1608,6 +1612,8 @@ mod offline_rollback;
 mod output_views;
 #[path = "smoke/pairs.rs"]
 mod pairs_probe;
+#[path = "smoke/panel_containers.rs"]
+mod panel_containers_probe;
 #[path = "smoke/panel_icon.rs"]
 mod panel_icon_probe;
 #[path = "smoke/parts.rs"]
@@ -2221,6 +2227,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_VIEW_CONTAINERS_PROBE").is_some() {
         view_containers_probe::exercise(&view, cx, draw, key, click, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PANEL_CONTAINERS_PROBE").is_some() {
+        panel_containers_probe::exercise(&view, cx, draw, key, click, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_COMPOSING_PROBE").is_some() {

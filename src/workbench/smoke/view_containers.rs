@@ -209,7 +209,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.on_screen("box.page"));
 
     // A view that moves away has its own name and picture.
-    menu(cx, PaneAction::Move("box.page".into()));
+    menu(cx, PaneAction::Move("box.page".into(), Side::Secondary));
     assert_eq!(open(cx, Side::Primary), "files");
     assert_eq!(open(cx, Side::Secondary), "page");
     assert_eq!(heading(cx, Side::Secondary), "Web Tools: Page");

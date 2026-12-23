@@ -16,10 +16,10 @@ const show = (h, viewId, tree = true) => h.send({ type: 'showContributedView', e
 
 test('containers carry their pictures, and views say where and how they start', async t => {
   const h = await launch(t, project(t), fixture);
-  const { views, primary, containers, declared } = await h.next('secondaryViews');
+  const { views, primary, panel, containers, declared } = await h.next('secondaryViews');
   assert.deepEqual(containers.map(({ id, title }) => [id, title]), [
     [place('tool-box'), 'Tool Box'], [place('tool-single'), 'Single'],
-    [place('tool-none'), 'Nothing here'], [place('tool-aside'), 'Aside'],
+    [place('tool-none'), 'Nothing here'], [place('tool-aside'), 'Aside'], [place('tool-below'), 'Below'],
   ]);
   assert.deepEqual(containers[0].art, { root: 0, path: 'box.svg' });
   assert.equal(containers[1].art.iconId, 'beaker');
@@ -31,8 +31,6 @@ test('containers carry their pictures, and views say where and how they start', 
     ['box.late', 'tool-box', true, false, undefined],
     ['box.extra', 'tool-box', false, true, undefined],
     ['single.list', 'tool-single', false, false, undefined],
-    // The panel does not show views of extensions yet.
-    ['below.list', undefined, false, false, undefined],
     ['box.inside', 'workbench.view.explorer', true, false, undefined],
   ]);
   const page = primary.find(view => view.viewId === 'box.page');
@@ -40,18 +38,19 @@ test('containers carry their pictures, and views say where and how they start', 
   assert.deepEqual(views.map(shape), [
     ['aside.first', 'tool-aside', false, false, undefined], ['aside.second', 'tool-aside', false, false, undefined],
   ]);
+  assert.deepEqual(panel.map(shape), [['below.list', 'tool-below', false, false, undefined]]);
   assert.ok(declared.includes('box.never'));
   const titles = new Map(h.ready.extensions[0].commands.map(({ id, title }) => [id, title]));
   assert.equal(titles.get(place('tool-box')), 'View: Show Tool Box');
   await h.stop();
 });
 
-test('commands open containers and change views, and one in the panel opens its first view', async t => {
+test('commands open containers and change views', async t => {
   const h = await launch(t, project(t), fixture);
   h.command(place('tool-box'));
   assert.equal((await h.next('showViews')).id, place('tool-box'));
   h.command(place('tool-below'));
-  await arrives(h, 'below.list');
+  assert.equal((await h.next('showViews')).id, place('tool-below'));
   h.command('single.list.open');
   await arrives(h, 'single.list');
   for (const op of ['toggleVisibility', 'removeView', 'resetViewLocation']) {

@@ -221,6 +221,14 @@ fn turn(at: Option<usize>, len: usize, back: bool) -> Option<usize> {
     })
 }
 
+/// A tab of the panel.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum PanelTab {
+    Own(Bottom),
+    /// Views of extensions that share a tab.
+    Views(String),
+}
+
 /// A view in the activity bar.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Container {
@@ -319,6 +327,7 @@ impl Workbench {
                 let silent = match self.bottom {
                     Bottom::Comments | Bottom::Tasks => true,
                     Bottom::Debug => !self.repl.enabled(),
+                    Bottom::Views => self.view_locations.panel.is_none(),
                     Bottom::Problems | Bottom::Output | Bottom::Terminal | Bottom::TestResults => {
                         false
                     }
@@ -499,11 +508,16 @@ impl Workbench {
                 }
             }
             Part::Panel => {
-                let views = self.panel_views();
-                let at = views.iter().position(|view| *view == self.bottom);
-                if let Some(next) = turn(at, views.len(), back) {
-                    self.bottom = views[next];
-                    self.focus_part(Part::Panel, w, cx);
+                let tabs = self.panel_containers();
+                let shown = self.shown_panel_tab();
+                let at = tabs.iter().position(|tab| *tab == shown);
+                match turn(at, tabs.len(), back).map(|next| &tabs[next]) {
+                    Some(PanelTab::Own(tab)) => {
+                        self.bottom = *tab;
+                        self.focus_part(Part::Panel, w, cx);
+                    }
+                    Some(tab) => self.show_panel_tab(tab, w, cx),
+                    None => {}
                 }
             }
             _ => {

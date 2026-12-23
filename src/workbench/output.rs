@@ -4,6 +4,7 @@ mod entries;
 mod files;
 mod levels;
 mod logs;
+mod quiet;
 use super::*;
 use gpui::{App, HighlightStyle, rgba};
 use gpui_kit::component::input::{TextDecoration, TextDecorationCollection};
@@ -116,6 +117,8 @@ pub(super) struct Channels {
     pub editor: Option<Entity<EditorState>>,
     pub dirty: bool,
     pub locked: bool,
+    /// The one that an extension showed while Output was closed.
+    quiet: Option<String>,
     pub query: Entity<InputState>,
     filter: entries::Filter,
     marks: Option<TextDecorationCollection>,
@@ -163,6 +166,7 @@ impl Channels {
             editor: None,
             dirty: false,
             locked: false,
+            quiet: None,
             query,
             filter: Default::default(),
             marks: None,
@@ -363,6 +367,9 @@ impl Workbench {
         } else {
             None
         };
+        if open {
+            self.channels.quiet = None;
+        }
         if self.channels.visible != showing {
             self.send(json!({"type":"visibleOutput","id":showing}));
             self.channels.visible = showing;
@@ -540,7 +547,7 @@ impl Workbench {
                 );
             }
             OutputChannel::Show { id, preserve_focus } => {
-                self.choose_output(Some(id), preserve_focus, window, cx)
+                self.reveal_output(id, preserve_focus, window, cx)
             }
             OutputChannel::Hide { id } => {
                 if self.bottom == Bottom::Output

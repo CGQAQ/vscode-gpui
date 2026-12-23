@@ -22,6 +22,30 @@ pub fn style(cx: &App, p: Palette, color: Option<&Color>, background: Option<&st
     resolve(colors, p, color, background)
 }
 
+/// Items that stand out without being a warning.
+pub fn prominent(cx: &App, p: Palette) -> Style {
+    let colors = &cx.global::<WebTheme>().0["colors"];
+    let named = |name: &str, surface| {
+        let color = colors.get(format!("statusBarItem.{name}"))?.as_str()?;
+        parse(color, surface)
+    };
+    let background =
+        named("prominentBackground", p.status).unwrap_or_else(|| over(0x00000080, p.status));
+    let foreground = named("prominentForeground", background).unwrap_or(p.status_text);
+    let hover = (named("prominentHoverBackground", p.status))
+        .or_else(|| named("hoverBackground", p.status))
+        .unwrap_or(p.hover);
+    let hover_foreground = (named("prominentHoverForeground", hover))
+        .or_else(|| named("hoverForeground", hover))
+        .unwrap_or(p.status_text);
+    Style {
+        foreground,
+        background,
+        hover,
+        hover_foreground,
+    }
+}
+
 fn resolve(colors: &Value, p: Palette, color: Option<&Color>, background: Option<&str>) -> Style {
     let named = |name: &str, surface| colors.get(name)?.as_str().and_then(|s| parse(s, surface));
     let normal_hover = named("statusBarItem.hoverBackground", p.status).unwrap_or(p.hover);

@@ -9,9 +9,10 @@ pub(super) use builtins::Builtin;
 use builtins::Builtins;
 mod commands;
 pub(super) use commands::{Choice, FOCUSED, MOVE, Menu, PaneAction, RESET};
+mod context;
 mod guests;
 mod stacks;
-pub(super) use stacks::Stack;
+pub(super) use stacks::{LEAST_WIDTH, Stack};
 use stacks::{Panes, Shape};
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
@@ -22,21 +23,17 @@ mod tests;
 pub(super) enum Side {
     Primary,
     Secondary,
+    Panel,
 }
 
 impl Side {
-    pub const BOTH: [Self; 2] = [Self::Primary, Self::Secondary];
+    pub const ALL: [Self; 3] = [Self::Primary, Self::Secondary, Self::Panel];
 
-    fn other(self) -> Self {
-        match self {
-            Self::Primary => Self::Secondary,
-            Self::Secondary => Self::Primary,
-        }
-    }
-    fn label(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
             Self::Primary => "Primary Side Bar",
             Self::Secondary => "Secondary Side Bar",
+            Self::Panel => "Panel",
         }
     }
 }
@@ -73,6 +70,11 @@ pub(super) struct Snapshot {
     secondary: Option<Key>,
     secondary_open: bool,
     last: Option<Key>,
+    /// The view of the panel, and whether the panel shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    panel: Option<Key>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    panel_open: bool,
     /// Closed views and their sizes.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     shapes: BTreeMap<String, Shape>,
@@ -107,6 +109,10 @@ pub(super) struct Locations {
     pub batching: bool,
     /// The view that has the primary side bar. The secondary one keeps its own.
     pub primary: Option<String>,
+    /// The view that the panel shows or comes back to, among its other tabs.
+    pub panel: Option<String>,
+    /// What the panel showed when it was drawn last.
+    drawn: Vec<String>,
     shapes: BTreeMap<String, Shape>,
     /// What differs from the usual choice of views. It belongs to the profile.
     hidden: BTreeMap<String, bool>,
@@ -142,13 +148,16 @@ impl Locations {
     pub fn available(&self, id: &str) -> bool {
         self.record(id).is_some() || !self.declared.contains(id)
     }
-    pub fn secondary(&self, id: &str) -> bool {
+    pub fn side(&self, id: &str) -> Side {
         self.record(id)
-            .is_some_and(|record| self.current(record) == Side::Secondary)
+            .map_or(Side::Primary, |record| self.current(record))
+    }
+    pub fn secondary(&self, id: &str) -> bool {
+        self.side(id) == Side::Secondary
     }
     #[cfg(any(test, feature = "smoke"))]
     pub fn in_primary(&self, id: &str) -> bool {
-        self.available(id) && !self.secondary(id)
+        self.available(id) && self.side(id) == Side::Primary
     }
     pub fn contribution(&self, id: &str) -> Option<&host::ViewContribution> {
         Some(&self.record(id)?.view)
@@ -157,13 +166,15 @@ impl Locations {
         self.record(&key.id)
             .is_some_and(|record| record.key == *key && self.current(record) == side)
     }
-    fn replace(
-        &mut self,
-        primary: Vec<host::ViewContribution>,
-        secondary: Vec<host::ViewContribution>,
-    ) {
+    /// The views of extensions in the order of `Side::ALL`.
+    fn replace(&mut self, views: [Vec<host::ViewContribution>; 3]) {
         self.available.clear();
-        for (views, original) in [(secondary, Side::Secondary), (primary, Side::Primary)] {
+        let [primary, secondary, panel] = views;
+        for (views, original) in [
+            (secondary, Side::Secondary),
+            (primary, Side::Primary),
+            (panel, Side::Panel),
+        ] {
             for view in views {
                 let key = Key::new(&view);
                 self.declared.insert(key.id.clone());
@@ -197,17 +208,9 @@ impl Workbench {
             .map(Loaded::Page)
     }
 
-    pub(super) fn note_view_focus(&mut self, secondary: bool) {
-        let id = self.side_view(match secondary {
-            true => Side::Secondary,
-            false => Side::Primary,
-        });
-        let builtin = if secondary {
-            self.secondary_builtin().and_then(Sidebar::builtin)
-        } else {
-            self.sidebar.builtin()
-        };
-        self.view_locations.last = self.view_locations.selected(id);
+    pub(super) fn note_view_focus(&mut self, side: Side) {
+        let builtin = self.shown_builtin(side);
+        self.view_locations.last = self.view_locations.selected(self.side_view(side));
         self.view_locations.native.last = builtin;
     }
 
@@ -227,6 +230,9 @@ impl Workbench {
             shapes: locations.shapes.clone(),
             primary: locations.selected(self.side_view(Side::Primary)),
             secondary: locations.selected(self.secondary.selected.as_deref()),
+            panel: locations.selected(self.side_view(Side::Panel)),
+            panel_open: self.bottom == Bottom::Views
+                && (self.zen.before).map_or(self.bottom_visible, |z| z.bottom),
             secondary_open: self
                 .zen
                 .before
@@ -238,6 +244,8 @@ impl Workbench {
                 snapshot.secondary = waiting.secondary.clone();
                 snapshot.secondary_open = waiting.secondary_open;
             }
+            snapshot.panel = waiting.panel.clone();
+            snapshot.panel_open = waiting.panel_open;
         }
         snapshot.native.primary = self
             .sidebar
@@ -286,17 +294,16 @@ impl Workbench {
 
     pub(super) fn publish_views(
         &mut self,
-        primary: Vec<host::ViewContribution>,
-        secondary: Vec<host::ViewContribution>,
+        views: [Vec<host::ViewContribution>; 3],
         declared: Vec<String>,
         containers: Vec<host::ViewContainer>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let before = Side::BOTH.map(|side| self.shown_stack(side));
+        let before = Side::ALL.map(|side| self.shown_stack(side));
         self.view_locations.declared.extend(declared);
         self.view_locations.containers = containers;
-        self.view_locations.replace(primary, secondary);
+        self.view_locations.replace(views);
         for record in &self.view_locations.available {
             self.view_locations.panes.add(&record.key.id, cx);
         }
@@ -346,6 +353,22 @@ impl Workbench {
                 } else {
                     self.secondary.visible |= saved.secondary_open;
                 }
+            }
+            if let Some(key) = saved.panel
+                && self.view_locations.matching(&key, Side::Panel)
+            {
+                self.view_locations.panel = Some(key.id);
+                // Someone may have opened another tab since.
+                if !self.bottom_visible {
+                    self.bottom = Bottom::Views;
+                    match &mut self.zen.before {
+                        Some(before) => before.bottom |= saved.panel_open,
+                        None => self.bottom_visible = saved.panel_open,
+                    }
+                }
+            }
+            if self.bottom == Bottom::Views && self.view_locations.panel.is_none() {
+                self.leave_panel_views();
             }
         }
         if self.secondary.visible
@@ -402,7 +425,7 @@ impl Workbench {
             .collect();
         if self
             .side_view(Side::Primary)
-            .is_some_and(|id| elsewhere(id) || layout.secondary(id))
+            .is_some_and(|id| elsewhere(id) || layout.side(id) != Side::Primary)
         {
             self.sidebar = layout.primary_or_fallback(Sidebar::Explorer);
         }
@@ -413,6 +436,29 @@ impl Workbench {
             .is_some_and(|id| elsewhere(id) || !layout.secondary(id))
         {
             self.secondary.selected = None;
+        }
+        let panel = self.view_locations.panel.as_deref();
+        if panel.is_some_and(|id| elsewhere(id) || layout.side(id) != Side::Panel) {
+            self.leave_panel_views();
+        }
+    }
+
+    /// The panel goes on with a tab of its own.
+    pub(super) fn leave_panel_views(&mut self) {
+        self.view_locations.panel = None;
+        if self.bottom == Bottom::Views {
+            self.bottom = Bottom::Problems;
+        }
+    }
+
+    /// Many places change the tab of the panel or close it. The extensions
+    /// hear about their views when the result is drawn.
+    pub(super) fn sync_panel_views(&mut self) {
+        let shown = self.open_views(Side::Panel);
+        if shown != self.view_locations.drawn {
+            self.view_locations.drawn = shown;
+            self.load_views();
+            self.sync_panels();
         }
     }
 

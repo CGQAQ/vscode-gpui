@@ -435,6 +435,28 @@ impl Workbench {
                 .when(committed, |s| s.hover(|s| s.bg(gpui::rgba(0x80808030))));
             right.push((200., bar_item.into_any_element()));
         }
+        if let Some((id, name)) = self.quiet_output() {
+            let style = theme::status::prominent(cx, self.status_palette(cx));
+            let glyph = icons::drawn('\u{eb9d}');
+            let label = row()
+                .h_full()
+                .px(px(5.))
+                .bg(rgb(style.background))
+                .child(icon(
+                    self.product_icons.get("output", glyph),
+                    14.,
+                    style.foreground,
+                ));
+            let tip = format!("Show {name} Output Channel");
+            let id = id.clone();
+            let press = run(move |app, w, cx| app.choose_output(Some(id.clone()), false, w, cx));
+            // The last one before the bell.
+            let label = items
+                .add_at(f64::MIN, "quiet-output", label, press, cx)
+                .hover(move |s| s.bg(rgb(style.hover)))
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx));
+            right.push((f64::MIN, label.into_any_element()));
+        }
         self.language_status_items(&mut right, items, cx);
         right.sort_by(|a, b| b.0.total_cmp(&a.0));
         bar.child(spacer())

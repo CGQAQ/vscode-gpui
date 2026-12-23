@@ -661,8 +661,9 @@ impl Workbench {
                 .before
                 .map_or(self.bottom_visible, |before| before.bottom)
                 .then_some(self.bottom)
-                // Runs aren't kept, so that it would be empty.
-                .filter(|panel| *panel != Bottom::TestResults),
+                // Runs aren't kept, so that it would be empty. `view_locations`
+                // knows whether views of extensions were open.
+                .filter(|panel| !matches!(panel, Bottom::TestResults | Bottom::Views)),
             wrap: self.wrap,
         }
     }

@@ -22,6 +22,16 @@ Run **Output: Add Compound Log…** and choose the logs. The new channel shows t
 
 **Developer: Import Log…** opens log files as a channel. Several files become one, sorted by time. A file can have up to 20 MB.
 
+## Keep Output closed when an extension shows a channel
+
+An extension can open Output to show you a channel. To stay where you are, change this setting:
+
+```json
+"workbench.view.showQuietly": { "workbench.panel.output": true }
+```
+
+The status bar then shows an icon while a channel waits. Point at it to see the name, and click it to open the channel.
+
 ## Open and save logs
 
 - **Output: Open Output in Editor** opens the log file. New messages appear there too.

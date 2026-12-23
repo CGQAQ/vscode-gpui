@@ -205,13 +205,13 @@ pub(super) async fn exercise(
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             let explorer = app.builtin_move_choice(Builtin::Explorer);
-            explorer.relocate(app, w, cx);
+            explorer.relocate(Side::Secondary, app, w, cx);
         })
         .unwrap();
     draw(cx, "");
     assert_eq!(open(cx, Side::Secondary), "extra");
     draw(cx, "builtin-secondary");
-    menu(cx, PaneAction::Move("guest.scripts".into()));
+    menu(cx, PaneAction::Move("guest.scripts".into(), Side::Primary));
     assert_eq!(icons(cx), "guest.scripts");
     assert_eq!(open(cx, Side::Primary), "scripts");
     draw(cx, "builtin-icon");

@@ -1132,6 +1132,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "workbench.view.showQuietly",
+        title: "Workbench · View: Show Quietly",
+        help: "When an extension shows a hidden view, put a button in the status bar instead. This works for Output: {\"workbench.panel.output\": true}.",
+        values: &[],
+    },
+    Setting {
         key: "workbench.navigationControl.enabled",
         title: "Workbench · Navigation Buttons",
         help: "Show Go Back and Go Forward in the title bar.",

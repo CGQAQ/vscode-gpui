@@ -215,6 +215,7 @@ pub(in crate::workbench) struct Keys {
     debug_view: Option<&'static str>,
     several_profiles: bool,
     temporary_profile: bool,
+    views: Vec<(String, String)>,
     terminal_editor: bool,
     terminals: terminals::commands::Keys,
     terminal_editor_focus: bool,
@@ -366,6 +367,7 @@ impl Keys {
             }),
             several_profiles: wb.profiles.several(),
             temporary_profile: wb.profiles.temporary(),
+            views: wb.view_context(),
             terminal_editor: matches!(tab, Some(Tab::Terminal(_))),
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
             notebook,
@@ -380,6 +382,9 @@ impl Keys {
             return Some(value);
         }
         if let Some(value) = self.graph.get(key) {
+            return Some(value);
+        }
+        if let Some((_, value)) = self.views.iter().find(|(name, _)| name == key) {
             return Some(value);
         }
         if let Some(value) = (self.quick.get(key))
@@ -495,10 +500,11 @@ impl Keys {
     // even if the context occurs under a negation.
     fn evaluate(&self, expr: &Predicate) -> Option<bool> {
         use Predicate::*;
+        let get = |key: &str| self.get(&key.replace("_dot_", "."));
         Some(match expr {
-            Identifier(k) => !matches!(self.get(k)?, "" | "false"),
-            Equal(k, v) => self.get(k)? == v.as_ref(),
-            NotEqual(k, v) => self.get(k)? != v.as_ref(),
+            Identifier(k) => !matches!(get(k)?, "" | "false"),
+            Equal(k, v) => normalized(get(k)?) == v.as_ref(),
+            NotEqual(k, v) => normalized(get(k)?) != v.as_ref(),
             Not(a) => !self.evaluate(a)?,
             And(a, b) => self.evaluate(a)? && self.evaluate(b)?,
             Or(a, b) => self.evaluate(a)? || self.evaluate(b)?,
@@ -1130,6 +1136,31 @@ mod tests {
         assert!(!matches("!unknownProvider"));
         assert!(!matches("editorTextFocus ||"));
         assert!(!matches("!unsupported =~ /something/"));
+    }
+
+    #[test]
+    fn when_reads_names_of_views_with_dots() {
+        let views = [
+            ("view.a.list.visible", "true"),
+            ("focusedView", "a.list"),
+            ("activePanel", ""),
+        ];
+        let ctx = Keys {
+            views: views.map(|(key, value)| (key.into(), value.into())).into(),
+            ..Default::default()
+        };
+        let asks = |when: &str| {
+            let rule = json!({"key": "cmd+s", "command": "save", "when": when});
+            Rule::parse(&rule, MAC).is_some_and(|rule| rule.applies(&ctx))
+        };
+        for when in [
+            "view.a.list.visible && focusedView == 'a.list'",
+            "!activePanel && focusedView != 'a.tree'",
+            "!testing.isPeekVisible",
+        ] {
+            assert!(asks(when), "{when}");
+        }
+        assert!(!asks("view.other.visible") && !asks("!view.other.visible"));
     }
 
     #[test]

@@ -245,7 +245,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       const visible = entries.length ? entries.reduce((m, entry) => m | mask(entry.when), 0) : 0xffffffff;
       palette[id] = (visible & enabled(id)) >>> 0;
     }
-    const secondary = [], primary = [];
+    const secondary = [], primary = [], panel = [];
     const places = new Map(containers.map(({ id }) => [id, 0]));
     visibleViews.clear();
     for (const [id, view] of views) {
@@ -258,7 +258,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       visibleViews.add(view);
       // Native placement can differ from the manifest without changing
       // the provider or the context keys controlling view availability.
-      const bucket = view.secondary ? secondary : primary;
+      const bucket = view.secondary ? secondary : view.below ? panel : primary;
       if (view.tree) {
         bucket.push({ ...entry, tree: true });
         continue;
@@ -275,11 +275,11 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     treeChanged?.();
     timelineChanged?.();
     commentsChanged?.();
-    const serialized = JSON.stringify([secondary, primary]);
+    const serialized = JSON.stringify([secondary, primary, panel]);
     if (publishedViews !== serialized) {
       publishedViews = serialized;
       const declared = Array.from(views.values(), view => view.viewId);
-      send({ type: 'secondaryViews', views: secondary, primary, declared, containers });
+      send({ type: 'secondaryViews', views: secondary, primary, panel, declared, containers });
     }
     const contents = welcome.filter(({ view, when }) => mask(when, view)).map(({ view, group, order, lines, enablement }) =>
       ({ view, group, order, lines, enabled: !!mask(enablement, view) }));
@@ -330,7 +330,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       if (!view || commands.has(id)) return;
       if (['open', 'toggleVisibility', 'removeView', 'resetViewLocation'].includes(op)) return { view, op };
     },
-    /** Whether a command opens a container, or the first view of one in the panel. */
+    /** The first view of the container that a command opens. */
     findContainer(id) {
       if (!id.startsWith(containerPrefix) || nativeCommands.has(id)) return;
       const view = [...visibleViews].find(view => containerPrefix + view.container === id);

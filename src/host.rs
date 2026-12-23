@@ -1651,6 +1651,9 @@ pub enum Event {
     },
     SecondaryViews {
         views: Vec<ViewContribution>,
+        /// Views in the panel.
+        #[serde(default)]
+        panel: Vec<ViewContribution>,
         #[serde(default)]
         primary: Vec<ViewContribution>,
         #[serde(default)]

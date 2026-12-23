@@ -185,14 +185,14 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
     await panel.dispose?.();
   }
 
-  async function panelFocus({ id, sidebar = id, secondary = id, editors = [id], columns = {} }) {
+  async function panelFocus({ id, sidebar = id, secondary = id, below = id, editors = [id], columns = {} }) {
     focused = id;
     const states = {};
     for (const [handle, panel] of panels) {
       if (panel.viewId) {
-        // A manifest only specifies the initial side. The handles refer to
+        // A manifest only specifies the initial place. The handles refer to
         // live webview views, including instances relocated by the user.
-        const visible = [sidebar, secondary].flat().includes(handle);
+        const visible = [sidebar, secondary, below].flat().includes(handle);
         await ext.ExtHostWebviewViews.$onDidChangeWebviewViewVisibility(handle, visible);
       } else {
         const active = handle === id;

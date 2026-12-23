@@ -1,12 +1,14 @@
-//! Views of extensions that share a place in a side bar. An extension names
+//! Views of extensions that share a place in a side bar or in the panel. An extension names
 //! the container of each view. A view that was moved away has its own place.
 use super::*;
 use anyhow::Result;
-use gpui::{App, Bounds, Pixels};
+use gpui::{App, Bounds, Pixels, Point};
 use std::{cell::RefCell, collections::HashMap, fs, path::Path, rc::Rc};
 
 /// The least height of a view with its header, next to other views.
 const LEAST: f32 = 80.;
+/// The least width of a view beside others.
+pub(in crate::workbench) const LEAST_WIDTH: f32 = 222.;
 
 /// What the user changed about a view. The folder keeps it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -34,7 +36,9 @@ pub(in crate::workbench) struct Focus {
 struct Drag {
     views: [String; 2],
     shares: [f32; 2],
-    heights: [f32; 2],
+    sizes: [f32; 2],
+    /// Views in a wide panel stand side by side.
+    across: bool,
     from: f32,
 }
 
@@ -49,6 +53,7 @@ pub(in crate::workbench) struct Panes {
     /// Where each view was last drawn.
     pub bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     drag: Option<Drag>,
+    pub strip: view::strip::Strip,
 }
 
 impl Panes {
@@ -73,12 +78,12 @@ impl Panes {
 }
 
 /// Both views keep the room they have together.
-fn divide(shares: [f32; 2], heights: [f32; 2], moved: f32) -> [f32; 2] {
-    let room = heights[0] + heights[1];
-    if room < 2. * LEAST {
+fn divide(shares: [f32; 2], sizes: [f32; 2], least: f32, moved: f32) -> [f32; 2] {
+    let room = sizes[0] + sizes[1];
+    if room < 2. * least {
         return shares;
     }
-    let first = (heights[0] + moved).clamp(LEAST, room - LEAST);
+    let first = (sizes[0] + moved).clamp(least, room - least);
     let sum = shares[0] + shares[1];
     [sum * first / room, sum * (room - first) / room]
 }
@@ -189,24 +194,33 @@ impl Locations {
             .or_else(|| stack.views.first().cloned())
     }
 
-    fn start_drag(&mut self, views: [String; 2], from: f32) {
+    fn start_drag(&mut self, views: [String; 2], across: bool, from: Point<Pixels>) {
         let shares = [0, 1].map(|ix| self.share(&views[ix]));
         let bounds = self.panes.bounds.borrow();
-        let height = |bounds: &Bounds<Pixels>| f32::from(bounds.size.height);
-        let heights = [0, 1].map(|ix| bounds.get(&views[ix]).map_or(0., height));
+        let size = |bounds: &Bounds<Pixels>| match across {
+            true => f32::from(bounds.size.width),
+            false => f32::from(bounds.size.height),
+        };
+        let sizes = [0, 1].map(|ix| bounds.get(&views[ix]).map_or(0., size));
         self.panes.drag = Some(Drag {
             views,
             shares,
-            heights,
-            from,
+            sizes,
+            across,
+            from: f32::from(if across { from.x } else { from.y }),
         });
     }
 
-    fn move_drag(&mut self, y: f32) {
+    fn move_drag(&mut self, to: Point<Pixels>) {
         let Some(drag) = &self.panes.drag else {
             return;
         };
-        let shares = divide(drag.shares, drag.heights, y - drag.from);
+        let (to, least) = match drag.across {
+            true => (to.x, LEAST_WIDTH),
+            false => (to.y, LEAST),
+        };
+        let moved = f32::from(to) - drag.from;
+        let shares = divide(drag.shares, drag.sizes, least, moved);
         for (view, share) in drag.views.iter().zip(shares) {
             self.shapes.entry(view.clone()).or_default().share = Some(share);
         }
@@ -227,14 +241,46 @@ impl Stack {
 }
 
 impl Workbench {
-    /// The extension view that a side bar shows, or comes back to.
+    /// The extension view that a side bar or the panel shows, or comes back to.
     pub(in crate::workbench) fn side_view(&self, side: Side) -> Option<&str> {
         match side {
             Side::Primary => {
                 (self.view_locations.primary.as_deref()).filter(|_| self.sidebar == Sidebar::Views)
             }
             Side::Secondary => self.secondary.selected.as_deref(),
+            Side::Panel => {
+                (self.view_locations.panel.as_deref()).filter(|_| self.bottom == Bottom::Views)
+            }
         }
+    }
+
+    fn choose_view(&mut self, side: Side, view: Option<String>) {
+        match side {
+            Side::Primary => self.view_locations.primary = view,
+            Side::Secondary => self.secondary.selected = view,
+            Side::Panel => self.view_locations.panel = view,
+        }
+    }
+
+    pub(in crate::workbench) fn side_open(&self, side: Side) -> bool {
+        match side {
+            Side::Primary => self.sidebar_visible,
+            Side::Secondary => self.secondary.visible,
+            Side::Panel => self.bottom_visible,
+        }
+    }
+
+    pub(in crate::workbench) fn side_focus(&self, side: Side) -> &FocusHandle {
+        match side {
+            Side::Primary => &self.parts.primary,
+            Side::Secondary => &self.parts.secondary,
+            Side::Panel => &self.parts.panel,
+        }
+    }
+
+    /// Whether the views of a place stand side by side.
+    pub(in crate::workbench) fn side_across(&self, side: Side) -> bool {
+        side == Side::Panel && !self.panel_position().vertical()
     }
 
     /// Every icon in the activity bar, or tab, that belongs to extensions.
@@ -262,11 +308,7 @@ impl Workbench {
         if let Some(kind) = (layout.within(view)).or_else(|| Builtin::with_content(view)) {
             return layout.guests(kind);
         }
-        let side = match layout.secondary(view) {
-            true => Side::Secondary,
-            false => Side::Primary,
-        };
-        (layout.stacks(side).into_iter())
+        (layout.stacks(layout.side(view)).into_iter())
             .find(|stack| stack.has(view))
             .unwrap_or_else(|| Stack::alone(view))
     }
@@ -277,19 +319,15 @@ impl Workbench {
 
     /// The views of extensions whose content is on the screen.
     pub(in crate::workbench) fn open_views(&self, side: Side) -> Vec<String> {
-        let visible = match side {
-            Side::Primary => self.sidebar_visible,
-            Side::Secondary => self.secondary.visible,
-        };
         let guests = || Some(self.view_locations.guests(self.shown_builtin(side)?));
         (self.shown_stack(side).or_else(guests))
-            .filter(|_| visible)
+            .filter(|_| self.side_open(side))
             .map(|stack| self.view_locations.open(&stack))
             .unwrap_or_default()
     }
 
     pub(in crate::workbench) fn on_screen(&self, view: &str) -> bool {
-        Side::BOTH
+        Side::ALL
             .into_iter()
             .any(|side| self.open_views(side).iter().any(|id| id == view))
     }
@@ -384,7 +422,7 @@ impl Workbench {
         if self.host.is_none() || !self.trust.trusted {
             return;
         }
-        for view in Side::BOTH.map(|side| self.open_views(side)).concat() {
+        for view in Side::ALL.map(|side| self.open_views(side)).concat() {
             self.request_view(&view, true);
         }
     }
@@ -453,15 +491,46 @@ impl Workbench {
         if let Some(kind) = Builtin::named(id) {
             return self.show_side(kind.sidebar(), w, cx);
         }
-        let stack = Side::BOTH
-            .into_iter()
-            .flat_map(|side| self.view_locations.stacks(side))
-            .find(|stack| stack.id == id)
+        let stack = self
+            .stack_named(id)
             .or_else(|| self.loaded_view(id).map(|_| Stack::alone(id)));
         if let Some(view) = stack.and_then(|stack| self.view_locations.entry(&stack))
             && self.require_trust(cx)
         {
             self.show_view(&view, false, w, cx);
+        }
+    }
+
+    fn stack_named(&self, id: &str) -> Option<Stack> {
+        (Side::ALL.into_iter())
+            .flat_map(|side| self.view_locations.stacks(side))
+            .find(|stack| stack.id == id)
+    }
+
+    /// The command of a container opens it. With the keyboard already there,
+    /// it closes the panel or goes back to the editor.
+    pub(in crate::workbench) fn toggle_stack(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let side = match Builtin::named(id) {
+            Some(kind) => Some(self.view_locations.native.side(kind)),
+            None => (self.stack_named(id))
+                .and_then(|stack| Some(self.view_locations.side(stack.views.first()?))),
+        };
+        let shown = side.is_some_and(|side| {
+            let guests = || Some(self.view_locations.guests(self.shown_builtin(side)?));
+            let stack = self.shown_stack(side).or_else(guests);
+            self.side_open(side)
+                && stack.is_some_and(|stack| stack.id == id)
+                && self.side_focus(side).contains_focused(w, cx)
+        });
+        match shown {
+            true if side == Some(Side::Panel) => self.command(&Cmd("panel"), w, cx),
+            true => self.focus_editor(w, cx),
+            false => self.show_stack(id, w, cx),
         }
     }
 
@@ -472,25 +541,35 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let secondary = self.view_locations.secondary(id);
+        let side = self.view_locations.side(id);
         let place = self.view_locations.place(id);
         self.view_locations.recent.insert(place, id.to_owned());
         self.view_locations.panes.add(id, cx);
         if let Some(kind) = self.view_locations.within(id) {
             return self.show_guest(kind, id, preserve, w, cx);
         }
-        if secondary {
-            self.view_locations.select_secondary(None);
-            self.secondary.selected = Some(id.to_owned());
-            self.secondary.visible = true;
-            self.reveal_secondary_tab();
-        } else {
-            self.view_locations.select_primary();
-            let view = self.view_locations.primary.replace(id.to_owned());
-            let before = std::mem::replace(&mut self.sidebar, Sidebar::Views);
-            let shown = std::mem::replace(&mut self.sidebar_visible, true);
-            if before != Sidebar::Views || view.as_deref() != Some(id) || !shown {
-                self.leave_view(before, w, cx);
+        match side {
+            Side::Secondary => {
+                self.view_locations.select_secondary(None);
+                self.secondary.selected = Some(id.to_owned());
+                self.secondary.visible = true;
+                self.reveal_secondary_tab();
+            }
+            Side::Primary => {
+                self.view_locations.select_primary();
+                let view = self.view_locations.primary.replace(id.to_owned());
+                let before = std::mem::replace(&mut self.sidebar, Sidebar::Views);
+                let shown = std::mem::replace(&mut self.sidebar_visible, true);
+                if before != Sidebar::Views || view.as_deref() != Some(id) || !shown {
+                    self.leave_view(before, w, cx);
+                }
+            }
+            Side::Panel => {
+                self.view_locations.select_panel();
+                self.view_locations.panel = Some(id.to_owned());
+                self.bottom = Bottom::Views;
+                self.bottom_visible = true;
+                self.sync_terminal_selection();
             }
         }
         if self.on_screen(id) {
@@ -498,7 +577,7 @@ impl Workbench {
         }
         self.load_views();
         if !preserve {
-            self.note_view_focus(secondary);
+            self.note_view_focus(side);
             self.focus_extension_view(id, w, cx);
         }
         self.sync_panels();
@@ -535,18 +614,11 @@ impl Workbench {
         match self.view_locations.pending.remove(id) {
             // Someone may have gone elsewhere since, or closed the bar.
             Some(quiet) => {
-                let side = match self.view_locations.secondary(id) {
-                    true => Side::Secondary,
-                    false => Side::Primary,
-                };
-                let bar = match side {
-                    Side::Primary => &self.parts.primary,
-                    Side::Secondary => &self.parts.secondary,
-                };
+                let side = self.view_locations.side(id);
                 // The place that waits for the content may not be drawn yet.
                 let focus = self.view_locations.panes.focus(id);
                 let waits = focus.is_some_and(|focus| focus.body.is_focused(w))
-                    || bar.contains_focused(w, cx);
+                    || self.side_focus(side).contains_focused(w, cx);
                 let used = match self.view_locations.within(id) {
                     Some(kind) => self.last_guest(kind),
                     None => self.side_view(side),
@@ -619,13 +691,10 @@ impl Workbench {
             }
         }
         // The bar goes on with another view of the same container.
-        for side in Side::BOTH {
+        for side in Side::ALL {
             if hidden && self.side_view(side) == Some(id) {
                 let next = self.view_locations.entry(&self.stack_of(id));
-                match side {
-                    Side::Primary => self.view_locations.primary = next,
-                    Side::Secondary => self.secondary.selected = next,
-                }
+                self.choose_view(side, next);
             }
         }
         self.load_views();
@@ -649,13 +718,10 @@ impl Workbench {
             let place = self.view_locations.place(id);
             self.view_locations.recent.insert(place, id.clone());
             self.note_guest_focus(id);
-            for side in Side::BOTH {
+            for side in Side::ALL {
                 let other = self.side_view(side).is_some_and(|view| view != id);
                 if other && self.shown_stack(side).is_some_and(|stack| stack.has(id)) {
-                    match side {
-                        Side::Primary => self.view_locations.primary = Some(id.clone()),
-                        Side::Secondary => self.secondary.selected = Some(id.clone()),
-                    }
+                    self.choose_view(side, Some(id.clone()));
                 }
             }
         }
@@ -666,14 +732,18 @@ impl Workbench {
         self.view_locations.panes.focused = focused;
     }
 
-    pub(in crate::workbench) fn start_pane_drag(&mut self, above: &str, below: &str, y: f32) {
-        self.view_locations
-            .start_drag([above.to_owned(), below.to_owned()], y);
+    pub(in crate::workbench) fn start_pane_drag(
+        &mut self,
+        views: [String; 2],
+        across: bool,
+        from: Point<Pixels>,
+    ) {
+        self.view_locations.start_drag(views, across, from);
         self.resizing = Some(Resize::Pane);
     }
 
-    pub(in crate::workbench) fn drag_pane(&mut self, y: f32) {
-        self.view_locations.move_drag(y);
+    pub(in crate::workbench) fn drag_pane(&mut self, to: Point<Pixels>) {
+        self.view_locations.move_drag(to);
     }
 
     /// The buttons of a view show while someone uses it.
@@ -687,13 +757,13 @@ impl Workbench {
     }
 
     /// What the bars go on with after views came, went or moved.
-    pub(super) fn keep_stacks(&mut self, before: [Option<Stack>; 2]) {
-        for (side, stack) in Side::BOTH.into_iter().zip(before) {
+    pub(super) fn keep_stacks(&mut self, before: [Option<Stack>; 3]) {
+        for (side, stack) in Side::ALL.into_iter().zip(before) {
             let Some(stack) = stack else { continue };
             let gone = self.side_view(side).is_none_or(|view| {
                 !self.view_locations.available(view)
                     || self.view_locations.within(view).is_some()
-                    || self.view_locations.secondary(view) != (side == Side::Secondary)
+                    || self.view_locations.side(view) != side
             });
             if !gone {
                 continue;
@@ -702,14 +772,13 @@ impl Workbench {
                 .find(|other| other.id == stack.id)
                 .and_then(|stack| self.view_locations.entry(&stack));
             match side {
-                Side::Primary => {
-                    if next.is_none() {
-                        self.sidebar = self.view_locations.primary_or_fallback(Sidebar::Explorer);
-                    }
-                    self.view_locations.primary = next;
+                Side::Primary if next.is_none() => {
+                    self.sidebar = self.view_locations.primary_or_fallback(Sidebar::Explorer);
                 }
-                Side::Secondary => self.secondary.selected = next,
+                Side::Panel if next.is_none() => self.leave_panel_views(),
+                _ => {}
             }
+            self.choose_view(side, next);
         }
     }
 }
@@ -754,7 +823,7 @@ mod tests {
             serde_json::from_value(view).unwrap()
         };
         let mut layout = Locations::default();
-        let containers = ["box", "empty", "far"];
+        let containers = ["box", "empty", "far", "low"];
         layout.containers = (containers.iter())
             .map(|id| host::ViewContainer {
                 id: id.to_string(),
@@ -768,7 +837,8 @@ mod tests {
             view("two", Some("box"), json!({"collapsed":true})),
             view("three", Some("box"), json!({"hidden":true})),
         ];
-        layout.replace(primary, vec![view("four", Some("far"), json!({}))]);
+        let panel = vec![view("five", Some("low"), json!({}))];
+        layout.replace([primary, vec![view("four", Some("far"), json!({}))], panel]);
         layout
     }
 
@@ -793,6 +863,14 @@ mod tests {
         layout.assign(key, Side::Primary);
         assert_eq!(layout.place("two"), "box");
         assert_eq!(places(&layout, Side::Primary), before);
+        assert_eq!(places(&layout, Side::Panel), "low: five");
+        layout.assign(layout.record("five").unwrap().key.clone(), Side::Primary);
+        assert_eq!(layout.side("five"), Side::Primary);
+        assert_eq!(places(&layout, Side::Panel), "");
+        assert_eq!(
+            places(&layout, Side::Primary),
+            format!("{before}, five: five")
+        );
     }
 
     #[test]
@@ -827,12 +905,22 @@ mod tests {
             );
             (layout.panes.bounds.borrow_mut()).insert(view.into(), bounds);
         }
-        layout.start_drag(["one".into(), "two".into()], 500.);
-        layout.move_drag(400.);
+        let at = |x: f32, y: f32| gpui::point(gpui::px(x), gpui::px(y));
+        let views = ["one".to_owned(), "two".to_owned()];
+        layout.start_drag(views.clone(), false, at(0., 500.));
+        layout.move_drag(at(90., 400.));
         assert_eq!((layout.share("one"), layout.share("two")), (2., 2.));
-        layout.move_drag(900.);
+        layout.move_drag(at(0., 900.));
         assert_eq!((layout.share("one"), layout.share("two")), (3.2, 0.8));
-        assert_eq!(divide([1., 1.], [60., 60.], 30.), [1., 1.]);
+        assert_eq!(divide([1., 1.], [60., 60.], LEAST, 30.), [1., 1.]);
+        // Side by side, the widths count. There is no room to give away.
+        layout.start_drag(views, true, at(200., 0.));
+        layout.move_drag(at(100., 300.));
+        assert_eq!((layout.share("one"), layout.share("two")), (3.2, 0.8));
+        assert_eq!(
+            divide([1., 1.], [400., 400.], LEAST_WIDTH, 100.),
+            [1.25, 0.75]
+        );
     }
 
     #[test]

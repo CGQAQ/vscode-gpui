@@ -55,6 +55,7 @@ mod source_editor;
 mod stack;
 pub(super) mod status;
 mod sticky_scroll;
+pub(super) mod strip;
 mod suggestions;
 mod tab_drag;
 pub(super) mod tab_strip;
@@ -441,7 +442,7 @@ impl Workbench {
 
     fn side_content(&self, side: Sidebar, cx: &mut Context<Self>) -> (&str, Div) {
         match side {
-            // `stack_body` draws them for both side bars.
+            // `stack_body` draws them for every place.
             Sidebar::Views => ("", div()),
             Sidebar::Empty => (
                 "PRIMARY SIDE BAR",
@@ -634,7 +635,12 @@ impl Workbench {
                 };
                 let actions = self.stack_actions(stack, Side::Primary, cx);
                 let title = self.stack_heading(stack).to_uppercase();
-                (title, description, actions, self.stack_body(stack, cx))
+                (
+                    title,
+                    description,
+                    actions,
+                    self.stack_body(stack, Side::Primary, cx),
+                )
             }
             None => {
                 let actions = self.sidebar_actions(self.sidebar, false, cx);
@@ -645,7 +651,7 @@ impl Workbench {
         col()
             .track_focus(&self.parts.primary)
             .capture_any_mouse_down(cx.listener(|app, _, _, _| {
-                app.note_view_focus(false);
+                app.note_view_focus(Side::Primary);
             }))
             .w(px(self.sidebar_width))
             .flex_shrink_0()
@@ -1989,6 +1995,9 @@ impl Workbench {
             .when(self.bottom == Bottom::TestResults, |s| {
                 self.results_tools(s, cx)
             })
+            .when_some(self.shown_stack(Side::Panel), |s, stack| {
+                s.child(self.stack_actions(&stack, Side::Panel, cx))
+            })
             .when(self.bottom == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
                     .when(self.panel_has_fixes(), |s| {
@@ -2062,6 +2071,7 @@ impl Workbench {
             Bottom::TestResults => self
                 .results_view(crate::workbench::test_results::Spot::Panel, cx)
                 .into_any_element(),
+            Bottom::Views => self.panel_stack(cx).into_any_element(),
         };
         self.panel_frame(layout, strip, body, cx)
     }
@@ -2566,6 +2576,8 @@ impl Render for Workbench {
         self.clamp_parts(window);
         self.sync_customize(window);
         self.sync_panel(window, cx);
+        self.sync_panel_views();
+        self.sync_strip(window, cx);
         let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();
@@ -2621,7 +2633,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::run_scm_menu))
             .on_action(cx.listener(Self::run_tree_menu))
             .on_action(
-                cx.listener(|app, tab: &panel::Activate, w, cx| app.show_bottom(tab.0, w, cx)),
+                cx.listener(|app, tab: &panel::Activate, w, cx| app.show_panel_tab(&tab.0, w, cx)),
             )
             .on_action(cx.listener(
                 |app, action: &crate::workbench::test_results::RowAction, w, cx| {
@@ -2736,7 +2748,7 @@ impl Render for Workbench {
                         Resize::Primary => {
                             this.drag_side_bar(Side::Primary, f32::from(e.position.x), window);
                         }
-                        Resize::Pane => this.drag_pane(f32::from(e.position.y)),
+                        Resize::Pane => this.drag_pane(e.position),
                         Resize::Section(drag) => this.drag_section(
                             drag,
                             f32::from(e.position.y),

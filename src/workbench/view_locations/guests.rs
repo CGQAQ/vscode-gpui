@@ -108,6 +108,7 @@ impl Workbench {
         match side {
             Side::Primary => self.sidebar.builtin(),
             Side::Secondary => self.secondary_builtin()?.builtin(),
+            Side::Panel => None,
         }
     }
 
@@ -167,7 +168,7 @@ mod tests {
         let mut layout = Locations::default();
         let files = "workbench.view.explorer";
         let views = vec![view("one", files), view("two", files), view("test", "")];
-        layout.replace(views, vec![]);
+        layout.replace([views, vec![], vec![]]);
         layout
     }
 

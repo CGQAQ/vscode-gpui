@@ -1,6 +1,6 @@
 //! The window title template, with the rules VS Code uses.
 use super::*;
-use view_locations::Builtin;
+use view_locations::{Builtin, Side};
 
 pub(in crate::workbench) const DEFAULT: &str = if cfg!(target_os = "macos") {
     "${activeEditorShort}${separator}${rootName}${separator}${profileName}"
@@ -133,6 +133,15 @@ impl Workbench {
         if self.focused_terminal(w, cx).is_some() {
             return "Terminal".into();
         }
+        // One of several views, in any place.
+        let panes = &self.view_locations.panes;
+        if let Some(view) = panes.focused.as_deref()
+            && self.view_locations.contribution(view).is_some()
+            && let Some(focus) = panes.focus(view)
+            && (focus.head.is_focused(w) || focus.body.contains_focused(w, cx))
+        {
+            return self.view_title(view);
+        }
         if self.parts.primary.contains_focused(w, cx) || self.explorer.focus.is_focused(w) {
             return self.sidebar.builtin().map_or("", Builtin::title).into();
         }
@@ -145,6 +154,10 @@ impl Workbench {
                 Bottom::Debug => "Debug Console",
                 Bottom::Terminal => "Terminal",
                 Bottom::TestResults => "Test Results",
+                Bottom::Views => {
+                    let view = self.side_view(Side::Panel);
+                    return view.map(|view| self.view_title(view)).unwrap_or_default();
+                }
             }
             .into();
         }

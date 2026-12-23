@@ -13,17 +13,18 @@ fn moves_follow_stable_ids_across_reordering_and_reset_to_manifest_defaults() {
     let left = Key::new(&files);
     let right = Key::new(&page);
     let mut layout = Locations::default();
-    layout.replace(vec![files.clone()], vec![page.clone()]);
+    layout.replace([vec![files.clone()], vec![page.clone()], vec![]]);
     assert!(layout.in_primary("files"));
     assert!(layout.secondary("page"));
     layout.assign(left.clone(), Side::Secondary);
     layout.assign(right.clone(), Side::Primary);
     assert!(!layout.matching(&left, Side::Primary));
     assert!(!layout.matching(&right, Side::Secondary));
-    layout.replace(
+    layout.replace([
         vec![contribution("Fixture.Ext", "other", false), files],
         vec![page],
-    );
+        vec![],
+    ]);
     assert!(layout.matching(&left, Side::Secondary));
     assert!(layout.matching(&right, Side::Primary));
     assert_eq!(layout.promoted().next().unwrap().view_id, "page");
@@ -42,20 +43,21 @@ fn hidden_views_and_replacement_extensions_cannot_inherit_a_saved_selection() {
     let view = contribution("Original.Owner", "view", false);
     let key = Key::new(&view);
     let mut layout = Locations::default();
-    layout.replace(vec![], vec![view]);
+    layout.replace([vec![], vec![view], vec![]]);
     layout.assign(key.clone(), Side::Primary);
-    layout.replace(vec![], vec![]);
+    layout.replace([vec![], vec![], vec![]]);
     assert!(!layout.in_primary("view"));
     assert!(!layout.matching(&key, Side::Primary));
     assert!(layout.in_primary("legacy-unlisted-provider"));
     layout.declared.insert("initially-hidden".into());
     assert!(!layout.in_primary("initially-hidden"));
     for (owner, tree) in [("other.owner", false), ("original.owner", true)] {
-        layout.replace(vec![], vec![contribution(owner, "view", tree)]);
+        layout.replace([vec![], vec![contribution(owner, "view", tree)], vec![]]);
         assert!(layout.secondary("view"));
         assert!(!layout.matching(&key, Side::Primary));
     }
-    layout.replace(vec![], vec![contribution("original.owner", "view", false)]);
+    let view = contribution("original.owner", "view", false);
+    layout.replace([vec![], vec![view], vec![]]);
     assert!(layout.matching(&key, Side::Primary));
 }
 
@@ -65,7 +67,7 @@ fn snapshots_recover_selection_and_last_focus_without_titles_or_provider_handles
     let files = contribution("Fixture.Ext", "files", true);
     let key = Key::new(&files);
     let mut layout = Locations::default();
-    layout.replace(vec![page, files], vec![]);
+    layout.replace([vec![page, files], vec![], vec![]]);
     layout.assign(key.clone(), Side::Secondary);
     layout.collapse("page", true);
     let saved = Snapshot {
@@ -76,6 +78,7 @@ fn snapshots_recover_selection_and_last_focus_without_titles_or_provider_handles
         secondary_open: true,
         moved: layout.moved,
         shapes: layout.shapes,
+        ..Default::default()
     };
     let json = serde_json::to_string(&saved).unwrap();
     assert!(!json.contains("Title"));
@@ -149,7 +152,7 @@ fn choosing_native_before_provider_discovery_cancels_pending_selection_without_l
     });
     layout.select_primary();
     layout.select_secondary(Some(Builtin::Explorer));
-    layout.replace(vec![tree], vec![]);
+    layout.replace([vec![tree], vec![], vec![]]);
     assert_eq!(layout.native.secondary, Some(Builtin::Explorer));
     assert!(layout.matching(&key, Side::Primary));
     let pending = layout.waiting.unwrap();

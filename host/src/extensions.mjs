@@ -395,6 +395,7 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.layoutControl.enabled'] = true;
   defaults['workbench.navigationControl.enabled'] = true;
   defaults['workbench.view.alwaysShowHeaderActions'] = false;
+  defaults['workbench.view.showQuietly'] = {};
   const search = {
     'mode': 'view', 'searchOnType': true, 'searchOnTypeDebouncePeriod': 300, 'smartCase': false,
     'maxResults': 20000, 'sortOrder': 'default', 'defaultViewMode': 'list', 'collapseResults': 'alwaysExpand',
@@ -739,11 +740,12 @@ export async function setup(workspace, roots, report) {
       const container = containers.get(view.container);
       view.containerWhen = container?.when;
       if (container?.location === 'secondarySidebar') view.secondary = true;
-      // The panel has no place for views of extensions yet, and there is no
-      // container for remote ones. A name that nobody knows means Explorer.
+      if (container?.location === 'panel') view.below = true;
+      // There is no container for remote views. A name that nobody knows
+      // means Explorer.
       const known = container || view.container === 'remote';
       const own = known ? undefined : ownContainers.get(view.container) ?? ownContainers.get('explorer');
-      view.place = container?.location === 'panel' ? undefined : container?.id ?? own;
+      view.place = container?.id ?? own;
       // These start closed below the content of Code itself.
       if (own && own !== ownContainers.get('test')) view.collapsed = true;
       view.art = artwork(view.icon, entry.rootIndex);
@@ -759,8 +761,7 @@ export async function setup(workspace, roots, report) {
       .map(entry => ({ ...entry.info, commands: [], path: entry.description.extensionLocation.fsPath })),
     builtinCommands: extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands),
     customEditors: extensions.flatMap(entry => entry.customEditors),
-    views, containers: [...containers.values()].filter(container => container.location !== 'panel')
-      .map(({ id, title, art }) => ({ id, title, art })),
+    views, containers: [...containers.values()].map(({ id, title, art }) => ({ id, title, art })),
     welcome: extensions.flatMap(entry => entry.welcome),
     viewActions, icons,
     languages,

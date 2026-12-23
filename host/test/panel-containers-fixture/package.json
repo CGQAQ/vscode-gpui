@@ -1,0 +1,46 @@
+{
+  "publisher": "fixture",
+  "name": "panel-containers",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "extension.cjs",
+  "contributes": {
+    "viewsContainers": {
+      "panel": [
+        { "id": "wide", "title": "Wide", "icon": "wide.svg" },
+        { "id": "page", "title": "Page Box", "icon": "$(globe)" },
+        { "id": "later", "title": "Later", "icon": "$(clock)" }
+      ]
+    },
+    "views": {
+      "wide": [
+        { "id": "wide.left", "name": "Left", "initialSize": 2 },
+        { "id": "wide.right", "name": "Right" },
+        { "id": "wide.more", "name": "More", "visibility": "collapsed", "icon": "$(beaker)" },
+        { "id": "wide.extra", "name": "Extra", "visibility": "hidden" }
+      ],
+      "page": [{ "id": "page.view", "name": "The Page", "type": "webview" }],
+      "later": [{ "id": "later.list", "name": "Later List", "when": "wide.later" }]
+    },
+    "viewsWelcome": [
+      { "view": "wide.right", "contents": "Nothing on the right.\n[Fill it](command:wide.fill)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "wide.fill", "group": "navigation", "when": "view == wide.right" },
+        { "command": "wide.count", "group": "navigation", "when": "view == page.view" }
+      ]
+    },
+    "commands": [
+      { "command": "wide.fill", "title": "Fill", "icon": "$(add)" },
+      { "command": "wide.count", "title": "Count", "icon": "$(symbol-numeric)" },
+      { "command": "wide.later", "title": "Show the later container" },
+      { "command": "wide.never", "title": "Hide the later container" },
+      { "command": "page.show", "title": "Show the page" },
+      { "command": "page.showQuietly", "title": "Show the page without the keyboard" },
+      { "command": "log.show", "title": "Show the log" },
+      { "command": "log.showQuietly", "title": "Show the log without the keyboard" },
+      { "command": "wide.report", "title": "Report" }
+    ]
+  }
+}

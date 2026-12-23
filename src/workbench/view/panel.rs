@@ -1,13 +1,16 @@
 //! Keep command buttons and view switching reachable when docked vertically.
 use super::*;
-use activity_bar::labels_title;
+use activity_bar::{Art, Look, labels_title};
 use arrangement::Alignment;
+use gpui::App;
 use gpui_kit::component::native_menu::NativeMenu;
 use panel_position::{Layout, Position};
+use parts::PanelTab;
+use view_locations::{Side, Stack};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
-pub(super) struct Activate(pub Bottom);
+pub(super) struct Activate(pub PanelTab);
 
 const TABS: [(Bottom, &str); 7] = [
     (Bottom::Problems, "Problems"),
@@ -28,6 +31,7 @@ fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
         Bottom::Comments => ("comments-view-icon", "comment-discussion", '\u{eac7}'),
         Bottom::Tasks => ("tasks-view-icon", "checklist", '\u{eab3}'),
         Bottom::TestResults => ("test-results-icon", "checklist", '\u{eab3}'),
+        Bottom::Views => ("", "window", '\u{eb7f}'),
     };
     icons.get(view, icons.get(name, icons::drawn(glyph)))
 }
@@ -57,11 +61,83 @@ impl Workbench {
         .show(w.mouse_position(), w, cx);
     }
 
-    pub(in crate::workbench) fn panel_views(&self) -> Vec<Bottom> {
-        let views = TABS.into_iter().map(|(view, _)| view);
-        views
-            .filter(|view| self.panel_tab_available(*view))
+    pub(in crate::workbench) fn panel_containers(&self) -> Vec<PanelTab> {
+        let own = (TABS.into_iter().map(|(tab, _)| tab))
+            .filter(|tab| self.panel_tab_available(*tab))
+            .map(PanelTab::Own);
+        let stacks = self.stacks(Side::Panel).into_iter();
+        own.chain(stacks.map(|stack| PanelTab::Views(stack.id)))
             .collect()
+    }
+
+    pub(in crate::workbench) fn shown_panel_tab(&self) -> PanelTab {
+        match self.shown_stack(Side::Panel) {
+            Some(stack) => PanelTab::Views(stack.id),
+            None => PanelTab::Own(self.bottom),
+        }
+    }
+
+    pub(in crate::workbench) fn show_panel_tab(
+        &mut self,
+        tab: &PanelTab,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match tab {
+            PanelTab::Own(tab) => self.show_bottom(*tab, w, cx),
+            PanelTab::Views(id) => self.show_stack(id, w, cx),
+        }
+    }
+
+    pub(in crate::workbench) fn panel_tab_name(&self, tab: &PanelTab) -> String {
+        match tab {
+            PanelTab::Own(tab) => {
+                let name = TABS.iter().find(|(other, _)| other == tab);
+                name.map_or("", |(_, name)| name).to_owned()
+            }
+            PanelTab::Views(id) => {
+                (self.stack_name(&Stack::alone(id))).unwrap_or_else(|| self.view_title(id))
+            }
+        }
+    }
+
+    pub(super) fn panel_tab_badge(&self, tab: &PanelTab) -> Option<u64> {
+        let count = match tab {
+            PanelTab::Own(Bottom::Problems) if self.problems.is_empty() => 0,
+            PanelTab::Own(Bottom::Problems) => self.problem_view.rows.total() as u64,
+            PanelTab::Own(_) => 0,
+            PanelTab::Views(id) => {
+                let stacks = self.stacks(Side::Panel).into_iter();
+                let mut stacks = stacks.filter(|stack| stack.id == *id);
+                stacks.next().map_or(0, |stack| self.stack_badge(&stack))
+            }
+        };
+        (count > 0).then_some(count)
+    }
+
+    fn panel_tab_look(&self, tab: &PanelTab, cx: &App) -> Look<'_> {
+        let id = match tab {
+            PanelTab::Views(id) => return self.stack_look(id, cx),
+            PanelTab::Own(id) => *id,
+        };
+        Look {
+            title: self.panel_tab_name(tab),
+            art: Art::Glyph(glyph(&self.product_icons, id).into()),
+            badge: self.panel_tab_badge(tab),
+        }
+    }
+
+    /// The views of the extension tab that is shown.
+    pub(super) fn panel_stack(&self, cx: &mut Context<Self>) -> Div {
+        let body = col().size_full();
+        match self.shown_stack(Side::Panel) {
+            Some(stack) => body.child(self.stack_body(&stack, Side::Panel, cx)),
+            None => body
+                .p(px(14.))
+                .text_color(rgb(theme::palette(cx).dim))
+                .text_size(px(12.))
+                .child("No views"),
+        }
     }
 
     fn panel_tab_available(&self, tab: Bottom) -> bool {
@@ -75,18 +151,18 @@ impl Workbench {
 
     fn panel_tabs(&self, compact: bool, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let tabs = row().flex_1().min_w_0().overflow_hidden();
+        let tabs = (row().relative().flex_1().min_w_0().overflow_hidden()).child(self.strip_room());
         let names = self.panel_labels();
-        let icon_of = |tab, tint| icon(glyph(&self.product_icons, tab), 16., tint);
+        let shown = self.shown_panel_tab();
         if compact {
-            let name = TABS.iter().find(|(tab, _)| *tab == self.bottom).unwrap().1;
+            let look = self.panel_tab_look(&shown, cx);
             let mut title = if names {
-                name.to_uppercase()
+                self.panel_tab_name(&shown).to_uppercase()
             } else {
                 String::new()
             };
-            if self.bottom == Bottom::Problems && !self.problems.is_empty() {
-                title.push_str(&format!("  {}", self.problem_view.rows.total()));
+            if let Some(count) = look.badge {
+                title.push_str(&format!("  {count}"));
             }
             return tabs.child(
                 row()
@@ -98,7 +174,7 @@ impl Workbench {
                     .text_size(px(11.))
                     .border_b_1()
                     .border_color(rgb(colors.accent))
-                    .when(!names, |s| s.child(icon_of(self.bottom, colors.bright)))
+                    .when(!names, |s| s.child(look.art.draw(16., colors.bright, true)))
                     .child(div().min_w_0().truncate().child(title.trim().to_owned()))
                     .child(icon(
                         self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
@@ -108,33 +184,31 @@ impl Workbench {
                     .tooltip(|w, cx| Tooltip::new("Switch Panel View").build(w, cx))
                     .on_click(cx.listener(|app, _, w, cx| {
                         let mut menu = NativeMenu::new();
-                        for (tab, label) in TABS {
-                            if app.panel_tab_available(tab) {
-                                menu = menu.menu_with_check(
-                                    label,
-                                    app.bottom == tab,
-                                    Box::new(Activate(tab)),
-                                );
-                            }
+                        let shown = app.shown_panel_tab();
+                        for tab in app.panel_containers() {
+                            let name = app.panel_tab_name(&tab);
+                            menu =
+                                menu.menu_with_check(name, tab == shown, Box::new(Activate(tab)));
                         }
                         menu.show(w.mouse_position(), w, cx);
                     })),
             );
         }
-        let mut labels = row()
-            .id("panel-tabs")
-            .min_w_0()
-            .gap(px(if names { 22. } else { 10. }))
-            .overflow_x_scroll();
-        for (i, (tab, title)) in TABS
-            .into_iter()
-            .enumerate()
-            .filter(|(_, (tab, _))| self.panel_tab_available(*tab))
-        {
-            let selected = self.bottom == tab;
+        let gap = if names { 22. } else { 10. };
+        let mut labels = row().id("panel-tabs").min_w_0().gap(px(gap));
+        let [fits, rest] = self.strip_tabs();
+        for tab in fits {
+            let selected = shown == tab;
+            let name = self.panel_tab_name(&tab);
+            let Look { title, art, badge } = self.panel_tab_look(&tab, cx);
+            let views = matches!(tab, PanelTab::Views(_));
+            let id = match &tab {
+                PanelTab::Own(tab) => format!("panel-{tab:?}"),
+                PanelTab::Views(id) => format!("panel-{id}"),
+            };
             labels = labels.child(
                 row()
-                    .id(("bottom", i))
+                    .id(SharedString::from(id))
                     .h(px(24.))
                     .flex_shrink_0()
                     .gap(px(6.))
@@ -148,30 +222,25 @@ impl Workbench {
                         colors.chrome
                     }))
                     .map(|s| {
-                        let busy = tab == Bottom::Tasks && self.tasks.busy();
+                        let busy = tab == PanelTab::Own(Bottom::Tasks) && self.tasks.busy();
                         if names {
                             let mark = if busy { " ●" } else { "" };
-                            return s.child(title.to_uppercase() + mark);
+                            return s.child(name.to_uppercase() + mark);
                         }
                         let tint = if selected { colors.bright } else { colors.dim };
                         s.px(px(4.))
-                            .child(icon_of(tab, tint))
+                            .child(art.draw(16., tint, selected))
                             .when(busy, |s| s.child("●"))
-                            .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
                     })
-                    .when(tab == Bottom::Problems && !self.problems.is_empty(), |s| {
-                        s.child(
-                            div()
-                                .bg(rgb(colors.accent))
-                                .rounded_full()
-                                .px(px(4.))
-                                .child(self.problem_view.rows.total().to_string()),
-                        )
+                    // A name says enough, unless there is a badge to explain.
+                    .when(!names || views, |s| {
+                        s.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                     })
-                    .on_click(cx.listener(move |this, _, w, cx| this.show_bottom(tab, w, cx))),
+                    .when_some(badge, |s, count| s.child(count_badge(count, colors)))
+                    .on_click(cx.listener(move |app, _, w, cx| app.show_panel_tab(&tab, w, cx))),
             );
         }
-        tabs.child(labels)
+        tabs.child(labels.when(!rest.is_empty(), |s| s.child(self.strip_button(cx))))
     }
 
     pub(super) fn panel_header(&self, width: f32, actions: Div, cx: &mut Context<Self>) -> Div {
@@ -183,6 +252,7 @@ impl Workbench {
             Bottom::Tasks => self.tasks.label().is_some(),
             Bottom::TestResults => !self.results.runs.is_empty(),
             Bottom::Problems | Bottom::Comments => false,
+            Bottom::Views => (self.shown_stack(Side::Panel)).is_some_and(|s| self.stack_acts(&s)),
         };
         let mut bar = row()
             .h(px(35.))
@@ -192,7 +262,10 @@ impl Workbench {
             .flex_shrink_0()
             .child(self.panel_tabs(compact, cx));
         let mut second = None;
-        if compact {
+        if self.bottom == Bottom::Views && controls {
+            // These are few enough to stay beside the name.
+            bar = bar.child(actions.max_w(px(width * 0.46)));
+        } else if compact {
             if controls {
                 second = Some(row().h(px(28.)).px(px(10.)).child(actions.flex_1()));
             }
@@ -262,6 +335,7 @@ impl Workbench {
                 Position::Bottom => s.top_0(),
             })
             .occlude()
+            .children(webview_cutout(cx))
             .hover(|s| s.bg(rgb(colors.accent)))
             .on_mouse_down(
                 MouseButton::Left,
@@ -273,6 +347,11 @@ impl Workbench {
             );
         col()
             .track_focus(&self.parts.panel)
+            .capture_any_mouse_down(cx.listener(|app, _, _, _| {
+                if app.bottom == Bottom::Views {
+                    app.note_view_focus(Side::Panel);
+                }
+            }))
             .map(|s| match layout.position {
                 Position::Left => s.w(px(layout.panel[0])).border_r_1(),
                 Position::Right => s.w(px(layout.panel[0])).border_l_1(),

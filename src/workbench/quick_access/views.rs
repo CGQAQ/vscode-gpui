@@ -51,13 +51,26 @@ impl Workbench {
         let layout = &self.view_locations;
         let secondary: Vec<_> = layout.secondary_builtins().collect();
         let mut inside = vec![];
-        for (group, side) in ["Side Bar", "Secondary Side Bar"]
+        for (group, side) in ["Side Bar", "Secondary Side Bar", "Panel"]
             .into_iter()
-            .zip(Side::BOTH)
+            .zip(Side::ALL)
         {
             for kind in Builtin::ALL {
-                if secondary.contains(&kind) == (side == Side::Secondary) {
+                if side != Side::Panel && secondary.contains(&kind) == (side == Side::Secondary) {
                     views.push(view(kind.title(), group, Target::Side(kind)));
+                }
+            }
+            if side == Side::Panel {
+                for (title, bottom) in [
+                    ("Problems", Bottom::Problems),
+                    ("Output", Bottom::Output),
+                    ("Debug Console", Bottom::Debug),
+                    ("Terminal", Bottom::Terminal),
+                    ("Comments", Bottom::Comments),
+                    ("Tasks", Bottom::Tasks),
+                    ("Test Results", Bottom::TestResults),
+                ] {
+                    views.push(view(title, group, Target::Bottom(bottom)));
                 }
             }
             for stack in layout.stacks(side) {
@@ -70,17 +83,6 @@ impl Workbench {
                         .map(|id| view(self.view_title(&id), name.clone(), Target::Extension(id))),
                 );
             }
-        }
-        for (title, bottom) in [
-            ("Problems", Bottom::Problems),
-            ("Output", Bottom::Output),
-            ("Debug Console", Bottom::Debug),
-            ("Terminal", Bottom::Terminal),
-            ("Comments", Bottom::Comments),
-            ("Tasks", Bottom::Tasks),
-            ("Test Results", Bottom::TestResults),
-        ] {
-            views.push(view(title, "Panel", Target::Bottom(bottom)));
         }
         views.push(view("Folders", "Explorer", Target::Files));
         for section in Section::ALL {
@@ -108,6 +110,13 @@ impl Workbench {
             views.push(view(&channel.label, "Output", target));
         }
         views
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn view_names(&self, group: &str) -> String {
+        let views = self.view_targets().into_iter();
+        let names = views.filter(|view| view.group.as_ref() == group);
+        names.map(|view| view.title).collect::<Vec<_>>().join(", ")
     }
 
     pub(super) fn terminal_targets(&self) -> Vec<View> {

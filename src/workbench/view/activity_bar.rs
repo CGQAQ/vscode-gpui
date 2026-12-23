@@ -6,13 +6,13 @@ use gpui_kit::component::native_menu::NativeMenu;
 use parts::{Container, Items, run};
 use view_locations::{Side, Stack};
 
-struct Look<'a> {
-    title: String,
-    art: Art<'a>,
-    badge: Option<u64>,
+pub(super) struct Look<'a> {
+    pub title: String,
+    pub art: Art<'a>,
+    pub badge: Option<u64>,
 }
 
-enum Art<'a> {
+pub(super) enum Art<'a> {
     Glyph(std::borrow::Cow<'a, [u8]>),
     Picture(std::sync::Arc<gpui::Image>),
 }
@@ -41,7 +41,7 @@ impl Inks {
 }
 
 impl Art<'_> {
-    fn draw(self, size: f32, tint: u32, active: bool) -> gpui::AnyElement {
+    pub fn draw(self, size: f32, tint: u32, active: bool) -> gpui::AnyElement {
         match self {
             Self::Glyph(glyph) => icon(&glyph, size, tint).into_any_element(),
             Self::Picture(image) => gpui::img(image)
@@ -55,40 +55,53 @@ impl Art<'_> {
 
 impl Workbench {
     /// A container has a picture of its own. So does a view that was moved.
-    fn stack_look(&self, id: &str, cx: &App) -> Look<'_> {
+    pub(super) fn stack_look(&self, id: &str, cx: &App) -> Look<'_> {
         let layout = &self.view_locations;
         let icons = &self.product_icons;
-        let stack = [Side::Primary, Side::Secondary]
+        let stack = Side::ALL
             .into_iter()
             .flat_map(|side| self.stacks(side))
             .find(|stack| stack.id == id)
             .unwrap_or_else(|| Stack::alone(id));
         let origin = layout.came_from(id);
         let origin = origin.map(|kind| Container::Side(kind.sidebar()));
-        let chosen = self.stack_art(id);
-        let named = chosen.and_then(|art| icons.glyph(art.icon_id.as_deref(), art.icon));
         let tree = match self.loaded_view(id) {
             Some(loaded) => matches!(loaded, view_locations::Loaded::Tree(_)),
             None => layout.contribution(id).is_none_or(|view| view.tree),
         };
-        let art = match (named, chosen.and_then(|art| self.picture(art))) {
-            (Some(glyph), _) => Art::Glyph(glyph.into()),
-            (None, Some(menus::TitleArt::Glyph(glyph))) => Art::Glyph(glyph.as_slice().into()),
-            (None, Some(menus::TitleArt::Images(images))) => {
-                Art::Picture(toolbar_image(images.clone(), cx))
-            }
-            (None, None) => match &origin {
-                Some(origin) => self.container_look(origin, cx).art,
-                None if tree => Art::Glyph(icons.get("folder-opened", icons::FOLDER_OPENED).into()),
-                None => Art::Glyph(icons.get("preview", icons::PREVIEW).into()),
-            },
-        };
+        let chosen = self.stack_art(id).and_then(|art| self.drawn_art(art, cx));
+        let art = chosen.unwrap_or_else(|| match &origin {
+            Some(origin) => self.container_look(origin, cx).art,
+            None if tree => Art::Glyph(icons.get("folder-opened", icons::FOLDER_OPENED).into()),
+            None => Art::Glyph(icons.get("preview", icons::PREVIEW).into()),
+        });
         let badge = self.stack_badge(&stack);
         Look {
             title: self.with_badges(self.stack_heading(&stack), &stack),
             art,
             badge: (badge > 0).then_some(badge),
         }
+    }
+
+    fn drawn_art(&self, art: &host::ViewArt, cx: &App) -> Option<Art<'_>> {
+        let named = (self.product_icons).glyph(art.icon_id.as_deref(), art.icon);
+        if let Some(glyph) = named {
+            return Some(Art::Glyph(glyph.into()));
+        }
+        Some(match self.picture(art)? {
+            menus::TitleArt::Glyph(glyph) => Art::Glyph(glyph.as_slice().into()),
+            menus::TitleArt::Images(images) => Art::Picture(toolbar_image(images.clone(), cx)),
+        })
+    }
+
+    /// The picture of one view, or else that of its container.
+    pub(super) fn view_art(&self, view: &str, cx: &App) -> Art<'_> {
+        let layout = &self.view_locations;
+        let own = (layout.contribution(view)).and_then(|view| view.art.as_ref());
+        let art = own.or_else(|| layout.origin(view)?.art.as_ref());
+        let drawn = art.and_then(|art| self.drawn_art(art, cx));
+        let window = || icons::drawn('\u{eb7f}');
+        drawn.unwrap_or_else(|| Art::Glyph(self.product_icons.get("window", window()).into()))
     }
 
     fn with_badges(&self, title: String, stack: &Stack) -> String {
@@ -412,11 +425,7 @@ impl Workbench {
             format!("Move {name} Side Bar {to}"),
             Box::new(Cmd(arrangement::TOGGLE_SIDE)),
         );
-        let shown = match primary {
-            true => self.sidebar_visible,
-            false => self.secondary.visible,
-        };
-        if shown {
+        if self.side_open(side) {
             menu = menu.menu(format!("Hide {name} Side Bar"), Box::new(hide));
         }
         menu.show(w.mouse_position(), w, cx);

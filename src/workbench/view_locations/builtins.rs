@@ -108,6 +108,12 @@ impl Locations {
             waiting.secondary = None;
         }
     }
+
+    pub(super) fn select_panel(&mut self) {
+        if let Some(waiting) = &mut self.waiting {
+            waiting.panel = None;
+        }
+    }
 }
 
 impl Workbench {

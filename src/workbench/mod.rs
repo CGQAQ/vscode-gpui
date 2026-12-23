@@ -4448,6 +4448,8 @@ enum Bottom {
     Debug,
     Terminal,
     TestResults,
+    /// Views of extensions. `view_locations` knows which.
+    Views,
 }
 
 #[derive(Clone, Copy)]
@@ -5160,7 +5162,10 @@ impl Workbench {
                 self.leave_view(before, window, cx);
             }
         }
-        self.note_view_focus(secondary);
+        self.note_view_focus(match secondary {
+            true => view_locations::Side::Secondary,
+            false => view_locations::Side::Primary,
+        });
         self.load_views();
         self.sync_panels();
         self.focus_view(side, secondary, window, cx);
@@ -5182,6 +5187,11 @@ impl Workbench {
 
     fn show_bottom(&mut self, tab: Bottom, window: &mut Window, cx: &mut Context<Self>) {
         self.comments.opened |= tab == Bottom::Comments;
+        if tab == Bottom::Views
+            && let Some(view) = self.view_locations.panel.clone()
+        {
+            return self.show_view(&view, false, window, cx);
+        }
         if tab == Bottom::Output {
             return self.choose_output(self.channels.selected.clone(), false, window, cx);
         }

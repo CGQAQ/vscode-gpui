@@ -20,7 +20,7 @@ impl Workbench {
         // With all of its lists closed, Explorer needs no more than its headers.
         let open = !closed && (kind != Builtin::Explorer || self.explorer_open());
         let first = self
-            .pane_box(&own, open, None, cx)
+            .pane_box(&own, open, None, false, cx)
             .when(open, |s| s.min_h(px(120.)))
             .when(heading, |s| s.child(self.pane_header(&own, !closed, cx)))
             .when(!closed, |s| s.child(content));
@@ -29,7 +29,7 @@ impl Workbench {
         for view in &shown {
             let open = !layout.collapsed(view);
             let menu = stack.clone();
-            let pane = self.pane(view, open, above.filter(|_| open), cx);
+            let pane = self.pane(view, open, above.filter(|_| open), false, cx);
             panes.push(pane.border_t_1().border_color(line).on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {

@@ -1,44 +1,57 @@
-//! The views of a container, one above the other. Each has a header that
-//! closes it, unless it is alone. The open ones share the room.
+//! The views of a container, one above the other or, in a wide panel, side by
+//! side. Each has a header that closes it, unless it is alone. The open ones
+//! share the room.
 use super::*;
 use crate::workbench::explorer::sections::HEADER;
 use gpui_kit::component::native_menu::NativeMenu;
-use view_locations::{Builtin, Loaded, PaneAction, Side, Stack};
+use view_locations::{Builtin, LEAST_WIDTH, Loaded, PaneAction, Side, Stack};
 
 const MISSING: &str = "There is no data provider registered that can provide view data.";
 
 impl Workbench {
-    pub(super) fn stack_body(&self, stack: &Stack, cx: &mut Context<Self>) -> Div {
+    pub(super) fn stack_body(&self, stack: &Stack, side: Side, cx: &mut Context<Self>) -> Div {
         let layout = &self.view_locations;
         let shown = layout.shown(stack);
         if let [view] = shown.as_slice() {
             return self.pane_body(view, cx);
         }
         let open = layout.open(stack);
+        let across = self.side_across(side);
         let line = rgb(theme::palette(cx).border);
         let menu = stack.clone();
         let mut above: Option<&String> = None;
         let mut panes = Vec::new();
         for (ix, view) in shown.iter().enumerate() {
             let is_open = open.contains(view);
-            let pane = self.pane(view, is_open, above.filter(|_| is_open), cx);
-            panes.push(pane.when(ix > 0, |s| s.border_t_1().border_color(line)));
+            let pane = self.pane(view, is_open, above.filter(|_| is_open), across, cx);
+            panes.push(pane.when(ix > 0, |s| match across {
+                true => s.border_l_1().border_color(line),
+                false => s.border_t_1().border_color(line),
+            }));
             if is_open {
                 above = Some(view);
             }
         }
-        col()
-            .flex_1()
-            .min_h_0()
-            .overflow_hidden()
-            .children(panes)
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
-                    cx.stop_propagation();
-                    app.stack_menu(&menu, None).show(event.position, w, cx);
-                }),
-            )
+        let body = col().flex_1().min_h_0().overflow_hidden();
+        let body = match across {
+            // Many open views need more room than a narrow window has.
+            true => body.child(
+                div()
+                    .id(SharedString::from(format!("panes-{}", stack.id)))
+                    .flex()
+                    .size_full()
+                    .overflow_x_scroll()
+                    .children(panes),
+            ),
+            false => body.children(panes),
+        };
+        body.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                cx.stop_propagation();
+                app.stack_menu(&menu, None).show(event.position, w, cx);
+            }),
+        )
     }
 
     /// Which views of the container are shown, and what can be done with one.
@@ -71,8 +84,10 @@ impl Workbench {
         if let Some(view) = view
             && let Some(choice) = self.view_move_choice(view)
         {
-            let to = format!("Move to {}", choice.destination());
-            menu = menu.menu(to, act(view, PaneAction::Move));
+            for side in choice.destinations() {
+                let to = format!("Move to {}", side.label());
+                menu = menu.menu(to, Box::new(PaneAction::Move(view.to_owned(), side)));
+            }
         }
         menu
     }
@@ -82,19 +97,25 @@ impl Workbench {
         view: &str,
         open: bool,
         above: Option<&String>,
+        across: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.pane_box(view, open, above, cx)
-            .child(self.pane_header(view, open, cx))
+        self.pane_box(view, open, above, across, cx)
+            .child(if across && !open {
+                self.pane_strip(view, cx).into_any_element()
+            } else {
+                self.pane_header(view, open, cx).into_any_element()
+            })
             .when(open, |s| s.child(self.pane_body(view, cx)))
     }
 
-    /// The outside of a view. Its upper edge sizes it and the one above.
+    /// The outside of a view. Its first edge sizes it and the one before.
     pub(super) fn pane_box(
         &self,
         view: &str,
         open: bool,
         above: Option<&String>,
+        across: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let id = view.to_owned();
@@ -112,12 +133,16 @@ impl Workbench {
         )
         .absolute()
         .size_full();
-        let edge = above.map(|above| gpui::deferred(self.pane_edge(above, view, cx)));
+        let edge = above.map(|above| gpui::deferred(self.pane_edge(above, view, across, cx)));
         col()
             .id(SharedString::from(format!("pane-{view}")))
             .relative()
-            .min_h(px(HEADER))
             .overflow_hidden()
+            .map(|s| match (across, open) {
+                (true, true) => s.min_w(px(LEAST_WIDTH)),
+                (true, false) => s.w(px(HEADER)),
+                (false, _) => s.min_h(px(HEADER)),
+            })
             .map(|mut s| {
                 if open {
                     // Every open view gets its share, whatever it contains.
@@ -209,24 +234,71 @@ impl Workbench {
             )
     }
 
-    fn pane_edge(&self, above: &str, below: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+    /// A closed view beside others is a narrow column with its picture.
+    fn pane_strip(&self, view: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let arrow = self
+            .product_icons
+            .get("chevron-right", icons::CHEVRON_RIGHT);
+        let title = self.view_title(view);
+        let focus = self.view_locations.panes.focus(view);
+        let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
+        let focused = self.view_locations.panes.head.as_deref() == Some(view);
+        let [click, keys, menu] = [0; 3].map(|_| view.to_owned());
+        col()
+            .id(SharedString::from(format!("pane-head-{view}")))
+            .size_full()
+            .items_center()
+            .pt(px(2.))
+            .gap(px(6.))
+            .border_1()
+            .border_color(gpui::transparent_black())
+            .when(focused, |s| s.border_color(rgb(ring)))
+            .cursor_pointer()
+            .when_some(focus, |s, focus| s.track_focus(&focus.head))
+            .on_key_down(cx.listener(move |app, event, w, cx| {
+                app.pane_key(&keys, event, w, cx);
+            }))
+            .child(icon(arrow, 16., colors.text))
+            .child(self.view_art(view, cx).draw(16., colors.text, true))
+            .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .on_click(cx.listener(move |app, _, w, cx| app.toggle_pane(&click, w, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    let stack = app.stack_of(&menu);
+                    app.stack_menu(&stack, Some(&menu))
+                        .show(event.position, w, cx);
+                }),
+            )
+    }
+
+    fn pane_edge(
+        &self,
+        above: &str,
+        below: &str,
+        across: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let views = [above, below].map(str::to_owned);
         div()
             .id(SharedString::from(format!("pane-edge-{below}")))
             .absolute()
-            .top(px(-2.))
-            .left_0()
-            .right_0()
-            .h(px(5.))
-            .cursor_row_resize()
+            .top(px(if across { 0. } else { -2. }))
+            .left(px(if across { -2. } else { 0. }))
+            .map(|s| match across {
+                // Pages cover what they are next to.
+                true => (s.bottom_0().w(px(5.)).cursor_col_resize()).children(webview_cutout(cx)),
+                false => s.right_0().h(px(5.)).cursor_row_resize(),
+            })
             .hover(|s| s.bg(rgb(colors.accent)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, _, cx| {
                     cx.stop_propagation();
-                    let [above, below] = &views;
-                    app.start_pane_drag(above, below, f32::from(event.position.y));
+                    app.start_pane_drag(views.clone(), across, event.position);
                 }),
             )
     }
@@ -337,13 +409,25 @@ impl Workbench {
         }
     }
 
+    /// Whether there are buttons for a container.
+    pub(super) fn stack_acts(&self, stack: &Stack) -> bool {
+        let layout = &self.view_locations;
+        stack.views.len() > 1
+            || layout.shown(stack).iter().any(|view| {
+                matches!(self.loaded_view(view), Some(Loaded::Tree(_)))
+                    || (layout.contribution(view)).is_some_and(|view| !view.actions.is_empty())
+            })
+    }
+
     /// The buttons next to the title of the bar.
     pub(super) fn stack_actions(&self, stack: &Stack, side: Side, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let shown = self.view_locations.shown(stack);
         let mut actions = row().gap(px(2.)).flex_shrink_0();
         if let [view] = shown.as_slice() {
-            if let Some(choice) = self.view_move_choice(view) {
+            if side != Side::Panel
+                && let Some(choice) = self.view_move_choice(view)
+            {
                 actions = actions.child(self.move_view_button(choice, side == Side::Secondary, cx));
             }
             actions = actions.child(self.view_actions(view, cx));

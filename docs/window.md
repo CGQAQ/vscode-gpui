@@ -113,7 +113,7 @@ Escape in the Command Palette and other lists returns the focus to the part you 
 
 ### Use the views of extensions
 
-An extension can add its own icon to the activity bar, or its own tab to the secondary side bar. The icon is there as soon as the extension is installed. The extension starts when you open a view that needs it.
+An extension can add its own icon to the activity bar, or its own tab to the secondary side bar or the panel. The icon or tab is there as soon as the extension is installed. The extension starts when you open a view that needs it.
 
 Several views can share an icon. They stand one above the other, each with a header. Click a header to close or open its view, and drag the edge between two open views to resize them. The number on the icon adds up what all its views report.
 
@@ -125,17 +125,21 @@ With the keyboard in a header, use these keys:
 | Left, Right | Close the view, or open it |
 | Up, Down | Go to the previous or next header |
 
+In a panel above or below the editors, the views stand side by side. A closed view there is a narrow column with an arrow and an icon. If the panel is too narrow for all of them, scroll sideways.
+
 Right-click a header, or choose **…** at the top of the bar, to choose which views to show. At least one of them stays. The buttons of a view appear while you point at it or use it. Turn on `workbench.view.alwaysShowHeaderActions` to keep them in place.
 
 You can [move one view to the other side bar](../README.md#move-an-extension-view). It gets an icon or a tab of its own there. The workspace remembers where your views are, which ones are open and how large they are. Views that you hide stay hidden in every workspace.
 
-Each view has commands in the Command Palette. **View: Show** followed by the name of the icon opens all of its views. A view says so if its extension provides no data for it.
+Each view has commands in the Command Palette. **View: Show** followed by the name of the icon opens all of its views. In the panel, the same command closes the panel again if these views have the focus. A view says so if its extension provides no data for it.
 
 Views that an extension adds to Explorer, Source Control, Run and Debug or Testing stand below the built-in ones, and most of them start closed. They work like the views above, but you can hide all of them. When you move a built-in container to the other side bar, they go along. You can also move one of them on its own. It returns to its container when you move it back to that side bar.
 
 A view with nothing in it can show a text with buttons and links from its extension, for example a button to sign in. Extensions can also add such buttons to Explorer when no folder is open, to Source Control when there is no repository, to Run and Debug, and to Testing when there are no tests. Dimmed buttons can't be used right now. A link to a web page asks before it opens your browser.
 
-To open a view, run its **Show** command or type `view ` and its name in [Quick Open](quick-open.md). Views that an extension adds to the panel get an icon of their own for now, once something opens them.
+To open a view, run its **Show** command or type `view ` and its name in [Quick Open](quick-open.md).
+
+In your own shortcuts, `view.` followed by the ID of a view and `.visible` tells whether that view is on the screen. `activePanel`, `activeViewlet` and `activeAuxiliary` have the ID of what is open in the panel and in the two side bars.
 
 ### Let Tab move the focus
 
@@ -180,6 +184,8 @@ With `top` and `bottom`, the button for Settings moves to the title bar. So does
 A panel above or below the editors is as wide as they are. **View: Set Panel Alignment to Justify** gives it the full width below both side bars. With **Left** or **Right** it goes along the side bar on that side only. The choice applies to every workspace.
 
 **View: Toggle Maximized Panel**, or the button in the header of the panel, gives the panel the room of the editors. Use it again to see the editors. They also return when you open a file or close the panel. This works for a panel with the alignment **Center**, and for one at the left or right. The workspace remembers it.
+
+Tabs without room in the header are behind the button **Additional Views** at the end of the tabs. A narrow panel has one button with the name of the open view instead. Click it to choose another.
 
 `workbench.panel.opensMaximized` decides how a closed panel opens: as you left it (`preserve`), maximized (`always`) or not (`never`).
 

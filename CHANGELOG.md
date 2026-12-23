@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.417.0
+
+The panel has the tabs that extensions add to it, with their names, icons and badges. They are there as soon as the extension is installed, and the extension starts when you open one.
+
+Several views in one tab stand side by side, or one above the other if the panel is at the left or right. Drag the edge between two of them to resize them, and click a header to close or open one. The workspace remembers both.
+
+**View: Move View** and the menu of a view can move views of extensions into the panel and out of it.
+
+Tabs of the panel without room are behind the button **Additional Views**.
+
+Set `workbench.view.showQuietly` to `{ "workbench.panel.output": true }` to keep Output closed when an extension shows a channel. An icon in the status bar opens it.
+
+Shortcuts can ask for `view.<id>.visible`, `activePanel`, `activeViewlet` and `activeAuxiliary`. Conditions with a dot in the name of a key now work.
+
 ## 0.416.0
 
 The **Comments** view now groups discussions by file. Each one shows its author, age, first line and the number of replies. Filter by text, author or file name, hide resolved or unresolved discussions, and sort by position or by the last change. The arrow keys work in the list.

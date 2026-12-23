@@ -166,7 +166,10 @@ impl Workbench {
         if let Some(side) = native {
             body = body.flex().flex_col().child(self.side_body(side, cx).1);
         } else if let Some(stack) = &shown {
-            body = body.flex().flex_col().child(self.stack_body(stack, cx));
+            body = body
+                .flex()
+                .flex_col()
+                .child(self.stack_body(stack, Side::Secondary, cx));
         } else {
             body = body
                 .p(px(14.))
@@ -204,7 +207,7 @@ impl Workbench {
             .items_stretch()
             .track_focus(&self.parts.secondary)
             .capture_any_mouse_down(cx.listener(|app, _, _, _| {
-                app.note_view_focus(true);
+                app.note_view_focus(Side::Secondary);
             }))
             .w(px(bar.width))
             .flex_shrink_0()
@@ -224,14 +227,16 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let (label, role, glyph) = if secondary {
+        let (to, label, role, glyph) = if secondary {
             (
+                Side::Primary,
                 "Move View to Primary Side Bar",
                 "arrow-left",
                 icons::ARROW_LEFT,
             )
         } else {
             (
+                Side::Secondary,
                 "Move View to Secondary Side Bar",
                 "arrow-right",
                 icons::ARROW_RIGHT,
@@ -239,7 +244,7 @@ impl Workbench {
         };
         tool_button(("move-view", usize::from(secondary)), label, cx)
             .child(icon(self.product_icons.get(role, glyph), 16., colors.text))
-            .on_click(cx.listener(move |app, _, w, cx| choice.relocate(app, w, cx)))
+            .on_click(cx.listener(move |app, _, w, cx| choice.relocate(to, app, w, cx)))
     }
 
     /// The buttons that a view and its extension have.

@@ -10,7 +10,7 @@ pub(in crate::workbench) const RESET: &str = "workbench.action.resetViewLocation
 pub(in crate::workbench) enum PaneAction {
     /// Show or hide it.
     Toggle(String),
-    Move(String),
+    Move(String, Side),
     /// Return it to the place that its extension chose.
     Reset(String),
 }
@@ -51,7 +51,11 @@ impl Menu {
                     add(i, &item.title, &format!("{} · {origin}", item.side.label()));
                 }
             }
-            Self::Target(item) => add(0, item.side.other().label(), &item.title),
+            Self::Target(item) => {
+                for (i, side) in item.destinations().into_iter().enumerate() {
+                    add(i, side.label(), &item.title);
+                }
+            }
         }
     }
     pub fn submit(
@@ -67,18 +71,32 @@ impl Menu {
                     app.pick(Picker::ViewLocation(Box::new(Self::Target(item))), w, cx);
                 }
             }
-            (Self::Target(item), Some(0)) => item.relocate(app, w, cx),
+            (Self::Target(item), Some(i)) => {
+                if let Some(side) = item.destinations().get(i) {
+                    item.relocate(*side, app, w, cx);
+                }
+            }
             _ => {}
         }
     }
 }
 
 impl Choice {
-    pub fn destination(&self) -> &'static str {
-        self.side.other().label()
+    /// Where the view can go. The panel has room for views of extensions.
+    pub fn destinations(&self) -> Vec<Side> {
+        let extension = matches!(self.subject, Subject::Extension(_));
+        (Side::ALL.into_iter())
+            .filter(|side| *side != self.side && (extension || *side != Side::Panel))
+            .collect()
     }
 
-    pub fn relocate(&self, app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>) {
+    pub fn relocate(
+        &self,
+        to: Side,
+        app: &mut Workbench,
+        w: &mut Window,
+        cx: &mut Context<Workbench>,
+    ) {
         let current = match &self.subject {
             Subject::Builtin(view) => app.view_locations.native.side(*view) == self.side,
             Subject::Extension(key) => app.view_locations.matching(key, self.side),
@@ -107,13 +125,16 @@ impl Choice {
                 app.show_side(view.sidebar(), w, cx);
             }
             Subject::Extension(key) => {
-                app.place_view(key.clone(), self.side.other(), w, cx);
+                app.place_view(key.clone(), to, w, cx);
             }
         }
     }
 
-    fn secondary_after_reset(&self, layout: &Locations) -> bool {
-        matches!(&self.subject, Subject::Extension(key) if layout.secondary(&key.id))
+    fn after_reset(&self, layout: &Locations) -> Side {
+        match &self.subject {
+            Subject::Extension(key) => layout.side(&key.id),
+            Subject::Builtin(_) => Side::Primary,
+        }
     }
 
     fn show(
@@ -142,7 +163,7 @@ impl Workbench {
         }
         let id = key.id.clone();
         let leaving_secondary = self.secondary.selected.as_ref() == Some(&id);
-        let before = Side::BOTH.map(|side| self.shown_stack(side));
+        let before = Side::ALL.map(|side| self.shown_stack(side));
         self.view_locations.assign(key, side);
         self.keep_stacks(before);
         self.reconcile_sides();
@@ -171,9 +192,9 @@ impl Workbench {
                 }
             }
             PaneAction::Toggle(_) => {}
-            PaneAction::Move(view) => {
+            PaneAction::Move(view, side) => {
                 if let Some(choice) = self.view_move_choice(view) {
-                    choice.relocate(self, w, cx);
+                    choice.relocate(*side, self, w, cx);
                 }
             }
             PaneAction::Reset(view) => {
@@ -224,6 +245,10 @@ impl Workbench {
 
     fn visible_choices(&self) -> Vec<Choice> {
         let mut result = Vec::new();
+        if self.bottom_visible {
+            let view = self.side_view(Side::Panel);
+            result.extend(view.and_then(|id| self.view_move_choice(id)));
+        }
         let guest = |kind| self.view_move_choice(self.last_guest(kind)?);
         if self.sidebar_visible {
             if let Some(view) = self.sidebar.builtin() {
@@ -277,9 +302,9 @@ impl Workbench {
         if let Some(active) = visible.pop() {
             // Send the final set of visible providers once, even after a swap.
             self.view_locations.batching = true;
-            let destination = active.secondary_after_reset(&self.view_locations);
+            let destination = active.after_reset(&self.view_locations);
             for choice in visible {
-                if choice.secondary_after_reset(&self.view_locations) != destination {
+                if choice.after_reset(&self.view_locations) != destination {
                     choice.show(self, true, w, cx);
                 }
             }
@@ -312,7 +337,7 @@ impl Workbench {
             }
             FOCUSED => {
                 let Some(item) = self.visible_choices().pop() else {
-                    return self.message("info", "Focus a side bar view first.", cx);
+                    return self.message("info", "There is no view currently focused.", cx);
                 };
                 Menu::Target(item)
             }

@@ -16,7 +16,7 @@ test('extensions read the layout settings and move the parts of the window', asy
   }));
   writeFileSync(join(p.dir, 'test.cjs'), "const v = require('vscode'); exports.activate = " + (async () => {
     const names = ['sideBar.location', 'statusBar.visible', 'activityBar.location', 'activityBar.compact',
-      'activityBar.autoHide', 'activityBar.iconClickBehavior', 'layoutControl.type'];
+      'activityBar.autoHide', 'activityBar.iconClickBehavior', 'layoutControl.type', 'view.showQuietly'];
     const settings = v.workspace.getConfiguration('workbench');
     const all = await v.commands.getCommands(true);
     const commands = ['alignPanelJustify', 'activityBarLocation.top', 'toggleMaximizedPanel', 'customizeLayout']
@@ -31,7 +31,7 @@ test('extensions read the layout settings and move the parts of the window', asy
   }).toString());
   const h = await launch(t, p, p.dir);
   assert.deepEqual(await h.message(), {
-    defaults: ['left', true, 'default', false, false, 'toggle', 'both'],
+    defaults: ['left', true, 'default', false, false, 'toggle', 'both', {}],
     set: ['right', true],
     missing: [],
   });

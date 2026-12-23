@@ -1442,14 +1442,14 @@ impl Workbench {
                     }
                 }
             }
-            Event::SecondaryViews { views, primary, declared, containers } => {
-                self.publish_views(primary, views, declared, containers, window, cx);
+            Event::SecondaryViews { views, primary, panel, declared, containers } => {
+                self.publish_views([primary, views, panel], declared, containers, window, cx);
             }
             Event::ViewsWelcome { items } => {
                 self.empty_views = empty_view::Contents::new(items);
                 cx.notify();
             }
-            Event::ShowViews { id } => self.show_stack(&id, window, cx),
+            Event::ShowViews { id } => self.toggle_stack(&id, window, cx),
             Event::ViewCommand { view_id, op } => self.view_command(&view_id, &op, window, cx),
             Event::ViewProvided { view_id } => self.view_provided(&view_id),
             Event::ViewOpenFailed { view_id } => self.view_failed(view_id, cx),
@@ -1575,10 +1575,8 @@ impl Workbench {
                                 w.focus(&focus, cx);
                             }
                             if let Some(view) = app.views.iter().find(|v| v.id == panel_id) {
-                                let id = view.view_id.as_deref();
-                                let secondary =
-                                    id.is_some_and(|id| app.view_locations.secondary(id));
-                                app.note_view_focus(secondary);
+                                let id = view.view_id.as_deref().unwrap_or_default();
+                                app.note_view_focus(app.view_locations.side(id));
                             }
                             if let Some(ix) = app.panel_index(&panel_id)
                                 && app.active != ix
@@ -1700,7 +1698,8 @@ impl Workbench {
                 }
             }
         }
-        let [primary, secondary] = view_locations::Side::BOTH.map(|side| self.open_views(side));
+        let [primary, secondary, panel] =
+            view_locations::Side::ALL.map(|side| self.open_views(side));
         let pages = |views: &[String]| -> Vec<_> {
             (views.iter().filter_map(|id| self.view_page(id)))
                 .map(|page| page.id.clone())
@@ -1710,6 +1709,7 @@ impl Workbench {
             "type":"panelFocus","id":id,"editors":editors,"columns":columns,
             "sidebar":pages(&primary),"tree":primary,
             "secondary":pages(&secondary),"secondaryTree":secondary,
+            "below":pages(&panel),"belowTree":panel,
         }));
     }
 

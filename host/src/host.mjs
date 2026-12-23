@@ -835,7 +835,7 @@ const events = {
   welcomeLink({ href }) { dispatch(openWelcomeLink(href, (id, args) => events.command({ id, args }), openers.open)); },
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {
-    dispatch(trees.focus(...[event.tree, event.secondaryTree].flat()));
+    dispatch(trees.focus(...[event.tree, event.secondaryTree, event.belowTree].flat()));
     return ui.events.panelFocus(event);
   },
   scm(event) { dispatch(scm.action(event)); },
