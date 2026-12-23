@@ -13,19 +13,20 @@ const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
 const usage = [
   'node scripts/desktop-checks.mjs [--binary FILE] [--area LIST | --probe LIST]',
-  '    [--timeout-ms 180000] [--report NEW.json] [--verbose] [--list]',
+  '    [--jobs 1] [--timeout-ms 180000] [--report NEW.json] [--verbose] [--list]',
   'Build with cargo build --features smoke and build host/dist first.',
   'Use --binary to select a smoke build, including a staged bin/code-gpui.exe.',
   'Areas: ' + [...new Set(probes.map(p => p.area))].join(', '),
   'Use --list for a headless plan with all probe IDs. It never runs or credits a desktop check.',
   'Select comma-separated areas or exact IDs, for example --area git,editor or --probe GIT_MERGE.',
-  'JSON goes to stdout. Progress goes to stderr. --verbose also streams native output to stderr.',
+  '--jobs runs several workflows at a time, up to 16. One that fails then runs again by itself.',
+  'JSON goes to stdout. Progress goes to stderr. --verbose also writes native output to stderr.',
 ].join('\n');
 
 export function parse(argv) {
   const result = {
     binary: resolve(root, process.env.CARGO_TARGET_DIR || 'target', 'debug', windows ? 'code-gpui.exe' : 'code-gpui'),
-    timeoutMs: 180000, areas: [], ids: [], list: false, verbose: false
+    timeoutMs: 180000, jobs: 1, areas: [], ids: [], list: false, verbose: false
   };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
@@ -41,6 +42,10 @@ export function parse(argv) {
       case '--timeout-ms':
         if (!/^\d+$/.test(arg) || +arg < 1000 || +arg > 600000) throw new Error('Timeout must be 1000–600000 ms');
         result.timeoutMs = +arg;
+        break;
+      case '--jobs':
+        if (!/^\d+$/.test(arg) || +arg < 1 || +arg > 16) throw new Error('Jobs must be 1–16');
+        result.jobs = +arg;
         break;
       default: throw new Error('Unknown option ' + flag);
     }
@@ -189,6 +194,7 @@ export function totals(mode, checks) {
   const unrun = checks.length - passed - failed - skipped;
   return {
     selected: checks.length, passed, failed, skipped, unrun,
+    repeated: checks.filter(c => c.firstError).length,
     desktopRuns: desktop ? checks.filter(c => c.launched).length : 0,
     verified: desktop && passed > 0 && !failed && !unrun
   };
@@ -211,19 +217,33 @@ export function coverage(mode, checks) {
   };
 }
 
-export async function execute(checks, invoke, completed = () => {}) {
-  for (const row of checks) {
-    if (row.skip) continue;
-    const start = performance.now();
-    const result = await invoke(row);
-    row.durationMs = Math.round(performance.now() - start);
-    row.launched = true;
-    row.exitCode = result.code;
-    row.signal = result.signal;
-    row.error = evaluate(row, result);
-    row.status = row.error ? 'failed' : 'passed';
-    completed(row);
-  }
+export async function execute(checks, invoke, completed = () => {}, jobs = 1) {
+  let failure;
+  const work = async rows => {
+    for (const row of rows) {
+      if (failure) return;
+      const start = performance.now();
+      const result = await invoke(row);
+      row.durationMs = Math.round(performance.now() - start);
+      row.launched = true;
+      row.exitCode = result.code;
+      row.signal = result.signal;
+      row.error = evaluate(row, result);
+      row.status = row.error ? 'failed' : 'passed';
+      completed(row, result);
+    }
+  };
+  const side = async (rows, count) => {
+    const waiting = rows.values();
+    // One that can't go on ends the run once the others have cleaned up.
+    await Promise.all(Array.from({ length: count }, () => work(waiting).catch(error => { failure ??= { error }; })));
+    if (failure) throw failure.error;
+  };
+  await side(checks.filter(row => !row.skip), jobs);
+  // Some steps wait for a few seconds only, which can be too short on a busy computer.
+  const again = jobs > 1 ? checks.filter(row => row.status === 'failed') : [];
+  for (const row of again) row.firstError = row.error;
+  await side(again, 1);
 }
 
 async function run(options, signal) {
@@ -234,7 +254,7 @@ async function run(options, signal) {
   const summary = {
     schema: 1, mode: options.list ? 'plan' : 'desktop', platform: process.platform,
     machine: machine(), osRelease: release(), node: process.version, workspaceRelease: version,
-    startedAt: new Date().toISOString(), timeoutMs: options.timeoutMs, checks
+    startedAt: new Date().toISOString(), timeoutMs: options.timeoutMs, jobs: options.jobs, checks
   };
   const started = performance.now();
   if (!options.list) {
@@ -243,7 +263,9 @@ async function run(options, signal) {
       if (!checks.some(row => !row.skip)) throw new Error('No runnable probes selected.');
       const binary = await realpath(options.binary);
       summary.binary = await identify(binary);
-      const config = { timeoutMs: options.timeoutMs, signal, verbose: options.verbose };
+      // The output of several at a time would mix. Write it when each one ends.
+      const alone = options.jobs === 1;
+      const config = { timeoutMs: options.timeoutMs, signal, verbose: options.verbose && alone };
       const preflight = await isolated(binary, ['--version'], config);
       if (preflight.code || preflight.reason || preflight.signal) throw new Error('Native version check failed.');
       summary.binary.release = preflight.stdout.trim().match(/^Code GPUI (\d+\.\d+\.\d+)$/)?.[1] ?? null;
@@ -252,7 +274,10 @@ async function run(options, signal) {
         signal.throwIfAborted();
         console.error('Checking ' + row.id);
         return isolated(binary, ['--smoke-test'], { ...config, flag: row.flag });
-      }, row => console.error(row.id + ' ' + row.status + (row.error ? ' (' + row.error + ')' : '')));
+      }, (row, result) => {
+        if (options.verbose && !alone) process.stderr.write(result.stdout + result.stderr);
+        console.error(row.id + ' ' + row.status + (row.error ? ' (' + row.error + ')' : ''));
+      }, options.jobs);
       signal.throwIfAborted();
       if ((await identify(binary)).sha256 !== summary.binary.sha256) throw new Error('Native executable changed during verification.');
       signal.throwIfAborted();

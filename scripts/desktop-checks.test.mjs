@@ -54,6 +54,9 @@ test('selection is exact, ordered and deduplicated, with only documented platfor
   assert.equal(selection('darwin').some(c => c.skip), false);
   assert.throws(() => selection('darwin', ['git'], ['GIT_PARTIAL']));
   assert.throws(() => parse(['--timeout-ms', 'NaN']));
+  assert.equal(parse([]).jobs, 1);
+  assert.equal(parse(['--jobs', '6']).jobs, 6);
+  for (const jobs of ['0', '17', '2.5', 'all']) assert.throws(() => parse(['--jobs', jobs]), /1–16/);
   for (const args of [['--area', 'gitt'], ['--probe', 'GIT_NOT_A_PROBE'], ['--probe', 'WAIT,'], ['--fake']]) {
     assert.equal(cli('--list', ...args).status, 1);
   }
@@ -166,6 +169,55 @@ test('fixture runs are serial, collect failures and skip only the specified case
   assert.deepEqual(done, [['GIT_MERGE', 'passed'], ['DEBUG_SOURCE', 'failed'], ['TEXTMATE', 'passed']]);
   assert.equal(totals('fixture', cases).desktopRuns, 0);
   assert.equal(totals('fixture', cases).verified, false);
+});
+
+test('several workflows run at a time, and one that cannot go on ends the run', async () => {
+  const cases = () => selection('win32', [], ['TEXTMATE', 'DEBUG_SOURCE', 'GIT_MERGE', 'WORKBENCH']);
+  let active = 0;
+  let most = 0;
+  const invoke = async row => {
+    most = Math.max(most, ++active);
+    await new Promise(done => setTimeout(done, 20));
+    active -= 1;
+    return { stdout: row.marker, stderr: '', code: 0, signal: null };
+  };
+  const rows = cases();
+  const done = [];
+  await execute(rows, invoke, row => done.push(row.id), 3);
+  assert.equal(most, 3);
+  assert.deepEqual(done.sort(), rows.map(row => row.id).sort());
+  assert.ok(rows.every(row => row.status === 'passed' && row.launched));
+
+  const stopped = cases();
+  const [first] = stopped;
+  await assert.rejects(execute(stopped, async row => {
+    if (row === first) throw new Error('No start');
+    return invoke(row);
+  }, undefined, 2), /No start/);
+  assert.equal(active, 0);
+  assert.deepEqual(stopped.map(row => row.status), ['pending', 'passed', 'pending', 'pending']);
+});
+
+test('a workflow that fails next to others runs again by itself', async () => {
+  const cases = () => selection('win32', [], ['TEXTMATE', 'DEBUG_SOURCE', 'GIT_MERGE']);
+  let active = 0;
+  const invoke = async row => {
+    const alone = ++active === 1;
+    await new Promise(done => setTimeout(done, 20));
+    active -= 1;
+    const works = row.id === 'TEXTMATE' || row.id === 'DEBUG_SOURCE' && alone;
+    return { stdout: works ? row.marker : '', stderr: '', code: 0, signal: null };
+  };
+  const rows = cases();
+  await execute(rows, invoke, undefined, 3);
+  const states = Object.fromEntries(rows.map(row => [row.id, [row.status, !!row.firstError]]));
+  assert.deepEqual(states, { GIT_MERGE: ['failed', true], DEBUG_SOURCE: ['passed', true], TEXTMATE: ['passed', false] });
+  assert.equal(totals('desktop', rows).repeated, 2);
+  assert.equal(totals('desktop', rows).verified, false);
+
+  const single = cases();
+  await execute(single, invoke);
+  assert.equal(totals('desktop', single).repeated, 0);
 });
 
 test('interruption cancels the active process and subsequent launches', async () => {
