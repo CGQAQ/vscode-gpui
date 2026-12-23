@@ -380,7 +380,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     if (doc?.model === model && doc.version === version && doc.file) await refresh(doc, true);
   }
 
-  async function showDebugSource({ uri, text, languageId, title, session, context, line, column, current }) {
+  async function showDebugSource({ uri, text, languageId, title, session, context, line, column, current, preserveFocus }) {
     const debug = { session, languageId, title };
     await adopt(uri, text, false, undefined, debug);
     const key = uri.toString();
@@ -392,7 +392,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     }
     const selection = line == null ? undefined
       : { startLineNumber: line, startColumn: column, endLineNumber: line, endColumn: column };
-    return show(uri, { selection, pinned: true }, title, context);
+    return show(uri, { selection, pinned: true, preserveFocus }, title, context);
   }
 
   async function endDebugSession(session, onlyUri) {

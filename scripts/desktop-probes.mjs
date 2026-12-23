@@ -212,6 +212,8 @@ export const probes = [
     'Verified breakpoints beside and inside of lines, in commands and in their list, one that waits for another, and all of them off.'],
   ['debug', 'DEBUG_VALUES', 'smoke/debug_values.rs',
     'Verified Variables, Watch and Call Stack with keys, values that stay open after a step, copies, and text from the editor.'],
+  ['debug', 'DEBUG_SESSION', 'smoke/debug_session.rs',
+    'Verified editors that are saved first, a restart in the same console, the focus at a stop, a program left running, and launch.json.'],
   ['debug', 'COMPOUND', 'smoke.rs',
     'Verified parallel DAP sessions, focus switching, independent stepping and compound stopAll.'],
   ['debug', 'CONTINUOUS', 'smoke.rs',

@@ -2585,6 +2585,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::search_category))
             .on_action(cx.listener(Self::extension_row_action))
             .on_action(cx.listener(Self::restart_debug_frame))
+            .on_action(cx.listener(Self::session_command))
             .on_action(cx.listener(Self::run_debug_cursor))
             .on_action(cx.listener(Self::run_menu))
             .on_action(cx.listener(Self::run_editor_title))

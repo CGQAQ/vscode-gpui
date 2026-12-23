@@ -76,6 +76,9 @@ impl Workbench {
             if let Some(target) = self.cursor_target(true, cx) {
                 menu = menu.menu("Jump to Cursor", Box::new(target));
             }
+            if self.debug.supports_targets {
+                menu = menu.menu("Step Into Target", Box::new(Cmd("debug.stepIntoTarget")));
+            }
         }
         if self.debug.status != Status::Idle {
             menu = menu.separator();

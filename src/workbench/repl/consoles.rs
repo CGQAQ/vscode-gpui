@@ -144,6 +144,24 @@ impl Consoles {
         }
     }
 
+    /// A program that starts again goes on in the console of the old one,
+    /// without its output but with the typed text and the history.
+    pub fn restart(&mut self, from: &str, to: &str) {
+        self.routes.remove(from);
+        self.routes.insert(to.to_owned(), to.to_owned());
+        let Some(item) = self.items.iter_mut().find(|c| c.live && c.id == from) else {
+            return;
+        };
+        to.clone_into(&mut item.id);
+        item.log = Transcript::default();
+        item.scroll.scroll_to_bottom();
+        for id in [&mut self.selected, &mut self.focused] {
+            if id.as_deref() == Some(from) {
+                *id = Some(to.to_owned());
+            }
+        }
+    }
+
     pub fn sync(&mut self, sessions: &[Session], selected: Option<&str>, focus_changed: bool) {
         let routes: BTreeMap<_, _> = sessions
             .iter()
@@ -237,6 +255,31 @@ mod tests {
             Some("alpha")
         );
         assert_eq!(c.neighbor(false).as_deref(), Some("b"));
+    }
+
+    #[test]
+    fn a_restarted_program_keeps_its_console_without_the_old_output() {
+        let mut c = Consoles::default();
+        c.sync(&[session("a", "a"), session("b", "b")], Some("a"), true);
+        c.append("a", "a", "old");
+        c.append("b", "b", "other");
+        c.current_mut().unwrap().history.record("alpha");
+        c.restart("a", "a2");
+        c.sync(&[session("a2", "a2"), session("b", "b")], Some("a2"), true);
+        assert!(c.output().is_empty());
+        assert_eq!(c.choices().len(), 2);
+        c.append("a2", "a2", "new");
+        c.append("a", "a", "late");
+        assert_eq!(c.output(), &["new"]);
+        assert_eq!(
+            c.current_mut().unwrap().history.step(true, "").as_deref(),
+            Some("alpha")
+        );
+        c.restart("a2", "a2");
+        assert!(c.output().is_empty());
+        c.append("a2", "a2", "again");
+        assert_eq!(c.output(), &["again"]);
+        assert_eq!(c.get("b").unwrap().log.lines, ["other"]);
     }
 
     #[test]

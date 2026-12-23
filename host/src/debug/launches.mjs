@@ -4,16 +4,17 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 // The native picker and task reviewer are shared by all debug groups. Only
 // serialize the interactive part of a launch. An adapter can wait for another
 // launch (including a child requested by an extension) before replying.
-export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }) {
+export function launchReviews({ pick, saveEditors, runDebugTask, dispatch, report, sessions }) {
   const pending = new Map();
   let tail = Promise.resolve(), closed = false;
 
   const valid = (parent, token) => !closed && !token.isCancellationRequested &&
     (parent == null || sessions.get(parent)?.stopping === false);
 
-  function review(parent, run) {
+  // The owner can cancel. It is the parent, or a session that restarts.
+  function review(parent, run, owner = parent) {
     const source = new CancellationTokenSource();
-    pending.set(source, parent);
+    pending.set(source, owner);
     const result = tail.then(async () => {
       try {
         if (!valid(parent, source.token)) return;
@@ -27,10 +28,35 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
     return result;
   }
 
-  function cancel(parent) {
-    for (const [source, owner] of pending) {
-      if (parent == null || owner === parent) source.cancel();
+  function cancel(owner) {
+    for (const [source, other] of pending) {
+      if (owner == null || owner === other) source.cancel();
     }
+  }
+
+  /** Run what a program needs first. A watcher that still runs is enough. */
+  async function before(group, refs, file, token, parent) {
+    for (const { folderUri, ref } of refs) {
+      if (ref == null) continue;
+      const key = JSON.stringify([folderUri, ref]);
+      if (group.watchers.get(key)?.isRunning()) continue;
+      const pre = await runDebugTask({ folderUri, file, phase: 'preLaunchTask', ref, token });
+      if (pre?.cleanup) {
+        group.cleanups.push(pre.cleanup);
+        group.watchers.set(key, pre);
+      }
+      if (!pre || !valid(parent, token)) return false;
+    }
+    return true;
+  }
+
+  /** Clean up after a program. The next one starts even if this fails. */
+  async function after(posts, token) {
+    for (const { folderUri, file, ref } of posts) {
+      if (ref != null) await runDebugTask({ folderUri, file, ref, phase: 'postDebugTask', token }).catch(report);
+      if (token.isCancellationRequested) return false;
+    }
+    return true;
   }
 
   async function finish(group) {
@@ -38,12 +64,7 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
     // tasks can be reviewed while that watcher continues to run.
     await Promise.all(group.cleanups.map(cleanup => cleanup().catch(report)));
     if (closed || !group.posts.length) return;
-    dispatch(review(undefined, async token => {
-      for (const post of group.posts) {
-        if (token.isCancellationRequested) break;
-        await runDebugTask({ ...post, phase: 'postDebugTask', token }).catch(report);
-      }
-    }));
+    dispatch(review(undefined, token => after(group.posts, token)));
   }
 
   async function start(event, begin) {
@@ -51,11 +72,13 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
     const result = await review(parent, async token => {
       // Providers can ignore cancellation. A stale preflight must never
       // hold the picker queue or acquire a task after its parent is gone.
+      if (event.saves ?? parent == null) await raceCancellation(saveEditors(), token);
+      if (!valid(parent, token)) return;
       const noDebug = event.options?.noDebug ?? sessions.get(parent)?.dto.configuration.noDebug;
       const plan = await raceCancellation(pick({ ...event, noDebug }, token), token);
       if (!plan || !valid(parent, token)) return;
       const group = {
-        members: new Set(), cleanups: [], posts: [], starting: true,
+        members: new Set(), restarting: new Set(), cleanups: [], watchers: new Map(), posts: [], starting: true,
         name: plan.name, stopAll: plan.stopAll, parent,
         managed: !!parent && event.options.lifecycleManagedByParent === true,
         mergeConsole: !!parent && event.options.repl === 'mergeWithParent',
@@ -70,15 +93,11 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
       };
       let committed = false;
       try {
-        for (const { folderUri, ref } of [
+        const refs = [
           { folderUri: plan.folderUri, ref: plan.preLaunchTask },
           ...plan.launches.map(({ folderUri, config }) => ({ folderUri, ref: config.preLaunchTask })),
-        ]) {
-          if (ref == null) continue;
-          const pre = await runDebugTask({ folderUri, file: event.file, phase: 'preLaunchTask', ref, token });
-          if (pre?.cleanup) group.cleanups.push(pre.cleanup);
-          if (!pre || !valid(parent, token)) return;
-        }
+        ];
+        if (!await before(group, refs, event.file, token, parent)) return;
         // Factories may have been disposed or replaced during preLaunchTask.
         for (const launch of plan.launches) launch.validateAdapter();
         // Install every session before releasing the queue, but await the
@@ -94,7 +113,7 @@ export function launchReviews({ pick, runDebugTask, dispatch, report, sessions }
   }
 
   return {
-    start, finish, cancel, review,
+    start, finish, cancel, review, before, after,
     shutdown() { closed = true; cancel(); },
   };
 }

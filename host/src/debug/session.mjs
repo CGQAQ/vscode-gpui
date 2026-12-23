@@ -69,6 +69,12 @@ export class Session {
   get frameId() { return this.#frame; }
   get dataToken() { return this.#dataSource?.token; }
   get supportsStepBack() { return this.#capabilities.supportsStepBack === true; }
+  get supportsRestart() { return this.#capabilities.supportsRestartRequest === true; }
+  get endsThreads() { return this.#capabilities.supportsTerminateThreadsRequest === true; }
+  get attached() { return this.dto.configuration.request === 'attach'; }
+  /** Whether the program can go on after debugging ends. An attached one always does. */
+  get detaches() { return this.attached || this.#capabilities.supportTerminateDebuggee === true; }
+  get suspends() { return this.detaches && this.#capabilities.supportSuspendDebuggee === true; }
   get supportsData() { return !!this.#capabilities.supportsDataBreakpoints; }
   get supportsFunctions() { return !!this.#capabilities.supportsFunctionBreakpoints; }
   get supportsLocations() { return this.configured && !!this.#capabilities.supportsBreakpointLocationsRequest; }
@@ -348,8 +354,11 @@ export class Session {
           if (this.#pendingTarget && !this.#capabilities[this.#pendingTarget.capability]) this.#pendingTarget.source.cancel();
           this.#publishFrameSupport();
         }
-        if (body.capabilities?.supportsSingleThreadExecutionRequests !== undefined ||
-            body.capabilities?.supportsStepBack !== undefined) this.#publishThreads();
+        if (['supportsSingleThreadExecutionRequests', 'supportsStepBack', 'supportsTerminateThreadsRequest']
+          .some(key => body.capabilities?.[key] !== undefined)) this.#publishThreads();
+        if (['supportTerminateDebuggee', 'supportSuspendDebuggee'].some(key => body.capabilities?.[key] !== undefined)) {
+          this.publish({ kind: 'sessionSupport' });
+        }
         if (this.#exception && hadInfo !== (this.#capabilities.supportsExceptionInfoRequest === true)) {
           if (hadInfo) {
             this.#exception.generation++;
@@ -445,7 +454,7 @@ export class Session {
     // A focus change replays the paused state, but only a fresh breakpoint
     // can automatically reveal Run and Debug.
     if (reason === 'breakpoint') this.publish({ kind: 'revealDebugView', breakpoint: true });
-    await this.#showThread(threadId);
+    await this.#showThread(threadId, true);
     if (!hitBreakpointIds && reason === 'breakpoint' && transition === this.#transition) {
       await this.#pointHit(undefined, this.#frames[0]);
     }
@@ -459,7 +468,7 @@ export class Session {
     }
   }
 
-  async #showThread(thread) {
+  async #showThread(thread, stopped = false) {
     const stop = this.#threads.stops.get(thread);
     if (!stop || this.#stopping) return;
     this.#clearFrame();
@@ -472,7 +481,8 @@ export class Session {
     await this.#focusThread();
     if (epoch !== this.#epoch) return;
     if (!await this.#loadFrames(stop.levels ?? PAGE_SIZE) || epoch !== this.#epoch) return;
-    if (this.#frames.length) await this.selectFrame(this.#frames.find(frame => frame.id === stop.frame)?.id ?? this.#frames[0].id);
+    const frame = this.#frames.find(frame => frame.id === stop.frame) ?? this.#frames[0];
+    if (frame) await this.selectFrame(frame.id, undefined, false, stopped);
   }
 
   // A different frame, thread, or a newer page can retire a pending
@@ -562,7 +572,8 @@ export class Session {
     return [...this.#sources.values()].find(source => source.uri.toString() === uri);
   }
 
-  async selectFrame(id, context, reveal = false) {
+  /** The window takes the focus only for a program that just stopped. */
+  async selectFrame(id, context, reveal = false, stopped = false) {
     if (context != null && context !== this.context) return;
     const frame = this.#frames.find(frame => frame.id === id);
     if (!this.#pauseId || !frame) return;
@@ -573,7 +584,7 @@ export class Session {
     stop.levels = Math.max(PAGE_SIZE, this.#frames.length);
     this.#variables.clear();
     this.#watches.clear();
-    this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context, more: this.#more, reveal });
+    this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context, more: this.#more, reveal, stopped });
     this.#publishFrameSupport();
     this.#publishConsole();
     if (this.focused()) await this.api.$acceptStackFrameFocus({
@@ -585,7 +596,7 @@ export class Session {
     this.#scopeLoad = this.#loadScopes(id, epoch);
     this.#showInlineFrame();
     await Promise.all([
-      source && this.revealSource(this, source, frame, () => this.#sources.get(id) === source),
+      source && this.revealSource(this, source, frame, () => this.#sources.get(id) === source, stopped),
       this.#scopeLoad,
     ]);
   }
@@ -860,6 +871,7 @@ export class Session {
     const paused = this.#threads.stops.has(id);
     if (action === 'thread' && paused && (id !== this.#thread || !this.context)) return this.#showThread(id);
     if (action === 'pauseThread' && !paused) return this.request('pause', { threadId: id });
+    if (action === 'terminateThread' && this.endsThreads) return this.request('terminateThreads', { threadIds: [id] });
     if (paused && this.#singleThread) {
       if (action === 'continueThread') return this.#resume('continue', id, true);
       if (action === 'reverseContinueThread') return this.#resume('reverseContinue', id, true, {}, revision);
@@ -979,11 +991,27 @@ export class Session {
     }
   }
 
-  stop(disconnect = true) {
-    return this.#stopped ??= this.#shutdown(disconnect);
+  /** The debugger starts its program again and keeps this session. */
+  async restart(config) {
+    this.dto.configuration = config;
+    this.#pendingTarget?.source.cancel();
+    await this.#continued({ allThreadsContinued: true });
+    if (this.#stopping) return;
+    await this.request('restart', { arguments: config });
+    if (!this.#stopping) void this.#refreshThreads();
   }
 
-  async #shutdown(disconnect) {
+  /** Extensions name the thread as the window does in its menus. */
+  endThread(threadId) {
+    const id = [...this.#threads.ids()].find(id => threadId === 'thread:' + this.id + ':' + id) ?? this.#thread;
+    if (this.endsThreads && id != null) return this.request('terminateThreads', { threadIds: [id] });
+  }
+
+  stop(disconnect = true, options) {
+    return this.#stopped ??= this.#shutdown(disconnect, options);
+  }
+
+  async #shutdown(disconnect, { leave = false, suspend = false, restart } = {}) {
     // Begin cleanup while setBreakpoints is still allowed. Bound it so a
     // disconnected or hung adapter cannot hold up Stop Debugging.
     const restore = disconnect && (this.cursor.key != null || this.cursor.restoring)
@@ -995,8 +1023,9 @@ export class Session {
     this.#invalidateFrame();
     if (disconnect) {
       if (restore) await raceTimeout(restore, 500);
-      const terminateDebuggee = this.dto.configuration.request === 'launch';
-      await this.request('disconnect', { terminateDebuggee }, 500).catch(() => {});
+      const args = { restart, terminateDebuggee: !this.attached && !leave };
+      if (suspend) args.suspendDebuggee = true;
+      await this.request('disconnect', args, 500).catch(() => {});
     }
     for (const finish of this.#pending.values()) finish(new Error('Debug session ended'));
     try {

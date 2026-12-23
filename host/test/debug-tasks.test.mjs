@@ -112,22 +112,17 @@ test('declining preLaunchTask prevents adapter creation and a retry requires fre
   await h.stop();
 });
 
-for (const [name, build, pattern] of [
-  ['nonzero exit', task('Build', { args: ['-e', 'process.exit(7)'] }), /Exit code 7/],
-  ['matched errors', task('Build', { problemMatcher: '$gcc', args: ['-e', "console.log('test.js:1:1: error: failed')"] }), /problem matcher/],
-]) {
-  test('debug launch aborted after ' + name, async t => {
-    const { h, start, finish } = await fixture(t, { preLaunchTask: 'Build' }, [build]);
-    await start();
-    h.result(await h.next('taskConfirm'), true);
-    await finish();
-    const notice = await h.next('message');
-    assert.equal(notice.level, 'warn');
-    assert.match(notice.text, pattern);
-    assert.deepEqual(await h.message(), { started: false, active: false });
-    await h.stop();
-  });
-}
+test('debug launch asks after a nonzero exit, and dismissing the question aborts', async t => {
+  const { h, start, finish } = await fixture(t, { preLaunchTask: 'Build' }, [task('Build', { args: ['-e', 'process.exit(7)'] })]);
+  await start();
+  h.result(await h.next('taskConfirm'), true);
+  await finish();
+  const question = await h.next('modalMessage');
+  assert.match(question.text, /exit code 7/);
+  h.result(question, undefined, false);
+  assert.deepEqual(await h.message(), { started: false, active: false });
+  await h.stop();
+});
 
 test('Stop Debugging cancels pending task consent and a late reply cannot start the adapter', async t => {
   const { h, start, finish } = await fixture(t, { preLaunchTask: 'Build' }, [task('Build')]);
@@ -236,8 +231,10 @@ test('debug launch fails on first-cycle diagnostics even while a watcher is stil
   })]);
   await start();
   h.result(await h.next('taskConfirm'), true);
-  assert.match((await finish()).error, /problem matcher/);
-  assert.match((await h.next('message')).text, /preLaunchTask/);
+  const question = await h.next('modalMessage');
+  assert.equal(question.text, "Errors exist after running preLaunchTask 'Watch'.");
+  h.result(question, 2);
+  await finish();
   assert.deepEqual(await h.message(), { started: false, active: false });
   await h.stop();
 });
@@ -258,12 +255,12 @@ test('Stop Debugging cancels a watcher still waiting for its first ready signal'
   await h.stop();
 });
 
-test('debug launch waits for a search matcher on the final unterminated line', async t => {
+test('debug launch waits for a search matcher on the final unterminated line, but trusts the exit code', async t => {
   const build = task('Build', {
     problemMatcher: { base: '$gcc', fileLocation: 'search' },
     args: ['-e', "process.stderr.write('index.c:1:1: error: build failed')"],
   });
-  const { h, second, start, finish } = await fixture(t, { preLaunchTask: 'Build' }, [build]);
+  const { h, second, start, finish, waitState } = await fixture(t, { preLaunchTask: 'Build' }, [build]);
   mkdirSync(join(second, 'src'));
   const path = join(second, 'src', 'index.c');
   writeFileSync(path, '');
@@ -271,7 +268,6 @@ test('debug launch waits for a search matcher on the final unterminated line', a
   h.result(await h.next('taskConfirm'), true);
   assert.equal((await finish()).code, 0);
   assert.equal((await h.next('diagnostics')).items[0].path, path);
-  assert.match((await h.next('message')).text, /problem matcher/);
-  assert.deepEqual(await h.message(), { started: false, active: false });
+  await waitState('running');
   await h.stop();
 });

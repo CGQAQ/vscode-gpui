@@ -1,0 +1,15 @@
+{
+  "name": "debug-session", "publisher": "test", "version": "1.0.0", "engines": { "vscode": "^1.90.0" },
+  "main": "extension.cjs", "activationEvents": ["*"],
+  "contributes": {
+    "commands": [
+      { "command": "session.seen", "title": "Seen Requests" },
+      { "command": "session.start", "title": "Start" }
+    ],
+    "debuggers": [{
+      "type": "session", "label": "Session Test", "languages": ["javascript"],
+      "initialConfigurations": [{ "type": "session", "request": "launch", "name": "Suggested", "program": "${file}" }]
+    }],
+    "breakpoints": [{ "language": "javascript" }]
+  }
+}

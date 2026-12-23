@@ -563,6 +563,25 @@ impl Workbench {
 
     /// Close the window, or show something else in it, once no work is lost.
     pub(super) fn leave(&mut self, next: Next, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(question) = self.debug_exit_question() else {
+            return self.leave_programs(next, w, cx);
+        };
+        let buttons = ["Stop Debugging", "Cancel"];
+        let answer = w.prompt(PromptLevel::Warning, question, None, &buttons, cx);
+        cx.spawn_in(w, async move |this, cx| {
+            let goes = answer.await == Ok(0);
+            let _ = this.update_in(cx, |app, w, cx| {
+                if goes {
+                    app.leave_programs(next, w, cx);
+                } else {
+                    stay(cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn leave_programs(&mut self, next: Next, w: &mut Window, cx: &mut Context<Self>) {
         if self.confirms(&next, w, cx) {
             let answer = ask_to_close(ends(w, cx), w, cx);
             cx.spawn_in(w, async move |this, cx| {

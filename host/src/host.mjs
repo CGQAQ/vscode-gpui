@@ -239,7 +239,9 @@ const terminals = createTerminals({
 const inputs = createInputResolver({ request, execute, send });
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
-  activeFile: docs.activeFile, userFile: join(dirname(settings.userFile), 'tasks.json'), send, request, report, dispatch });
+  activeFile: docs.activeFile, userFile: join(dirname(settings.userFile), 'tasks.json'), send, request, report, dispatch, ui,
+  setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
+  openFile: path => docs.showTextDocument(URI.file(path)), showProblems: () => execute('workbench.actions.view.problems') });
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request, watchEditors });
@@ -247,6 +249,13 @@ const testing = createTesting({ ext, activate, send, dispatch, request, menus, s
 const debug = createDebug({
   ext, init, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
   resolveInputs: inputs.resolve, runDebugTask: tasks.runDebugTask,
+  saveAll: () => saves.$saveAll(false),
+  async saveDraft() {
+    const tab = tabs.active(), doc = docs.activeDocument();
+    if (!tab?.isDirty || tab.input.uri?.scheme !== 'untitled') return;
+    if (doc?.draft) await docs.virtual.saveDraft(doc);
+    else await ui.saveAsPrompt({ kind: 'activeDraft' });
+  },
 });
 const themes = createThemes({ extensions: init.extensions.allExtensions, ext, settings, send, semanticTokens: docs.semanticTokens });
 // API commands live inside Code OSS and are not announced through
@@ -811,6 +820,7 @@ const events = {
     if (semantic.cancelProgress(event.id) || embeddings.cancelProgress(event.id)) return;
     if (speech.cancelProgress(event.id) || related.cancelProgress(event.id)) return;
     if (mcp.cancelProgress(event.id) || proxyAuth.cancelProgress(event.id)) return;
+    if (tasks.cancelProgress(event.id)) return;
     if (!downloads.cancel(event.id) && !profiles.cancelProgress(event.id)) return ui.events.cancelProgress(event);
   },
   async tabs(event) {

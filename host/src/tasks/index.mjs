@@ -1,6 +1,7 @@
+import { slowTask, startsAnyway } from './before-debug.mjs';
 import { identity, matchesTask, refreshTask, rememberTask } from './repeat.mjs';
 import { createHash } from 'node:crypto';
-import { relative } from 'node:path';
+import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
@@ -8,13 +9,16 @@ import { folderOrigin, taskFolder, unchanged, workspaceTasks } from './configura
 import { containingFolder, firstFolder } from '../workspace.mjs';
 import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
+import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
+import { localProgressId } from '../ui-native.mjs';
 import { finishWatchers, matchTask, prepareGroup, preparePlans, runGroup, stopGroup } from './dependencies.mjs';
 
+const READY = Symbol('ready');
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function createTasks({ ext, menus, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
-  userFile, send, request, report, dispatch: run }) {
+  userFile, send, request, report, dispatch: run, setting, ui, openFile, showProblems }) {
   const api = ext.ExtHostTask;
   const systems = createTaskSystems(api, workspace, menus);
   const providers = new Map();
@@ -24,7 +28,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   const groups = new Map();
   const aliases = new Map();
   const completed = new Map(), repeating = new Map(), panes = new Map();
-  let previous, generation = 0, lastFolderToken = 0;
+  let slow, previous, generation = 0, lastFolderToken = 0;
   const catalogs = new WeakMap();
   const definitions = new Map(extensions.flatMap(e => e.contributes?.taskDefinitions ?? [])
     .filter(d => typeof d?.type === 'string').map(d => [d.type, d.when]));
@@ -247,26 +251,63 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     const group = await prepare(task, { phase, file, token });
     if (!group) return false;
     const { job, done } = begin(group);
-    if (job.session) {
-      const ready = await Promise.race([job.session.promise.then(() => true), done.then(() => false)]);
-      if (ready) {
-        const cleanup = async () => {
-          await finishWatchers(job);
-          await done;
-        };
-        if (!disconnected && !job.cancelled && !token.isCancellationRequested) return { cleanup };
-        await cleanup();
-        return false;
-      }
-    }
-    const result = await done;
-    if (!result || result.cancelled || disconnected || token.isCancellationRequested) return false;
-    if (result.error || (result.code != null && result.code !== 0) || job.reviews.some(step => step.hasErrors)) {
+    if (phase !== 'preLaunchTask') {
+      const result = await done;
+      if (!result || result.cancelled || disconnected || token.isCancellationRequested) return false;
+      if (!failed(result, job)) return true;
       const reason = result.error || (result.code ? 'Exit code ' + result.code : 'Errors reported by a problem matcher.');
       warn(new Error(phase + ' “' + task.name + '” failed. ' + reason));
       return false;
     }
-    return true;
+    const cancelled = () => disconnected || job.cancelled || token.isCancellationRequested;
+    const isReady = job.session?.promise.then(() => READY);
+    const waits = setting('debug.hideSlowPreLaunchWarning') === true ? undefined
+      : slowTask(task.name, { progress: ui.services.MainThreadProgress, id: localProgressId(), request, source: new CancellationTokenSource() });
+    slow = waits;
+    let result;
+    try {
+      result = await Promise.race([done, isReady, waits?.answer].filter(Boolean));
+    } finally {
+      waits?.dispose();
+      if (slow === waits) slow = undefined;
+    }
+    if (result === READY) {
+      const cleanup = async () => {
+        await finishWatchers(job);
+        await done;
+      };
+      const starts = !cancelled() && (!hasErrors(job) || await decide(task, { hasErrors: true }, token));
+      if (starts && !cancelled()) return { cleanup, isRunning: () => groups.has(job.run) };
+      await cleanup();
+      return false;
+    }
+    if (result?.starts != null) {
+      // The user does not want to wait. The task goes on beside the program.
+      if (result.starts && !cancelled()) {
+        dispatch(done);
+        return true;
+      }
+      await stopGroup(job);
+      if (result.configures) await configure(task);
+      return false;
+    }
+    if (!result || result.cancelled || cancelled()) return false;
+    // Code - OSS trusts the exit code more than the messages.
+    if (!result.error && (result.code === 0 || !failed(result, job))) return true;
+    return await decide(task, { ...result, hasErrors: hasErrors(job) }, token) && !cancelled();
+  }
+
+  const hasErrors = job => job.reviews.some(step => step.hasErrors || step.readyErrors);
+  const failed = (result, job) => result.error || (result.code != null && result.code !== 0) || hasErrors(job);
+
+  function decide(task, result, token) {
+    return startsAnyway(task.name, result, { mode: setting('debug.onTaskErrors'), ask: ui.modalMessage, showProblems, token });
+  }
+
+  function configure(task) {
+    const file = task.source.scope === TaskScope.Workspace && workspace.configuration?.fsPath;
+    const folder = taskFolder(task, workspace)?.uri ?? firstFolder(workspace);
+    return openFile(file || join(folder.fsPath, '.vscode', 'tasks.json')).catch(report);
   }
 
   // Look up the exact run before waiting for a picker. A stale click must
@@ -454,6 +495,12 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
 
   return {
     choose, runDebugTask,
+    /** The button in the status bar while a program waits for its task. */
+    cancelProgress(id) {
+      if (!slow || slow.id !== id) return false;
+      dispatch(slow.choose());
+      return true;
+    },
     workspaceChanged() {
       // Keep already-running processes alive. Discard stale pickers and
       // handles, and never apply a pending approval to another folder.

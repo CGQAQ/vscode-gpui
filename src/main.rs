@@ -135,7 +135,10 @@ fn main() -> Result<()> {
                         Some("!Running")
                     } else if id == "debug.pause" {
                         Some("Running")
-                    } else if id == "debug.stepIn" {
+                    } else if matches!(
+                        id,
+                        "debug.stepIn" | "debug.stepIntoTarget" | "debug.restart"
+                    ) {
                         Some("Debugging")
                     } else if id.starts_with("workbench.action.editor.") && id.ends_with("Change") {
                         // A comparison has its own commands with these keys.

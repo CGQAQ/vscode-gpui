@@ -21,6 +21,7 @@ fn matches_target(target: &SaveTarget, tab: &Tab) -> bool {
             .binary()
             .is_some_and(|b| &b.path == path && &b.pane.id == id && b.revision == *revision),
         SaveTarget::Untitled => tab.doc().is_some_and(|d| d.path.is_none() && d.dirty()),
+        SaveTarget::ActiveDraft => false,
     }
 }
 
@@ -47,7 +48,18 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.prompt_workspace_save(target, Reason::Extension(request), window, cx);
+        let reason = Reason::Extension(request);
+        if !matches!(target, SaveTarget::ActiveDraft) {
+            return self.prompt_workspace_save(target, reason, window, cx);
+        }
+        let tab = self.tabs.get(self.active).filter(|tab| tab.dirty());
+        match tab.and_then(Tab::save_target) {
+            Some(target) => {
+                let source = self.save_source(self.active);
+                self.prompt_destinations(vec![(target, source)], reason, window, cx);
+            }
+            None => self.reply(request, true, Value::Null),
+        }
     }
 
     pub(in crate::workbench) fn prompt_workspace_save(

@@ -229,6 +229,7 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
 
     async function resolveLaunch({ config, folder, inputs }) {
       const type = config.type;
+      const name = config.name, original = JSON.stringify(config);
       // Configuration providers see Run Without Debugging before they
       // substitute variables, as does the final DAP launch or attach.
       if (noDebug === true) config.noDebug = true;
@@ -281,6 +282,14 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
       const factory = adapterFor(type);
       return {
         config, folderUri: folder?.uri,
+        source: { requested: name, folderUri: folder?.uri },
+        /** Whether the file has another configuration with this name by now. */
+        isChanged() {
+          const file = folder ? join(folder.uri.fsPath, '.vscode', 'launch.json') : workspace.configuration?.fsPath;
+          if (!name || !file || typeof requested === 'object') return false;
+          const found = configurations(file, !folder).configurations?.find(item => item?.name === name);
+          return !!found && JSON.stringify(platformOptions(found)) !== original;
+        },
         validateAdapter() {
           if (!types.has(type) || adapterFor(type) !== factory) {
             throw new Error('Debug adapter changed during launch for ' + type + '. Start debugging again.');

@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.406.0
+
+Press **Ctrl+Shift+F5** to start the running program again. Its tasks run once more, the console is emptied, and the other programs of a compound go on. After a change to the configuration in `launch.json` it runs the new one. The [debugging guide](docs/debugging.md#start-restart-and-leave-a-program) explains it.
+
+An attached program now has **Disconnect** in place of **Stop** in the toolbar, and goes on without the debugger. **Disconnect and Suspend** leaves it paused, and **Terminate Thread** ends one thread, where the debugger can do so.
+
+Changed editors are saved before a program starts, so what you see is what runs. `debug.saveBeforeStart` turns this off, also for one language.
+
+If the task before a program fails, Code GPUI asks whether to start it anyway. `debug.onTaskErrors` answers in advance. A task that takes longer than ten seconds shows a notice in the status bar with a way to go on without it.
+
+**Open 'launch.json'** goes to the configuration that ran last, and writes the file if there is none.
+
+Choose whether a stop takes the focus with `debug.focusEditorOnBreak` and `debug.focusWindowOnBreak`, and what happens at the end with `debug.openExplorerOnEnd`, `debug.closeReadonlyTabsOnEnd` and `debug.confirmOnExit`.
+
 ## 0.405.0
 
 Run **Snooze Inline Suggestions** to have no grey text from extensions for a while. Choose from 1 to 60 minutes or type a time. **Cancel Snooze Inline Suggestions** ends the break early, and **Trigger Inline Suggestion** still works in it.

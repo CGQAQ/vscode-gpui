@@ -645,6 +645,14 @@ export async function setup(workspace, roots, report) {
   defaults['debug.gutterMiddleClickAction'] = 'logpoint';
   defaults['debug.showBreakpointsInOverviewRuler'] = false;
   defaults['debug.showInlineBreakpointCandidates'] = true;
+  defaults['debug.focusWindowOnBreak'] = true;
+  defaults['debug.focusEditorOnBreak'] = true;
+  defaults['debug.openExplorerOnEnd'] = false;
+  defaults['debug.closeReadonlyTabsOnEnd'] = false;
+  defaults['debug.onTaskErrors'] = 'prompt';
+  defaults['debug.hideSlowPreLaunchWarning'] = false;
+  defaults['debug.saveBeforeStart'] = 'allEditorsInActiveGroup';
+  defaults['debug.confirmOnExit'] = 'never';
   const resourceKeys = new Set([
     ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
     ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
@@ -656,6 +664,7 @@ export async function setup(workspace, roots, report) {
     'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',
     'editor.guides.indentation', 'editor.guides.highlightActiveIndentation', 'editor.wordSeparators',
     'editor.occurrencesHighlight', 'editor.occurrencesHighlightDelay', 'editor.occurrencesHighlightFromAllProviders',
+    'debug.saveBeforeStart',
     'editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines',
   ]);
   const languages = new Set(['plaintext', 'javascript', 'typescript', 'python', 'rust', 'json', 'markdown',

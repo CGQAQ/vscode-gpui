@@ -2621,6 +2621,58 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "debug.focusEditorOnBreak",
+        title: "Debug · Focus Editor on Break",
+        help: "Move the focus to the editor when a program stops.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "debug.focusWindowOnBreak",
+        title: "Debug · Focus Window on Break",
+        help: "Bring the window to the front when a program stops.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "debug.openExplorerOnEnd",
+        title: "Debug · Open Explorer on End",
+        help: "Show the Explorer in the side bar after the last program ends.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "debug.closeReadonlyTabsOnEnd",
+        title: "Debug · Close Read-only Tabs on End",
+        help: "Close the tabs with source from the debugger when its program ends.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "debug.saveBeforeStart",
+        title: "Debug · Save Before Start",
+        help: "Choose which changed editors to save before a program starts. Untitled counts only for the active editor.",
+        values: &[
+            "allEditorsInActiveGroup",
+            "nonUntitledEditorsInActiveGroup",
+            "none",
+        ],
+    },
+    Setting {
+        key: "debug.onTaskErrors",
+        title: "Debug · On Task Errors",
+        help: "Choose what happens when the task before a program fails.",
+        values: &["prompt", "debugAnyway", "showErrors", "abort"],
+    },
+    Setting {
+        key: "debug.hideSlowPreLaunchWarning",
+        title: "Debug · Hide Slow Pre-Launch Warning",
+        help: "Say nothing when the task before a program takes longer than ten seconds.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "debug.confirmOnExit",
+        title: "Debug · Confirm on Exit",
+        help: "Ask before a window closes or shows something else while its programs run.",
+        values: &["never", "always"],
+    },
+    Setting {
         key: "debug.showInlineBreakpointCandidates",
         title: "Debug · Show Inline Breakpoint Candidates",
         help: "While debugging, show the other places on a line with a breakpoint where the debugger can stop.",

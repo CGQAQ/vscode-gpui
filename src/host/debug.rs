@@ -206,7 +206,7 @@ pub struct Variable {
     pub lazy: bool,
 }
 
-#[derive(Debug, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Status {
     #[default]
@@ -224,7 +224,7 @@ pub struct Thread {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct Session {
     #[serde(default)]
     pub compact: bool,
@@ -245,6 +245,15 @@ pub struct Session {
     pub managed: bool,
     #[serde(default, rename = "loadedSources")]
     pub loaded_sources: bool,
+    /// The program ran before the debugger came.
+    #[serde(default)]
+    pub attached: bool,
+    /// The program can go on without the debugger.
+    #[serde(default)]
+    pub detaches: bool,
+    /// The program can stay paused without the debugger.
+    #[serde(default)]
+    pub suspends: bool,
     pub id: String,
     pub name: String,
     pub status: Status,
@@ -273,6 +282,12 @@ pub enum Update {
     RevealConsole,
     RevealDebugView,
     HideConsole,
+    ShowExplorer,
+    /// The program runs again, in the same session or in a new one.
+    Restarted {
+        from: String,
+        to: String,
+    },
     ToggleConsole,
     SelectConsole,
     NextConsole,
@@ -305,6 +320,9 @@ pub enum Update {
         single_thread: bool,
         #[serde(default, rename = "stepBack")]
         step_back: bool,
+        /// The debugger can end single threads.
+        #[serde(default)]
+        ends: bool,
         rows: Vec<Thread>,
     },
     Points {
@@ -363,6 +381,9 @@ pub enum Update {
         more: bool,
         #[serde(default)]
         reveal: bool,
+        /// The program just stopped. The user did not choose this frame.
+        #[serde(default)]
+        stopped: bool,
         selected: i64,
         context: String,
     },

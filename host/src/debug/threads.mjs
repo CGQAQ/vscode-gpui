@@ -28,7 +28,7 @@ export class Threads {
     }
     this.#session.publish({
       kind: 'threads', session: this.#session.id, revision: ++this.#revision, selected, singleThread,
-      stepBack: this.#session.supportsStepBack, rows,
+      stepBack: this.#session.supportsStepBack, ends: this.#session.endsThreads, rows,
     });
   }
 
@@ -36,6 +36,7 @@ export class Threads {
     return this.#revision === revision && this.#names.has(id);
   }
 
+  ids() { return this.#names.keys(); }
   get first() { return this.#names.keys().next().value; }
   get firstPaused() { return this.stops.keys().next().value; }
   get firstRunning() { return [...this.#names.keys()].find(id => !this.stops.has(id)); }

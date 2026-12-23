@@ -1,0 +1,66 @@
+const vscode = require('vscode');
+
+// Reports each request as "name: request {arguments}", in the order in which
+// all programs got them. The configuration has the capabilities.
+const seen = [];
+let live = 0;
+function adapter({ configuration, name }) {
+  const emitter = new vscode.EventEmitter();
+  let seq = 0, threads = [{ id: 1, name: 'main' }, { id: 2, name: 'worker' }];
+  live++;
+  const send = message => emitter.fire({ seq: ++seq, ...message });
+  const event = (name, body) => send({ type: 'event', event: name, body });
+  const stop = threadId => event('stopped', { reason: 'entry', threadId });
+  return {
+    onDidSendMessage: emitter.event,
+    handleMessage(message) {
+      const { command, arguments: args } = message;
+      const respond = body => send({ type: 'response', request_seq: message.seq, command, success: true, body });
+      if (['disconnect', 'restart', 'terminateThreads', 'launch', 'attach', 'setBreakpoints'].includes(command)) {
+        const { restart, terminateDebuggee, suspendDebuggee, threadIds, arguments: again, breakpoints } = args;
+        const lines = breakpoints?.map(bp => bp.line);
+        seen.push([name + ' ' + command, { restart, terminateDebuggee, suspendDebuggee, threadIds,
+          value: again?.value ?? args.value, lines }]);
+      }
+      switch (command) {
+        case 'initialize':
+          if (configuration.fails && live > 1 && seen.length > configuration.fails) {
+            return send({ type: 'response', request_seq: message.seq, command, success: false, message: 'Broken' });
+          }
+          respond({ supportsConfigurationDoneRequest: true, ...configuration.can });
+          return event('initialized');
+        case 'launch':
+        case 'attach':
+          respond({});
+          return configuration.stops && stop(1);
+        case 'threads': return respond({ threads });
+        case 'stackTrace':
+          return respond({ stackFrames: [{ id: 1, name: 'main', line: 1, column: 1, source: { path: configuration.program } }] });
+        case 'scopes': return respond({ scopes: [] });
+        case 'setBreakpoints': return respond({ breakpoints: args.breakpoints.map((bp, id) => ({ id, verified: true, ...bp })) });
+        case 'restart':
+          respond({});
+          return stop(1);
+        case 'terminateThreads':
+          respond({});
+          threads = threads.filter(({ id }) => !args.threadIds.includes(id));
+          return args.threadIds.forEach(threadId => event('thread', { reason: 'exited', threadId }));
+        case 'disconnect': return respond({});
+        default: return respond({});
+      }
+    },
+    dispose() { live--; },
+  };
+}
+
+exports.activate = context => {
+  const show = value => vscode.window.showInformationMessage(JSON.stringify(value));
+  context.subscriptions.push(
+    vscode.debug.registerDebugAdapterDescriptorFactory('session', {
+      createDebugAdapterDescriptor: session => new vscode.DebugAdapterInlineImplementation(adapter(session)),
+    }),
+    vscode.commands.registerCommand('session.seen', () => show({ seen: seen.splice(0), live })),
+    vscode.commands.registerCommand('session.start', (config, options) =>
+      vscode.debug.startDebugging(vscode.workspace.workspaceFolders[0], config, options).then(ok => show({ ok }))),
+  );
+};

@@ -1044,7 +1044,7 @@ impl Workbench {
     }
 
     pub(super) fn should_close(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
-        if self.confirms(&Next::Close, w, cx) {
+        if self.debug_exit_question().is_some() || self.confirms(&Next::Close, w, cx) {
             self.leave(Next::Close, w, cx);
             return false;
         }

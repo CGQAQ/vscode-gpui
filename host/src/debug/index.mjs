@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { launchReviews } from './launches.mjs';
+import { launchFiles } from './launch-file.mjs';
+import { restarts } from './restarts.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { ExecutableDebugAdapter } from 'vs/workbench/contrib/debug/node/debugAdapter.js';
 import { filePath } from '../documents.mjs';
@@ -15,7 +17,7 @@ import { GeneratedSource, generatedSources } from './generated.mjs';
 import { debugSources } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
 
-export function createDebug({ ext, init, configuration, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask, menus }) {
+export function createDebug({ ext, init, configuration, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask, menus, saveAll, saveDraft }) {
   const api = ext.ExtHostDebugService;
   const terminals = debugTerminals({ send, request, workspace });
   const providers = new Map();
@@ -23,7 +25,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const sessions = new Map();
   const exceptions = exceptionFilters(sessions);
   const generated = generatedSources({ sessions, docs, breakpoints, change, dispatch, sync, notifyPoints });
-  const sources = debugSources({ docs, send, request, init, sessions });
+  const sources = debugSources({ docs, send, request, init, sessions, setting });
   const adapters = new Map();
   const extensions = init.extensions.allExtensions;
   const visualizers = debugVisualizers({ api, extensions, menus, request, activate, dispatch, send, report });
@@ -43,9 +45,17 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     contributions: extensions.flatMap(item => item.contributes?.breakpoints || []), menus, breakpoints,
     active: () => active, change, sync, group: bp => pointGroup(bp), resend, notify: notifyPoints, publish,
   });
-  const reviews = launchReviews({ pick, runDebugTask, dispatch, report, sessions });
+  const reviews = launchReviews({ pick, saveEditors, runDebugTask, dispatch, report, sessions });
   const groups = new Map();
   let active, counter = 0, firstSession = true;
+  const restarting = restarts({
+    sessions, groups, reviews, pick, begin, publish, saveEditors, changed: settle, isActive: session => active === session,
+    endSessions: (session, how) => stopSessions([session], { how }), rearm(session) {
+      files.rearm(session, breakpoints.keys());
+      return resend(session);
+    },
+  });
+  const launchFile = launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting });
 
   // Each DAP request replaces its own set. Data and function breakpoints
   // have no source path, but must never be sent or invalidated together.
@@ -232,11 +242,13 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   function notifySessions() {
     updateContext();
     publish({
-      kind: 'sessions', selected: active?.id,
-      sessions: [...sessions.values()].map(session => {
-        const { id, label, status, reason, loaded } = session;
+      kind: 'sessions', selected: (active ?? restarting.active())?.id,
+      sessions: [...sessions.values(), ...restarting.rows()].map(session => {
+        const { id, label, reason, loaded, attached, detaches, suspends } = session;
+        const status = sessions.has(id) ? session.status : 'starting';
         const group = groups.get(session);
         return { id, name: label, status, reason, loadedSources: loaded.available(), console: consoleOwner(session),
+          attached, detaches, suspends,
           group: group.id, groupName: group.name, stopAll: group.stopAll,
           parent: sessions.has(group.parent) ? group.parent : undefined, managed: group.managed,
           ...group.presentation, noDebug: session.dto.configuration.noDebug === true };
@@ -244,9 +256,18 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     });
   }
 
-  function setting(key) {
+  function setting(key, language) {
     const { defaults, userLocal, workspace } = configuration;
-    return defaults.merge(userLocal, workspace).getValue(key);
+    const values = defaults.merge(userLocal, workspace);
+    return (language ? values.override(language) : values).getValue(key);
+  }
+
+  /** The program should be the one on the screen. */
+  async function saveEditors() {
+    const mode = setting('debug.saveBeforeStart', docs.activeDocument()?.languageId);
+    if (mode === 'none') return;
+    await saveAll();
+    if (mode !== 'nonUntitledEditorsInActiveGroup') await saveDraft();
   }
 
   // Nothing tells this program about a screen reader, only the setting does.
@@ -265,7 +286,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       }
       return;
     }
-    if (update.kind === 'sourceSupport') return notifySessions();
+    if (update.kind === 'sourceSupport' || update.kind === 'sessionSupport') return notifySessions();
     if (update.kind === 'sourceRemoved') return publish(update);
     if (update.kind === 'state') notifySessions();
     if (update.kind === 'threads' && session === active) updateContext();
@@ -339,39 +360,56 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     return result;
   }
 
-  function stopSessions(targets, disconnected) {
-    const stopping = new Set(targets);
+  function stopSessions(targets, { disconnected, how } = {}) {
+    const chosen = new Set(targets), stopping = new Set(chosen);
     for (const session of stopping) {
       reviews.cancel(session.id);
+      if (!how?.restart) reviews.cancel(session);
       const group = groups.get(session);
-      if (group?.stopAll) for (const member of group.members) stopping.add(member);
+      if (group?.stopAll && !how?.restart) for (const member of group.members) stopping.add(member);
       for (const child of dependents(session)) stopping.add(child);
     }
-    return Promise.all([...stopping].map(session => session.stop(session !== disconnected)));
+    return Promise.all([...stopping].map(session =>
+      session.stop(session !== disconnected, chosen.has(session) ? how : undefined)));
   }
 
-  function stop(id, wholeGroup = false) {
-    if (!id) {
-      reviews.cancel();
-      return stopSessions(sessions.values());
-    }
-    let session = sessions.get(id);
-    if (!session) return;
-    // A managed subsession delegates an explicit stop to its parent.
-    while (groups.get(session).managed) {
+  /** A managed subsession leaves its fate to its parent. */
+  function manager(session) {
+    while (groups.get(session)?.managed) {
       const parent = sessions.get(session.dto.parent);
       if (!parent) break;
       session = parent;
     }
-    return stopSessions(wholeGroup ? groups.get(session).members : [session]);
+    return session;
+  }
+
+  function stop(id, { wholeGroup = false, how } = {}) {
+    if (!id) {
+      reviews.cancel();
+      return stopSessions(sessions.values());
+    }
+    const between = restarting.find(id);
+    if (between) return reviews.cancel(between);
+    const session = sessions.get(id);
+    if (!session) return;
+    const owner = manager(session);
+    return stopSessions(wholeGroup ? groups.get(owner).members : [owner], { how });
+  }
+
+  /** Without a running program this starts one, as in Code - OSS. */
+  function restart(id, event) {
+    const session = sessions.get(id);
+    if (session) return restarting.restart(manager(session));
+    if (!sessions.size && !restarting.rows().length) return start({ ...event, startedByUser: true });
   }
 
   // Failure of a new adapter cannot roll back unrelated launches. A transport
   // that has already disconnected must not receive another disconnect request.
   async function adapterFailed(session, error, configuring = false) {
     const group = groups.get(session);
-    const targets = configuring || group.starting ? group.members : [session];
-    await stopSessions(targets, configuring ? undefined : session);
+    // Other members of a group outlive one that cannot start again.
+    const targets = !session.isAgain && (configuring || group.starting) ? group.members : [session];
+    await stopSessions(targets, { disconnected: configuring ? undefined : session });
     throw error;
   }
 
@@ -386,26 +424,42 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     const expired = [...breakpoints.values()].filter(bp => bp.owner === session.id).map(bp => bp.id);
     if (expired.length) dispatch(change([], expired));
     if (launched && session.dto.configuration.postDebugTask != null) {
-      group.posts.push({ folderUri: session.dto.folderUri, file, ref: session.dto.configuration.postDebugTask });
+      group.posts.push({ session, folderUri: session.dto.folderUri, file, ref: session.dto.configuration.postDebugTask });
     }
-    const siblings = group.stopAll ? [...group.members] : [];
+    const restarts = restarting.has(session);
+    if (restarts) groups.set(session, group);
+    const siblings = group.stopAll && !restarts ? [...group.members] : [];
     const cascade = [...siblings, ...dependents(session)].filter(other => !other.stopping);
     if (cascade.length) dispatch(stopSessions(cascade));
-    if (!group.members.size) dispatch(reviews.finish(group));
+    if (!group.members.size && !group.restarting.size) dispatch(reviews.finish(group));
     if (active === session) active = undefined;
-    if (sessions.size && !active) {
+    if (sessions.size && !active && !restarts) {
       const next = [...recent].reverse().find(other => !other.stopping)
         ?? [...sessions.values()].find(other => !other.stopping);
       if (next) dispatch(focus(next));
     }
     notifySessions();
-    if (!sessions.size) {
-      if (setting('debug.console.closeOnEnd') === true) {
-        publish({ kind: 'hideConsole' });
-      }
-      publish({ kind: 'state', name: session.dto.name, status: 'idle' });
-      notifyPoints();
-    }
+    if (restarts) {
+      if (restarting.wasActive(session)) publish({ kind: 'state', name: session.label, status: 'starting' });
+    } else if (!sessions.size && !restarting.rows().length) allEnded(session);
+  }
+
+  function allEnded(session) {
+    if (setting('debug.openExplorerOnEnd') === true) publish({ kind: 'showExplorer' });
+    if (setting('debug.console.closeOnEnd') === true) publish({ kind: 'hideConsole' });
+    publish({ kind: 'state', name: session.dto.name, status: 'idle' });
+    notifyPoints();
+  }
+
+  /** A restart is over. Without a new program its session ends only now. */
+  function settle(session, group, isGone) {
+    if (!group.members.size && !group.restarting.size) dispatch(reviews.finish(group));
+    if (!isGone) return;
+    groups.delete(session);
+    const next = !active && [...recent].reverse().find(other => !other.stopping);
+    if (next) dispatch(focus(next));
+    notifySessions();
+    if (!sessions.size && !restarting.rows().length) allEnded(session);
   }
 
   // Display names must distinguish repeated launches without changing the
@@ -417,74 +471,88 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   }
 
   function start(event, destination) {
-    return reviews.start(event, async (group, launches) => {
-      const members = launches.map(launch => {
-        const session = new Session({
-          api, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
-          focused: () => active === session,
-          setInlineFrame: frame => {
-            if (active === session) docs.inlayHints.setInlineFrame(frame);
-          },
-          startChild: args => start({
-            requested: childConfiguration(session.dto, args), folderUri: session.dto.folderUri,
-            options: { parentSessionID: session.id }, file: docs.activeFile(),
-          }),
-          publish: update => updateSession(session, update),
-          breakpointEvent: body => breakpointEvent(session, body),
-          syncSource: key => sync(session, key),
-          pointHit: (ids, frame) => files.hit(session, ids, frame),
-          showsLazy,
-          configure: () => resend(session),
-          ended: launched => ended(session, group, launched, event.file),
-        });
-        if (group.parent) session.dto.parent = group.parent;
-        label(session);
-        group.id ??= session.id;
-        group.members.add(session);
-        groups.set(session, group);
-        sessions.set(session.id, session);
-        adapters.set(session.handle, session);
-        return session;
+    return reviews.start(event, (group, launches) => begin(event, group, launches, { destination }));
+  }
+
+  async function begin(event, group, launches, { destination, replaces } = {}) {
+    const members = launches.map(launch => {
+      const session = new Session({
+        api, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
+        focused: () => active === session,
+        setInlineFrame: frame => {
+          if (active === session) docs.inlayHints.setInlineFrame(frame);
+        },
+        startChild: args => start({
+          requested: childConfiguration(session.dto, args), folderUri: session.dto.folderUri,
+          options: { parentSessionID: session.id }, file: docs.activeFile(),
+        }),
+        publish: update => updateSession(session, update),
+        breakpointEvent: body => breakpointEvent(session, body),
+        syncSource: key => sync(session, key),
+        pointHit: (ids, frame) => files.hit(session, ids, frame),
+        showsLazy,
+        configure: () => resend(session),
+        ended: launched => ended(session, group, launched, event.file),
       });
-      if (active) {
-        dispatch(api.$acceptStackFrameFocus(undefined));
-        dispatch(api.$acceptDebugSessionActiveChanged(undefined));
-      }
-      select(members[0]);
-      if (destination) active.cursor.begin(destination);
-      try {
-        // Inline adapters can send initialized synchronously and can wait
-        // for a peer to start. Register every handle before invoking them.
-        const results = await Promise.all(members.map(async session => {
-          try {
-            if (!await session.start()) return false;
-            // A declined review or failed launch cannot consume the first
-            // session. Showing the panel must not move keyboard focus.
-            const { defaults, userLocal, workspace } = configuration;
-            const mode = session.dto.configuration.internalConsoleOptions ||
-              defaults.merge(userLocal, workspace).getValue('debug.internalConsoleOptions');
-            if (mode === 'openOnSessionStart' || (firstSession && mode === 'openOnFirstSessionStart')) {
-              publish({ kind: 'revealConsole' });
-            }
-            firstSession = false;
-            return true;
-          } catch (error) {
-            if (session.stopping) return false;
-            throw error;
-          }
-        }));
-        return results.every(Boolean);
-      } catch (error) {
-        await stopSessions(group.members);
-        throw error;
-      } finally {
-        group.starting = false;
-      }
+      if (group.parent) session.dto.parent = group.parent;
+      session.isAgain = !!replaces;
+      restarting.remember(session, launch, event);
+      label(session);
+      group.id ??= session.id;
+      group.members.add(session);
+      groups.set(session, group);
+      sessions.set(session.id, session);
+      adapters.set(session.handle, session);
+      return session;
     });
+    const takesFocus = !replaces || restarting.wasActive(replaces) || !active;
+    if (replaces) {
+      groups.delete(replaces);
+      restarting.replaced(replaces);
+      publish({ kind: 'restarted', from: replaces.id, to: members[0].id });
+    }
+    if (active && takesFocus) {
+      dispatch(api.$acceptStackFrameFocus(undefined));
+      dispatch(api.$acceptDebugSessionActiveChanged(undefined));
+    }
+    if (takesFocus) select(members[0]);
+    if (destination) active.cursor.begin(destination);
+    try {
+      // Inline adapters can send initialized synchronously and can wait
+      // for a peer to start. Register every handle before invoking them.
+      const results = await Promise.all(members.map(async session => {
+        try {
+          if (!await session.start()) return false;
+          // A declined review or failed launch cannot consume the first
+          // session. Showing the panel must not move keyboard focus.
+          const { defaults, userLocal, workspace } = configuration;
+          const mode = session.dto.configuration.internalConsoleOptions ||
+            defaults.merge(userLocal, workspace).getValue('debug.internalConsoleOptions');
+          if (mode === 'openOnSessionStart' || (firstSession && mode === 'openOnFirstSessionStart')) {
+            publish({ kind: 'revealConsole' });
+          }
+          firstSession = false;
+          return true;
+        } catch (error) {
+          if (session.stopping) return false;
+          throw error;
+        }
+      }));
+      return results.every(Boolean);
+    } catch (error) {
+      await stopSessions(replaces ? members : group.members);
+      throw error;
+    } finally {
+      group.starting = false;
+    }
   }
 
   async function action(event) {
-    if (event.sessionId && event.sessionId !== active?.id) return;
+    if (event.sessionId && event.sessionId !== active?.id) {
+      // Only stopping works while a program starts again.
+      const stops = ['stop', 'stopGroup', 'disconnect', 'disconnectAndSuspend'].includes(event.action);
+      return stops && restarting.find(event.sessionId) ? stop(event.sessionId) : undefined;
+    }
     switch (event.action) {
       // A file move resynchronizes source locations only.
       case 'sync': return files.restore(event.points);
@@ -556,13 +624,18 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       case 'start': return start({ ...event, startedByUser: true });
       case 'run': return start({ ...event, startedByUser: true, options: { noDebug: true } });
       case 'selectSession': return selectSession(event);
-      case 'stopGroup': return active && stop(active.id, true);
+      case 'stopGroup': return active && stop(active.id, { wholeGroup: true });
+      case 'restart': return restart(active?.id, event);
+      case 'disconnect': return disconnect(active);
+      case 'disconnectAndSuspend': return disconnect(active, true);
+      case 'configure': return launchFile.open(active?.dto.folderUri, active?.dto.name ?? event.name);
       case 'focus': return focus(sessions.get(event.id));
       case 'focusConsole': return focusConsole(event.id);
       case 'stop': return stop(active?.id);
       case 'stopAll': return stop();
       case 'thread':
       case 'pauseThread':
+      case 'terminateThread':
       case 'reverseContinueThread':
       case 'continueThread': return active?.threadAction(event);
       case 'frame': return active?.selectFrame(event.id, event.context);
@@ -612,6 +685,16 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     }
   }
 
+  /** End debugging and let the program run. */
+  function disconnect(session, suspend = false) {
+    if (!session) return;
+    if (suspend ? manager(session).suspends : manager(session).detaches) {
+      return stop(session.id, { how: { leave: true, suspend } });
+    }
+    return send({ type: 'message', level: 'info', text: suspend
+      ? 'This debugger cannot leave the program suspended.' : 'This debugger cannot leave the program running.' });
+  }
+
   // Command execution targets the frame focused at invocation. Native
   // actions carry their original context instead, including open menus.
   const commands = new Map(['stepBack', 'reverseContinue', 'restartFrame', 'stepIntoTarget', 'callStackTop', 'callStackBottom',
@@ -642,6 +725,14 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     if (typeof context?.sessionId === 'string') return sessions.has(context.sessionId) && stop(context.sessionId);
     return stop(active?.id);
   });
+  const target = context => typeof context?.sessionId === 'string' ? sessions.get(context.sessionId) : active;
+  commands.set('workbench.action.debug.restart', (_, context) => context && !target(context) ? undefined
+    : restart(target(context)?.id, { file: docs.activeFile() }));
+  commands.set('workbench.action.debug.disconnect', (_, context) => disconnect(target(context)));
+  commands.set('workbench.action.debug.disconnectAndSuspend', (_, context) => disconnect(target(context), true));
+  commands.set('workbench.action.debug.terminateThread', (_, context) => target(context)?.endThread(context?.threadId));
+  commands.set('workbench.action.debug.configure', () => launchFile.open(active?.dto.folderUri, active?.dto.name));
+  commands.set('editor.debug.action.stepIntoTargets', () => action({ action: 'stepIntoTarget', context: active?.context }));
   commands.set('workbench.action.debug.continue', (_, context) => {
     const session = typeof context?.sessionId === 'string' ? sessions.get(context.sessionId) : active;
     return session?.continueFromContext(context?.threadId);
@@ -680,7 +771,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         providers.set(handle, { type, initial: trigger === 1 && provide, resolve, substituted });
       },
       $unregisterDebugConfigurationProvider(handle) { providers.delete(handle); },
-      $startDebugging: (folderUri, requested, options) => start({ folderUri, requested, options, file: docs.activeFile() }),
+      $startDebugging: (folderUri, requested, options) => start({ folderUri, requested, options, file: docs.activeFile(),
+        saves: typeof options?.suppressSaveBeforeStart === 'boolean' ? !options.suppressSaveBeforeStart : undefined }),
       $stopDebugging: id => stop(id),
       $setDebugSessionName(id, name) {
         const session = sessions.get(id);

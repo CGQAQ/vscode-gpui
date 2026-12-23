@@ -1161,6 +1161,8 @@ pub enum SaveTarget {
         revision: u64,
     },
     Untitled,
+    /// The active editor, if it has changes and no file.
+    ActiveDraft,
 }
 
 #[derive(Debug, Deserialize)]

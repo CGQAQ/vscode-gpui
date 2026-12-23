@@ -2,6 +2,7 @@
 
 - [Breakpoints](#breakpoints)
 - [Variables, Watch and Call Stack](#variables-watch-and-call-stack)
+- [Start, restart and leave a program](#start-restart-and-leave-a-program)
 
 Shortcuts are for Windows unless noted. The settings below are also in Settings and can differ for each language.
 
@@ -104,3 +105,36 @@ Right-click a row in **Call Stack** and choose **Copy Call Stack** to copy all i
 ### Go to a list
 
 **Run and Debug: Focus on Variables View**, **Focus on Watch View**, **Focus on Call Stack View** and **Focus on Breakpoints View** open the list and move the keyboard to it. They have no shortcut at first.
+
+## Start, restart and leave a program
+
+**Debug: Open 'launch.json'** opens the file with your configurations at the one that ran last. If the folder has none, it writes one with the suggestions of a debugger.
+
+### Restart
+
+Press Ctrl+Shift+F5 or click the round arrow in the toolbar. The program ends and starts again with its tasks. If you changed its configuration in `launch.json`, choose it once more to run the new one. The Debug Console is empty again and keeps what you were typing. Other programs of the same compound go on.
+
+### Leave a program running
+
+For a configuration with `"request": "attach"`, the toolbar has **Disconnect** in place of **Stop**. The program goes on without the debugger.
+
+Some debuggers can also leave a program that they started. Then the Command Palette has **Debug: Disconnect**. **Debug: Disconnect and Suspend** leaves it paused. With several sessions, right-click one in Run and Debug for the same commands.
+
+### End one thread
+
+Select a thread in **Call Stack** and run **Debug: Terminate Thread**, or right-click it. Only debuggers that can end single threads offer this.
+
+### What happens around a program
+
+| Setting | What it does |
+| --- | --- |
+| `debug.saveBeforeStart` | Saves changed editors before a program starts, and an untitled one if it is active. `nonUntitledEditorsInActiveGroup` leaves out the untitled one. `none` saves nothing. It can differ for each language |
+| `debug.onTaskErrors` | What to do when the task before a program fails. `prompt` asks. `debugAnyway` starts the program, `showErrors` opens Problems and `abort` does nothing |
+| `debug.hideSlowPreLaunchWarning` | `true` hides the notice in the status bar for a task that takes longer than ten seconds |
+| `debug.focusEditorOnBreak` | `false` leaves the keyboard where it is when the program stops |
+| `debug.focusWindowOnBreak` | `false` leaves the window behind other ones when the program stops |
+| `debug.openExplorerOnEnd` | `true` shows the Explorer after the last program ends, if the side bar is visible |
+| `debug.closeReadonlyTabsOnEnd` | `true` closes tabs with source from the debugger when their program ends |
+| `debug.confirmOnExit` | `always` asks before a window with running programs closes |
+
+A failed task is one that ends with an exit code other than 0. For a background task, errors in its first build count. Click the button beside the notice of a slow task to start the program without waiting, to open `tasks.json` or to stop.

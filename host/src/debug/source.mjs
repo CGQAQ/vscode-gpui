@@ -36,7 +36,7 @@ const mimes = new Map(Object.entries({
   'application/json': 'json', 'text/html': 'html', 'text/css': 'css', 'text/xml': 'xml',
 }));
 
-export function debugSources({ docs, send, request, init, sessions }) {
+export function debugSources({ docs, send, request, init, sessions, setting }) {
   const modes = new Map(mimes);
   for (const extension of init.extensions.allExtensions) {
     for (const mode of extension.contributes?.languages ?? []) {
@@ -74,7 +74,7 @@ export function debugSources({ docs, send, request, init, sessions }) {
     return document;
   });
 
-  async function revealSource(session, info, frame, valid) {
+  async function revealSource(session, info, frame, valid, stopped) {
     const { uri, title } = info;
     const context = session.context;
     const current = () => context && session.context === context && session.focused() && valid();
@@ -85,6 +85,7 @@ export function debugSources({ docs, send, request, init, sessions }) {
       session.generated.remember(session, info);
       await docs.virtual.showDebugSource({
         ...document, uri, context, line: frame.line, column: frame.column, current,
+        preserveFocus: stopped && setting('debug.focusEditorOnBreak') === false,
       });
     } catch (error) {
       if (!current()) return;

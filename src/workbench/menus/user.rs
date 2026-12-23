@@ -205,6 +205,8 @@ pub(in crate::workbench) struct Keys {
     search_editor: bool,
     debug_state: Option<&'static str>,
     step_back: bool,
+    /// The debugger was attached, can end threads and step into targets.
+    debug_can: [bool; 3],
     debug_console: bool,
     point_type: &'static str,
     /// The kinds of the chosen rows in Watch and Call Stack.
@@ -343,6 +345,11 @@ impl Keys {
                 host::debug::Status::Paused => Some("stopped"),
             },
             step_back: wb.debug.supports_step_back,
+            debug_can: [
+                wb.debug.active_session().is_some_and(|s| s.attached),
+                wb.debug.ends_threads,
+                wb.debug.supports_targets,
+            ],
             debug_console: wb.console_focused(window, cx),
             point_type: wb.debug.chosen_type(),
             terminals: wb.terminal_keys(window, cx),
@@ -455,6 +462,9 @@ impl Keys {
             }
             "debugState" => return Some(self.debug_state.unwrap_or("inactive")),
             "stepBackSupported" => self.step_back,
+            "focusedSessionIsAttach" => self.debug_can[0],
+            "terminateThreadsSupported" => self.debug_can[1],
+            "stepIntoTargetsSupported" => self.debug_can[2],
             "isMac" => cfg!(target_os = "macos"),
             "isLinux" => cfg!(target_os = "linux"),
             "isWindows" => cfg!(target_os = "windows"),
@@ -778,6 +788,11 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.debug.viewlet.action.addWatchExpression" => "debug.watchAdd",
         "workbench.debug.viewlet.action.removeAllWatchExpressions" => "debug.watchClear",
         "workbench.action.debug.stop" => "debug.stop",
+        "workbench.action.debug.restart" => "debug.restart",
+        "workbench.action.debug.disconnect" => "debug.disconnect",
+        "workbench.action.debug.disconnectAndSuspend" => "debug.disconnectAndSuspend",
+        "workbench.action.debug.terminateThread" => "debug.terminateThread",
+        "workbench.action.debug.configure" => "debug.configure",
         "workbench.action.debug.showLoadedScripts" => "debug.loadedSources",
         "workbench.action.debug.pause" => "debug.pause",
         "workbench.action.debug.stepOver" => "debug.next",
@@ -785,7 +800,9 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.debug.stepOut" => "debug.stepOut",
         "workbench.action.debug.stepBack" => "debug.stepBack",
         "workbench.action.debug.reverseContinue" => "debug.reverseContinue",
-        "workbench.action.debug.stepIntoTarget" => "debug.stepIntoTarget",
+        "workbench.action.debug.stepIntoTarget" | "editor.debug.action.stepIntoTargets" => {
+            "debug.stepIntoTarget"
+        }
         "editor.debug.action.runToCursor" => "debug.runToCursor",
         "debug.jumpToCursor" => "debug.jumpToCursor",
         "workbench.action.debug.restartFrame" => "debug.restartFrame",

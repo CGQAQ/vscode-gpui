@@ -1,0 +1,279 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { launch, project } from './helpers.mjs';
+
+const FIXTURE = resolve('test/debug-session');
+const process_ = (label, code, extra) => ({ type: 'process', label, command: process.execPath, args: ['-e', code], ...extra });
+
+async function fixture(t, configurations = [], { tasks, compounds, settings } = {}) {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  const file = join(p.root, '.vscode/launch.json');
+  const write = rows => writeFileSync(file, JSON.stringify({ configurations: rows, compounds }));
+  const rows = configurations.map(row => ({ type: 'session', request: 'launch', program: p.path, ...row }));
+  if (rows.length) write(rows);
+  if (tasks) writeFileSync(join(p.root, '.vscode/tasks.json'), JSON.stringify({ tasks }));
+  if (settings) writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify(settings));
+  const h = await launch(t, p, FIXTURE);
+  const send = (action, data) => h.send({ type: 'debug', action, ...data });
+  async function update(kind, match = () => true) {
+    for (;;) {
+      const { update } = await h.next('debug');
+      if (update.kind === kind && match(update)) return update;
+    }
+  }
+  return {
+    p, h, file, rows, write, send, update,
+    state: status => update('state', state => state.status === status),
+    async start(index = 0) {
+      send('start');
+      h.result(await h.next('pick'), index);
+    },
+    async seen() {
+      h.command('session.seen');
+      const { seen, live } = await h.message();
+      return { live, seen: seen.filter(([name]) => !name.endsWith('setBreakpoints')) };
+    },
+  };
+}
+
+test('a debugger without a restart of its own ends the program and starts it again', async t => {
+  const f = await fixture(t, [{ name: 'App', value: 1 }]);
+  f.send('restart');
+  f.h.result(await f.h.next('pick'), 0);
+  const { selected } = await f.update('sessions', ({ sessions }) => sessions[0]?.status === 'running');
+  f.send('restart', { sessionId: selected });
+  // The window goes on showing the session, and a stale command does nothing.
+  const between = await f.update('sessions', ({ sessions }) => sessions[0]?.status === 'starting');
+  assert.deepEqual([between.selected, between.sessions.length], [selected, 1]);
+  f.send('pause', { sessionId: selected });
+  const { from, to } = await f.update('restarted');
+  assert.equal(from, selected);
+  assert.notEqual(to, selected);
+  const after = await f.update('sessions', ({ sessions }) => sessions[0]?.status === 'running');
+  assert.deepEqual([after.selected, after.sessions.map(s => [s.id, s.name])], [to, [[to, 'App']]]);
+  assert.deepEqual(await f.seen(), { live: 1, seen: [
+    ['App launch', { value: 1 }], ['App disconnect', { restart: true, terminateDebuggee: true }], ['App launch', { value: 1 }],
+  ] });
+  f.send('stop', { sessionId: to });
+  await f.state('idle');
+  assert.deepEqual((await f.seen()).seen, [['App disconnect', { terminateDebuggee: true }]]);
+  await f.h.stop();
+});
+
+test('a restart takes a changed launch.json, and asks for it first', async t => {
+  const f = await fixture(t, [{ name: 'App', value: 1, can: { supportsRestartRequest: true } }]);
+  await f.start();
+  await f.state('running');
+  f.send('restart');
+  await f.state('paused');
+  assert.deepEqual((await f.seen()).seen.at(-1), ['App restart', { value: 1 }]);
+  f.write([{ ...f.rows[0], value: 2 }]);
+  f.send('restart');
+  const review = await f.h.next('pick');
+  assert.deepEqual(review.items.map(item => item.label), ['App']);
+  f.h.result(review, 0);
+  await f.state('paused');
+  assert.deepEqual((await f.seen()).seen, [['App restart', { value: 2 }]]);
+  // Without an answer the program goes on.
+  f.write([{ ...f.rows[0], value: 3 }]);
+  f.send('restart');
+  f.h.result(await f.h.next('pick'), undefined, false);
+  assert.deepEqual(await f.seen(), { live: 1, seen: [] });
+  await f.h.stop();
+});
+
+test('Stop ends a restart whose program is gone already', async t => {
+  const f = await fixture(t, [{ name: 'App', preLaunchTask: 'Build', postDebugTask: 'Clean' }],
+    { tasks: [process_('Build', ''), process_('Clean', '')] });
+  await f.start();
+  f.h.result(await f.h.next('taskConfirm'), true);
+  const { selected } = await f.update('sessions', ({ sessions }) => sessions[0]?.status === 'running');
+  f.send('restart');
+  const clean = await f.h.next('taskConfirm');
+  assert.match(clean.source, /^postDebugTask/);
+  f.h.result(clean, true);
+  const build = await f.h.next('taskConfirm');
+  assert.match(build.source, /^preLaunchTask/);
+  f.send('stop', { sessionId: selected });
+  await f.state('idle');
+  assert.deepEqual(await f.seen(), { live: 0, seen: [
+    ['App launch', {}], ['App disconnect', { restart: true, terminateDebuggee: true }],
+  ] });
+  await f.h.stop();
+});
+
+test('one member of a group restarts alone', async t => {
+  const f = await fixture(t, [{ name: 'Front' }, { name: 'Back' }],
+    { compounds: [{ name: 'Both', configurations: ['Front', 'Back'], stopAll: true }] });
+  await f.start(2);
+  const both = await f.update('sessions', ({ sessions }) => sessions.length === 2 && sessions.every(s => s.status === 'running'));
+  const group = both.sessions[0].group;
+  f.send('restart');
+  const after = await f.update('sessions', ({ sessions }) =>
+    sessions.every(s => s.status === 'running') && !sessions.some(s => s.id === both.selected));
+  assert.deepEqual(after.sessions.map(s => [s.name, s.group]), [['Back', group], ['Front', group]]);
+  assert.equal(after.sessions.find(s => s.id === after.selected).name, 'Front');
+  f.send('stop');
+  await f.state('idle');
+  assert.equal((await f.seen()).live, 0);
+  await f.h.stop();
+});
+
+test('a member that cannot start again leaves the others alone', async t => {
+  const f = await fixture(t, [{ name: 'Front', fails: 2 }, { name: 'Back' }],
+    { compounds: [{ name: 'Both', configurations: ['Front', 'Back'] }] });
+  await f.start(2);
+  await f.update('sessions', ({ sessions }) => sessions.length === 2 && sessions.every(s => s.status === 'running'));
+  f.send('restart');
+  assert.match((await f.h.next('error')).text, /Broken/);
+  const { sessions } = await f.update('sessions', ({ sessions }) => sessions.length === 1);
+  assert.deepEqual(sessions.map(s => [s.name, s.status]), [['Back', 'running']]);
+  await f.h.stop(/.*Broken[^]*/);
+});
+
+test('Disconnect leaves the program running where the debugger can', async t => {
+  const f = await fixture(t, [
+    { name: 'Plain' }, { name: 'Can', can: { supportTerminateDebuggee: true, supportSuspendDebuggee: true } },
+    { name: 'Attached', request: 'attach' },
+  ]);
+  const running = name => f.update('sessions', ({ sessions }) => sessions[0]?.status === 'running' && sessions[0].name === name);
+  const flags = ({ sessions: [{ attached, detaches, suspends }] }) => [attached, detaches, suspends];
+  await f.start(0);
+  assert.deepEqual(flags(await running('Plain')), [false, false, false]);
+  f.send('disconnect');
+  assert.equal((await f.h.next('message')).text, 'This debugger cannot leave the program running.');
+  f.send('stop');
+  await f.state('idle');
+  await f.start(1);
+  assert.deepEqual(flags(await running('Can')), [false, true, true]);
+  f.h.command('workbench.action.debug.disconnectAndSuspend');
+  await f.state('idle');
+  await f.start(2);
+  assert.deepEqual(flags(await running('Attached')), [true, true, false]);
+  f.h.command('workbench.action.debug.restart');
+  await f.update('restarted');
+  await running('Attached');
+  f.h.command('workbench.action.debug.disconnect');
+  await f.state('idle');
+  assert.deepEqual((await f.seen()).seen.filter(([name]) => name.endsWith('disconnect')), [
+    ['Plain disconnect', { terminateDebuggee: true }],
+    ['Can disconnect', { terminateDebuggee: false, suspendDebuggee: true }],
+    ['Attached disconnect', { restart: true, terminateDebuggee: false }],
+    ['Attached disconnect', { terminateDebuggee: false }],
+  ]);
+  await f.h.stop();
+});
+
+test('a thread ends alone, and a stop says that it is one', async t => {
+  const f = await fixture(t, [{ name: 'App', stops: true, can: { supportsTerminateThreadsRequest: true } }]);
+  await f.start();
+  let stack, threads;
+  while (!stack || threads?.rows.length !== 2) {
+    const { update } = await f.h.next('debug');
+    if (update.kind === 'stack') stack = update;
+    if (update.kind === 'threads') threads = update;
+  }
+  assert.equal(stack.stopped, true);
+  assert.equal(threads.ends, true);
+  f.send('terminateThread', { id: 2, revision: threads.revision - 1 });
+  f.send('terminateThread', { id: 2, revision: threads.revision });
+  await f.update('threads', ({ rows }) => rows.length === 1);
+  assert.deepEqual((await f.seen()).seen.slice(1), [['App terminateThreads', { threadIds: [2] }]]);
+  await f.h.stop();
+});
+
+test('the last program that ends can bring back the Explorer', async t => {
+  const f = await fixture(t, [{ name: 'App' }], { settings: { 'debug.openExplorerOnEnd': true } });
+  await f.start();
+  await f.state('running');
+  f.send('stop');
+  await f.update('showExplorer');
+  await f.state('idle');
+  await f.h.stop();
+});
+
+test('launch.json opens at the running configuration, and is written when it is missing', async t => {
+  const f = await fixture(t);
+  f.send('configure');
+  const open = await f.h.next('open');
+  assert.equal(open.path, f.file);
+  assert.equal(open.preview, false);
+  const text = readFileSync(f.file, 'utf8');
+  assert.match(text, /^\{\r?\n {4}\/\/ Use IntelliSense to learn/);
+  assert.ok(text.includes('"name": "Suggested"') && text.includes('${file}'));
+  f.h.result(open, undefined, false);
+  assert.match((await f.h.next('error')).text, /Cannot open/);
+  assert.ok(existsSync(f.file));
+});
+
+const failing = (mode, tasks) => ({ tasks, settings: mode ? { 'debug.onTaskErrors': mode } : undefined });
+const bad = process_('Build', "console.log('test.js:1:1: error: failed'); process.exit(7)", { problemMatcher: '$gcc' });
+const exits = process_('Build', 'process.exit(3)');
+
+test('a failed task before debugging asks what to do', async t => {
+  const f = await fixture(t, [{ name: 'App', preLaunchTask: 'Build' }], failing(undefined, [exits]));
+  for (const [answer, starts] of [[2, false], [1, false], [0, true]]) {
+    await f.start();
+    f.h.result(await f.h.next('taskConfirm'), true);
+    const question = await f.h.next('modalMessage');
+    assert.equal(question.text, "The preLaunchTask 'Build' terminated with exit code 3.");
+    assert.deepEqual(question.buttons.map(b => b.label.replace('&', '')), ['Debug Anyway', 'Show Errors', 'Abort']);
+    f.h.result(question, answer);
+    if (answer === 1) {
+      const view = await f.h.next('nativeCommand');
+      assert.equal(view.id, 'workbench.actions.view.problems');
+      f.h.result(view);
+    }
+    if (starts) await f.state('running');
+    else assert.equal((await f.seen()).live, 0);
+  }
+  await f.h.stop();
+});
+
+for (const [mode, starts] of [['debugAnyway', true], ['abort', false]]) {
+  test('debug.onTaskErrors decides without a question: ' + mode, async t => {
+    const f = await fixture(t, [{ name: 'App', preLaunchTask: 'Build' }], failing(mode, [bad]));
+    f.h.send({ type: 'command', id: 'session.start', args: ['App'] });
+    f.h.result(await f.h.next('pick'), 0);
+    f.h.result(await f.h.next('taskConfirm'), true);
+    assert.deepEqual(await f.h.message(), { ok: starts });
+    await f.h.stop();
+  });
+}
+
+test('the editors are saved before a program starts', async t => {
+  const f = await fixture(t, [{ name: 'App' }]);
+  const type = (path, extra) => f.h.send({ type: 'document', path, version: 2, text: 'unsaved', dirty: true, languageId: 'javascript', active: true, ...extra });
+  type(f.p.path);
+  f.h.send({ type: 'tabs', active: 0, tabs: [{ id: 'one', kind: 'text', title: 'Untitled-1', dirty: true }] });
+  f.send('start');
+  const saved = await f.h.next('saveRequest');
+  assert.equal(saved.path, f.p.path);
+  assert.ok(!f.h.pendingTypes().includes('pick'));
+  f.h.result(saved, undefined);
+  const draft = await f.h.next('saveAsRequest');
+  assert.deepEqual(draft.target, { kind: 'activeDraft' });
+  // Without a place for the new text the program starts all the same.
+  f.h.result(draft, undefined, false);
+  f.h.result(await f.h.next('pick'), 0);
+  await f.state('running');
+  // An extension can leave the editors alone.
+  f.h.send({ type: 'command', id: 'session.start', args: ['App', { suppressSaveBeforeStart: true }] });
+  f.h.result(await f.h.next('pick'), undefined, false);
+  assert.deepEqual(await f.h.message(), { ok: false });
+  assert.ok(!f.h.pendingTypes().includes('saveRequest'));
+  await f.h.stop();
+});
+
+test('debug.saveBeforeStart can depend on the language', async t => {
+  const f = await fixture(t, [{ name: 'App' }], { settings: { '[javascript]': { 'debug.saveBeforeStart': 'none' } } });
+  f.h.send({ type: 'document', path: f.p.path, version: 2, text: 'unsaved', dirty: true, languageId: 'javascript', active: true });
+  f.send('start');
+  f.h.result(await f.h.next('pick'), 0);
+  await f.state('running');
+  assert.ok(!f.h.pendingTypes().includes('saveRequest'));
+  await f.h.stop();
+});

@@ -211,6 +211,13 @@ impl Repl {
         }
     }
 
+    pub(super) fn restart(&mut self, from: &str, to: &str) {
+        self.consoles.restart(from, to);
+        if self.focus_requested.as_deref() == Some(from) {
+            self.focus_requested = Some(to.to_owned());
+        }
+    }
+
     pub(super) fn configure(&mut self, context: Option<String>, triggers: Option<Vec<String>>) {
         self.context = context;
         self.triggers = triggers;

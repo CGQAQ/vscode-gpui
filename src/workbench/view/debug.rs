@@ -4,7 +4,7 @@ mod values;
 use super::*;
 use crate::workbench::debug::{
     DataEdit, DataField, FunctionEdit, FunctionField, Toolbar, data_menu, function_menu,
-    stack::StackRow, values::Pane,
+    session_menu, stack::StackRow, values::Pane,
 };
 use gpui::{ScrollHandle, canvas};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -15,6 +15,8 @@ static RESTART_FRAME: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb
 static STEP_BACK: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb8f}').unwrap());
 static REVERSE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb8e}').unwrap());
 static TARGET: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ebf8}').unwrap());
+static RESTART: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ead2}').unwrap());
+static DISCONNECT: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ead0}').unwrap());
 use host::debug::Status;
 
 // Run and Debug activity mark drawn with the same 24-point grid as the rail.
@@ -175,6 +177,18 @@ impl Workbench {
             .when(is_chosen, |s| {
                 s.bg(rgb(colors.hover))
                     .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
+            })
+            .when(self.debug.ends_threads, |s| {
+                s.on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                        cx.stop_propagation();
+                        app.choose_stack_row(StackRow::Thread(id), w, cx);
+                        let menu = NativeMenu::new();
+                        menu.menu("Terminate Thread", Box::new(Cmd("debug.terminateThread")))
+                            .show(event.position, w, cx);
+                    }),
+                )
             })
             .when(!thread.paused, |s| s.child(div().w(px(13.))))
             .child(
@@ -343,6 +357,7 @@ impl Workbench {
             Some(s) if s.stop_all => "Stop Launch Group (⇧F5)",
             _ => "Stop (⇧F5)",
         };
+        let attached = selected.is_some_and(|s| s.attached);
         let reverse = self.debug.can_reverse() && can_pause;
         let toolbar = [
             (paused, "debug.start", RESUME, "Continue (F5)", 0x89d185),
@@ -377,7 +392,25 @@ impl Workbench {
                 "Pause (F6)",
                 colors.link,
             ),
-            (true, "debug.stop", STOP, stop_label, 0xf48771),
+            (
+                true,
+                "debug.restart",
+                self.product_icons.get("debug-restart", &RESTART),
+                if cfg!(target_os = "macos") {
+                    "Restart (⇧⌘F5)"
+                } else {
+                    "Restart (Ctrl+Shift+F5)"
+                },
+                0x89d185,
+            ),
+            (!attached, "debug.stop", STOP, stop_label, 0xf48771),
+            (
+                attached,
+                "debug.disconnect",
+                self.product_icons.get("debug-disconnect", &DISCONNECT),
+                "Disconnect (⇧F5)",
+                0xf48771,
+            ),
             (
                 true,
                 "debug.selectAndStart",
@@ -604,6 +637,7 @@ impl Workbench {
                     colors.dim
                 };
                 let id = session.id.clone();
+                let clicked = session.clone();
                 let mut names = row().flex_1().min_w_0().gap(px(3.));
                 for (part, member) in line.members.iter().enumerate() {
                     if part > 0 {
@@ -648,6 +682,13 @@ impl Workbench {
                                 .truncate()
                                 .text_color(rgb(color))
                                 .child(state.to_owned()),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |_, event: &gpui::MouseDownEvent, w, cx| {
+                                cx.stop_propagation();
+                                session_menu(&clicked).show(event.position, w, cx);
+                            }),
                         )
                         .on_click(cx.listener(move |this, _, _, _| this.focus_debug_session(&id))),
                 );

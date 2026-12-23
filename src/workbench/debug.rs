@@ -11,6 +11,7 @@ mod points;
 mod presentation;
 pub(super) use presentation::Toolbar;
 mod selection;
+mod session;
 pub(crate) mod stack;
 mod value_commands;
 pub(crate) mod values;
@@ -33,6 +34,7 @@ use host::debug::{
     Status, Update, Variable,
 };
 pub(super) use points::glyph;
+pub(super) use session::session_menu;
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
@@ -104,6 +106,7 @@ pub(super) struct Debugger {
     pub scroll: gpui::ScrollHandle,
     pub supports_restart: bool,
     pub supports_targets: bool,
+    pub ends_threads: bool,
     pub supports_jump: bool,
     pub selected: Option<i64>,
     pub variables: BTreeMap<i64, Vec<Variable>>,
@@ -304,6 +307,7 @@ impl Debugger {
         self.thread_revision = 0;
         self.single_thread = false;
         self.supports_step_back = false;
+        self.ends_threads = false;
     }
 
     pub(super) fn reset(&mut self) {
@@ -364,6 +368,12 @@ impl Workbench {
                 }
                 return;
             }
+            Update::ShowExplorer => return self.explore_after_debugging(window, cx),
+            Update::Restarted { from, to } => {
+                self.repl.restart(&from, &to);
+                cx.notify();
+                return;
+            }
             Update::RevealConsole => {
                 self.bottom = Bottom::Debug;
                 self.bottom_visible = true;
@@ -415,19 +425,7 @@ impl Workbench {
                         .retain(|p| Some(&p.session) == self.debug.session_id.as_ref());
                     self.sync_debug_markers(cx);
                 }
-                // Adapter references expire with their owning session. Other
-                // members of a compound can reuse the same numeric handles.
-                let expired = self
-                    .tabs
-                    .iter()
-                    .filter_map(|tab| {
-                        let Tab::Virtual(doc) = tab else {
-                            return None;
-                        };
-                        let owner = doc.debug_session.as_ref()?;
-                        (!self.debug.sessions.iter().any(|s| &s.id == owner)).then(|| tab.tab_id())
-                    })
-                    .collect::<Vec<_>>();
+                let expired = self.ended_sources();
                 if !expired.is_empty() {
                     self.close_tabs(&expired, true, window, cx);
                 }
@@ -439,6 +437,7 @@ impl Workbench {
                 selected,
                 single_thread,
                 step_back,
+                ends,
                 rows,
             } => {
                 if self.debug.session_id.as_ref() == Some(&session)
@@ -449,6 +448,7 @@ impl Workbench {
                     self.debug.thread_revision = revision;
                     self.debug.single_thread = single_thread;
                     self.debug.supports_step_back = step_back;
+                    self.debug.ends_threads = ends;
                 }
                 return;
             }
@@ -552,11 +552,15 @@ impl Workbench {
                 frames,
                 more,
                 reveal,
+                stopped,
                 selected,
                 context,
             } => {
                 self.clear_debug_hover(cx);
                 self.preserve_console_focus(window, cx);
+                if stopped {
+                    self.raise_at_stop(window);
+                }
                 if let Some(frame) = frames.iter().find(|frame| frame.id == selected)
                     && frame.uri.is_none()
                     && let Some(path) = &frame.path
@@ -569,6 +573,7 @@ impl Workbench {
                     // Stepping stays in the group that shows the file.
                     let placement = host::Placement {
                         preview: Some(false),
+                        preserve_focus: stopped && !self.stop_takes_focus(),
                         reveal: true,
                         ..Default::default()
                     };
@@ -779,6 +784,10 @@ impl Workbench {
                     );
                 }
             }
+            "terminateThread" => self.end_thread(cx),
+            "disconnect" | "disconnectAndSuspend" if self.debug.session_id.is_none() => {
+                self.message("info", "Start debugging to disconnect from a program.", cx);
+            }
             "nextThread" => {
                 let threads = &self.debug.threads;
                 let start = threads
@@ -802,13 +811,15 @@ impl Workbench {
                 let Some(action) = self.debug.route(action) else {
                     return;
                 };
-                let session_id = if matches!(action, "stopAll" | "start" | "run" | "selectSession")
-                {
+                let session_id = if matches!(
+                    action,
+                    "stopAll" | "start" | "run" | "selectSession" | "configure"
+                ) {
                     None
                 } else {
                     self.debug.session_id.as_ref()
                 };
-                self.send(json!({"type":"debug","action":action,"sessionId":session_id,"threadId":self.debug.thread_id,"file":self.active_path()}));
+                self.send(json!({"type":"debug","action":action,"sessionId":session_id,"threadId":self.debug.thread_id,"file":self.active_path(),"name":self.debug.last_launch}));
             }
         }
     }

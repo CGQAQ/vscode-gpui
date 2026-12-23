@@ -457,6 +457,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = breakpoints_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DEBUG_SESSION_PROBE").is_some() {
+        let launch = debug_session_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SUGGESTIONS_PROBE").is_some() {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1480,6 +1484,8 @@ mod coverage_probe;
 mod crumbs_probe;
 #[path = "smoke/custom_navigation.rs"]
 mod custom_navigation_probe;
+#[path = "smoke/debug_session.rs"]
+mod debug_session_probe;
 #[path = "smoke/debug_terminal.rs"]
 mod debug_terminal_probe;
 #[path = "smoke/debug_values.rs"]
@@ -2299,6 +2305,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_BREAKPOINTS_PROBE").is_some() {
         breakpoints_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEBUG_SESSION_PROBE").is_some() {
+        debug_session_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DEBUG_VALUES_PROBE").is_some() {
@@ -6551,9 +6561,10 @@ async fn exercise(
         }
         wait_for!(|app: &Workbench, _: &App| app.active_path() == Some(file.as_path()));
         key(cx, "shift-f5");
+        // The source stays for reading, as nothing says to close it.
         wait_for!(
             |app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle
-                && !app
+                && app
                     .tabs
                     .iter()
                     .any(|tab| matches!(tab, Tab::Virtual(doc) if doc.debug_session.is_some()))
@@ -6592,7 +6603,7 @@ async fn exercise(
             );
         });
         draw(cx, "debug-run");
-        drag(cx, 561., 51., 355., 110.);
+        drag(cx, 548., 51., 355., 110.);
         view.read_with(cx, |a, _| assert!(a.debug.toolbar_position.is_some()));
         key(cx, "shift-f5");
         wait_for!(|a: &Workbench, _: &App| a.debug.status == Status::Idle);
@@ -6651,6 +6662,11 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEBUG_SOURCE_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        view.update(cx, |app, cx| {
+            app.write_preference(false, "debug.closeReadonlyTabsOnEnd", json!(true), cx)
+                .unwrap();
+            app.apply_settings(cx);
+        });
         let target = |name: &str| {
             json!({
                 "name":name, "type":"inline", "request":"launch", "program":file,

@@ -182,6 +182,7 @@ impl Workbench {
             || debug::hidden(id)
             || id == empty_hint::HIDE
             || (id == inline::snooze::RESUME && !self.snoozes_inline())
+            || !self.debug.offers(id)
             || explorer::compact(id).is_some()
             || !self.partial_available(id)
             || !self.merge_available(id)

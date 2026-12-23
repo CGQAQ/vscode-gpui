@@ -141,7 +141,10 @@ export async function runGroup(group, api, emit, terminals) {
           // Final output can be flushed after a failed process has exited.
           // In that case let perform() propagate the exit failure first.
           if (job.cancelled || job.exitFailed) return;
-          const required = group.phase || job !== root;
+          // The user can start debugging in spite of errors in the task itself.
+          const asks = group.phase === 'preLaunchTask' && job === root;
+          if (asks) job.readyErrors = !!errors;
+          const required = !asks && (group.phase || job !== root);
           signal.resolve(required && errors ? 'Errors reported by a problem matcher.' : undefined);
         },
         failure: signal.resolve,
@@ -198,8 +201,7 @@ export async function runGroup(group, api, emit, terminals) {
     await start(root);
     if (watchers.length) {
       if (!skipped() && group.session) {
-        if (group.reviews.some(job => job.hasErrors)) await fail(root, 'Errors reported by a problem matcher.');
-        else group.session.resolve();
+        group.session.resolve();
       } else if (!skipped() && (group.phase || root.plan && !root.watch)) {
         await finishWatchers(group);
       }
