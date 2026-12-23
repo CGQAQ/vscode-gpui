@@ -111,6 +111,10 @@ impl Workbench {
                     cx.stop_propagation();
                     app.repositories.at = Some(id);
                     let menu = app.repository_menu(&repo, provider);
+                    #[cfg(feature = "smoke")]
+                    if smoke::keeps_menu(&repo.name, event.position) {
+                        return;
+                    }
                     if !menu.is_empty() {
                         menu.show(event.position, w, cx);
                     }

@@ -565,6 +565,17 @@ impl Workbench {
         }
     }
 
+    /// The list that has the keyboard, how many rows it has, and which one is
+    /// selected.
+    pub(super) fn selected_line(
+        &self,
+        w: &Window,
+    ) -> Option<(UniformListScrollHandle, usize, Option<usize>)> {
+        let list = self.focused_list(w)?;
+        let (lines, at) = self.lines(list);
+        Some((self.scroll_of(list)?.clone(), lines.len(), at))
+    }
+
     pub(super) fn list_shortcut(
         &mut self,
         event: &KeyDownEvent,
@@ -574,6 +585,9 @@ impl Workbench {
         let key = &event.keystroke;
         if self.picker.is_some() {
             return false;
+        }
+        if menu_key::opens(key) {
+            return self.show_row_menu(w, cx);
         }
         let Some(id) = shortcut(key, cx.platform_info().os) else {
             return false;

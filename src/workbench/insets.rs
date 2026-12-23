@@ -97,6 +97,10 @@ impl Insets {
             .map(|item| (item.view.handle, item.view.line, item.view.height))
     }
 
+    pub(super) fn pages(&mut self) -> impl Iterator<Item = &mut Panel> {
+        self.items.values_mut().map(|inset| &mut inset.panel)
+    }
+
     #[cfg(windows)]
     pub(super) fn exclude_overlay(&self, bounds: Bounds<gpui::Pixels>) {
         for inset in self.items.values() {

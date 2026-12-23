@@ -4,6 +4,7 @@ use crate::registry::{Listing, details::Details};
 use gpui_kit::component::text::TextViewState;
 use std::{collections::HashMap, sync::Arc};
 
+pub(super) mod find;
 mod readme;
 pub(super) type Images = Arc<HashMap<gpui::SharedUri, Arc<gpui::RenderImage>>>;
 
@@ -13,6 +14,7 @@ pub(super) struct ExtensionPage {
     pub local: bool,
     pub section: Section,
     pub state: PageState,
+    pub find: Option<find::Find>,
     #[cfg(feature = "smoke")]
     pub button_bounds: HashMap<String, gpui::Bounds<gpui::Pixels>>,
 }
@@ -198,6 +200,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if let Some(Tab::Extension(page)) = self.tabs.get_mut(self.active) {
+            if page.section != section && page.end_find(cx) {
+                window.focus(&self.focus, cx);
+            }
             page.section = section;
             if section == Section::Changelog {
                 page.load_changelog(window, cx);
@@ -332,6 +337,7 @@ impl Workbench {
                 Section::Details
             },
             state: PageState::Loading { _task: task },
+            find: None,
             #[cfg(feature = "smoke")]
             button_bounds: HashMap::new(),
         }));

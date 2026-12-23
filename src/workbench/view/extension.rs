@@ -4,6 +4,8 @@ use crate::registry::details::{Details, https_link};
 use crate::workbench::details::{Changelog, ExtensionPage, Images, PageState, Section};
 use gpui_kit::component::text::{TextView, TextViewState};
 
+mod find;
+
 // Wrapped header controls and optional metadata move the buttons. Record
 // the visible label inside each clickable row for native pointer checks.
 #[cfg(feature = "smoke")]
@@ -483,6 +485,13 @@ impl Workbench {
                 }
             }
         };
+        // The widget lies over the text only.
+        let content = col()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .child(content)
+            .children(self.details_find(page, cx));
         col()
             .flex_1()
             .min_h_0()

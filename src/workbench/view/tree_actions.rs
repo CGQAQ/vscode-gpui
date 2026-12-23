@@ -18,6 +18,10 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
+                    #[cfg(feature = "smoke")]
+                    if smoke::keeps_menu("tree", event.position) {
+                        return;
+                    }
                     app.tree_menu(&target).show(event.position, w, cx);
                 }),
             );

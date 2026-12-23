@@ -62,6 +62,12 @@ Right-click an extension in the view for its actions: install it, choose another
 - **Developer: Open Extensions Folder** shows where the packages of this workspace or profile are.
 - **Developer: Restart Extension Host** starts all extensions again. It closes their panels and terminals.
 
+## Search the page of an extension
+
+Click an extension to read about it. Press **Ctrl+F** on its page to search the text under **Details** or **Changelog**.
+
+The page goes to the first match while you type and marks all others. **Enter** goes to the next one and **Shift+Enter** to the previous one. **Escape** closes the search. Capital letters make no difference.
+
 ## Recommend extensions
 
 A folder can recommend extensions in `.vscode/extensions.json`, and a saved workspace in the `extensions` section of its file. [Which files are read](../README.md#workspace-recommendations) is in the README.

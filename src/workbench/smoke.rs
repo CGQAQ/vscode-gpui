@@ -566,6 +566,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = colors_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MENU_KEY_PROBE").is_some() {
+        let launch = menu_key_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -865,6 +869,9 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_CHECKS_PROBE").is_some() {
         extension_checks_probe::launch(&root, &mut launch);
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_FIND_PROBE").is_some() {
+        extension_find_probe::launch(&root, &mut launch);
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_RECOMMENDATIONS_PROBE").is_some() {
         answers::install(cx);
@@ -1720,6 +1727,8 @@ mod extension_commands_probe;
 mod extension_editing_probe;
 #[path = "smoke/extension_filters.rs"]
 mod extension_filters_probe;
+#[path = "smoke/extension_find.rs"]
+mod extension_find_probe;
 #[path = "smoke/extension_profiles.rs"]
 mod extension_profiles;
 #[path = "smoke/extension_recommendations.rs"]
@@ -1780,8 +1789,11 @@ mod map_headers_probe;
 mod markdown_editing_probe;
 #[path = "smoke/markdown_preview.rs"]
 mod markdown_preview_probe;
+#[path = "smoke/menu_key.rs"]
+mod menu_key_probe;
 #[path = "smoke/merge_editor.rs"]
 mod merge_editor_probe;
+pub(super) use menu_key_probe::keeps as keeps_menu;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/move_containers.rs"]
@@ -2305,6 +2317,14 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_CHECKS_PROBE").is_some() {
         extension_checks_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_FIND_PROBE").is_some() {
+        extension_find_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MENU_KEY_PROBE").is_some() {
+        menu_key_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_RECOMMENDATIONS_PROBE").is_some() {

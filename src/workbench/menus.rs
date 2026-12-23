@@ -849,6 +849,10 @@ impl Workbench {
             smoke::select_tab_command(items, tab_id, window, cx);
             return;
         }
+        #[cfg(feature = "smoke")]
+        if smoke::keeps_menu(self.tabs[ix].title(), request.position) {
+            return;
+        }
         self.menu_of_tab(ix, request.list, menu)
             .show(request.position, window, cx);
     }

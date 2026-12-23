@@ -495,6 +495,13 @@ impl Panel {
         Ok(())
     }
 
+    /// Load the same page again. It keeps the state that it has saved.
+    #[allow(dead_code)] // The standalone example has one page only.
+    pub fn reload(&mut self) -> Result<()> {
+        let html = std::mem::take(&mut self.page.borrow_mut().html);
+        self.set_html(&html)
+    }
+
     #[allow(dead_code)] // Convenience API for JSON-only panels.
     pub fn post_message(&self, message: &Value) -> Result<()> {
         self.post_message_with_buffers(message, &[])

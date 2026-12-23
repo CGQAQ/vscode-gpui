@@ -275,6 +275,10 @@ impl Workbench {
                     .menu("Copy Message", Box::new(Cmd(COPY_MESSAGE)))
             }
         };
+        #[cfg(feature = "smoke")]
+        if smoke::keeps_menu("problem", position) {
+            return;
+        }
         menu.show(position, w, cx);
     }
 

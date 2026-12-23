@@ -39,7 +39,7 @@ impl settings::Settings {
 
 impl Workbench {
     /// The file and the language of an open editor.
-    fn scope_of(&self, editor: &Entity<EditorState>) -> Option<(Option<&Path>, &str)> {
+    pub(super) fn scope_of(&self, editor: &Entity<EditorState>) -> Option<(Option<&Path>, &str)> {
         self.tabs.iter().find_map(|tab| match tab {
             Tab::Doc(doc) if doc.editor == *editor => Some((doc.path.as_deref(), doc.language())),
             Tab::Virtual(doc) if doc.editor == *editor => Some((None, doc.language.as_str())),

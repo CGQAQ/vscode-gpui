@@ -118,6 +118,10 @@ impl Workbench {
             }
             menu = menu.menu("Collapse All", Box::new(Cmd(changes::COLLAPSE)));
         }
+        #[cfg(feature = "smoke")]
+        if smoke::keeps_menu(&format!("{key:?}"), position) {
+            return;
+        }
         if !menu.is_empty() {
             menu.show(position, w, cx);
         }

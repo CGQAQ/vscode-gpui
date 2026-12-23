@@ -180,6 +180,7 @@ fn main() -> Result<()> {
                         || id == workbench::linked_editing::START
                         || workbench::code_actions::handles(id)
                         || workbench::quick_diff::handles(id)
+                        || id == workbench::menu_key::SHOW
                     {
                         // Match at the same depth as the editor's Enter binding.
                         Some("CodeTextEditor > Input")
@@ -282,6 +283,15 @@ fn main() -> Result<()> {
                 Some("SelectionAnchor > Input"),
                 cx,
             );
+            bind(
+                workbench::menu_key::KEY,
+                workbench::menu_key::SHOW,
+                Some("CodeTextEditor > Input"),
+                cx,
+            );
+            for (id, key, context) in workbench::details_find_keys(os) {
+                bind(key, id, Some(context), cx);
+            }
             // Escape closes the find widget first.
             for context in workbench::finder::CONTEXTS {
                 for (id, key) in workbench::finder::keys(os) {

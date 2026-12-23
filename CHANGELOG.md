@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.453.0
+
+Press Shift+F10 or the Menu key to open a context menu without the mouse. In an editor it opens at the cursor, and in a list at the selected row. **Show Editor Context Menu** does the same for the editor.
+
+This works in Explorer, Open Editors, Search, Problems, Source Control and the trees of extensions, also when the row or the cursor is out of sight.
+
+Search the page of an extension with Ctrl+F. It finds text in **Details** and **Changelog**, marks all matches and goes from one to the next with Enter and Shift+Enter.
+
+**Developer: Reload Webviews** loads the pages of extensions again. They keep the state that they saved.
+
 ## 0.452.0
 
 Drag an icon, a tab or the title of a side bar to another bar, or along its own bar to change the order. A line shows where it goes.

@@ -173,6 +173,8 @@ Extensions can run a dedicated worker inside a scripted webview. Fetch a bundled
 
 The [test extension](host/test/serializer-fixture/worker-panel.cjs) transfers typed arrays, terminates the worker and replaces its page. Messages from an old page are discarded. Module workers and nested imports still need verification.
 
+While you write an extension, run **Developer: Reload Webviews** to load all of its pages again. A page keeps what it saved with `setState`.
+
 ## Inline extension webviews
 
 Extensions can place an interactive webview below a line in a text editor. The inset belongs to that pane of a split editor, scrolls with the source and closes when the editor is disposed. It uses the operating system’s webview and the extension’s script and local resource permissions. In a comparison, an inset follows the modified line. It appears in the right pane of a split diff or under the corresponding row in a unified diff. Refreshing the comparison disposes the old inset. The original side and lines outside the rendered preview are unavailable.

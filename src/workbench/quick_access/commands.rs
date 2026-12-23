@@ -191,6 +191,8 @@ impl Workbench {
             || hovers::keys::card_only(id)
             || !self.color_command_listed(id)
             || (accessible_view::view_only(id) && !self.accessible_offers(id))
+            || details::find::handles(id)
+            || (id == menu_key::SHOW && tab.and_then(Tab::editor).is_none())
             || (code_actions::handles(id) && !self.code_actions.allows(id))
             || quick_diff::needs_view(id)
             || source_control::changes::handles(id)

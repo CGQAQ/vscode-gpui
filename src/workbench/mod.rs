@@ -88,6 +88,7 @@ mod locations;
 mod lookalikes;
 pub(crate) mod main_menu;
 mod media;
+pub(crate) mod menu_key;
 mod menus;
 mod minimap;
 mod multi_cursor;
@@ -100,6 +101,7 @@ mod notebook;
 mod open_editors;
 mod outline;
 mod output;
+mod page_reload;
 mod panel_position;
 mod parts;
 mod paste;
@@ -115,6 +117,7 @@ mod quick_input;
 mod readonly;
 pub use completions::keys::trigger_keys;
 pub(crate) use crumbs::PICK as PICK_CRUMBS;
+pub(crate) use details::find::keys as details_find_keys;
 pub(crate) use diff::commands::key_context as diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
@@ -4162,6 +4165,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Insert Color with Standalone Color Picker",
         "",
     ),
+    (menu_key::SHOW, "Show Editor Context Menu", "shift-f10"),
+    (details::find::SHOW, "Find in Extension Page", ""),
+    (details::find::NEXT, "Find Next in Extension Page", ""),
+    (
+        details::find::PREVIOUS,
+        "Find Previous in Extension Page",
+        "",
+    ),
+    (details::find::CLOSE, "Close Find in Extension Page", ""),
+    (page_reload::RELOAD, "Developer: Reload Webviews", ""),
     ("editor.action.scrollUpHover", "Scroll Up Hover", ""),
     ("editor.action.scrollDownHover", "Scroll Down Hover", ""),
     ("editor.action.scrollLeftHover", "Scroll Left Hover", ""),
@@ -6202,6 +6215,9 @@ impl Workbench {
                 self.hover_command(id, &Value::Null, window, cx);
             }
             id if colors::handles(id) => self.color_command(id, window, cx),
+            menu_key::SHOW => self.show_text_menu(window, cx),
+            id if details::find::handles(id) => self.find_in_details(id, window, cx),
+            page_reload::RELOAD => self.reload_pages(cx),
             "codeAction" => {
                 self.code_action(code_actions::FIX, &Value::Null, cx);
             }

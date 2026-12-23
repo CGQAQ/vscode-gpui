@@ -17,11 +17,14 @@ Click a row or move to the list with F6 first. On macOS, use Cmd where this tabl
 | Shift+↑ and Shift+↓ | Select more rows |
 | Ctrl+A | Select all rows |
 | Ctrl+Shift+Enter | Add the row to the selection, or take it out |
+| Menu key or Shift+F10 | Open the menu of a right click for the row |
 | Ctrl+← | Close all folders |
 | Ctrl+↑ and Ctrl+↓ | Scroll without moving to another row. In Explorer these keys move without selecting |
 | Alt+↑, Alt+↓, Alt+Home and Alt+End | Go to rows that a search in the list does not match, too |
 
 You can select several rows in Explorer, Search and Timeline, and in trees of extensions that allow it. In Explorer, Open Editors, Outline and the trees of extensions, type the first letters of a name to go to it.
+
+The menu keys also work for changes and repositories in Source Control. In Explorer without a selected file, they open the menu of the folder.
 
 A thin border shows the row that the keyboard is on when that row isn't the only selected one.
 

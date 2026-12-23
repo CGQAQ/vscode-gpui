@@ -147,6 +147,10 @@ impl Panel {
         match *self {}
     }
 
+    pub fn reload(&mut self) -> Result<()> {
+        match *self {}
+    }
+
     pub fn element(&self) -> AnyElement {
         match *self {}
     }

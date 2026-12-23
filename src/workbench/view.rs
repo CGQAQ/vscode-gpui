@@ -2636,6 +2636,9 @@ impl Render for Workbench {
                 if self.comment_in_view(cx) {
                     context.add("CommentWidget");
                 }
+                if matches!(self.tabs.get(self.active), Some(Tab::Extension(_))) {
+                    context.add("ExtensionEditor");
+                }
                 context
             })
             .child(self.selection_input.end_gestures())

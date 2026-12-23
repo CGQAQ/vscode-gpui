@@ -839,6 +839,10 @@ impl Workbench {
             (true, "Copy All", COPY_ALL),
         ]);
         add(&[(!hit && inside, "Reveal in Explorer View", REVEAL)]);
+        #[cfg(feature = "smoke")]
+        if smoke::keeps_menu("search", position) {
+            return;
+        }
         menu.show(position, w, cx);
     }
 

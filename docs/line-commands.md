@@ -99,6 +99,8 @@ You need a single cursor. Separate windows don't link names yet. Themes set the 
 
 An input method, such as one for Chinese or Japanese, types at every cursor and in linked fields of a snippet. You see the word at one of them until it is finished. One Undo takes it back everywhere. If you stop before that, the text you had selected is back.
 
+Press Shift+F10 or the Menu key, or run **Show Editor Context Menu**, to open the menu of a right click at the cursor. If the cursor is out of sight, the text scrolls to it first. Nothing opens with `editor.contextmenu` set to `false`.
+
 Each split keeps its own list of up to 50 earlier cursor positions, and the scroll position that went with each one. **Cursor Redo** steps forward again. An edit clears neither the list nor the selection anchor, which moves with the text around it.
 
 **Delete Word** removes the word around the cursor. **Move Selected Text Left** and **Right** shift a selection by one character within its line. **Transpose Letters** swaps the two characters around the cursor. **Insert Final New Line** adds a line ending if the file lacks one. Replacing with the next value changes a number or steps through pairs such as `true` and `false`.

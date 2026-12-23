@@ -189,6 +189,10 @@ impl Workbench {
                 kind,
             });
         }
+        #[cfg(feature = "smoke")]
+        if smoke::keeps_menu(&request.path.to_string_lossy(), request.position) {
+            return;
+        }
         items.build().show(request.position, window, cx);
     }
 
