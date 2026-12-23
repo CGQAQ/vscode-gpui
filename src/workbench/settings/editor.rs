@@ -10,6 +10,9 @@ pub(in crate::workbench) enum Action {
     Scope(Scope),
     Language,
     Group(String),
+    Contents,
+    Category(String),
+    Fold(String, bool),
     Modified,
     Json,
     Edit(usize),
@@ -45,6 +48,8 @@ pub(in crate::workbench) struct Page {
     pub draft: Option<Draft>,
     pub notice: String,
     pub current_language: String,
+    pub contents: Contents,
+    pub contents_focus: FocusHandle,
 }
 
 pub(in crate::workbench) fn text(value: &Value) -> String {
@@ -125,6 +130,16 @@ fn group_query(query: &str, group: &str) -> String {
     terms.join(" ")
 }
 
+/// Built-in settings that VS Code marks as important for accessibility.
+const ACCESSIBLE: [&str; 2] = ["window.zoomLevel", "window.zoomPerWindow"];
+
+fn tagged(item: &Preference, tag: &str) -> bool {
+    item.tags.iter().any(|t| t.eq_ignore_ascii_case(tag))
+        || tag == "accessibility"
+            && item.owner.is_empty()
+            && (item.key.starts_with("accessibility.") || ACCESSIBLE.contains(&item.key.as_str()))
+}
+
 fn matches(item: &Preference, query: &str, modified: bool) -> bool {
     let haystack =
         format!("{} {} {} {}", item.key, item.owner, item.title, item.help).to_lowercase();
@@ -134,6 +149,9 @@ fn matches(item: &Preference, query: &str, modified: bool) -> bool {
         }
         if let Some(id) = word.strip_prefix("@id:") {
             return item.key.eq_ignore_ascii_case(id);
+        }
+        if let Some(tag) = word.strip_prefix("@tag:") {
+            return tagged(item, tag);
         }
         if word == "@modified" {
             return modified;
@@ -163,6 +181,7 @@ impl Page {
                     app.tabs.iter_mut().find(|t| matches!(t, Tab::Settings(_)))
                 && page.filter == field
             {
+                page.contents.restart(!value.trim().is_empty());
                 previous = value;
                 page.select(0);
                 page.notice.clear();
@@ -184,6 +203,8 @@ impl Page {
             draft: None,
             notice: String::new(),
             current_language: String::new(),
+            contents: Contents::new(),
+            contents_focus: cx.focus_handle().tab_stop(true),
         }
     }
 
@@ -261,6 +282,7 @@ impl Workbench {
             Ok(language) => language,
             Err(e) => {
                 page.rows.clear();
+                page.contents.entries.clear();
                 page.language.clear();
                 page.notice = e.to_string();
                 return;
@@ -280,6 +302,9 @@ impl Workbench {
                     )
             })
             .collect();
+        let behavior = self.settings.get(toc::BEHAVIOR, "");
+        page.contents
+            .apply(&mut page.rows, !query.trim().is_empty(), behavior);
         page.selected = page.selected.min(page.rows.len().saturating_sub(1));
     }
 
@@ -402,6 +427,21 @@ impl Workbench {
                 w.focus(&page.focus, cx);
                 self.refresh_preferences(cx);
             }
+            Action::Contents => w.focus(&page.contents_focus, cx),
+            Action::Category(id) => {
+                page.contents.category = id;
+                page.contents.reveal();
+                w.focus(&page.contents_focus, cx);
+                self.refresh_preferences(cx);
+                if let Tab::Settings(page) = &mut self.tabs[ix] {
+                    page.select(0);
+                }
+            }
+            Action::Fold(id, open) => {
+                page.contents.fold(&id, open);
+                w.focus(&page.contents_focus, cx);
+                self.refresh_preferences(cx);
+            }
             Action::Group(group) => {
                 let query = group_query(&page.filter.read(cx).value(), &group);
                 page.filter.update(cx, |s, cx| s.set_value(query, w, cx));
@@ -432,12 +472,7 @@ impl Workbench {
             }
             Action::Json => {
                 let scope = page.scope.clone();
-                let path = scope.file(self, cx)?;
-                if !path.try_exists()? {
-                    fs::create_dir_all(path.parent().context("Missing settings folder")?)?;
-                    document::save(&path, "{}\n", &Default::default(), true)?;
-                }
-                self.open_text(&path, Default::default(), w, cx);
+                self.open_scope_file(&scope, w, cx)?;
             }
             Action::Edit(index) | Action::Reset(index) => {
                 let item = page
@@ -471,6 +506,13 @@ impl Workbench {
                         value.as_str().unwrap_or("utf8"),
                     ));
                     self.pick(picker, w, cx);
+                    return Ok(());
+                }
+                if !reset
+                    && page.scope == Scope::User
+                    && let Some(command) = others::picker(&item.key)
+                {
+                    self.command(&Cmd(command), w, cx);
                     return Ok(());
                 }
                 if !reset && item.kind == "terminal-profile" {
@@ -606,7 +648,8 @@ impl Workbench {
             return false;
         };
         let list = page.focus.is_focused(w);
-        if !list && !page.input_focused(w, cx) {
+        let contents = page.draft.is_none() && page.contents_focus.is_focused(w);
+        if !list && !contents && !page.input_focused(w, cx) {
             return false;
         }
         let m = key.modifiers;
@@ -677,14 +720,29 @@ impl Workbench {
         } else if page.filter.read(cx).is_composing() {
             return false;
         } else if name == "f" && m == Modifiers::secondary_key(cx)
-            || list && plain && matches!(name, "escape" | "tab")
+            || list && plain && name == "tab"
+            || contents && plain && name == "escape"
         {
             Action::Filter
+        } else if contents && plain {
+            match name {
+                "enter" | "tab" => Action::Select(page.selected),
+                _ => match page.contents.action(name) {
+                    Some(action) => action,
+                    None => return false,
+                },
+            }
+        } else if list && plain && matches!(name, "escape" | "left") {
+            match (page.contents.shown, name) {
+                (true, _) => Action::Contents,
+                (false, "escape") => Action::Filter,
+                _ => return false,
+            }
         } else if m == Modifiers::alt() && name == "l" {
             Action::Language
         } else if m == Modifiers::alt() && name == "m" {
             Action::Modified
-        } else if (list && plain || m == Modifiers::alt()) && matches!(name, "left" | "right") {
+        } else if m == Modifiers::alt() && matches!(name, "left" | "right") {
             Action::Scope(page.move_scope(&self.workspace.project, name == "right"))
         } else if plain {
             match name {
@@ -753,6 +811,14 @@ mod tests {
         assert!(!matches(&setting, "@modified", false));
         assert!(matches(&setting, "@id:fixtureui.width", false));
         assert!(!matches(&setting, "@ext:fixture", true));
+        assert!(!matches(&setting, "@tag:accessibility", true));
+        let tagged = Preference {
+            tags: vec!["accessibility".into()],
+            ..setting
+        };
+        assert!(matches(&tagged, "@tag:accessibility ruler", false));
+        let found = view::preferences::native().filter(|p| matches(p, "@tag:accessibility", false));
+        assert_eq!(found.count(), ACCESSIBLE.len());
         assert_eq!(language("@lang:c++ width").unwrap(), "c++");
         assert!(language("@lang:rust][go").is_err());
         assert!(language("@lang:rust @lang:go").is_err());

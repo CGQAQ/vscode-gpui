@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.399.0
+
+Settings now has categories to the left of the list, like VS Code. It opens with **Commonly Used**. A search counts its matches in each category, and one of them can limit the results. Set `workbench.settings.settingsSearchTocBehavior` to `hide` to see only the list while you search.
+
+New commands open the settings of the user, the workspace or one folder, as a page or as JSON. **Open Folder Settings** is also in the menu of a workspace folder in Explorer. **Configure Language Specific Settings...** asks for a language first, and **Open Accessibility Settings** shows what matters for accessibility. Type `@tag:accessibility` to get the same list.
+
+**Open Default Settings (JSON)** lists every setting with its text and default value, including those of extensions. **Open Default Keyboard Shortcuts (JSON)** does the same for shortcuts and names the commands without one. Both documents are read-only.
+
+Press Ctrl+K Ctrl+K in `keybindings.json` or click **Define Keybinding** to record a shortcut. The new rule goes next to the cursor, and Tab moves from the command to the condition.
+
+In the list of settings, Left now goes to the categories. Use Alt+Left and Alt+Right to change the scope. The [guide to settings](docs/settings.md) lists the keys, filters and commands.
+
 ## 0.398.0
 
 The merge editor is new. It shows the incoming and the current version next to each other, with the result below. The result starts with every change that only one side made. A border marks each conflict, and the row above it has **Accept Incoming**, **Accept Current**, **Accept Combination** and **Ignore**.

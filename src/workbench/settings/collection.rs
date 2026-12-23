@@ -392,6 +392,13 @@ impl Collection {
         });
     }
 
+    /// Whether an entry has another value where this scope has none.
+    pub(super) fn overrides(&self, item: &Preference, index: usize) -> bool {
+        !self.array
+            && (self.rows(item).0.get(index))
+                .is_some_and(|row| row.local && self.inherited.value.get(&row.name).is_some())
+    }
+
     pub(super) fn act(&mut self, item: &Preference, command: Command, input: &str) -> Result<()> {
         ensure!(
             self.field.is_none()

@@ -1,5 +1,6 @@
 use super::*;
 mod components;
+mod contents;
 
 struct Setting {
     key: &'static str,
@@ -725,6 +726,12 @@ const SETTINGS: &[Setting] = &[
         title: "Extensions · Show Recommendations Only On Demand",
         help: "List recommended extensions only when you search for @recommended, and do not ask about them.",
         values: &["false", "true"],
+    },
+    Setting {
+        key: settings::toc::BEHAVIOR,
+        title: "Settings · Table of Contents While Searching",
+        help: "Filter keeps the categories that have matching settings, and one of them can limit the results. Hide leaves only the list.",
+        values: &["filter", "hide"],
     },
     Setting {
         key: "workbench.commandPalette.history",
@@ -2688,6 +2695,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(notebook::preferences())
         .chain(crate::workbench::source_control::change_preferences())
         .chain(local_history::preferences())
+        .chain(settings::other_preferences())
 }
 
 #[test]
@@ -2938,10 +2946,21 @@ impl Workbench {
     pub(super) fn preferences_view(
         &self,
         page: &Page,
+        width: f32,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let p = theme::palette(cx);
         let project = &self.workspace.project;
+        let room = width >= settings::toc::NARROW;
+        if page.contents.room.replace(room) != room {
+            let app = cx.entity();
+            cx.defer(move |cx| {
+                app.update(cx, |app, cx| {
+                    app.refresh_preferences(cx);
+                    cx.notify();
+                })
+            });
+        }
         let mut area = col()
             .id("preferences")
             .track_focus(&page.focus)
@@ -3080,8 +3099,13 @@ impl Workbench {
         } else {
             page.language.clone()
         };
+        let categories = if page.contents.shown {
+            "    ·    ← categories"
+        } else {
+            ""
+        };
         let hint = format!(
-            "{count} settings    ·    ↑ ↓ select    ·    ← → change scope    ·    Enter edit    ·    Delete reset"
+            "{count} settings    ·    ↑ ↓ select{categories}    ·    Alt+← → change scope    ·    Enter edit    ·    Delete reset"
         );
         area = area.child(Input::new(&page.filter).cleanable(true)).child(
             scopes
@@ -3146,25 +3170,33 @@ impl Workbench {
         if count == 0 {
             return area.child("No settings match this search and scope.");
         }
+        let list = uniform_list(
+            "settings-list",
+            count,
+            cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                let Some(Tab::Settings(page)) =
+                    app.tabs.iter().find(|t| matches!(t, Tab::Settings(_)))
+                else {
+                    return vec![];
+                };
+                range
+                    .filter(|&i| i < page.rows.len())
+                    .map(|i| setting_row(app, page, i, cx))
+                    .collect()
+            }),
+        )
+        .track_scroll(&page.scroll)
+        .flex_1()
+        .min_w_0()
+        .h_full();
         area.child(
-            uniform_list(
-                "settings-list",
-                count,
-                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                    let Some(Tab::Settings(page)) =
-                        app.tabs.iter().find(|t| matches!(t, Tab::Settings(_)))
-                    else {
-                        return vec![];
-                    };
-                    range
-                        .filter(|&i| i < page.rows.len())
-                        .map(|i| setting_row(app, page, i, cx))
-                        .collect()
-                }),
-            )
-            .track_scroll(&page.scroll)
-            .flex_1()
-            .min_h_0(),
+            div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .gap(px(8.))
+                .children(page.contents.shown.then(|| contents::render(page, cx)))
+                .child(list),
         )
     }
 }

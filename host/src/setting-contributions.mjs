@@ -94,22 +94,32 @@ export function collectSettings(extensions, defaults) {
   const keys = new Map();
   let budget = 2 * 1024 * 1024;
   for (const { description, info, label } of extensions) {
-    for (const group of groups(description.contributes?.configuration)) {
+    // Categories without an order keep their place after the others.
+    const categories = groups(description.contributes?.configuration);
+    const order = group => typeof group?.order === 'number' ? group.order : Infinity;
+    const ranked = [...categories].sort((a, b) => order(a) === order(b) ? 0 : order(a) - order(b));
+    const localized = value => plain(label(typeof value === 'string' ? value : plain(value?.value))).slice(0, 1024);
+    const heading = group => localized(group?.title) || plain(info.name).slice(0, 128) || info.id;
+    const headings = [...new Set(ranked.map(heading))];
+    for (const group of categories) {
       if (!group?.properties || typeof group.properties !== 'object') continue;
       for (const [key, schema] of Object.entries(group.properties)) {
         if (hidden(schema) || !safe(key) || excluded.test(key) || !/^[\w-]+(?:\.[\w-]+)*$/.test(key)) continue;
         const scope = schema.scope ?? group.scope ?? 'window';
         if (!scopes.has(scope)) continue;
-        const localized = value => plain(label(typeof value === 'string' ? value : plain(value?.value))).slice(0, 1024);
         const help = localized(schema.markdownDescription || schema.description);
-        const title = localized(group.title) || plain(info.name).slice(0, 128) || info.id;
+        const title = heading(group);
+        const base = { key, owner: info.id, title, help, scope, kind: 'json', choices: [],
+          rank: headings.indexOf(title),
+          extension: headings.length > 1 ? plain(info.name).slice(0, 128) || info.id : title,
+          tags: Array.isArray(schema.tags) ? schema.tags.filter(tag => typeof tag === 'string' && tag.length <= 64).slice(0, 16) : [] };
         const simple = scalar(schema, localized);
         const shape = simple ?? collection(schema, defaults[key], localized);
-        let property = { key, owner: info.id, title, help, scope, kind: 'json', choices: [], ...shape };
+        let property = { ...base, ...shape };
         if (simple && valid(simple, defaults[key])) property.default = defaults[key];
         let size = Buffer.byteLength(JSON.stringify(property));
         if (size > 32768 && property.collection) {
-          property = { key, owner: info.id, title, help, scope, kind: 'json', choices: [] };
+          property = base;
           size = Buffer.byteLength(JSON.stringify(property));
         }
         if (size > 32768) continue;

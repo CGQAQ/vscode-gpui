@@ -570,6 +570,11 @@ pub struct Preference {
     pub key: String,
     pub owner: String,
     pub title: String,
+    /// Names the extension if it has several categories of settings.
+    pub extension: String,
+    /// The place of the category among those of the extension.
+    pub rank: usize,
+    pub tags: Vec<String>,
     pub help: String,
     pub kind: String,
     pub scope: String,

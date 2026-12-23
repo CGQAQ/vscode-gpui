@@ -5,12 +5,16 @@ use anyhow::{Context as _, Result, ensure};
 use profile::Profile;
 use rows::{Row, catalog, key_text, recorded};
 
+mod defaults;
+mod define;
+mod insert;
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) mod probe;
 mod profile;
 mod rows;
 mod transfer;
 mod view;
+pub(in crate::workbench) use define::{DEFINE, Define};
 pub(super) use rows::extra_keys;
 
 pub(in crate::workbench) const OPEN: &str = "workbench.action.openGlobalKeybindings";
@@ -340,6 +344,9 @@ impl Workbench {
     ) -> bool {
         if self.picker.is_some() {
             return false;
+        }
+        if self.define_key(key, w, cx) {
+            return true;
         }
         let Some(Tab::Shortcuts(page)) = self.tabs.get_mut(self.active) else {
             return false;

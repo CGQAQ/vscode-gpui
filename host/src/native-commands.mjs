@@ -309,4 +309,10 @@ export const nativeCommands = new Set([
   'scm.setActiveProvider', 'scm.openInTerminal', 'scm.openInIntegratedTerminal',
   'workbench.scm.action.repositories.setSortKey.discoveryTime', 'workbench.scm.action.repositories.setSortKey.name',
   'workbench.scm.action.repositories.setSortKey.path',
+  'workbench.action.openGlobalSettings', 'workbench.action.openWorkspaceSettings', 'workbench.action.openFolderSettings',
+  'workbench.action.openFolderSettingsFile', 'workbench.action.openApplicationSettingsJson',
+  'workbench.action.openAccessibilitySettings', 'workbench.action.openRawDefaultSettings',
+  'workbench.action.openDefaultKeybindingsFile', 'workbench.action.configureLanguageBasedSettings',
+  'workbench.action.editListItem', 'workbench.action.removeListItem', 'workbench.action.resetListItem',
+  'editor.action.defineKeybinding',
 ]);

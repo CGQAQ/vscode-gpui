@@ -1,0 +1,53 @@
+# Settings
+
+Press Ctrl+, on Windows and Linux or ⌘, on macOS to open Settings. The [readme](../README.md#preferences-and-keyboard-shortcuts) explains how to edit values, lists and language groups.
+
+## Find a setting
+
+The categories are to the left of the list. Settings opens with **Commonly Used**. Choose a category to see only its settings. Click the arrow to see the categories inside it. Each extension with settings has its own category under **Extensions**.
+
+A search covers all categories again and counts the matches in each one. Choose a category to see only its matches. In an editor narrower than 700 pixels only the list is shown, with all categories in it.
+
+| Filter | What it finds |
+| --- | --- |
+| `@modified` | Settings that the selected scope changes |
+| `@lang:rust` | Settings that Rust can have for itself |
+| `@ext:publisher.name` | Settings of one extension |
+| `@id:editor.tabSize` | One setting |
+| `@tag:accessibility` | Settings that matter for accessibility |
+
+| Key | In the list | In the categories |
+| --- | --- | --- |
+| Up, Down, Home, End | Select a setting | Choose a category |
+| Left | Go to the categories | Close the category, or go to the one around it |
+| Right | | Open the category |
+| Enter | Edit the setting | Go to the list |
+| Escape | Go to the categories | Go to the search |
+| Alt+Left, Alt+Right | Change the scope | |
+
+Set `workbench.settings.settingsSearchTocBehavior` to `hide` to see only the list while you search. With `filter`, the default, the categories stay.
+
+## Open settings by command
+
+| Command | What it opens |
+| --- | --- |
+| Preferences: Open User Settings | Settings for you, in every window |
+| Preferences: Open Workspace Settings | Settings for this folder or workspace |
+| Preferences: Open Folder Settings | Settings for one folder of a workspace |
+| Preferences: Open User Settings (JSON) | `settings.json` of your profile |
+| Preferences: Open Workspace Settings (JSON) | `.vscode/settings.json`, or the workspace file |
+| Preferences: Open Folder Settings (JSON) | `.vscode/settings.json` of one folder |
+| Preferences: Configure Language Specific Settings... | Settings that one language can have for itself |
+| Preferences: Open Accessibility Settings | Settings that matter for accessibility |
+| Preferences: Open Default Settings (JSON) | All settings with their texts and defaults |
+| Preferences: Open Default Keyboard Shortcuts (JSON) | All default shortcuts, and commands without one |
+
+The two folder commands are for workspaces with several folders and ask for one. You can also right-click a folder of the workspace in Explorer and choose **Open Folder Settings**. In a window with one folder this opens the workspace settings.
+
+The documents with defaults are read-only. Run the command again to update them after you install an extension.
+
+## Add a shortcut in JSON
+
+Run **Preferences: Open Keyboard Shortcuts (JSON)** and place the cursor between two rules. Press Ctrl+K Ctrl+K on Windows and Linux or ⌘K ⌘K on macOS, or click **Define Keybinding** in the lower right corner. Press the keys for the shortcut and then Enter. Escape clears the keys, and a second Escape closes the box.
+
+The new rule goes next to the cursor. Type the command, press Tab, and type the condition.

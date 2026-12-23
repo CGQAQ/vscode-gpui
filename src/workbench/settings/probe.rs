@@ -68,8 +68,8 @@ pub(in crate::workbench) fn edit(
     });
     filter(cx, "@lang:rust @id:fixtureUi.width");
     key(cx, "down");
-    key(cx, "right");
-    key(cx, "right");
+    key(cx, "alt-right");
+    key(cx, "alt-right");
     view.read_with(cx, |app, _| {
         let Tab::Settings(page) = &app.tabs[app.active] else {
             panic!()
@@ -211,7 +211,7 @@ pub(in crate::workbench) fn edit_group(
     draw: impl Fn(&mut AsyncApp, &str),
     key: impl Fn(&mut AsyncApp, &'static str),
 ) {
-    key(cx, "left");
+    key(cx, "alt-left");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             let Tab::Settings(page) = &app.tabs[app.active] else {

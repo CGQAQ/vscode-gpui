@@ -2,7 +2,7 @@ use super::*;
 use gpui::{Div, FontWeight, div, px, relative, rgb, uniform_list};
 use gpui_kit::component::input::Input;
 
-fn row() -> Div {
+pub(super) fn row() -> Div {
     div().flex().items_center().min_w_0().gap(px(8.))
 }
 fn column() -> Div {
@@ -31,7 +31,7 @@ fn button(
         .on_click(cx.listener(move |app, _, w, cx| app.shortcut_action(action, w, cx)))
 }
 
-fn keycaps(keys: &[KeybindingKeystroke], cx: &App) -> Div {
+pub(super) fn keycaps(keys: &[KeybindingKeystroke], cx: &App) -> Div {
     let p = theme::palette(cx);
     row()
         .gap(px(4.))

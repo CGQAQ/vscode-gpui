@@ -526,6 +526,66 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.action.openGlobalSettings",
+        "Preferences: Open User Settings",
+        "",
+    ),
+    (
+        "workbench.action.openWorkspaceSettings",
+        "Preferences: Open Workspace Settings",
+        "",
+    ),
+    (
+        "workbench.action.openFolderSettings",
+        "Preferences: Open Folder Settings",
+        "",
+    ),
+    (
+        "workbench.action.openFolderSettingsFile",
+        "Preferences: Open Folder Settings (JSON)",
+        "",
+    ),
+    (
+        "workbench.action.openApplicationSettingsJson",
+        "Preferences: Open Application Settings (JSON)",
+        "",
+    ),
+    (
+        "workbench.action.openAccessibilitySettings",
+        "Preferences: Open Accessibility Settings",
+        "",
+    ),
+    (
+        "workbench.action.openRawDefaultSettings",
+        "Preferences: Open Default Settings (JSON)",
+        "",
+    ),
+    (
+        "workbench.action.openDefaultKeybindingsFile",
+        "Preferences: Open Default Keyboard Shortcuts (JSON)",
+        "",
+    ),
+    (
+        "workbench.action.configureLanguageBasedSettings",
+        "Preferences: Configure Language Specific Settings...",
+        "",
+    ),
+    (
+        "workbench.action.editListItem",
+        "Preferences: Edit Item",
+        "",
+    ),
+    (
+        "workbench.action.removeListItem",
+        "Preferences: Remove Item",
+        "",
+    ),
+    (
+        "workbench.action.resetListItem",
+        "Preferences: Reset Item",
+        "",
+    ),
+    (
         menus::shortcuts::OPEN,
         "Preferences: Open Keyboard Shortcuts",
         "cmd-k cmd-s",
@@ -700,6 +760,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Cancel Selection Anchor",
         "",
     ),
+    (menus::shortcuts::DEFINE, "Define Keybinding", "cmd-k cmd-k"),
     ("deleteInsideWord", "Delete Word", ""),
     (
         "editor.action.moveCarretLeftAction",
@@ -4882,6 +4943,10 @@ impl Workbench {
             "workbench.trust.manage" => self.manage_trust(window, cx),
             "settings" => self.show_preferences(window, cx),
             menus::shortcuts::OPEN => self.show_shortcuts(window, cx),
+            menus::shortcuts::DEFINE => self.define_shortcut(window, cx),
+            id if settings::commands::handles(id) => {
+                self.settings_command(id, &Value::Null, window, cx)
+            }
             PROFILE_IMPORT | PROFILE_EXPORT => {
                 if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
                     self.execute(cmd.0);

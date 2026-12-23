@@ -2,6 +2,9 @@
 //! from Document prevents a provider path entering file saves or recovery.
 use super::*;
 
+/// Documents of the editor itself. The host counts its own from one.
+pub(super) const NATIVE: u64 = 0;
+
 pub(super) struct ProviderTab {
     pub uri: String,
     pub draft: Option<host::Untitled>,
@@ -194,7 +197,6 @@ impl Workbench {
             }
             return;
         }
-        let own = model == 0 && local_history::is_entry(&uri);
         let crlf = crlf.unwrap_or_else(|| text.contains("\r\n"));
         let text: SharedString = text.replace("\r\n", "\n").into();
         let existing = self
@@ -236,7 +238,7 @@ impl Workbench {
                 super::multi_cursor::set(&doc.editor, (a, b), &doc.secondary, cx);
             }
             // A change event never reopens, repositions or activates an editor.
-            if request_id.is_none() && !own {
+            if request_id.is_none() && model != NATIVE {
                 self.virtual_selection(ix, cx);
                 self.sync_tabs();
                 return;
@@ -249,7 +251,7 @@ impl Workbench {
             }
             ix
         } else {
-            if request_id.is_none() && !own {
+            if request_id.is_none() && model != NATIVE {
                 return;
             }
             let mut history = document::EolHistory::default();

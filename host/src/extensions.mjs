@@ -398,6 +398,7 @@ export async function setup(workspace, roots, report) {
   for (const [key, value] of Object.entries(search)) defaults['search.' + key] = value;
   defaults['workbench.quickOpen.closeOnFocusLost'] = true;
   defaults['workbench.quickOpen.preserveInput'] = false;
+  defaults['workbench.settings.settingsSearchTocBehavior'] = 'filter';
   defaults['workbench.commandPalette.history'] = 50;
   defaults['workbench.commandPalette.preserveInput'] = false;
   // VS Code checks by default. Here IDs only leave the computer when someone asks for it.

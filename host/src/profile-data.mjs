@@ -182,6 +182,7 @@ const variants = new Map([
   ...['Definition', 'TypeDefinition', 'Declaration', 'Implementation', 'Reference']
     .map(name => ['editor.gotoLocation.alternative' + name + 'Command', goingCommands]),
   ['editor.peekWidgetDefaultFocus', ['tree', 'editor']],
+  ['workbench.settings.settingsSearchTocBehavior', ['hide', 'filter']],
   ['workbench.editor.openSideBySideDirection', ['right', 'down']],
   ['workbench.editor.openPositioning', ['left', 'right', 'first', 'last']],
   ['workbench.editor.navigationScope', ['default', 'editorGroup', 'editor']],

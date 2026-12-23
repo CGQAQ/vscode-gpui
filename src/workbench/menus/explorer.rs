@@ -10,6 +10,7 @@ pub(in crate::workbench) enum ExplorerAction {
     Rename(PathBuf, bool),
     RemoveFolder(PathBuf),
     MoveFolder(PathBuf, bool),
+    Settings(PathBuf),
 }
 
 enum Kind {
@@ -239,6 +240,8 @@ impl Workbench {
                 "Add Folder to Workspace…",
                 Cmd("addFolder"),
             );
+            let settings = ExplorerAction::Settings(path.to_owned());
+            items.add("2_workspace", 20, "Open Folder Settings", settings);
         }
         let folders = &project.folders;
         if folders.len() > 1
@@ -296,6 +299,7 @@ impl Workbench {
                 self.change_folders(Some(path), vec![], window, cx)
             }
             ExplorerAction::MoveFolder(path, up) => self.move_folder(path, *up, window, cx),
+            ExplorerAction::Settings(path) => self.show_folder_settings(path, false, window, cx),
         }
     }
 }

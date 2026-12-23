@@ -419,7 +419,9 @@ Press **⌘,** on macOS or **Ctrl+,** on Windows to search built-in and extensio
 
 Filter by extension with `@ext:publisher.name`, by setting with `@id:editor.tabSize`, by language with `@lang:rust` or by changes in the selected scope with `@modified`. Use **Alt+L** and **Alt+M** to toggle language and modified filters.
 
-With the list focused, move through settings with Up and Down. Left and Right switch scopes. Enter opens an editor and confirms a value. Delete starts a reset for just the selected scope and language. Escape cancels. Use **Open JSON** for complex objects, multiline values or unsupported constraints.
+With the list focused, move through settings with Up and Down. Left goes to the categories, and **Alt+Left** and **Alt+Right** switch scopes. Enter opens an editor and confirms a value. Delete starts a reset for just the selected scope and language. Escape cancels. Use **Open JSON** for complex objects, multiline values or unsupported constraints.
+
+The [guide to settings](docs/settings.md) lists the categories, filters and commands. It also shows how to [record a shortcut in JSON](docs/settings.md#add-a-shortcut-in-json).
 
 ### Share a setting between languages
 

@@ -144,10 +144,17 @@ impl Settings {
 }
 
 pub(super) mod collection;
+pub(super) mod commands;
+mod contents;
+mod defaults;
 mod editor;
 mod language;
+mod others;
 mod storage;
+pub(super) mod toc;
+use contents::Contents;
 pub(super) use editor::{Action, Page, text};
+pub(super) use others::preferences as other_preferences;
 pub(super) use storage::Scope;
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
@@ -313,7 +320,7 @@ impl Workbench {
                 document::save(
                     &path,
                     if kind == "keybindings" {
-                        "[\n]\n"
+                        "// Place your key bindings in this file to override the defaults\n[\n]\n"
                     } else {
                         "{\n}\n"
                     },

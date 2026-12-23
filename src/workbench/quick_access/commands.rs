@@ -185,6 +185,7 @@ impl Workbench {
             || !self.sizing_available(id)
             || !self.layout_available(id)
             || (notebook::handles(id) && !matches!(tab, Some(Tab::Notebook(_))))
+            || self.hides_settings_command(id)
             || (zen::command(id) && id != zen::TOGGLE && !self.zen_active());
         if hidden {
             return None;

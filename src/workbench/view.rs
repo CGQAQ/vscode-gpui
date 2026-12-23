@@ -1417,7 +1417,7 @@ impl Workbench {
                     self.with_finder(&doc.editor, (width, aside), text, cx)
                 }),
             Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
-            Tab::Settings(page) => area.child(self.preferences_view(page, cx)),
+            Tab::Settings(page) => area.child(self.preferences_view(page, width, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
@@ -1591,7 +1591,7 @@ impl Workbench {
                         .min_h_0()
                         .pl(px(10.))
                         .relative()
-                        .key_context(self.editor_context(editor))
+                        .key_context(self.document_context(doc))
                         .capture_action(cx.listener(
                             move |app, _: &gpui_kit::component::input::Copy, window, cx| {
                                 app.copy_from_editor(target, false, window, cx);
@@ -1645,7 +1645,10 @@ impl Workbench {
                             linked || doc.readonly.is_some(),
                             cx,
                         ))
-                        .when(!linked, |el| el.children(self.lens_layer(doc, cx)))
+                        .when(!linked, |el| {
+                            el.children(self.lens_layer(doc, cx))
+                                .children(self.define_overlay(doc, cx))
+                        })
                 };
                 let merge = self.merge_for(doc).filter(|_| !linked);
                 let path = doc.path.as_deref();

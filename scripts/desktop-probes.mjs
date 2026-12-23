@@ -269,6 +269,8 @@ export const probes = [
     'Verified live editor typography, user commands, extension zoom and options, scoped overrides and breakpoint clicks with line numbers off.'],
   ['settings', 'EXTENSION_SETTINGS', 'smoke.rs',
     'Verified contributed settings, lists, objects, exclusion maps, language overrides, validation, inheritance and reset.'],
+  ['settings', 'SETTINGS_COMMANDS', 'smoke/settings_commands.rs',
+    'Verified the categories of the settings, their search, the commands for scopes, languages, accessibility and list items, the documents with all defaults, and a recorded shortcut.'],
   ['settings', 'SHORTCUTS', 'menus/user/shortcuts/probe.rs',
     'Verified keyboard capture, conflict review, cancellation, stale write protection, immediate chord dispatch and reset.'],
   // languages

@@ -32,6 +32,7 @@ pub(super) enum Picker {
     Coverage(coverage::Menu),
     Modes(Vec<String>),
     Encoding(encoding::Menu),
+    Settings(Box<settings::commands::Menu>),
     Eol(eol::Menu),
     Indent(indentation::Menu),
     Lookalikes(lookalikes::Menu),
@@ -125,6 +126,7 @@ impl Picker {
             Self::Debug(input) => input.prompt(),
             Self::Coverage(_) => "Filter Coverage by Test",
             Self::Encoding(menu) => menu.prompt(),
+            Self::Settings(menu) => menu.prompt(),
             Self::Eol(_) => "Select End of Line Sequence",
             Self::Indent(menu) => menu.prompt(),
             Self::Lookalikes(_) => lookalikes::Menu::TITLE,
@@ -392,6 +394,7 @@ impl Workbench {
         };
         match picker {
             Picker::Encoding(menu) => menu.choices(add),
+            Picker::Settings(menu) => menu.choices(add),
             Picker::Eol(menu) => menu.choices(add),
             Picker::Indent(menu) => menu.choices(add),
             Picker::Lookalikes(menu) => menu.choices(add),
@@ -941,6 +944,7 @@ impl Workbench {
                 }
             }
             Picker::Encoding(menu) => menu.submit(item, self, window, cx),
+            Picker::Settings(menu) => menu.submit(item, self, window, cx),
             Picker::Eol(menu) => menu.submit(item, self, window, cx),
             Picker::Indent(menu) => {
                 if let Some(item) = item {
@@ -1213,13 +1217,18 @@ impl Workbench {
         if tab.and_then(Tab::doc).is_none() && self.focused_cell().is_none() {
             return;
         }
+        let modes = self.known_modes();
+        self.pick(Picker::Modes(modes), window, cx);
+    }
+
+    pub(super) fn known_modes(&self) -> Vec<String> {
         let mut modes = self.modes.clone();
         if modes.is_empty() {
             modes = "plaintext javascript typescript javascriptreact typescriptreact json jsonc rust toml python markdown css scss less html yaml shellscript go c cpp java ruby sql xml swift"
                 .split_whitespace().map(str::to_owned).collect();
         }
         modes.sort();
-        self.pick(Picker::Modes(modes), window, cx);
+        modes
     }
 
     pub(super) fn set_mode(

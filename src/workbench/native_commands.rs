@@ -40,6 +40,10 @@ impl Workbench {
                 return true;
             }
             id if self.run_terminal_command(id, arg, w, cx) => return true,
+            id if settings::commands::handles(id) => {
+                self.settings_command(id, arg, w, cx);
+                return true;
+            }
             id if file_commands::handles(id) => {
                 let path = file_commands::named(arg);
                 if path.is_none() && arg["scheme"].is_string() {

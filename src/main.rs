@@ -148,6 +148,8 @@ fn main() -> Result<()> {
                         Some("SearchSidebar > Input")
                     } else if id == "rerunSearchEditorSearch" {
                         Some("SearchEditor")
+                    } else if id == "editor.action.defineKeybinding" {
+                        Some("KeyFile > Input")
                     } else if workbench::line_commands::is_command(id)
                         || workbench::editor_commands::handles(id)
                         || workbench::debug::in_editor(id)
