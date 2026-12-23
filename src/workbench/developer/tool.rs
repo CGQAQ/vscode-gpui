@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 pub(in crate::workbench) enum Kind {
     Running,
     Processes,
+    Report,
 }
 
 impl Kind {
@@ -14,6 +15,7 @@ impl Kind {
         match self {
             Self::Running => "Running Extensions",
             Self::Processes => "Process Explorer",
+            Self::Report => "Issue Reporter",
         }
     }
 
@@ -21,9 +23,12 @@ impl Kind {
     pub fn icon(self) -> (&'static str, &'static [u8]) {
         static PROCESSES: LazyLock<Vec<u8>> =
             LazyLock::new(|| icons::codicon('\u{eba2}').unwrap_or_default());
+        static REPORT: LazyLock<Vec<u8>> =
+            LazyLock::new(|| icons::codicon('\u{eb42}').unwrap_or_default());
         match self {
             Self::Running => ("extensions", icons::EXTENSIONS),
             Self::Processes => ("server-process", &PROCESSES),
+            Self::Report => ("report", &REPORT),
         }
     }
 
@@ -31,6 +36,7 @@ impl Kind {
         match self {
             Self::Running => running::OPEN,
             Self::Processes => processes::OPEN,
+            Self::Report => report::OPEN,
         }
     }
 }
@@ -75,10 +81,21 @@ impl Workbench {
             self.tabs.len() - 1
         });
         self.activate(ix, w, cx);
-        if let Some(Tab::Tool(page)) = self.tabs.get(self.active) {
-            w.focus(&page.focus, cx);
-        }
+        self.focus_tool(w, cx);
         cx.notify();
+    }
+
+    /// Tells whether the active tab is a tool.
+    pub(in crate::workbench) fn focus_tool(&self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(Tab::Tool(page)) = self.tabs.get(self.active) else {
+            return false;
+        };
+        let form = self.developer.report.as_ref();
+        match form.filter(|_| page.kind == Kind::Report) {
+            Some(form) => w.focus(&form.title.focus_handle(cx), cx),
+            None => w.focus(&page.focus, cx),
+        }
+        true
     }
 
     pub(super) fn tool_shown(&self, kind: Kind) -> bool {
@@ -101,6 +118,7 @@ impl Workbench {
                 let rows = self.process_rows(cx).into_iter();
                 rows.map(|row| row.id.to_string()).collect()
             }
+            Kind::Report => vec![],
             Kind::Running => {
                 let list = &self.developer.running.list;
                 list.iter().map(|ext| ext.id.clone()).collect()
@@ -143,6 +161,7 @@ impl Workbench {
         match kind {
             Kind::Running => self.running_menu(row, position, w, cx),
             Kind::Processes => self.process_menu(row, position, w, cx),
+            Kind::Report => {}
         }
     }
 
@@ -203,6 +222,7 @@ impl Workbench {
                 true
             }
             Kind::Processes => self.process_key(row, key, w, cx),
+            Kind::Report => false,
         }
     }
 }

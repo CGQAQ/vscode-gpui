@@ -12,6 +12,7 @@ pub(in crate::workbench) const TROUBLE_STOP: &str = "workbench.action.troublesho
 
 const BISECT: &str = "Extension Bisect";
 const ISSUE: &str = "Troubleshoot Issue";
+const REPORT: &str = "Report Issue…";
 
 pub(super) fn handles(id: &str) -> bool {
     matches!(id, START | NEXT | STOP | TROUBLE | TROUBLE_STOP)
@@ -335,13 +336,22 @@ impl Workbench {
             }
         };
         self.log(format!("{title}: {text}"));
-        let buttons: &[&str] = match file {
-            Some(_) => &["Enable Again", "Keep Disabled"],
-            None => &["OK"],
+        // The last button of a problem that others should know about.
+        let buttons: &[&str] = match (&file, &end) {
+            (Some(_), _) => &["Enable Again", "Keep Disabled", REPORT],
+            (None, End::Settings) => &["OK"],
+            _ => &["OK", REPORT],
+        };
+        let last = buttons.iter().position(|button| *button == REPORT);
+        let subject = match end {
+            End::Extension(id) => json!(id),
+            _ => Value::Null,
         };
         let prompt = w.prompt(PromptLevel::Info, title, Some(&text), buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
-            let keep = matches!(prompt.await, Ok(1));
+            let answer = prompt.await.ok();
+            let report = answer.is_some() && answer == last;
+            let keep = answer == Some(1) && !report;
             let _ = this.update_in(cx, |app, w, cx| {
                 if app.developer.hunt.as_ref() != Some(&hunt) {
                     return;
@@ -349,6 +359,10 @@ impl Workbench {
                 if let Some(path) = file.filter(|_| keep) {
                     app.keep_disabled(hunt, path, w, cx);
                 } else {
+                    // The form reads about the extension while it is known.
+                    if report {
+                        app.open_report(super::report::OPEN, &subject, w, cx);
+                    }
                     app.set_hunt(None, w, cx);
                 }
             });

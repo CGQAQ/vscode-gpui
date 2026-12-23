@@ -52,6 +52,7 @@ mod quick_rows;
 mod refactor_view;
 mod repl;
 mod replace_review;
+mod report;
 mod running;
 mod search;
 mod search_results_editor;

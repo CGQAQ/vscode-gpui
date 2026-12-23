@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.453.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.454.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1119/1587 (70.5%) | 468 |
+| Commands | 1121/1587 (70.6%) | 466 |
 | Settings | 641/905 (70.8%) | 264 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.454** · [Report an issue](docs/developer-tools.md) of the app or an extension, and see all that you send first.
 - [x] **0.453** · Open context menus with [Shift+F10 or the Menu key](docs/lists.md), and find text on the page of an extension.
 - [x] **0.452** · [Drag views and icons](docs/window.md) to another place, and hide icons and badges.
 - [x] **0.451** · [PHP has suggestions and checks](docs/built-in-extensions.md), and pages of this computer can open in a tab.

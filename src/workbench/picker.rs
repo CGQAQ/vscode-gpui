@@ -37,6 +37,7 @@ pub(super) enum Picker {
     Lookalikes(lookalikes::Menu),
     Snooze(inline::snooze::Menu),
     Zoom(media::Menu),
+    ReportTarget(developer::report::Menu),
     TerminalFolder(terminals::Destination),
     TerminalProfile(Box<terminals::profiles::Menu>),
     Terminal(Box<terminals::commands::Menu>),
@@ -140,6 +141,7 @@ impl Picker {
             Self::Lookalikes(_) => lookalikes::Menu::TITLE,
             Self::Snooze(menu) => menu.prompt(),
             Self::Zoom(_) => "Select zoom level",
+            Self::ReportTarget(_) => developer::report::Menu::TITLE,
             Self::Modes(_) => "Select Language Mode",
             Self::TerminalProfile(menu) => menu.prompt(),
             Self::Terminal(menu) => menu.prompt(),
@@ -425,6 +427,7 @@ impl Workbench {
             Picker::Lookalikes(menu) => menu.choices(add),
             Picker::Snooze(menu) => menu.choices(add),
             Picker::Zoom(menu) => menu.choices(add),
+            Picker::ReportTarget(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::Versions(menu) => menu.choices(add),
@@ -1034,6 +1037,11 @@ impl Workbench {
             }
             Picker::Snooze(menu) => menu.submit(item, &query, self, window, cx),
             Picker::Zoom(menu) => menu.submit(item, cx),
+            Picker::ReportTarget(menu) => {
+                if let Some(item) = item {
+                    menu.submit(item, self, cx);
+                }
+            }
             Picker::Breakpoint(edit) => self.submit_point(edit, item, &query, window, cx),
             Picker::Debug(input) => self.submit_debug_input(input, &query, cx),
             Picker::Modes(modes) => {

@@ -85,6 +85,10 @@ impl Workbench {
                 self.walk_editors(id, arg, w, cx);
                 return true;
             }
+            id if developer::report::handles(id) => {
+                self.open_report(id, arg, w, cx);
+                return true;
+            }
             id if gallery::commands::takes_argument(id) => {
                 return self.gallery_request(id, arg, w, cx);
             }
@@ -194,7 +198,7 @@ mod tests {
                 assert!(code_actions::handles(id));
                 continue;
             }
-            if gallery::commands::takes_argument(id) {
+            if gallery::commands::takes_argument(id) || developer::report::handles(id) {
                 continue;
             }
             if file_commands::handles(id) {

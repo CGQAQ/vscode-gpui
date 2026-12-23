@@ -224,6 +224,7 @@ export const nativeCommands = new Set([
   'workbench.extensions.action.openExtensionsFolder', 'workbench.action.restartExtensionHost',
   'editor.action.inspectTMScopes', 'workbench.action.inspectContextKeys', 'workbench.action.toggleKeybindingsLog',
   'workbench.action.toggleScreencastMode', 'workbench.action.logStorage', 'workbench.action.logWorkingCopies',
+  'workbench.action.openIssueReporter', 'workbench.action.reportPerformanceIssueUsingReporter', 'vscode.openIssueReporter',
   'perfview.show', 'workbench.action.openProcessExplorer', 'workbench.action.showRuntimeExtensions', 'editor.action.measureExtHostLatency',
   'workbench.extensions.action.extensionHostProfile', 'workbench.extensions.action.stopExtensionHostProfile',
   'workbench.extensions.action.saveExtensionHostProfile', 'workbench.extensions.action.openExtensionHostProfile',

@@ -863,6 +863,9 @@ pub(crate) fn run(cx: &mut App) {
         answers::install(cx);
         extension_commands_probe::launch(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_REPORT_PROBE").is_some() {
+        report_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_HOST_TOOLS_PROBE").is_some() {
         answers::install(cx);
         host_tools_probe::launch(&root, &mut launch);
@@ -1844,6 +1847,8 @@ mod refactor_preview;
 mod references_view_probe;
 #[path = "smoke/replacement.rs"]
 mod replacement_probe;
+#[path = "smoke/report.rs"]
+mod report_probe;
 #[path = "smoke/repositories.rs"]
 mod repositories_probe;
 #[path = "smoke/review_comments.rs"]
@@ -2575,6 +2580,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EDITOR_WINDOWS_PROBE").is_some() {
         editor_windows_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REPORT_PROBE").is_some() {
+        report_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PROCESSES_PROBE").is_some() {

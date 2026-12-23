@@ -10,6 +10,7 @@ mod key_log;
 mod overlay;
 pub(super) mod processes;
 mod records;
+pub(super) mod report;
 pub(super) mod running;
 pub(super) mod screencast;
 pub(crate) mod startup;
@@ -29,6 +30,7 @@ pub(super) fn handles(id: &str) -> bool {
         id,
         TOKENS | KEYS | KEY_LOG | SCREENCAST | STORAGE | COPIES | STARTUP
     ) || id == processes::OPEN
+        || report::handles(id)
         || running::handles(id)
         || hunt::handles(id)
 }
@@ -49,6 +51,7 @@ pub(super) struct Developer {
     place: String,
     pub running: running::State,
     pub processes: processes::State,
+    pub report: Option<Box<report::Form>>,
     hunt: Option<hunt::Hunt>,
 }
 
@@ -70,6 +73,7 @@ impl Workbench {
             STORAGE => self.log_storage(w, cx),
             COPIES => self.log_working_copies(w, cx),
             processes::OPEN => self.show_processes(w, cx),
+            _ if report::handles(id) => self.open_report(id, &Value::Null, w, cx),
             _ if running::handles(id) => self.running_command(id, w, cx),
             _ if hunt::handles(id) => self.hunt_command(id, w, cx),
             _ => self.show_startup(w, cx),
@@ -85,6 +89,7 @@ impl Workbench {
         if self.tool_page(tool::Kind::Running).is_some() {
             self.send(json!({"type":"runtimeInfo"}));
         }
+        self.report_gets_host();
     }
 
     pub(super) fn sync_developer(&mut self, cx: &mut Context<Self>) {

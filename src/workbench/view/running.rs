@@ -45,6 +45,7 @@ impl Workbench {
         match page.kind {
             Kind::Running => self.running_view(page, cx),
             Kind::Processes => self.processes_view(page, cx),
+            Kind::Report => self.report_view(cx),
         }
     }
 

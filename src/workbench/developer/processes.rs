@@ -123,6 +123,28 @@ fn table<'a>(rows: impl Iterator<Item = &'a Row>, list: &[Process]) -> String {
     text
 }
 
+/// The same without arguments: a report must not have them by accident.
+fn summary(rows: &[Row], list: &[Process]) -> String {
+    let mut text = String::from("CPU %\tMem MB\t   PID\tProcess");
+    for row in rows {
+        let process = &list[row.at];
+        let known = row.name != process.command;
+        let name = if known {
+            &row.name
+        } else {
+            program(&process.command)
+        };
+        text += &format!(
+            "\n{:5.0}\t{:>6}\t{:6}\t{}{name}",
+            process.load,
+            megabytes(process.memory),
+            row.id,
+            "  ".repeat(row.depth),
+        );
+    }
+    text
+}
+
 /// How a debugger reaches a Node.js process: by its port, or else by its id.
 fn debug_config(process: &Process) -> Option<Value> {
     let command = &process.command;
@@ -210,14 +232,22 @@ impl Workbench {
         }));
     }
 
-    pub(in crate::workbench) fn process_rows(&self, cx: &App) -> Vec<Row> {
-        let state = &self.developer.processes;
+    pub(super) fn process_summary(&self, list: &[Process], cx: &App) -> String {
+        summary(&rows(list, &BTreeSet::new(), &self.process_names(cx)), list)
+    }
+
+    fn process_names(&self, cx: &App) -> BTreeMap<u32, String> {
         let names = self.terminals.processes(cx).into_iter();
         let host = self.host.as_ref().and_then(|host| host.process_id());
         let names = names
             .map(|(id, name)| (id, format!("terminal: {name}")))
             .chain(host.map(|id| (id, HOST.to_owned())));
-        rows(&state.list, &state.closed, &names.collect())
+        names.collect()
+    }
+
+    pub(in crate::workbench) fn process_rows(&self, cx: &App) -> Vec<Row> {
+        let state = &self.developer.processes;
+        rows(&state.list, &state.closed, &self.process_names(cx))
     }
 
     /// Opens or closes the part below a process. Says if there was one.
@@ -467,6 +497,10 @@ mod tests {
         assert_eq!(
             table(all.iter().take(2), &list),
             "Process Name\tCPU (%)\tMemory (MB)\tPID\nCode GPUI\t0\t1\t1\n  terminal: zsh\t0\t2\t2"
+        );
+        assert_eq!(
+            summary(&all[2..4], &list),
+            "CPU %\tMem MB\t   PID\tProcess\n    0\t     3\t     3\t    node\n    0\t     4\t     4\t      git"
         );
     }
 

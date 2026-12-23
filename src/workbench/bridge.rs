@@ -853,6 +853,7 @@ impl Workbench {
             }
             Event::RuntimeInfo { extensions } => self.receive_running(extensions),
             Event::HostProfile(news) => self.receive_host_profile(news, cx),
+            Event::SystemInfo(info) => self.receive_system_info(info, cx),
             Event::HostInspector { address, error } => {
                 self.receive_host_debugger(address, error, cx);
             }

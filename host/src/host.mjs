@@ -50,6 +50,7 @@ import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
 import { createExtensionRuntime } from './extension-runtime.mjs';
 import { createProfiler } from './profiler.mjs';
+import { systemInfo } from './system-info.mjs';
 import { createLocalization, hostLanguage } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { createPower } from './power.mjs';
@@ -998,6 +999,7 @@ const events = {
   storedKeys() { send({ type: 'storedKeys', items: profileStorage.list() }); },
   startupInfo: runtime.startup,
   runtimeInfo: runtime.info,
+  systemInfo() { send(systemInfo(CODE_OSS_VERSION)); },
   hostProfile(event) { dispatch(profiler.action(event)); },
   pulse({ id }) { send({ type: 'pulse', id }); },
   dismissSemanticTokens: docs.semanticTokens.dismiss,

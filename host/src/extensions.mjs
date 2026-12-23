@@ -216,7 +216,9 @@ async function loadExtension(root, language) {
   const welcome = welcomeContents(many(contributes.viewsWelcome), label, manifest.enabledApiProposals);
   return { description, label, views, containers, welcome, viewActions, customEditors, events: [...events],
     info: { id, name: label(manifest.displayName) || name, version, description: label(manifest.description) || '',
-      categories: many(manifest.categories).filter(name => typeof name === 'string'), commands } };
+      categories: many(manifest.categories).filter(name => typeof name === 'string'), commands,
+      // Where people report problems, or else where the code is.
+      links: [manifest.bugs, manifest.repository].map(link => link?.url ?? link).filter(link => typeof link === 'string') } };
 }
 
 /** The extensions that build-extensions.mjs made: all of them for `*`, or those with these names. */

@@ -3985,6 +3985,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Developer: Open Process Explorer",
         "",
     ),
+    (developer::report::OPEN, "Help: Report Issue…", ""),
+    (
+        developer::report::SLOW,
+        "Help: Report Performance Issue…",
+        "",
+    ),
     (developer::hunt::START, "Help: Start Extension Bisect", ""),
     (developer::hunt::NEXT, "Help: Continue Extension Bisect", ""),
     (developer::hunt::STOP, "Help: Stop Extension Bisect", ""),

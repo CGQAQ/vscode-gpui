@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.454.0
+
+**Help: Report Issue…** opens a form for a bug, a performance issue or a feature request, about Code GPUI or about one of your extensions.
+
+The form collects versions, the system, active extensions and, for a slow app, processes and the number of files. The last lines of the log are there if you tick them. You can leave out each part.
+
+The whole text is below the form while you write. Nothing leaves the computer until you copy the text or open the page in the browser, and you send it there yourself.
+
+Reports about an extension go to the page that the extension names. If a page can't take the text from Code GPUI, it asks whether to copy the text for you to paste.
+
+Extensions can open the form and fill in a part of it, as in VS Code. Code GPUI asks before that replaces a report that you have begun.
+
+Running Extensions, Extension Bisect and Troubleshoot Issue lead to the form.
+
+`docs/developer-tools.md` has a chapter about it.
+
 ## 0.453.0
 
 Press Shift+F10 or the Menu key to open a context menu without the mouse. In an editor it opens at the cursor, and in a list at the selected row. **Show Editor Context Menu** does the same for the editor.

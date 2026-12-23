@@ -170,6 +170,7 @@ pub(in crate::workbench) enum Step {
     Open,
     CopyId,
     Disable,
+    Report,
     Run(&'static str),
 }
 
@@ -380,6 +381,9 @@ impl Workbench {
         if self.is_installed(id) && !self.explicitly_disabled(id) {
             menu = menu.menu("Disable…", action(Step::Disable));
         }
+        if !self.is_builtin(id) {
+            menu = menu.menu("Report Issue…", action(Step::Report));
+        }
         menu.separator()
             .menu(toggle.0, action(Step::Run(toggle.1)))
             .menu_with_disabled(
@@ -402,6 +406,7 @@ impl Workbench {
                 clipboard::put(gpui::ClipboardItem::new_string(id.clone()), cx);
             }
             Step::Disable => self.request_enablement(id, w, cx),
+            Step::Report => self.open_report(report::OPEN, &json!(id), w, cx),
             Step::Run(command) => self.running_command(command, w, cx),
         }
     }

@@ -539,6 +539,7 @@ fn help(mac: bool) -> Menu {
         item("Startup Performance", "perfview.show"),
         item("Open Process Explorer", developer::processes::OPEN),
         item("Troubleshoot Issue…", developer::hunt::TROUBLE),
+        item("Report Issue…", developer::report::OPEN),
     ];
     if !mac {
         items.extend([line(), item("About Code GPUI", frame::ABOUT)]);

@@ -502,6 +502,8 @@ export const probes = [
     'Verified the running extensions, a profile of the extension host, a frozen host with the extension to blame, a debugger address, Extension Bisect and Troubleshoot Issue.'],
   ['extensions', 'PROCESSES', 'smoke/processes.rs',
     'Verified the tree of processes with names, CPU and memory, its keys and copies, and the question before a process stops.'],
+  ['extensions', 'REPORT', 'smoke/report.rs',
+    'Verified the issue report with all its text, its questions, reports about extensions, and that nothing opens or is copied before a click.'],
   ['extensions', 'EXTENSION_RUNTIME', 'smoke.rs',
     'Verified extension activation, the running extensions page and host startup timings.'],
   ['extensions', 'EXTENSION_VERSIONS', 'smoke/versions.rs',

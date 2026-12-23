@@ -758,7 +758,18 @@ pub struct Extension {
     /// Where an extension that belongs to the editor is.
     #[serde(default)]
     pub path: Option<PathBuf>,
+    /// Where its problems are reported and where its code is.
+    #[serde(default)]
+    pub links: Vec<String>,
     pub commands: Vec<Contribution>,
+}
+#[derive(Clone, Debug, Deserialize)]
+pub struct SystemInfo {
+    pub api: String,
+    pub os: String,
+    pub cpus: Option<String>,
+    pub load: Option<String>,
+    pub memory: String,
 }
 #[derive(Debug, Clone, Deserialize)]
 pub struct Contribution {
@@ -1553,6 +1564,7 @@ pub enum Event {
         extensions: Vec<Running>,
     },
     HostProfile(HostProfile),
+    SystemInfo(SystemInfo),
     HostInspector {
         address: Option<String>,
         error: Option<String>,

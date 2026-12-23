@@ -102,3 +102,33 @@ Code GPUI stops only what it started itself, directly or not. If the process has
 **Help: Troubleshoot Issue…** also looks at your settings. If the problem is gone without extensions, it goes on as a bisect. If it is still there, your own settings and keyboard shortcuts are off for the next question. The settings of the folder stay.
 
 Only the extension host restarts for this, so your editors stay open. Nothing changes on disk until you choose to keep an extension disabled. If you close the window, everything is on again.
+
+## Report a problem
+
+**Help: Report Issue…** opens a form. Say if it is a bug, a performance issue or a feature request, and if it is about Code GPUI or about one of your extensions. Then write a title and a description. **Help: Report Performance Issue…** opens the same form for a slow Code GPUI. The context menu of a row in Running Extensions and the end of a bisect also lead there.
+
+The form collects what helps to find the cause:
+
+| Part | What it has | In which reports |
+|---|---|---|
+| System | Processor, memory, graphics card | Bugs and performance issues |
+| Processes | Names, CPU and memory of the processes that Code GPUI has started, without their arguments | Performance issues |
+| Files | How many files your folders have, and of which types | Performance issues |
+| Extensions | Name and version of each active extension | Bugs and performance issues in Code GPUI |
+| Log | The last 100 lines of the log. It is off until you tick it. | Bugs and performance issues |
+| Extension info | What the extension itself adds | Reports about this extension |
+
+Your home folder becomes `~` in the log and in what an extension adds. Names of files and projects stay, so read the text before you share it.
+
+The whole text is below the form and changes while you type. Nothing leaves your computer until you click a button:
+
+- **Copy Text** copies the text and does nothing else.
+- **Open Page in Browser** opens the page for a new issue with your title and the text. You send it there, or not. If the text is too long for an address, or if the page is not on GitHub, Code GPUI asks whether to copy the text for you to paste.
+
+An extension without a link to its problems or its code has no page. You can still copy the text.
+
+You can close the tab and come back later. The form keeps what you wrote until you close the window or choose **Start Over**.
+
+### Reports from an extension
+
+An extension can open the form with `workbench.action.openIssueReporter`. The argument is its ID, or an object with `extensionId`, `issueTitle`, `issueBody`, `issueType` (0 for a bug, 1 for a performance issue, 2 for a feature request) and `data`. The user still sees everything and decides. If they have begun a report already, Code GPUI asks before it replaces that one.
