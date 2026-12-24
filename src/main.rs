@@ -194,6 +194,7 @@ fn main() -> Result<()> {
                         || workbench::editor_commands::handles(id)
                         || workbench::debug::in_editor(id)
                         || id == workbench::linked_editing::START
+                        || id == workbench::detection::DETECT
                         || workbench::code_actions::handles(id)
                         || workbench::quick_diff::handles(id)
                         || id == workbench::menu_key::SHOW

@@ -50,6 +50,10 @@ Use `files.associations` for names that the editor doesn't know:
 
 The words on the right are the ones in parentheses in the list of languages. A change works right away in open editors.
 
+## New files
+
+A file without a name gets [its language from the text](language-detection.md) that you paste or type.
+
 ## Fold code
 
 Move the mouse beside the lines for arrows that fold a part. The languages that the window colors itself (see below) fold by their syntax. The others fold by their indentation, and between the markers for regions that many of them have:

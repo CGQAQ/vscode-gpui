@@ -38,6 +38,8 @@ const toggles = new Set([
   'files.trimFinalNewlines', 'files.readonlyFromPermissions', 'files.refactoring.autoSave', 'editor.rename.enablePreview',
   'workbench.editor.centeredLayoutAutoResize', 'workbench.editor.centeredLayoutFixedWidth',
   'workbench.editor.closeEmptyGroups', 'workbench.editor.focusRecentEditorAfterClose',
+  'workbench.editor.languageDetection', 'workbench.editor.historyBasedLanguageDetection',
+  'workbench.editor.preferHistoryBasedLanguageDetection',
   'workbench.editor.enablePreviewFromCodeNavigation', 'workbench.editor.revealIfOpen',
   'workbench.editor.restoreViewState', 'workbench.editor.sharedViewState', 'workbench.editor.restoreEditors',
   'workbench.editor.dragToOpenWindow', 'workbench.editor.tabActionReserveSpace',

@@ -2611,6 +2611,7 @@ impl Render for Workbench {
         self.sync_group_titles(cx);
         self.follow_scrolling(cx);
         self.sync_choices(cx);
+        self.sync_detection(cx);
         let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();

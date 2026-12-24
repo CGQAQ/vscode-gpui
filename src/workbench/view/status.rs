@@ -291,7 +291,7 @@ impl Workbench {
             };
             status = status.child(items.add(format!("progress-{id}"), item, press, cx));
         }
-        status = self.status_items(status, &items, cx);
+        status = self.status_items(status, &items, w, cx);
         if self.notice_corner() == [false, false] {
             status = status.child(self.status_bell(f64::NEG_INFINITY, &items, colors, cx));
         }
@@ -351,7 +351,33 @@ impl Workbench {
         shown
     }
 
-    fn status_items(&self, mut bar: Div, items: &Items, cx: &mut Context<Self>) -> Div {
+    fn detected_language(
+        &self,
+        items: &Items,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(f64, gpui::AnyElement)> {
+        let id = self.offered_language()?;
+        let press = run(|app, w, cx| app.command(&Cmd(detection::DETECT), w, cx));
+        let title = format!(
+            "Accept Detected Language: {}",
+            document::languages::title(id)
+        );
+        let key = self.list_key(detection::DETECT, [detection::KEY].into_iter(), w, cx);
+        let title = key.map_or(title.clone(), |key| format!("{title} ({key})"));
+        let bulb = div().child(icon(
+            self.product_icons
+                .get("lightbulb-autofix", icons::drawn('\u{eb13}')),
+            14.,
+            self.status_palette(cx).status_text,
+        ));
+        let bulb = (items.add_at(100.15, "language-detection", bulb, press, cx))
+            .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay());
+        Some((100.15, bulb.into_any_element()))
+    }
+
+    fn status_items(&self, mut bar: Div, items: &Items, w: &Window, cx: &mut Context<Self>) -> Div {
         let mut right = Vec::new();
         for item in &self.status {
             let label = self.extension_status_item(item, items, cx);
@@ -362,6 +388,7 @@ impl Workbench {
             }
         }
         right.extend(self.image_items(items, cx));
+        right.extend(self.detected_language(items, w, cx));
         let mut push = |order, id, item, tip, command, cx: &mut Context<Self>| {
             let press = run(move |app, w, cx| app.command(&Cmd(command), w, cx));
             let item = (items.add_at(order, id, item, press, cx))

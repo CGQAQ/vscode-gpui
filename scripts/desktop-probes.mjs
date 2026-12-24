@@ -394,6 +394,8 @@ export const probes = [
     'Verified the button for other ways to paste, its list by key and mouse, plain text, preferences and hiding it.'],
   ['editor', 'WINDOW_PARTS', 'smoke/window_parts.rs',
     'Verified the secondary side bar over the whole window and in new folders, edges that light up and are easy to grab, editors that scroll together, and the delay of tooltips.'],
+  ['editor', 'LANGUAGE_DETECTION', 'smoke/detection.rs',
+    'Verified languages of new files and of files without an ending, the hint for a chosen language, and the command.'],
   ['editor', 'TEXTS', 'smoke/texts.rs',
     'Verified language features in new files and in files of a provided file system, with links, places, changes and problems across them.'],
   ['editor', 'ACCESSIBLE_VIEW', 'smoke/accessible_view.rs',

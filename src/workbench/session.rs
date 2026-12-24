@@ -728,7 +728,7 @@ impl Workbench {
                             preview: self.groups.preview(group) == Some(ix),
                             selection,
                             secondary,
-                            mode: if linked.is_none() {
+                            mode: if linked.is_none() && !doc.guessed {
                                 doc.mode.clone()
                             } else {
                                 None

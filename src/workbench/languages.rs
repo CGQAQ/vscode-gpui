@@ -198,7 +198,7 @@ impl Workbench {
         self.pick(Picker::Modes(Box::new(menu)), window, cx);
     }
 
-    /// Go back to the language that the name or the first line tells.
+    /// Go back to the language that the name, the first line or the text tells.
     fn detect_mode(&mut self, cx: &mut Context<Self>) {
         let ix = self.active;
         let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::text_mut) else {
@@ -209,6 +209,12 @@ impl Workbench {
             Some(_) => doc.usual,
             None => languages::detect(doc.key().unwrap_or(Path::new("")), &doc.text),
         };
+        if id == languages::PLAIN {
+            let text = doc.text.clone();
+            if let Some(id) = self.guess_language(&text) {
+                return self.take_language(ix, id, cx);
+            }
+        }
         self.set_mode(ix, id.into(), true, cx);
         if let Some(doc) = self.tabs[ix].doc_mut().filter(|doc| doc.usual == id) {
             doc.mode = None;
@@ -257,7 +263,7 @@ impl Workbench {
         for ix in 0..self.tabs.len() {
             if let Some(doc) = self.tabs[ix].doc_mut()
                 && doc.detect()
-                && doc.mode.is_none()
+                && (doc.mode.is_none() || doc.guessed)
             {
                 let id = doc.usual.to_owned();
                 self.set_mode(ix, id, true, cx);

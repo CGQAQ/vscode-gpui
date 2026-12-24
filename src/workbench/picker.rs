@@ -1365,6 +1365,7 @@ impl Workbench {
                 state.refresh(cx);
             });
             doc.mode = Some(id);
+            doc.guessed = false;
             match in_cell {
                 Some(indent) => doc.configure_indent(indent, self.host.as_ref(), cx),
                 None => doc.configure_editor(&self.settings, self.host.as_ref(), cx),

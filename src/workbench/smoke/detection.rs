@@ -1,0 +1,139 @@
+//! Languages that the text tells, a hint in the status bar, and the command.
+use super::*;
+use crate::workbench::detection::DETECT;
+use gpui::AsyncApp;
+
+const PYTHON: &str = "import os\nimport sys\n\n\ndef main():\n    for name in sys.argv[1:]:\n        if not os.path.exists(name):\n            print(name)\n\n\nif __name__ == \"__main__\":\n    main()\n";
+const JSON: &str =
+    "{\n  \"name\": \"birds\",\n  \"count\": 2,\n  \"list\": [\"robin\", \"wren\"]\n}\n";
+
+pub(super) fn launch(root: &Path) -> Launch {
+    fs::write(root.join("tool"), PYTHON).unwrap();
+    fs::write(root.join("notes.txt"), PYTHON).unwrap();
+    Launch::from_args([root.as_os_str().to_owned()]).unwrap()
+}
+
+pub(super) async fn exercise(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    root: &Path,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+) {
+    macro_rules! wait_for {
+        ($condition:expr) => {{
+            draw(cx, "");
+            wait_until!(view, cx, $condition)
+        }};
+    }
+    fn language(app: &Workbench) -> &str {
+        app.tabs[app.active].doc().map_or("", |doc| doc.language())
+    }
+    let root = &workspace::canonicalize(root).unwrap();
+    let open = |cx: &mut AsyncApp, name: &str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                assert!(app.open_file(&root.join(name), None, w, cx));
+            })
+            .unwrap();
+    };
+    let run = |cx: &mut AsyncApp, id: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+            .unwrap();
+        draw(cx, "");
+    };
+    let write = |cx: &mut AsyncApp, text: &str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.focus_editor(w, cx);
+                let editor = app.tabs[app.active].editor().unwrap().clone();
+                editor.update(cx, |state, cx| {
+                    let end = state.value().len();
+                    state.set_selections(vec![(0..end, false)], cx);
+                    state.replace(text.to_owned(), w, cx);
+                });
+            })
+            .unwrap();
+        draw(cx, "");
+    };
+    let choose = |cx: &mut AsyncApp, id: &str| {
+        view.update(cx, |app, cx| {
+            app.set_mode(app.active, id.into(), true, cx);
+        });
+    };
+    let set = |cx: &mut AsyncApp, name: &str, value: Value| {
+        view.update(cx, |app, cx| {
+            app.write_preference(false, name, value, cx).unwrap();
+            app.apply_settings(cx);
+        });
+    };
+    let pause = async |cx: &mut AsyncApp| {
+        draw(cx, "");
+        cx.background_executor()
+            .timer(Duration::from_millis(1200))
+            .await;
+        draw(cx, "");
+    };
+
+    // A new file follows its text until somebody chooses a language.
+    run(cx, "new");
+    view.read_with(cx, |app, _| assert_eq!(language(app), "plaintext"));
+    write(cx, PYTHON);
+    wait_for!(|app: &Workbench, _: &App| language(app) == "python");
+    write(cx, JSON);
+    wait_for!(|app: &Workbench, _: &App| language(app) == "json");
+    view.read_with(cx, |app, _| assert_eq!(app.offered_language(), None));
+
+    // After that there is only a hint, and the command accepts it.
+    choose(cx, "ruby");
+    wait_for!(|app: &Workbench, _: &App| app.offered_language() == Some("json"));
+    view.read_with(cx, |app, _| assert_eq!(language(app), "ruby"));
+    draw(cx, "language-hint");
+    key(cx, "alt-shift-d");
+    pause(cx).await;
+    draw(cx, "language-taken");
+    view.read_with(cx, |app, _| {
+        assert_eq!(language(app), "json");
+        assert_eq!(app.offered_language(), None);
+    });
+    write(cx, PYTHON);
+    wait_for!(|app: &Workbench, _: &App| app.offered_language() == Some("python"));
+    set(
+        cx,
+        "workbench.editor.languageDetectionHints",
+        json!({"untitledEditors": false}),
+    );
+    write(cx, &PYTHON.replace("name", "path"));
+    pause(cx).await;
+    view.read_with(cx, |app, _| {
+        assert_eq!(language(app), "json");
+        assert_eq!(app.offered_language(), None);
+    });
+
+    // A file without an ending is looked at, and a text file only on request.
+    open(cx, "tool");
+    wait_for!(|app: &Workbench, _: &App| language(app) == "python");
+    open(cx, "notes.txt");
+    pause(cx).await;
+    view.read_with(cx, |app, _| assert_eq!(language(app), "plaintext"));
+    run(cx, DETECT);
+    view.read_with(cx, |app, _| assert_eq!(language(app), "python"));
+
+    // A short sentence is nothing, and the setting turns it all off.
+    run(cx, "new");
+    write(cx, "robins and wrens");
+    run(cx, DETECT);
+    view.read_with(cx, |app, _| {
+        let warned =
+            (app.toast.as_ref()).is_some_and(|(_, text)| text.contains("Unable to detect"));
+        assert!(warned && language(app) == "plaintext");
+    });
+    set(cx, "workbench.editor.languageDetection", json!(false));
+    write(cx, PYTHON);
+    pause(cx).await;
+    view.read_with(cx, |app, _| assert_eq!(language(app), "plaintext"));
+    println!(
+        "Verified languages of new files and of files without an ending, the hint for a chosen language, and the command."
+    );
+}

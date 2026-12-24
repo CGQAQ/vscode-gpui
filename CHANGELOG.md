@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.497.0
+
+New files **get their language from the text**. Paste a script into an untitled file, and it has its colors half a second later. The language follows the text until you choose one. Files without an ending work the same way if their name says nothing.
+
+If you chose a language and the text looks like another one, a **light bulb** next to the language in the status bar offers it.
+
+**Detect Language from Content** (Shift+Alt+D, ⇧⌥D on macOS) looks at any text, for example a `.txt` file with code.
+
+This is a small table of words and signs, not the model of VS Code. It says nothing if it isn't sure, and it is wrong now and then, mostly with short texts. Settings can turn it off, also for one language, or let the languages that you use here decide.
+
 ## 0.496.0
 
 An extension can ask to install, enable or uninstall another one. Code GPUI always asks you first, and shows the reason that the extension gives. Before you agree, nothing is sent, downloaded or changed. Then you confirm the complete list once more, as with every installation.

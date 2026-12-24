@@ -1069,7 +1069,7 @@ The editor knows the [languages of VS Code](docs/languages.md) with their files,
 
 ## Use a language grammar
 
-Install a language extension in a trusted workspace. Open a matching file or choose **Change Language Mode**. Grammar-only extensions can color local files, include another contributed grammar and inject patterns into a contributed scope. Semantic highlighting takes priority over syntax colors where both apply.
+New files get their language [from the text](docs/language-detection.md). For more languages, install a language extension in a trusted workspace. Open a matching file or choose **Change Language Mode**. Grammar-only extensions can color local files, include another contributed grammar and inject patterns into a contributed scope. Semantic highlighting takes priority over syntax colors where both apply.
 
 Text of such a grammar gets the colors of the active theme by its TextMate scopes. An extension can inject rules into a built-in language such as JavaScript, Rust or Python. Native colors stay visible outside the injected spans. A language without a grammar still needs a contributed base. Theme extensions and `editor.tokenColorCustomizations.textMateRules` can target nested scopes. For example, `source.js string.quoted` selects quoted strings inside JavaScript and `comment > entity.name.function` matches an immediate parent. Foregrounds and font styles inherit independently. Use an empty `fontStyle` to clear inherited decoration. [Worker limits and syntax APIs](host/README.md#compatibility) describe how oversized or invalid grammars fall back.
 

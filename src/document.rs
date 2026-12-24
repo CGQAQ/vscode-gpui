@@ -1,5 +1,6 @@
 mod encoding;
 pub mod grammars;
+pub mod guess;
 pub mod indentation;
 pub mod languages;
 pub(crate) use encoding::decode_as;
@@ -100,6 +101,8 @@ pub struct Document {
     pub mode: Option<String>,
     /// The language by the name or the first line of the file.
     pub usual: &'static str,
+    /// Nobody chose the language, so another one may follow.
+    pub guessed: bool,
     pub text: SharedString,
     pub selection: (Pos, Pos),
     pub secondary: Vec<(Pos, Pos)>,

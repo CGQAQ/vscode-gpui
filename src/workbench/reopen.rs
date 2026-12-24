@@ -237,7 +237,7 @@ impl Workbench {
                 Editor::Text {
                     path,
                     selection: doc.selection,
-                    mode: doc.mode.clone(),
+                    mode: doc.mode.clone().filter(|_| !doc.guessed),
                 }
             }
             Tab::Settings(_) => Editor::Settings,

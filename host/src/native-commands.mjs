@@ -181,7 +181,7 @@ export const nativeCommands = new Set([
   'workbench.action.toggleEditorVisibility', 'workbench.action.toggleMaximizedPanel',
   'workbench.action.maximizeAuxiliaryBar', 'workbench.action.restoreAuxiliaryBar',
   'workbench.action.toggleMaximizedAuxiliaryBar', 'workbench.action.toggleLockedScrolling',
-  'workbench.action.holdLockedScrolling',
+  'workbench.action.holdLockedScrolling', 'editor.detectLanguage',
   'workbench.action.alignPanelLeft', 'workbench.action.alignPanelRight', 'workbench.action.alignPanelCenter',
   'workbench.action.alignPanelJustify', 'workbench.action.customizeLayout',
   'editor.action.toggleTabFocusMode', 'editor.action.toggleScreenReaderAccessibilityMode',

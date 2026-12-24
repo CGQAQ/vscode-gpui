@@ -195,6 +195,7 @@ impl Workbench {
             || !self.developer.offers(id)
             || id == linked_editing::CANCEL
             || paste_choices::handles(id)
+            || (id == detection::DETECT && tab.and_then(Tab::text).is_none())
             || id.starts_with("views.moveView")
             || hovers::keys::card_only(id)
             || !self.color_command_listed(id)

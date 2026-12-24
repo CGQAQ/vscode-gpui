@@ -371,6 +371,8 @@ export async function setup(workspace, roots, report) {
     'dragToOpenWindow': true, 'tabActionReserveSpace': true, 'alwaysShowEditorActions': false,
     'titleScrollbarSizing': 'default', 'titleScrollbarVisibility': 'auto',
     'decorations.badges': true, 'decorations.colors': true,
+    'languageDetection': true, 'historyBasedLanguageDetection': true, 'preferHistoryBasedLanguageDetection': false,
+    'languageDetectionHints': { untitledEditors: true, notebookEditors: true },
   };
   for (const [key, value] of Object.entries(tabs)) defaults['workbench.editor.' + key] = value;
   const explorer = {

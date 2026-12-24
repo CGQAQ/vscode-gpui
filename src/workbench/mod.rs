@@ -32,6 +32,7 @@ mod comment_threads;
 pub(crate) mod decorations;
 mod detached;
 mod details;
+pub(crate) mod detection;
 pub(crate) mod developer;
 mod diagnostics;
 mod diff;
@@ -4739,6 +4740,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-shift-f2",
     ),
     (linked_editing::CANCEL, "Stop Linked Editing", ""),
+    (
+        detection::DETECT,
+        "Detect Language from Content",
+        detection::KEY,
+    ),
     (paste_choices::PASTE, "Change Paste Type", ""),
     (paste_choices::DROP, "Change Drop Type", ""),
     (paste_choices::HIDE_PASTE, "Hide Paste Options", ""),
@@ -5903,6 +5909,7 @@ pub struct Workbench {
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
     scroll_lock: scroll_lock::ScrollLock,
+    detection: detection::Detection,
     sashes: view::sash::Sashes,
     signals: signals::Signals,
     accessible: accessible_view::State,
@@ -6163,6 +6170,7 @@ impl Workbench {
             tab_outside: None,
             group_titles: None,
             scroll_lock: Default::default(),
+            detection: Default::default(),
             sashes: Default::default(),
             wrap: false,
             editor_zoom: 0,
@@ -6968,6 +6976,7 @@ impl Workbench {
             linked_editing::START => self.link_names(cx),
             linked_editing::CANCEL => self.unlink_names(cx),
             id if paste_choices::handles(id) => self.choices_command(id, cx),
+            detection::DETECT => self.detect_language(cx),
             id if goto::handles(id) => self.go_command(id, window, cx),
             id if peek::handles(id) => self.peek_command(id, window, cx),
             empty_hint::HIDE => self.close_empty_hint(cx),

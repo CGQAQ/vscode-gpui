@@ -3515,6 +3515,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(sash::preferences())
         .chain(tip_delay::preferences())
         .chain(paste_choices::preferences())
+        .chain(detection::preferences())
         .chain(inline::preferences())
         .chain(scrolling::preferences())
         .chain(developer::screencast::preferences())

@@ -619,6 +619,7 @@ impl Workbench {
             readonly: None,
             mode: None,
             usual: document::languages::PLAIN,
+            guessed: false,
             text,
             selection: Default::default(),
             secondary: Vec::new(),
