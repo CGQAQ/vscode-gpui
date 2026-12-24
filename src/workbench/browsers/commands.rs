@@ -1,0 +1,349 @@
+//! The commands of browser tabs, when they can run, and their keys.
+use super::*;
+
+pub(in crate::workbench) const OPEN: &str = "workbench.action.browser.open";
+pub(in crate::workbench) const OPEN_FILE: &str = "workbench.action.browser.openFile";
+pub(in crate::workbench) const OPEN_OR_LIST: &str = "workbench.action.browser.openOrList";
+pub(in crate::workbench) const NEW: &str = "workbench.action.browser.newTab";
+pub(in crate::workbench) const LIST: &str = "workbench.action.browser.quickOpen";
+pub(in crate::workbench) const ADDRESS: &str = "workbench.action.browser.focusUrlInput";
+pub(in crate::workbench) const BACK: &str = "workbench.action.browser.goBack";
+pub(in crate::workbench) const FORWARD: &str = "workbench.action.browser.goForward";
+pub(in crate::workbench) const RELOAD: &str = "workbench.action.browser.reload";
+pub(in crate::workbench) const HARD_RELOAD: &str = "workbench.action.browser.hardReload";
+/// VS Code has no command for this.
+pub(in crate::workbench) const STOP: &str = "workbench.action.browser.stop";
+pub(in crate::workbench) const FAVORITE: &str = "workbench.action.browser.toggleFavorite";
+pub(in crate::workbench) const HISTORY: &str = "workbench.action.browser.showHistory";
+pub(in crate::workbench) const OUTSIDE: &str = "workbench.action.browser.openExternal";
+pub(in crate::workbench) const SETTINGS: &str = "workbench.action.browser.openSettings";
+pub(in crate::workbench) const DUPLICATE: &str = "workbench.action.browser.duplicateTab";
+pub(in crate::workbench) const CLOSE_ALL: &str = "workbench.action.browser.closeAll";
+pub(in crate::workbench) const CLOSE_GROUP: &str = "workbench.action.browser.closeAllInGroup";
+
+pub(in crate::workbench) fn handles(id: &str) -> bool {
+    matches!(
+        id,
+        OPEN | OPEN_FILE
+            | OPEN_OR_LIST
+            | NEW
+            | LIST
+            | ADDRESS
+            | BACK
+            | FORWARD
+            | RELOAD
+            | HARD_RELOAD
+            | STOP
+            | FAVORITE
+            | HISTORY
+            | OUTSIDE
+            | SETTINGS
+            | DUPLICATE
+            | CLOSE_ALL
+            | CLOSE_GROUP
+    )
+}
+
+/// Keys that a page has besides those in the list of commands.
+pub fn keys(os: gpui::OperatingSystem) -> Vec<(&'static str, String, &'static str)> {
+    const PAGE: &str = "IntegratedBrowser";
+    const ALL: &str = "IntegratedBrowser || (IntegratedBrowser > Input)";
+    let is_mac = os == gpui::OperatingSystem::Mac;
+    let more: &[_] = match is_mac {
+        true => &[
+            // These move the cursor in the address.
+            (BACK, "cmd-left", PAGE),
+            (FORWARD, "cmd-right", PAGE),
+            (HISTORY, "cmd-y", ALL),
+        ],
+        false => &[
+            (RELOAD, "f5", ALL),
+            (HARD_RELOAD, "ctrl-f5", ALL),
+            (HISTORY, "ctrl-h", ALL),
+        ],
+    };
+    let listed = COMMANDS
+        .iter()
+        .filter(|(id, _, key)| id.starts_with("workbench.action.browser.") && !key.is_empty());
+    let listed = listed.map(|&(id, _, key)| (id, key, ALL));
+    let keys = listed.chain(more.iter().copied());
+    keys.map(|(id, key, context)| {
+        let key = match is_mac {
+            true => key.to_owned(),
+            false => key.replace("cmd-", "ctrl-"),
+        };
+        (id, key, context)
+    })
+    .collect()
+}
+
+/// This key works everywhere.
+pub fn open_key(os: gpui::OperatingSystem) -> (&'static str, &'static str) {
+    match os {
+        gpui::OperatingSystem::Mac => (OPEN_OR_LIST, "cmd-alt-/"),
+        _ => (OPEN_OR_LIST, "ctrl-alt-/"),
+    }
+}
+
+impl Workbench {
+    fn shown_browser(&self) -> Option<&Page> {
+        match self.tabs.get(self.active)? {
+            Tab::Browser(page) => Some(page),
+            _ => None,
+        }
+    }
+
+    pub(in crate::workbench) fn has_browsers(&self) -> bool {
+        self.tabs.iter().any(|tab| matches!(tab, Tab::Browser(_)))
+    }
+
+    /// The file in the editor, if a browser can show it.
+    pub(super) fn shown_page_file(&self) -> Option<PathBuf> {
+        let path = self.tabs.get(self.active)?.path()?;
+        is_page_file(path).then(|| path.to_owned())
+    }
+
+    /// Run a command for a tab that may not be the active one.
+    pub(super) fn browser_action(
+        &mut self,
+        id: &str,
+        command: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self.browser_index(id) else {
+            return;
+        };
+        if ix != self.active {
+            self.activate(ix, w, cx);
+        }
+        self.browser_command(command, w, cx);
+    }
+
+    pub(in crate::workbench) fn browser_available(&self, command: &str) -> bool {
+        let page = self.shown_browser();
+        match command {
+            OPEN | LIST => true,
+            OPEN_FILE => self.shown_page_file().is_some(),
+            CLOSE_ALL => self.has_browsers(),
+            BACK => page.is_some_and(|page| page.ways.0 || page.failure.is_some()),
+            FORWARD => page.is_some_and(|page| page.ways.1),
+            STOP => page.is_some_and(|page| page.loading.is_some()),
+            FAVORITE | OUTSIDE => page.is_some_and(|page| page.url != BLANK),
+            // The palette of VS Code leaves them out too.
+            OPEN_OR_LIST | SETTINGS | DUPLICATE => false,
+            _ => page.is_some(),
+        }
+    }
+
+    /// What `when` clauses ask about the browser.
+    pub(in crate::workbench) fn browser_facts(
+        &self,
+    ) -> impl Iterator<Item = (&'static str, bool)> + use<> {
+        let page = self.shown_browser();
+        let has_url = page.is_some_and(|page| page.url != BLANK);
+        let favorite = page.is_some_and(|page| self.is_favorite(&page.url));
+        [
+            ("browserEditorOpen", self.has_browsers()),
+            ("browserFocused", page.is_some()),
+            ("browserHasUrl", has_url),
+            (
+                "browserHasError",
+                page.is_some_and(|page| page.failure.is_some()),
+            ),
+            ("browserCanGoBack", page.is_some_and(|page| page.ways.0)),
+            ("browserCanGoForward", page.is_some_and(|page| page.ways.1)),
+            ("browserUrlIsFavorited", favorite),
+        ]
+        .into_iter()
+    }
+
+    /// Where the settings want a new browser tab.
+    pub(super) fn browser_place(&mut self, beside: bool) -> host::Placement {
+        let aside = self.settings.get(PLACE, "") == "sideGroup";
+        host::Placement {
+            column: (beside || aside).then(|| self.browser_group().map_or(-2, |at| at as i32)),
+            preview: Some(false),
+            ..Default::default()
+        }
+    }
+
+    /// A locked group that has browser tabs stays theirs.
+    fn browser_group(&self) -> Option<usize> {
+        let holds = |group: usize| {
+            let tabs = self.groups.indices(group);
+            tabs.is_empty()
+                || tabs
+                    .iter()
+                    .any(|ix| matches!(self.tabs[*ix], Tab::Browser(_)))
+        };
+        let mut locked = self.groups.locked_groups().into_iter();
+        locked.find(|group| holds(*group))
+    }
+
+    /// Keep other editors out of the group that a browser tab just got.
+    fn lock_browser_group(&mut self, aside: bool) {
+        if aside
+            && let Some(group) = self.groups.group_of(self.active)
+            && matches!(self.tabs.get(self.active), Some(Tab::Browser(_)))
+        {
+            self.groups.set_locked(group, true);
+        }
+    }
+
+    /// Open a page where the settings want it, or in any case to the side.
+    pub(super) fn open_aside(
+        &mut self,
+        url: &str,
+        beside: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Value> {
+        let placement = self.browser_place(beside);
+        let aside = placement.column.is_some();
+        let opened = self.open_browser(url, placement, w, cx)?;
+        self.lock_browser_group(aside);
+        Ok(opened)
+    }
+
+    fn new_browser_tab(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        self.open_aside(BLANK, false, w, cx)?;
+        if let Some(page) = self.shown_browser() {
+            page.focus_address(w, cx);
+        }
+        Ok(())
+    }
+
+    /// Show a file of the workspace the way a browser does.
+    pub(super) fn open_page_file(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        let placement = self.browser_place(false);
+        let aside = placement.column.is_some();
+        match self.open_browser_file(path, placement, w, cx) {
+            Ok(_) => self.lock_browser_group(aside),
+            Err(error) => self.message("warn", format!("{error:#}"), cx),
+        }
+    }
+
+    fn close_browsers(&mut self, group: Option<usize>, w: &mut Window, cx: &mut Context<Self>) {
+        for ix in (0..self.tabs.len()).rev() {
+            let inside = group.is_none() || self.groups.group_of(ix) == group;
+            if inside && matches!(self.tabs[ix], Tab::Browser(_)) {
+                self.close(ix, w, cx);
+            }
+        }
+    }
+
+    fn duplicate_browser(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        let Some(page) = self.shown_browser() else {
+            return Ok(());
+        };
+        let (url, file) = (page.url.clone(), page.file.clone());
+        let source = self.active;
+        let group = self.groups.group_of(source);
+        let slot = group.and_then(|group| {
+            let tabs = self.groups.indices(group);
+            tabs.iter().position(|ix| *ix == source)
+        });
+        let placement = host::Placement {
+            column: group.map(|group| group as i32),
+            preview: Some(false),
+            ..Default::default()
+        };
+        match file {
+            Some(path) => self.open_browser_file(&path, placement, w, cx)?,
+            None => self.open_browser(&url, placement, w, cx)?,
+        };
+        if let (Some(group), Some(slot)) = (group, slot) {
+            self.groups.insert_at(self.active, group, slot + 1);
+        }
+        Ok(())
+    }
+
+    pub(super) fn reload_browser(&mut self, hard: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(page) = self.shown_browser() else {
+            return;
+        };
+        let result = match &page.failure {
+            // The page before is still in the view.
+            Some(failure) if failure.kept => page.browser.navigate(&failure.url),
+            _ => page.browser.reload(hard),
+        };
+        if let Err(error) = result {
+            self.message("error", error.to_string(), cx);
+        }
+        self.focus_editor(w, cx);
+    }
+
+    /// Leave a page that did not load.
+    fn browser_back(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        let Some(Tab::Browser(page)) = self.tabs.get_mut(self.active) else {
+            return Ok(());
+        };
+        if page.failure.as_ref().is_some_and(|failure| failure.kept) {
+            page.uncover();
+            page.refresh(None, true, w, cx);
+            cx.notify();
+            return Ok(());
+        }
+        page.browser.history(true)
+    }
+
+    pub(in crate::workbench) fn browser_command(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Err(error) = self.try_browser_command(id, w, cx) {
+            self.message("error", error.to_string(), cx);
+        }
+    }
+
+    fn try_browser_command(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        match id {
+            OPEN | NEW => self.new_browser_tab(w, cx)?,
+            OPEN_OR_LIST if !self.has_browsers() => self.new_browser_tab(w, cx)?,
+            OPEN_OR_LIST | LIST => self.list_browsers(w, cx),
+            OPEN_FILE => {
+                // The file can be chosen in Explorer.
+                let files = self.chosen_files(w).into_iter();
+                for path in files.filter(|path| is_page_file(path)) {
+                    self.open_page_file(&path, w, cx);
+                }
+            }
+            CLOSE_ALL => self.close_browsers(None, w, cx),
+            CLOSE_GROUP => self.close_browsers(self.groups.group_of(self.active), w, cx),
+            SETTINGS => self.show_settings(Some("@id:workbench.browser.*"), w, cx),
+            _ => {}
+        }
+        let Some(page) = self.shown_browser() else {
+            return Ok(());
+        };
+        match id {
+            DUPLICATE => self.duplicate_browser(w, cx)?,
+            BACK => self.browser_back(w, cx)?,
+            FORWARD => page.browser.history(false)?,
+            RELOAD => self.reload_browser(false, w, cx),
+            HARD_RELOAD => self.reload_browser(true, w, cx),
+            STOP => page.browser.stop()?,
+            ADDRESS => page.focus_address(w, cx),
+            FAVORITE if page.url != BLANK => {
+                let url = page.url.clone();
+                let on = !self.is_favorite(&url);
+                self.set_favorite(&url, on, cx);
+            }
+            HISTORY => self.list_history(w, cx),
+            OUTSIDE if page.url != BLANK => {
+                let url = page.url.clone();
+                self.open_outside(&url, cx);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}

@@ -638,6 +638,9 @@ impl Workbench {
         if matches!(self.picker, Some(Picker::NewFile(_))) {
             return vec![Button::Keys];
         }
+        if let Some(Picker::Browser(menu)) = &self.picker {
+            return menu.buttons(choice);
+        }
         let Some(mode) = self.quick_mode() else {
             return vec![];
         };
@@ -678,6 +681,11 @@ impl Workbench {
         };
         let row = self.quick.rows.get(choice.index).cloned();
         match (button, row) {
+            (Button::Forget | Button::Day, _)
+                if matches!(self.picker, Some(Picker::Browser(_))) =>
+            {
+                self.forget_page(choice.index, button == Button::Day, w, cx);
+            }
             (Button::Zero, _) => {
                 self.change_stored(|state| state.zero_offset ^= true, cx);
                 self.filter(cx);
@@ -949,6 +957,8 @@ impl Workbench {
 pub(super) enum Button {
     Side,
     Forget,
+    /// Forget everything of a day.
+    Day,
     Keys,
     Panel,
     Zero,

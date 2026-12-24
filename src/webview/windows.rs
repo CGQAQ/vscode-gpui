@@ -439,11 +439,23 @@ impl Child {
     }
 }
 
+/// Whether a link opens behind the page: with Ctrl, but not with Shift too.
+pub(super) fn behind() -> bool {
+    // SAFETY: This only reads the state of two keys.
+    unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 && GetKeyState(VK_SHIFT.0 as i32) >= 0 }
+}
+
 // Leave text editing, clipboard shortcuts and page input with the browser.
 fn browser_shortcut(key: VIRTUAL_KEY, modifiers: Modifiers) -> Option<Keystroke> {
     let key = match (modifiers.control, modifiers.alt, modifiers.shift, key) {
         (true, false, false, VK_L) => "l",
-        (true, false, false, VK_R) => "r",
+        (true, false, _, VK_R) => "r",
+        (true, false, false, VK_T) => "t",
+        (true, false, false, VK_H) => "h",
+        (true, false, false, VK_D) => "d",
+        (true, false, true, VK_A) => "a",
+        (true, true, false, VK_OEM_2) => "/",
+        (_, false, false, VK_F5) => "f5",
         (false, true, false, VK_LEFT) => "left",
         (false, true, false, VK_RIGHT) => "right",
         _ => return None,
@@ -518,6 +530,14 @@ mod tests {
             (VK_R, "ctrl-r"),
             (VK_LEFT, "alt-left"),
             (VK_RIGHT, "alt-right"),
+            (VK_R, "ctrl-shift-r"),
+            (VK_T, "ctrl-t"),
+            (VK_H, "ctrl-h"),
+            (VK_D, "ctrl-d"),
+            (VK_A, "ctrl-shift-a"),
+            (VK_OEM_2, "ctrl-alt-/"),
+            (VK_F5, "f5"),
+            (VK_F5, "ctrl-f5"),
         ] {
             let expected = Keystroke::parse(chord).unwrap();
             assert!(shortcut(key, expected.modifiers, false).is_none());

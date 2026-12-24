@@ -161,7 +161,9 @@ impl Workbench {
         };
         match target {
             Target::Web(url) => {
-                if let Some(answer) = ask_for_page(url, w, cx) {
+                if browsers::tab_link(&self.settings, url).is_some() {
+                    self.open_page(url, false, w, cx);
+                } else if let Some(answer) = ask_for_page(url, false, w, cx) {
                     answer.detach();
                 }
             }
@@ -216,6 +218,7 @@ impl Workbench {
 /// Outputs can come from anywhere, so the user sees the address first.
 pub(super) fn ask_for_page(
     url: &str,
+    here: bool,
     w: &mut Window,
     cx: &mut Context<Workbench>,
 ) -> Option<Task<()>> {
@@ -225,12 +228,15 @@ pub(super) fn ask_for_page(
             && url.password().is_none()
     });
     let url = String::from(url?);
-    let question = "Open this link in your browser?";
+    let question = match here {
+        true => "Open this link in a browser tab?",
+        false => "Open this link in your browser?",
+    };
     let answers = ["Cancel", "Open Link"];
     let answer = w.prompt(gpui::PromptLevel::Info, question, Some(&url), &answers, cx);
-    Some(cx.spawn(async move |_, cx| {
+    Some(cx.spawn_in(w, async move |app, cx| {
         if matches!(answer.await, Ok(1)) {
-            cx.update(|cx| external::open(&url, cx));
+            let _ = app.update_in(cx, |app, w, cx| app.open_page(&url, false, w, cx));
         }
     }))
 }

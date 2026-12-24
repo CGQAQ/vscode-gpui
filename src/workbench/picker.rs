@@ -66,6 +66,8 @@ pub(super) enum Picker {
     /// Choose files and folders without the dialog of the system.
     Path(Box<file_dialogs::simple::Dialog>),
     NewFile(new_file::Menu),
+    /// Browser tabs, or the pages that were open.
+    Browser(Box<browsers::list::Menu>),
     Views(Vec<quick_access::views::View>),
     Terminals(Vec<quick_access::views::View>),
     Extensions,
@@ -180,6 +182,7 @@ impl Picker {
             Self::Text => "Search for text in your workspace files",
             Self::Path(_) => "Folder path",
             Self::NewFile(_) => "Select File Type or Enter File Name...",
+            Self::Browser(menu) => menu.prompt(),
             Self::Views(_) => "Type the name of a view, output channel or terminal to open",
             Self::Terminals(_) => "Type the name of a terminal to open",
             Self::Extensions => "Type the name of an extension to install or search",
@@ -404,6 +407,7 @@ impl Workbench {
         match picker {
             Picker::Path(_) => return self.list_paths(cx),
             Picker::NewFile(_) => return self.list_new_files(cx),
+            Picker::Browser(_) => return self.list_pages(cx),
             _ => {}
         }
         if self.filter_match(cx) || self.filter_quick(cx) || self.filter_layout(cx) {
@@ -1112,6 +1116,7 @@ impl Workbench {
                     self.choose_new_file(chosen, window, cx);
                 }
             }
+            Picker::Browser(menu) => self.choose_page(*menu, item, window, cx),
             Picker::IconThemes { kind, items, .. } => {
                 self.choose_icons(kind, item.and_then(|i| items.get(i)), cx);
             }

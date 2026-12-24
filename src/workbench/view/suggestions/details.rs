@@ -1,6 +1,6 @@
 //! The panel next to the list, with everything about the selected suggestion.
 use super::*;
-use crate::{registry::details::https_link, workbench::completions::layout};
+use crate::workbench::{browsers::web_link, completions::layout};
 use completions::{Details, Known};
 use gpui_kit::component::text::TextView;
 use layout::{Panel, Placed};
@@ -93,6 +93,7 @@ impl Workbench {
         }
         let link = theme::named_color(cx, "textLink.foreground", look.back);
         let link = link.unwrap_or(theme::palette(cx).link);
+        let owner = cx.weak_entity();
         let body = known.text.as_ref().map(|text| {
             // The text comes from an extension. It cannot run commands or
             // load anything, and only a click opens a page in the browser.
@@ -109,12 +110,13 @@ impl Workbench {
                             })
                         })
                         .link(move |link_, _| {
-                            https_link(&link_.url).map(|url| link_.clone().url(url))
+                            web_link(&link_.url).map(|url| link_.clone().url(url))
                         })
                         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
-                        .on_link_click(|url, _, _, cx| {
-                            if let Some(url) = https_link(url) {
-                                external::open(&url, cx);
+                        .on_link_click(move |url, _, w, cx| {
+                            if let Some(url) = web_link(url) {
+                                let _ =
+                                    owner.update(cx, |app, cx| app.open_page(&url, false, w, cx));
                             }
                         }),
                 )

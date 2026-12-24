@@ -135,7 +135,9 @@ impl Workbench {
                     s.cursor_pointer()
                         .text_color(rgb(look.link))
                         .hover(|s| s.underline())
-                        .on_click(move |_, _, cx| external::open(&link, cx))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            app.open_page(&link, false, w, cx);
+                        }))
                 })
                 .child(note)
         });

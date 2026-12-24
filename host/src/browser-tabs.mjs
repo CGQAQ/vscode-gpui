@@ -1,4 +1,6 @@
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { match } from 'vs/base/common/glob.js';
+import { URI } from 'vs/base/common/uri.js';
 import { CDPErrorCode } from 'vs/platform/browserView/common/cdp/types.js';
 import { handleDom, isDomMethod } from './browser-dom.mjs';
 import { targetColumn } from './tabs.mjs';
@@ -10,6 +12,18 @@ function browserUrl(value) {
   if (!authority || /[@\s]/.test(authority)) return;
   const url = URL.parse(value);
   if (url?.hostname && !url.username && !url.password) return url.href;
+}
+
+// Whether a tab can be used again. The filter is an address in which every
+// part can be a pattern.
+function fits(filter, address) {
+  const wanted = URI.parse(filter), uri = URI.parse(address);
+  // Without a scheme an address gets that of files.
+  if (filter.startsWith(wanted.scheme + ':') && wanted.scheme !== uri.scheme) return false;
+  if (wanted.authority && !match(wanted.authority, uri.authority)) return false;
+  if (wanted.path && !match(wanted.path, uri.path)) return false;
+  const query = new URLSearchParams(uri.query);
+  return [...new URLSearchParams(wanted.query)].every(([key, value]) => match(value, query.get(key) ?? ''));
 }
 
 // Only facts available from the approved native view are exposed. The IDs
@@ -169,12 +183,18 @@ export function createBrowserTabs({ ext, request }) {
   return {
     sync,
     /** Opens a tab for a URL or for options with one. Tells whether the user agreed. */
-    open(target) {
-      const { url, openToSide } = typeof target === 'string' ? { url: target } : target;
-      return this.service.$openBrowserTab(url, openToSide ? -2 : -1).then(() => true, error => {
-        if (!browserUrl(url)) throw error;
-        return false;
+    async open(target) {
+      const { url = 'about:blank', openToSide, reuseUrlFilter } = typeof target === 'string' ? { url: target } : target;
+      const reuse = typeof reuseUrlFilter === 'string'
+        ? [...tabs.values()].find(tab => fits(reuseUrlFilter, tab.dto.url))?.dto.id : undefined;
+      if (reuse && !target.url) return (await request({ type: 'browserTab', op: 'focus', id: reuse })).ok;
+      const address = browserUrl(url);
+      if (!address) throw new Error('Expected an HTTP(S) URL without credentials or about:blank');
+      const reply = await request({
+        type: 'browserTab', op: 'open', url: address, viewColumn: targetColumn(-1),
+        preserveFocus: false, inactive: false, reuse, side: openToSide === true || undefined,
       });
+      return reply.ok && !stopped;
     },
     service: {
       async $openBrowserTab(value, viewColumn, options) {

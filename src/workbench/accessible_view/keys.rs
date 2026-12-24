@@ -118,7 +118,7 @@ impl Workbench {
                 let at = state.text().offset_to_point(state.cursor());
                 let line = state.text().slice_line(at.row).to_string();
                 if let Some(address) = address(&line, at.column) {
-                    external::open(address, cx);
+                    self.open_page(address, false, w, cx);
                 }
             }
             None => return false,

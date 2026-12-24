@@ -609,7 +609,7 @@ async function execute(id, args = [], current) {
     const editor = custom.focused();
     return editor?.model ? editor.model.run('save') : docs.save(editor?.path);
   }
-  if (id === 'workbench.action.browser.open' && args[0]) return browsers.open(args[0]);
+  if (id === 'workbench.action.browser.open' && args[0] && Object.keys(args[0]).length) return browsers.open(args[0]);
   if (id === 'vscode.openWith' || id === '_workbench.openWith') {
     if (args[0]?.scheme !== 'file' && args[1] === 'default') return docs.show(args[0], args[2]);
     return custom.open({ path: filePath(args[0]), viewType: args[1], options: args[2] });

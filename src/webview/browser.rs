@@ -1,8 +1,13 @@
 //! Ordinary pages have no editor IPC, resource protocol, preload or extension state.
 use super::*;
-use anyhow::ensure;
-use gpui::FocusHandle;
+use anyhow::{Context as _, ensure};
+use gpui::{FocusHandle, Styled as _, prelude::*};
+use std::path::Path;
 use url::Url;
+
+#[cfg(windows)]
+#[path = "edge.rs"]
+mod edge;
 
 pub fn browser_url(input: &str) -> Result<String> {
     if input == "about:blank" {
@@ -36,11 +41,238 @@ pub fn browser_url(input: &str) -> Result<String> {
     Ok(url.into())
 }
 
-pub enum BrowserEvent {
-    Load,
-    Loaded,
-    Location,
-    Title(String),
+/// What a page may change in the tab: always the latest of each.
+#[derive(Default)]
+pub struct News {
+    /// A new document came, perhaps at the same address.
+    pub load: bool,
+    /// How many documents finished.
+    pub loads: u64,
+    pub title: Option<String>,
+    /// The picture of the page as PNG, if it has one.
+    pub icon: Option<Option<Vec<u8>>>,
+    pub phase: Option<Phase>,
+    asks: Vec<Ask>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Phase {
+    /// This address loads.
+    Loading(String),
+    Done,
+    Failed(Failure),
+}
+
+/// What only the workbench can do for a page.
+#[derive(Debug, PartialEq)]
+pub enum Ask {
+    /// Show an address in another tab.
+    Open {
+        url: String,
+        behind: bool,
+    },
+    /// Show where a file leads. The file keeps its tab.
+    Follow(String),
+    Close,
+    Menu(PageMenu),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    pub url: String,
+    /// The name that Chromium gives this error.
+    pub code: String,
+    pub certificate: Option<Certificate>,
+    /// The page before is still there.
+    pub kept: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Certificate {
+    pub host: String,
+    pub fingerprint: String,
+    pub error: String,
+    pub issuer: String,
+    pub subject: String,
+    /// Seconds since 1970.
+    pub from: i64,
+    pub until: i64,
+}
+
+/// Where someone clicked for a menu, in pixels of the page.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageMenu {
+    pub x: i32,
+    pub y: i32,
+    pub link: Option<String>,
+    pub image: Option<String>,
+    /// Whether text is selected or can be typed there.
+    pub selection: bool,
+    pub editable: bool,
+}
+
+/// A page can ask for more than anybody reads.
+const MOST_ASKS: usize = 16;
+
+/// Carries news from the callbacks of the system to the workbench.
+#[derive(Clone)]
+pub struct Reporter {
+    news: std::rc::Rc<std::cell::RefCell<News>>,
+    wake: async_channel::Sender<()>,
+}
+
+impl Reporter {
+    pub fn new() -> (Self, async_channel::Receiver<()>) {
+        let (wake, woken) = async_channel::bounded(1);
+        let news = Default::default();
+        (Self { news, wake }, woken)
+    }
+
+    pub fn tell(&self, change: impl FnOnce(&mut News)) {
+        change(&mut self.news.borrow_mut());
+        let _ = self.wake.try_send(());
+    }
+
+    pub fn ask(&self, ask: Ask) {
+        self.tell(|news| {
+            if news.asks.len() < MOST_ASKS {
+                news.asks.push(ask);
+            }
+        });
+    }
+
+    /// Only wakes the workbench, from any thread.
+    pub fn bell(&self) -> async_channel::Sender<()> {
+        self.wake.clone()
+    }
+
+    /// The news, and what to do.
+    pub fn take(&self) -> (News, Vec<Ask>) {
+        let mut news = self.news.take();
+        let asks = std::mem::take(&mut news.asks);
+        (news, asks)
+    }
+}
+
+/// How long an accepted certificate stays accepted: a week.
+const TRUST_SECONDS: i64 = 7 * 24 * 60 * 60;
+
+/// The certificates that are not valid, and those the user accepts anyway.
+#[derive(Default)]
+pub struct Trust {
+    /// Until when, by host and fingerprint.
+    accepted: std::cell::RefCell<std::collections::BTreeMap<(String, String), i64>>,
+    /// The last bad certificate of each host.
+    bad: std::cell::RefCell<std::collections::BTreeMap<String, Certificate>>,
+}
+
+impl Trust {
+    pub fn accept(&self, certificate: &Certificate, now: i64) {
+        let key = (certificate.host.clone(), certificate.fingerprint.clone());
+        self.accepted.borrow_mut().insert(key, now + TRUST_SECONDS);
+    }
+
+    pub fn revoke(&self, certificate: &Certificate) {
+        let key = (certificate.host.clone(), certificate.fingerprint.clone());
+        self.accepted.borrow_mut().remove(&key);
+    }
+
+    pub fn accepts(&self, certificate: &Certificate, now: i64) -> bool {
+        let key = (certificate.host.clone(), certificate.fingerprint.clone());
+        (self.accepted.borrow().get(&key)).is_some_and(|until| now <= *until)
+    }
+
+    pub fn note(&self, certificate: Certificate) {
+        (self.bad.borrow_mut()).insert(certificate.host.clone(), certificate);
+    }
+
+    /// The bad certificate that lets this page load nevertheless.
+    pub fn exception(&self, url: &str, now: i64) -> Option<Certificate> {
+        let url = Url::parse(url).ok().filter(|url| url.scheme() == "https")?;
+        let certificate = self.bad.borrow().get(url.host_str()?)?.clone();
+        self.accepts(&certificate, now).then_some(certificate)
+    }
+}
+
+/// The file that a tab shows, and the folders whose files it can use. Every
+/// other page has none of this.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Files {
+    page: PathBuf,
+    url: String,
+    roots: Vec<PathBuf>,
+}
+
+/// The file behind an address of this computer.
+pub fn file_path(url: &str) -> Option<PathBuf> {
+    let url = Url::parse(url).ok()?;
+    if url.scheme() != "file" || url.host().is_some() {
+        return None;
+    }
+    url.to_file_path().ok()
+}
+
+impl Files {
+    /// The folders have to be ones that the user trusts.
+    pub fn new(page: &Path, roots: &[PathBuf]) -> Result<Self> {
+        let url = Url::from_file_path(page).ok();
+        let url = url.context("This file has no address")?.to_string();
+        ensure!(
+            file_path(&url).is_some(),
+            "This file is not on this computer"
+        );
+        let files = Self {
+            page: page.canonicalize()?,
+            url,
+            roots: (roots.iter())
+                .filter_map(|root| root.canonicalize().ok())
+                .collect(),
+        };
+        ensure!(
+            files.allows(&files.url),
+            "This file is outside of the folders that you trust"
+        );
+        Ok(files)
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// Whether the page may read this file. Links count with their target.
+    pub fn allows(&self, url: &str) -> bool {
+        let path = file_path(url).and_then(|path| path.canonicalize().ok());
+        path.is_some_and(|path| {
+            path.is_file() && self.roots.iter().any(|root| path.starts_with(root))
+        })
+    }
+
+    /// Whether this is still the same file.
+    pub fn is_page(&self, url: &str) -> bool {
+        let path = file_path(url).and_then(|path| path.canonicalize().ok());
+        path.as_ref() == Some(&self.page)
+    }
+}
+
+/// Whether a page may lead a tab to this address.
+fn stays(files: Option<&Files>, url: &str) -> bool {
+    match files {
+        Some(files) => files.is_page(url),
+        None => browser_url(url).is_ok(),
+    }
+}
+
+/// Seconds since 1970.
+pub fn now() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    since.map_or(0, |since| since.as_secs() as i64)
+}
+
+/// Names of pages come without control characters.
+fn plain(text: &str) -> String {
+    let hidden =
+        |c: &char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    text.chars().filter(|c| !hidden(c)).take(256).collect()
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -48,51 +280,26 @@ mod native {
     use super::*;
     use std::rc::Rc;
     use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
-    #[cfg(windows)]
-    use {
-        ::windows::core::HSTRING,
-        anyhow::Context,
-        serde_json::json,
-        webview2_com::{
-            CallDevToolsProtocolMethodCompletedHandler,
-            Microsoft::Web::WebView2::Win32::ICoreWebView2,
-        },
-        wry::{WebViewBuilderExtWindows, WebViewExtWindows},
-    };
     #[cfg(target_os = "macos")]
     use {
-        anyhow::Context,
         gpui::{Focusable, IntoElement},
         objc2::{MainThreadMarker, runtime::AnyObject},
         objc2_foundation::{NSError, NSString, ns_string},
         objc2_web_kit::WKContentWorld,
         wry::WebViewExtMacOS,
     };
-
-    /// Ask WebView2 itself. Only the fixed calls in `inspect` use this.
     #[cfg(windows)]
-    async fn devtools(view: &ICoreWebView2, method: &str, params: Value) -> Result<Value> {
-        let (tx, rx) = async_channel::bounded(1);
-        let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
-            move |status, reply: String| {
-                let _ = tx.try_send(status.map(|()| reply));
-                Ok(())
-            },
-        ));
-        // SAFETY: The view is live on the UI thread and owns its handler.
-        unsafe {
-            view.CallDevToolsProtocolMethod(
-                &HSTRING::from(method),
-                &HSTRING::from(params.to_string()),
-                &done,
-            )?;
-        }
-        Ok(serde_json::from_str(&rx.recv().await??)?)
-    }
+    use {
+        serde_json::json,
+        wry::{WebViewBuilderExtWindows, WebViewExtWindows},
+    };
 
     pub struct Browser {
         surface: panel::Surface,
         view: Rc<WebView>,
+        files: Option<Files>,
+        /// Where the page is in the window.
+        origin: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
         #[cfg(windows)]
         _profile: async_channel::Sender<()>,
     }
@@ -100,58 +307,126 @@ mod native {
     impl Browser {
         pub fn new(
             url: &str,
-            events: async_channel::Sender<BrowserEvent>,
+            files: Option<Files>,
+            trust: Rc<Trust>,
+            reporter: &Reporter,
             window: &mut Window,
             cx: &mut App,
         ) -> Result<Self> {
-            let url = browser_url(url)?;
+            let url = match &files {
+                Some(files) => files.url().to_owned(),
+                None => browser_url(url)?,
+            };
             #[cfg(windows)]
             let (mut context, profile) = windows::profile(cx)?;
             #[cfg(windows)]
             let builder = WebViewBuilder::new_with_web_context(&mut context)
                 .with_browser_accelerator_keys(false)
+                .with_additional_browser_args(edge::ARGS)
                 .with_visible(false);
             #[cfg(target_os = "macos")]
-            let builder = WebViewBuilder::new();
-            let load = events.clone();
-            let view = Rc::new(builder
-                .with_focused(false)
-                .with_incognito(true)
-                .with_devtools(false)
-                .with_background_color((31,31,31,255))
-                .with_back_forward_navigation_gestures(true)
-                .with_navigation_handler(|url| browser_url(&url).is_ok())
-                .with_new_window_req_handler(|_,_| NewWindowResponse::Deny)
-                .with_download_started_handler(|_,_| false)
-                .with_on_page_load_handler(move |event,_| {
-                    let _ = load.try_send(BrowserEvent::Load);
-                    if matches!(event, PageLoadEvent::Finished) {
-                        let _ = load.try_send(BrowserEvent::Loaded);
-                    }
-                })
-                .with_document_title_changed_handler(move |title| {
-                    let title = title.chars().filter(|c| !c.is_control() && !matches!(c,'\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).take(256).collect();
-                    let _ = events.try_send(BrowserEvent::Title(title));
-                })
-                .with_url(url)
-                .build_as_child(window)?);
+            let builder = {
+                ensure!(files.is_none(), "Files in browser tabs require Windows");
+                let _ = trust;
+                WebViewBuilder::new()
+            };
+            let load = reporter.clone();
+            let title = reporter.clone();
+            #[cfg(target_os = "macos")]
+            let open = reporter.clone();
+            let own = files.clone();
+            let view = Rc::new(
+                builder
+                    .with_focused(false)
+                    .with_incognito(true)
+                    .with_devtools(false)
+                    .with_general_autofill_enabled(false)
+                    .with_background_color((31, 31, 31, 255))
+                    .with_back_forward_navigation_gestures(true)
+                    .with_navigation_handler(move |url| stays(own.as_ref(), &url))
+                    .with_new_window_req_handler(move |_url, _| {
+                        // A window of its own would be outside of the editor.
+                        #[cfg(target_os = "macos")]
+                        open.ask(Ask::Open {
+                            url: _url,
+                            behind: false,
+                        });
+                        NewWindowResponse::Deny
+                    })
+                    .with_download_started_handler(|_, _| false)
+                    .with_on_page_load_handler(move |event, _url| {
+                        load.tell(|news| {
+                            news.load = true;
+                            // WebView2 says more than this elsewhere.
+                            #[cfg(target_os = "macos")]
+                            match event {
+                                PageLoadEvent::Started => news.phase = Some(Phase::Loading(_url)),
+                                PageLoadEvent::Finished => {
+                                    news.phase = Some(Phase::Done);
+                                    news.loads += 1;
+                                }
+                            }
+                            #[cfg(windows)]
+                            let _: PageLoadEvent = event;
+                        })
+                    })
+                    .with_document_title_changed_handler(move |text| {
+                        title.tell(|news| news.title = Some(plain(&text)));
+                    })
+                    .build_as_child(window)?,
+            );
             let surface = panel::mount(&view, window, cx)?;
             #[cfg(windows)]
-            surface.reserve_browser_navigation();
+            {
+                surface.reserve_browser_navigation();
+                edge::attach(&view, files.clone(), trust, reporter)?;
+            }
+            // The first page takes the place of the blank one that is there.
+            if cfg!(target_os = "macos") || url != "about:blank" {
+                view.load_url(&url)?;
+            }
             Ok(Self {
                 surface,
                 view,
+                files,
+                origin: Default::default(),
                 #[cfg(windows)]
                 _profile: profile,
             })
         }
         pub fn element(&self) -> AnyElement {
             #[cfg(target_os = "macos")]
-            {
-                self.surface.clone().into_any_element()
-            }
+            let page = self.surface.clone().into_any_element();
             #[cfg(windows)]
-            self.surface.element(false)
+            let page = self.surface.element(false);
+            let origin = self.origin.clone();
+            let place = gpui::canvas(
+                move |bounds, _, _| origin.set(bounds.origin),
+                |_, _, _, _| {},
+            );
+            gpui::div()
+                .size_full()
+                .relative()
+                .child(place.absolute().size_full())
+                .child(page)
+                .into_any_element()
+        }
+        /// Where a point of the page is in the window.
+        pub fn place(&self, menu: &PageMenu, window: &Window) -> gpui::Point<gpui::Pixels> {
+            let scale = window.scale_factor();
+            let at = |value: i32| gpui::px(value as f32 / scale);
+            self.origin.get() + gpui::point(at(menu.x), at(menu.y))
+        }
+        /// Real clicks for a workflow. The answer is JSON.
+        #[cfg(all(windows, feature = "smoke"))]
+        #[allow(dead_code)] // The standalone example has no tabs.
+        pub fn devtools(
+            &self,
+            method: &'static str,
+            params: Value,
+        ) -> impl Future<Output = Result<Value>> + use<> {
+            let view = self.view.webview();
+            async move { edge::ask(&view, method, params).await }
         }
         #[cfg(windows)]
         pub fn exclude_overlay(&self, bounds: gpui::Bounds<gpui::Pixels>) {
@@ -161,13 +436,103 @@ mod native {
             self.surface.focus_handle(cx)
         }
         pub fn url(&self) -> Result<String> {
-            browser_url(&self.view.url()?)
+            let url = self.view.url()?;
+            match &self.files {
+                Some(files) if files.is_page(&url) => Ok(url),
+                _ => browser_url(&url),
+            }
         }
         pub fn navigate(&self, url: &str) -> Result<()> {
-            Ok(self.view.load_url(&browser_url(url)?)?)
+            let url = match &self.files {
+                Some(files) if files.is_page(url) => url.to_owned(),
+                Some(_) => anyhow::bail!("This tab belongs to a file"),
+                None => browser_url(url)?,
+            };
+            Ok(self.view.load_url(&url)?)
         }
-        pub fn reload(&self) -> Result<()> {
-            Ok(self.view.reload()?)
+        /// The page as it is on the server, if `hard`.
+        pub fn reload(&self, hard: bool) -> Result<()> {
+            if !hard {
+                return Ok(self.view.reload()?);
+            }
+            #[cfg(windows)]
+            edge::tell(
+                &self.view.webview(),
+                "Page.reload",
+                &json!({"ignoreCache":true}),
+            )?;
+            // SAFETY: The view is live on the UI thread.
+            #[cfg(target_os = "macos")]
+            unsafe {
+                self.view.webview().reloadFromOrigin();
+            }
+            Ok(())
+        }
+        pub fn stop(&self) -> Result<()> {
+            // SAFETY: The view is live on the UI thread.
+            #[cfg(windows)]
+            unsafe {
+                self.view.webview().Stop()?;
+            }
+            #[cfg(target_os = "macos")]
+            unsafe {
+                self.view.webview().stopLoading();
+            }
+            Ok(())
+        }
+        /// The title of the page that is in the view now.
+        pub fn title(&self) -> Option<String> {
+            #[cfg(windows)]
+            return edge::title(&self.view.webview()).map(|title| plain(&title));
+            #[cfg(target_os = "macos")]
+            None
+        }
+        /// Whether there is a page before and after this one.
+        pub fn ways(&self) -> (bool, bool) {
+            #[cfg(windows)]
+            return edge::ways(&self.view.webview()).unwrap_or_default();
+            // SAFETY: The view is live on the UI thread.
+            #[cfg(target_os = "macos")]
+            unsafe {
+                let view = self.view.webview();
+                (view.canGoBack(), view.canGoForward())
+            }
+        }
+        /// Which page of this tab is there: a number and the address.
+        pub fn entry(&self) -> impl Future<Output = Result<(i64, String)>> + use<> {
+            #[cfg(windows)]
+            let view = self.view.webview();
+            #[cfg(target_os = "macos")]
+            let url = self.view.url();
+            async move {
+                #[cfg(windows)]
+                return edge::entry(&view).await;
+                #[cfg(target_os = "macos")]
+                {
+                    use std::hash::{Hash, Hasher};
+                    let url = url?;
+                    let mut hasher = std::hash::DefaultHasher::new();
+                    url.hash(&mut hasher);
+                    Ok((hasher.finish() as i64, url))
+                }
+            }
+        }
+        /// Certificates that were accepted are no longer.
+        pub fn forget_certificates(&self) {
+            #[cfg(windows)]
+            let _ = edge::forget_certificates(&self.view.webview());
+        }
+        /// Copy, paste and the like, as the page does it itself.
+        pub fn edit(&self, command: &str) -> Result<()> {
+            #[cfg(windows)]
+            edge::tell(
+                &self.view.webview(),
+                "Input.dispatchKeyEvent",
+                &json!({"type":"rawKeyDown","commands":[command]}),
+            )?;
+            #[cfg(target_os = "macos")]
+            let _ = command;
+            Ok(())
         }
         /// Run one of our own scripts away from the page's scripts. The world
         /// keeps its state until the tab loads another document.
@@ -178,14 +543,14 @@ mod native {
         ) -> Result<impl Future<Output = Result<String>> + use<>> {
             let view = self.view.webview();
             Ok(async move {
-                let tree = devtools(&view, "Page.getFrameTree", json!({})).await?;
-                let world = devtools(
+                let tree = edge::ask(&view, "Page.getFrameTree", json!({})).await?;
+                let world = edge::ask(
                     &view,
                     "Page.createIsolatedWorld",
                     json!({"frameId":tree["frameTree"]["frame"]["id"],"worldName":"code-gpui"}),
                 )
                 .await?;
-                let reply = devtools(
+                let reply = edge::ask(
                     &view,
                     "Runtime.evaluate",
                     json!({
@@ -261,7 +626,9 @@ pub enum Browser {}
 impl Browser {
     pub fn new(
         _: &str,
-        _: async_channel::Sender<BrowserEvent>,
+        _: Option<Files>,
+        _: std::rc::Rc<Trust>,
+        _: &Reporter,
         _: &mut Window,
         _: &mut App,
     ) -> Result<Self> {
@@ -282,7 +649,28 @@ impl Browser {
     pub fn history(&self, _: bool) -> Result<()> {
         match *self {}
     }
-    pub fn reload(&self) -> Result<()> {
+    pub fn reload(&self, _: bool) -> Result<()> {
+        match *self {}
+    }
+    pub fn stop(&self) -> Result<()> {
+        match *self {}
+    }
+    pub fn title(&self) -> Option<String> {
+        match *self {}
+    }
+    pub fn ways(&self) -> (bool, bool) {
+        match *self {}
+    }
+    pub fn entry(&self) -> std::future::Ready<Result<(i64, String)>> {
+        match *self {}
+    }
+    pub fn forget_certificates(&self) {
+        match *self {}
+    }
+    pub fn edit(&self, _: &str) -> Result<()> {
+        match *self {}
+    }
+    pub fn place(&self, _: &PageMenu, _: &Window) -> gpui::Point<gpui::Pixels> {
         match *self {}
     }
     pub fn inspect(&self, _: String) -> Result<std::future::Ready<Result<String>>> {
@@ -324,5 +712,60 @@ mod tests {
             browser_url("https://EXAMPLE.ORG/a b").unwrap(),
             "https://example.org/a%20b"
         );
+    }
+
+    #[test]
+    fn a_file_uses_only_files_of_the_folders() {
+        let base = tempfile::tempdir().unwrap();
+        let folder = base.path().join("site");
+        std::fs::create_dir(&folder).unwrap();
+        let (page, near) = (folder.join("my page.html"), folder.join("near.js"));
+        let outside = base.path().join("outside.js");
+        for path in [&page, &near, &outside] {
+            std::fs::write(path, "").unwrap();
+        }
+        let url = |path: &Path| String::from(Url::from_file_path(path).unwrap());
+        let roots = [folder.clone()];
+        let files = Files::new(&page, &roots).unwrap();
+        assert!(files.url().ends_with("/my%20page.html"));
+        assert!(files.is_page(&format!("{}?a=1#b", files.url())));
+        assert!(!files.is_page(&url(&near)));
+        assert!(files.allows(&url(&near)));
+        for other in [url(&outside), url(&folder), "http://a.test/near.js".into()] {
+            assert!(!files.allows(&other), "{other}");
+        }
+        let up = files.url().replace("my%20page.html", "%2e%2e/outside.js");
+        assert!(!files.allows(&up));
+        assert!(Files::new(&page, &[]).is_err() && Files::new(&outside, &roots).is_err());
+        // Such a tab goes nowhere else, and no other tab goes to files.
+        assert!(stays(Some(&files), files.url()) && !stays(None, files.url()));
+        assert!(!stays(Some(&files), "http://a.test/") && stays(None, "http://a.test/"));
+        assert_eq!(file_path("file://server/share/a.html"), None);
+        assert_eq!(file_path("http://a.test/a.html"), None);
+    }
+
+    #[test]
+    fn news_are_the_latest_and_questions_are_few() {
+        let (reporter, woken) = Reporter::new();
+        for title in ["one", "two"] {
+            reporter.tell(|news| news.title = Some(title.into()));
+        }
+        for _ in 0..100 {
+            reporter.ask(Ask::Close);
+        }
+        assert_eq!(woken.len(), 1);
+        let (news, asks) = reporter.take();
+        assert_eq!(
+            (news.title.as_deref(), asks.len()),
+            (Some("two"), MOST_ASKS)
+        );
+        let (news, asks) = reporter.take();
+        assert!(news.title.is_none() && asks.is_empty());
+    }
+
+    #[test]
+    fn titles_are_plain_text() {
+        assert_eq!(plain("a\u{202e}b\nc\u{2066}"), "abc");
+        assert_eq!(plain(&"x".repeat(1000)).len(), 256);
     }
 }

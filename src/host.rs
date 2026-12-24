@@ -361,6 +361,11 @@ pub enum BrowserAction {
         view_column: Option<i32>,
         preserve_focus: bool,
         inactive: bool,
+        /// A tab that can show the page instead of a new one.
+        reuse: Option<String>,
+        /// Open it in the group that browser tabs have to themselves.
+        #[serde(default)]
+        side: bool,
     },
     Close {
         id: String,

@@ -110,7 +110,7 @@ With PHP on your computer, a file is checked for mistakes when you open or save 
 
 ## Pages in a tab
 
-Links to web pages open in your browser. The editor can show pages in a tab instead:
+Links to web pages open in your browser. The editor can show pages in a [browser tab](browser.md) instead:
 
 | Setting | What it does |
 | --- | --- |

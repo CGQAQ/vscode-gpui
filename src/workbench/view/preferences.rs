@@ -1437,6 +1437,30 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "workbench.browser.showInTitleBar",
+        title: "Workbench · Browser: Show In Title Bar",
+        help: "Show the button for browser tabs in the title bar always, never, or while a browser tab is open.",
+        values: &["whenOpen", "true", "false"],
+    },
+    Setting {
+        key: "workbench.browser.searchEngine",
+        title: "Workbench · Browser: Search Engine",
+        help: "The search engine that the address bar of a browser tab offers for the text you type. With none it only opens addresses.",
+        values: &["bing", "google", "yahoo", "duckduckgo", "none"],
+    },
+    Setting {
+        key: "workbench.browser.maxHistoryEntries",
+        title: "Workbench · Browser: Max History Entries",
+        help: "How many visited pages browser tabs remember on this computer, up to 10,000. With 0 they remember none.",
+        values: &["200", "0", "1000", "10000"],
+    },
+    Setting {
+        key: "workbench.browser.newTabPlacement",
+        title: "Workbench · Browser: New Tab Placement",
+        help: "Open new browser tabs in the active editor group, or in a group to the side that is locked for them.",
+        values: &["activeGroup", "sideGroup"],
+    },
+    Setting {
         key: "workbench.reduceMotion",
         title: "Workbench · Reduce Motion",
         help: "Turn off smooth scrolling and the gliding cursor, and tell the pages of extensions to use fewer animations. With auto, the system decides.",

@@ -1,5 +1,5 @@
 use super::*;
-use gpui::{App, HighlightStyle, StyledText};
+use gpui::{HighlightStyle, StyledText};
 use problems::table::{self, Column};
 
 /// A filter as a button that stays pressed.
@@ -207,10 +207,15 @@ impl Workbench {
     }
 
     /// The code of a problem. It opens the page that explains it.
-    fn problem_code(&self, ix: usize, code: &host::ProblemCode, cx: &App) -> gpui::AnyElement {
+    fn problem_code(
+        &self,
+        ix: usize,
+        code: &host::ProblemCode,
+        cx: &Context<Self>,
+    ) -> gpui::AnyElement {
         let text = self.marked_text(&code.value);
         let link = code.target.as_deref();
-        let Some(url) = link.and_then(crate::registry::details::https_link) else {
+        let Some(url) = link.and_then(browsers::web_link) else {
             return div().truncate().child(text).into_any_element();
         };
         let tip = url.clone();
@@ -221,10 +226,10 @@ impl Workbench {
             .text_color(rgb(theme::palette(cx).link))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
-            .on_click(move |_, _, cx| {
+            .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
-                external::open(&url, cx);
-            })
+                app.open_page(&url, false, w, cx);
+            }))
             .child(text)
             .into_any_element()
     }

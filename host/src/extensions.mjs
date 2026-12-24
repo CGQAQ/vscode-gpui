@@ -502,6 +502,10 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.startupEditor'] = 'welcomePage';
   defaults['workbench.tips.enabled'] = true;
   defaults['workbench.browser.openLocalhostLinks'] = false;
+  defaults['workbench.browser.showInTitleBar'] = 'whenOpen';
+  defaults['workbench.browser.searchEngine'] = 'bing';
+  defaults['workbench.browser.maxHistoryEntries'] = 200;
+  defaults['workbench.browser.newTabPlacement'] = 'activeGroup';
   defaults['workbench.externalUriOpeners'] = {};
   defaults['workbench.reduceMotion'] = 'auto';
   defaults['workbench.editor.openPositioning'] = 'right';

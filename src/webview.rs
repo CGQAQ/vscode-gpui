@@ -12,7 +12,10 @@ pub const MAX_STATE_BYTES: usize = 1024 * 1024;
 #[path = "webview/browser.rs"]
 mod browser;
 #[allow(unused_imports)]
-pub use browser::{Browser, BrowserEvent, browser_url};
+pub use browser::{
+    Ask, Browser, Certificate, Failure, Files, News, PageMenu, Phase, Reporter, Trust, browser_url,
+    file_path, now,
+};
 #[allow(dead_code)]
 #[path = "webview/dom.rs"]
 mod dom;

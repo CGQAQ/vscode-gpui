@@ -1,7 +1,7 @@
 //! What a cell shows beside the editor of its text: small buttons, formatted
 //! Markdown, and lines in place of parts that are collapsed or folded.
 use super::*;
-use crate::{registry::details::https_link, workbench::view::tool_button};
+use crate::workbench::{browsers::web_link, view::tool_button};
 use gpui::{ClickEvent, Div, ElementId, MouseButton, Stateful, div, px, rgb};
 use gpui_kit::component::{native_menu::NativeMenu, text::TextView, tooltip::Tooltip};
 use options::Options;
@@ -264,15 +264,16 @@ pub(super) fn markdown(cell: &Cell, find: Option<&find::Find>, cx: &mut Context<
     }
     let state = &cell.formatted_text(cx);
     let link = crate::theme::named_color(cx, "textLink.foreground", colors.panel);
+    let owner = cx.weak_entity();
     let view = TextView::new(state)
         .selectable(false)
         .text_color(rgb(colors.text))
         .image_source(cell.pictures.source())
-        .link(|link, _| https_link(&link.url).map(|url| link.clone().url(url)))
+        .link(|link, _| web_link(&link.url).map(|url| link.clone().url(url)))
         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
-        .on_link_click(|url, _, _, cx| {
-            if let Some(url) = https_link(url) {
-                external::open(&url, cx);
+        .on_link_click(move |url, _, w, cx| {
+            if let Some(url) = web_link(url) {
+                let _ = owner.update(cx, |app, cx| app.open_page(&url, false, w, cx));
             }
         });
     let seek = find.map(|find| find.seek.clone());

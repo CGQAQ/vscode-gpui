@@ -173,7 +173,7 @@ test('document invalidation cancels opener probing without a fallback prompt', a
 test('links to this computer open in a tab when a setting says so, and other links when they are chosen for it', async t => {
   const open = async (h, url, side) => {
     const tab = await h.next('browserTab');
-    assert.deepEqual([tab.op, tab.url, tab.viewColumn], ['open', url, side]);
+    assert.deepEqual([tab.op, tab.url, tab.side], ['open', url, side]);
     h.result(tab, undefined, false);
     assert.equal(await h.message(), false);
   };
@@ -191,7 +191,7 @@ test('links to this computer open in a tab when a setting says so, and other lin
     'workbench.browser.openLocalhostLinks': true, 'workbench.externalUriOpeners': { '*.example.net': 'simpleBrowser.open' },
   });
   external('http://localhost:3000/start', true, true);
-  await open(h, 'http://localhost:3000/start', -2);
+  await open(h, 'http://localhost:3000/start', true);
   external('http://0.0.0.0:3000/');
   await open(h, 'http://127.0.0.1:3000/');
   external('https://www.example.net/a?b=1');

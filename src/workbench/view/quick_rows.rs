@@ -23,6 +23,9 @@ impl Workbench {
         if let Some(Picker::Path(dialog)) = &self.picker {
             return self.path_icon(dialog, choice.index, cx);
         }
+        if let Some(Picker::Browser(menu)) = &self.picker {
+            return self.page_icon(menu, choice.index, cx);
+        }
         if choice.glyph.is_some() || !self.quick_mode().is_some_and(|mode| mode.has_rows()) {
             return None;
         }
@@ -104,10 +107,16 @@ impl Workbench {
                 Button::Forget => (
                     "choice-forget",
                     icons.get("close", icons::CLOSE),
-                    match self.picker {
+                    match &self.picker {
                         Some(Picker::Commands) => "Remove from Recently Used",
+                        Some(Picker::Browser(menu)) => menu.tip(),
                         _ => "Remove from Recently Opened",
                     },
+                ),
+                Button::Day => (
+                    "choice-day",
+                    icons.get("trash", icons::TRASH),
+                    "Clear Entries for This Day",
                 ),
                 Button::Keys => (
                     "choice-keys",

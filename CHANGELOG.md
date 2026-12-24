@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.483.0
+
+Browser tabs have an address bar that knows more. While you type, it offers pages from the history, your favorites, open browser tabs and a search. Choose the search engine with `workbench.browser.searchEngine`.
+
+The tab shows the title and the icon of its page. The reload button stops a page that loads, and Alt+click on it loads everything again from the server. Ctrl+T opens an empty browser tab, Ctrl+Shift+A lists the browser tabs, Ctrl+D adds a page to the favorites, and Ctrl+H shows the history.
+
+A page that can't be loaded says why, with the code of the error. If the certificate of a site is not valid, the tab shows it and asks before it opens the page.
+
+A link that wants a new window opens a tab next to its page. Right-click a page for its menu, with links, pictures and text.
+
+**Open in Integrated Browser** in the menu of an HTML file shows it in a browser tab. The page can use the files of the workspace and no others.
+
+With `workbench.browser.openLocalhostLinks`, links to servers on this computer open in a browser tab. This works in hovers, problems, notebooks and on pages of extensions.
+
+The guide to [browser tabs](docs/browser.md) has the keys and settings.
+
 ## 0.482.0
 
 **Paths in the output of a terminal are links.** Ctrl+click (⌘+click on macOS) opens the file at its line and column, for the forms of many compilers and tools, also below the file names of `rg` and `git diff`. A folder of the workspace is shown in the Explorer. Only paths that exist become links.

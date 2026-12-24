@@ -347,6 +347,7 @@ impl Keys {
                 .chain(wb.accessible_context(cx))
                 .chain(wb.notice_context(window))
                 .chain(wb.modal_context(window, cx))
+                .chain(wb.browser_facts())
                 .collect(),
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),
@@ -421,6 +422,7 @@ impl Keys {
                 Some(Tab::Virtual(_)) => "workbench_dot_editors_dot_textResourceEditor",
                 Some(Tab::Diff(..)) => "workbench_dot_editors_dot_textDiffEditor",
                 Some(Tab::Web(_) | Tab::Custom(_)) => "WebviewEditor",
+                Some(Tab::Browser(_)) => "workbench_dot_editor_dot_browser",
                 Some(tab @ Tab::Image(_)) if tab.player(cx).is_some() => "WebviewEditor",
                 Some(Tab::Image(_)) => "workbench_dot_editor_dot_imagePreview",
                 Some(Tab::Images(_)) => "workbench_dot_editors_dot_binaryResourceDiffEditor",

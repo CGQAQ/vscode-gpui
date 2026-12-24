@@ -452,6 +452,7 @@ impl Workbench {
                 let pin = tool(frame::on_top::OFF, pin, "Turn Off Always on Top", cx);
                 s.child(pin.mr(px(3.)))
             })
+            .children(self.browser_button(cx))
             .when(self.frame.layout, |s| s.child(self.layout_buttons(cx)))
             .when(self.bell_in_title() == Some(true), |s| {
                 s.child(self.title_bell(cx).mr(px(3.)))
@@ -1051,12 +1052,7 @@ impl Workbench {
             Tab::Terminal(page) => self
                 .terminal_icon(page.terminal_id(), 16., colors.text, cx)
                 .into_any_element(),
-            Tab::Browser(_) => {
-                static GLOBE: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
-                    icons::codicon('\u{eb01}').unwrap_or_else(|| icons::PREVIEW.to_vec())
-                });
-                icon(self.product_icons.get("globe", &GLOBE), 16., colors.link).into_any_element()
-            }
+            Tab::Browser(page) => self.browser_icon(page, colors.link),
             Tab::Web(_) | Tab::Custom(_) => tab
                 .pane()
                 .and_then(|pane| pane.icon.art(&self.product_icons))
@@ -1487,46 +1483,7 @@ impl Workbench {
             Tab::Terminal(page) => area
                 .children(self.editor_terminal(page).cloned())
                 .children(self.terminal_wheel(cx).into_iter().flatten()),
-            Tab::Browser(page) => {
-                let mut bar = row()
-                    .flex_shrink_0()
-                    .h(px(40.))
-                    .px(px(7.))
-                    .gap(px(3.))
-                    .border_b_1()
-                    .border_color(rgb(colors.border));
-                for (command, glyph, hint) in [
-                    (browsers::BACK, icons::ARROW_LEFT, "Go Back"),
-                    (browsers::FORWARD, icons::ARROW_RIGHT, "Go Forward"),
-                    (browsers::RELOAD, icons::REFRESH, "Reload"),
-                ] {
-                    let id = page.id.clone();
-                    bar = bar.child(
-                        tool_button((command, page.address.entity_id().as_u64()), hint, cx)
-                            .child(icon(glyph, 16., colors.text))
-                            .on_click(cx.listener(move |app, _, w, cx| {
-                                app.browser_action(&id, command, w, cx)
-                            })),
-                    );
-                }
-                area.key_context("IntegratedBrowser")
-                    .child(
-                        bar.child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .ml(px(5.))
-                                .child(Input::new(&page.address).field(colors)),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .size_full()
-                            .child(page.browser.element()),
-                    )
-            }
+            Tab::Browser(page) => self.browser_view(page, area, cx),
             Tab::Web(view) => area.child(self.web_page(view, cx)),
             Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_) => {
                 let ix = self.groups.selected(group).unwrap();
@@ -2233,6 +2190,9 @@ impl Workbench {
         }
         if let Picker::NewFile(_) = picker {
             picker_view = picker_view.child(div().pb(px(6.)).child("New File..."));
+        }
+        if let Picker::Browser(menu) = picker {
+            picker_view = picker_view.child(self.pages_header(menu, cx));
         }
         let paths = match picker {
             Picker::Path(dialog) => Some(dialog),

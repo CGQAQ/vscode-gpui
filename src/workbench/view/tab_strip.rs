@@ -264,6 +264,7 @@ impl Workbench {
         // An icon alone says too little, so its tooltip carries the name.
         let tooltip = match tab {
             _ if compact => Some(name.clone()),
+            Tab::Browser(page) => Some(page.tooltip()),
             Tab::Virtual(doc) if doc.debug_session.is_none() && doc.draft.is_none() => {
                 Some(doc.path_label().to_owned())
             }
@@ -647,6 +648,7 @@ impl Workbench {
                     })),
             );
         }
+        tools = tools.children(self.page_file_button(cx));
         if self.has_split_tools() {
             tools = tools.child(tool(
                 "new",

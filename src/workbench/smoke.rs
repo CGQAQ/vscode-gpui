@@ -697,6 +697,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_BROWSER_TAB_PROBE").is_some() {
+        let launch = browser_tab_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LOCAL_HISTORY_PROBE").is_some() {
         let launch = local_history_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1652,6 +1656,38 @@ pub(crate) fn run(cx: &mut App) {
     open_probe(project, root, file, launch, cx);
 }
 
+/// The middle of the screen, or beside it if the pointer of the computer is
+/// there. A window below the pointer hears of it whenever another window goes
+/// away, and that would look like a move of the workflow.
+fn beside_pointer(cx: &App) -> Bounds<gpui::Pixels> {
+    let middle = Bounds::centered(None, size(px(1180.), px(760.)), cx);
+    #[cfg(windows)]
+    {
+        use ::windows::Win32::{
+            Foundation::POINT,
+            UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, SM_CXSCREEN},
+        };
+        let Some(screen) = cx.primary_display().map(|display| display.bounds()) else {
+            return middle;
+        };
+        let mut at = POINT::default();
+        // SAFETY: Both only write to or return plain numbers.
+        let (known, width) = unsafe { (GetCursorPos(&mut at), GetSystemMetrics(SM_CXSCREEN)) };
+        let scale = width as f32 / f32::from(screen.size.width);
+        let pointer = gpui::point(px(at.x as f32 / scale), px(at.y as f32 / scale));
+        let room = px(40.);
+        if known.is_ok() && middle.dilate(room).contains(&pointer) {
+            let mut beside = middle;
+            beside.origin.x = match pointer.x < screen.center().x {
+                true => pointer.x + room,
+                false => pointer.x - room - middle.size.width,
+            };
+            return beside;
+        }
+    }
+    middle
+}
+
 fn open_probe(
     project: tempfile::TempDir,
     root: PathBuf,
@@ -1660,11 +1696,7 @@ fn open_probe(
     cx: &mut App,
 ) {
     let options = WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None,
-            size(px(1180.), px(760.)),
-            cx,
-        ))),
+        window_bounds: Some(WindowBounds::Windowed(beside_pointer(cx))),
         // Windows needs a visible HWND for its swap chain to acquire the
         // requested size. WebKit also needs a real frame for viewport checks.
         show: cfg!(windows)
@@ -1760,6 +1792,8 @@ mod brackets_probe;
 mod breakpoints_probe;
 #[path = "smoke/browsers.rs"]
 mod browser_probe;
+#[path = "smoke/browser_tab.rs"]
+mod browser_tab_probe;
 #[path = "smoke/builtin_views.rs"]
 mod builtin_views_probe;
 #[path = "smoke/bulk.rs"]
@@ -3133,6 +3167,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_BROWSER_PROBE").is_some() {
         browser_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_BROWSER_TAB_PROBE").is_some() {
+        browser_tab_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_INSET_PROBE").is_some() {

@@ -1,6 +1,7 @@
 //! Extension details live in an ordinary editor tab. README content is untrusted.
 use super::*;
-use crate::registry::details::{Details, https_link};
+use crate::registry::details::Details;
+use crate::workbench::browsers::web_link;
 use crate::workbench::details::{Changelog, ExtensionPage, Images, PageState, Section};
 use gpui_kit::component::text::{TextView, TextViewState};
 
@@ -44,7 +45,7 @@ fn package_document(
             if Section::from_link(&link.url).is_some() {
                 return Some(link.clone());
             }
-            https_link(&link.url).map(|url| link.clone().url(url))
+            web_link(&link.url).map(|url| link.clone().url(url))
         })
         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
         .on_link_click(move |url, event, w, cx| {
@@ -53,8 +54,8 @@ fn package_document(
             }
             if let Some(section)=Section::from_link(url){
                 let _ = owner.update(cx,|app,cx|app.extension_section(section,w,cx));
-            } else if let Some(url) = https_link(url) {
-                external::open(&url, cx);
+            } else if let Some(url) = web_link(url) {
+                let _ = owner.update(cx, |app, cx| app.open_page(&url, false, w, cx));
             }
         })
 }

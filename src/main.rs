@@ -319,6 +319,12 @@ fn main() -> Result<()> {
             for (id, key, context) in workbench::webviews::keys(os) {
                 bind(key, id, Some(context), cx);
             }
+            // These win over the keys that work everywhere.
+            for (id, key, context) in workbench::browser_keys(os) {
+                bind(&key, id, Some(context), cx);
+            }
+            let (id, key) = workbench::browser_open_key(os);
+            bind(key, id, None, cx);
             for (id, key) in workbench::accessible_view::keys(os) {
                 bind(key, id, Some(workbench::accessible_view::CONTEXT), cx);
             }

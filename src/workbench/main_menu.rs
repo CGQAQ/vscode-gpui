@@ -241,6 +241,7 @@ fn view(mac: bool) -> Menu {
         item("Output", "output"),
         item("Debug Console", "debug.console"),
         item("Terminal", "terminal"),
+        item("Browser", browsers::OPEN_OR_LIST),
         line(),
         item("Word Wrap", "wrap"),
         submenu(

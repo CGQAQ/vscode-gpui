@@ -159,9 +159,9 @@ Browser-only extensions can use ES modules, bundled CommonJS, workers launched f
 
 ## Open an integrated browser
 
-Run **Browser: Open Integrated Browser** from the command palette. Type an address and press Enter. Press Cmd+L on macOS or Ctrl+L on Windows to select the address, and Cmd+R or Ctrl+R to reload. A bare hostname uses HTTPS. Local addresses such as `localhost:3000` default to HTTP. Use the arrows and reload button above the page, or search for **Browser** in the palette to focus the address bar, duplicate the page or close all browser tabs.
+Run **Browser: Open Integrated Browser** from the command palette. Type an address or something to search for and press Enter. The list below the address has pages from your history and your favorites. Press Cmd+L on macOS or Ctrl+L on Windows to select the address, and Cmd+R or Ctrl+R to reload. The [guide to browser tabs](docs/browser.md) lists all keys, commands and settings, and shows how to open HTML files of your workspace.
 
-Each tab uses a private OS webview with no extension scripts, file access bridge or editor message channel. It accepts HTTP, HTTPS and `about:blank`, blocks new windows and downloads, and closes with the workbench. Tabs do not restore on restart.
+Each tab uses a private OS webview with no extension scripts, file access bridge or editor message channel. It accepts HTTP, HTTPS and `about:blank`, opens links for a new window in a tab only after a click, blocks downloads, and closes with the workbench. Tabs do not restore on restart.
 
 In a trusted workspace, extensions with the browser API can see tab titles and URLs, receive navigation events and close tabs. Avoid putting secrets in URLs. An extension needs approval to open a page and separate approval to start a tab-specific debugging session. An approved session can inspect tab metadata, reload it or bring it forward.
 

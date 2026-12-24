@@ -502,6 +502,8 @@ export const probes = [
   // extensions
   ['extensions', 'BROWSER', 'smoke/browsers.rs',
     'Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection, session events, disposal and links to this computer.'],
+  ['extensions', 'BROWSER_TAB', 'smoke/browser_tab.rs',
+    'Verified the address bar of browser tabs, their suggestions, history, favorites, icons, links, menus, failures, certificates and files.'],
   ['extensions', 'CHANGELOG', 'smoke.rs',
     'Verified lazy VSIX changelog, local image, cached sections and empty changelog after switching to a directory.'],
   ['extensions', 'CONFLICT_ACTIONS', 'smoke/conflict_actions.rs',

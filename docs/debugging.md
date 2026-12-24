@@ -253,7 +253,7 @@ The part in parentheses replaces `%s`. You are asked before the page opens.
 | `action` | What happens |
 | --- | --- |
 | `openExternally` | The page opens in your browser |
-| `openIntegratedBrowser` | The page opens in a tab of the editor |
+| `openIntegratedBrowser` | The page opens in a [browser tab](browser.md) of the editor |
 | `startDebugging` | The configuration with the name in `name` starts |
 
 The other actions of VS Code need the extension JavaScript Debugger.

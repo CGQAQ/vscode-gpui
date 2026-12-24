@@ -121,6 +121,7 @@ pub mod quick_diff;
 mod quick_input;
 mod readonly;
 pub(crate) use blame::age;
+pub(crate) use browsers::{keys as browser_keys, open_key as browser_open_key};
 pub use completions::keys::trigger_keys;
 pub(crate) use crumbs::PICK as PICK_CRUMBS;
 pub(crate) use details::find::keys as details_find_keys;
@@ -584,7 +585,18 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("settings", "Preferences: Open Settings", "cmd-,"),
     (browsers::OPEN, "Browser: Open Integrated Browser", ""),
-    (browsers::NEW, "Browser: New Tab", ""),
+    (
+        browsers::OPEN_FILE,
+        "Browser: Open in Integrated Browser",
+        "",
+    ),
+    (browsers::OPEN_OR_LIST, "Browser", ""),
+    (browsers::NEW, "Browser: New Tab", "cmd-t"),
+    (
+        browsers::LIST,
+        "Browser: Quick Open Browser Tab...",
+        "cmd-shift-a",
+    ),
     (browsers::ADDRESS, "Browser: Focus URL Input", "cmd-l"),
     (
         browsers::BACK,
@@ -605,8 +617,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         },
     ),
     (browsers::RELOAD, "Browser: Reload", "cmd-r"),
+    (browsers::HARD_RELOAD, "Browser: Hard Reload", "cmd-shift-r"),
+    (browsers::STOP, "Browser: Stop Loading", ""),
+    (browsers::FAVORITE, "Browser: Add to Favorites", "cmd-d"),
+    (browsers::HISTORY, "Browser: History", ""),
+    (browsers::OUTSIDE, "Browser: Open in External Browser", ""),
+    (browsers::SETTINGS, "Browser: Browser Settings", ""),
     (browsers::DUPLICATE, "Browser: Duplicate Tab", ""),
     (browsers::CLOSE_ALL, "Browser: Close All Browser Tabs", ""),
+    (
+        browsers::CLOSE_GROUP,
+        "Browser: Close All Browser Tabs in Group",
+        "",
+    ),
     (PROFILE_IMPORT, "Profiles: Import Profile...", ""),
     (PROFILE_EXPORT, "Profiles: Export Profile...", ""),
     (profiles::MANAGE, "Preferences: Open Profiles (UI)", ""),
@@ -5716,7 +5739,7 @@ impl Tab {
             Self::Search(page) => &page.title,
             Self::Web(view) => &view.title,
             Self::Terminal(page) => &page.title,
-            Self::Browser(page) => &page.title,
+            Self::Browser(page) => page.label(),
             Self::Notebook(book) => &book.title,
             Self::Custom(editor) => &editor.pane.title,
             Self::Unopened(page) => &page.title,
@@ -5878,6 +5901,7 @@ pub struct Workbench {
     installed: Vec<PathBuf>,
     disable_extensions: bool,
     trust: trust::State,
+    browsers: browsers::State,
     gutters: scm_gutter::Gutters,
     quick_diff: Option<quick_diff::QuickDiff>,
     decorations: decorations::Decorations,
@@ -6148,6 +6172,7 @@ impl Workbench {
             installed: vec![],
             disable_extensions: launch.disable_extensions,
             trust: Default::default(),
+            browsers: Default::default(),
             gutters: Default::default(),
             quick_diff: None,
             decorations: Default::default(),

@@ -177,6 +177,15 @@ impl Workbench {
         ] {
             menu = menu.menu(title, Box::new(TabAction::CloseMany(id.clone(), command)));
         }
+        if matches!(self.tabs[ix], Tab::Browser(_)) {
+            let run = |command| Box::new(TabAction::Run(id.clone(), command));
+            menu = menu
+                .menu("Close All Browser Tabs", run(browsers::CLOSE_GROUP))
+                .menu("Duplicate Tab", run(browsers::DUPLICATE));
+        } else if self.tabs[ix].path().is_some_and(browsers::is_page_file) {
+            let action = TabAction::Run(id.clone(), browsers::OPEN_FILE);
+            menu = menu.menu("Open in Integrated Browser", Box::new(action));
+        }
         menu = menu
             .menu("Reopen Closed Editor", Box::new(Cmd("reopenClosed")))
             .separator();

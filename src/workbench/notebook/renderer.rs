@@ -259,7 +259,9 @@ impl Workbench {
             }
             Some("link") => {
                 let url = data["href"].as_str().unwrap_or_default();
-                return links::ask_for_page(url, w, cx).map_or(Next::Go, Next::Wait);
+                // A page can send this without a click.
+                let here = browsers::tab_link(&self.settings, url).is_some();
+                return links::ask_for_page(url, here, w, cx).map_or(Next::Go, Next::Wait);
             }
             Some("message" | "ready") if messaging.contains(renderer) => {
                 let op = if data["op"] == "ready" {
