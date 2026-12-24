@@ -10,6 +10,8 @@ Two more rows can appear. **Incoming Changes** stands for commits that only the 
 
 Click a commit to see its files, and a file to compare it with the version before. A merge is compared with its first parent. The rows for incoming and outgoing changes show all of their files together.
 
+Rest the mouse on a commit and click the button at the end of its row to see all of its files in one tab. The rows for incoming and outgoing changes have this button too, and **Open Changes** in the menu does the same. **Open File** in the header of a file shows it as it is in that commit.
+
 The arrow keys work too. Right and Left open and close a commit, Enter opens a comparison, and typing jumps to a message. Right-click a commit to copy its ID or its message.
 
 Choose **View as List** or **View as Tree** in the **…** menu of the graph to show files with or without their folders.

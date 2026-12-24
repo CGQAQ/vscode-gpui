@@ -8,7 +8,10 @@ mod track;
 mod view;
 
 use super::*;
-use crate::{document, host, workbench::Tab};
+use crate::{
+    document, host,
+    workbench::{Tab, source_control::several::Origin},
+};
 use gpui::{FocusHandle, Window};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -92,6 +95,8 @@ struct Seen {
     docs: [Option<u64>; 2],
     /// How often the user or a poll asked to read again.
     asked: u64,
+    /// Git can't be read in a folder without trust.
+    allowed: bool,
 }
 
 pub(in crate::workbench) struct File {
@@ -103,6 +108,8 @@ pub(in crate::workbench) struct File {
     loading: Cell<Option<u64>>,
     seen: Cell<Seen>,
     asked: Cell<u64>,
+    /// Which versions Git has behind the addresses.
+    mark: Cell<u64>,
     /// The files on the disk when they were read.
     stamps: [Option<document::Stamp>; 2],
     /// The row of the comparison where the cursor would be.
@@ -121,6 +128,7 @@ impl File {
             loading: Cell::new(None),
             seen: Cell::default(),
             asked: Cell::new(0),
+            mark: Cell::new(0),
             stamps: [None; 2],
             row: Cell::new(None),
             height: Cell::new(None),
@@ -168,6 +176,8 @@ pub(in crate::workbench) struct Page {
     title: String,
     /// Which changes these are. A list with the same address uses its tab.
     pub address: String,
+    /// The repository, if this shows changes of Git.
+    pub git: Option<Origin>,
     pub list: List,
     pub focus: FocusHandle,
     /// Whether something looks for changes of the files in sight.
@@ -180,15 +190,19 @@ pub(in crate::workbench) struct Saved {
     label: String,
     address: String,
     files: Vec<Entry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    git: Option<Origin>,
 }
 
 /// What to show in a tab.
+#[derive(Default)]
 pub(in crate::workbench) struct Opening {
     pub label: String,
     pub address: Option<String>,
     pub files: Vec<Entry>,
     /// A file and a line in it to begin with.
     pub reveal: Option<(usize, Option<usize>)>,
+    pub git: Option<Origin>,
 }
 
 impl Saved {
@@ -287,12 +301,19 @@ impl List {
 }
 
 impl Page {
-    fn new(label: String, address: String, files: Vec<Entry>, cx: &mut gpui::App) -> Self {
+    fn new(saved: Saved, cx: &mut gpui::App) -> Self {
+        let Saved {
+            label,
+            address,
+            files,
+            git,
+        } = saved;
         Self {
             id: number(),
             title: title(&label, files.len()),
             label,
             address,
+            git,
             list: List::new(files),
             focus: cx.focus_handle(),
             watching: Cell::new(false),
@@ -308,12 +329,46 @@ impl Page {
         self.title = title(&self.label, self.list.files.len());
     }
 
+    /// Show what a group of Git has now, and tell whether that is something
+    /// else than before. Files with another mark are read again.
+    pub fn follow(&mut self, files: Vec<(Entry, u64)>) -> bool {
+        let (entries, marks): (Vec<_>, Vec<_>) = files.into_iter().unzip();
+        let ids = |list: &List| list.files.iter().map(|file| file.id).collect::<Vec<_>>();
+        let before = ids(&self.list);
+        self.set_files(entries);
+        let mut changed = before != ids(&self.list);
+        for (file, mark) in self.list.files.iter().zip(marks) {
+            if file.mark.replace(mark) != mark {
+                file.ask();
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// The changed files of a group, and whether they are the staged ones.
+    pub fn git_files(&self) -> Vec<(PathBuf, bool)> {
+        let group = self.git.as_ref().and_then(Origin::group);
+        let Some(group) = group else { return vec![] };
+        let files = self.list.files.iter();
+        files
+            .filter_map(|file| super::commands::place(file.entry.uri()))
+            .map(|path| {
+                (
+                    path,
+                    group == crate::workbench::source_control::groups::STAGED,
+                )
+            })
+            .collect()
+    }
+
     pub fn saved(&self) -> Saved {
         let entry = |file: &File| file.entry.clone();
         Saved {
             label: self.label.clone(),
             address: self.address.clone(),
             files: self.list.files.iter().map(entry).collect(),
+            git: self.git.clone(),
         }
     }
 }
@@ -353,6 +408,7 @@ impl Workbench {
             address,
             files,
             reveal,
+            git,
         } = opening;
         let address = address.unwrap_or_else(|| format!("multi-diff-editor:{}", number()));
         let open = self
@@ -362,15 +418,19 @@ impl Workbench {
         let ix = match open {
             Some(ix) => {
                 if let Tab::Changes(page) = &mut self.tabs[ix] {
-                    page.label = label;
+                    (page.label, page.git) = (label, git);
                     page.set_files(files);
                 }
                 ix
             }
             None => {
-                let page = Page::new(label, address, files, cx);
-                self.tabs.push(Tab::Changes(Box::new(page)));
-                self.tabs.len() - 1
+                let saved = Saved {
+                    label,
+                    address,
+                    files,
+                    git,
+                };
+                self.restore_multi_diff(saved, cx)
             }
         };
         if let Tab::Changes(page) = &self.tabs[ix] {
@@ -408,6 +468,7 @@ impl Workbench {
             address: request.source,
             files: files.collect(),
             reveal: request.reveal,
+            git: None,
         };
         self.show_multi_diff(opening, request.placement, w, cx);
         self.reply(request.request_id, true, serde_json::Value::Null);
@@ -419,13 +480,13 @@ impl Workbench {
         tabs.any(|tab| matches!(tab, Tab::Changes(page) if page.address == saved.address))
     }
 
-    /// The tab of the last session.
+    /// Add a tab, or the one of the last session.
     pub(in crate::workbench) fn restore_multi_diff(
         &mut self,
         saved: Saved,
         cx: &mut Context<Self>,
     ) -> usize {
-        let page = Page::new(saved.label, saved.address, saved.files, cx);
+        let page = Page::new(saved, cx);
         self.tabs.push(Tab::Changes(Box::new(page)));
         self.tabs.len() - 1
     }
@@ -502,6 +563,7 @@ mod tests {
             label: "Changes".into(),
             address: "x:1".into(),
             files: vec![entry("", "file:///a"), entry("git:/b", "")],
+            git: None,
         };
         let json = serde_json::to_value(&saved).unwrap();
         assert_eq!(json["files"][1], serde_json::json!({"original": "git:/b"}));

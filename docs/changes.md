@@ -10,6 +10,14 @@ Open the **…** menu above the list, or right-click below it, and choose **View
 
 In a Git repository, each row has buttons to stage, unstage and discard. The [guide to commits](commits.md) explains them.
 
+## All files of a group in one tab
+
+**Open Changes**, **Open Staged Changes** and **Open Untracked Changes** show every file of a group in one tab, one below the other. They are the first button of a Git group, in its menu, and in the Command Palette. A click with the middle mouse button on a file opens its group at that file. [Comparisons](comparisons.md) describes how to move in such a tab.
+
+The header of each file has buttons to stage, unstage or discard it. The list follows the repository while you see it, also when another program or another tab changes a file. This goes on when the side bar shows another repository.
+
+## Close and open groups
+
 Click a folder or a group to close it. In a tree, right-click a group and choose **Collapse All** to close all its folders. Left and Right also close and open the selected row.
 
 ## The message

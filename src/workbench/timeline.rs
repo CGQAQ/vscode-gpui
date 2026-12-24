@@ -108,7 +108,7 @@ impl Timeline {
         }
     }
 
-    fn path(&self) -> Option<&Path> {
+    pub fn path(&self) -> Option<&Path> {
         match &self.target {
             Some(Target::File(path)) => Some(path),
             _ => None,

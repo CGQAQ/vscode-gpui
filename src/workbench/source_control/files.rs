@@ -253,37 +253,52 @@ impl Workbench {
                     return app.message("warn", text, cx);
                 };
                 let uri = uri.as_str().replacen("file:", "code-gpui-head:", 1);
-                // An open one may be from before the last commit.
-                let known = app.tabs.iter().find_map(|tab| match tab {
-                    Tab::Virtual(doc) if doc.uri == uri => Some(doc.version + 1),
-                    _ => None,
-                });
-                let document = host::VirtualDocument {
-                    draft: None,
-                    draft_history: None,
-                    crlf: None,
-                    debug_session: None,
-                    debug_context: None,
-                    writable: false,
-                    request_id: None,
-                    label: host::VirtualLabel {
-                        model: 0,
-                        uri,
-                        title: format!("{title} (HEAD)"),
-                        resource_label: Some(path.display().to_string()),
-                        description: None,
-                    },
-                    language_id: document::language(&path).to_owned(),
-                    text,
-                    version: known.unwrap_or_default(),
-                    anchor: None,
-                    active_position: None,
-                    placement: host::Placement::default(),
-                };
-                app.virtual_document(document, w, cx);
+                app.show_version(&path, uri, format!("{title} (HEAD)"), text, None, w, cx);
             });
         })
         .detach();
+    }
+
+    /// Show a text that only Git has.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn show_version(
+        &mut self,
+        path: &Path,
+        uri: String,
+        title: String,
+        text: String,
+        at: Option<Pos>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // An open one may be from before the last commit.
+        let known = self.tabs.iter().find_map(|tab| match tab {
+            Tab::Virtual(doc) if doc.uri == uri => Some(doc.version + 1),
+            _ => None,
+        });
+        let document = host::VirtualDocument {
+            draft: None,
+            draft_history: None,
+            crlf: None,
+            debug_session: None,
+            debug_context: None,
+            writable: false,
+            request_id: None,
+            label: host::VirtualLabel {
+                model: 0,
+                uri,
+                title,
+                resource_label: Some(path.display().to_string()),
+                description: None,
+            },
+            language_id: document::language(path).to_owned(),
+            text,
+            version: known.unwrap_or_default(),
+            anchor: at,
+            active_position: at,
+            placement: host::Placement::default(),
+        };
+        self.virtual_document(document, w, cx);
     }
 
     fn open_all_changes(&mut self, w: &mut Window, cx: &mut Context<Self>) {

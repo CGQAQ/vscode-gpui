@@ -144,7 +144,7 @@ pub(super) async fn exercise(
                     label: label.into(),
                     address: Some(format!("test:{label}")),
                     files: files.to_vec(),
-                    reveal: None,
+                    ..Default::default()
                 };
                 app.show_multi_diff(opening, Default::default(), w, cx);
             })

@@ -1,5 +1,24 @@
 # Milestones
 
+## 0.480.0
+
+**Open Changes**, **Open Staged Changes** and **Open Untracked Changes** show all files of a Git group in one tab. They are the first button of the group, in its menu and in the Command Palette. A click with the middle mouse button on a file opens its group at that file.
+
+Stage, unstage or discard a file with the buttons in its header. The list follows the repository while you see it, also when another program changes something or the side bar shows another repository.
+
+In the graph, a button at the end of a commit shows all of its files in one tab. The rows for incoming and outgoing changes have it too.
+
+**Open Commit** in the Timeline shows the whole commit and starts at the file. The author in the status bar opens the commit in the same way, at the line.
+
+**View Stash…** shows all files of a stash at once, new files included.
+
+`git.closeDiffOnOperation` closes such a tab when the operation is done with all of its files.
+
+Fixed: an extension that took long to provide the text of a file for such a tab held up all other extensions.
+
+
+Fixed: **Ctrl+K Ctrl+R** in an editor reverts the selected lines again. In 0.475.0 it opened the reference of keyboard shortcuts.
+
 ## 0.479.0
 
 Settings, Keyboard Shortcuts, their JSON files, Profiles and Running Extensions now open in a **box above the editors**. Your files stay as they are behind it. Escape or a click beside the box closes it, and the keyboard goes back to where it was.

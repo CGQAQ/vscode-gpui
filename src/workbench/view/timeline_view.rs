@@ -254,7 +254,11 @@ impl Workbench {
                     Row::Provider(item) => {
                         self.timeline_row_actions(row, index, item.key, selected, cx)
                     }
-                    _ => self.timeline_row_menu(row, index, cx),
+                    Row::Commit(_) => {
+                        let row = self.timeline_row_menu(row, index, cx);
+                        self.timeline_commit_button(row, index, selected, cx)
+                    }
+                    Row::Local(_) => self.timeline_row_menu(row, index, cx),
                 })
                 .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
                 .on_click(cx.listener(move |app, event, w, cx| {

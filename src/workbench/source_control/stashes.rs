@@ -59,6 +59,10 @@ impl Flow {
     }
 
     async fn pick_stash(&mut self, placeholder: &str) -> Step<Stash> {
+        Ok(self.pick_numbered_stash(placeholder).await?.1)
+    }
+
+    async fn pick_numbered_stash(&mut self, placeholder: &str) -> Step<(usize, Stash)> {
         let look = self.look()?;
         let mut stashes = self.git(|git| git.stashes()).await?;
         if stashes.is_empty() {
@@ -68,7 +72,7 @@ impl Flow {
         let rows = stashes.iter().enumerate();
         let rows = rows.map(|(ix, stash)| look.stash(ix, stash)).collect();
         let (row, _) = self.choose(placeholder, rows).await?;
-        Ok(stashes.swap_remove(row))
+        Ok((row, stashes.swap_remove(row)))
     }
 
     async fn unstash(&mut self, stash: Stash, pops: bool) -> Step {
@@ -102,24 +106,17 @@ impl Flow {
         self.git(|git| git.drop_stashes()).await
     }
 
-    /// Compare a file of a stash with the commit below it.
+    /// Compare the files of a stash with the commit below it.
     async fn view_stash(&mut self) -> Step {
-        let stash = self.pick_stash("Pick a stash to view").await?;
-        let title = format!("Select a file of the stash: {}", stash.text);
-        let mut files = self.git(move |git| git.stash_files(&stash)).await?;
-        let row = match files.len() {
-            0 => return Ok(()),
-            1 => 0,
-            _ => {
-                let names: Vec<_> = files.iter().map(Revision::description).collect();
-                self.pick(title, &names).await?
-            }
+        let (number, stash) = self.pick_numbered_stash("Pick a stash to view").await?;
+        let span = several::Span {
+            root: self.root.clone(),
+            title: format!("Git Stash #{number}: {}", stash.text),
+            scheme: "git-stash",
+            parts: stash.parts(),
+            reveal: None,
         };
-        let revision = files.swap_remove(row);
-        self.app(|app, w, cx| {
-            let path = revision.paths().1;
-            app.open_revision(path, false, move || Ok(revision), |_| true, w, cx);
-        })
+        self.app(|app, w, cx| app.view_span(span, w, cx))
     }
 
     pub(super) async fn stash_command(&mut self, name: &str) -> Step {

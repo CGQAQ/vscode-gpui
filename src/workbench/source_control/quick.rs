@@ -126,6 +126,7 @@ impl Workbench {
                 }
                 if request.root == app.git_root() {
                     app.git = git;
+                    app.update_git_lists(cx);
                 }
                 app.send(json!({"type":"gitUpdated"}));
                 app.refresh_git_gutters(cx);

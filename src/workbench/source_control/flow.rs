@@ -157,21 +157,8 @@ impl Flow {
         receiver.recv().await.map_err(|_| Stop::Quiet)
     }
 
-    /// Let somebody choose one of these at the top of the window.
-    pub async fn pick(&mut self, placeholder: String, items: &[String]) -> Step<usize> {
-        let items = items
-            .iter()
-            .enumerate()
-            .map(|(handle, label)| host::PickItem {
-                handle,
-                label: label.clone(),
-                ..Default::default()
-            });
-        Ok(self.choose(&placeholder, items.collect()).await?.0)
-    }
-
-    /// The same for rows with pictures and details. The handle of a row comes
-    /// back, and what somebody has typed to find it.
+    /// Let somebody choose one of these at the top of the window. The handle
+    /// of a row comes back, and what somebody has typed to find it.
     pub async fn choose(
         &mut self,
         placeholder: &str,
@@ -245,6 +232,7 @@ impl Flow {
             // The folder can be another one by now.
             if app.git_root() == root && app.git != git {
                 app.git = git;
+                app.update_git_lists(cx);
                 cx.notify();
             }
         })

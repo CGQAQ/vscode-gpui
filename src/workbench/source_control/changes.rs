@@ -6,7 +6,7 @@ use gpui_kit::component::{input::TextareaState, native_menu::NativeMenu};
 use groups::{CHANGES, MERGE, STAGED, UNTRACKED, Untracked};
 use messages::Messages;
 pub(in crate::workbench) use rows::{Item, Key, Row};
-pub(super) use rows::{Look, Mode, Sort, parts, rows};
+pub(super) use rows::{Look, Mode, Sort, by_path, parts, rows};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

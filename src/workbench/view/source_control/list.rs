@@ -88,6 +88,10 @@ impl Workbench {
         };
         Some(
             line.on_click(cx.listener(move |app, _, w, cx| app.open_change_row(ix, true, w, cx)))
+                .on_mouse_down(MouseButton::Middle, {
+                    let key = key.clone();
+                    cx.listener(move |app, _, w, cx| app.view_change_in_group(&key, w, cx))
+                })
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {

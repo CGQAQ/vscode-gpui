@@ -411,10 +411,13 @@ impl Workbench {
         let node = self.graph.nodes.get(found.node)?;
         let selected = self.graph.position() == Some(ix);
         let line = list_row(ix, selected, theme::palette(cx))
+            .group("commit")
             .relative()
             .text_size(px(13.));
         let line = match &found.place {
-            Place::Commit => self.commit_line(line, node, found, selected, cx),
+            Place::Commit => self
+                .commit_line(line, node, found, selected, cx)
+                .child(self.view_button(ix, found.node, selected, cx)),
             Place::More => {
                 let glyph = self.product_icons.get("fold-down", icons::fold_down());
                 let color = theme::palette(cx).sidebar_text;
@@ -447,7 +450,8 @@ impl Workbench {
                 }
             }
         };
-        let real = node.real() && found.place == Place::Commit;
+        let commit = found.place == Place::Commit;
+        let real = node.real() && commit;
         let place = (node.commit.id.clone(), found.place.clone());
         Some(
             line.on_click(cx.listener(move |app, _, w, cx| app.open_graph_row(ix, true, w, cx)))
@@ -457,11 +461,19 @@ impl Workbench {
                         cx.stop_propagation();
                         app.graph.selected = Some(place.clone());
                         cx.notify();
-                        if real {
-                            NativeMenu::new()
-                                .menu("Copy Commit ID", Box::new(Cmd(graph::COPY_ID)))
-                                .menu("Copy Commit Message", Box::new(Cmd(graph::COPY_MESSAGE)))
-                                .show(event.position, w, cx);
+                        if commit {
+                            let menu =
+                                NativeMenu::new().menu("Open Changes", Box::new(Cmd(graph::VIEW)));
+                            match real {
+                                true => (menu.separator())
+                                    .menu("Copy Commit ID", Box::new(Cmd(graph::COPY_ID)))
+                                    .menu(
+                                        "Copy Commit Message",
+                                        Box::new(Cmd(graph::COPY_MESSAGE)),
+                                    ),
+                                false => menu,
+                            }
+                            .show(event.position, w, cx);
                         }
                     }),
                 ),
@@ -563,6 +575,18 @@ impl Workbench {
                     .child(commit.author.clone()),
             )
             .children(badges)
+    }
+
+    /// The button that comes with the mouse, above the end of the row.
+    fn view_button(&self, ix: usize, node: usize, selected: bool, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        row_files::above_end("commit", selected, colors).child(
+            self.files_button(("graph-view", ix), "Open Changes", cx)
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.view_graph_changes(node, w, cx);
+                })),
+        )
     }
 
     fn graph_folder(

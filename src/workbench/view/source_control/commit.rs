@@ -5,6 +5,7 @@ use crate::workbench::source_control::{
     commits::{self, After},
     files, groups,
     protection::Guard,
+    several,
     staging::{self, Act},
     syncing::Next,
 };
@@ -323,19 +324,34 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let actions = self.group_actions(group).into_iter();
-        line.children(actions.map(|(id, title, act)| {
-            self.act_button((id, group), title, act, shown, cx)
+        let view = several::command_of(group).map(|(id, title)| {
+            self.files_button((id, group), title, cx)
+                .when(!shown, |s| {
+                    s.invisible().group_hover("change", |s| s.visible())
+                })
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     app.git_command(id, w, cx);
                 }))
-        }))
+        });
+        line.children(view)
+            .children(actions.map(|(id, title, act)| {
+                self.act_button((id, group), title, act, shown, cx)
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.git_command(id, w, cx);
+                    }))
+            }))
     }
 
     pub(super) fn git_row_menu(&self, key: &Key) -> NativeMenu {
         let menu = NativeMenu::new();
         let group = key.group();
         if let Key::Group(_) = key {
+            let menu = match several::command_of(group) {
+                Some((id, title)) => menu.menu(title, Box::new(Cmd(id))).separator(),
+                None => menu,
+            };
             let actions = self.group_actions(group).into_iter();
             return actions.fold(menu, |menu, (id, title, _)| {
                 menu.menu(title, Box::new(Cmd(id)))

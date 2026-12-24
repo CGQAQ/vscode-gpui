@@ -204,9 +204,6 @@ impl Workbench {
         let Some(file) = page.list.position(id).map(|ix| &page.list.files[ix]) else {
             return;
         };
-        let Some(path) = file.entry.opens() else {
-            return;
-        };
         let line = file.text().and_then(|diff| {
             let model = diff.state.model();
             let (row, layout) = file.row.get()?;
@@ -214,7 +211,21 @@ impl Workbench {
             Some(range.map_or(model.new.len().saturating_sub(1), |range| range.start.line))
         });
         let position = line.map(|line| Pos { line, character: 0 });
-        self.open_file(&path, position, w, cx);
+        if let Some(path) = file.entry.opens() {
+            self.open_file(&path, position, w, cx);
+            return;
+        }
+        // A version of a commit has no file.
+        let (Some(git), Some(uri)) = (&page.git, &file.entry.modified) else {
+            return;
+        };
+        let (root, uri, entry) = (git.root.clone(), uri.clone(), file.entry.clone());
+        let path = super::super::commands::place(&uri);
+        if path.is_some_and(|path| self.compares_images(&path)) {
+            self.open_listed_pictures(root, &entry, w, cx);
+        } else {
+            self.open_version(root, &uri, position, w, cx);
+        }
     }
 
     pub(super) fn open_change_diff(
@@ -227,10 +238,10 @@ impl Workbench {
         let page = self.multi_diff(page);
         let entry = page.and_then(|page| {
             let ix = page.list.position(id)?;
-            Some(page.list.files[ix].entry.clone())
+            Some((page.list.files[ix].entry.clone(), page.git.clone()))
         });
-        if let Some(entry) = entry {
-            self.open_change_pair(&entry, w, cx);
+        if let Some((entry, git)) = entry {
+            self.open_change_pair(&entry, git, w, cx);
         }
     }
 

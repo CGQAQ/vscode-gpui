@@ -22,6 +22,8 @@ pub(in crate::workbench) enum Spot {
     Name,
     /// The button at the right end.
     Open,
+    /// One of the buttons before it, counted from the right.
+    Act(usize),
     /// The empty part of the header.
     Header,
     /// A row of the comparison, on the modified side.
@@ -102,6 +104,7 @@ impl Page {
             Spot::Fold => (left + 17., header),
             Spot::Name => (left + 66., header),
             Spot::Open => (right - 20., header),
+            Spot::Act(at) => (right - 20. - 28. * (at + 1) as f32, header),
             Spot::Header => (right - 90., header),
             Spot::Row(at) => (middle + 90., row(at)?),
             Spot::Revert(change) => {

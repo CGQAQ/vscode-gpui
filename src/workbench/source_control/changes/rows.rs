@@ -76,7 +76,7 @@ pub fn parts(path: &Path) -> Vec<NameKey> {
 }
 
 /// Folders come after the files beside them.
-fn by_path(one: &Path, other: &Path) -> Ordering {
+pub fn by_path(one: &Path, other: &Path) -> Ordering {
     let (one, other) = (parts(one), parts(other));
     for (ix, (a, b)) in one.iter().zip(&other).enumerate() {
         match (ix + 1 == one.len(), ix + 1 == other.len()) {

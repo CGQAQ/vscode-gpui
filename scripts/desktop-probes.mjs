@@ -233,6 +233,8 @@ export const probes = [
     'Verified Timeline title, inline and popup actions, range selection, original API items and stale command guards.'],
   ['git', 'GIT_ACTIONS', 'smoke/git_actions.rs',
     'Verified fetching, pulling and publishing, new branches and their names, a checkout with changes, stashes, tags, a merge with conflicts, a forced push, a sync, a cherry-pick and a rebase.'],
+  ['git', 'GIT_LISTS', 'smoke/git_lists.rs',
+    'Verified the changes of a group, a commit, a stash and a remote in one tab each, lists that follow Git in every repository, and staging, unstaging and discarding from the header of a file.'],
   ['git', 'GIT_PARTIAL', 'smoke/git_partial.rs',
     'Verified diff navigation, hunk and line staging, unstaging, cancelled and confirmed revert, and editor reload.'],
   ['git', 'GIT_MERGE', 'smoke/git_merge.rs',

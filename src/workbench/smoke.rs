@@ -283,6 +283,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = git_actions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_GIT_LISTS_PROBE").is_some() {
+        let launch = git_lists_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXPLORER_SELECTION_PROBE").is_some() {
         let launch = explorer_selection::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -1851,6 +1855,9 @@ mod git_asking_probe;
 mod git_commits_probe;
 #[path = "smoke/git_finding.rs"]
 mod git_finding_probe;
+#[cfg(feature = "smoke")]
+#[path = "smoke/git_lists.rs"]
+mod git_lists_probe;
 #[path = "smoke/git_merge.rs"]
 mod git_merge_probe;
 #[path = "smoke/git_partial.rs"]
@@ -2568,6 +2575,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_GIT_ACTIONS_PROBE").is_some() {
         git_actions_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GIT_LISTS_PROBE").is_some() {
+        git_lists_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXPLORER_SELECTION_PROBE").is_some() {
@@ -3944,9 +3955,10 @@ async fn exercise(
         let bounds = view.read_with(cx, |app, _| app.blame.bounds.unwrap().center());
         click(cx, bounds.x.into(), bounds.y.into());
         wait_blame!(
-            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(editor, _))
-            if editor.timeline_path.as_ref() == Some(&file) && editor.modified.contains("/before.txt?") && editor.original.ends_with("?empty"))
-                && app.blame.status.is_none()
+            |app: &Workbench, _: &App| app.active_multi_diff().is_some_and(|page| {
+                let shown = page.cursor().map(|(name, _)| name);
+                page.title().contains(" - ") && shown.as_deref() == Some("before.txt")
+            }) && app.blame.status.is_none()
         );
         draw(cx, "git-blame-diff");
         println!(

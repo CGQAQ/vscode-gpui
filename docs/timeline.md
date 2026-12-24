@@ -4,6 +4,10 @@ Open Explorer in a trusted workspace and select a file. Click the **Timeline** h
 
 Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual rows without opening them. Shift-click to extend a range from the last anchor. **View: Focus on Timeline** also supports Shift with the arrow keys, Home and End. Commands on a row outside the selection apply to that row alone. With two rows, **Compare Selected** in the context menu or **Timeline: Compare Selected** shows the older one on the left. Rows of extensions need a resource for this.
 
+## See a whole commit
+
+Click a commit to see what it changed in this file. The button at the end of its row, or **Open Commit** in its menu, shows all files of the commit in one tab and starts at this one.
+
 ## Extension contributions
 
 Declare commands in `contributes.commands` and add them to `contributes.menus`. The [test extension](../host/test/timeline-menus-fixture/package.json) demonstrates both menus, nested commands, enablement and product icons.

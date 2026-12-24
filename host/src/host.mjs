@@ -891,7 +891,7 @@ const events = {
   accountAction(event) { dispatch(accounts.act(event)); },
   timeline: timeline.handle,
   reviewComment(event) { dispatch(reviews.handle(event)); },
-  multiDiffText: multiDiff.events.multiDiffText,
+  multiDiffText(event) { dispatch(multiDiff.events.multiDiffText(event)); },
   openMultiDiffPair(event) { dispatch(multiDiff.events.openMultiDiffPair(event)); },
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,

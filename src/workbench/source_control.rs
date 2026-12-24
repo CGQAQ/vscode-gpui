@@ -33,6 +33,7 @@ mod remote;
 pub(super) mod repositories;
 mod repository;
 mod repository_settings;
+pub(super) mod several;
 pub(super) mod staging;
 pub(super) mod start;
 mod stashes;
@@ -52,7 +53,7 @@ pub(crate) use ranges::key_context;
 pub(super) use repository::FOREIGN;
 #[cfg(feature = "smoke")]
 pub(super) use repository::fixture as git_fixture;
-pub(super) use repository::{Blame, Change, Repository, Revision};
+pub(super) use repository::{Blame, Change, Repository, Revision, versions};
 
 /// The title and the addresses of a comparison of a changed file.
 fn named(change: &Change) -> Option<(String, [String; 2])> {
@@ -127,15 +128,20 @@ impl Workbench {
                 let result = this.update(cx, |app, cx| {
                     app.fetch_sometimes(cx);
                     // A branch that remembers its editors matters elsewhere too.
-                    if (app.side_visible(Sidebar::Git) || app.keeps_working_sets())
-                        && !app.git_is_writing()
-                        && app.git_task.is_none()
-                    {
+                    let wanted = app.side_visible(Sidebar::Git)
+                        || app.keeps_working_sets()
+                        || app.follows_git();
+                    if wanted && !app.git_is_writing() && app.git_task.is_none() {
                         app.refresh_git(cx);
                     }
+                    app.other_followed()
                 });
-                if result.is_err() {
-                    break;
+                let Ok(others) = result else { break };
+                for root in others {
+                    let from = root.clone();
+                    let load = cx.background_spawn(async move { Repository::load(&from) });
+                    let repo = load.await;
+                    let _ = this.update(cx, |app, cx| app.update_lists_of(&root, &repo, cx));
                 }
             }
         })
@@ -185,6 +191,7 @@ impl Workbench {
                     this.sync_blame(true, cx);
                     cx.notify();
                 }
+                this.update_git_lists(cx);
             });
         }));
     }
@@ -243,6 +250,9 @@ impl Workbench {
         if staging::handles(command) {
             return self.staging_command(command, w, cx);
         }
+        if several::handles(command) {
+            return self.view_group(command, w, cx);
+        }
         if files::handles(command) {
             return self.files_command(command, w, cx);
         }
@@ -296,6 +306,7 @@ impl Workbench {
                 self.partial_available(id) || self.lines_available(id)
             }
             id if finding::handles(id) => self.finding_command_fits(id),
+            "git.viewUntrackedChanges" => self.untracked() == groups::Untracked::Separate,
             id if branches::handles(id) => self.branch_command_fits(id),
             id if files::handles(id) || worktrees::handles(id) => self.file_command_fits(id),
             id if commits::handles(id) && id.ends_with("NoVerify") => {

@@ -151,7 +151,7 @@ pub(in crate::workbench) struct Commit {
     pub refs: Vec<Ref>,
 }
 
-fn worktree(root: &Path) -> Result<&Path> {
+pub(super) fn worktree(root: &Path) -> Result<&Path> {
     let repo = Repository::worktree(root).context("No Git worktree")?;
     ensure!(
         crate::workspace::canonicalize(repo)? == repo

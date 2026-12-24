@@ -1,7 +1,6 @@
 //! Branches, tags and stashes: what lists say about them, and what Git does
 //! with them.
-use super::{tool::*, *};
-use std::ffi::OsStr;
+use super::tool::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::workbench) enum Kind {
@@ -32,6 +31,19 @@ pub(in crate::workbench) struct Stash {
     pub branch: String,
     pub text: String,
     pub time: i64,
+}
+
+impl Stash {
+    /// Its commits, each with the one that it is compared with. Files that
+    /// Git did not know are in a commit of their own, which has nothing
+    /// before it.
+    pub fn parts(&self) -> Vec<(String, Option<String>)> {
+        let base = self.parents.first().cloned();
+        let new = self.parents.get(2).cloned();
+        std::iter::once((self.commit.clone(), base))
+            .chain(new.map(|new| (new, None)))
+            .collect()
+    }
 }
 
 /// A tag with a message is an object of its own, which names the commit.
@@ -354,39 +366,11 @@ impl Tool {
             Failure::new(String::new(), text)
         })
     }
-
-    /// The files of a stash. Files that Git did not know are in a commit of
-    /// their own, which has nothing before it.
-    pub fn stash_files(&self, stash: &Stash) -> Done<Vec<Revision>> {
-        let list = |args: &[&str]| {
-            let args: Vec<_> = args.iter().map(OsStr::new).collect();
-            let names = self.bytes(&args, None, false)?;
-            let names = names.split(|&byte| byte == 0).filter(|p| !p.is_empty());
-            let paths = names.filter_map(|name| Some(file_path(name).ok()?.to_owned()));
-            Done::Ok(paths.collect::<Vec<_>>())
-        };
-        let mut files = vec![];
-        if let Some(base) = stash.parents.first() {
-            let args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
-            let paths = list(&[&args[..], &[base, &stash.commit]].concat())?;
-            files.extend((paths.into_iter()).map(|path| {
-                Revision::of_file(self.top(), path, &stash.commit, Some(base), stash.time)
-            }));
-        }
-        if let Some(new) = stash.parents.get(2) {
-            let paths = list(&["ls-tree", "-r", "-z", "--name-only", new])?;
-            files.extend(
-                (paths.into_iter())
-                    .map(|path| Revision::of_file(self.top(), path, new, None, stash.time)),
-            );
-        }
-        Ok(files)
-    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::*, *};
     use fixture::{run, write};
 
     fn names(refs: &[Ref]) -> Vec<&str> {
@@ -594,17 +578,16 @@ mod tests {
         assert_eq!(texts.len(), 2);
         assert!(texts[0].starts_with("WIP (") && texts[0].ends_with(" one)"));
         assert_eq!((texts[1], &*stashes[1].branch), ("My text", "main"));
-        let files = git.stash_files(&stashes[1]).unwrap();
-        let shown = |file: &Revision| {
-            let (before, after) = file.compare_as(Encoding::Utf8).unwrap();
-            (file.description(), before, after)
-        };
-        let shown: Vec<_> = files.iter().map(shown).collect();
-        let row = |name: &str, a: &str, b: &str| (name.into(), a.into(), b.into());
-        assert_eq!(
-            shown,
-            [row("file", "one", "two"), row("new.txt", "", "new")]
-        );
+        let mut shown = vec![];
+        for (commit, base) in stashes[1].parts() {
+            for file in graph::changed(&root, &commit, base.as_deref()).unwrap() {
+                let revision = graph::revision(&root, &file, &commit, base.as_deref());
+                let (before, after) = revision.unwrap().compare_as(Encoding::Utf8).unwrap();
+                shown.push((file.status, before, after));
+            }
+        }
+        let row = |status: &str, a: &str, b: &str| (status.into(), a.into(), b.into());
+        assert_eq!(shown, [row("M", "one", "two"), row("A", "", "new")]);
 
         // The older one is still the older one after the other is gone.
         git.drop_stash(&stashes[0]).unwrap();

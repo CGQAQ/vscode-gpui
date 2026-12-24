@@ -2,6 +2,8 @@ use super::*;
 use gpui_kit::component::native_menu::NativeMenu;
 use timeline::{Row, actions::Actions};
 
+const OPEN_COMMIT: &str = "Open Commit";
+
 fn compare(menu: NativeMenu) -> NativeMenu {
     menu.menu("Compare Selected", Box::new(Cmd(timeline::COMPARE)))
 }
@@ -78,6 +80,11 @@ impl Workbench {
                     if comparable {
                         menu = menu.separator();
                     }
+                } else if let Some(commit) = app.timeline_commit(index) {
+                    menu = menu.menu(OPEN_COMMIT, Box::new(commit));
+                    if comparable {
+                        menu = menu.separator();
+                    }
                 } else if !comparable {
                     return;
                 }
@@ -87,6 +94,28 @@ impl Workbench {
                 menu.show(event.position, w, cx);
             }),
         )
+    }
+
+    /// The button that comes with the mouse, above the end of the row.
+    pub(super) fn timeline_commit_button(
+        &self,
+        row: Stateful<Div>,
+        index: usize,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let button = self
+            .files_button(("timeline-commit", index), OPEN_COMMIT, cx)
+            .on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                if let Some(commit) = app.timeline_commit(index) {
+                    app.open_commit(&commit, w, cx);
+                }
+            }));
+        row.group("timeline-row")
+            .relative()
+            .child(row_files::above_end("timeline-row", selected, colors).child(button))
     }
 
     /// The actions of the title that have no button.

@@ -44,7 +44,8 @@ impl Repository {
 
     // A blame entry can refer to a path that has since been renamed, removed
     // or reused. Resolve its immutable commit and never open that path on disk.
-    pub(in crate::workbench) fn blame_revision(root: &Path, blame: &Blame) -> Result<Revision> {
+    #[cfg(test)]
+    pub(super) fn blame_revision(root: &Path, blame: &Blame) -> Result<Revision> {
         let Blame::Commit { hash, path, .. } = blame else {
             bail!("Uncommitted lines have no revision");
         };
@@ -175,28 +176,6 @@ impl Revision {
             hash,
             parent,
             timestamp: 0,
-            date: String::new(),
-            author: String::new(),
-            subject: String::new(),
-        }
-    }
-
-    /// One file of a commit, and how it was in another one.
-    pub(super) fn of_file(
-        repo: &Path,
-        path: PathBuf,
-        hash: &str,
-        parent: Option<&str>,
-        time: i64,
-    ) -> Self {
-        let relative: Arc<Path> = path.into();
-        Self {
-            repo: repo.into(),
-            previous: relative.clone(),
-            relative,
-            hash: hash.into(),
-            parent: parent.map(str::to_owned),
-            timestamp: time * 1000,
             date: String::new(),
             author: String::new(),
             subject: String::new(),

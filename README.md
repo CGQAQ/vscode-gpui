@@ -544,7 +544,7 @@ Moves preserve unsaved text edits and require a shared filesystem. Copies use sa
 
 ### See who changed a line
 
-In a trusted workspace, place the caret on a tracked line. The status bar shows its author and age. Click the author or run **Git: View Commit for Current Line** to open the original file diff, even after a rename. Changes in your buffer show **Not Committed Yet**. Staged lines show **Not Committed Yet (Staged)**.
+In a trusted workspace, place the caret on a tracked line. The status bar shows its author and age. Click the author or run **Git: View Commit for Current Line** to see the commit that wrote it, at this file and line, even after a rename. Changes in your buffer show **Not Committed Yet**. Staged lines show **Not Committed Yet (Staged)**.
 
 Use **Git: Toggle Git Blame Editor Decoration** to show a summary beside the primary caret. **Git: Toggle Git Blame Status Bar Item** controls the status bar. The status item starts enabled and the inline label starts disabled. Both use local Git history. Unsaved text stays in the editor process.
 

@@ -2,8 +2,12 @@
 //! editors are read here, everything else comes from the extension host.
 use super::{super::commands::file_uri, *};
 use crate::{
-    document::{Stamp, TextEncoding, name},
-    workbench::{comparing, review::LocalSource},
+    document::{Encoding, Stamp, TextEncoding, name},
+    workbench::{
+        comparing,
+        review::LocalSource,
+        source_control::versions::{Content, Version, check_file},
+    },
 };
 use std::time::Duration;
 
@@ -42,15 +46,44 @@ fn is_binary(path: &Path) -> bool {
     file.is_ok_and(|file| file.take(8192).read_to_end(&mut start).is_ok()) && start.contains(&0)
 }
 
-fn read(sides: [Option<LocalSource>; 2], paths: &[Option<PathBuf>; 2]) -> Result<Texts, Outcome> {
+/// Where the text of a side is.
+enum Part {
+    File(LocalSource, PathBuf),
+    /// A file that Git compares, which is never a link to somewhere else.
+    Work(LocalSource, PathBuf),
+    /// A version of a file in a folder of the workspace.
+    Git(Version, PathBuf, PathBuf, Encoding),
+}
+
+impl Part {
+    fn read(self) -> Result<(String, TextEncoding), Outcome> {
+        let failed = |error| Outcome::Failed(format!("{error:#}"));
+        let (source, path) = match self {
+            Self::File(source, path) => (source, path),
+            Self::Work(source, path) => {
+                check_file(&path).map_err(failed)?;
+                (source, path)
+            }
+            Self::Git(version, root, path, fallback) => {
+                return match version.read(&root, &path, fallback).map_err(failed)? {
+                    Content::Text(text, encoding) => Ok((text, encoding)),
+                    Content::Data => Err(Outcome::Binary),
+                };
+            }
+        };
+        source.read().map_err(|error| match is_binary(&path) {
+            true => Outcome::Binary,
+            false => failed(error),
+        })
+    }
+}
+
+fn read(sides: [Option<Part>; 2]) -> Result<Texts, Outcome> {
     let mut format = TextEncoding::default();
     let mut texts = [String::new(), String::new()];
-    for ((side, path), text) in sides.into_iter().zip(paths).zip(&mut texts) {
-        let Some(side) = side else { continue };
-        match side.read() {
-            Ok((read, encoding)) => (*text, format) = (read, encoding),
-            Err(_) if path.as_deref().is_some_and(is_binary) => return Err(Outcome::Binary),
-            Err(error) => return Err(Outcome::Failed(format!("{error:#}"))),
+    for (side, text) in sides.into_iter().zip(&mut texts) {
+        if let Some(side) = side {
+            (*text, format) = side.read()?;
         }
     }
     Ok((texts, format))
@@ -98,7 +131,7 @@ impl File {
 }
 
 impl Workbench {
-    fn seen(&self, file: &File) -> Seen {
+    fn seen(&self, page: &Page, file: &File) -> Seen {
         let version = |path: Option<PathBuf>| {
             let ix = self.index(&path?)?;
             Some(self.tabs[ix].doc()?.version)
@@ -106,12 +139,26 @@ impl Workbench {
         Seen {
             docs: file.entry.paths().map(version),
             asked: file.asked.get(),
+            allowed: (page.git.as_ref()).is_none_or(|git| self.reads_git(&git.root)),
         }
+    }
+
+    fn part(&self, git: Option<&Origin>, uri: &str) -> Option<Part> {
+        if let Some(path) = file_uri(uri) {
+            let source = self.source(&comparing::Side::File(path.clone()))?;
+            return Some(match git {
+                Some(_) => Part::Work(source, path),
+                None => Part::File(source, path),
+            });
+        }
+        let (version, path) = Version::parse(uri)?;
+        let fallback = self.comparison_encoding(&path);
+        Some(Part::Git(version, git?.root.clone(), path, fallback))
     }
 
     /// Read a file in sight if it was not read yet, or if it changed.
     pub(super) fn load_change(&self, page: &Page, file: &File, cx: &mut Context<Self>) {
-        let seen = self.seen(file);
+        let seen = self.seen(page, file);
         let done = !matches!(file.body, Body::Unknown) && file.seen.get() == seen;
         if done || file.loading.get().is_some() {
             return;
@@ -124,7 +171,7 @@ impl Workbench {
         let entry = &file.entry;
         let picture = super::super::commands::place(entry.uri());
         let picture = picture.is_some_and(|path| self.compares_images(&path));
-        if !entry.local() && !picture {
+        if page.git.is_none() && !entry.local() && !picture {
             // It comes back in `multi_diff_text`.
             let Some(host) = &self.host else { return };
             host.send(serde_json::json!({"type":"multiDiffText", "id":ticket,
@@ -135,21 +182,22 @@ impl Workbench {
         file.loading.set(Some(ticket));
         file.seen.set(seen);
         let paths = entry.paths();
-        let source = |path: &Option<PathBuf>| {
-            let side = comparing::Side::File(path.clone()?);
-            self.source(&side)
-        };
-        let sides = paths.each_ref().map(source);
+        let side = |uri: &Option<String>| self.part(page.git.as_ref(), uri.as_deref()?);
+        let sides = [&entry.original, &entry.modified].map(side);
         let rules = self.diff_options(entry.uri()).rules;
         let last = file.last();
         let page = page.id;
         let load = cx.background_spawn(async move {
             // A change while the file is read is found by the next poll.
             let stamps = stamps(&paths);
+            if !seen.allowed {
+                let text = "Git can't be read here. The folder has to be open and trusted.";
+                return (Outcome::Failed(text.into()), stamps);
+            }
             if picture {
                 return (Outcome::Binary, stamps);
             }
-            let outcome = match read(sides, &paths) {
+            let outcome = match read(sides) {
                 Ok((texts, format)) => compare(texts, format, last, rules),
                 Err(outcome) => outcome,
             };
@@ -318,6 +366,9 @@ impl Workbench {
     pub(in crate::workbench) fn reset_multi_diffs(&mut self) {
         for tab in &self.tabs {
             let Tab::Changes(page) = tab else { continue };
+            if page.git.is_some() {
+                continue;
+            }
             for file in page.list.files.iter().filter(|file| !file.entry.local()) {
                 file.loading.set(None);
             }
@@ -327,9 +378,13 @@ impl Workbench {
     pub(super) fn open_change_pair(
         &mut self,
         entry: &Entry,
+        git: Option<Origin>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(git) = git {
+            return self.open_listed_pictures(git.root, entry, w, cx);
+        }
         if let [Some(left), Some(right)] = entry.paths() {
             return self.compare_files(left, right, w, cx);
         }
@@ -378,11 +433,11 @@ mod tests {
             std::fs::write(&path, bytes).map(|()| path)
         };
         let [text, data] = [file("a.txt", b"one\r\n")?, file("b.bin", b"a\0b")?];
-        let source = |path: &Path| LocalSource::saved(path.to_owned(), Default::default());
-        let go = |old: Option<&Path>, new: Option<&Path>| {
-            let paths = [old, new].map(|path| path.map(Path::to_owned));
-            read([old, new].map(|path| path.map(source)), &paths)
+        let part = |path: &Path| {
+            let source = LocalSource::saved(path.to_owned(), Default::default());
+            Part::File(source, path.to_owned())
         };
+        let go = |old: Option<&Path>, new: Option<&Path>| read([old, new].map(|p| p.map(part)));
         let Ok((texts, _)) = go(None, Some(&text)) else {
             panic!()
         };

@@ -166,7 +166,7 @@ impl LineBlame {
             } => {
                 let date = local_date(*timestamp);
                 format!(
-                    "{author} <{email}> · {date}\n{short_hash}  {subject}\nOpen Changes · {}:{original_line}",
+                    "{author} <{email}> · {date}\n{short_hash}  {subject}\nOpen Commit · {}:{original_line}",
                     name(path)
                 )
             }
@@ -358,28 +358,23 @@ impl Workbench {
             "git.blame.toggleEditorDecoration" => INLINE,
             "git.blame.toggleStatusBarItem" => STATUS,
             "git.viewCommit" => {
-                let (Some(target), Some(commit @ Blame::Commit { .. })) =
-                    (self.blame.target.clone(), self.blame.result.clone())
+                let (
+                    Some(target),
+                    Some(Blame::Commit {
+                        hash,
+                        path,
+                        original_line,
+                        ..
+                    }),
+                ) = (self.blame.target.clone(), self.blame.result.clone())
                 else {
                     return self.message("info", "No committed change for the current line.", cx);
                 };
                 if self.blame_target().as_ref() != Some(&target) {
                     return;
                 }
-                let generation = self.blame.generation;
-                let root = target.root.clone();
-                self.open_revision(
-                    target.path.clone(),
-                    false,
-                    move || Repository::blame_revision(&root, &commit),
-                    move |app| {
-                        app.blame.generation == generation
-                            && app.blame_target().as_ref() == Some(&target)
-                    },
-                    w,
-                    cx,
-                );
-                return;
+                let line = original_line.checked_sub(1);
+                return self.view_commit(target.root, hash, Some((path, line)), w, cx);
             }
             _ => return,
         };

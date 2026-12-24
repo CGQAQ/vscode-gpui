@@ -338,14 +338,15 @@ impl Flow {
             }
             for ix in (0..app.tabs.len()).rev() {
                 let shown = match &app.tabs[ix] {
-                    Tab::Diff(editor, _) => editor.git.clone(),
-                    _ => None,
+                    Tab::Diff(editor, _) => editor.git.iter().cloned().collect(),
+                    Tab::Changes(page) => page.git_files(),
+                    _ => vec![],
                 };
                 let is_done = |(path, is_staged): &(PathBuf, bool)| {
                     let done = if *is_staged { staged } else { changed };
                     done.contains(path)
                 };
-                if shown.as_ref().is_some_and(is_done) {
+                if !shown.is_empty() && shown.iter().all(is_done) {
                     app.close(ix, w, cx);
                 }
             }

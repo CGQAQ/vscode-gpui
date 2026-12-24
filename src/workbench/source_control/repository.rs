@@ -14,6 +14,7 @@ pub(super) mod renames;
 mod timeline;
 pub(super) mod tool;
 pub(super) mod tracking;
+pub(in crate::workbench) mod versions;
 pub(super) mod worktrees;
 use crate::{
     document::{self, Encoding, TextEncoding},

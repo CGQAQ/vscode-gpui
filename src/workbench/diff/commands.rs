@@ -65,14 +65,14 @@ pub(crate) fn key_context(id: &str) -> Option<&'static str> {
     handles(id).then_some("Comparison")
 }
 
-pub(super) fn file_uri(uri: &str) -> Option<PathBuf> {
+pub(in crate::workbench) fn file_uri(uri: &str) -> Option<PathBuf> {
     let url = url::Url::parse(uri).ok()?;
     (url.scheme() == "file" && url.query().is_none() && url.fragment().is_none())
         .then(|| url.to_file_path().ok())?
 }
 
 /// The file that a side stands for, also when its text is from elsewhere.
-pub(super) fn place(uri: &str) -> Option<PathBuf> {
+pub(in crate::workbench) fn place(uri: &str) -> Option<PathBuf> {
     let (_, rest) = uri.split_once(':')?;
     let mut url = url::Url::parse(&format!("file:{rest}")).ok()?;
     url.set_query(None);

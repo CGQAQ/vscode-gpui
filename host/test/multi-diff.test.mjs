@@ -15,7 +15,8 @@ function extension(p) {
     const report = task => task.then(() => 'shown', error => error.message).then(window.showInformationMessage);
     exports.activate = async context => {
       context.subscriptions.push(
-        workspace.registerTextDocumentContentProvider('mem', { provideTextDocumentContent(uri) {
+        workspace.registerTextDocumentContentProvider('mem', { async provideTextDocumentContent(uri) {
+          if (uri.path === '/asks') return window.showInformationMessage('Which text?', 'This one');
           if (uri.path === '/broken') throw new Error('The server is asleep.');
           return uri.path === '/data' ? 'a\\0b' : 'text of ' + uri.path + '\\n';
         } }),
@@ -75,6 +76,14 @@ test('extensions open the changes of several files, whose texts are only read wh
   assert.equal(broken.binary, false);
   assert.match(broken.error, /asleep/);
   assert.equal((await read(4, 'mem:/data', 'mem:/new')).binary, true);
+
+  // A provider that waits for the window holds up nothing else.
+  h.send({ type: 'multiDiffText', id: 5, original: null, modified: 'mem:/asks' });
+  const question = await h.next('pick');
+  assert.deepEqual(question.items.map(item => item.label), ['This one']);
+  assert.deepEqual((await read(6, null, 'mem:/new')).texts, ['', 'text of /new\n']);
+  h.result(question, 0);
+  assert.deepEqual((await h.next('multiDiffText')).texts, ['', 'This one']);
 
   // Two sides of data open as an ordinary comparison.
   h.send({ type: 'openMultiDiffPair', title: 'photo.png', original: 'mem:/a', modified: 'mem:/b' });

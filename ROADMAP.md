@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.479.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.480.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1244/1587 (78.4%) | 343 |
+| Commands | 1245/1587 (78.4%) | 342 |
 | Settings | 699/905 (77.2%) | 206 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.480** · [All changes in one tab](docs/changes.md): of a Git group, a commit or a stash, with buttons to stage and discard.
 - [x] **0.479** · [A box above the editors](docs/modal-editor.md) for Settings, Keyboard Shortcuts and other pages.
 - [x] **0.478** · [Notebook cells](docs/notebooks.md) that show their last run, move with the mouse and let the keyboard into their outputs.
 - [x] **0.477** · [Disassembly and memory](docs/debugging.md) of programs, with steps and breakpoints on instructions.

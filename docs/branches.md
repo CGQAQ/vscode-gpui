@@ -85,7 +85,7 @@ A stash keeps changes for later and takes them out of your files.
 | **Stash Staged** | Keeps only what is staged. This needs Git 2.35. |
 | **Apply Stash…**, **Apply Latest Stash** | Brings the changes back and keeps the stash |
 | **Pop Stash…**, **Pop Latest Stash** | Brings them back and deletes the stash |
-| **View Stash…** | Compares a file of a stash with the commit before it |
+| **View Stash…** | Shows all files of a stash in one tab, compared with the commit before it. New files are there too. |
 | **Drop Stash…**, **Drop All Stashes…** | Deletes stashes, after a question |
 
 You can give each stash a message. If there are conflicts, the stash stays.

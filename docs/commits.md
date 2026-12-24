@@ -54,7 +54,7 @@ Turn on `git.terminalGitEditor` to get the same for `git commit` in a new termin
 | `git.openDiffOnClick` | `true` | A click on a change compares it. Otherwise it opens the file. |
 | `git.showInlineOpenFileAction` | `true` | Shows the button that opens the file |
 | `git.alwaysShowStagedChangesResourceGroup` | `false` | Shows **Staged Changes** even if it is empty |
-| `git.closeDiffOnOperation` | `false` | Closes the comparison of a file when you stage, unstage, discard or commit it |
+| `git.closeDiffOnOperation` | `false` | Closes the comparison of a file when you stage, unstage, discard or commit it. A tab with several files closes when that is done with all of them. |
 | `git.discardUntrackedChangesToTrash` | `true` | Moves untracked files to the Recycle Bin or the Trash when you discard them |
 
 ## Settings for commits

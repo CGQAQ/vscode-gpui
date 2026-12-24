@@ -196,6 +196,7 @@ impl Workbench {
                 cx.notify();
                 if request.review.root != app.git_root() || !app.require_trust(cx) { return; }
                 app.git = git;
+                app.update_git_lists(cx);
                 app.send(json!({"type":"gitUpdated"}));
                 app.refresh_git_gutters(cx);
                 app.sync_blame(true, cx);

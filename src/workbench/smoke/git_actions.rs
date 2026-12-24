@@ -169,7 +169,7 @@ pub(super) async fn exercise(
     let rows = answer!("Pick a stash to view", "", "git-stashes");
     assert_eq!(rows, ["#0: my draft"]);
     done!();
-    wait_for!(|app: &Workbench, _: &App| matches!(app.tabs[app.active], Tab::Diff(..)));
+    wait_for!(|app: &Workbench, _: &App| matches!(app.tabs[app.active], Tab::Changes(_)));
     draw(cx, "git-stash-file");
     let question = "Are you sure you want to drop the stash: my draft?";
     for button in ["Cancel", "Yes"] {

@@ -11,6 +11,7 @@ pub(in crate::workbench) use repository::graph::seed;
 use repository::graph::{self as history, Commit};
 pub(in crate::workbench) use repository::graph::{Changed, Kind as RefKind, Ref, Refs};
 use serde::{Deserialize, Serialize};
+use several::Span;
 use std::{collections::BTreeSet, sync::Arc};
 
 pub(in crate::workbench) const FOCUS: &str = "workbench.scm.history.focus";
@@ -20,6 +21,7 @@ pub(in crate::workbench) const CURRENT: &str =
 pub(in crate::workbench) const REFRESH: &str = "workbench.scm.action.graph.refresh";
 pub(in crate::workbench) const LIST: &str = "workbench.scm.action.graph.setListViewMode";
 pub(in crate::workbench) const TREE: &str = "workbench.scm.action.graph.setTreeViewMode";
+pub(in crate::workbench) const VIEW: &str = "workbench.scm.action.graph.viewChanges";
 pub(in crate::workbench) const COPY_ID: &str = "git.copyCommitId";
 pub(in crate::workbench) const COPY_MESSAGE: &str = "git.copyCommitMessage";
 
@@ -31,7 +33,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 pub(in crate::workbench) fn acts_inside(id: &str) -> bool {
     matches!(
         id,
-        NAMES | CURRENT | REFRESH | LIST | TREE | COPY_ID | COPY_MESSAGE
+        NAMES | CURRENT | REFRESH | LIST | TREE | VIEW | COPY_ID | COPY_MESSAGE
     )
 }
 
@@ -221,6 +223,32 @@ impl Graph {
                 let parent = parent.map(|id| id.to_string());
                 (node.commit.id.to_string(), parent)
             }
+        })
+    }
+
+    /// All files of a row, for a tab. `short` is the length of a commit's name.
+    fn span(&self, node: &Node, short: usize) -> Option<Span> {
+        let (commit, parent) = self.compared(node)?;
+        let subject = &node.commit.subject;
+        let refs = &self.look.refs;
+        let ends = match node.kind {
+            Kind::Incoming => Some([&refs.head, &refs.remote]),
+            Kind::Outgoing => Some([&refs.remote, &refs.head]),
+            _ => None,
+        };
+        let title = match ends {
+            Some([Some(before), Some(after)]) => {
+                format!("{subject} - {} ↔ {}", before.name, after.name)
+            }
+            Some(_) => subject.to_string(),
+            None => format!("{} - {subject}", commit.get(..short).unwrap_or(&commit)),
+        };
+        Some(Span {
+            root: self.root.clone()?,
+            title,
+            scheme: "scm-history-item",
+            parts: vec![(commit, parent)],
+            reveal: None,
         })
     }
 
@@ -767,6 +795,12 @@ impl Workbench {
                 (self.graph.loaded, self.graph.loading) = (false, None);
                 self.look_at_graph(cx);
             }
+            VIEW => {
+                if let Some(row) = self.graph.position() {
+                    let node = self.graph.rows[row].node;
+                    self.view_graph_changes(node, w, cx);
+                }
+            }
             LIST => self.graph.memory.mode = Some(Mode::List),
             TREE => self.graph.memory.mode = Some(Mode::Tree),
             COPY_ID | COPY_MESSAGE => {
@@ -782,6 +816,20 @@ impl Workbench {
             _ => {}
         }
         cx.notify();
+    }
+
+    /// Show all files of a commit, or of what differs, in one tab.
+    pub(in crate::workbench) fn view_graph_changes(
+        &mut self,
+        node: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let node = self.graph.nodes.get(node);
+        let short = self.git_number("commitShortHashLength").clamp(7, 64);
+        if let Some(span) = node.and_then(|node| self.graph.span(node, short)) {
+            self.view_span(span, w, cx);
+        }
     }
 
     pub(in crate::workbench) fn choose_graph_names(

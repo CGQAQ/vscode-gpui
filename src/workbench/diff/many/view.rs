@@ -1,7 +1,14 @@
 //! How the list looks. The header of the file at the top stays in sight
 //! while its lines scroll.
 use super::*;
-use crate::{document, theme::Marks as _, workbench::Cmd};
+use crate::{
+    document,
+    theme::Marks as _,
+    workbench::{
+        Cmd,
+        source_control::staging::{Act, acts_on},
+    },
+};
 use gpui::{AnyElement, ClickEvent, Stateful, point, size};
 use gpui_kit::component::native_menu::NativeMenu;
 use std::collections::BTreeMap;
@@ -11,6 +18,9 @@ const CHEVRON_DOWN: char = '\u{eab4}';
 const COLLAPSE_ALL: char = '\u{eac5}';
 const EXPAND_ALL: char = '\u{eb95}';
 const OPEN: char = '\u{ea94}';
+const STAGE: char = '\u{ea60}';
+const UNSTAGE: char = '\u{eacc}';
+const DISCARD: char = '\u{eae2}';
 
 const NOTICE: f32 = 24.;
 /// Room for a file that was not read yet.
@@ -596,7 +606,12 @@ impl Workbench {
     fn binary_change(&self, page: &Page, file: &File, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let entry = file.entry.clone();
-        let both = entry.original.is_some() && entry.modified.is_some();
+        // Git's versions can only be compared as pictures.
+        let opens = match page.git {
+            Some(_) => super::super::commands::place(entry.uri())
+                .is_some_and(|path| self.compares_images(&path)),
+            None => entry.original.is_some() && entry.modified.is_some(),
+        };
         let (page, id) = (page.id, file.id);
         div()
             .flex()
@@ -607,7 +622,7 @@ impl Workbench {
             .gap(px(8.))
             .text_color(rgb(colors.dim))
             .child("Binary file changed")
-            .when(both, |s| {
+            .when(opens, |s| {
                 s.child(
                     super::super::row()
                         .id(("many-pair", id as usize))
@@ -712,6 +727,34 @@ impl Workbench {
             CHEVRON_DOWN
         };
         let fold = if collapsed { "Expand" } else { "Collapse" };
+        // Versions of a commit open without a file on the disk.
+        let opens = entry.opens().is_some() || page.git.is_some() && entry.modified.is_some();
+        let quiet = move |button: Stateful<Div>| {
+            button.when(!active, |s| {
+                s.invisible().group_hover("many-file", |s| s.visible())
+            })
+        };
+        let acts = page.git.as_ref().and_then(|git| Some((git, git.group()?)));
+        let acts = acts.into_iter().flat_map(|(git, group)| {
+            let file = super::super::commands::place(entry.uri());
+            let act = move |act: &'static Act| Some((git.clone(), file.clone()?, *act));
+            acts_on(group).iter().filter_map(act)
+        });
+        let acts = acts.map(|(git, file, act)| {
+            let glyph = match act {
+                Act::Stage => STAGE,
+                Act::Unstage => UNSTAGE,
+                Act::Discard => DISCARD,
+            };
+            let name = ("many-act", 4 * id as usize + act as usize);
+            quiet(toolbar::button(name, act.title(), glyph, 22., colors)).on_click(cx.listener(
+                move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.act_on_listed(&git, file.clone(), act, w, cx);
+                },
+            ))
+        });
+        let acts = acts.collect::<Vec<_>>();
         super::super::row()
             .id(("many-header", id as usize))
             .absolute()
@@ -764,7 +807,7 @@ impl Workbench {
             .child(
                 label(&path, &folder, kind == Kind::Deleted)
                     .id(("many-name", id as usize))
-                    .when(entry.opens().is_some(), |s| {
+                    .when(opens, |s| {
                         s.hover(|s| s.underline())
                             .tooltip(|w, cx| Tooltip::new("Open File").build(w, cx))
                             .on_click(cx.listener(move |app, _, w, cx| {
@@ -800,16 +843,16 @@ impl Workbench {
                 ))
             })
             .child(div().flex_1())
-            .when(entry.opens().is_some(), |s| {
+            .children(acts)
+            .when(opens, |s| {
+                let name = ("many-open", id as usize);
                 s.child(
-                    toolbar::button(("many-open", id as usize), "Open File", OPEN, 22., colors)
-                        .when(!active, |s| {
-                            s.invisible().group_hover("many-file", |s| s.visible())
-                        })
-                        .on_click(cx.listener(move |app, _, w, cx| {
+                    quiet(toolbar::button(name, "Open File", OPEN, 22., colors)).on_click(
+                        cx.listener(move |app, _, w, cx| {
                             cx.stop_propagation();
                             app.open_listed_file(page_id, id, w, cx);
-                        })),
+                        }),
+                    ),
                 )
             })
     }
