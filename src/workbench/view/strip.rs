@@ -1,6 +1,6 @@
 //! Tabs of the panel without room are in a menu at the end of the bar.
 use super::*;
-use gpui_kit::component::{ActiveTheme as _, native_menu::NativeMenu};
+use gpui_kit::component::ActiveTheme as _;
 use panel::Activate;
 use parts::PanelTab;
 use std::{cell::Cell, rc::Rc};

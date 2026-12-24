@@ -12,7 +12,7 @@ use super::*;
 #[cfg(feature = "smoke")]
 pub(super) use explorer::ExplorerAction;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
-use gpui_kit::component::{input, native_menu::NativeMenu};
+use gpui_kit::component::input;
 use host::{Binding, MenuEntry, Menus};
 pub(super) use notebook_toolbar::NotebookButton;
 #[cfg(feature = "smoke")]
@@ -740,8 +740,8 @@ impl Workbench {
                     )
                     .separator();
             }
-            let menu = input::default_context_menu(menu, capabilities);
-            menu.menu("Paste As...", Box::new(Cmd("pasteAs")))
+            menu.text(capabilities)
+                .menu("Paste As...", Box::new(Cmd("pasteAs")))
         } else {
             menu
         }

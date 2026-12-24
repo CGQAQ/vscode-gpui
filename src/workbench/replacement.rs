@@ -213,7 +213,7 @@ impl Workbench {
         let text = state.replacement.read(cx).value();
         let question = question(state.matches.len(), state.files, &text);
         let generation = state.generation;
-        let answer = w.prompt(
+        let answer = w.ask(
             PromptLevel::Info,
             &question,
             None,

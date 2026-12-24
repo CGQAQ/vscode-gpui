@@ -168,7 +168,7 @@ impl Workbench {
                 s.child(small(choice.keys.clone().into(), color(colors.dim)))
             })
             .when_some(choice.group.clone(), |s, group| {
-                s.child(small(group, color(colors.link)))
+                s.child(small(translated(group), color(colors.link)))
             })
     }
 }

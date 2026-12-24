@@ -89,7 +89,7 @@ impl Workbench {
             .collect();
         let revision = self.folder_changes.revision;
         let profile = self.gallery.profile.clone();
-        let prompt = window.prompt(PromptLevel::Warning, &title, Some(&detail), buttons, cx);
+        let prompt = window.ask(PromptLevel::Warning, &title, Some(&detail), buttons, cx);
         cx.spawn_in(window, async move |this, cx| {
             let _answer = answer;
             let files = match prompt.await {

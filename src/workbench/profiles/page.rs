@@ -381,7 +381,7 @@ impl Workbench {
         if self.profile_page().is_none_or(|page| page.draft.is_none()) {
             return self.start_draft(from, w, cx);
         }
-        let answer = w.prompt(
+        let answer = w.ask(
             PromptLevel::Info,
             "A new profile is already being created. Do you want to discard it and create a new one?",
             None,
@@ -536,7 +536,7 @@ impl Workbench {
             "Are you sure you want to delete the profile '{}'?",
             profile.name
         );
-        let answer = w.prompt(
+        let answer = w.ask(
             PromptLevel::Info,
             &question,
             None,

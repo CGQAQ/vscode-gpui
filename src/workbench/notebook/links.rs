@@ -218,7 +218,7 @@ pub(super) fn ask_for_tab(url: &str, w: &mut Window, cx: &mut Context<Workbench>
     let url = url.to_owned();
     let question = "Open this link in a browser tab?";
     let answers = ["Cancel", "Open Link"];
-    let answer = w.prompt(gpui::PromptLevel::Info, question, Some(&url), &answers, cx);
+    let answer = w.ask(gpui::PromptLevel::Info, question, Some(&url), &answers, cx);
     cx.spawn_in(w, async move |app, cx| {
         if matches!(answer.await, Ok(1)) {
             let _ = app.update_in(cx, |app, w, cx| {

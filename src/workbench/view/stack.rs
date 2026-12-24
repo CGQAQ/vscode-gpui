@@ -3,7 +3,6 @@
 //! share the room.
 use super::*;
 use crate::workbench::explorer::sections::HEADER;
-use gpui_kit::component::native_menu::NativeMenu;
 use view_locations::{Builtin, LEAST_WIDTH, Loaded, PaneAction, Side, Stack};
 
 const MISSING: &str = "There is no data provider registered that can provide view data.";

@@ -1,7 +1,6 @@
 //! Ask about a variable only while the original frame is still selected.
 //! Bound breakpoints then live independently of the variable tree.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 use host::debug::AccessType;
 
 impl DataBreakpoint {

@@ -13,7 +13,7 @@ use std::{
 };
 use zip::{ZipArchive, read::HasZipMetadata};
 
-pub(super) const MANIFEST_LIMIT: u64 = 4 * 1024 * 1024;
+pub(crate) const MANIFEST_LIMIT: u64 = 4 * 1024 * 1024;
 pub(super) const MARKDOWN_LIMIT: u64 = 512 * 1024;
 pub(crate) const README_IMAGE_SOURCES: usize = 32;
 const README_IMAGE_BYTES: u64 = 4 * ICON_LIMIT;
@@ -86,6 +86,14 @@ pub(super) fn manifest(path: &Path) -> Result<super::Manifest> {
     let mut zip = package_archive(path)?.context("Expected an installed VSIX")?;
     let raw = archived(&mut zip, "extension/package.json", MANIFEST_LIMIT)?;
     Ok(serde_json::from_str(raw.trim_start_matches('\u{feff}'))?)
+}
+
+/// One text file of a package, which can be unpacked.
+pub(crate) fn text(package: &Path, name: &str, limit: u64) -> Result<String> {
+    match package_archive(package)? {
+        Some(mut zip) => archived(&mut zip, &format!("extension/{name}"), limit),
+        None => local(package, name, limit),
+    }
 }
 
 fn icon_path(value: &str) -> Option<&str> {

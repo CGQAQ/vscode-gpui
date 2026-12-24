@@ -635,7 +635,7 @@ impl Workbench {
             return self.leave_programs(next, w, cx);
         };
         let buttons = ["Stop Debugging", "Cancel"];
-        let answer = w.prompt(PromptLevel::Warning, question, None, &buttons, cx);
+        let answer = w.ask(PromptLevel::Warning, question, None, &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             let goes = answer.await == Ok(0);
             let _ = this.update_in(cx, |app, w, cx| {
@@ -926,7 +926,7 @@ fn ask_to_close(exit: bool, w: &mut Window, cx: &mut App) -> impl Future<Output 
     } else {
         ("Are you sure you want to close the window?", "Close Window")
     };
-    let answer = w.prompt(PromptLevel::Info, question, None, &[button, "Cancel"], cx);
+    let answer = w.ask(PromptLevel::Info, question, None, &[button, "Cancel"], cx);
     async move { answer.await == Ok(0) }
 }
 

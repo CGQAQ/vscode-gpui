@@ -2,7 +2,6 @@
 //! and the menu of their rows.
 use super::*;
 use crate::document::Stamp;
-use gpui_kit::component::native_menu::NativeMenu;
 
 pub(in crate::workbench) const ENABLE_ALL: &str = "workbench.extensions.action.enableAll";
 pub(in crate::workbench) const ENABLE_HERE: &str = "workbench.extensions.action.enableAllWorkspace";
@@ -196,7 +195,7 @@ impl Workbench {
         let revision = self.folder_changes.revision;
         let profile = self.gallery.profile.clone();
         let buttons = ["Cancel", action];
-        let prompt = w.prompt(PromptLevel::Warning, &title, Some(&detail), &buttons, cx);
+        let prompt = w.ask(PromptLevel::Warning, &title, Some(&detail), &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             if !matches!(prompt.await, Ok(1)) {
                 return;

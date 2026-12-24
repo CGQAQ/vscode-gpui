@@ -1,7 +1,6 @@
 //! The layout buttons in the title bar, and the list of Customize Layout.
 use super::*;
 use arrangement::{Alignment, CUSTOMIZE, Controls, customize::Mark};
-use gpui_kit::component::native_menu::NativeMenu;
 
 const LAYOUT: char = '\u{ebeb}';
 const CHECK: char = '\u{eab2}';

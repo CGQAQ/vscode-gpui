@@ -1,7 +1,6 @@
 //! Open Editors in Explorer: every tab as a row, under its group.
 use super::*;
 use explorer::sections::{ROW, Section};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::collections::BTreeSet;
 use workspace::tree::name_key;
 

@@ -3,7 +3,6 @@ use crate::{theme, workbench::icons};
 use gpui::{
     ClickEvent, Div, FontWeight, Stateful, canvas, div, prelude::*, px, relative, rgb, svg,
 };
-use gpui_kit::component::tooltip::Tooltip;
 
 const CHECK_ALL: char = '\u{ebb1}';
 const COMPARE_ICON: char = '\u{eafd}';

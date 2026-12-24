@@ -1,7 +1,6 @@
 //! Preserve the identity of each provider entry across a native menu popup.
 //! TimelineItem handles can be reused by a provider on the next refresh.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 use host::{MenuEntry, TimelineMenus};
 use std::collections::BTreeSet;
 

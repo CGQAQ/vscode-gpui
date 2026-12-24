@@ -2,7 +2,6 @@
 pub(super) mod model;
 use super::*;
 use explorer::sections::Section;
-use gpui_kit::component::native_menu::NativeMenu;
 use model::{Row, Sort, Tree, View};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;

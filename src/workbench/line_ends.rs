@@ -118,7 +118,7 @@ impl Workbench {
         if !self.line_ends.asking.insert(id) {
             return;
         }
-        let answer = w.prompt(
+        let answer = w.ask(
             PromptLevel::Warning,
             "Detected unusual line terminators",
             Some(&detail),

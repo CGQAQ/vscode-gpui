@@ -2,7 +2,6 @@
 //! does at the moment.
 use super::*;
 use gpui::Task;
-use gpui_kit::component::native_menu::NativeMenu;
 use host::Running as Extension;
 use std::{
     collections::BTreeSet,

@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.502.0
+
+**Configure Display Language** changes the language of the app with a language pack for VS Code. After a pack is installed, a message offers its language.
+
+Menus, names of commands, headers of views, hints of buttons, questions and messages change if VS Code has the same words and the pack translates them. Everything else stays in English. The guide to [display languages](docs/display-language.md) lists what can change.
+
+The texts change at once in all windows, and the extensions start again with the new language. You can still find commands by their English names.
+
+Extensions show their names, commands and messages in the language of the pack, too.
+
+**Clear Display Language Preference** goes back to the language of the system.
+
+The question about unsaved files has the words of VS Code now.
+
 ## 0.501.0
 
 **Shift+F10** and the Menu key open the menu in many more places: tests and their results, the lists of the debugger, the Debug Console, commits, extensions, the list of terminals, notebook cells and their text, comparisons and editors in windows of their own. In a terminal only the Menu key does this, because Shift+F10 belongs to the shell.

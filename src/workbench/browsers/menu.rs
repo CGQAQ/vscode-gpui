@@ -1,8 +1,8 @@
 //! The menu inside of a page.
 use super::*;
 use crate::webview::PageMenu;
+use crate::workbench::locale::NativeMenu;
 use gpui::ClipboardItem;
-use gpui_kit::component::native_menu::NativeMenu;
 
 /// Runs an entry of the menu that a page opened last, by its place.
 #[derive(Clone, Debug, PartialEq, gpui::Action)]

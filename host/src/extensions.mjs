@@ -10,7 +10,7 @@ import { USUAL_WORD_SEPARATORS } from 'vs/editor/common/core/wordHelper.js';
 import { ExtensionIdentifier, UNDEFINED_PUBLISHER } from 'vs/platform/extensions/common/extensions.js';
 import { isEngineValid } from 'vs/platform/extensions/common/extensionValidator.js';
 import { kindSettings } from './completion-items.mjs';
-import { bundleDirectory, hostLanguage, packageMessages } from './localization.mjs';
+import { bundleDirectory, hostLanguage, packageMessages, packedMessages } from './localization.mjs';
 import { registerModes } from './modes.mjs';
 import builtinModes from './languages.json' with { type: 'json' };
 import languageDefaults from './language-defaults.json' with { type: 'json' };
@@ -107,7 +107,7 @@ export function codicon(value) {
 
 // Only explicit roots enter this registry. Neither workspace files nor the
 // user's VS Code installation can silently opt additional extensions in.
-async function loadExtension(root, language) {
+async function loadExtension(root, language, packs) {
   root = realpathSync(root);
   const manifest = read(join(root, 'package.json'));
   manifest.publisher ??= UNDEFINED_PUBLISHER;
@@ -119,7 +119,7 @@ async function loadExtension(root, language) {
   if (!engines?.vscode || !isEngineValid(engines.vscode, CODE_OSS_VERSION)) {
     throw new Error(`${id} requires VS Code ${engines?.vscode} (host ${CODE_OSS_VERSION})`);
   }
-  const nls = await packageMessages(root, language);
+  const nls = await packageMessages(root, language, packs?.get(id.toLowerCase()));
   const label = value => {
     const text = typeof value === 'string' ? value : value?.value;
     const key = text?.match(/^%(.+)%$/)?.[1];
@@ -265,12 +265,14 @@ export async function setup(workspace, roots, report) {
     builtins.push(...['ipynb', 'notebook-renderers'].map(name => resolve(import.meta.dirname, 'notebooks', name)));
   }
   builtins.push(...bundledExtensions(process.env.CODE_GPUI_BUILTIN_EXTENSIONS));
+  const disabled = JSON.parse(process.env.CODE_GPUI_DISABLED_EXTENSIONS ?? '[]');
+  const packs = await packedMessages(roots, appLanguage, disabled);
   roots = [...builtins, ...roots];
   const candidates = [];
   const activationEvents = Object.create(null);
   for (const [index, root] of roots.entries()) {
     try {
-      const item = await loadExtension(root, appLanguage);
+      const item = await loadExtension(root, appLanguage, packs);
       item.rootIndex = index - builtins.length;
       item.description.isBuiltin = index < builtins.length;
       const key = item.info.id.toLowerCase();
@@ -284,7 +286,6 @@ export async function setup(workspace, roots, report) {
   // Resolve disabled dependency chains before building any registry. In
   // particular, merely omitting activation events still allows activation
   // through vscode.extensions.getExtension(id).activate() or a dependency.
-  const disabled = JSON.parse(process.env.CODE_GPUI_DISABLED_EXTENSIONS ?? '[]');
   delete process.env.CODE_GPUI_DISABLED_EXTENSIONS;
   const useless = withoutDebugger(Object.keys(activationEvents).filter(id => !disabled.includes(id)));
   for (const id of useless) delete activationEvents[id];
@@ -292,7 +293,7 @@ export async function setup(workspace, roots, report) {
   // Code OSS's Git bridge only looks up vscode.git. Never shadow a supplied
   // extension (including disabled copies) with our own API.
   if (process.env.CODE_GPUI_BUILTIN_GIT === '1' && !activationEvents['vscode.git'] && !disabled.includes('vscode.git')) {
-    const local = await loadExtension(resolve(import.meta.dirname, 'git'), appLanguage);
+    const local = await loadExtension(resolve(import.meta.dirname, 'git'), appLanguage, packs);
     local.description.isBuiltin = true;
     local.rootIndex = -1;
     activationEvents['vscode.git'] = local.events;

@@ -50,7 +50,6 @@ fn found_elsewhere(around: usize, foreign: usize, closed: usize) -> Vec<Item> {
 
 impl Workbench {
     pub(super) fn git_actions_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        use gpui_kit::component::native_menu::NativeMenu;
         let git = self.scm.active.is_none() && self.git_enabled(self.git_root());
         let busy = git && (self.git_update.is_some() || self.git_commit.running);
         let more = tool_button("git.actions", "Views and More Actions…", cx)

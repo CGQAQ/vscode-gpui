@@ -2,7 +2,6 @@
 //! a question changes, and the bell beside its name.
 use super::*;
 use crate::terminal::Wish;
-use gpui_kit::component::native_menu::NativeMenu;
 
 impl Workbench {
     pub(super) fn serve_terminal(

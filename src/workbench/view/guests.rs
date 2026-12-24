@@ -2,7 +2,6 @@
 //! extensions add below their own content.
 use super::*;
 use crate::workbench::explorer::sections::Section;
-use gpui_kit::component::native_menu::NativeMenu;
 use view_locations::Builtin;
 
 impl Workbench {

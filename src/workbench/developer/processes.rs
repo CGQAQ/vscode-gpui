@@ -2,7 +2,6 @@
 use super::*;
 use crate::processes::{self, Before, Process};
 use gpui::Task;
-use gpui_kit::component::native_menu::NativeMenu;
 use std::{collections::BTreeSet, time::Duration};
 
 pub(in crate::workbench) const OPEN: &str = "workbench.action.openProcessExplorer";
@@ -395,7 +394,7 @@ impl Workbench {
             "Kill Process"
         };
         let buttons = ["Cancel", kill];
-        let prompt = w.prompt(PromptLevel::Warning, &title, Some(&detail), &buttons, cx);
+        let prompt = w.ask(PromptLevel::Warning, &title, Some(&detail), &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             if !matches!(prompt.await, Ok(1)) {
                 return;

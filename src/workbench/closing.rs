@@ -264,16 +264,23 @@ impl Workbench {
             .collect::<Vec<_>>();
         let titles = titles.iter().map(String::as_str).collect::<Vec<_>>();
         let changes = (!titles.is_empty()).then(|| {
-            let lost = "Your changes will be lost if you don't save them.";
+            let lost = say("Your changes will be lost if you don't save them.");
             let (title, detail, save) = match titles.as_slice() {
-                [title] => (format!("Save changes to {title}?"), lost.into(), "Save"),
+                [title] => (
+                    format!("Do you want to save the changes you made to {title}?"),
+                    lost.into(),
+                    "Save",
+                ),
                 _ => (
-                    format!("Save changes to {} files?", titles.len()),
+                    format!(
+                        "Do you want to save the changes to the following {} files?",
+                        titles.len()
+                    ),
                     format!("{}\n{lost}", listed(&titles)),
                     "Save All",
                 ),
             };
-            w.prompt(
+            w.ask(
                 PromptLevel::Warning,
                 &title,
                 Some(&detail),
@@ -401,7 +408,7 @@ fn ask_terminals(
             names.join("\n")
         ),
     };
-    let answer = w.prompt(
+    let answer = w.ask(
         PromptLevel::Warning,
         "Do you want to terminate running processes?",
         Some(&detail),

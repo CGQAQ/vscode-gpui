@@ -119,9 +119,11 @@ Code GPUI stages up to 12 packages and 1 GiB per transaction. It checks up to 16
 
 The host must accept the staged set before replacement. If a write fails, Code GPUI attempts to restore the previous files and remove newly added dependencies. If another process changes a file during recovery, Code GPUI leaves that change alone and reports the affected paths and any retained backups. An interruption such as a power loss can still leave a partial update.
 
-### Extension language
+### Display language
 
-Extensions can display translated commands, views and messages. Code GPUI uses `CODE_GPUI_LOCALE` when set, then `LANG`, then the system locale. For example, use `CODE_GPUI_LOCALE=fr_CA cargo run --locked -- .` to try Canadian French. If a regional translation is missing, the host looks for the base language. An extension with no matching bundle uses its original strings. The native workbench menus remain in English.
+Language packs for VS Code translate menus, commands, questions and other texts that Code GPUI has in the same words. **Configure Display Language** lists the installed packs. See [Display language](docs/display-language.md) for the texts that change.
+
+Extensions can display translated commands, views and messages, too. Code GPUI uses `CODE_GPUI_LOCALE` when set, then the chosen display language, then `LANG`, then the system locale. For example, use `CODE_GPUI_LOCALE=fr_CA cargo run --locked -- .` to try Canadian French. If a regional translation is missing, the host looks for the base language. An extension with no matching bundle uses its original strings.
 
 ### Workspace recommendations
 

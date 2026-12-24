@@ -1,6 +1,5 @@
 //! What the icons and names of all bars have in common.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 use parts::Container;
 use view_locations::{PaneAction, Side};
 

@@ -2,10 +2,7 @@
 //! just one lens in the current version of one visible editor.
 use super::*;
 use gpui::{AnyElement, App, AvailableSpace, MouseButton, canvas, div, point, px, rgb, size};
-use gpui_kit::component::{
-    input::{RopeExt, Spacer, SpacerProvider},
-    tooltip::Tooltip,
-};
+use gpui_kit::component::input::{RopeExt, Spacer, SpacerProvider};
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
 #[derive(Default)]

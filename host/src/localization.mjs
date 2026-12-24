@@ -17,11 +17,16 @@ export function hostLanguage() {
   return !tag || tag.startsWith('en-') ? 'en' : tag;
 }
 
+// Systems name the script of Chinese, and extensions the country.
+const chinese = { 'zh-hans': 'zh-cn', 'zh-sg': 'zh-cn', 'zh-hant': 'zh-tw', 'zh-hk': 'zh-tw', 'zh-mo': 'zh-tw' };
+
 function locales(language) {
   const result = [];
   for (let tag = languageTag(language); tag && tag !== 'en'; tag = tag.substring(0, tag.lastIndexOf('-'))) {
     result.push(tag);
   }
+  const other = result.map(tag => chinese[tag]).find(Boolean);
+  if (other && !result.includes(other)) result.push(other);
   return result;
 }
 
@@ -51,8 +56,40 @@ async function read(root, parts, budget) {
   } catch { /* Missing or malformed translations fall back to the default strings. */ }
 }
 
+// What language packs have for other extensions: the id, how well the language
+// fits (0 is best), and the file.
+function* translations(localizations, tags) {
+  if (!Array.isArray(localizations)) return;
+  for (const pack of localizations) {
+    const rank = tags.indexOf(languageTag(pack?.languageId));
+    if (rank < 0 || !Array.isArray(pack.translations)) continue;
+    for (const item of pack.translations) {
+      if (typeof item?.id !== 'string') continue;
+      const parts = relativeParts(item.path);
+      if (parts?.length && /\.json$/i.test(parts.at(-1))) yield { id: item.id.toLowerCase(), rank, parts };
+    }
+  }
+}
+
+/** The files with labels for other extensions, before any manifest is read for good. */
+export async function packedMessages(roots, language, disabled = []) {
+  const packs = new Map();
+  const tags = locales(language);
+  if (!tags.length) return packs;
+  for (const root of roots) {
+    if (!isLocalResource(URI.file(root))) continue;
+    const manifest = await read(root, ['package.json'], { input: 4 * 1024 * 1024 });
+    const localizations = manifest?.contributes?.localizations;
+    if (!localizations || disabled.includes(`${manifest.publisher}.${manifest.name}`.toLowerCase())) continue;
+    for (const { id, rank, parts } of translations(localizations, tags)) {
+      if (!(packs.get(id)?.rank <= rank)) packs.set(id, { root, parts, rank });
+    }
+  }
+  return packs;
+}
+
 // Manifest labels are needed during discovery, before any extension runs.
-export async function packageMessages(root, language) {
+export async function packageMessages(root, language, pack) {
   const result = Object.create(null);
   if (!isLocalResource(URI.file(root))) return result;
   const budget = { input: 4 * 1024 * 1024 };
@@ -63,6 +100,12 @@ export async function packageMessages(root, language) {
     }
   }
   merge(await read(root, ['package.nls.json'], budget));
+  // As in VS Code, the pack counts more than the files of the extension.
+  const packed = pack && (await read(pack.root, pack.parts, budget))?.contents?.package;
+  if (object(packed)) {
+    merge(packed);
+    return result;
+  }
   for (const tag of locales(language)) {
     const messages = await read(root, ['package.nls.' + tag + '.json'], budget);
     if (messages) {
@@ -94,19 +137,8 @@ export function createLocalization(extensions, language) {
       const uri = URI.joinPath(location, ...directory, filename(language));
       allowed.set(key(uri), { root, files: tags.map(tag => [...directory, filename(tag)]) });
     }
-    const localizations = extension.contributes?.localizations;
-    if (!Array.isArray(localizations)) continue;
-    for (const pack of localizations) {
-      const rank = tags.indexOf(languageTag(pack?.languageId));
-      if (rank < 0 || !Array.isArray(pack.translations)) continue;
-      for (const item of pack.translations) {
-        if (typeof item?.id !== 'string') continue;
-        const id = item.id.toLowerCase();
-        if (!builtins.has(id) || packs.get(id)?.rank < rank) continue;
-        const parts = relativeParts(item.path);
-        if (!parts?.length || !/\.json$/i.test(parts.at(-1))) continue;
-        packs.set(id, { root, parts, rank });
-      }
+    for (const { id, rank, parts } of translations(extension.contributes?.localizations, tags)) {
+      if (builtins.has(id) && !(packs.get(id)?.rank < rank)) packs.set(id, { root, parts, rank });
     }
   }
 

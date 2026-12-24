@@ -2,6 +2,7 @@
 //! document that nobody paints. It has the key, the version and the cursor of
 //! the side, so features find it like the text of any other tab.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use crate::{
     document::{Document, FileContents},
     host::{self, Problem},
@@ -9,10 +10,7 @@ use crate::{
 };
 use gpui::{App, Bounds, Entity, HighlightStyle, MouseButton, MouseDownEvent, UnderlineStyle};
 use gpui::{Window, point, rgba};
-use gpui_kit::component::{
-    input::{Rope, RopeExt},
-    native_menu::NativeMenu,
-};
+use gpui_kit::component::input::{Rope, RopeExt};
 
 /// Longer texts have only the colors of their grammar.
 const MOST_LINES: usize = 20_000;

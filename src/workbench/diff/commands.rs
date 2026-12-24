@@ -6,7 +6,6 @@ use crate::{
     workbench::{Cmd, Tab, signals::Signal},
 };
 use gpui::Window;
-use gpui_kit::component::native_menu::NativeMenu;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 

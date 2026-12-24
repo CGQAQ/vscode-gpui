@@ -60,7 +60,7 @@ impl Workbench {
             return self.leave_now(next, w, cx);
         }
         w.activate_window();
-        let answer = w.prompt(
+        let answer = w.ask(
             PromptLevel::Warning,
             QUESTION,
             Some("Save your workspace if you plan to open it again."),

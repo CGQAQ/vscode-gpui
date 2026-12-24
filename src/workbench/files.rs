@@ -1289,7 +1289,7 @@ impl Workbench {
             for path in paths {
                 if matches!(kind,"load"|"vsix") {
                     let Ok(reply) = cx.update(|window,cx| {
-                        window.prompt(
+                        window.ask(
                             PromptLevel::Warning,
                             &format!("Trust {} and this workspace?",name(&path)),
                             Some(concat!(

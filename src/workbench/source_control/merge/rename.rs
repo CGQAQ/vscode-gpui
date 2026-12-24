@@ -87,7 +87,7 @@ impl Workbench {
                      The original stays absent. No commit will be created.",
                     review.group.detail(),
                 );
-                let prompt = w.prompt(
+                let prompt = w.ask(
                     PromptLevel::Warning,
                     "Resolve both renames?",
                     Some(&detail),
@@ -121,7 +121,7 @@ impl Workbench {
                         review.group.detail(),
                         path.to_string_lossy().escape_debug(),
                     );
-                    Some(w.prompt(PromptLevel::Warning, "Delete the other destination?", Some(&detail), &["Cancel", "Delete and Stage"], cx))
+                    Some(w.ask(PromptLevel::Warning, "Delete the other destination?", Some(&detail), &["Cancel", "Delete and Stage"], cx))
                 }) else {
                     return;
                 };

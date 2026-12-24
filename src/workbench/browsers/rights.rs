@@ -156,7 +156,7 @@ impl Workbench {
         let scripted: Option<usize> = None;
         let prompt = scripted
             .is_none()
-            .then(|| w.prompt(PromptLevel::Info, &title, Some(&detail), &buttons, cx));
+            .then(|| w.ask(PromptLevel::Info, &title, Some(&detail), &buttons, cx));
         let task = cx.spawn_in(w, {
             let id = id.to_owned();
             async move |this, cx| {

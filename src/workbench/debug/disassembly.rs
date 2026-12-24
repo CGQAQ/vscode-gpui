@@ -1,8 +1,8 @@
 //! The instructions of a program, with the lines of code that they belong to.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use developer::tool::Kind;
 use gpui::ScrollStrategy;
-use gpui_kit::component::native_menu::NativeMenu;
 use host::debug::Instruction;
 use memory_range::number;
 

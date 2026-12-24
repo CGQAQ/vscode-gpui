@@ -34,15 +34,24 @@ impl Rank {
 }
 
 /// What the text finds, in order: the entry, its rank and the marks.
-fn arrange(typed: &str, entries: &[(&str, &str)], used: &[String]) -> Vec<(usize, Rank, Marks)> {
+/// `english` has the titles in English if the ones here are not.
+fn arrange(
+    typed: &str,
+    entries: &[(&str, &str)],
+    english: &[&str],
+    used: &[String],
+) -> Vec<(usize, Rank, Marks)> {
     let typed = typed.trim();
     let exact = |id: &str| id == typed || menus::user::alias(typed) == Some(id);
     let mut found = vec![];
     let mut rest = vec![];
     for (ix, (id, title)) in entries.iter().enumerate() {
+        let plain = english.get(ix).copied().unwrap_or(title);
         let marks = match fuzzy::words(typed, title) {
             Some(marks) => marks,
             None if !typed.is_empty() && exact(id) => vec![],
+            // As in VS Code, the English names find commands too.
+            None if fuzzy::words(typed, plain).is_some() => vec![],
             None => {
                 rest.push(ix);
                 continue;
@@ -50,7 +59,7 @@ fn arrange(typed: &str, entries: &[(&str, &str)], used: &[String]) -> Vec<(usize
         };
         let rank = match used.iter().position(|old| old == id) {
             Some(place) => Rank::Used(place),
-            None => Rank::Name(title.starts_with("Developer: "), title.to_lowercase()),
+            None => Rank::Name(plain.starts_with("Developer: "), title.to_lowercase()),
         };
         found.push((ix, rank, marks));
     }
@@ -108,7 +117,13 @@ impl Workbench {
             });
         }
         let names: Vec<_> = entries.iter().map(|e| (e.id, e.title)).collect();
-        let found = arrange(typed, &names, &self.quick.stored.commands);
+        let mut english = vec![];
+        if locale::foreign() {
+            english.extend(
+                (entries.iter()).map(|e| COMMANDS.get(e.index).map_or(e.title, |own| own.1)),
+            );
+        }
+        let found = arrange(typed, &names, &english, &self.quick.stored.commands);
         let mut titles = std::collections::HashMap::<_, usize>::new();
         for (ix, _, _) in &found {
             *titles.entry(entries[*ix].title).or_default() += 1;
@@ -255,7 +270,7 @@ impl Workbench {
                 return None;
             }
         }
-        Some(match id {
+        Some(say(match id {
             "navigate.next" if self.active_merge().is_some() => "Go to Next Conflict",
             "navigate.prev" if self.active_merge().is_some() => "Go to Previous Conflict",
             // The commands of comparisons are in the list.
@@ -274,7 +289,7 @@ impl Workbench {
             coverage::CLEAR_FILTER if self.coverage.filtered_test().is_none() => return None,
             "git.selectRepository" if self.workspace.project.folders.len() <= 1 => return None,
             _ => title,
-        })
+        }))
     }
 
     pub(in crate::workbench) fn palette_id(&self, index: usize, cx: &App) -> Option<String> {
@@ -364,7 +379,7 @@ impl Workbench {
         };
         let detail = "This action is irreversible!";
         let buttons = ["Cancel", "Clear"];
-        let answer = w.prompt(PromptLevel::Warning, question, Some(detail), &buttons, cx);
+        let answer = w.ask(PromptLevel::Warning, question, Some(detail), &buttons, cx);
         cx.spawn(async move |this, cx| {
             if !matches!(answer.await, Ok(1)) {
                 return;
@@ -410,7 +425,7 @@ mod tests {
 
     fn found(typed: &str, used: &[&str]) -> Vec<(&'static str, &'static str)> {
         let used: Vec<_> = used.iter().map(|id| (*id).to_owned()).collect();
-        (arrange(typed, &ENTRIES, &used).into_iter())
+        (arrange(typed, &ENTRIES, &[], &used).into_iter())
             .map(|(ix, rank, _)| (ENTRIES[ix].0, rank.group()))
             .collect()
     }
@@ -426,6 +441,19 @@ mod tests {
         assert_eq!(found("save", &["saveAll"]), save);
         // The whole name is what someone means.
         assert_eq!(found("file: save", &["saveAll"])[0].0, "save");
+    }
+
+    #[test]
+    fn english_names_find_commands_in_other_languages() {
+        let entries = [("save", "Datei: Speichern"), ("b", "Entwickler: Laden")];
+        let english = ["File: Save", "Developer: Load"];
+        let found = |typed| {
+            let found = arrange(typed, &entries, &english, &[]).into_iter();
+            found.map(|(ix, ..)| entries[ix].0).collect::<Vec<_>>()
+        };
+        assert_eq!(found("speich"), ["save"]);
+        assert_eq!(found("save"), ["save"]);
+        assert_eq!(found(""), ["save", "b"]);
     }
 
     #[test]

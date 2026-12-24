@@ -138,6 +138,7 @@ pub(crate) use source_control::key_context as git_key_context;
 pub(crate) use source_control::merge::key_context as merge_key_context;
 pub(crate) use texts::in_every_text;
 pub(crate) use view::suggestions::edges as suggestion_edges;
+pub(crate) mod locale;
 mod recent;
 mod reduced_motion;
 pub(crate) mod refactor;
@@ -220,6 +221,7 @@ use gpui::{
     ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window, prelude::*,
 };
 use gpui_kit::component::input::{EditorState, InputEvent, InputState, TabSize};
+use locale::{Ask as _, NativeMenu, Tooltip, phrase, say, translated};
 use picker::{Choice, Picker};
 use quick_access::fuzzy;
 use reload::REVERT_CLOSE;
@@ -4728,6 +4730,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (details::find::CLOSE, "Close Find in Extension Page", ""),
     (page_reload::RELOAD, "Developer: Reload Webviews", ""),
+    (locale::CHOOSE, "Configure Display Language", ""),
+    (locale::CLEAR, "Clear Display Language Preference", ""),
     (sites::TOOLS, "Developer: Open Webview Developer Tools", ""),
     (sites::MANAGE, "Manage Trusted Domains", ""),
     (sites::LOG, "Developer: Show Window Log", ""),
@@ -5886,9 +5890,9 @@ impl Tab {
             Self::Changes(page) => page.title(),
             Self::Virtual(doc) => &doc.title,
             Self::Extension(page) => &page.title,
-            Self::Settings(_) => "Settings",
-            Self::Shortcuts(_) => "Keyboard Shortcuts",
-            Self::Profiles(_) => "Profiles",
+            Self::Settings(_) => say("Settings"),
+            Self::Shortcuts(_) => say("Keyboard Shortcuts"),
+            Self::Profiles(_) => say("Profiles"),
             Self::Tool(page) => page.kind.title(),
             Self::Search(page) => &page.title,
             Self::Web(view) => &view.title,
@@ -6423,6 +6427,7 @@ impl Workbench {
                 }
             }
         }
+        this.start_language(cx);
         this.refresh_recommendations(cx);
         this.watch_extension_updates(window, cx);
         Self::observe_zen(window, cx);
@@ -7034,6 +7039,7 @@ impl Workbench {
             id if details::find::handles(id) => self.find_in_details(id, window, cx),
             page_reload::RELOAD => self.reload_pages(cx),
             id if sites::handles(id) => self.site_command(id, window, cx),
+            locale::CHOOSE | locale::CLEAR => self.locale_command(cmd.0, window, cx),
             "codeAction" => {
                 self.code_action(code_actions::FIX, &Value::Null, cx);
             }

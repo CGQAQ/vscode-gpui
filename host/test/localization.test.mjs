@@ -50,6 +50,20 @@ test('extension bundles initialize before activation, format messages and expose
   await h.stop();
 });
 
+test('a language pack also translates the labels of extensions', async t => {
+  const pack = fsPath(resolve('test/language-pack-fixture'));
+  // The country has no texts of its own.
+  const h = await launch(t, workspace(t, 'fr-CH'), pack, fixture);
+  const label = h => h.ready.extensions.find(ext => ext.id === 'gpui.localization').commands[0].title;
+  assert.equal(label(h), 'Démo: Examiner');
+  await h.stop();
+  const p = workspace(t);
+  p.env.CODE_GPUI_DISABLED_EXTENSIONS = JSON.stringify(['gpui.language-pack']);
+  const off = await launch(t, p, pack, fixture);
+  assert.equal(label(off), 'Exemple: Inspecter');
+  await off.stop();
+});
+
 test('regional bundles take precedence, and browser extensions fall back to the base language independently', async t => {
   const p = workspace(t, 'fr_CA');
   const desktop = extension(p, 'desktop');

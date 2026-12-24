@@ -161,7 +161,7 @@ impl Workbench {
             _ => format!("Revert {dirty} files to the versions on disk?"),
         };
         let prompt = (dirty > 0).then(|| {
-            window.prompt(
+            window.ask(
                 PromptLevel::Warning,
                 &title,
                 Some("Your unsaved changes will be discarded."),

@@ -3,9 +3,9 @@
 //! of Git. So Git can ask in this window, and only in a folder that somebody
 //! trusts. Other extensions can add to what the window does.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use flow::{Flow, Step};
-use gpui_kit::component::native_menu::NativeMenu;
 use repository::tool::{Failure, Tool};
 use serde::Deserialize;
 use std::{

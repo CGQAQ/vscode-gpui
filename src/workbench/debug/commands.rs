@@ -541,7 +541,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let [remove, switch] = buttons;
-        let answer = window.prompt(
+        let answer = window.ask(
             PromptLevel::Info,
             question,
             None,

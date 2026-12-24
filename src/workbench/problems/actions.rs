@@ -4,7 +4,6 @@ use crate::workbench::search::list::Opening;
 use gpui_kit::component::{
     highlighter::{Diagnostic, DiagnosticEntry, DiagnosticSeverity},
     input::RopeExt,
-    native_menu::NativeMenu,
 };
 
 struct Target {

@@ -424,7 +424,7 @@ impl Workbench {
         let question = "Replace the report that you have begun?";
         let detail = "An extension wants to fill in the form for a report about itself.";
         let buttons = ["Cancel", "Replace"];
-        let prompt = w.prompt(PromptLevel::Warning, question, Some(detail), &buttons, cx);
+        let prompt = w.ask(PromptLevel::Warning, question, Some(detail), &buttons, cx);
         let (id, arg) = (id.to_owned(), arg.clone());
         cx.spawn_in(w, async move |this, cx| {
             if matches!(prompt.await, Ok(1)) {
@@ -691,7 +691,7 @@ impl Workbench {
         );
         let buttons = ["Cancel", "Copy and Open Page"];
         let question = "Copy the report and open the page?";
-        let prompt = w.prompt(PromptLevel::Info, question, Some(&detail), &buttons, cx);
+        let prompt = w.ask(PromptLevel::Info, question, Some(&detail), &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             if matches!(prompt.await, Ok(1)) {
                 let _ = this.update(cx, |app, cx| {

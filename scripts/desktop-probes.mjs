@@ -448,6 +448,8 @@ export const probes = [
     'Verified hovers with the mouse, the keyboard and commands, their settings, problems, fixes and levels, the lightbulb, code action commands and long inlay hints.'],
   ['layout', 'ACCOUNTS', 'smoke/accounts.rs',
     'Verified the Accounts button, waiting extensions, the choice of an account, trusted extensions, preferences, signing out, hiding the button, and both buttons in the title bar.'],
+  ['editor', 'DISPLAY_LANGUAGE', 'smoke/display_language.rs',
+    'Verified the list of display languages, its question, French menus, commands, questions and extensions from a language pack, and English again.'],
   ['editor', 'SITES', 'smoke/sites.rs',
     'Verified the question before a website opens, trusted sites in a list and in their file, links of a trusted folder, another browser, a typed address and the log of the window.'],
   ['editor', 'MENU_KEY', 'smoke/menu_key.rs',

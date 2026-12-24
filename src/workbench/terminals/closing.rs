@@ -142,6 +142,6 @@ fn ask(
         _ => format!("Do you want to terminate the {count} active terminal sessions?"),
     };
     let buttons = ["Terminate", "Cancel"];
-    let answer = w.prompt(PromptLevel::Warning, &question, None, &buttons, cx);
+    let answer = w.ask(PromptLevel::Warning, &question, None, &buttons, cx);
     async move { answer.await == Ok(0) }
 }

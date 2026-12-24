@@ -205,7 +205,7 @@ impl Workbench {
         }
         let yes = format!("Allow {scheme}");
         let answers = ["Cancel", yes.as_str()];
-        let prompt = w.prompt(
+        let prompt = w.ask(
             gpui::PromptLevel::Warning,
             &question,
             Some(&link),

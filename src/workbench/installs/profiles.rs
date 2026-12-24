@@ -88,7 +88,7 @@ impl Workbench {
                     review.snapshot.summary()
                 );
                 let prompt = cx.update(|w, cx| {
-                    w.prompt(
+                    w.ask(
                         PromptLevel::Warning,
                         &format!("Use extension profile “{name}”?"),
                         Some(&details),

@@ -137,7 +137,7 @@ impl Workbench {
                     if hint.contains(['\n', '\r']) {
                         String::new()
                     } else {
-                        hint.to_owned()
+                        phrase(hint).into_owned()
                     },
                     window,
                     cx,

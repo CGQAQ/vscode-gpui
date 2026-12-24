@@ -2,7 +2,7 @@
 //! the message for the next commit, and the keys and commands for them.
 use super::*;
 use commits::After;
-use gpui_kit::component::{input::TextareaState, native_menu::NativeMenu};
+use gpui_kit::component::input::TextareaState;
 use groups::{CHANGES, MERGE, STAGED, UNTRACKED, Untracked};
 use messages::Messages;
 pub(in crate::workbench) use rows::{Item, Key, Row};

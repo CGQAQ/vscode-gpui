@@ -3,7 +3,6 @@ use super::*;
 use activity_bar::{Art, Look, labels_title};
 use arrangement::Alignment;
 use gpui::App;
-use gpui_kit::component::native_menu::NativeMenu;
 use panel_position::{Layout, Position};
 use parts::{Container, PanelTab, run};
 use view_locations::{Builtin, Side};

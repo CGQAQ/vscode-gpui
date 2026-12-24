@@ -2,7 +2,6 @@
 //! menu of its filter button.
 use super::query::{self, CATEGORIES, Filter, Query, Sort, Source};
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 
 pub(in crate::workbench) const FOCUS: &str = "workbench.extensions.action.focusExtensionsView";
 pub(in crate::workbench) const CLEAR: &str =

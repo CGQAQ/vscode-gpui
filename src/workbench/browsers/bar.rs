@@ -1,15 +1,13 @@
 //! The bar above a page, the list below its address, and what an empty tab
 //! shows.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use crate::{
     theme::Marks as _,
     workbench::view::{icon, tool_button, webview_cutout},
 };
 use gpui::{Div, Stateful, StatefulInteractiveElement as _, deferred, div, img, px, rgb};
-use gpui_kit::component::{
-    input::{Escape, Input, MoveDown, MoveUp},
-    native_menu::NativeMenu,
-};
+use gpui_kit::component::input::{Escape, Input, MoveDown, MoveUp};
 use suggest::{Icon, Row};
 
 fn row() -> Div {

@@ -5,7 +5,6 @@ use super::{
     *,
 };
 use gpui::App;
-use gpui_kit::component::native_menu::NativeMenu;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 

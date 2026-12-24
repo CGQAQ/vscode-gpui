@@ -40,8 +40,8 @@ impl Builtin {
     /// inside of it.
     pub fn heading(self) -> Option<&'static str> {
         match self {
-            Self::Git => Some("Changes"),
-            Self::Testing => Some("Test Explorer"),
+            Self::Git => Some(say("Changes")),
+            Self::Testing => Some(say("Test Explorer")),
             _ => None,
         }
     }

@@ -61,7 +61,7 @@ impl Workbench {
             _ => PromptLevel::Info,
         };
         let actions = MessageActions::new(message.buttons);
-        let prompt = window.prompt(
+        let prompt = window.ask(
             level,
             &message.text,
             message.detail.as_deref(),
@@ -137,7 +137,7 @@ impl Workbench {
         }
         let rich = operation == "paste";
         let read = rich || operation == "read";
-        let prompt = window.prompt(
+        let prompt = window.ask(
             PromptLevel::Warning,
             question,
             Some(if rich {

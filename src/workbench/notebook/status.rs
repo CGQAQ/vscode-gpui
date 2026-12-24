@@ -2,7 +2,6 @@
 use super::*;
 use crate::{host::notebook::StatusItem, workbench::view::status::glyphs};
 use gpui::{Div, Stateful, div, px, rgb};
-use gpui_kit::component::tooltip::Tooltip;
 
 #[derive(Clone, PartialEq)]
 struct Target {

@@ -636,7 +636,7 @@ impl Workbench {
         }
         let draft = doc.draft.is_some();
         let ask = doc.dirty().then(|| {
-            w.prompt(
+            w.ask(
                 PromptLevel::Warning,
                 &format!("Revert {}?", doc.title),
                 Some(if draft {

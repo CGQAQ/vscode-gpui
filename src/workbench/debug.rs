@@ -34,9 +34,8 @@ pub(super) use edit::BreakpointEdit;
 use edit::generated_menu;
 pub(super) use functions::{FunctionEdit, FunctionField, function_menu};
 use gpui::{App, AssetSource, MouseButton, MouseDownEvent, rgb};
-use gpui_kit::component::{
-    input::{GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider, RopeExt},
-    native_menu::NativeMenu,
+use gpui_kit::component::input::{
+    GutterColumn, InputHitArea, LineDecoration, LineDecorationProvider, RopeExt,
 };
 use host::debug::{
     Breakpoint, DataBreakpoint, Frame, FunctionBreakpoint, GeneratedBreakpoint, SourceBinding,

@@ -120,7 +120,7 @@ impl Workbench {
             buttons.push("Move and Don’t Ask Again");
         }
         buttons.push("Cancel");
-        let prompt = w.prompt(
+        let prompt = w.ask(
             PromptLevel::Warning,
             &question.title,
             Some(&question.detail),
@@ -467,7 +467,7 @@ impl Workbench {
         if !trash {
             return self.message("error", format!("{error:#}"), cx);
         }
-        let prompt = w.prompt(
+        let prompt = w.ask(
             PromptLevel::Warning,
             &format!(
                 "{} could not go to the {BIN}. Delete permanently instead?",

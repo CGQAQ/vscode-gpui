@@ -532,7 +532,7 @@ impl Workbench {
             let text = format!(
                 "Cannot toggle between light and dark themes when `{setting}` is enabled in settings."
             );
-            let prompt = w.prompt(
+            let prompt = w.ask(
                 PromptLevel::Info,
                 &text,
                 None,

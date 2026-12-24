@@ -5,7 +5,11 @@ use super::{
     tiles::Tiles,
     zoom::{Room, Scale, View},
 };
-use crate::{document::Stamp, theme, workbench::clipboard};
+use crate::{
+    document::Stamp,
+    theme,
+    workbench::{clipboard, locale::NativeMenu},
+};
 use gpui::{
     App, Bounds, ClickEvent, ClipboardItem, ContentMask, Context, Div, EventEmitter, FocusHandle,
     Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
@@ -14,7 +18,7 @@ use gpui::{
 };
 use gpui_kit::{
     base::{Scrollbar, ScrollbarHandle},
-    component::{input::Copy, native_menu::NativeMenu},
+    component::input::Copy,
 };
 use std::{
     cell::{Cell, RefCell},

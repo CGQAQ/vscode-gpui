@@ -91,7 +91,7 @@ impl Workbench {
         }
         let Some(host) = &self.host else { return };
         let sender = host.sender.clone();
-        let prompt = window.prompt(
+        let prompt = window.ask(
             PromptLevel::Warning,
             "Enable automatic extension paste for this session?",
             Some("Matching extensions will receive selections you copy or cut and text you paste in saved files and may change the inserted text or apply other edits. Reloading extensions resets this permission."),

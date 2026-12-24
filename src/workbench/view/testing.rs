@@ -117,7 +117,6 @@ impl Workbench {
 
     fn test_filter_bar(&self, cx: &mut Context<Self>) -> Div {
         use crate::workbench::test_filter::{FUZZY, TERMS, Toggle};
-        use gpui_kit::component::native_menu::NativeMenu;
         let colors = theme::palette(cx);
         row()
             .flex_shrink_0()

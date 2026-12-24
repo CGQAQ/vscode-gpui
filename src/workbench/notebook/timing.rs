@@ -1,8 +1,8 @@
 //! How the last run of a cell went and how long it took, in the words of
 //! VS Code.
 use super::*;
+use crate::workbench::locale::Tooltip;
 use gpui::{Div, div, px, rgb};
-use gpui_kit::component::tooltip::Tooltip;
 use options::Options;
 use std::time::{SystemTime, UNIX_EPOCH};
 

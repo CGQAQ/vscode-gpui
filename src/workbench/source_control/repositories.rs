@@ -2,9 +2,9 @@
 //! provide. Source Control shows one of them, that of the active editor unless
 //! someone chooses another one.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use crate::workspace::tree::{NameKey, name_key};
 use changes::parts;
-use gpui_kit::component::native_menu::NativeMenu;
 pub(in crate::workbench) use repository::discovery::Kind;
 use repository::discovery::Place;
 use serde::{Deserialize, Serialize};

@@ -1,7 +1,6 @@
 //! Mirror the native tab strip into Code - OSS without resending file contents.
 use super::*;
 use gpui_kit::component::input::RopeExt;
-use gpui_kit::component::native_menu::NativeMenu;
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]

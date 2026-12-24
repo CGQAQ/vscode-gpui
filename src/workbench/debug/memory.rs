@@ -1,10 +1,10 @@
 //! The bytes that a value stands for. The user can change them if the
 //! debugger can write.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use base64::prelude::*;
 use developer::tool::Kind;
 use gpui::{Keystroke, ScrollStrategy};
-use gpui_kit::component::native_menu::NativeMenu;
 use memory_range::number;
 
 pub(in crate::workbench) const VIEW: &str = "workbench.debug.viewlet.action.viewMemory";

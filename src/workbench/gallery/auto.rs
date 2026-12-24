@@ -359,7 +359,7 @@ impl Workbench {
                        after each check for updates, and run after you restart the extensions.";
         }
         let buttons = ["Cancel", button];
-        let prompt = w.prompt(PromptLevel::Info, title, Some(&detail), &buttons, cx);
+        let prompt = w.ask(PromptLevel::Info, title, Some(&detail), &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             if !matches!(prompt.await, Ok(1)) {
                 return;

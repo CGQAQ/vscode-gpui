@@ -244,7 +244,7 @@ impl Workbench {
             finish(self, answer, w, cx);
             return;
         }
-        let prompt = w.prompt(
+        let prompt = w.ask(
             PromptLevel::Warning,
             "Change workspace folders?",
             Some(&detail),

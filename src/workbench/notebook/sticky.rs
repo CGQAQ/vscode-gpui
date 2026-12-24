@@ -2,8 +2,8 @@
 //! scroll below them.
 use super::*;
 use crate::host::Symbol;
+use crate::workbench::locale::NativeMenu;
 use gpui::{Div, MouseButton, ScrollEvent, Stateful, div, point, px, rgb};
-use gpui_kit::component::native_menu::NativeMenu;
 use outline::{EXPAND, FOLD, RUN, SectionAction, entries};
 
 pub(in crate::workbench) const TOGGLE: &str = "notebook.action.toggleNotebookStickyScroll";

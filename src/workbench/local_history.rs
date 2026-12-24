@@ -135,7 +135,7 @@ impl Workbench {
             "This action is irreversible!\n{} entries of this workspace are deleted. The files stay as they are.",
             versions.len()
         );
-        let confirm = w.prompt(
+        let confirm = w.ask(
             PromptLevel::Warning,
             "Do you want to delete all entries of all files in local history?",
             Some(&detail),

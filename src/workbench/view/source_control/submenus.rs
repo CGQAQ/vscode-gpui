@@ -1,7 +1,6 @@
 //! The submenus of the Source Control view for branches and remotes. They have
 //! the order of VS Code.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 
 /// Commands in groups. The titles are those of the list of all commands.
 const FIRST: &[&[&str]] = &[&[

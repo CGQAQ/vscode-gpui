@@ -28,11 +28,12 @@ use std::{path::Path, sync::Arc};
 use super::{Workbench, icons, view::viewport::clip};
 use crate::document::Pos;
 use crate::theme::{self, Palette};
+use crate::workbench::locale::{NativeMenu, Tooltip};
 use gpui::{
     Context, Div, Pixels, Point, ScrollStrategy, UniformListScrollHandle, div, prelude::*, px, rgb,
     svg, uniform_list,
 };
-use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement, tooltip::Tooltip};
+use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement};
 use line::{Paint, Style, Wrapper};
 use lines::Lines;
 use model::{Layout, Model, Side, Source};

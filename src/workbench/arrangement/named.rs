@@ -394,7 +394,7 @@ impl Workbench {
         let detail = (named.active() == id)
             .then_some("It is the active layout, so the window switches to the default layout.");
         let level = PromptLevel::Warning;
-        let answer = w.prompt(level, &question, detail, &["Delete", "Cancel"], cx);
+        let answer = w.ask(level, &question, detail, &["Delete", "Cancel"], cx);
         cx.spawn_in(w, async move |this, cx| {
             if !matches!(answer.await, Ok(0)) {
                 return;

@@ -3,7 +3,6 @@ use super::tab_style::{Actions, Sizing, Style};
 use super::title_scroll::Row;
 use super::*;
 use gpui::{ScrollDelta, ScrollEvent};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::time::{Duration, Instant};
 
 /// Where a tab is drawn, apart from what it shows.

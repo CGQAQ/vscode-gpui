@@ -6,7 +6,6 @@ use gpui::{
     Div, HighlightStyle, InteractiveText, MouseButton, Stateful, StyledText, UnderlineStyle,
     combine_highlights, div, px, rgb,
 };
-use gpui_kit::component::tooltip::Tooltip;
 use options::Options;
 use parts::row;
 use preview::{Output, Part};

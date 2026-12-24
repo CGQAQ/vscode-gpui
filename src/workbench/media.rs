@@ -364,7 +364,7 @@ impl Workbench {
             .detach();
             return;
         }
-        let answer = w.prompt(
+        let answer = w.ask(
             PromptLevel::Info,
             "Do you want Code GPUI to open this address?",
             Some(&url),

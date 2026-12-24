@@ -188,7 +188,7 @@ impl Workbench {
     }
 
     pub(super) fn clear_recent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let ask = window.prompt(
+        let ask = window.ask(
             PromptLevel::Info,
             "Clear recently opened files and workspaces?",
             Some("This clears the list for all windows. Files and open tabs stay in place."),

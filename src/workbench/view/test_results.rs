@@ -5,7 +5,6 @@ use crate::workbench::test_results::{
     Act, Body, CODE, FRAME, HEADER, Kind, RowAction, Snippet, Spot, Viewer, worst,
 };
 use gpui::{AnyElement, AvailableSpace, ScrollHandle, canvas, point, size};
-use gpui_kit::component::native_menu::NativeMenu;
 use host::testing::State;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;

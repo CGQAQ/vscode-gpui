@@ -236,7 +236,7 @@ impl Workbench {
             return true;
         }
         self.linked_undo.asking = true;
-        let answer = w.prompt(
+        let answer = w.ask(
             gpui::PromptLevel::Info,
             &format!("Would you like to undo '{title}' across all files?"),
             None,

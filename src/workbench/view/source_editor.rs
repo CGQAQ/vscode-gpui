@@ -83,8 +83,7 @@ impl Workbench {
             .context_menu(move |menu, _, cx| {
                 owner
                     .upgrade()
-                    .map(|wb| wb.read(cx).editor_menu(false, cx))
-                    .unwrap_or(menu)
+                    .map_or(menu, |wb| wb.read(cx).editor_menu(false, cx).into())
             })
             .appearance(false)
             .bordered(false)

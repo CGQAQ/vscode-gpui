@@ -1,9 +1,10 @@
 //! What a cell shows beside the editor of its text: small buttons, formatted
 //! Markdown, and lines in place of parts that are collapsed or folded.
 use super::*;
+use crate::workbench::locale::{NativeMenu, Tooltip};
 use crate::workbench::{browsers::web_link, view::tool_button};
 use gpui::{ClickEvent, Div, ElementId, MouseButton, Pixels, Point, Stateful, div, point, px, rgb};
-use gpui_kit::component::{native_menu::NativeMenu, text::TextView, tooltip::Tooltip};
+use gpui_kit::component::text::TextView;
 use options::Options;
 
 /// The space between cells. Buttons that insert a cell appear in it.

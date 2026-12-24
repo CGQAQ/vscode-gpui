@@ -245,7 +245,7 @@ impl Workbench {
         if redo || matches!(entry.change, Change::Lost(_)) || !entry.care.asks(level) {
             return self.go_back(Origin::new(entry, redo), w, cx);
         }
-        let prompt = w.prompt(
+        let prompt = w.ask(
             PromptLevel::Info,
             &format!("Would you like to undo “{}”?", entry.title),
             None,

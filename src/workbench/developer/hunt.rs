@@ -235,7 +235,7 @@ impl Workbench {
         };
         let start = if trouble { ISSUE } else { "Start Bisect" };
         let buttons = ["Cancel", start];
-        let prompt = w.prompt(PromptLevel::Info, title, Some(&detail), &buttons, cx);
+        let prompt = w.ask(PromptLevel::Info, title, Some(&detail), &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             if !matches!(prompt.await, Ok(1)) {
                 return;
@@ -265,7 +265,7 @@ impl Workbench {
             "Stop Bisect",
         ];
         let text = hunt.question();
-        let prompt = w.prompt(PromptLevel::Info, hunt.name(), Some(&text), &buttons, cx);
+        let prompt = w.ask(PromptLevel::Info, hunt.name(), Some(&text), &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             let answer = prompt.await;
             let _ = this.update_in(cx, |app, w, cx| {
@@ -348,7 +348,7 @@ impl Workbench {
             End::Extension(id) => json!(id),
             _ => Value::Null,
         };
-        let prompt = w.prompt(PromptLevel::Info, title, Some(&text), buttons, cx);
+        let prompt = w.ask(PromptLevel::Info, title, Some(&text), buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             let answer = prompt.await.ok();
             let report = answer.is_some() && answer == last;

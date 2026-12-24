@@ -1,0 +1,123 @@
+// The names that Code OSS gives to the texts which this app has in the same
+// words. A language pack only knows these names. Run `npm run words --prefix
+// host` after changing texts of the app or the pinned release.
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join, relative, sep } from 'node:path';
+import typescript from 'typescript';
+import { source } from './code-oss.mjs';
+
+const app = join(import.meta.dirname, '../src');
+export const target = join(app, 'workbench/locale/words.json');
+
+/** As both write a text: without marks for keys, and with three dots. */
+export const plain = text => text.replace(/\(&&\w\)|&&(?=.)/g, '').replaceAll('…', '...');
+/** The same sentence with other names in it. */
+const shape = text => text.replace(/\{[^{}]*\}/g, '{}');
+
+function files(dir, wanted, found = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) files(path, wanted, found);
+    else if (wanted(path)) found.push(path);
+  }
+  return found.sort();
+}
+
+/** Every text of a source file of Code OSS with its name there. */
+export function named(text) {
+  const found = [];
+  const tree = typescript.createSourceFile('a.ts', text, typescript.ScriptTarget.Latest, false);
+  const string = node => node && typescript.isStringLiteralLike(node) ? node.text : undefined;
+  const visit = node => {
+    if (typescript.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = typescript.isPropertyAccessExpression(callee) ? callee.name.text : callee.text;
+      const [first, second] = node.arguments;
+      if (/^localize2?$/.test(name ?? '') && string(second) !== undefined) {
+        const own = first.properties?.find(property => property.name?.text === 'key');
+        const key = string(first) ?? string(own?.initializer);
+        if (key) found.push([key, string(second)]);
+      }
+    }
+    typescript.forEachChild(node, visit);
+  };
+  visit(tree);
+  return found;
+}
+
+/** The texts between quotes in a source file of the app, without its tests. */
+export function quoted(text) {
+  const code = text.split(/#\[cfg\(test\)\]\r?\nmod tests \{/)[0];
+  return [...code.matchAll(/(?<![\w'])"((?:\\[^]|[^"\\])*)"/g)].map(([, raw]) => raw
+    .replace(/\\\r?\n\s*/g, '')
+    .replace(/\\(?:u\{([\da-f]+)\}|(.))/gi, (_, code, letter) =>
+      code ? String.fromCodePoint(parseInt(code, 16)) : { n: '\n', t: '\t', r: '\r', 0: '\0' }[letter] ?? letter));
+}
+
+/** Which names the texts of the app have. */
+export function match(texts, known) {
+  const loud = new Map();
+  const shapes = new Map();
+  for (const text of known.keys()) {
+    loud.set(text.toUpperCase(), text);
+    if (/\{\d\}/.test(text)) shapes.set(shape(text), text);
+  }
+  const words = new Map();
+  const add = text => {
+    if (!/\p{L}{2}/u.test(text.replace(/\{[^{}]*\}/g, ''))) return false;
+    if (known.has(text)) return words.set(text, known.get(text));
+    if (shapes.has(shape(text))) {
+      const other = shapes.get(shape(text));
+      return words.set(other, known.get(other));
+    }
+    // Headers are written in capital letters.
+    if (text === text.toUpperCase() && loud.has(text)) return words.set(text, known.get(loud.get(text)));
+    return false;
+  };
+  for (const text of texts.map(plain)) {
+    if (add(text)) continue;
+    const at = text.indexOf(': ');
+    if (at > 0 && add(text.slice(at + 2))) add(text.slice(0, at));
+  }
+  return new Map([...words].sort(([a], [b]) => a < b ? -1 : 1));
+}
+
+export function read(folder) {
+  const known = new Map();
+  for (const path of files(folder, path => path.endsWith('.ts') && !/[\\/]test[\\/]/.test(path))) {
+    const text = readFileSync(path, 'utf8');
+    if (!text.includes('localize')) continue;
+    const module = 'vs/' + relative(folder, path).replaceAll(sep, '/').slice(0, -3);
+    for (const [key, value] of named(text)) {
+      const english = plain(value);
+      if (!known.has(english)) known.set(english, []);
+      const names = known.get(english);
+      if (!names.some(name => name[0] === module && name[1] === key)) names.push([module, key]);
+    }
+  }
+  const smoke = /[\\/]workbench[\\/]smoke(?:[\\/]|\.rs$)/;
+  const texts = files(app, path => path.endsWith('.rs') && !smoke.test(path))
+    .flatMap(path => quoted(readFileSync(path, 'utf8')));
+  return match(texts, known);
+}
+
+/** One line for each text, so that changes are easy to read. */
+export function written(words) {
+  // The same text can have many names. This app has no chat.
+  const other = ([module]) => /\/(?:chat|inlineChat|sessions|mcp)\/|[aA]gent/.test(module);
+  words = new Map([...words].map(([text, names]) =>
+    [text, [...names].sort((a, b) => other(a) - other(b)).slice(0, 4)]));
+  const modules = [...new Set([...words.values()].flat().map(([module]) => module))].sort();
+  const place = new Map(modules.map((module, ix) => [module, ix]));
+  const names = [...words].map(([text, names]) =>
+    JSON.stringify(text) + ':' + JSON.stringify(names.map(([module, key]) => [place.get(module), key])));
+  return '{"modules":[\n' + modules.map(module => JSON.stringify(module)).join(',\n') +
+    '\n],\n"words":{\n' + names.join(',\n') + '\n}}\n';
+}
+
+if (process.argv[1] === import.meta.filename) {
+  // `npm run build` has unpacked the sources.
+  const words = read(join(import.meta.dirname, source, 'src/vs'));
+  writeFileSync(target, written(words));
+  console.log(words.size + ' texts');
+}

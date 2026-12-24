@@ -2,7 +2,6 @@
 //! outline and the timeline below. Which ones are shown belongs to the
 //! profile. Their size and whether they are closed belong to the folder.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use view_locations::Builtin;

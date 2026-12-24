@@ -1,0 +1,31 @@
+{
+  "publisher": "gpui",
+  "name": "language-pack",
+  "displayName": "A few words of French",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "categories": [
+    "Language Packs"
+  ],
+  "contributes": {
+    "localizations": [
+      {
+        "languageId": "fr",
+        "languageName": "French",
+        "localizedLanguageName": "français",
+        "translations": [
+          {
+            "id": "vscode",
+            "path": "./translations/main.i18n.json"
+          },
+          {
+            "id": "gpui.localization",
+            "path": "./translations/localization.i18n.json"
+          }
+        ]
+      }
+    ]
+  }
+}

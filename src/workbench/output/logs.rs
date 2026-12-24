@@ -3,7 +3,6 @@
 use super::*;
 use crate::host::{PickItem, Placement};
 use anyhow::{Result, ensure};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::{
     collections::{BTreeSet, HashSet},
     fs,

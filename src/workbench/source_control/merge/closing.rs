@@ -124,7 +124,7 @@ impl Workbench {
             let names = merges.iter().map(|merge| name(merge.review.path()));
             detail = format!("{}\n\n{detail}", names.collect::<Vec<_>>().join("\n"));
         }
-        let answer = w.prompt(PromptLevel::Warning, &title, Some(&detail), &buttons, cx);
+        let answer = w.ask(PromptLevel::Warning, &title, Some(&detail), &buttons, cx);
         cx.spawn(async move |owner, cx| {
             let answer = answer.await.ok().filter(|answer| *answer != 1)?;
             leaving.save = answer == 0;

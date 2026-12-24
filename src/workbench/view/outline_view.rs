@@ -1,11 +1,11 @@
 use super::{find_row::marked, *};
+use crate::workbench::locale::NativeMenu;
 use crate::workbench::{
     explorer::sections::{ROW, Section},
     outline::{self, Status},
     tree_find::Place,
 };
 use crate::{host, workbench::notebook::SectionAction};
-use gpui_kit::component::native_menu::NativeMenu;
 
 impl host::Symbol {
     /// Kinds without a color of their own look like other text.

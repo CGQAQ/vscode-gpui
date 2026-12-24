@@ -1,0 +1,356 @@
+{
+  "version": "1.0.0",
+  "contents": {
+    "vs/base/browser/ui/button/copyButton": {
+      "copyButton.copy": "Copier"
+    },
+    "vs/base/common/policy": {
+      "extensionsConfigurationTitle": "Extensions"
+    },
+    "vs/editor/common/languages": {
+      "suggestWidget.kind.file": "&&Fichier"
+    },
+    "vs/editor/contrib/clipboard/browser/clipboard": {
+      "miCopy": "Copier",
+      "actions.clipboard.copyLabel": "Copier"
+    },
+    "vs/editor/contrib/hover/browser/hoverCopyButton": {
+      "hover.copy": "Copier"
+    },
+    "vs/editor/contrib/rename/browser/renameWidget": {
+      "cancelRenameSuggestionsButton": "Annuler"
+    },
+    "vs/platform/accessibilitySignal/browser/accessibilitySignalService": {
+      "accessibilitySignals.save": "&&Enregistrer",
+      "accessibility.signals.save": "&&Enregistrer"
+    },
+    "vs/platform/action/common/actionCommonCategories": {
+      "file": "&&Fichier",
+      "view": "&&Affichage",
+      "help": "&&Aide",
+      "preferences": "Préférences"
+    },
+    "vs/platform/dialogs/common/dialogs": {
+      "cancelButton": "Annuler"
+    },
+    "vs/platform/extensionManagement/common/extensionManagement": {
+      "extensions": "Extensions",
+      "extensionsConfigurationTitle": "Extensions",
+      "preferences": "Préférences"
+    },
+    "vs/platform/languagePacks/common/languagePacks": {
+      "currentDisplayLanguage": " (Actuel)"
+    },
+    "vs/platform/menubar/electron-main/menubar": {
+      "mFile": "&&Fichier",
+      "mEdit": "&&Édition",
+      "mSelection": "&&Sélection",
+      "mView": "&&Affichage",
+      "mGoto": "Atteindre(&&G)",
+      "mRun": "E&&xécuter",
+      "mTerminal": "&&Terminal",
+      "mHelp": "&&Aide",
+      "miPreferences": "Préférences",
+      "cancel": "Annuler"
+    },
+    "vs/platform/native/electron-main/nativeHostMainService": {
+      "cancel": "Annuler"
+    },
+    "vs/platform/quickinput/browser/commandsQuickAccess": {
+      "recentlyUsed": "récemment utilisées",
+      "morecCommands": "autres commandes"
+    },
+    "vs/platform/terminal/common/terminalLogService": {
+      "terminalLoggerName": "&&Terminal"
+    },
+    "vs/sessions/browser/parts/menubar.contribution": {
+      "mSelection": "&&Sélection",
+      "mView": "&&Affichage",
+      "mGo": "Atteindre(&&G)",
+      "mHelp": "&&Aide"
+    },
+    "vs/sessions/contrib/aiCustomizationTreeView/browser/aiCustomizationTreeView.contribution": {
+      "copyPath": "Copier le chemin d'accès"
+    },
+    "vs/sessions/contrib/automations/browser/automationRunHistory": {
+      "renameAutomationRunSessionAction": "Renommer..."
+    },
+    "vs/sessions/contrib/canvases/browser/windowCanvases.contribution": {
+      "canvasMenu.available": "Disponible"
+    },
+    "vs/sessions/contrib/editor/browser/emptyFileEditor.contribution": {
+      "emptyFileEditor.newFile": "Nouveau fichier"
+    },
+    "vs/workbench/api/browser/mainThreadCustomEditors": {
+      "defaultEditLabel": "&&Édition"
+    },
+    "vs/workbench/browser/actions/quickAccessActions": {
+      "quickOpen": "Atteindre le fichier..."
+    },
+    "vs/workbench/browser/actions/workspaceActions": {
+      "openFile": "&&Ouvrir le fichier...",
+      "miOpenFile": "&&Ouvrir le fichier...",
+      "openFolder": "Ouvrir le &&dossier...",
+      "miOpenFolder": "Ouvrir le &&dossier..."
+    },
+    "vs/workbench/browser/parts/editor/editor.contribution": {
+      "closeEditor": "Fermer l'éditeur",
+      "textEditor": "Éditeur de texte"
+    },
+    "vs/workbench/browser/parts/editor/editorActions": {
+      "closeEditor": "Fermer l'éditeur"
+    },
+    "vs/workbench/browser/parts/editor/editorAddTabControl": {
+      "addTabRecentlyUsed": "récemment utilisées"
+    },
+    "vs/workbench/browser/parts/editor/editorGroupWatermark": {
+      "watermark.findInFiles": "Rechercher dans les fichiers",
+      "watermark.showCommands": "Afficher toutes les commandes",
+      "watermark.toggleTerminal": "Activer/désactiver le terminal"
+    },
+    "vs/workbench/browser/parts/editor/editorQuickAccess": {
+      "closeEditor": "Fermer l'éditeur"
+    },
+    "vs/workbench/browser/parts/editor/editorStatus": {
+      "singleSelection": "L {0}, col {1}"
+    },
+    "vs/workbench/browser/parts/editor/textCodeEditor": {
+      "textEditor": "Éditeur de texte"
+    },
+    "vs/workbench/browser/parts/titlebar/menubar.contribution": {
+      "mFile": "&&Fichier",
+      "mEdit": "&&Édition",
+      "mSelection": "&&Sélection",
+      "mView": "&&Affichage",
+      "mGoto": "Atteindre(&&G)",
+      "mTerminal": "&&Terminal",
+      "mHelp": "&&Aide",
+      "mPreferences": "Préférences"
+    },
+    "vs/workbench/browser/parts/titlebar/windowTitle": {
+      "commandCenterLabel.search": "Rechercher"
+    },
+    "vs/workbench/common/configuration": {
+      "problemsConfigurationTitle": "Problèmes"
+    },
+    "vs/workbench/common/editor": {
+      "promptOpenWith.defaultEditor.displayName": "Éditeur de texte"
+    },
+    "vs/workbench/contrib/canvases/browser/editorCanvasActions": {
+      "editorCanvas.available": "Disponible"
+    },
+    "vs/workbench/contrib/chat/browser/actions/exportAgentHostDebugLogsAction": {
+      "exportDebugLogs.copyPath": "Copier le chemin d'accès"
+    },
+    "vs/workbench/contrib/chat/browser/aiCustomization/aiCustomizationDiscoveryPage": {
+      "customizationDiscovery.available": "Disponible"
+    },
+    "vs/workbench/contrib/chat/browser/aiCustomization/mcpListWidget": {
+      "start": "Démarrer"
+    },
+    "vs/workbench/contrib/codeEditor/browser/toggleRenderWhitespace": {
+      "renderWhitespace.selection": "&&Sélection"
+    },
+    "vs/workbench/contrib/debug/browser/debug.contribution": {
+      "runMenu": "E&&xécuter",
+      "mRun": "E&&xécuter",
+      "miViewRun": "E&&xécuter",
+      "run and debug": "Exécuter et déboguer",
+      "debugPanel": "Console de débogage",
+      "miToggleDebugConsole": "Console de débogage"
+    },
+    "vs/workbench/contrib/debug/browser/debugViewlet": {
+      "debugPanel": "Console de débogage"
+    },
+    "vs/workbench/contrib/debug/browser/repl": {
+      "debugConsole": "Console de débogage"
+    },
+    "vs/workbench/contrib/debug/browser/welcomeView": {
+      "runAndDebugAction": "Exécuter et déboguer"
+    },
+    "vs/workbench/contrib/extensions/browser/extensions.contribution": {
+      "extensions": "Extensions",
+      "installed filter": "Installé"
+    },
+    "vs/workbench/contrib/extensions/browser/extensionsActions": {
+      "installed": "Installé"
+    },
+    "vs/workbench/contrib/extensions/browser/extensionsViewlet": {
+      "installed": "Installé"
+    },
+    "vs/workbench/contrib/files/browser/explorerViewlet": {
+      "explore": "Explorateur",
+      "miViewExplorer": "Explorateur"
+    },
+    "vs/workbench/contrib/files/browser/fileActions": {
+      "newFile": "Nouveau fichier...",
+      "dirtyWarning": "Vos modifications seront perdues si vous ne les enregistrez pas.",
+      "delete": "Supprimer",
+      "deleteButtonLabel": "Supprimer",
+      "rename": "Renommer..."
+    },
+    "vs/workbench/contrib/files/browser/fileActions.contribution": {
+      "newFile": "&&Nouveau fichier texte",
+      "miNewFile": "&&Nouveau fichier texte",
+      "openFile": "&&Ouvrir le fichier...",
+      "miSave": "&&Enregistrer",
+      "saveAll": "Enregistrer &&tout",
+      "miSaveAll": "Enregistrer &&tout",
+      "miGotoFile": "Atteindre le fichier...",
+      "miCloseEditor": "Fermer l'éditeur",
+      "copyPath": "Copier le chemin d'accès"
+    },
+    "vs/workbench/contrib/files/browser/fileConstants": {
+      "save": "&&Enregistrer",
+      "saveAll": "Enregistrer &&tout"
+    },
+    "vs/workbench/contrib/files/browser/views/explorerDecorationsProvider": {
+      "label": "Explorateur"
+    },
+    "vs/workbench/contrib/files/browser/views/explorerView": {
+      "createNewFile": "Nouveau fichier..."
+    },
+    "vs/workbench/contrib/limitIndicator/browser/limitIndicator.contribution": {
+      "status.limitedDiagnosticHighlights.short": "Problèmes",
+      "diagnosticHighlightsStatusItem.source": "Problèmes"
+    },
+    "vs/workbench/contrib/localHistory/browser/localHistoryCommands": {
+      "localHistory.delete": "Supprimer",
+      "deleteButtonLabel": "Supprimer"
+    },
+    "vs/workbench/contrib/localization/common/localizationsActions": {
+      "configureLocale": "Configurer la langue d'affichage",
+      "clearDisplayLanguage": "Effacer la préférence de langue d'affichage",
+      "chooseLocale": "Sélectionner la langue d'affichage",
+      "installed": "Installé",
+      "available": "Disponible"
+    },
+    "vs/workbench/contrib/markers/browser/markers.contribution": {
+      "miMarker": "Problèmes"
+    },
+    "vs/workbench/contrib/mcp/browser/mcpLanguageFeatures": {
+      "mcp.start": "Démarrer"
+    },
+    "vs/workbench/contrib/mergeEditor/browser/mergeEditorInputModel": {
+      "discard": "&&Ne pas enregistrer",
+      "workspace.doNotSave": "&&Ne pas enregistrer",
+      "workspace.message1": "Voulez-vous enregistrer les modifications que vous avez apportées à {0} ?",
+      "workspace.detailN.handled": "Vos modifications seront perdues si vous ne les enregistrez pas.",
+      "workspace.detail1.handled": "Vos modifications seront perdues si vous ne les enregistrez pas."
+    },
+    "vs/workbench/contrib/notebook/browser/diff/notebookMultiDiffEditor": {
+      "notebookCellOutputLabel": "Sortie"
+    },
+    "vs/workbench/contrib/outline/browser/outline.contribution": {
+      "name": "Structure",
+      "outlineConfigurationTitle": "Structure"
+    },
+    "vs/workbench/contrib/output/browser/output.contribution": {
+      "output": "Sortie",
+      "miToggleOutput": "Sortie"
+    },
+    "vs/workbench/contrib/output/browser/outputView": {
+      "output": "Sortie"
+    },
+    "vs/workbench/contrib/preferences/browser/preferencesRenderers": {
+      "editTtile": "&&Édition"
+    },
+    "vs/workbench/contrib/preferences/browser/settingsLayout": {
+      "terminal": "&&Terminal",
+      "fileExplorer": "Explorateur",
+      "search": "Rechercher",
+      "scm": "Contrôle de code source",
+      "testing": "Test",
+      "timeline": "Chronologie",
+      "textEditor": "Éditeur de texte",
+      "commonlyUsed": "Utilisés le plus souvent"
+    },
+    "vs/workbench/contrib/quickaccess/browser/commandsQuickAccess": {
+      "showTriggerActions": "Afficher toutes les commandes"
+    },
+    "vs/workbench/contrib/quickaccess/browser/quickAccess.contribution": {
+      "miCommandPalette": "Palette de &&commandes...",
+      "commandPalette": "Palette de &&commandes...",
+      "miShowAllCommands": "Afficher toutes les commandes"
+    },
+    "vs/workbench/contrib/scm/browser/activity": {
+      "status.scm": "Contrôle de code source"
+    },
+    "vs/workbench/contrib/scm/browser/quickDiff.contribution": {
+      "scmConfigurationTitle": "Contrôle de code source"
+    },
+    "vs/workbench/contrib/scm/browser/scm.contribution": {
+      "source control": "Contrôle de code source"
+    },
+    "vs/workbench/contrib/search/browser/searchActionsCopy": {
+      "copyPathLabel": "Copier le chemin d'accès"
+    },
+    "vs/workbench/contrib/search/browser/searchActionsFind": {
+      "findInFiles": "Rechercher dans les fichiers",
+      "miFindInFiles": "Rechercher dans les fichiers"
+    },
+    "vs/workbench/contrib/searchEditor/browser/searchEditor": {
+      "searchEditor": "Rechercher"
+    },
+    "vs/workbench/contrib/searchEditor/browser/searchEditorInput": {
+      "searchTitle": "Rechercher"
+    },
+    "vs/workbench/contrib/sessions/browser/chat/nestedChatWorkspacePicker": {
+      "nestedChat.openFolder": "Ouvrir le &&dossier..."
+    },
+    "vs/workbench/contrib/sessions/browser/chatBackgroundActions": {
+      "chat.agentSessions.backgroundType.recentlyUsed": "récemment utilisées"
+    },
+    "vs/workbench/contrib/tasks/browser/abstractTaskService": {
+      "saveBeforeRun.dontSave": "&&Ne pas enregistrer"
+    },
+    "vs/workbench/contrib/tasks/browser/taskQuickPick": {
+      "recentlyUsed": "récemment utilisées"
+    },
+    "vs/workbench/contrib/terminal/browser/terminalMenus": {
+      "workbench.action.terminal.renameInstance": "Renommer..."
+    },
+    "vs/workbench/contrib/terminal/common/terminalStrings": {
+      "workbench.action.terminal.rename": "Renommer..."
+    },
+    "vs/workbench/contrib/testing/browser/testing.contribution": {
+      "test": "Test",
+      "miViewTesting": "Test"
+    },
+    "vs/workbench/contrib/testing/browser/testingViewPaneContainer": {
+      "testing": "Test"
+    },
+    "vs/workbench/contrib/themes/browser/themes.contribution": {
+      "selectTheme.label": "Thème de couleur"
+    },
+    "vs/workbench/contrib/timeline/browser/timeline.contribution": {
+      "timelineConfigurationTitle": "Chronologie"
+    },
+    "vs/workbench/contrib/timeline/browser/timelinePane": {
+      "timeline": "Chronologie"
+    },
+    "vs/workbench/contrib/welcomeGettingStarted/browser/gettingStarted": {
+      "start": "Démarrer"
+    },
+    "vs/workbench/contrib/welcomeGettingStarted/common/gettingStartedContent": {
+      "gettingStarted.newFile.title": "Nouveau fichier...",
+      "gettingStarted.openFile.title": "&&Ouvrir le fichier...",
+      "gettingStarted.openFolder.title": "Ouvrir le &&dossier..."
+    },
+    "vs/workbench/contrib/welcomeOnboarding/browser/onboardingVariationA": {
+      "onboarding.personalize.theme": "Thème de couleur"
+    },
+    "vs/workbench/contrib/welcomeViews/common/newFile.contribution": {
+      "welcome.newFile": "Nouveau fichier..."
+    },
+    "vs/workbench/services/dialogs/browser/abstractFileDialogService": {
+      "saveAll": "Enregistrer &&tout",
+      "dontSave": "&&Ne pas enregistrer",
+      "saveChangesMessage": "Voulez-vous enregistrer les modifications que vous avez apportées à {0} ?",
+      "saveChangesDetail": "Vos modifications seront perdues si vous ne les enregistrez pas."
+    },
+    "vs/workbench/services/preferences/common/preferencesModels": {
+      "commonlyUsed": "Utilisés le plus souvent"
+    }
+  }
+}

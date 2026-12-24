@@ -5,7 +5,6 @@ use super::{
     *,
 };
 use gpui::{KeyDownEvent, Keystroke, ScrollStrategy};
-use gpui_kit::component::native_menu::NativeMenu;
 use manage::ExtensionAction;
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -1,7 +1,6 @@
 //! The commands of the merge editor, with the names of VS Code where it has
 //! them.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 
 pub(in crate::workbench) const OPEN: &str = "git.openMergeEditor";
 pub(in crate::workbench) const ACCEPT: &str = "mergeEditor.acceptMerge";

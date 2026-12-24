@@ -1,6 +1,5 @@
 use super::*;
 use arrangement::ActivityBar;
-use gpui_kit::component::native_menu::NativeMenu;
 use parts::run;
 use view_locations::{Builtin, Loaded, Side, Stack};
 

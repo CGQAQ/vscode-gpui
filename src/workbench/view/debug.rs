@@ -12,8 +12,8 @@ use crate::workbench::debug::{
     disassembly::OPEN as OPEN_DISASSEMBLY, function_menu, list::List, session_menu,
     stack::StackRow, values::Pane,
 };
+use crate::workbench::locale::NativeMenu;
 use gpui::{ScrollHandle, canvas};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::{rc::Rc, sync::LazyLock};
 static GRIP: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb04}').unwrap());
 static DATA: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eaa9}').unwrap());

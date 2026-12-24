@@ -290,7 +290,7 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
         titles.insert(command.id.as_str(), (command.title.as_str(), "Built-in"));
     }
     for &(id, title, keys) in COMMANDS {
-        titles.insert(id, (title, "Default"));
+        titles.insert(id, (say(title), "Default"));
         if !keys.is_empty() {
             bound.insert(id);
         }

@@ -1,7 +1,6 @@
 //! Several editors chosen in Open Editors, and the commands that work on all
 //! of them.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 use open_editors::{Key, Row};
 
 /// The rows chosen together with the selected one.

@@ -354,7 +354,7 @@ impl Workbench {
             mut answer,
         } = question;
         let prompt = ask.map(|(title, detail)| {
-            window.prompt(
+            window.ask(
                 PromptLevel::Warning,
                 title,
                 Some(&format!("{reason}{detail}")),
@@ -416,7 +416,7 @@ impl Workbench {
                         )
                     };
                     let prompt = cx.update(|w, cx| {
-                        w.prompt(PromptLevel::Warning, title, Some(&details), buttons, cx)
+                        w.ask(PromptLevel::Warning, title, Some(&details), buttons, cx)
                     })?;
                     match (optional, prompt.await) {
                         (true, Ok(1)) => break,
@@ -471,7 +471,7 @@ impl Workbench {
                     plan.summary()
                 );
                 let prompt = cx.update(|w, cx| {
-                    w.prompt(
+                    w.ask(
                         PromptLevel::Warning,
                         &title,
                         Some(&details),
@@ -609,7 +609,8 @@ impl Workbench {
             });
         match result {
             Ok(paths) => {
-                self.installed = paths;
+                let before = std::mem::replace(&mut self.installed, paths);
+                self.offer_language(&before, cx);
                 self.gallery.profile = pending.next;
                 self.keep_wish(&roots, wish, cx);
                 let quiet = self.updated_itself(changes, true);
@@ -689,7 +690,7 @@ impl Workbench {
         let bundled = id.to_owned();
         let revision = self.folder_changes.revision;
         let profile = self.gallery.profile.clone();
-        let prompt = window.prompt(
+        let prompt = window.ask(
             PromptLevel::Warning,
             &format!("{action} {id} for {}?", profile.scope()),
             Some(detail),

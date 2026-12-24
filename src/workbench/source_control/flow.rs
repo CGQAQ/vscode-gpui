@@ -77,7 +77,7 @@ impl Flow {
         all.push("Cancel");
         let answer = self.cx.update(|w, cx| {
             let detail = (!detail.is_empty()).then_some(detail);
-            w.prompt(PromptLevel::Warning, question, detail, &all, cx)
+            w.ask(PromptLevel::Warning, question, detail, &all, cx)
         });
         let answer = answer.map_err(|_| Stop::Quiet)?.await;
         answer

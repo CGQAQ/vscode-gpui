@@ -1407,7 +1407,7 @@ impl Workbench {
         let focused = self.detached.focused();
         let folder = !self.workspace.project.is_empty();
         let ask = if can_keep {
-            w.prompt(
+            w.ask(
                 PromptLevel::Warning,
                 "Keep unsaved changes for the next session?",
                 Some(if folder {
@@ -1426,7 +1426,7 @@ impl Workbench {
                 cx,
             )
         } else {
-            w.prompt(
+            w.ask(
                 PromptLevel::Warning,
                 match next {
                     Next::Close => "Close this window and discard unsaved changes?",

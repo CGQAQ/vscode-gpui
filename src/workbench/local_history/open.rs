@@ -308,7 +308,7 @@ impl Workbench {
         if review.unchanged && !edited {
             return self.message("info", "This entry already matches the file on disk.", cx);
         }
-        let ask = w.prompt(
+        let ask = w.ask(
             PromptLevel::Warning,
             &format!("Do you want to restore the contents of '{}'?", name(&path)),
             Some("Restoring will discard any unsaved changes."),

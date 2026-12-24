@@ -5,11 +5,11 @@ use gpui::{Menu, MenuItem};
 use gpui_kit::component::input;
 
 fn item(title: &'static str, id: &'static str) -> MenuItem {
-    MenuItem::action(title, Cmd(id))
+    MenuItem::action(say(title), Cmd(id))
 }
 
 fn submenu(title: &'static str, items: impl IntoIterator<Item = MenuItem>) -> MenuItem {
-    MenuItem::submenu(Menu::new(title).items(items))
+    MenuItem::submenu(Menu::new(say(title)).items(items))
 }
 
 fn line() -> MenuItem {
@@ -106,19 +106,19 @@ fn file(mac: bool) -> Menu {
     if !mac {
         items.extend([line(), item("Exit", windows::QUIT)]);
     }
-    Menu::new("File").items(items)
+    Menu::new(locale::menu("File")).items(items)
 }
 
 fn edit() -> Menu {
-    Menu::new("Edit").items([
-        MenuItem::action("Undo", input::Undo),
-        MenuItem::action("Redo", input::Redo),
+    Menu::new(locale::menu("Edit")).items([
+        MenuItem::action(say("Undo"), input::Undo),
+        MenuItem::action(say("Redo"), input::Redo),
         line(),
-        MenuItem::action("Cut", input::Cut),
-        MenuItem::action("Copy", input::Copy),
-        MenuItem::action("Paste", input::Paste),
+        MenuItem::action(say("Cut"), input::Cut),
+        MenuItem::action(say("Copy"), input::Copy),
+        MenuItem::action(say("Paste"), input::Paste),
         line(),
-        MenuItem::action("Find", input::Search),
+        MenuItem::action(say("Find"), input::Search),
         item("Replace", finder::REPLACE),
         line(),
         item("Find in Files", "search"),
@@ -136,8 +136,8 @@ fn edit() -> Menu {
 }
 
 fn selection() -> Menu {
-    Menu::new("Selection").items([
-        MenuItem::action("Select All", input::SelectAll),
+    Menu::new(locale::menu("Selection")).items([
+        MenuItem::action(say("Select All"), input::SelectAll),
         item("Expand Selection", "expandSelection"),
         item("Shrink Selection", "shrinkSelection"),
         item("Select to Bracket", "editor.action.selectToBracket"),
@@ -224,7 +224,7 @@ fn view(mac: bool) -> Menu {
         item("Zoom Out", frame::ZOOM_OUT),
         item("Reset Zoom", frame::ZOOM_RESET),
     ]);
-    Menu::new("View").items([
+    Menu::new(locale::menu("View")).items([
         item("Command Palette…", "commands"),
         line(),
         submenu("Appearance", appearance),
@@ -364,7 +364,7 @@ fn group_sizes() -> Vec<MenuItem> {
 }
 
 fn go() -> Menu {
-    Menu::new("Go").items([
+    Menu::new(locale::menu("Go")).items([
         item("Back", "back"),
         item("Forward", "forward"),
         item("Last Edit Location", navigation::LAST_EDIT),
@@ -471,7 +471,7 @@ fn go() -> Menu {
 }
 
 fn run() -> Menu {
-    Menu::new("Run").items([
+    Menu::new(locale::menu("Run")).items([
         item("Start Debugging / Continue", "debug.start"),
         item("Run Without Debugging", "debug.run"),
         item("Stop Debugging", "debug.stop"),
@@ -523,7 +523,7 @@ fn run() -> Menu {
 }
 
 fn terminal() -> Menu {
-    Menu::new("Terminal").items([
+    Menu::new(locale::menu("Terminal")).items([
         item("New Terminal", "terminalNew"),
         item("Split Terminal", "workbench.action.terminal.split"),
         item("New Terminal with Profile…", "terminalProfile"),
@@ -567,7 +567,7 @@ fn help(mac: bool) -> Menu {
     if !mac {
         items.extend([line(), item("About Code GPUI", frame::ABOUT)]);
     }
-    Menu::new("Help").items(items)
+    Menu::new(locale::menu("Help")).items(items)
 }
 
 #[cfg(test)]

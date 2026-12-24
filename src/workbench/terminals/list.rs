@@ -9,7 +9,7 @@ use gpui::{
     ClickEvent, FocusHandle, KeyDownEvent, ScrollStrategy, SharedString, Stateful, TextRun,
     UniformListScrollHandle, uniform_list,
 };
-use gpui_kit::component::{ActiveTheme, native_menu::NativeMenu, tooltip::Tooltip};
+use gpui_kit::component::ActiveTheme;
 use std::ops::Range;
 
 #[cfg(feature = "smoke")]

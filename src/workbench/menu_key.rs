@@ -5,7 +5,6 @@ use gpui::{
     App, Bounds, Keystroke, ListState, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
     Pixels, PlatformInput, Point, ScrollHandle, point, px, size,
 };
-use gpui_kit::component::{input::default_context_menu, native_menu::NativeMenu};
 use std::{cell::Cell, rc::Rc};
 
 pub(crate) const SHOW: &str = "editor.action.showContextMenu";
@@ -74,7 +73,7 @@ pub(super) fn show_in_window(editor: &Entity<EditorState>, w: &mut Window, cx: &
     let Some(at) = below_caret(state).or(corner) else {
         return;
     };
-    let menu = default_context_menu(NativeMenu::new(), state.context_menu_capabilities());
+    let menu = NativeMenu::new().text(state.context_menu_capabilities());
     show("window", menu, at, w, cx);
 }
 

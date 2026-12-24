@@ -2,8 +2,8 @@
 //! try, and of the command that stays in view.
 use super::*;
 use crate::terminal::{Command, Fix};
+use crate::workbench::locale::NativeMenu;
 use gpui::ClipboardItem;
-use gpui_kit::component::native_menu::NativeMenu;
 
 const HELP: &str = "https://code.visualstudio.com/docs/terminal/shell-integration";
 const PLACES: &str = "terminal.integrated.shellIntegration.decorationsEnabled";

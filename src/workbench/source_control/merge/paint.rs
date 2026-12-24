@@ -12,7 +12,7 @@ use gpui::{
     AnyElement, App, AvailableSpace, BorderStyle, Bounds, ContentMask, MouseButton, Pixels, Rgba,
     WeakEntity, canvas, div, fill, pattern_slash, point, prelude::*, px, quad, rgb, rgba, size,
 };
-use gpui_kit::component::{input::RopeExt, tooltip::Tooltip};
+use gpui_kit::component::input::RopeExt;
 use std::{ops::Range, rc::Rc};
 
 /// The part of an editor at its right that has no text.

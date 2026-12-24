@@ -32,7 +32,7 @@ impl Bottom {
     }
 
     pub fn title(self) -> &'static str {
-        match self {
+        say(match self {
             Self::Problems => "Problems",
             Self::Output => "Output",
             Self::Debug => "Debug Console",
@@ -42,7 +42,7 @@ impl Bottom {
             Self::TestResults => "Test Results",
             Self::RefactorPreview => "Refactor Preview",
             Self::Views => "",
-        }
+        })
     }
 
     pub fn container(self) -> &'static str {

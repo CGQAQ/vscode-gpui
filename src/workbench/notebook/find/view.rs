@@ -6,8 +6,6 @@ use gpui::{Div, Focusable, Stateful, div, rgb};
 use gpui_kit::component::{
     Sizable,
     input::{Enter, IndentInline, Input, MoveDown, MoveUp, OutdentInline},
-    native_menu::NativeMenu,
-    tooltip::Tooltip,
 };
 use parts::row;
 

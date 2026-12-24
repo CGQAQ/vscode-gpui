@@ -51,7 +51,7 @@ impl Workbench {
             files => format!("Paste copies of {} items?", files.len()),
         };
         let detail = files.iter().take(10).map(|file| file.display().to_string());
-        let prompt = w.prompt(
+        let prompt = w.ask(
             PromptLevel::Info,
             &title,
             Some(&detail.collect::<Vec<_>>().join("\n")),
@@ -97,7 +97,7 @@ impl Workbench {
                 ["Copy Folders", "Add Folders to Workspace", "Cancel"],
             )
         };
-        let prompt = w.prompt(PromptLevel::Info, title, None, &buttons, cx);
+        let prompt = w.ask(PromptLevel::Info, title, None, &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             let Ok(answer) = prompt.await else { return };
             let _ = this.update_in(cx, |app, w, cx| match answer {

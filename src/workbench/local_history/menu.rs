@@ -1,7 +1,6 @@
 //! What can be done with an entry, from the Timeline or as a command that
 //! lets the user choose one first.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 
 const PREFIX: &str = "workbench.action.localHistory.";
 
@@ -511,7 +510,7 @@ impl Workbench {
             Ok(store) => store,
             Err(err) => return self.message("warn", err.to_string(), cx),
         };
-        let confirm = w.prompt(
+        let confirm = w.ask(
             PromptLevel::Warning,
             &question,
             Some("This action is irreversible!"),

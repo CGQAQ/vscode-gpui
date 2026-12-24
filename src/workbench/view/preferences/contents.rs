@@ -80,7 +80,12 @@ fn entry_row(
         .when(chosen, |s| s.font_weight(FontWeight::BOLD))
         .hover(move |s| s.hovered(p))
         .child(chevron)
-        .child(div().min_w_0().truncate().child(entry.label.clone()))
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(translated(entry.label.clone())),
+        )
         .when(searching, |s| {
             s.child(
                 div()

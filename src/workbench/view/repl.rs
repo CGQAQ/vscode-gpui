@@ -1,7 +1,7 @@
 use super::*;
 use crate::workbench::repl::{self, Line, Look};
 use gpui::{HighlightStyle, MouseMoveEvent, StyledText};
-use gpui_kit::component::{Sizable, input::Textarea, native_menu::NativeMenu};
+use gpui_kit::component::{Sizable, input::Textarea};
 
 fn symbol(kind: &str) -> char {
     match kind {

@@ -235,7 +235,7 @@ impl Workbench {
                 let prompt = this
                     .update_in(cx, |app, w, cx| {
                         (ticket.current(app) && challenge.fresh()).then(|| {
-                            w.prompt(
+                            w.ask(
                                 PromptLevel::Warning,
                                 "Use Kerberos once for this proxy?",
                                 Some(&ticket.route.description()),

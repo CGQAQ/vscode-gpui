@@ -1,6 +1,7 @@
 //! How the list looks. The header of the file at the top stays in sight
 //! while its lines scroll.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use crate::{
     document,
     theme::Marks as _,
@@ -10,7 +11,6 @@ use crate::{
     },
 };
 use gpui::{AnyElement, ClickEvent, Stateful, point, size};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::collections::BTreeMap;
 
 const CHEVRON_RIGHT: char = '\u{eab6}';

@@ -1,0 +1,43 @@
+# Display language
+
+Code GPUI is in English. With a language pack, an extension with translations for VS Code, many of its texts appear in another language.
+
+## Change the language
+
+1. Install a language pack. **Configure Display Language** in the Command Palette ends with **Find Language Packs in Extensions…**, which lists what Open VSX has.
+2. When the pack is installed, a message offers its language. You can also choose it later with **Configure Display Language**.
+3. Confirm the question. The texts change at once in all windows. The extensions of all windows start again, which closes their panels and terminals.
+
+The list marks the language that is in use. **English** needs no pack.
+
+**Clear Display Language Preference** forgets your choice. Code GPUI then uses the language of the system if there is a pack for it, and English otherwise. The same happens before you choose a language.
+
+The choice is the value `locale` in the file `argv.json` in the data folder. All windows and profiles share it. To try a language once, set `CODE_GPUI_LOCALE` before you start the app, for example to `fr`. This wins over the choice.
+
+If a pack only has the language and not your country, for example `de` and not `de-AT`, it is used too.
+
+## What changes
+
+A pack knows the texts of VS Code. A text of Code GPUI changes if VS Code has the same words and the pack translates them. Everything else stays in English, so both languages can appear next to each other.
+
+| Part of the window | What can change |
+| --- | --- |
+| Menus | The menu bar and context menus |
+| Command Palette | The names of commands, the hint in the box and the names of groups |
+| Views | Names in the activity bar, headers, tabs of the panel, and hints of buttons |
+| Editor | The start page, and the position in the status bar |
+| Questions and messages | Whole sentences, also with names of files in them |
+| Settings and Keyboard Shortcuts | Categories of settings, and names of commands |
+
+You can still find commands by their English names.
+
+These texts stay in English:
+
+- Names and descriptions of settings
+- The dialogs of the system for files
+- Texts that Code GPUI has and VS Code has not
+- Texts that the extension host writes for the app, such as some lists of extensions
+
+## Extensions
+
+Extensions get the language in `vscode.env.language` and can bring translations of their own, for the names of their commands and views as well as for their messages. Where a language pack has names for an extension, they count more than those of the extension. The messages of built-in extensions can only come from a pack.

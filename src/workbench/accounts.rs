@@ -3,7 +3,6 @@
 use super::*;
 use crate::host::accounts::Accounts;
 use gpui::{Bounds, Pixels, point, px};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::{cell::Cell, rc::Rc};
 
 pub(super) const ACCOUNTS: &str = "workbench.actions.accounts";

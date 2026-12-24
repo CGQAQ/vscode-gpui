@@ -538,8 +538,7 @@ impl Notebook {
                         .context_menu(move |menu, _, cx| {
                             owner
                                 .upgrade()
-                                .map(|app| app.read(cx).editor_menu(false, cx))
-                                .unwrap_or(menu)
+                                .map_or(menu, |app| app.read(cx).editor_menu(false, cx).into())
                         })
                         .appearance(false)
                         .bordered(false)

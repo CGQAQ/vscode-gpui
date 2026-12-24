@@ -211,7 +211,7 @@ impl Workbench {
                 "Uninstall",
             )
         };
-        let answer = w.prompt(
+        let answer = w.ask(
             PromptLevel::Info,
             &question,
             Some(&command.plan(install)),

@@ -71,6 +71,8 @@ pub enum Act {
     Updates(&'static str),
     /// Helps with a save that failed.
     Save(Fix),
+    /// Shows the app in this language.
+    Speak(String),
 }
 
 #[derive(Clone, Debug, PartialEq)]

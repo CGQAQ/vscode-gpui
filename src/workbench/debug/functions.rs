@@ -1,7 +1,6 @@
 //! Function breakpoints have no source location and can share a symbol name.
 //! Address edits by identity so a delayed picker cannot edit a different row.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]

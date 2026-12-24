@@ -700,7 +700,7 @@ impl Workbench {
         }
         let handles: Vec<_> = targets.iter().map(|&ix| book.cells[ix].handle).collect();
         let id = book.id.clone();
-        let prompt = w.prompt(
+        let prompt = w.ask(
             gpui::PromptLevel::Warning,
             "This cell is running, are you sure you want to delete it?",
             None,

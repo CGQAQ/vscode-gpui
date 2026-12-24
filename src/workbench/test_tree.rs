@@ -1,8 +1,8 @@
 //! The selected test in the Testing view, the keys of the tree, and the menu
 //! of a test.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use gpui::{App, ClickEvent, FocusHandle, KeyDownEvent, Pixels, Point};
-use gpui_kit::component::native_menu::NativeMenu;
 use host::testing::{Item, Watch};
 
 pub(super) struct Tree {

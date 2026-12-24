@@ -191,7 +191,7 @@ impl Workbench {
         };
         let (id, generation) = (page.id(), page.search.generation);
         let ask = page.dirty.then(|| {
-            w.prompt(
+            w.ask(
                 PromptLevel::Warning,
                 &format!("Revert {} to the version on disk?", page.title),
                 Some("Your unsaved changes will be discarded."),

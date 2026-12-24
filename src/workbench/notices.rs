@@ -2,7 +2,6 @@
 //! all of them until they are cleared, and the user decides who may disturb.
 use super::*;
 use gpui::{ClipboardItem, Keystroke, OperatingSystem, ScrollHandle};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::{cell::RefCell, collections::BTreeSet, time::Instant};
 
 pub(super) mod model;
@@ -182,7 +181,7 @@ fn read_quiet() -> anyhow::Result<Quiet> {
 impl Workbench {
     /// Tells the user something. The log has it as well.
     pub(super) fn message(&mut self, level: &str, text: impl Into<String>, cx: &mut Context<Self>) {
-        let text = text.into();
+        let text = phrase(&text.into()).into_owned();
         self.tell(level, Text::plain(text), None, cx);
     }
 
@@ -285,7 +284,7 @@ impl Workbench {
         zen || (self.notices.quiet).silences(notice.level, notice.source.as_ref())
     }
 
-    fn post(&mut self, mut notice: Notice, cx: &mut Context<Self>) -> u64 {
+    pub(super) fn post(&mut self, mut notice: Notice, cx: &mut Context<Self>) -> u64 {
         if let Some(source) = &notice.source
             && self.notices.quiet.is_news(source)
         {
@@ -432,6 +431,7 @@ impl Workbench {
                 self.search_for_extensions("@restartRequired ", w, cx);
             }
             (Act::Recommend(answer), _) => self.answer_recommendations(answer, w, cx),
+            (Act::Speak(locale), _) => self.switch_language(Some(locale), w, cx),
             (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),
             (Act::Answer(_) | Act::Save(_), _) => {}
         }

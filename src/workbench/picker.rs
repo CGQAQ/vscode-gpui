@@ -296,9 +296,9 @@ impl Workbench {
             // rendered in full above the input, including workspace trust prompts.
             let prompt = picker.prompt();
             let hint = if prompt.contains(['\n', '\r']) {
-                ""
+                Default::default()
             } else {
-                prompt
+                phrase(prompt)
             };
             q.set_masked(
                 picker.input().is_some_and(|input| input.options.password),

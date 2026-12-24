@@ -210,7 +210,7 @@ impl Workbench {
         if !self.refactoring() {
             return self.start_refactoring(request, model, w, cx);
         }
-        let answer = w.prompt(
+        let answer = w.ask(
             gpui::PromptLevel::Info,
             "Another refactoring is being previewed.",
             Some(
@@ -488,7 +488,7 @@ impl Workbench {
         }
         live.go_to(row);
         cx.notify();
-        let menu = gpui_kit::component::native_menu::NativeMenu::new()
+        let menu = NativeMenu::new()
             .menu("Toggle Change", Box::new(Cmd(TOGGLE)))
             .separator();
         let menu = match live.model.any_checked() {

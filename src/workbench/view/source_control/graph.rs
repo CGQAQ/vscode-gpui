@@ -5,7 +5,6 @@ use crate::workbench::source_control::graph::{
     lanes::{self, Color, HEIGHT, Kind, Lane, Node, Step, WIDTH},
 };
 use gpui::{Bounds, PathBuilder, Pixels, Point, canvas, fill, point, rgba, size};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::f32::consts::FRAC_1_SQRT_2;
 
 const HEADER: f32 = 25.;

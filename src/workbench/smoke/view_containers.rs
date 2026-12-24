@@ -115,6 +115,7 @@ pub(super) async fn exercise(
     press(cx, "end");
     press(cx, "up");
     press(cx, "up");
+    press(cx, "up");
     press(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| rows(app, "box.files"));
     assert_eq!(heading(cx, Side::Primary), "Tool Box");

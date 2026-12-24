@@ -2,7 +2,6 @@
 use super::*;
 use comment_threads::{BY_PLACE, BY_TIME, COLLAPSE, EXPAND, RESOLVED, Row, UNRESOLVED};
 use gpui::StyledText;
-use gpui_kit::component::native_menu::NativeMenu;
 use host::review_comments::Thread;
 use std::sync::LazyLock;
 

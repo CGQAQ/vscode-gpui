@@ -1,10 +1,10 @@
 //! The list of repositories above the changes.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use crate::workbench::source_control::{
     finding,
     repositories::{self, Id, Kind, Repo},
 };
-use gpui_kit::component::native_menu::NativeMenu;
 use menus::ScmTarget;
 
 const ROW: f32 = 22.;

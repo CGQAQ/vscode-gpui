@@ -174,7 +174,7 @@ impl Workbench {
             }
             self.collapse_thread(key, false, w, cx);
         };
-        let prompt = w.prompt(
+        let prompt = w.ask(
             PromptLevel::Warning,
             QUESTION,
             Some(&detail),

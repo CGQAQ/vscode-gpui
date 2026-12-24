@@ -202,7 +202,7 @@ impl Workbench {
             return;
         };
         let name: String = name.chars().filter(|c| !c.is_control()).take(80).collect();
-        let prompt = w.prompt(
+        let prompt = w.ask(
             PromptLevel::Warning,
             &format!("Allow '{name}' extension to open this URI?"),
             Some(&format!("{}\n\n{id}", short(url))),

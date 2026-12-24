@@ -266,7 +266,7 @@ impl Workbench {
                 ));
             }
         }
-        let prompt = w.prompt(
+        let prompt = w.ask(
             PromptLevel::Warning,
             question,
             Some(&detail),

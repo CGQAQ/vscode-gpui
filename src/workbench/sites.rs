@@ -58,6 +58,16 @@ pub(super) fn settle(app: WeakEntity<Workbench>, w: &Window, cx: &mut App) {
     homes.insert(w.window_handle().window_id(), app);
 }
 
+/// The workbenches of all windows.
+pub(super) fn homes(cx: &App) -> Vec<WeakEntity<Workbench>> {
+    let homes = cx.try_global::<Homes>().into_iter();
+    let mut homes: Vec<_> = homes.flat_map(|homes| homes.0.values().cloned()).collect();
+    homes.sort_by_key(|app| app.entity_id());
+    // The views of a workbench can have windows of their own.
+    homes.dedup_by_key(|app| app.entity_id());
+    homes
+}
+
 /// Follows a link that somebody clicked, from any part of a window.
 pub(crate) fn follow(link: &str, from: From, w: &mut Window, cx: &mut App) {
     let link = link.to_owned();
@@ -102,7 +112,7 @@ impl Workbench {
             return Task::ready(true);
         }
         let detail = rules::shown(&url);
-        let answer = w.prompt(PromptLevel::Info, QUESTION, Some(&detail), &ANSWERS, cx);
+        let answer = w.ask(PromptLevel::Info, QUESTION, Some(&detail), &ANSWERS, cx);
         cx.spawn(async move |app, cx| {
             match answer.await {
                 Ok(0) => {}

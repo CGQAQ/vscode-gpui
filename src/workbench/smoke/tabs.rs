@@ -26,9 +26,18 @@ pub(super) fn prepare(root: &Path) {
 /// The answers to the questions, in the order in which they are asked.
 pub(super) fn answer(n: usize, text: &str) -> usize {
     let (question, answer) = [
-        ("Save changes to 2 files?", 1),
-        ("Save changes to 2 files?", 0),
-        ("Save changes to 6 files?", 2),
+        (
+            "Do you want to save the changes to the following 2 files?",
+            1,
+        ),
+        (
+            "Do you want to save the changes to the following 2 files?",
+            0,
+        ),
+        (
+            "Do you want to save the changes to the following 6 files?",
+            2,
+        ),
     ][n];
     assert_eq!(text, question);
     answer

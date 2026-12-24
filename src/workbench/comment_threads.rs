@@ -566,7 +566,7 @@ impl Workbench {
             .map(|(label, _)| label.as_str())
             .chain(["Cancel"])
             .collect();
-        let prompt = window.prompt(
+        let prompt = window.ask(
             PromptLevel::Info,
             "Add Comment",
             Some("Choose a comment provider."),

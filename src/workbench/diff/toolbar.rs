@@ -3,7 +3,6 @@
 use super::{commands as ids, *};
 use crate::theme::Marks as _;
 use gpui::{AnyElement, Stateful, WeakEntity};
-use gpui_kit::component::native_menu::NativeMenu;
 
 pub(super) const PREVIOUS: char = '\u{eaa1}';
 pub(super) const NEXT: char = '\u{ea9a}';

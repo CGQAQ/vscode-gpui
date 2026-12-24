@@ -762,7 +762,7 @@ impl Workbench {
                 };
                 let sender = host.sender.clone();
                 let [question, details] = consent.text();
-                let prompt = window.prompt(
+                let prompt = window.ask(
                     PromptLevel::Info,
                     &question,
                     Some(&details),

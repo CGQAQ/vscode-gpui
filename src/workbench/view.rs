@@ -97,10 +97,7 @@ use gpui::{
     Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection, Stateful,
     WindowControlArea, div, px, relative, rgb, uniform_list,
 };
-use gpui_kit::component::{
-    input::{Editor, GutterStyle, Input, Redo, Undo},
-    tooltip::Tooltip,
-};
+use gpui_kit::component::input::{Editor, GutterStyle, Input, Redo, Undo};
 use view_locations::{Builtin, Side};
 
 fn row() -> Div {
@@ -297,7 +294,7 @@ fn label(text: impl Into<SharedString>) -> Div {
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .truncate()
-        .child(text.into())
+        .child(translated(text))
 }
 fn button(id: &'static str, text: &'static str, cx: &mut Context<Workbench>) -> Stateful<Div> {
     button_base(id, text, cx)
@@ -315,7 +312,7 @@ fn button_base(id: &'static str, text: &'static str, cx: &gpui::App) -> Stateful
         .rounded(px(2.))
         .hover(|s| s.bg(rgb(colors.button_hover)))
         .cursor_pointer()
-        .child(text)
+        .child(say(text))
 }
 fn list_row(ix: usize, selected: bool, colors: theme::Palette) -> Stateful<Div> {
     row()
@@ -675,7 +672,11 @@ impl Workbench {
             None => {
                 let actions = self.sidebar_actions(self.sidebar, Side::Primary, cx);
                 let (title, body) = self.side_body(self.sidebar, cx);
-                (title.to_owned(), None, actions, body)
+                let title = match self.sidebar.builtin() {
+                    Some(kind) if locale::foreign() => kind.title().to_uppercase(),
+                    _ => title.to_owned(),
+                };
+                (title, None, actions, body)
             }
         };
         col()
@@ -1651,7 +1652,7 @@ impl Workbench {
         let mut start = col()
             .gap(px(5.))
             .w(px(260.))
-            .child(div().text_size(px(18.)).mb(px(8.)).child("Start"));
+            .child(div().text_size(px(18.)).mb(px(8.)).child(say("Start")));
         for (id, symbol, text) in [
             (
                 new_file::LIST,
@@ -1693,7 +1694,7 @@ impl Workbench {
                     .cursor_pointer()
                     .hover(|s| s.underline())
                     .child(icon(symbol, 17., colors.link))
-                    .child(text)
+                    .child(say(text))
                     .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
             );
         }
@@ -1712,7 +1713,7 @@ impl Workbench {
                         .mt(px(17.))
                         .mb(px(3.))
                         .text_size(px(18.))
-                        .child("Recent"),
+                        .child(say("Recent")),
                 );
             }
             for (i, entry) in entries.into_iter().enumerate() {
@@ -1746,7 +1747,7 @@ impl Workbench {
         let mut shortcuts = col()
             .gap(px(13.))
             .flex_1()
-            .child(div().text_size(px(18.)).child("Keyboard Shortcuts"));
+            .child(div().text_size(px(18.)).child(say("Keyboard Shortcuts")));
         for (id, text, mac, windows) in [
             ("commands", "Show All Commands", "⇧ ⌘ P", "Ctrl Shift P"),
             ("quick", "Go to File", "⌘ P", "Ctrl P"),
@@ -1764,7 +1765,7 @@ impl Workbench {
                     .gap(px(16.))
                     .cursor_pointer()
                     .hover(|s| s.text_color(rgb(colors.bright)))
-                    .child(div().truncate().child(text))
+                    .child(div().truncate().child(say(text)))
                     .child(spacer())
                     .child(
                         row()
@@ -2282,7 +2283,7 @@ impl Workbench {
                     .overflow_y_scroll()
                     .pb(px(8.))
                     .text_color(rgb(colors.text))
-                    .child(picker.prompt().to_owned()),
+                    .child(translated(picker.prompt().to_owned())),
             );
         }
         picker_view = picker_view.child(

@@ -2668,6 +2668,9 @@ impl Host {
             if builtins.notebooks { "1" } else { "0" },
         );
         command.env("CODE_GPUI_BUILTIN_EXTENSIONS", builtins.bundled);
+        if let Some(locale) = crate::workbench::locale::for_host() {
+            command.env("CODE_GPUI_LOCALE", locale);
+        }
         let root = &workspace.root;
         command
             .env_remove("CODE_GPUI_WORKSPACE_FOLDERS")

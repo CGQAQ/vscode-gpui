@@ -251,7 +251,7 @@ impl Workbench {
             std::env::consts::OS,
             std::env::consts::ARCH,
         );
-        let answer = w.prompt(
+        let answer = w.ask(
             gpui::PromptLevel::Info,
             APP,
             Some(&details),

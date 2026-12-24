@@ -181,7 +181,7 @@ impl Workbench {
         let folder = self.workspace.project.description();
         let detail =
             format!("{folder}\n\n{details}\n\nChange this later with Manage Workspace Trust.");
-        let prompt = w.prompt(PromptLevel::Warning, question, Some(&detail), &buttons, cx);
+        let prompt = w.ask(PromptLevel::Warning, question, Some(&detail), &buttons, cx);
         self.trust.prompting = true;
         cx.spawn_in(w, async move |this, cx| {
             let choice = prompt.await;

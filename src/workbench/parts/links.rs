@@ -1,7 +1,7 @@
 //! Buttons and links that Tab reaches, and where their menus open.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 use gpui::{Div, InteractiveElement, Pixels, Point, ScrollHandle, Stateful};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,

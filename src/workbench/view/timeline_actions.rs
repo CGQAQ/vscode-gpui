@@ -1,5 +1,4 @@
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 use timeline::{Row, actions::Actions};
 
 const OPEN_COMMIT: &str = "Open Commit";

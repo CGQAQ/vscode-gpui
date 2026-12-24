@@ -63,8 +63,17 @@ fn label(item: &OwnedMenuItem) -> &str {
     }
 }
 
+/// The letter that opens a menu: the first one, or the one in brackets.
+fn letter_at(label: &str) -> usize {
+    let mut last = label.char_indices().rev();
+    match (last.next(), last.next(), last.next()) {
+        (Some((_, ')')), Some((at, _)), Some((_, '('))) => at,
+        _ => 0,
+    }
+}
+
 fn starts(label: &str, letter: char) -> bool {
-    label
+    label[letter_at(label)..]
         .chars()
         .next()
         .is_some_and(|first| first.to_lowercase().eq(letter.to_lowercase()))
@@ -157,17 +166,18 @@ pub(in crate::workbench) struct MenuBar {
     scrolls: RefCell<BTreeMap<Vec<usize>, ScrollHandle>>,
 }
 
+fn drawn_menus() -> Rc<[OwnedMenu]> {
+    // macOS shows the same menus at the top of the screen.
+    if cfg!(target_os = "macos") {
+        return Rc::default();
+    }
+    let menus = main_menu::menus(false).into_iter();
+    menus.map(gpui::Menu::owned).collect()
+}
+
 impl MenuBar {
     pub(in crate::workbench) fn new(cx: &mut Context<Workbench>) -> Self {
-        // macOS shows the same menus at the top of the screen.
-        let menus: Rc<[OwnedMenu]> = if cfg!(target_os = "macos") {
-            Rc::default()
-        } else {
-            main_menu::menus(false)
-                .into_iter()
-                .map(gpui::Menu::owned)
-                .collect()
-        };
+        let menus = drawn_menus();
         Self {
             fit: menus.len(),
             shown: menus.clone(),
@@ -270,7 +280,9 @@ fn fitting(menus: &[OwnedMenu], width: f32) -> usize {
     let fit = menus
         .iter()
         .take_while(|menu| {
-            used += menu.name.chars().count() as f32 * 7. + 16.;
+            let letters = menu.name.chars();
+            let wide = |letter: char| if letter < '\u{1100}' { 7. } else { 13. };
+            used += letters.map(wide).sum::<f32>() + 16.;
             used <= room
         })
         .count();
@@ -278,6 +290,15 @@ fn fitting(menus: &[OwnedMenu], width: f32) -> usize {
 }
 
 impl Workbench {
+    /// The menus have other texts in another language.
+    pub(in crate::workbench) fn reload_menus(&mut self) {
+        let bar = &mut self.menu_bar;
+        bar.menus = drawn_menus();
+        bar.shown = bar.menus.clone();
+        bar.fit = bar.menus.len();
+        bar.trail = None;
+    }
+
     fn menu_bar_shown(&self, full_screen: bool) -> bool {
         match self.menu_bar.mode {
             Mode::Visible => true,
@@ -644,7 +665,7 @@ impl Workbench {
             .unwrap_or(colors.title_text);
         let name = menu.name.clone();
         let spoken = if name.is_empty() {
-            "Application Menu".into()
+            translated("Application Menu")
         } else {
             name.clone()
         };
@@ -1014,9 +1035,10 @@ impl Workbench {
 
 /// The name with a line under its first letter, which opens it.
 fn underlined(name: &str) -> gpui::StyledText {
-    let first = name.chars().next().map_or(0, char::len_utf8);
+    let at = letter_at(name);
+    let size = name[at..].chars().next().map_or(0, char::len_utf8);
     gpui::StyledText::new(SharedString::from(name.to_owned())).with_highlights([(
-        0..first,
+        at..at + size,
         gpui::HighlightStyle {
             underline: Some(gpui::UnderlineStyle {
                 thickness: px(1.),

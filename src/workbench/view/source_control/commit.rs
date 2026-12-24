@@ -9,7 +9,6 @@ use crate::workbench::source_control::{
     staging::{self, Act},
     syncing::Next,
 };
-use gpui_kit::component::native_menu::NativeMenu;
 
 const DISCARD: char = '\u{eae2}';
 const CLOUD_UPLOAD: char = '\u{eac3}';

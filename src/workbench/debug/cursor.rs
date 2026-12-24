@@ -1,7 +1,6 @@
 //! A native context menu can outlive the selected thread, source or pause.
 //! Capture its exact target and revalidate before sending a DAP operation.
 use super::*;
-use gpui_kit::component::native_menu::NativeMenu;
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]

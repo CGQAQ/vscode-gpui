@@ -441,7 +441,9 @@ Comment bodies and submissions are limited to 65,536 UTF-16 code units. Longer b
 
 The host supplies `vscode.env.language` at startup and loads declared `vscode.l10n` bundles before extension code runs. The [localization service](src/localization.mjs) resolves `bundle.l10n.<locale>.json` beneath the extension’s `l10n` directory. If the regional file is missing, the base language can supply the messages. Code OSS retains the requested regional URI in `vscode.l10n.uri`. Manifest labels use `package.nls.json` with an optional locale-specific overlay.
 
-An enabled extension can contribute a local language pack for a built-in extension. Only its runtime `contents.bundle` translations apply. The workbench reads regular files within the contributing extension’s directory and rejects symbolic links. Individual files are limited to 2 MiB and runtime bundles share a 32 MiB input budget per host.
+An enabled extension can contribute a local language pack. Its `contents.package` replaces the overlay of the extension that the pack names, and its `contents.bundle` translates messages of built-in extensions. The workbench reads regular files within the contributing extension’s directory and rejects symbolic links. Individual files are limited to 2 MiB and runtime bundles share a 32 MiB input budget per host.
+
+The app itself reads the translations with the id `vscode` from a pack. A pack knows a text by its name in Code OSS, so [a table](../src/workbench/locale/words.json) has the names of all texts in `src` that Code OSS writes in the same words. Run `npm run words --prefix host` after changing texts of the app or the pinned Code OSS release. A text that is missing in the table stays in English. Texts reach the user through `say` and `phrase` in [the locale module](../src/workbench/locale.rs), which menus, hints of buttons, questions and messages use on their own.
 
 ### Extension messages
 

@@ -1,12 +1,12 @@
 //! The outline of a notebook. The Outline view, the breadcrumbs, Go to Symbol
 //! and the headings that stay in view use the same entries.
 use super::*;
+use crate::workbench::locale::NativeMenu;
 pub(in crate::workbench) mod entries;
 use crate::host::{Symbol, notebook::CellSymbols};
 use document::Pos;
 use entries::{CODE, HEADING, Part, TEXT, at_cell, cell_at};
 use gpui::{Pixels, Point};
-use gpui_kit::component::native_menu::NativeMenu;
 use std::rc::Rc;
 
 /// As long as VS Code waits after a change.

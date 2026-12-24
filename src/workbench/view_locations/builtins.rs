@@ -35,14 +35,14 @@ impl Builtin {
     }
 
     pub fn title(self) -> &'static str {
-        match self {
+        say(match self {
             Self::Explorer => "Explorer",
             Self::Search => "Search",
             Self::Git => "Source Control",
             Self::Debug => "Run and Debug",
             Self::Extensions => "Extensions",
             Self::Testing => "Testing",
-        }
+        })
     }
 
     pub fn sidebar(self) -> Sidebar {

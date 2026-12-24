@@ -2,7 +2,6 @@
 use super::*;
 use arrangement::{ActivityBar, ICONS_COMPACT, ICONS_DEFAULT};
 use gpui::App;
-use gpui_kit::component::native_menu::NativeMenu;
 use parts::{Container, Items, run};
 use view_locations::{Side, Stack};
 
@@ -167,7 +166,10 @@ impl Workbench {
             Container::Views(id) => return self.stack_look(id, cx),
         };
         let (title, badge) = match container {
-            Container::Side(side) => (self.side_title(title, *side), self.side_badge(*side)),
+            Container::Side(side) => {
+                let title = say(&title).to_owned();
+                (self.side_title(title, *side), self.side_badge(*side))
+            }
             Container::Views(_) => (title, None),
         };
         Look {

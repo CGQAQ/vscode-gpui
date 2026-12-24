@@ -144,7 +144,7 @@ impl Workbench {
         let prompt = (operation == Operation::Revert).then(|| {
             let detail = format!("{}\n{}\nReplace only this change on disk with the index version. Staged changes will be kept.",
                 path.to_string_lossy().escape_debug(), request.selection.description(false));
-            w.prompt(PromptLevel::Warning, if line { "Revert selected line?" } else { "Revert current hunk?" },
+            w.ask(PromptLevel::Warning, if line { "Revert selected line?" } else { "Revert current hunk?" },
                 Some(&detail), &["Cancel","Revert"], cx)
         });
         self.git_update = Some(path.clone());
