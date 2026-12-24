@@ -109,10 +109,13 @@ mod negotiate;
 mod new_file;
 mod notebook;
 mod notices;
+mod offers;
 mod open_editors;
 mod outline;
 mod output;
+mod page_keys;
 mod page_reload;
+mod page_searches;
 mod panel_position;
 mod parts;
 mod paste;
@@ -138,6 +141,7 @@ pub(crate) use diff::commands::key_context as diff_key_context;
 pub(crate) use diff::many::commands::key_context as multi_diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
 pub use notebook::is_repl_command;
+pub use page_keys::bind as bind_page_keys;
 pub use readonly::Reason as ReadonlyReason;
 pub use saving::tidy::Step as TidyStep;
 pub(crate) use source_control::api::Call as GitCall;
@@ -1007,6 +1011,106 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (menus::shortcuts::DEFINE, "Define Keybinding", "cmd-k cmd-k"),
+    (
+        "keybindings.editor.defineKeybinding",
+        "Keyboard Shortcuts: Change Keybinding...",
+        "",
+    ),
+    (
+        "keybindings.editor.addKeybinding",
+        "Keyboard Shortcuts: Add Keybinding...",
+        "",
+    ),
+    (
+        "keybindings.editor.defineWhenExpression",
+        "Keyboard Shortcuts: Change When Expression",
+        "",
+    ),
+    (
+        "keybindings.editor.acceptWhenExpression",
+        "Keyboard Shortcuts: Accept When Expression",
+        "",
+    ),
+    (
+        "keybindings.editor.rejectWhenExpression",
+        "Keyboard Shortcuts: Cancel When Expression",
+        "",
+    ),
+    (
+        "keybindings.editor.removeKeybinding",
+        "Keyboard Shortcuts: Remove Keybinding",
+        "",
+    ),
+    (
+        "keybindings.editor.resetKeybinding",
+        "Keyboard Shortcuts: Reset Keybinding",
+        "",
+    ),
+    (
+        "keybindings.editor.searchKeybindings",
+        "Keyboard Shortcuts: Focus Search",
+        "",
+    ),
+    (
+        "keybindings.editor.focusKeybindings",
+        "Keyboard Shortcuts: Focus List",
+        "",
+    ),
+    (
+        "keybindings.editor.clearSearchResults",
+        "Keyboard Shortcuts: Clear Search Results",
+        "",
+    ),
+    (
+        "keybindings.editor.clearSearchHistory",
+        "Preferences: Clear Keyboard Shortcuts Search History",
+        "",
+    ),
+    (
+        "keybindings.editor.recordSearchKeys",
+        "Keyboard Shortcuts: Record Keys",
+        "",
+    ),
+    (
+        "keybindings.editor.toggleSortByPrecedence",
+        "Keyboard Shortcuts: Sort by Precedence (Highest first)",
+        "",
+    ),
+    (
+        "keybindings.editor.showConflicts",
+        "Keyboard Shortcuts: Show Same Keybindings",
+        "",
+    ),
+    (
+        "keybindings.editor.copyKeybindingEntry",
+        "Keyboard Shortcuts: Copy",
+        "",
+    ),
+    (
+        "keybindings.editor.copyCommandKeybindingEntry",
+        "Keyboard Shortcuts: Copy Command ID",
+        "",
+    ),
+    (
+        "keybindings.editor.copyCommandTitle",
+        "Keyboard Shortcuts: Copy Command Title",
+        "",
+    ),
+    (
+        "keybindings.editor.showDefaultKeybindings",
+        "Keyboard Shortcuts: Show System Keybindings",
+        "",
+    ),
+    (
+        "keybindings.editor.showExtensionKeybindings",
+        "Keyboard Shortcuts: Show Extension Keybindings",
+        "",
+    ),
+    (
+        "keybindings.editor.showUserKeybindings",
+        "Keyboard Shortcuts: Show User Keybindings",
+        "",
+    ),
     ("deleteInsideWord", "Delete Word", ""),
     (
         "editor.action.moveCarretLeftAction",
@@ -6453,6 +6557,7 @@ pub struct Workbench {
     editor_types: Vec<host::EditorType>,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
+    searches: page_searches::Searches,
     scroll_lock: scroll_lock::ScrollLock,
     detection: detection::Detection,
     sashes: view::sash::Sashes,
@@ -6753,6 +6858,7 @@ impl Workbench {
             editor_types: vec![],
             navigation: Default::default(),
             tab_focus: Default::default(),
+            searches: Default::default(),
             signals: Default::default(),
             accessible: Default::default(),
             reading: Default::default(),
@@ -7187,6 +7293,7 @@ impl Workbench {
             settings::files::PAGE => self.show_preferences(window, cx),
             menus::shortcuts::OPEN => self.show_shortcuts(window, cx),
             menus::shortcuts::DEFINE => self.define_shortcut(window, cx),
+            id if menus::shortcuts::handles(id) => self.shortcuts_command(id, window, cx),
             id if menus::shortcuts::inspect::handles(id) => {
                 self.inspect_key_mappings(id, window, cx);
             }

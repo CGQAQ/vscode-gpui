@@ -622,6 +622,8 @@ impl Workbench {
                 menu = self.comparison_menu(menu);
             } else if let Some(page) = self.active_multi_diff() {
                 menu = self.comparison_menu(page.menu(menu));
+            } else if self.active_shortcuts().is_some() {
+                menu = shortcuts::title_menu(menu.separator());
             } else if self.active_merge().is_some() {
                 menu = self.merge_menu(menu);
             } else {
@@ -1007,7 +1009,7 @@ impl Workbench {
         } else if self.search.focused(window, cx)
             || self.find_field(window, cx).is_some()
             || matches!(self.tabs.get(self.active), Some(Tab::Settings(page)) if page.input_focused(window,cx))
-            || matches!(self.tabs.get(self.active), Some(Tab::Shortcuts(page)) if page.query.focus_handle(cx).is_focused(window))
+            || matches!(self.tabs.get(self.active), Some(Tab::Shortcuts(page)) if page.typing(window, cx))
             || matches!(self.tabs.get(self.active), Some(Tab::Search(page)) if page.search.focused(window, cx))
             || matches!(self.tabs.get(self.active), Some(Tab::Profiles(page)) if page.typing(window, cx))
             || (self.tab_open(Bottom::Problems)
@@ -1348,6 +1350,9 @@ impl Workbench {
             };
             if in_book && let Some((_, keys)) = notebook::listed(os).find(|(_, keys)| same(keys)) {
                 window.dispatch_action(Box::new(notebook::Pressed(keys)), cx);
+                return true;
+            }
+            if self.page_chord(same, window, cx) {
                 return true;
             }
             for &(id, _, keys) in COMMANDS {

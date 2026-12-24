@@ -369,6 +369,8 @@ export const probes = [
     'Verified the preview of color themes, light and dark themes by command and by the system, theme files from settings and from the editor, and a default formatter for a language.'],
   ['settings', 'PROFILES', 'windows/probe/profiles.rs',
     'Verified new, copied and temporary profiles, their settings in windows and extensions, folders that remember them, a new name, deletion after a question, and a profile named at the start.'],
+  ['settings', 'SHORTCUTS_PAGE', 'smoke/shortcuts_page.rs',
+    'Verified the commands of Keyboard Shortcuts: another key, conditions with names, recorded searches, precedence, sources, copies, the menu of a row and earlier searches.'],
   ['settings', 'SHORTCUTS', 'menus/user/shortcuts/probe.rs',
     'Verified keyboard capture, conflict review, cancellation, stale write protection, immediate chord dispatch and reset.'],
   // languages

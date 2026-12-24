@@ -6,12 +6,9 @@ fn row(id: &str, keys: &str) -> Row {
     Row {
         title: "Example".into(),
         id: id.into(),
-        when: String::new(),
-        args: None,
         source: "Default".into(),
         strokes: parse_strokes(keys, MAC).unwrap_or_default(),
-        slot: None,
-        removed: false,
+        ..Default::default()
     }
 }
 
@@ -61,9 +58,6 @@ fn detects_both_prefix_directions_and_excludes_unrelated_or_disabled_keys() {
     );
     assert_eq!(chord.conflict(&chord.strokes), Some("Same shortcut"));
     assert!(chord.conflict(&row("z", "cmd-k cmd-t").strokes).is_none());
-    assert!(chord.matches("@key:cmd+k", MAC));
-    assert!(chord.matches("editor @source:default @command:y", MAC));
-    assert!(!chord.matches("@source:user", MAC));
     single.removed = true;
     assert!(single.conflict(&chord.strokes).is_none());
     assert!(row("unbound", "").conflict(&chord.strokes).is_none());
@@ -78,7 +72,12 @@ fn rebinding_moves_only_selected_user_rule_to_last_preserving_bytes() -> Result<
     let file = Profile::read(path.clone())?;
     let mut target = row("demo", "cmd-d");
     target.slot = Some(0);
-    let map = file.save(&target, &Edit::Assign("cmd+k x".into()), MAC)?;
+    let map = file.save(
+        &target,
+        &Edit::Assign("cmd+k x".into()),
+        &Keys::default(),
+        MAC,
+    )?;
     let output = fs::read_to_string(&path)?;
     assert!(output.starts_with("\u{feff}[\r\n// lead,"));
     assert!(output.contains("/* nested */") && output.contains("/* comma, */"));
@@ -96,8 +95,12 @@ fn native_edit_creates_scoped_removal_then_reset_restores_defaults() -> Result<(
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("profile/keybindings.json");
     let target = row("wrap", "alt-z");
-    let map =
-        Profile::read(path.clone())?.save(&target, &Edit::Assign("cmd+k cmd+t".into()), MAC)?;
+    let map = Profile::read(path.clone())?.save(
+        &target,
+        &Edit::Assign("cmd+k cmd+t".into()),
+        &Keys::default(),
+        MAC,
+    )?;
     assert_eq!(
         map.blocked(&Keys::default(), |k| k == target.strokes),
         Some(1)
@@ -111,7 +114,10 @@ fn native_edit_creates_scoped_removal_then_reset_restores_defaults() -> Result<(
     );
     let file = Profile::read(path.clone())?;
     assert_eq!(file.for_command("wrap"), vec![0, 1]);
-    assert!(file.save(&target, &Edit::Reset, MAC)?.is_empty());
+    assert!(
+        file.save(&target, &Edit::Reset, &Keys::default(), MAC)?
+            .is_empty()
+    );
     assert!(Profile::read(path)?.entries.is_empty());
     Ok(())
 }
@@ -124,10 +130,13 @@ fn scoped_extension_arguments_survive_and_unknown_conditions_are_refused() -> Re
     ext.args = Some(json!({"mode":"chord"}));
     ext.when = "editorTextFocus && !demo.disabled".into();
     let file = Profile::read(path.clone())?;
-    assert!(file.save(&ext, &Edit::Assign("cmd+j".into()), MAC).is_err());
+    assert!(
+        file.save(&ext, &Edit::Assign("cmd+j".into()), &Keys::default(), MAC)
+            .is_err()
+    );
     assert!(!path.exists());
     ext.when = "editorTextFocus && !editorReadonly".into();
-    let map = file.save(&ext, &Edit::Assign("cmd+j".into()), MAC)?;
+    let map = file.save(&ext, &Edit::Assign("cmd+j".into()), &Keys::default(), MAC)?;
     assert!(
         map.matched(
             &Keys {
@@ -152,6 +161,55 @@ fn scoped_extension_arguments_survive_and_unknown_conditions_are_refused() -> Re
 }
 
 #[test]
+fn another_key_and_another_condition_keep_the_rest_of_a_rule() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("keybindings.json");
+    let names = Keys::default();
+    let edit = |row: &Row, edit: Edit| -> Result<Value> {
+        Profile::read(path.clone())?.save(row, &edit, &names, MAC)?;
+        crate::jsonc::jsonc(&fs::read_to_string(&path)?)
+    };
+    let mut ext = row("demo.command", "cmd-k x");
+    ext.args = Some(json!({"mode":"chord"}));
+    ext.when = "editorTextFocus".into();
+    let mut rule = json!({
+        "command":"demo.command", "key":"cmd+j", "when":"editorTextFocus", "args":{"mode":"chord"}
+    });
+    assert_eq!(edit(&ext, Edit::Add("cmd+j".into()))?, json!([rule]));
+
+    // The rule changes in place, with its comments.
+    let text = r#"[{"command":"demo.command", /* mine */ "key":"cmd+j",
+        "when":"editorTextFocus", "args":{"mode":"chord"}}, {"command":"save","key":"cmd+j"}]"#;
+    fs::write(&path, text)?;
+    ext.slot = Some(0);
+    let found = edit(&ext, Edit::When("isMac && !editorReadonly".into()))?;
+    rule["when"] = json!("isMac && !editorReadonly");
+    let other = json!({"command":"save","key":"cmd+j"});
+    assert_eq!(found, json!([rule, other]));
+    let changed = fs::read_to_string(&path)?;
+    assert_eq!(
+        changed,
+        text.replace("editorTextFocus", "isMac && !editorReadonly")
+    );
+    rule.as_object_mut().unwrap().remove("when");
+    assert_eq!(edit(&ext, Edit::When(String::new()))?, json!([rule, other]));
+    assert!(fs::read_to_string(&path)?.contains("/* mine */"));
+    for wrong in ["isMac &&", "demo.unknown"] {
+        assert!(edit(&ext, Edit::When(wrong.into())).is_err(), "{wrong}");
+    }
+
+    // A default shortcut gets a rule, and one that takes the old one away.
+    fs::write(&path, "[]")?;
+    let found = edit(&row("wrap", "alt-z"), Edit::When("isMac".into()))?;
+    let removal = json!({"command":"-wrap","key":"alt+z"});
+    assert_eq!(
+        found,
+        json!([removal, {"command":"wrap","key":"alt+z","when":"isMac"}])
+    );
+    Ok(())
+}
+
+#[test]
 fn reset_resolves_aliases_and_preserves_unrelated_or_unrecognized_entries() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("keybindings.json");
@@ -162,7 +220,7 @@ fn reset_resolves_aliases_and_preserves_unrelated_or_unrecognized_entries() -> R
     ]"#;
     fs::write(&path, text)?;
     let file = Profile::read(path.clone())?;
-    file.save(&row("save", "cmd-s"), &Edit::Reset, MAC)?;
+    file.save(&row("save", "cmd-s"), &Edit::Reset, &Keys::default(), MAC)?;
     let text = fs::read_to_string(path)?;
     assert!(text.contains("/* leave */") && text.contains("// keep me"));
     assert_eq!(crate::jsonc::jsonc(&text)?, json!([{"unsupported":"x]y"}]));
@@ -175,7 +233,9 @@ fn no_overwrite_on_stale_new_malformed_or_linked_profiles() -> Result<()> {
     let path = dir.path().join("keybindings.json");
     let first = Profile::read(path.clone())?;
     fs::write(&path, "[]")?;
-    let save = |profile: &Profile| profile.save(&row("save", "cmd-s"), &Edit::Remove, MAC);
+    let save = |profile: &Profile| {
+        profile.save(&row("save", "cmd-s"), &Edit::Remove, &Keys::default(), MAC)
+    };
     assert!(save(&first).is_err());
     let second = Profile::read(path.clone())?;
     fs::write(&path, "[bad")?;
@@ -201,9 +261,12 @@ fn hidden_rules_are_never_silently_deleted_by_reset() -> Result<()> {
     fs::write(&path, text)?;
     let file = Profile::read(path.clone())?;
     let target = row("save", "cmd-s");
-    assert!(file.save(&target, &Edit::Reset, MAC).is_err());
+    assert!(
+        file.save(&target, &Edit::Reset, &Keys::default(), MAC)
+            .is_err()
+    );
     assert_eq!(fs::read_to_string(&path)?, text);
-    file.save(&target, &Edit::Remove, MAC)?;
+    file.save(&target, &Edit::Remove, &Keys::default(), MAC)?;
     let updated = Profile::read(path)?;
     assert_eq!(updated.entries[..2], file.entries);
     Ok(())

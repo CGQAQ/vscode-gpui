@@ -262,9 +262,16 @@ const SHORTCUTS: &str = "\
 
 This page lists all commands and their keys. Type a word in the field at the top to find a command.
 
-- From the field to the list: down arrow
-- Change the key of the command: Enter
-- Take the key away: Delete
+- To the search field: {keybindings.editor.searchKeybindings}
+- From the field to the list: {keybindings.editor.focusKeybindings}
+- Search for keys that you press: {keybindings.editor.recordSearchKeys}
+- Earlier searches: up arrow in the field
+- Change the key of the command: {keybindings.editor.defineKeybinding}
+- Give the command another key: {keybindings.editor.addKeybinding}
+- Change when the key works: {keybindings.editor.defineWhenExpression}
+- Take the key away: {keybindings.editor.removeKeybinding}
+- Copy the command with its key: {keybindings.editor.copyKeybindingEntry}
+- All of this as a menu: Shift+F10
 - Leave without a change: Escape";
 
 const VIEW: &str = "\

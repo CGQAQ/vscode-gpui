@@ -263,7 +263,7 @@ pub(super) async fn exercise(
     open(cx);
     run(cx, KEYS);
     wait_for!(|app: &Workbench, _: &App| matches!(&app.tabs[app.active],
-        Tab::Shortcuts(page) if page.shown() == ["look.hidden", "look.hello"]));
+        Tab::Shortcuts(page) if page.shown() == ["look.hello", "look.hidden"]));
     draw(cx, "extension-page-shortcuts");
     assert_eq!(requests(), Vec::<String>::new());
 

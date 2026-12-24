@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.551.0
+
+**Every action on the Keyboard Shortcuts page is a command**, with the names, keys and conditions of VS Code. Give them other keys, take a key away, or run them from an extension.
+
+Change the condition of a shortcut in its row with Ctrl+K Ctrl+E, or ⌘K ⌘E on macOS. The names that a condition can use are offered while you write. Ctrl+K Ctrl+A records one more key for a command.
+
+Search for keys that you press with Alt+K, or ⌥⌘K. **Sort by Precedence** with Alt+P, or ⌥⌘P, shows which of several shortcuts with the same keys runs.
+
+A right click on a shortcut, or Shift+F10, shows a menu: copy the shortcut, its command or its title, change or reset it, and show others with the same keys. The **…** button of the page shows the shortcuts of the system, of extensions, or your own.
+
+The search understands `@command:`, `@keybinding:`, `@source:`, `@ext:` and `+when:`. Earlier searches come back with Up. The palette has **Preferences: Clear Keyboard Shortcuts Search History**.
+
+`workbench.action.openGlobalKeybindings` takes a text to search for.
+
+Fixed: recorded shortcuts were written as `ctrl+alt+shift+f8`. Now it is `ctrl+shift+alt+f8`, as VS Code does it.
+
 ## 0.550.0
 
 On macOS, **Terminal: Copy Selection as HTML** and **Copy Output as HTML** keep the colors, and programs that can't show them get the plain text. Before, both copied the source of the page.

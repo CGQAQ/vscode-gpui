@@ -279,6 +279,7 @@ fn main() -> Result<()> {
                 bind(&key, id, Some("CodeTextEditor > Input"), cx);
             }
             workbench::bind_notebook_keys(cx);
+            workbench::bind_page_keys(cx);
             // These come after the keys of an editor, to win over them.
             for &(id, _, key) in COMMANDS {
                 if let Some(context) = workbench::merge_key_context(id) {

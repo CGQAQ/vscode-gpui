@@ -189,13 +189,8 @@ mod tests {
         let os = OperatingSystem::Windows;
         let row = |id: &str, keys: &str| Row {
             id: id.into(),
-            title: String::new(),
-            source: String::new(),
             strokes: parse_strokes(keys, os).unwrap_or_default(),
-            when: String::new(),
-            args: None,
-            slot: None,
-            removed: false,
+            ..Default::default()
         };
         let rows = [
             row("settings", "ctrl-,"),

@@ -102,20 +102,37 @@ impl Profile {
             .collect()
     }
 
-    fn edited(&self, row: &Row, edit: &Edit, os: OperatingSystem) -> Result<String> {
+    /// `names` has what a condition can ask for.
+    fn edited(&self, row: &Row, edit: &Edit, names: &Keys, os: OperatingSystem) -> Result<String> {
         ensure!(
-            !row.id.is_empty() && !row.id.starts_with('-') || !matches!(edit, Edit::Assign(_)),
+            !row.id.is_empty() && !row.id.starts_with('-')
+                || matches!(edit, Edit::Remove | Edit::Reset),
             "This rule can only be edited in JSON."
         );
+        let mut replace = None;
         let mut delete = Vec::new();
         let mut append = Vec::new();
-        let mut add_binding = |value: Value| -> Result<()> {
-            let rule = Rule::parse(&value, os)
+        let binding = |key: &str, when: &str| {
+            let mut binding = json!({"command": row.id, "key": key});
+            if !when.is_empty() {
+                binding["when"] = json!(when);
+            }
+            if let Some(args) = &row.args {
+                binding["args"] = args.clone();
+            }
+            binding
+        };
+        let check = |value: &Value| -> Result<()> {
+            let rule = Rule::parse(value, os)
                 .context("Unsupported shortcut or condition. Edit in JSON.")?;
             ensure!(
-                rule.when.as_ref().is_none_or(supported),
+                (rule.when.as_ref()).is_none_or(|when| supported(when, names)),
                 "Unsupported condition. Edit in JSON."
             );
+            Ok(())
+        };
+        let mut add_binding = |value: Value| -> Result<()> {
+            check(&value)?;
             append.push(value.to_string());
             Ok(())
         };
@@ -130,6 +147,16 @@ impl Profile {
                 );
             }
             (Edit::Remove, Some(index)) => delete.push(index),
+            (Edit::When(when), Some(index)) => {
+                let entry = &self.text[self.slots[index].span.clone()];
+                let updated = match when.is_empty() {
+                    true => settings::without(entry, "when")?,
+                    false => settings::updated(entry, "when", &json!(when))?,
+                };
+                check(&jsonc(&updated)?)?;
+                replace = Some((index, updated));
+            }
+            (Edit::Add(key), _) => add_binding(binding(key, &row.when))?,
             (Edit::Assign(key), Some(index)) => {
                 let entry = &self.text[self.slots[index].span.clone()];
                 let updated = settings::updated(entry, "key", &json!(key))?;
@@ -140,15 +167,13 @@ impl Profile {
                 delete.push(index);
                 append.push(updated);
             }
-            (Edit::Remove | Edit::Assign(_), None) => {
-                let mut binding = json!({"command":row.id});
-                if !row.when.is_empty() {
-                    binding["when"] = json!(row.when);
-                }
+            (Edit::Remove | Edit::Assign(_) | Edit::When(_), None) => {
                 if !row.strokes.is_empty() {
-                    let mut removal = binding.clone();
-                    removal["command"] = json!(format!("-{}", row.id));
-                    removal["key"] = json!(key_text(&row.strokes, os));
+                    let mut removal = json!({"command": format!("-{}", row.id)});
+                    if !row.when.is_empty() {
+                        removal["when"] = json!(row.when);
+                    }
+                    removal["key"] = json!(json_keys(&row.strokes, os));
                     let parsed = Rule::parse(&removal, os)
                         .context("Cannot disable this shortcut automatically. Edit in JSON.")?;
                     ensure!(
@@ -157,17 +182,17 @@ impl Profile {
                     );
                     add_binding(removal)?;
                 }
-                if let Edit::Assign(key) = edit {
-                    binding["key"] = json!(key);
-                    if let Some(args) = &row.args {
-                        binding["args"] = args.clone();
+                match edit {
+                    Edit::Assign(key) => add_binding(binding(key, &row.when))?,
+                    Edit::When(when) => {
+                        add_binding(binding(&json_keys(&row.strokes, os), when))?;
                     }
-                    add_binding(binding)?;
+                    _ => {}
                 }
             }
         }
         ensure!(
-            !append.is_empty() || !delete.is_empty(),
+            !append.is_empty() || !delete.is_empty() || replace.is_some(),
             "No changes to save"
         );
         let mut changes = Vec::new();
@@ -182,7 +207,13 @@ impl Profile {
                 }
             } else {
                 last = Some(slot);
-                expected.push(self.entries[index].clone());
+                expected.push(match &replace {
+                    Some((at, updated)) if *at == index => {
+                        changes.push((slot.span.clone(), updated.clone()));
+                        jsonc(updated)?
+                    }
+                    _ => self.entries[index].clone(),
+                });
             }
         }
         ensure!(
@@ -228,8 +259,14 @@ impl Profile {
         Ok(next)
     }
 
-    pub(super) fn save(&self, row: &Row, edit: &Edit, os: OperatingSystem) -> Result<Bindings> {
-        let next = self.edited(row, edit, os)?;
+    pub(super) fn save(
+        &self,
+        row: &Row,
+        edit: &Edit,
+        names: &Keys,
+        os: OperatingSystem,
+    ) -> Result<Bindings> {
+        let next = self.edited(row, edit, names, os)?;
         let parent = self.path.parent().context("Missing profile directory")?;
         ensure!(
             !parent.is_symlink() && !self.path.is_symlink(),
@@ -251,12 +288,14 @@ impl Profile {
     }
 }
 
-pub(super) fn supported(expr: &Predicate) -> bool {
+pub(super) fn supported(expr: &Predicate, names: &Keys) -> bool {
     use Predicate::*;
     match expr {
-        Identifier(k) | Equal(k, _) | NotEqual(k, _) => Keys::default().get(k).is_some(),
-        Not(a) => supported(a),
-        And(a, b) | Or(a, b) => supported(a) && supported(b),
+        Identifier(k) | Equal(k, _) | NotEqual(k, _) => {
+            names.get(&k.replace("_dot_", ".")).is_some()
+        }
+        Not(a) => supported(a, names),
+        And(a, b) | Or(a, b) => supported(a, names) && supported(b, names),
         Descendant(..) => false,
     }
 }

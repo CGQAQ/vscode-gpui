@@ -2825,6 +2825,7 @@ impl Render for Workbench {
                     app.comparison_action(false, w, cx);
                 }),
             )
+            .on_action(cx.listener(Self::page_key))
             .on_action(cx.listener(Self::find_by_action))
             .on_action(cx.listener(Self::tab_action))
             .on_action(cx.listener(Self::group_action))

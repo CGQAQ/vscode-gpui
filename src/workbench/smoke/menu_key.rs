@@ -9,7 +9,13 @@ static OPENED: Mutex<Vec<(String, Point<Pixels>)>> = Mutex::new(Vec::new());
 
 /// Whether a menu must not open, because this check asks for it.
 pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
-    let probes = ["ACCOUNTS", "KEY_MENUS", "MENU_KEY", "VIEW_KEYS"];
+    let probes = [
+        "ACCOUNTS",
+        "KEY_MENUS",
+        "MENU_KEY",
+        "SHORTCUTS_PAGE",
+        "VIEW_KEYS",
+    ];
     let is_set = |name| std::env::var_os(format!("CODE_GPUI_{name}_PROBE")).is_some();
     let active = probes.into_iter().any(is_set);
     if active {

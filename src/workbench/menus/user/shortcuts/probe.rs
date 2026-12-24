@@ -7,6 +7,37 @@ use std::{fs, sync::OnceLock};
 
 pub(in crate::workbench) static PROFILE: OnceLock<PathBuf> = OnceLock::new();
 
+impl Page {
+    /// What the page waits for.
+    pub(in crate::workbench) fn state(&self, cx: &App) -> String {
+        match &self.mode {
+            Mode::Browse => "browse".into(),
+            Mode::Listen => "listen".into(),
+            Mode::Capture { add: true } => "add".into(),
+            Mode::Capture { .. } => "change".into(),
+            Mode::Review(_) => "review".into(),
+            Mode::When(when) => {
+                let offers = when.offers.as_ref().map(|offers| {
+                    let (items, selected) = offers.shown();
+                    format!(" > {}", items[selected])
+                });
+                format!("when {}{}", when.text(cx), offers.unwrap_or_default())
+            }
+        }
+    }
+
+    /// The keys, the command, the condition and the source of each row.
+    pub(in crate::workbench) fn lines(&self, cx: &App) -> Vec<String> {
+        let os = cx.platform_info().os;
+        let line = |row: &Row| {
+            let keys = json_keys(&row.strokes, os);
+            let line = [&*keys, &*row.id, &*row.when, &*row.source].join(" ");
+            line.split_whitespace().collect::<Vec<_>>().join(" ")
+        };
+        self.filtered.iter().map(|&i| line(&self.rows[i])).collect()
+    }
+}
+
 pub(in crate::workbench) fn exercise(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,

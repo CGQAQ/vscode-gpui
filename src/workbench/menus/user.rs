@@ -100,6 +100,16 @@ fn normalized(value: &str) -> String {
     value.replace('.', "_dot_")
 }
 
+// GPUI understands the boolean/equality subset of VS Code when expressions.
+// Keep extensions' own conditions in Code OSS.
+fn condition(text: &str) -> Option<Predicate> {
+    let expr = normalized(text)
+        .replace(['\'', '"'], "")
+        .replace("===", "==")
+        .replace("!==", "!=");
+    Predicate::parse(&expr).ok()
+}
+
 impl Rule {
     fn parse(value: &Value, os: OperatingSystem) -> Option<Self> {
         let id = value.get("command")?.as_str()?;
@@ -118,15 +128,7 @@ impl Rule {
         let when = match value.get("when") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) if s.trim().is_empty() => None,
-            Some(Value::String(s)) if s.len() <= 512 => {
-                // GPUI understands the boolean/equality subset of VS Code
-                // when expressions. Keep extensions' own conditions in Code OSS.
-                let expr = normalized(s)
-                    .replace(['\'', '"'], "")
-                    .replace("===", "==")
-                    .replace("!==", "!=");
-                Some(Predicate::parse(&expr).ok()?)
-            }
+            Some(Value::String(s)) if s.len() <= 512 => Some(condition(s)?),
             _ => return None,
         };
         let removes_default = remove && default_matches(&shortcut, os);
@@ -377,6 +379,7 @@ impl Keys {
                 .chain(wb.halves_context())
                 .chain(wb.guides_context())
                 .chain(wb.playground_context(window, cx))
+                .chain(wb.shortcut_context(window, cx))
                 .collect(),
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),
@@ -645,6 +648,16 @@ impl Keys {
     pub(in crate::workbench) fn known<'a>(&self, keys: &'a [String]) -> Vec<&'a str> {
         let keys = keys.iter().map(String::as_str);
         keys.filter(|key| self.get(key).is_some()).collect()
+    }
+
+    /// Whether the condition of a built-in key holds.
+    pub(in crate::workbench) fn allows(&self, when: &str) -> bool {
+        condition(when).is_some_and(|when| self.evaluate(&when) == Some(true))
+    }
+
+    #[cfg(test)]
+    pub(in crate::workbench) fn reads(when: &str) -> bool {
+        condition(when).is_some()
     }
 
     // An unsupported context must not turn into an unconditional shortcut

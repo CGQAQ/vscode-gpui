@@ -1,13 +1,18 @@
 //! Profile-only Keyboard Shortcuts editor. Keystrokes are intercepted only
 //! while its list/recorder owns focus. A separate review step owns all writes.
 use super::*;
+use crate::workbench::page_searches::Field;
 use anyhow::{Context as _, Result, ensure};
+use defaults::json_keys;
+use filter::Filter;
 use profile::Profile;
 use rows::{Row, catalog, key_text, recorded};
 use std::collections::HashMap;
 
+mod commands;
 mod defaults;
 mod define;
+mod filter;
 mod insert;
 pub(in crate::workbench) mod inspect;
 #[cfg(test)]
@@ -18,21 +23,33 @@ mod profile;
 mod rows;
 mod transfer;
 mod view;
+mod when;
+pub(in crate::workbench) use commands::{KEYS, handles, title_menu, unlisted};
 pub(in crate::workbench) use defaults::known_name;
 pub(in crate::workbench) use define::{DEFINE, Define};
 pub(in crate::workbench::menus) use rows::extra_keys;
 
 pub(in crate::workbench) const OPEN: &str = "workbench.action.openGlobalKeybindings";
 
+#[derive(Clone)]
 enum Edit {
     Assign(String),
+    /// Another key, beside the one of the row.
+    Add(String),
+    /// The same keys with another condition.
+    When(String),
     Remove,
     Reset,
 }
 
 enum Mode {
     Browse,
-    Capture { search: bool },
+    /// Keys go to the search field.
+    Listen,
+    Capture {
+        add: bool,
+    },
+    When(Box<when::When>),
     Review(Edit),
 }
 
@@ -41,7 +58,14 @@ enum Action {
     Find,
     Select(usize),
     Record,
-    SearchKeys,
+    Add,
+    When,
+    Accept,
+    Listen,
+    Search(&'static str),
+    Same,
+    Sort,
+    Copy(commands::Part),
     Remove,
     Reset,
     Review,
@@ -51,13 +75,19 @@ enum Action {
     Json,
 }
 
+const HINT: &str = "Type to search in keybindings";
+
 pub(in crate::workbench) struct Page {
     pub(in crate::workbench) query: Entity<InputState>,
     focus: FocusHandle,
     scroll: UniformListScrollHandle,
     rows: Vec<Row>,
+    /// The extensions with their titles in small letters.
+    titles: HashMap<String, String>,
     filtered: Vec<usize>,
     selected: usize,
+    /// The order in which keys are looked up, instead of the titles.
+    by_precedence: bool,
     mode: Mode,
     draft: Vec<KeybindingKeystroke>,
     profile: Option<Profile>,
@@ -67,10 +97,9 @@ pub(in crate::workbench) struct Page {
 
 impl Page {
     fn new(window: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let query = cx.new(|cx| {
-            InputState::new(window, cx).placeholder("Search commands, shortcuts or @source:user")
-        });
+        let query = cx.new(|cx| InputState::new(window, cx).placeholder(HINT));
         let focus = cx.focus_handle().tab_stop(true);
+        let field = query.focus_handle(cx);
         let subscriptions = vec![
             cx.subscribe(&query, |app, field, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change)
@@ -79,13 +108,20 @@ impl Page {
                     && field == page.query
                 {
                     page.filter(None, cx);
+                    let text = page.query.read(cx).value().to_string();
+                    app.note_search(Field::Shortcuts, text, cx);
                     cx.notify();
                 }
             }),
-            cx.on_blur(&focus, window, |app, _, cx| app.disarm_shortcuts(cx)),
+            cx.on_blur(&focus, window, |app, _, cx| {
+                let on_list = |mode: &Mode| matches!(mode, Mode::Capture { .. } | Mode::Review(_));
+                app.leave_mode(on_list, cx);
+            }),
+            cx.on_blur(&field, window, |app, w, cx| app.stop_listening(w, cx)),
             cx.observe_window_activation(window, |app, w, cx| {
                 if !w.is_window_active() {
-                    app.disarm_shortcuts(cx);
+                    app.stop_listening(w, cx);
+                    app.leave_mode(|_| true, cx);
                 }
             }),
         ];
@@ -94,8 +130,10 @@ impl Page {
             focus,
             scroll: UniformListScrollHandle::new(),
             rows: vec![],
+            titles: HashMap::new(),
             filtered: vec![],
             selected: 0,
+            by_precedence: false,
             mode: Mode::Browse,
             draft: vec![],
             profile: None,
@@ -105,13 +143,21 @@ impl Page {
     }
 
     fn filter(&mut self, restore: Option<&str>, cx: &App) {
-        let query = self.query.read(cx).value().trim().to_lowercase();
-        self.filtered = self
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, row)| row.matches(&query, cx.platform_info().os).then_some(i))
-            .collect();
+        let os = cx.platform_info().os;
+        let mut filter = Filter::new(&self.query.read(cx).value(), &self.titles, os);
+        let found = |filter: &Filter| {
+            let rows = self.rows.iter().enumerate();
+            rows.filter_map(|(i, row)| filter.fits(row, os).then_some(i))
+                .collect::<Vec<_>>()
+        };
+        let mut rows = found(&filter);
+        if rows.is_empty() && filter.without_condition() {
+            rows = found(&filter);
+        }
+        if self.by_precedence {
+            rows.sort_by_key(|&i| self.rows[i].rank);
+        }
+        self.filtered = rows;
         let index = restore
             .and_then(|id| {
                 self.filtered
@@ -164,11 +210,7 @@ impl Page {
             }
             Action::Select(index) => self.select(index),
             Action::Cancel => self.cancel(),
-            Action::SearchKeys => {
-                self.mode = Mode::Capture { search: true };
-                self.draft.clear();
-            }
-            Action::Record | Action::Remove | Action::Reset => {
+            Action::Record | Action::Add | Action::Remove | Action::Reset => {
                 let row = self.target().context("Select a command first.")?;
                 let profile = self
                     .profile
@@ -188,30 +230,26 @@ impl Page {
                     }
                     _ => {
                         ensure!(!row.removed, "Restore this binding before changing it.");
+                        let add = matches!(action, Action::Add) && !row.strokes.is_empty();
                         self.draft.clear();
-                        Mode::Capture { search: false }
+                        Mode::Capture { add }
                     }
                 }
             }
             Action::Review => {
-                let Mode::Capture { search } = self.mode else {
+                let Mode::Capture { add } = self.mode else {
                     return Ok(());
                 };
                 ensure!(!self.draft.is_empty(), "Press a key combination first.");
-                let key = key_text(&self.draft, os);
-                if search {
-                    self.cancel();
-                    self.query.update(cx, |field, cx| {
-                        field.set_value(format!("@key:{key}"), window, cx)
-                    });
-                    self.filter(None, cx);
-                } else {
-                    ensure!(
-                        self.target().is_some_and(|r| r.strokes != self.draft),
-                        "This is already the assigned shortcut."
-                    );
-                    self.mode = Mode::Review(Edit::Assign(key));
-                }
+                ensure!(
+                    self.target().is_some_and(|r| r.strokes != self.draft),
+                    "This is already the assigned shortcut."
+                );
+                let key = json_keys(&self.draft, os);
+                self.mode = Mode::Review(match add {
+                    true => Edit::Add(key),
+                    false => Edit::Assign(key),
+                });
             }
             _ => {}
         }
@@ -244,9 +282,11 @@ impl Workbench {
         })
     }
 
-    fn disarm_shortcuts(&mut self, cx: &mut Context<Self>) {
+    /// Something else has the keyboard, so keys mean something else.
+    fn leave_mode(&mut self, fits: impl Fn(&Mode) -> bool, cx: &mut Context<Self>) {
         if let Some(page) = self.shortcut_page()
             && !matches!(page.mode, Mode::Browse)
+            && fits(&page.mode)
         {
             page.cancel();
             cx.notify();
@@ -274,12 +314,19 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.search_shortcuts(&format!("@ext:{id}"), w, cx);
+    }
+
+    pub(in crate::workbench) fn search_shortcuts(
+        &mut self,
+        text: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.show_shortcuts(w, cx);
         if let Some(page) = self.shortcut_page() {
             let query = page.query.clone();
-            query.update(cx, |field, cx| {
-                field.set_value(format!("@ext:{id}"), w, cx);
-            });
+            query.update(cx, |field, cx| field.set_value(text.to_owned(), w, cx));
             page.filter(None, cx);
         }
     }
@@ -290,12 +337,16 @@ impl Workbench {
             .file(profiles::Part::Keys)
             .and_then(Profile::read);
         let rows = catalog(self, result.as_ref().ok(), cx.platform_info().os);
+        let titles = self.extensions.iter();
+        let titles = titles.map(|ext| (ext.name.to_lowercase(), ext.id.to_lowercase()));
+        let titles = titles.collect();
         let Some(page) = self.shortcut_page() else {
             return;
         };
         let previous = page.target().map(|r| r.id.clone());
         page.cancel();
         page.rows = rows;
+        page.titles = titles;
         page.notice = result
             .as_ref()
             .err()
@@ -306,12 +357,14 @@ impl Workbench {
         cx.notify();
     }
 
-    fn save_shortcut(&mut self, cx: &mut Context<Self>) -> Result<()> {
+    fn save_shortcut(&mut self, w: &Window, cx: &mut Context<Self>) -> Result<()> {
         let Some(Tab::Shortcuts(page)) = self.tabs.get(self.active) else {
             return Ok(());
         };
-        let Mode::Review(ref edit) = page.mode else {
-            return Ok(());
+        let edit = match &page.mode {
+            Mode::Review(edit) => edit.clone(),
+            Mode::When(when) => Edit::When(when.text(cx)),
+            _ => return Ok(()),
         };
         let row = page.target().context("Missing shortcut")?;
         let profile = page
@@ -334,7 +387,8 @@ impl Workbench {
             "Save or revert your keybindings.json edits first."
         );
         ensure!(!self.changing_files(), "Wait for file changes to finish.");
-        self.contributions.user = profile.save(row, edit, os)?;
+        let names = Keys::new(self, self.binding_focus(w, cx), w, cx);
+        self.contributions.user = profile.save(row, &edit, &names, os)?;
         self.contributions.pending = None;
         self.refresh_shortcuts(cx);
         if let Some(page) = self.shortcut_page()
@@ -359,11 +413,35 @@ impl Workbench {
         let Some(page) = self.shortcut_page() else {
             return;
         };
-        if !matches!(action, Action::Find | Action::Json) {
+        let stays = matches!(
+            action,
+            Action::Find
+                | Action::Json
+                | Action::Accept
+                | Action::Listen
+                | Action::Search(_)
+                | Action::Same
+                | Action::Sort
+        );
+        if !stays {
             w.focus(&page.focus, cx);
         }
         let result = match action {
-            Action::Apply => self.save_shortcut(cx),
+            Action::Apply => self.save_shortcut(w, cx),
+            Action::Accept => {
+                let result = self.save_shortcut(w, cx);
+                if result.is_ok()
+                    && let Some(page) = self.shortcut_page()
+                {
+                    w.focus(&page.focus, cx);
+                }
+                result
+            }
+            Action::When => self.edit_condition(w, cx),
+            Action::Listen | Action::Search(_) | Action::Same | Action::Sort | Action::Copy(_) => {
+                self.look_up_shortcuts(action, w, cx);
+                Ok(())
+            }
             Action::Refresh => {
                 self.refresh_shortcuts(cx);
                 Ok(())
@@ -397,11 +475,18 @@ impl Workbench {
         let Some(Tab::Shortcuts(page)) = self.tabs.get_mut(self.active) else {
             return false;
         };
+        if page.has_when(w, cx) {
+            return self.condition_key(key, w, cx);
+        }
         let list = page.focus.is_focused(w);
         if !list
             && (!page.query.focus_handle(cx).is_focused(w) || page.query.read(cx).is_composing())
         {
             return false;
+        }
+        if !list && matches!(page.mode, Mode::Listen) {
+            self.listen(key, w, cx);
+            return true;
         }
         let name = key.key.as_str();
         let m = key.modifiers;
@@ -418,9 +503,9 @@ impl Workbench {
                     Action::Apply
                 } else if plain
                     && name == "backspace"
-                    && matches!(page.mode, Mode::Review(Edit::Assign(_)))
+                    && let Mode::Review(Edit::Assign(_) | Edit::Add(_)) = &page.mode
                 {
-                    Action::Record
+                    page.again()
                 } else {
                     return true;
                 }
@@ -444,23 +529,17 @@ impl Workbench {
                 cx.notify();
                 return true;
             }
-        } else if primary && name == "f" || list && matches!(name, "tab" | "escape") && plain {
+        } else if list && matches!(name, "tab" | "escape") && plain {
             Action::Find
         } else if name == "f5" && plain {
             Action::Refresh
-        } else if name == "k" && m == gpui::Modifiers::alt() {
-            Action::SearchKeys
-        } else if name == "enter" && plain {
-            Action::Record
-        } else if list && m == gpui::Modifiers::shift() && name == "delete" {
-            Action::Reset
-        } else if list && name == "delete" && plain {
-            Action::Remove
+        } else if !list && plain && matches!(name, "up" | "down") {
+            return self.past_search(name == "up", w, cx);
         } else if plain {
             let at = page.selected;
             match name {
                 "tab" if !list => Action::Select(at),
-                "down" => Action::Select(if list { at + 1 } else { at }),
+                "down" => Action::Select(at + 1),
                 "up" => Action::Select(at.saturating_sub(1)),
                 "home" if list => Action::Select(0),
                 "end" if list => Action::Select(usize::MAX),

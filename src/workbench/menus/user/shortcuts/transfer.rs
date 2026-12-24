@@ -9,7 +9,8 @@ const LISTED: usize = 3;
 // commands that share the same keys or a chord prefix.
 pub(super) fn inspect(value: &Value, rows: &[Row], os: OperatingSystem) -> Option<String> {
     let rule = Rule::parse(value, os)?;
-    if !rule.when.as_ref().is_none_or(supported) {
+    let names = Keys::default();
+    if !(rule.when.as_ref()).is_none_or(|when| supported(when, &names)) {
         return None;
     }
     if rule.remove {

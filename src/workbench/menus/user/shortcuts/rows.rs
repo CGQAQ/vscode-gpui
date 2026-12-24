@@ -222,7 +222,7 @@ pub(super) fn recorded(
     Ok(keys.remove(0))
 }
 
-#[derive(PartialEq)]
+#[derive(Default, PartialEq)]
 pub(super) struct Row {
     pub id: String,
     pub title: String,
@@ -232,32 +232,17 @@ pub(super) struct Row {
     pub args: Option<Value>,
     pub slot: Option<usize>,
     pub removed: bool,
+    /// The place of the shortcut when a key is looked up.
+    pub rank: usize,
 }
 
+const NATIVE: &str = "Default";
+const BUILT_IN: &str = "Built-in";
+
 impl Row {
-    pub(super) fn matches(&self, filter: &str, os: OperatingSystem) -> bool {
-        let keys = key_text(&self.strokes, os);
-        if let Some(text) = filter.strip_prefix("@key:") {
-            return chord(text.trim())
-                .and_then(|s| parse_strokes(&s, os))
-                .is_some_and(|keys| self.conflict(&keys).is_some());
-        }
-        let haystack = format!(
-            "{} {} {} {} {}",
-            self.id, self.title, self.when, self.source, keys
-        )
-        .to_lowercase();
-        filter.split_whitespace().all(|word| {
-            if let Some(id) = word.strip_prefix("@command:") {
-                self.id.eq_ignore_ascii_case(id)
-            } else if let Some(source) = word.strip_prefix("@source:") {
-                self.source.to_lowercase().contains(source)
-            } else if let Some(id) = word.strip_prefix("@ext:") {
-                self.source.eq_ignore_ascii_case(id)
-            } else {
-                haystack.contains(word)
-            }
-        })
+    /// Whether this is neither from the user nor from an extension.
+    pub(super) fn is_native(&self) -> bool {
+        matches!(&*self.source, NATIVE | BUILT_IN)
     }
 
     pub(super) fn conflict(&self, keys: &[KeybindingKeystroke]) -> Option<&'static str> {
@@ -289,10 +274,10 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
         }
     }
     for command in &app.builtin_commands {
-        titles.insert(command.id.as_str(), (command.title.as_str(), "Built-in"));
+        titles.insert(command.id.as_str(), (command.title.as_str(), BUILT_IN));
     }
     for &(id, title, keys) in COMMANDS {
-        titles.insert(id, (say(title), "Default"));
+        titles.insert(id, (say(title), NATIVE));
         if !keys.is_empty() {
             bound.insert(id);
         }
@@ -323,9 +308,11 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
                 args: binding.args,
                 slot: Some(i),
                 removed: rule.remove,
+                rank: 0,
             });
         }
     }
+    let own = rows.len();
     let disabled = |id: &str, keys: &Vec<KeybindingKeystroke>, when: &str| {
         removed.contains(&(canonical(id).to_owned(), keys.clone(), String::new()))
             || (!when.is_empty()
@@ -349,35 +336,37 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
             strokes: item.strokes.clone(),
             when: when.into(),
             args: b.args.clone(),
-            slot: None,
-            removed: false,
+            ..Default::default()
         });
     }
-    for (id, keys) in COMMANDS
+    let extensions = rows.len();
+    let pages = crate::workbench::page_keys::all();
+    for (id, keys, when) in COMMANDS
         .iter()
         .map(|&(id, _, keys)| (id, keys))
         .chain([("commands", "f1")])
         .chain(extra_keys(os))
         .chain(list_keys(os))
+        .map(|(id, keys)| (id, keys, ""))
+        .chain(pages.map(|entry| (entry.id, entry.key(os), entry.when)))
     {
         let Some(strokes) = parse_strokes(&native_keys(keys, os), os) else {
             continue;
         };
         bound.insert(id);
-        if disabled(id, &strokes, "") {
+        if disabled(id, &strokes, when) {
             continue;
         }
         rows.push(Row {
             title: titles.get(id).map_or(id, |pair| pair.0).to_owned(),
-            source: "Default".into(),
+            source: NATIVE.into(),
             id: id.into(),
             strokes,
-            when: String::new(),
-            args: None,
-            slot: None,
-            removed: false,
+            when: when.into(),
+            ..Default::default()
         });
     }
+    let natives = rows.len();
     for (id, (title, source)) in titles {
         if bound.contains(id) {
             continue;
@@ -386,13 +375,18 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
             title: title.to_owned(),
             source: source.into(),
             id: id.into(),
-            strokes: vec![],
-            when: String::new(),
-            args: None,
-            slot: None,
-            removed: false,
+            ..Default::default()
         });
     }
-    rows.sort_by_cached_key(|row| row.title.to_lowercase());
+    // The last one wins in each of these groups.
+    let own = (0..own).rev();
+    let others = (own.len()..extensions)
+        .rev()
+        .chain((extensions..natives).rev());
+    for (rank, ix) in own.chain(others).chain(natives..rows.len()).enumerate() {
+        rows[ix].rank = rank;
+    }
+    // Commands without a key come last, as in VS Code.
+    rows.sort_by_cached_key(|row| (row.strokes.is_empty(), row.title.to_lowercase()));
     rows
 }

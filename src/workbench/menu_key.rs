@@ -287,6 +287,11 @@ impl Workbench {
         if let Some(row) = self.terminals.focused_row(w) {
             return Some(row);
         }
+        if let Some(page) = self.active_shortcuts()
+            && let Some(row) = page.list(w)
+        {
+            return Some(row);
+        }
         let is_open = graph.focus.is_focused(w) && self.inner_open(Inner::Graph);
         is_open.then(|| (graph.scroll.clone(), graph.rows.len(), graph.position()))
     }

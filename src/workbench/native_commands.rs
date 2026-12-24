@@ -55,6 +55,10 @@ impl Workbench {
                 self.open_settings(arg, w, cx);
                 return true;
             }
+            menus::shortcuts::OPEN if arg.is_string() => {
+                self.search_shortcuts(arg.as_str().unwrap(), w, cx);
+                return true;
+            }
             settings::files::PAGE => {
                 let query = arg.as_str().or_else(|| arg["query"].as_str());
                 self.show_settings(query, w, cx);
