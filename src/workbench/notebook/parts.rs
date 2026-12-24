@@ -22,7 +22,10 @@ pub(super) fn row() -> Div {
 /// The title of a command without the name of its group.
 pub(super) fn title(id: &str) -> &'static str {
     let row = COMMANDS.iter().find(|row| row.0 == id);
-    row.map_or("", |row| row.1.trim_start_matches("Notebook: "))
+    row.map_or("", |row| {
+        let title = row.1.trim_start_matches("Notebook: ");
+        title.trim_start_matches("Interactive Window: ")
+    })
 }
 
 /// Run a command for a cell when its button is clicked.
@@ -199,7 +202,11 @@ pub(super) fn selects(
                 return;
             };
             let several = book.selection.indices().len() > 1;
-            menu(&choices(cell, several, app.has_copied_cells())).show(w.mouse_position(), w, cx);
+            let mut list = choices(cell, several, app.has_copied_cells());
+            if book.is_interactive() {
+                interactive::keep_allowed(&mut list);
+            }
+            menu(&list).show(w.mouse_position(), w, cx);
         }),
     )
 }
@@ -405,7 +412,7 @@ impl Workbench {
         let options = self
             .settings
             .notebook(book.path.as_deref(), &book.view_type);
-        for cell in &book.cells {
+        for cell in book.faces() {
             let lines = cell.look.has_lines(&options);
             cell.editor
                 .update(cx, |state, cx| state.set_line_number(lines, w, cx));

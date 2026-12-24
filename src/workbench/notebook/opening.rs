@@ -6,15 +6,18 @@ use unopened::Why;
 impl Notebook {
     /// Whether another preview may take the place of this one.
     pub fn can_give_way(&self) -> bool {
-        !self.dirty && self.saving.is_none() && !self.cells.iter().any(|cell| cell.running)
+        !self.dirty
+            && !self.is_interactive()
+            && self.saving.is_none()
+            && !self.cells.iter().any(|cell| cell.running)
     }
 }
 
 impl Tab {
-    /// The file of a notebook, also while an extension reads it.
+    /// The file that brings a notebook back, also while an extension reads it.
     pub(in crate::workbench) fn notebook_path(&self) -> Option<&Path> {
         match self {
-            Self::Notebook(book) => book.path.as_deref(),
+            Self::Notebook(book) => book.path.as_deref().or(book.backup()),
             Self::Unopened(page) if matches!(page.why, Why::Notebook(_)) => Some(&page.path),
             _ => None,
         }
@@ -192,7 +195,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let path = book.path.clone();
+        let path = (book.path.as_deref().or(book.backup())).map(Path::to_owned);
         self.tabs.push(Tab::Notebook(Box::new(book)));
         let mut ix = self.tabs.len() - 1;
         if let Some(path) = path.filter(|path| self.unopened_index(path).is_some()) {

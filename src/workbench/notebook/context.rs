@@ -39,12 +39,32 @@ pub(in crate::workbench) struct State {
     pub at_end: bool,
     /// The setting that lets Up and Down leave a cell.
     pub leaves_cell: bool,
+    /// Whether it is an interactive window, and whether its box has the
+    /// keyboard.
+    pub interactive: bool,
+    pub asks: bool,
+    /// Whether Shift+Enter runs the box, and Enter starts a new line.
+    pub with_shift: bool,
+    /// Whether suggestions are on the screen.
+    pub suggests: bool,
 }
 
 impl State {
     /// The value of a VS Code context key. Nothing means that it is not one
     /// of notebooks.
     pub(in crate::workbench) fn get<'a>(state: Option<&'a Self>, key: &str) -> Option<&'a str> {
+        if key == "interactiveInputCursorAtBoundary" {
+            return Some(match state.filter(|s| s.asks) {
+                Some(s) if s.at_start && s.at_end => "both",
+                Some(s) if s.at_start => "top",
+                Some(s) if s.at_end => "bottom",
+                _ => "none",
+            });
+        }
+        if key == "isCompositeNotebook" {
+            let yes = state.is_some_and(|s| s.interactive);
+            return Some(if yes { "true" } else { "false" });
+        }
         if !key.starts_with("notebook") {
             return None;
         }
@@ -84,8 +104,8 @@ impl State {
             "notebookFindWidgetFocused" => s.in_box,
             "notebookCellListFocused" | "notebookCellFocused" => s.cell && (s.list || s.text),
             "notebookCellEditorFocused" => s.cell && s.text,
-            "notebookEditable" => true,
-            "notebookCellEditable" => s.cell,
+            "notebookEditable" => !s.interactive,
+            "notebookCellEditable" => s.cell && !s.interactive,
             "notebookCellMarkdownEditMode" => s.markup && s.editing,
             "notebookCellHasOutputs" => s.outputs,
             "notebookHasOutputs" => s.any_outputs,
@@ -107,16 +127,14 @@ impl Workbench {
         let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
             return None;
         };
-        let cell = book.cells.get(book.selection.focus)?;
-        Some(&cell.editor)
+        Some(&book.chosen()?.editor)
     }
 
     pub(in crate::workbench) fn focused_cell_language(&self) -> Option<&str> {
         let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
             return None;
         };
-        let cell = book.cells.get(book.selection.focus)?;
-        Some(&cell.language)
+        Some(&book.chosen()?.language)
     }
 
     pub(in crate::workbench) fn notebook_state(&self, w: &Window, cx: &App) -> Option<State> {
@@ -139,13 +157,21 @@ impl Workbench {
             kernel: book.kernel.selected,
             interruptible: book.kernel.interruptible,
             leaves_cell: options.leaves_cell,
+            interactive: book.is_interactive(),
+            with_shift: self.settings.get(interactive::WITH_SHIFT, "") == true,
+            suggests: self.completion.menu().is_some(),
             ..Default::default()
         };
-        let Some(cell) = book.cells.get(book.selection.focus) else {
+        let Some(cell) = book.chosen() else {
             return Some(state);
         };
-        state.cell = true;
         state.language = cell.language.clone();
+        if book.asks() {
+            state.asks = cell.editor.focus_handle(cx).is_focused(w);
+            state.look_at(cell.editor.read(cx));
+            return Some(state);
+        }
+        state.cell = true;
         state.markup = cell.markup;
         state.editing = cell.look.editing;
         state.running = cell.running;
@@ -154,16 +180,22 @@ impl Workbench {
         state.input_hidden = cell.look.input;
         state.output_hidden = cell.look.output;
         state.lines = cell.look.lines;
-        let editor = cell.editor.read(cx);
-        if !cell.editor.focus_handle(cx).is_focused(w) {
-            return Some(state);
+        if cell.editor.focus_handle(cx).is_focused(w) {
+            state.text = true;
+            state.look_at(cell.editor.read(cx));
         }
-        state.text = true;
-        state.selection = !editor.selected_range().is_empty();
-        state.cursors = editor.selections().len() > 1;
+        Some(state)
+    }
+}
+
+impl State {
+    /// Where the cursor is in the text that has the keyboard.
+    fn look_at(&mut self, editor: &EditorState) {
+        self.selection = !editor.selected_range().is_empty();
+        self.cursors = editor.selections().len() > 1;
         let (at, len) = (editor.cursor(), editor.text().len());
-        state.at_start = at == 0;
-        state.at_end = at == len;
+        self.at_start = at == 0;
+        self.at_end = at == len;
         // Long lines of Markdown take several rows.
         let row = |at: usize| Some(editor.range_to_bounds(&(at..at))?.origin.y);
         let same = |other: usize| match (row(at), row(other)) {
@@ -172,9 +204,8 @@ impl Workbench {
         };
         let line = editor.cursor_position().line as usize;
         let last = editor.text().lines_len().saturating_sub(1);
-        state.first_row = line == 0 && same(0).unwrap_or(true);
-        state.last_row = line == last && same(len).unwrap_or(true);
-        Some(state)
+        self.first_row = line == 0 && same(0).unwrap_or(true);
+        self.last_row = line == last && same(len).unwrap_or(true);
     }
 }
 

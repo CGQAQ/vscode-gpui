@@ -576,6 +576,8 @@ export const probes = [
     'Verified MCP review, local capability inspection and process shutdown.'],
   ['extensions', 'MODAL', 'smoke.rs',
     'Verified modal prompts, button roles, original MessageItem identity, model consent and tool approval.'],
+  ['extensions', 'INTERACTIVE', 'smoke/interactive.rs',
+    'Verified interactive windows: the box with its keys, history and suggestions, cells that only grow, scrolling, collapsed code, a question, a save and a restart.'],
   ['extensions', 'NOTEBOOK_AS', 'smoke.rs',
     'Verified notebook Save As, selected cell, destination collision guard and subsequent Save.'],
   ['extensions', 'NOTEBOOK_CELLS', 'smoke.rs',

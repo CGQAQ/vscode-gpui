@@ -63,9 +63,13 @@ impl Notebook {
         if show_variables || show_stop {
             available -= 86.;
         }
-        let options = app.settings.notebook(self.path.as_deref(), &self.view_type);
+        let mut options = app.settings.notebook(self.path.as_deref(), &self.view_type);
+        let interactive = self.is_interactive();
+        if interactive {
+            (options.between, options.in_toolbar, options.toolbar) = (false, false, true);
+        }
         let is_wide = width >= 700.;
-        if is_wide && !self.cells.is_empty() {
+        if is_wide && !self.cells.is_empty() && !interactive {
             available -= 66.;
         }
         let (primary, trailing) = app.notebook_buttons(&self.id, available);
@@ -81,10 +85,11 @@ impl Notebook {
                 row.child(action("addCode", None, "+ Code", cx))
                     .child(action("addMarkdown", None, "+ Markdown", cx))
             })
-            .when(is_wide && !self.cells.is_empty() && !kernel.busy, |row| {
-                row.child(action("notebook.execute", None, "Run All", cx))
-            })
-            .when(self.cells.len() > 1, |row| {
+            .when(
+                is_wide && !self.cells.is_empty() && !kernel.busy && !interactive,
+                |row| row.child(action("notebook.execute", None, "Run All", cx)),
+            )
+            .when(self.cells.len() > 1 && !interactive, |row| {
                 row.child(action("selectAllCells", None, "Select All", cx))
             })
             .children(
@@ -169,7 +174,7 @@ impl Notebook {
                 gpui::MouseButton::Left,
                 cx.listener(|app, _, w, cx| app.touch_list(w, cx)),
             )
-            .when(self.cells.is_empty(), |list| {
+            .when(self.cells.is_empty() && !interactive, |list| {
                 list.child(
                     div()
                         .py(px(20.))
@@ -196,7 +201,6 @@ impl Notebook {
                 let metrics = app.metrics(path, &cell.language);
                 let printed = app.settings.output_font(metrics, cx);
                 let markup = app.settings.markup_font(metrics, cx);
-                let lines = cell.editor.read(cx).text().lines_len().clamp(2, 18);
                 let caption = if cell.markup {
                     "Markdown"
                 } else {
@@ -214,7 +218,7 @@ impl Notebook {
                 }
                 let shown = options.cell_tools != Side::Hidden
                     && (focused || options.tools != Shows::Never);
-                let own_tools = if !shown || width < 500. {
+                let own_tools = if !shown || width < 500. || interactive {
                     vec![]
                 } else {
                     parts::tools(cell, &options, !kernel.busy, cx)
@@ -271,7 +275,7 @@ impl Notebook {
                             .when(focused, |d| d.text_color(rgb(colors.bright)))
                             .child(count)
                     }))
-                    .when(!cell.markup && !kernel.busy, |row| {
+                    .when(!cell.markup && !kernel.busy && !interactive, |row| {
                         row.child(
                             action(
                                 "runCell",
@@ -299,124 +303,10 @@ impl Notebook {
                     .child(div().flex_1())
                     .child(div().min_w_0().truncate().child(caption.to_owned()))
                     .child(buttons);
-                let numbers = cell.look.has_lines(&options);
-                let look = app.settings.lines(path, &cell.language, false);
-                let look = look.in_cell(numbers);
-                let cursor = app.cursor_shape(path, &cell.language, None);
-                let letters = app.letters(path, &cell.language, cx);
-                let tab_size = cell.doc.indent.tab_size;
-                let mouse = app.settings.mouse(path, &cell.language, tab_size);
-                let text = pointer::Text {
-                    brackets: app.brackets.of(cell.editor.entity_id()).cloned(),
-                    has_link: {
-                        let (owner, target) = (cx.weak_entity(), cell.editor.entity_id());
-                        std::rc::Rc::new(move |at, cx| {
-                            owner
-                                .upgrade()
-                                .is_some_and(|app| app.read(cx).has_link(target, at))
-                        })
-                    },
-                };
-                let keys = pointer::keys(&app.pointer, &cell.editor, div());
-                let keys = app.keys_of(&cell.editor, cx).all(keys);
-                let typing = self.in_text && focused;
                 let shows_text = cell.shows_text();
-                let rows = lines + app.spacer_rows(&cell.editor);
-                let pressed = cell.editor.clone();
-                let owner = cx.weak_entity();
-                let text_box = shows_text.then(|| {
-                    div()
-                        .h(px(metrics.height * rows as f32 + 14.))
-                        .border_1()
-                        .rounded(px(4.))
-                        .border_color(rgb(if typing { colors.accent } else { colors.border }))
-                        .bg(rgb(colors.panel))
-                        .overflow_hidden()
-                        .p(px(6.))
-                        .child(
-                            clipboard::actions(
-                                keys,
-                                &cell.editor,
-                                &app.pointer,
-                                app.clipboard(path, &cell.language, tab_size),
-                            )
-                            .capture_any_mouse_down(cx.listener(move |app, event, w, cx| {
-                                app.cell_mouse_down(&pressed, event, w, cx);
-                            }))
-                            .relative()
-                            .size_full()
-                            .child(lines::under(&cell.editor, look, !cursor.is_native()))
-                            .child(selection_layer::layer(
-                                &cell.editor,
-                                letters.clone(),
-                                app.settings.selection_style(path, &cell.language),
-                                &app.echoes,
-                                selection_layer::Marked {
-                                    hovered: app.hovers.marked(&cell.editor),
-                                    names: app.linked_names(&cell.editor).to_vec(),
-                                    found: find.and_then(|find| find.in_text(handle)),
-                                },
-                            ))
-                            .child(hover_card::listen(&cell.editor, cx.weak_entity()))
-                            .children(
-                                (app.control_letters.is_shown(cell.editor.entity_id()))
-                                    .then(|| control_layer::under(&cell.editor, letters.clone())),
-                            )
-                            .child(pointer::before(&app.pointer, &cell.editor, mouse))
-                            .child(
-                                Editor::new(&cell.editor)
-                                    .context_menu(move |menu, _, cx| {
-                                        owner
-                                            .upgrade()
-                                            .map(|app| app.read(cx).editor_menu(false, cx))
-                                            .unwrap_or(menu)
-                                    })
-                                    .appearance(false)
-                                    .bordered(false)
-                                    // The box around it has the space.
-                                    .xsmall()
-                                    .size_full()
-                                    .font(letters.font.clone())
-                                    .text_size(letters.size)
-                                    .line_height(px(metrics.height))
-                                    .when(numbers, |editor| {
-                                        let count = cell.editor.read(cx).text().lines_len();
-                                        editor.gutter_style(lines::gutter(
-                                            &look,
-                                            count,
-                                            letters.size,
-                                        ))
-                                    })
-                                    .text_color(rgb(colors.text)),
-                            )
-                            .when(numbers, |area| {
-                                area.child(lines::over(&cell.editor, look, letters.clone()))
-                            })
-                            .child(typing::layer(&cell.editor, cx.weak_entity()))
-                            .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
-                            .children(app.lightbulb_layer(&cell.editor, cx))
-                            .children(
-                                (app.control_letters.is_shown(cell.editor.entity_id()))
-                                    .then(|| control_layer::over(&cell.editor, letters.clone())),
-                            )
-                            .child(guide_layer::layer(
-                                &cell.editor,
-                                letters.clone(),
-                                app.settings
-                                    .guides(path, &cell.language, Some(cell.doc.indent)),
-                                app.brackets.of(cell.editor.entity_id()).cloned(),
-                                None,
-                            ))
-                            .children(app.lens_layer(&cell.doc, cx))
-                            .children(cursor_layer::layer(
-                                &cell.editor,
-                                cursor,
-                                &letters,
-                                &app.cursor_blink,
-                                &app.cursor_trips,
-                            )),
-                        )
-                });
+                let typing = self.in_text && !self.asks() && ix == self.selection.focus;
+                let border = if typing { colors.accent } else { colors.border };
+                let text_box = shows_text.then(|| self.text_box(app, cell, &options, border, cx));
                 let text_box = match text_box {
                     Some(text) => text.into_any_element(),
                     None if cell.look.input => parts::collapsed_text(cell, cx).into_any_element(),
@@ -554,13 +444,143 @@ impl Notebook {
                     .child(list)
                     .children(app.find_box(self, width, cx)),
             )
+            .children(self.prompt_box(app, &options, cx))
             .on_children_prepainted(cx.processor(
                 move |app, _: Vec<gpui::Bounds<gpui::Pixels>>, w, cx| {
                     app.sync_notebook_viewport(&notebook);
                     app.sync_cells(&notebook, w, cx);
                     app.sync_headings(&notebook, w, cx);
                     app.sync_run_times(&notebook, cx);
+                    app.follow_cells(&notebook, cx);
                 },
             ))
+    }
+
+    /// The editor of a cell with everything that is drawn below and above it.
+    pub(super) fn text_box(
+        &self,
+        app: &Workbench,
+        cell: &Cell,
+        options: &options::Options,
+        border: u32,
+        cx: &mut Context<Workbench>,
+    ) -> Div {
+        let colors = crate::theme::palette(cx);
+        let find = self.find.as_deref();
+        let path = self.path.as_deref();
+        let metrics = app.metrics(path, &cell.language);
+        let least = if self.is_interactive() { 1 } else { 2 };
+        let lines = cell.editor.read(cx).text().lines_len().clamp(least, 18);
+        let rows = lines + app.spacer_rows(&cell.editor);
+        let numbers = cell.look.has_lines(options);
+        let look = app.settings.lines(path, &cell.language, false);
+        let look = look.in_cell(numbers);
+        let cursor = app.cursor_shape(path, &cell.language, None);
+        let letters = app.letters(path, &cell.language, cx);
+        let tab_size = cell.doc.indent.tab_size;
+        let mouse = app.settings.mouse(path, &cell.language, tab_size);
+        let text = pointer::Text {
+            brackets: app.brackets.of(cell.editor.entity_id()).cloned(),
+            has_link: {
+                let (owner, target) = (cx.weak_entity(), cell.editor.entity_id());
+                std::rc::Rc::new(move |at, cx| {
+                    owner
+                        .upgrade()
+                        .is_some_and(|app| app.read(cx).has_link(target, at))
+                })
+            },
+        };
+        let keys = pointer::keys(&app.pointer, &cell.editor, div());
+        let keys = app.keys_of(&cell.editor, cx).all(keys);
+        let pressed = cell.editor.clone();
+        let owner = cx.weak_entity();
+        div()
+            .h(px(metrics.height * rows as f32 + 14.))
+            .border_1()
+            .rounded(px(4.))
+            .border_color(rgb(border))
+            .bg(rgb(colors.panel))
+            .overflow_hidden()
+            .p(px(6.))
+            .child(
+                clipboard::actions(
+                    keys,
+                    &cell.editor,
+                    &app.pointer,
+                    app.clipboard(path, &cell.language, tab_size),
+                )
+                .capture_any_mouse_down(cx.listener(move |app, event, w, cx| {
+                    app.cell_mouse_down(&pressed, event, w, cx);
+                }))
+                .relative()
+                .size_full()
+                .child(lines::under(&cell.editor, look, !cursor.is_native()))
+                .child(selection_layer::layer(
+                    &cell.editor,
+                    letters.clone(),
+                    app.settings.selection_style(path, &cell.language),
+                    &app.echoes,
+                    selection_layer::Marked {
+                        hovered: app.hovers.marked(&cell.editor),
+                        names: app.linked_names(&cell.editor).to_vec(),
+                        found: find.and_then(|find| find.in_text(cell.handle)),
+                    },
+                ))
+                .child(hover_card::listen(&cell.editor, cx.weak_entity()))
+                .children(
+                    (app.control_letters.is_shown(cell.editor.entity_id()))
+                        .then(|| control_layer::under(&cell.editor, letters.clone())),
+                )
+                .child(pointer::before(&app.pointer, &cell.editor, mouse))
+                .child(
+                    Editor::new(&cell.editor)
+                        .readonly(self.is_past(cell))
+                        .context_menu(move |menu, _, cx| {
+                            owner
+                                .upgrade()
+                                .map(|app| app.read(cx).editor_menu(false, cx))
+                                .unwrap_or(menu)
+                        })
+                        .appearance(false)
+                        .bordered(false)
+                        // The box around it has the space.
+                        .xsmall()
+                        .size_full()
+                        .font(letters.font.clone())
+                        .text_size(letters.size)
+                        .line_height(px(metrics.height))
+                        .when(numbers, |editor| {
+                            let count = cell.editor.read(cx).text().lines_len();
+                            editor.gutter_style(lines::gutter(&look, count, letters.size))
+                        })
+                        .text_color(rgb(colors.text)),
+                )
+                .when(numbers, |area| {
+                    area.child(lines::over(&cell.editor, look, letters.clone()))
+                })
+                .child(typing::layer(&cell.editor, cx.weak_entity()))
+                .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
+                .children(app.lightbulb_layer(&cell.editor, cx))
+                .children(
+                    (app.control_letters.is_shown(cell.editor.entity_id()))
+                        .then(|| control_layer::over(&cell.editor, letters.clone())),
+                )
+                .child(guide_layer::layer(
+                    &cell.editor,
+                    letters.clone(),
+                    app.settings
+                        .guides(path, &cell.language, Some(cell.doc.indent)),
+                    app.brackets.of(cell.editor.entity_id()).cloned(),
+                    None,
+                ))
+                .children(app.lens_layer(&cell.doc, cx))
+                .children(cursor_layer::layer(
+                    &cell.editor,
+                    cursor,
+                    &letters,
+                    &app.cursor_blink,
+                    &app.cursor_trips,
+                )),
+            )
     }
 }

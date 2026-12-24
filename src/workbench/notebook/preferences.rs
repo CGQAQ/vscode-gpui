@@ -10,6 +10,36 @@ fn rows() -> Vec<Row> {
     let off = || vec![json!(false), json!(true)];
     vec![
         (
+            interactive::ALWAYS_SCROLL,
+            "Interactive Window · Always Scroll On New Cell",
+            "Always scroll to the output of what ran last. Otherwise the window only scrolls if its end was already on the screen.",
+            on(),
+        ),
+        (
+            interactive::ASKS,
+            "Interactive Window · Prompt To Save On Close",
+            "Ask whether to save an interactive window when you close it. A change counts for windows that open later.",
+            off(),
+        ),
+        (
+            interactive::WITH_SHIFT,
+            "Interactive Window · Execute With Shift Enter",
+            "Run the text in the box of an interactive window with Shift+Enter, so that Enter starts a new line.",
+            off(),
+        ),
+        (
+            interactive::HINT,
+            "Interactive Window · Show Execution Hint",
+            "Show in the empty box of an interactive window which key runs its text.",
+            on(),
+        ),
+        (
+            interactive::COLLAPSE,
+            "Interactive Window · Collapse Cell Input Code",
+            "Collapse the code of new cells in interactive windows: always, never, or only that of cells that an extension adds.",
+            vec![json!("fromEditor"), json!("always"), json!("never")],
+        ),
+        (
             "notebook.lineNumbers",
             "Notebook · Line Numbers",
             "Show line numbers in the cells of a notebook.",

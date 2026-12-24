@@ -1345,6 +1345,7 @@ impl Workbench {
         }
         if let Tab::Notebook(book) = &self.tabs[ix] {
             self.send(json!({"type":"notebook", "op":"close", "id":book.id}));
+            book.forget();
         }
         let tab = self.tabs.remove(ix);
         self.left_tab(&tab);

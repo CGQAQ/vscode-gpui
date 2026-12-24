@@ -24,6 +24,9 @@ const TEXT: When = |s| s.text;
 const BOTH: When = |s| s.cell;
 const OUTPUT: When = |s| s.in_output;
 const FINDING: When = |s| s.finding;
+const WINDOW: When = |s| s.interactive && !s.in_box;
+/// The arrows belong to the box, and not to suggestions or a selection.
+const ASKS: When = |s| s.asks && !s.suggests && !s.selection && !s.cursors;
 const ONE_PLACE: When = |s| s.text && !s.selection && !s.cursors;
 
 type Row = (&'static str, &'static str, When);
@@ -39,6 +42,26 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         _ => "shift-alt-f",
     };
     let mut rows: Vec<Row> = vec![
+        ("enter", interactive::RUN, |s| s.asks && !s.with_shift),
+        ("shift-enter", interactive::RUN, |s| {
+            WINDOW(s) && s.with_shift
+        }),
+        (key("cmd-enter", "ctrl-enter"), interactive::RUN, WINDOW),
+        ("up", interactive::OLDER, |s| ASKS(s) && s.at_start),
+        ("up", interactive::START, |s| ASKS(s) && s.first_row),
+        ("down", interactive::NEWER, |s| ASKS(s) && s.at_end),
+        ("down", interactive::END, |s| ASKS(s) && s.last_row),
+        (
+            "cmd-up",
+            interactive::CELLS,
+            if mac {
+                |s| s.asks && s.at_start
+            } else {
+                |s| s.asks
+            },
+        ),
+        (key("cmd-up", "ctrl-home"), interactive::TOP, WINDOW),
+        (key("cmd-down", "ctrl-end"), interactive::BOTTOM, WINDOW),
         ("escape", "notebook.hideFind", FINDING),
         ("cmd-f", "notebook.find", LIST),
         ("cmd-f", finder::FIND, |s| s.text || s.in_box),
@@ -201,7 +224,15 @@ fn is_for_text(key: &str, os: OperatingSystem) -> bool {
         leaves_cell: true,
         ..Default::default()
     };
-    let states = [at(true), at(false)];
+    let asks = |with_shift| State {
+        interactive: true,
+        asks: true,
+        at_start: true,
+        at_end: true,
+        with_shift,
+        ..Default::default()
+    };
+    let states = [at(true), at(false), asks(true), asks(false)];
     table(os)
         .iter()
         .any(|(other, _, when)| *other == key && states.iter().any(when))
@@ -259,7 +290,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let state = self.notebook_state(w, cx);
-        let state = state.filter(|s| s.list || s.text || s.in_box || s.in_output);
+        let state = state.filter(|s| s.list || s.text || s.in_box || s.in_output || s.asks);
         let os = cx.platform_info().os;
         let row = state.and_then(|state| {
             table(os).into_iter().find(|(key, id, when)| {
@@ -308,7 +339,7 @@ mod tests {
         for key in ["m", "y", "d d", "enter", "left", "cmd-c", "cmd-z", "delete"] {
             assert_eq!(has(key, &text), None, "{key}");
         }
-        for key in ["m", "y", "d d", "enter", "left", "cmd-k cmd-c", "cmd-z"] {
+        for key in ["m", "y", "d d", "left", "cmd-k cmd-c", "cmd-z"] {
             assert!(!is_for_text(key, os), "{key}");
         }
         for key in ["escape", "up", "down", "shift-enter", "cmd-k cmd-shift-\\"] {
@@ -380,6 +411,45 @@ mod tests {
     }
 
     #[test]
+    fn the_box_of_an_interactive_window_has_keys_of_its_own() {
+        let has = |key, state: &State| run(OperatingSystem::Windows, key, state);
+        let mut state = State {
+            interactive: true,
+            asks: true,
+            at_end: true,
+            ..Default::default()
+        };
+        assert_eq!(has("enter", &state), Some(interactive::RUN));
+        assert_eq!(has("shift-enter", &state), None);
+        assert_eq!(has("ctrl-enter", &state), Some(interactive::RUN));
+        assert_eq!(has("up", &state), None);
+        assert_eq!(has("down", &state), Some(interactive::NEWER));
+        state.first_row = true;
+        assert_eq!(has("up", &state), Some(interactive::START));
+        assert_eq!(has("cmd-up", &state), Some(interactive::CELLS));
+        assert_eq!(
+            run(OperatingSystem::Mac, "cmd-up", &state),
+            Some(interactive::TOP)
+        );
+        state.suggests = true;
+        assert_eq!(has("down", &state), None);
+        state.with_shift = true;
+        assert_eq!(has("enter", &state), None);
+        assert_eq!(has("shift-enter", &state), Some(interactive::RUN));
+        // The list of cells keeps its keys.
+        let list = State {
+            interactive: true,
+            list: true,
+            cell: true,
+            ..Default::default()
+        };
+        assert_eq!(has("enter", &list), Some("notebook.cell.edit"));
+        assert_eq!(has("ctrl-enter", &list), Some(interactive::RUN));
+        assert_eq!(has("down", &list), Some(DOWN));
+        assert!(is_for_text("enter", OperatingSystem::Windows));
+    }
+
+    #[test]
     fn every_key_can_be_read_and_every_command_is_known() {
         for os in [
             OperatingSystem::Mac,
@@ -404,6 +474,7 @@ mod tests {
                     paging::PAGE_UP,
                 ];
                 let editor = ["undo", "redo", "cursorBottom", "cursorTop"];
+                let editor = [&editor[..], &[interactive::START, interactive::END]].concat();
                 assert!(
                     own.contains(&id)
                         || editor.contains(&id)

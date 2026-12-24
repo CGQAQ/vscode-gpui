@@ -595,6 +595,23 @@ test('notebook settings have the defaults of VS Code', async t => {
   await h.stop();
 });
 
+test('interactive windows have the settings of VS Code', async t => {
+  const expected = { alwaysScrollOnNewCell: true, promptToSaveOnClose: false, executeWithShiftEnter: false,
+    showExecutionHint: true, collapseCellInputCode: 'fromEditor' };
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({ 'interactiveWindow.executeWithShiftEnter': true }));
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('interactiveWindow');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    await v.window.showInformationMessage(JSON.stringify({ defaults, now: config.get('executeWithShiftEnter') }));
+  });
+  assert.deepEqual(await h.message(), { defaults: expected, now: true });
+  await h.stop();
+});
+
 test('whitespace commands await native settings writes and propagate failed updates', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('editor');

@@ -295,7 +295,7 @@ impl Workbench {
             return;
         };
         let path = book.path.as_deref();
-        let cell = book.cells.get(book.selection.focus);
+        let cell = book.chosen();
         let language = cell.map_or("", |cell| cell.language.as_str());
         let rules = finder::Rules::read(&self.settings, path, language, 0.);
         let editor = cell.filter(|_| book.in_text).map(|cell| {
@@ -350,8 +350,7 @@ impl Workbench {
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let cell = book.cells.get(book.selection.focus);
-        book.in_text &= cell.is_some_and(Cell::shows_text);
+        book.in_text &= book.chosen().is_some_and(Cell::shows_text);
         book.focus(&self.focus, w, cx);
         cx.notify();
     }

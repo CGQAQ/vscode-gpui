@@ -131,7 +131,7 @@ impl Tab {
     }
 
     pub(super) fn open_text_mut(&mut self) -> Option<&mut Document> {
-        matches!(self, Self::Doc(_) | Self::Virtual(_))
+        matches!(self, Self::Doc(_) | Self::Virtual(_) | Self::Notebook(_))
             .then(|| self.text_mut())
             .flatten()
     }

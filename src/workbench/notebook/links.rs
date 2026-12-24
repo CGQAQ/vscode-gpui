@@ -201,7 +201,7 @@ impl Workbench {
         let start = Pos { line, character: 0 };
         multi_cursor::set(&cell.editor, (start, start), &[], cx);
         book.selection = Selection::single(index, book.cells.len());
-        book.in_text = true;
+        book.ask(false);
         book.unfold_to(index);
         book.scroll.scroll_to_item(index);
         book.sticky.keep(index);

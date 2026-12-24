@@ -198,7 +198,7 @@ impl Context {
 
 impl Workbench {
     pub(in crate::workbench) fn suggest_context(&self, cx: &App) -> Context {
-        let Some(Tab::Doc(doc)) = self.tabs.get(self.active) else {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::open_text) else {
             return Context::default();
         };
         let menu = self.completion.menu.as_ref();

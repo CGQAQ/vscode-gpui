@@ -13,7 +13,7 @@ export function targetColumn(position) {
   if (position >= 0) return position;
 }
 
-function input({ kind, path, title, viewType, original, modified, uri }) {
+function input({ kind, path, title, viewType, original, modified, uri, inputUri }) {
   switch (kind) {
     case 'terminal':
       return { kind: Input.TerminalEditorInput };
@@ -26,6 +26,7 @@ function input({ kind, path, title, viewType, original, modified, uri }) {
     case 'custom':
       return { kind: Input.CustomEditorInput, uri: resource(path), viewType };
     case 'notebook':
+      if (inputUri) return { kind: Input.InteractiveEditorInput, uri: URI.parse(uri, true), inputBoxUri: URI.parse(inputUri, true) };
       return { kind: Input.NotebookInput, uri: uri ? URI.parse(uri, true) : resource(path), notebookType: viewType };
     case 'webview':
       // Match the internal editor type exposed by Code - OSS's WebviewViewTypeTransformer.

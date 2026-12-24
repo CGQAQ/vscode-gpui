@@ -458,6 +458,11 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_find_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_INTERACTIVE_PROBE").is_some() {
+        answers::install(cx);
+        let launch = interactive_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FORMAT_PROBE").is_some() {
         let launch = notebook_format_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1970,6 +1975,8 @@ mod menu_key_probe;
 #[path = "smoke/merge_editor.rs"]
 mod merge_editor_probe;
 pub(super) use menu_key_probe::keeps as keeps_menu;
+#[path = "smoke/interactive.rs"]
+mod interactive_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/modal_editor.rs"]
@@ -2812,6 +2819,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FIND_PROBE").is_some() {
         notebook_find_probe::exercise(&view, cx, &root, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_INTERACTIVE_PROBE").is_some() {
+        interactive_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FORMAT_PROBE").is_some() {

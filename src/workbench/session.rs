@@ -638,6 +638,9 @@ impl Workbench {
                         // Never store query text or matching source lines here.
                         // The unsaved text of a notebook is not kept either.
                         let search = matches!(tab, Tab::Search(_));
+                        if discard && tab.is_dirty_window() {
+                            return None;
+                        }
                         let path = match tab {
                             Tab::Search(page) => Some(page.path()?),
                             tab => tab.notebook_path(),
@@ -1298,6 +1301,9 @@ impl Workbench {
                 }
             }
             store.write_final(&snapshot, true, &paths)?;
+            if discard {
+                self.drop_dirty_windows();
+            }
             if !paths.is_empty() {
                 for (ix, tab) in self.tabs.iter().enumerate() {
                     if tab.binary().is_some_and(|editor| editor.dirty) {
@@ -1318,7 +1324,9 @@ impl Workbench {
     fn can_keep_drafts(&self) -> bool {
         self.session.is_some()
             && self.dirty_models().all(|tab| {
-                tab.doc().is_some() || tab.binary().is_some_and(|editor| editor.backed_up)
+                tab.doc().is_some()
+                    || tab.is_interactive()
+                    || tab.binary().is_some_and(|editor| editor.backed_up)
             })
     }
 

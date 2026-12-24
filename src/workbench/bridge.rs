@@ -63,7 +63,10 @@ impl Workbench {
             );
             return false;
         }
-        if self.tabs.iter().any(|tab| matches!(tab, Tab::Notebook(_))) {
+        // Interactive windows open again with what the host has kept.
+        if (self.tabs.iter())
+            .any(|tab| matches!(tab, Tab::Notebook(book) if !book.is_interactive()))
+        {
             self.message(
                 "warn",
                 "Close the open notebooks before restarting the extension host.",
@@ -313,6 +316,7 @@ impl Workbench {
                 self.send(doc.snapshot(ix == self.active))
             }
         }
+        self.reopen_windows(window, cx);
         self.ask_for_notebooks();
         if self.trust.trusted
             && let Some(store) = &self.session

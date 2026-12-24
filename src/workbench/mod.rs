@@ -4782,6 +4782,46 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("notebook.openVariablesView", "Notebook: Show Variables", ""),
+    (
+        "interactive.execute",
+        "Interactive Window: Execute Code",
+        "",
+    ),
+    (
+        "interactive.input.clear",
+        "Interactive Window: Clear the interactive window input editor contents",
+        "",
+    ),
+    (
+        "interactive.input.focus",
+        "Interactive Window: Focus Input Editor",
+        "",
+    ),
+    (
+        "interactive.history.previous",
+        "Interactive Window: Previous value in history",
+        "",
+    ),
+    (
+        "interactive.history.next",
+        "Interactive Window: Next value in history",
+        "",
+    ),
+    (
+        "interactive.history.focus",
+        "Interactive Window: Focus History",
+        "",
+    ),
+    (
+        "interactive.scrollToTop",
+        "Interactive Window: Scroll to Top",
+        "",
+    ),
+    (
+        "interactive.scrollToBottom",
+        "Interactive Window: Scroll to Bottom",
+        "",
+    ),
     ("runCell", "Notebook: Run or Stop Selected Cells", ""),
     ("notebook.cell.edit", "Notebook: Edit Cell", ""),
     ("notebook.cell.quitEdit", "Notebook: Stop Editing Cell", ""),

@@ -7,7 +7,7 @@ import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 import { URI } from 'vs/base/common/uri.js';
 import { variablePageSize } from 'vs/workbench/contrib/notebook/common/notebookKernelService.js';
 
-export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory }) {
+export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory, kernelChanged }) {
   const tasks = new Map();
   const sources = new Map();
   const affinities = new Map();
@@ -29,6 +29,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
   }
   function update(book) {
     if (!book.attached || book.closed) return;
+    kernelChanged(book);
     const kernel = snapshot(book);
     if (book.lastKernel && Object.keys(kernel).every(k => kernel[k] === book.lastKernel[k])) return;
     book.lastKernel = kernel;
@@ -117,6 +118,12 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
     controllers.$acceptNotebookAssociation(handle, book.uri, true).catch(report);
     if (kernels.get(handle).preloads?.length) refreshPreloads(book);
     publish(book);
+  }
+
+  const idOf = book => kernels.get(book.kernel)?.id;
+  /** The kernel that would run the next cell without a question. */
+  function likely(book) {
+    return kernels.get(book.kernel) ?? kernels.get(suggested(book, matching(book)));
   }
 
   async function select(book, options = {}, languages = [], valid = () => true, automatic = false) {
@@ -245,7 +252,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
   }
 
   return {
-    select, matching, snapshot, variables, interrupt, dismiss, restore,
+    select, matching, likely, idOf, snapshot, variables, interrupt, dismiss, restore,
     close(book) {
       dismiss(book);
       if (!book.path) memory.forget(book);

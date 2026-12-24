@@ -230,9 +230,7 @@ impl Workbench {
             || !self.sizing_available(id)
             || !self.layout_available(id)
             || (arrangement::named::handles(id) && !self.named_layout_available(id))
-            || (notebook::handles(id)
-                && id != notebook::STICKY
-                && !matches!(tab, Some(Tab::Notebook(_))))
+            || (id != notebook::STICKY && self.hides_cell_command(id))
             || (id == maximized::MAXIMIZE && self.secondary_maximized())
             || (id == maximized::RESTORE && !self.secondary_maximized())
             || id == scroll_lock::HOLD

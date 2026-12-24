@@ -19,6 +19,8 @@ pub(super) struct Home {
     pub path: Option<PathBuf>,
     pub address: Option<Address>,
     pub budget: preview::Budget,
+    /// Whether nobody can change the cells, because they ran.
+    pub ran: bool,
 }
 
 impl Home {
@@ -48,22 +50,25 @@ pub(in crate::workbench) struct Turn {
 impl Notebook {
     /// The text that has the cursor, or that takes its turn.
     pub(in crate::workbench) fn text(&self) -> Option<&Document> {
-        self.current().map(|index| &self.cells[index].doc)
+        self.face(self.current()?).map(|cell| &cell.doc)
     }
 
     pub(in crate::workbench) fn text_mut(&mut self) -> Option<&mut Document> {
-        self.current().map(|index| &mut self.cells[index].doc)
+        self.face_mut(self.current()?).map(|cell| &mut cell.doc)
     }
 
     fn current(&self) -> Option<usize> {
         match self.turn {
-            Some(handle) => self.cells.iter().position(|cell| cell.handle == handle),
+            Some(handle) => self.faces().position(|cell| cell.handle == handle),
             None => self.entered(),
         }
     }
 
     /// The cell whose text the user works in.
     fn entered(&self) -> Option<usize> {
+        if self.asks() {
+            return Some(self.cells.len());
+        }
         let index = self.selection.focus;
         let shows = (self.cells.get(index)).is_some_and(|cell| cell.shows_text());
         (self.in_text && shows).then_some(index)
@@ -71,12 +76,12 @@ impl Notebook {
 
     /// The key of the text that the user works in.
     pub(in crate::workbench) fn entered_key(&self) -> Option<&Path> {
-        self.cells[self.entered()?].doc.key()
+        self.face(self.entered()?)?.doc.key()
     }
 
     /// The key of the text of the selected cell.
     pub(in crate::workbench) fn focused_key(&self) -> Option<&Path> {
-        self.cells.get(self.selection.focus)?.doc.key()
+        self.chosen()?.doc.key()
     }
 
     /// Whether it is another cell's turn than that of the user.
@@ -85,29 +90,33 @@ impl Notebook {
     }
 
     pub(in crate::workbench) fn texts(&self) -> impl Iterator<Item = &Document> {
-        self.cells.iter().map(|cell| &cell.doc)
+        self.faces().map(|cell| &cell.doc)
     }
 
     /// The texts that are on the page.
     pub(in crate::workbench) fn shown_texts(&self) -> impl Iterator<Item = &Document> {
         let hidden = self.hidden();
-        let cells = self.cells.iter().enumerate();
+        let cells = self.faces().enumerate();
         cells
             .filter(move |(index, cell)| {
                 let seen = self.viewport.as_ref();
+                let in_box = *index == self.cells.len();
                 cell.shows_text()
                     && !hidden.contains(index)
-                    && seen.is_none_or(|range| range.contains(index))
+                    && (in_box || seen.is_none_or(|range| range.contains(index)))
             })
             .map(|(_, cell)| &cell.doc)
     }
 
     /// Put the cursor into the text with this key.
     pub(in crate::workbench) fn enter_key(&mut self, key: &Path) {
-        let found = (self.cells.iter()).position(|cell| cell.doc.key() == Some(key));
+        let found = self.faces().position(|cell| cell.doc.key() == Some(key));
         let Some(index) = found else { return };
+        self.ask(index == self.cells.len());
+        if self.asks() {
+            return;
+        }
         self.selection = Selection::single(index, self.cells.len());
-        self.in_text = true;
         self.unfold_to(index);
         let cell = &mut self.cells[index];
         cell.look.editing = cell.markup;
@@ -117,19 +126,27 @@ impl Notebook {
 
     /// An extension gave the text in turn another language.
     pub(in crate::workbench) fn set_language(&mut self, language: &str) {
-        if let Some(index) = self.current() {
-            self.cells[index].language = language.to_owned();
+        if let Some(index) = self.current()
+            && let Some(cell) = self.face_mut(index)
+        {
+            cell.language = language.to_owned();
         }
     }
 
     /// The editor has another text now. Tells the host about it.
     pub(in crate::workbench) fn text_event(&mut self) -> Option<Value> {
         let index = self.current()?;
-        let cell = &mut self.cells[index];
+        let in_box = index == self.cells.len();
+        let id = self.id.clone();
+        let cell = self.face_mut(index)?;
         cell.doc.version += 1;
         cell.set_text(cell.doc.text.clone());
-        let event = cell.text_event(&self.id);
-        self.changed();
+        let event = cell.text_event(&id);
+        if in_box {
+            self.asked();
+        } else {
+            self.changed();
+        }
         Some(event)
     }
 
@@ -140,15 +157,16 @@ impl Notebook {
         host: Option<&Host>,
         cx: &mut Context<Workbench>,
     ) {
-        for cell in &mut self.cells {
-            let indent = settings.cell_indentation(self.path.as_deref(), &cell.language);
+        let path = self.path.clone();
+        for cell in self.faces_mut() {
+            let indent = settings.cell_indentation(path.as_deref(), &cell.language);
             cell.doc.configure_indent(indent, host, cx);
         }
     }
 
     /// What the host does not know yet about the indentation of cells.
     pub(super) fn indent_events(&mut self) -> Vec<Value> {
-        let cells = self.cells.iter_mut();
+        let cells = self.faces_mut();
         let news = cells.filter(|cell| cell.told_indent != cell.doc.indent);
         let tell = |cell: &mut Cell| {
             let doc = &cell.doc;
@@ -166,6 +184,7 @@ impl Notebook {
             path: self.path.clone(),
             address: self.address.clone(),
             budget: self.budget.clone(),
+            ran: self.is_interactive(),
         }
     }
 }
@@ -185,7 +204,7 @@ impl Workbench {
             _ => None,
         });
         books.find_map(|book| {
-            let cell = book.cells.iter().find(|cell| is(&cell.doc))?;
+            let cell = book.faces().find(|cell| is(&cell.doc))?;
             let handle = cell.handle;
             Some(Turn {
                 book: book.id.clone(),
@@ -239,7 +258,7 @@ impl Workbench {
         let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
             return;
         };
-        let Some(cell) = book.cells.iter().find(|cell| cell.editor == *editor) else {
+        let Some(cell) = book.faces().find(|cell| cell.editor == *editor) else {
             return;
         };
         if matches!(

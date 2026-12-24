@@ -58,6 +58,18 @@ pub struct Address {
     pub after: String,
 }
 
+/// The box below the cells of an interactive window.
+#[derive(Debug, Deserialize)]
+pub struct Input {
+    pub uri: String,
+    /// Whether the window closes without a question.
+    pub scratch: bool,
+    /// The file that brings it back.
+    pub backup: Option<PathBuf>,
+    #[serde(flatten)]
+    pub cell: Cell,
+}
+
 fn first_version() -> u64 {
     1
 }
@@ -70,6 +82,7 @@ pub struct Cell {
     pub text: String,
     #[serde(default = "first_version")]
     pub version: u64,
+    #[serde(default)]
     pub output: String,
     #[serde(default)]
     pub previews: Vec<Preview>,
@@ -181,7 +194,7 @@ pub enum Action {
         #[serde(default)]
         revision: u64,
         next_handle: Option<u64>,
-        source: Option<SaveAsSource>,
+        source: Option<Box<SaveAsSource>>,
         reopen: Option<Box<crate::workbench::reopen::Slot>>,
         /// It takes the place of a page.
         #[serde(default)]
@@ -195,6 +208,7 @@ pub enum Action {
         address: Option<Box<Address>>,
         language: String,
         cells: Vec<Cell>,
+        input: Option<Box<Input>>,
     },
     Reveal {
         #[serde(flatten)]

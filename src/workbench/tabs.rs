@@ -70,7 +70,7 @@ impl Tab {
             }
             Self::Notebook(book) => {
                 let cell = book.entered_key();
-                json!({"kind":"notebook","path":book.path,"uri":book.untitled_uri,"viewType":book.view_type,"notebookId":book.id,"cell":cell})
+                json!({"kind":"notebook","path":book.path,"uri":book.untitled_uri,"viewType":book.view_type,"notebookId":book.id,"cell":cell,"inputUri":book.input_key()})
             }
             Self::Settings(_) => json!({"kind":"settings"}),
             Self::Shortcuts(_) => json!({"kind":"keybindings"}),

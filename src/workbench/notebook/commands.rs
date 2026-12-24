@@ -12,7 +12,8 @@ const TOOLS: &str = "notebook.cellToolbarLocation";
 const DELETE_NOW: &str = "deleteCell.confirmed";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    id.starts_with("notebook.") && COMMANDS.iter().any(|row| row.0 == id)
+    (id.starts_with("notebook.") || interactive::handles(id))
+        && COMMANDS.iter().any(|row| row.0 == id)
 }
 
 /// Cells as they were copied. The host keeps their outputs.
@@ -116,7 +117,7 @@ impl Notebook {
     /// Edit the text of a cell.
     fn enter_text(&mut self, index: usize, caret: Caret, w: &mut Window, cx: &mut App) {
         self.choose(index);
-        self.in_text = true;
+        self.ask(false);
         let Some(cell) = self.cells.get_mut(index) else {
             return;
         };
@@ -190,6 +191,9 @@ impl Workbench {
             self.message("error", "The notebook extension host has stopped.", cx);
             return;
         }
+        if book.is_interactive() && !interactive::allows(command) {
+            return;
+        }
         if command == "saveNotebookAs" {
             self.prompt_notebook_as(self.active, false, window, cx);
             return;
@@ -237,11 +241,7 @@ impl Workbench {
         }
         let Some(book) = self.book() else { return };
         // Input methods still write into a cell.
-        if book
-            .cells
-            .iter()
-            .any(|cell| cell.editor.read(cx).is_composing())
-        {
+        if book.faces().any(|cell| cell.editor.read(cx).is_composing()) {
             return;
         }
         let before = (book.revision, book.selection.ranges.clone());
@@ -961,13 +961,21 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let Some(book) = self.book() else { return };
-        let index = book.selection.focus;
-        if book.disconnected || index >= book.cells.len() {
+        let asks = book.asks();
+        let index = if asks {
+            book.cells.len()
+        } else {
+            book.selection.focus
+        };
+        if book.disconnected || book.is_interactive() && !asks {
             return;
         }
         let before = (book.revision, book.selection.ranges.clone());
-        let markup = language == "markdown";
-        let cell = &mut book.cells[index];
+        let id = book.id.clone();
+        let Some(cell) = book.face_mut(index) else {
+            return;
+        };
+        let markup = language == "markdown" && !asks;
         if cell.markup != markup {
             self.change_kind(BTreeSet::from([index]), markup, &language, w, cx);
         } else if cell.language != language {
@@ -975,15 +983,26 @@ impl Workbench {
                 state.set_highlighter(document::highlighter(&language).to_owned(), cx);
                 state.refresh(cx);
             });
-            let event = json!({"type":"notebook","op":"language","id":book.id,
+            let event = json!({"type":"notebook","op":"language","id":id,
                 "handle":cell.handle,"language":language});
             cell.doc.mode = Some(language.clone());
             cell.language = language;
-            book.changed();
+            if !asks {
+                book.changed();
+            }
             self.send(event);
             self.refresh_highlights(true, cx);
         }
         self.settle_cells(before, Then::default(), w, cx);
+    }
+
+    fn untitled_notebook(&self, uri: &Value) -> Option<usize> {
+        let uri = format!("untitled:{}", uri["path"].as_str()?);
+        let is = |book: &Notebook| {
+            let own = book.untitled_uri.as_deref();
+            own.is_some_and(|own| own.split('?').next() == Some(&uri))
+        };
+        (self.tabs.iter()).position(|tab| matches!(tab, Tab::Notebook(book) if is(book)))
     }
 
     /// A command from an extension, which can name the notebook and cells.
@@ -995,8 +1014,14 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         let ranges = ranges(arg);
-        let ix = match file_commands::named(&arg["document"]) {
+        // Interactive windows are named directly, and have no file.
+        let document = match arg["document"].is_object() {
+            true => &arg["document"],
+            false => arg,
+        };
+        let ix = match file_commands::named(document) {
             Some(path) => self.notebook_index(&path),
+            None if document["scheme"] == "untitled" => self.untitled_notebook(document),
             None => Some(self.active),
         };
         let Some(ix) = ix else { return false };

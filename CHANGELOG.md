@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.488.0
+
+Extensions with a kernel can open an **interactive window**: the code that ran with its output above, and a box for the next code below. Enter runs it, Shift+Enter starts a line, and `interactiveWindow.executeWithShiftEnter` swaps the two.
+
+Suggestions, colors and other language features work in the box as in a file. Up and Down go through the code that ran before.
+
+More code can be started while a cell still runs. The window follows the newest output, or only when you see its end (`interactiveWindow.alwaysScrollOnNewCell`).
+
+Cells that ran can be selected, copied, collapsed and deleted, but not changed. `interactiveWindow.collapseCellInputCode` collapses the code of new cells.
+
+An interactive window closes without a question unless `interactiveWindow.promptToSaveOnClose` is on. **Save As…** makes a notebook of it, of the type that the file name asks for.
+
+Interactive windows come back after a restart of the editor or the extension host, with their cells, output, kernel and the text in the box.
+
+Extensions see the window and its box as in VS Code: `TabInputInteractiveWindow`, the document `vscode-interactive-input:`, and the events of both.
+
+Up, Down, Tab and Enter work in the list of suggestions in notebook cells.
+
 ## 0.487.0
 
 Extensions can work with Git as in VS Code. They see your repositories with branches, remotes, worktrees and changes, and can stage, commit, switch branches, fetch, pull, push, stash, clone and more.

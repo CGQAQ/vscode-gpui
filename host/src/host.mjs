@@ -208,6 +208,8 @@ const notebooks = createNotebooks({
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions, configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args),
   kernelFile: join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'notebook-kernels.json'),
+  setContext: (key, value) => menus.setContext(key, value),
+  storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
 });
 
 const accounts = createAccounts({ ext, activate, request, ui, send, execute, extensions: init.extensions.allExtensions,
@@ -487,7 +489,7 @@ async function execute(id, args = [], current) {
   if (id === semanticCommand && semantic.commands.length) return semantic.run();
   if (id === compareEmbeddings && embeddings.contributions.length) return embeddings.compare();
   if (id === searchRelated && related.contributions.length) return related.search();
-  if (notebooks.commands.has(id)) return notebooks.commands.get(id)(args[0]);
+  if (notebooks.commands.has(id)) return notebooks.commands.get(id)(...args);
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
   if (accounts.commands.has(id)) return accounts.commands.get(id)(...args);
   if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });

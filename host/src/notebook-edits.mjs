@@ -8,7 +8,9 @@ function requireValid(condition) {
   if (!condition) throw new Error('Invalid notebook edit');
 }
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
-const editable = book => !book.closed && !book.saving && !book.pendingEdit && !book.cells.some(cell => cell.running);
+// The kernel of an interactive window adds cells while others still run.
+const editable = book => !book.closed && !book.saving && !book.pendingEdit
+  && (!!book.input || !book.cells.some(cell => cell.running));
 
 // Extensions note ids and counts beside the cells, also while cells run and
 // while someone types. The workbench shows none of it.
@@ -45,7 +47,7 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
     requireValid(range.index >= end);
     end = range.index + range.count;
     for (let i = range.index; i < end; i++) {
-      requireValid(!metadata.has(i));
+      requireValid(!metadata.has(i) && !book.cells[i].running);
       renderers.clear(staged, book.cells[i].handle);
     }
     range.cells = range.cells.map(cell => {

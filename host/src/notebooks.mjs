@@ -7,13 +7,14 @@ import { createNotebookFormatting } from './notebook-formatting.mjs';
 import { createNotebookIndentation } from './notebook-indentation.mjs';
 import { createNotebookSymbols } from './notebook-symbols.mjs';
 import { createTextChanges } from './notebook-texts.mjs';
-import { cellTitle } from './notebook-menus.mjs';
 import { createKernelMemory } from './notebook-kernel-memory.mjs';
+import { interactiveMenus, notebookMenus } from './notebook-menus.mjs';
 import { createNotebookKernels } from './notebook-kernels.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { createOutputs } from './notebook-outputs.mjs';
 import { cellAddress, cellKey } from './cell-texts.mjs';
+import { createInteractive, INTERACTIVE } from './interactive.mjs';
 import { documentSettings } from './settings.mjs';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -21,11 +22,12 @@ import { basename, dirname, isAbsolute, join, matchesGlob } from 'node:path';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
 import { SaveReason } from 'vs/workbench/common/editor.js';
 import { VSBuffer } from 'vs/base/common/buffer.js';
+import { Schemas } from 'vs/base/common/network.js';
 import { isTextStreamMime } from 'vs/base/common/mime.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { URI } from 'vs/base/common/uri.js';
 import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
-import { NOTEBOOK_EDITOR_ID, CellKind, CellUri, NotebookCellsChangeType as Change, compressOutputItemStreams } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
+import { NOTEBOOK_EDITOR_ID, INTERACTIVE_WINDOW_EDITOR_ID, CellKind, CellUri, NotebookCellsChangeType as Change, compressOutputItemStreams } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { CellExecutionUpdateType as Update } from 'vs/workbench/contrib/notebook/common/notebookExecutionService.js';
 import { change, filePath } from './documents.mjs';
 
@@ -100,7 +102,7 @@ function toModel(book, cell) {
 }
 
 export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
-  putCell, syncCells, kernelFile }) {
+  putCell, syncCells, kernelFile, setContext, storage }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
@@ -108,7 +110,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const opening = new Map();
   // The editor of interactive windows has no files of its own.
   const types = extensions.flatMap(e => e.contributes?.notebooks ?? []);
-  const creatable = type => type !== 'interactive' && type !== 'repl';
+  const creatable = type => type !== INTERACTIVE && type !== 'repl';
   const api = ext.ExtHostNotebook;
   const documents = ext.ExtHostNotebookDocuments;
   const controllers = ext.ExtHostNotebookKernels;
@@ -119,7 +121,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return Array.isArray(order) ? order.filter(mime => typeof mime === 'string') : [];
   } });
   const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
-    active: () => active, menusChanged, refreshPreloads, memory: createKernelMemory(kernelFile, report) });
+    active: () => active, menusChanged, refreshPreloads, memory: createKernelMemory(kernelFile, report),
+    kernelChanged: book => interactive.kernelChanged(book) });
+  const interactive = createInteractive({ ext, books, serializers, register, show, close, kernels: () => runtime,
+    configuration, send, putCell, activate, dispatch, setContext, storage, report });
   function cellPreview(book, cell, budget = { bytes: richBudget }, changed = true) {
     const { executionOrder, runStartTime, runEndTime } = cell.internalMetadata ?? {};
     const last = { order: executionOrder ?? undefined, started: runStartTime ?? undefined, ended: runEndTime ?? undefined,
@@ -191,9 +196,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   /** The keys of the cells on the screen that show their text. */
   function shownCells(id) {
-    const { attached, closed, cells, viewport: { start, end } = {} } = books.get(id) ?? {};
+    const { attached, closed, cells, input, viewport: { start, end } = {} } = books.get(id) ?? {};
     if (!attached || closed) return [];
-    return cells.slice(start, end ?? 0).filter(cell => cell.cellKind === CellKind.Code).map(cell => cellKey(books.get(id), cell));
+    return [...cells.slice(start, end ?? 0), ...input ? [input] : []].filter(cell => cell.cellKind === CellKind.Code)
+      .map(cell => cellKey(books.get(id), cell));
   }
 
   function executionState(cell) {
@@ -203,11 +209,11 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return success == null ? 'idle' : success ? 'succeeded' : 'failed';
   }
 
-  function cellContext({ uri, looks }, cell, focused) {
+  function cellContext({ uri, looks, input: box }, cell, focused) {
     const markup = cell?.cellKind === CellKind.Markup;
     const { editing = false, input = false, output = false, lines = 'inherit' } = looks.get(cell?.handle) ?? {};
     return {
-      notebookCellFocused: focused, notebookCellEditable: !!cell, notebookCellEditorFocused: focused,
+      notebookCellFocused: focused, notebookCellEditable: !!cell && !box, notebookCellEditorFocused: focused,
       notebookCellType: cell && (markup ? 'markup' : 'code'), notebookCellMarkdownEditMode: markup && editing,
       // Avoid formatting every URI when none of the menu rules needs it.
       get notebookCellResource() { return cell && CellUri.generate(uri, cell.handle).toString(); },
@@ -219,15 +225,15 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   function activeContext() {
     if (!active || active.closed || !active.attached) return;
-    const { id, uri, viewType, dirty, selections, cells } = active;
+    const { id, uri, viewType, dirty, selections, cells, input } = active;
     const cell = cells[selections[0]?.start];
     const kernel = kernels.get(active.kernel);
     const running = cells.some(c => c.running);
     const cellKeys = target => Object.assign(cellContext(active, target, target === cell),
       { editorLangId: target.language, resourceLangId: target.language });
-    return { id, uri, cells, cellKeys, cellRevision: active.cellRevision, keys: {
-      activeEditor: NOTEBOOK_EDITOR_ID, activeEditorIsDirty: dirty, editorIsOpen: true,
-      notebookType: viewType, notebookEditable: true, notebookEditorFocused: true,
+    return { id, uri, cells, cellKeys, cellRevision: active.cellRevision, menus: input ? interactiveMenus : notebookMenus, keys: {
+      activeEditor: input ? INTERACTIVE_WINDOW_EDITOR_ID : NOTEBOOK_EDITOR_ID, activeEditorIsDirty: dirty, editorIsOpen: true,
+      notebookType: viewType, notebookEditable: !input, isCompositeNotebook: !!input, notebookEditorFocused: true,
       notebookHasRunningCell: running, notebookHasSomethingRunning: running || !!active.execution,
       notebookHasOutputs: cells.some(c => c.outputs.length),
       notebookKernel: kernel?.id ?? '', notebookKernelSelected: !!kernel,
@@ -349,11 +355,11 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   async function load(path, cell, copy) {
     const applicable = typesOf(path);
-    const viewType = copy && (applicable.includes(copy.book.viewType) || !selectors(copy.book.viewType).length)
+    const viewType = copy && !copy.book.input && (applicable.includes(copy.book.viewType) || !selectors(copy.book.viewType).length)
       ? copy.book.viewType : applicable[0];
     if (!viewType) throw new Error('No contributed notebook type matches ' + basename(path));
     const serializer = await serializerFor(viewType);
-    if (copy && copy.book.serializer !== serializer) {
+    if (copy && copy.serializer !== serializer) {
       throw new Error('Choose a file matching the current notebook type.');
     }
     const saved = copy?.bytes ?? await read(path);
@@ -362,12 +368,14 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return register({ uri: URI.file(path), path, serializer, viewType, data, saved, cell, copy });
   }
 
-  async function register({ uri, path, serializer, viewType, data, saved, cell, copy, dirty = false }) {
+  async function register({ uri, path, serializer, viewType, data, saved, cell, copy, dirty = false, input, scratch, name }) {
     const book = {
       id: randomUUID(), uri, path, serializer, viewType, saved, renderers: new Map(), retired: new Map(), looks: new Map(), picks: new Map(),
       versionId: 1, revision: 0, cellRevision: 0, dirty, metadata: data.metadata, nextHandle: data.cells.length,
-      cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })),
+      cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })), input, scratch, name,
     };
+    // Nothing is lost when a scratch notebook closes.
+    if (scratch) Object.defineProperty(book, 'dirty', { get: () => false, set() {} });
     const { id, cells, metadata, versionId } = book;
     const index = Math.max(0, Math.min(cell ?? 0, cells.length - 1));
     const ranges = selection(book, copy?.selections);
@@ -417,12 +425,14 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     const budget = { bytes: richBudget };
     return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, kernel: runtime.snapshot(book), selections: book.selections, ...options,
       ...(!path && { untitledUri: book.uri.toString(), title: book.uri.path }),
+      ...(book.input && interactive.describe(book)),
       dirty: book.dirty, revision: book.revision, nextHandle: book.nextHandle, address: cellAddress(book),
       cells: cells.map(cell => describe(book, cell, budget)) } };
   }
 
   async function open({ path, cell, reopen, page, selections }) {
-    const book = await document(path, cell);
+    const number = await interactive.kept(path);
+    const book = number ? await interactive.recall(number) : await document(path, cell);
     const requested = selection(book, selections);
     if (requested.length || cell != null) {
       await acceptSelections(book, requested.length ? requested : single(book, cell));
@@ -504,8 +514,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     // Only user edits increment revision. Kernel updates increment versionId
     // as well, including updates that arrive while the serializer is running.
     const { versionId, revision } = book;
-    const { handle, options } = book.serializer;
     try {
+      // The cells of an interactive window become a notebook of the kind that the file name asks for.
+      const [type] = book.input && target ? typesOf(target.path) : [];
+      const serializer = type ? await serializerFor(type) : book.serializer;
+      if (serializer.handle == null) throw new Error('No notebook type matches ' + basename(target?.path ?? book.uri.path));
+      const { handle, options } = serializer;
       const data = {
         // The indentation of the file is transient, but files keep theirs.
         metadata: { ...clean(book.metadata, options.transientDocumentMetadata),
@@ -522,7 +536,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         const { path, cell } = target;
         if (bytes.length > limit) throw new Error('Serialized notebook exceeds 64 MiB');
         if (byPath(path) || opening.has(path)) throw new Error('The destination notebook is already open.');
-        const task = load(path, cell, { book, bytes, versionId, revision, selections: target.selections, acknowledge: target.acknowledge });
+        const task = load(path, cell, { book, serializer, bytes, versionId, revision, selections: target.selections, acknowledge: target.acknowledge });
         opening.set(path, task);
         try { await task; } finally { opening.delete(path); }
         return;
@@ -539,6 +553,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   async function changeModel(book, rawEvents, dirty = true) {
     book.dirty ||= dirty;
+    interactive.changed(book);
     await documents.$acceptModelChanged(book.uri,
       new Envelope({ rawEvents, versionId: ++book.versionId }), book.dirty);
   }
@@ -581,7 +596,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     const revision = book.revision;
     const isFree = () => !book.closed && !book.execution && !book.pendingEdit
       && targets.every(({ cell, index }) => !cell.running && book.cells[index] === cell);
-    const current = () => isFree() && book.revision === revision;
+    // More cells can come below in an interactive window meanwhile.
+    const current = () => isFree() && (!!book.input || book.revision === revision);
     if (!current()) return;
     const languages = [...new Set(targets.map(({ cell }) => cell.language))];
     const selected = await runtime.select(book, {}, languages, current, true);
@@ -594,7 +610,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   // A kernel may start or complete hundreds of cells in one batch. Publish
   // its first state immediately, then coalesce further row changes per frame.
-  const hasCellMenus = extensions.some(ext => ext.contributes?.menus?.[cellTitle]?.length);
+  const hasCellMenus = extensions.some(ext => [notebookMenus, interactiveMenus].some(({ cell }) => ext.contributes?.menus?.[cell]?.length));
   let scheduled, pendingMenus = false;
   function executionMenusChanged() {
     if (!hasCellMenus) return menusChanged();
@@ -665,6 +681,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     for (const [key, value] of executions) if (value.book === book) executions.delete(key);
     books.delete(book.id);
     await syncCells(book);
+    if (book.input) await interactive.closed(book);
     await delta({ removedEditors: [book.id], removedDocuments: [book.uri] });
   }
 
@@ -695,6 +712,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   function cellDocument(uri) {
+    if (uri.scheme === Schemas.vscodeInteractiveInput) return interactive.inputAt(uri)?.input;
     if (uri.scheme !== CellUri.scheme) return;
     const cell = CellUri.parse(uri);
     if (!cell) return;
@@ -705,14 +723,14 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   /** Show a place in a cell, also of a notebook that is not open. */
   async function showCell(uri, options) {
-    const { notebook, handle } = CellUri.parse(uri) ?? {};
+    const { notebook = interactive.inputAt(uri)?.uri, handle } = CellUri.parse(uri) ?? {};
     if (!notebook) throw new Error('Not a notebook cell');
     const book = await resolveDocument(notebook);
-    const index = book.cells.findIndex(cell => cell.handle === handle);
+    const index = handle == null ? undefined : book.cells.findIndex(cell => cell.handle === handle);
     if (index === -1) throw new Error('The notebook cell is gone');
     if (!book.attached) await show(book.uri, book.viewType, { ...options, selections: single(book, index) });
     const { startLineNumber, startColumn } = options.selection;
-    const path = cellKey(book, book.cells[index]);
+    const path = cellKey(book, book.cells[index] ?? book.input);
     const { ok } = await request({ type: 'open', path, column: targetColumn(options.position), preview: !options.pinned });
     if (!ok) throw new Error('Could not show the notebook cell');
     const at = { line: startLineNumber - 1, character: startColumn - 1 };
@@ -721,6 +739,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   /** An extension changes the language of a cell. */
   async function setCellLanguage(uri, language) {
+    const box = interactive.inputAt(uri);
+    if (box) return interactive.setLanguage(box, language);
     const { notebook, handle } = CellUri.parse(uri);
     const book = byUri(notebook);
     await cells.language(book, { handle, language });
@@ -775,7 +795,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     settingsChanged() {
       if (outputs.reorder()) for (const book of books.values()) if (book.attached) refreshPreloads(book);
     },
-    syncEditors, saveTarget: path => saveTarget(byPath(path)), activeContext, commands: runtime.commands,
+    syncEditors, saveTarget: path => saveTarget(byPath(path)), activeContext,
+    commands: new Map([...runtime.commands, ['_interactive.open', interactive.reveal]]),
     untitled: uri => uri.scheme === 'untitled' && !!byUri(uri),
     saveUntitled: uri => saveUntitled(byUri(uri)),
     async saveUntitledAll() {
@@ -784,7 +805,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       }
       return true;
     },
-    shutdown() { runtime.dismiss(); status.shutdown(); },
+    shutdown() { runtime.dismiss(); status.shutdown(); interactive.shutdown(); },
     cellDocument, shownCells, showCell, setCellLanguage, cellText: uri => cellDocument(uri)?.source,
     dirtyTargets: () => [...books.values()].filter(b => b.path && b.attached && b.dirty).map(saveTarget),
     contentProviders() {
@@ -807,7 +828,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       });
     },
     applyEdits: edits => applyEdits(edits).finally(async () => {
-      for (const book of books.values()) if (book.attached) await syncCells(book);
+      for (const book of books.values()) {
+        interactive.changed(book);
+        if (book.attached) await syncCells(book);
+      }
       menusChanged();
     }),
     async handle(event) {
@@ -831,7 +855,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'select':
           return acceptSelections(book, Array.isArray(event.selections)
             ? selection(book, event.selections) : single(book, event.index ?? 0));
-        case 'text': return edit(book, event);
+        case 'text': return (event.handle === book.input?.handle ? interactive.edit : edit)(book, event);
         case 'selectKernel': return dispatch(runtime.select(book));
         case 'variables': return dispatch(runtime.variables(book));
         case 'interrupt': return dispatch(runtime.interrupt(book));

@@ -1,0 +1,20 @@
+{
+  "name": "interactive-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./index.cjs",
+  "activationEvents": ["*"],
+  "contributes": {
+    "commands": [
+      { "command": "test.interactive", "title": "Test Interactive Windows" },
+      { "command": "test.interactiveBar", "title": "Restart Everything", "icon": "$(debug-restart)" },
+      { "command": "test.interactiveCell", "title": "Mark Cell", "icon": "$(bookmark)" }
+    ],
+    "menus": {
+      "interactive/toolbar": [{ "command": "test.interactiveBar", "group": "navigation", "when": "notebookType == interactive && activeEditor == workbench.editor.interactive" }],
+      "interactive/cell/title": [{ "command": "test.interactiveCell", "group": "inline", "when": "isCompositeNotebook && !notebookCellEditable" }],
+      "notebook/toolbar": [{ "command": "test.interactiveCell", "group": "navigation" }]
+    }
+  }
+}

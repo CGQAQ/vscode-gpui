@@ -5,7 +5,7 @@ import { containingFolder } from './workspace.mjs';
 import { tabResource } from './tabs.mjs';
 import { codicon, containerPrefix } from './extensions.mjs';
 import { nativeCommands } from './native-commands.mjs';
-import { cellArguments, cellDependencies, cellTables, cellTitle } from './notebook-menus.mjs';
+import { cellArguments, cellDependencies, cellTables, interactiveMenus, notebookMenus } from './notebook-menus.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 import { shortcutKeys } from './shortcut-keys.mjs';
 import { isUntitled } from './texts.mjs';
@@ -110,10 +110,11 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     if (!expressions.has(raw)) expressions.set(raw, ContextKeyExpr.deserialize(raw));
     return expressions.get(raw);
   }
-  const cellKeys = cellDependencies(menus, enablement, expression);
+  const cellKeys = Object.fromEntries([notebookMenus, interactiveMenus].map(({ cell }) =>
+    [cell, cellDependencies(menus, enablement, expression, cell)]));
   let last, publishedViews, publishedWelcome = '[]', currentTitle = [], currentModal = [], notebook, generation = 0, names = [];
   const visibleViews = new Set();
-  const notebookKey = book => book && JSON.stringify([book.id, book.keys, cellKeys && book.cellRevision]);
+  const notebookKey = book => book && JSON.stringify([book.id, book.keys, cellKeys[book.menus.cell] && book.cellRevision]);
   const active = (book = activeNotebook()) => {
     const panel = book ? undefined : activePanel();
     const doc = book || panel ? undefined : activeDocument();
@@ -224,7 +225,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     const enabled = id => id === 'workbench.action.share' && setting(configuration, 'workbench.experimental.share.enabled') === false
       ? 0 : mask(enablement.get(id));
     function build(name, parents = [], evaluate = mask) {
-      const title = ['editor/title', 'modalEditor/editorTitle', 'notebook/toolbar', cellTitle, 'file/newFile'].includes(parents[0] ?? name);
+      const title = ['editor/title', 'modalEditor/editorTitle', 'file/newFile', ...Object.values(notebookMenus), ...Object.values(interactiveMenus)].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
       const items = [];
       for (const entry of menus.get(name) ?? []) {
@@ -303,12 +304,12 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     currentTitle = build('editor/title');
     currentModal = build('modalEditor/editorTitle', [], raw => mask(raw, undefined, inModal));
     if (book) {
-      const items = build('notebook/toolbar');
+      const items = build(book.menus.toolbar);
       // Reuse the active notebook context. Running refresh for each cell
       // would scan the whole notebook again for every row.
-      const cells = cellTables(book, cellKeys, values => {
+      const cells = cellTables(book, cellKeys[book.menus.cell], values => {
         const context = { getValue: key => Object.hasOwn(values, key) ? values[key] : contexts[0].getValue(key) };
-        return build(cellTitle, [], raw => raw == null || raw === '' || expression(raw)?.evaluate(context) ? 1 : 0);
+        return build(book.menus.cell, [], raw => raw == null || raw === '' || expression(raw)?.evaluate(context) ? 1 : 0);
       });
       // An unrelated setContext during lazy activation must not cancel a click.
       if (!sameBook || JSON.stringify(items) !== JSON.stringify(notebook.items)

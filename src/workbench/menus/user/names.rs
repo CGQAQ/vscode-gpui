@@ -20,7 +20,8 @@ const NAMES: &str = "\
     inFilesPicker inLaunchConfigurationsPicker inQuickInput inQuickOpen inRecentFilesPicker \
     inSearchEditor inSnippetMode inTasksPicker inTerminalPicker inTerminalsPicker \
     inTextSearchPicker inViewsPicker inWorkspaceSymbolsPicker inZenMode \
-    inlineCompletions.snoozed inputFocus isCenteredLayout isInDiffEditor isLinux isMac \
+    inlineCompletions.snoozed inputFocus interactiveInputCursorAtBoundary \
+    interactiveWindowOpen isCenteredLayout isCompositeNotebook isInDiffEditor isLinux isMac \
     isWindows localHistoryItemSelectedForCompare mainEditorAreaVisible mergeEditorLayout \
     multiCursorModifier multipleEditorGroups notebookCellEditable notebookCellEditorFocused \
     notebookCellExecuting notebookCellExecutionState notebookCellFocused \

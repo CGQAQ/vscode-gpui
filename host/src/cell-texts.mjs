@@ -1,14 +1,17 @@
 // The cells of the notebooks in tabs, as texts that every feature finds by
 // their key. Notebooks tell extensions about their cells themselves.
+import { Schemas } from 'vs/base/common/network.js';
 import { CellUri } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { keyOf } from './texts.mjs';
 
 const keys = new WeakMap();
 
-export const isCell = key => !!key?.startsWith(CellUri.scheme + ':');
+/** Whether this is the key of a cell, or of the box below an interactive window. */
+export const isCell = key => !!key && (key.startsWith(CellUri.scheme + ':') || isInput(key));
+export const isInput = key => key.startsWith(Schemas.vscodeInteractiveInput + ':');
 
 export function cellKey(book, cell) {
-  if (!keys.has(cell)) keys.set(cell, keyOf(CellUri.generate(book.uri, cell.handle)));
+  if (!keys.has(cell)) keys.set(cell, keyOf(cell.uri ?? CellUri.generate(book.uri, cell.handle)));
   return keys.get(cell);
 }
 
@@ -41,7 +44,7 @@ export function createCellTexts({ docs, added, changed }) {
     put,
     /** Returns the keys of cells that have gone. */
     sync(book) {
-      const now = new Set(book.closed || !book.attached ? [] : book.cells.map(cell => put(book, cell)));
+      const now = new Set(book.closed || !book.attached ? [] : [...book.cells, ...book.input ? [book.input] : []].map(cell => put(book, cell)));
       const gone = [...shown.get(book) ?? []].filter(key => !now.has(key));
       for (const key of gone) docs.delete(key);
       if (now.size) shown.set(book, now);

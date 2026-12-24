@@ -1,11 +1,14 @@
 import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 
 export const cellTitle = 'notebook/cell/title';
+/** An interactive window has menus of its own. */
+export const interactiveMenus = { toolbar: 'interactive/toolbar', cell: 'interactive/cell/title' };
+export const notebookMenus = { toolbar: 'notebook/toolbar', cell: cellTitle };
 
 // Only the keys referenced by a when clause or command enablement need
 // to distinguish rows. Most notebooks share two or three action tables.
-export function cellDependencies(menus, enablement, expression) {
-  if (!menus.has(cellTitle)) return;
+export function cellDependencies(menus, enablement, expression, title = cellTitle) {
+  if (!menus.has(title)) return;
   const keys = new Set();
   const visit = (name, parents) => {
     if (parents.includes(name) || parents.length >= 8) return;
@@ -17,7 +20,7 @@ export function cellDependencies(menus, enablement, expression) {
       if (item.submenu) visit(item.submenu, [...parents, name]);
     }
   };
-  visit(cellTitle, []);
+  visit(title, []);
   return [...keys];
 }
 

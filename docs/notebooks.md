@@ -246,6 +246,34 @@ A heading starts a section, which goes on to the next heading of the same or a h
 
 A longer text shows its first and last lines, with links to scroll through all of it or to open it as a file.
 
+## Interactive windows
+
+An extension with a kernel can open an interactive window. The cells above show the code that ran, with its output. The box below them takes the code that runs next. Suggestions, colors and other language features work in the box as in a file. Its language is that of the kernel.
+
+| Key | In the box |
+| --- | --- |
+| **Enter**, **Ctrl+Enter** (⌘Enter) | Run the code. It becomes the last cell, and the box is empty again. |
+| **Shift+Enter** | Start a new line |
+| **Up** at the start, **Down** at the end | Go through the code that ran before |
+| **Ctrl+Up** (⌘↑ at the start) | Go to the cells |
+| **Ctrl+Home**, **Ctrl+End** (⌘↑, ⌘↓) | Scroll to the first or the last cell |
+
+With `interactiveWindow.executeWithShiftEnter`, **Shift+Enter** runs the code and **Enter** starts a new line. **Interactive Window: Focus Input Editor** in the command palette goes back to the box, also from another editor.
+
+You can run more code while a cell is still running. The kernel decides what runs first. **■ Stop** in the toolbar interrupts it.
+
+Code that ran can be selected, copied, collapsed and deleted, but not changed. **Undo** in the list brings a deleted cell back.
+
+The window closes without a question, and its cells are gone then. Set `interactiveWindow.promptToSaveOnClose` to be asked. **Save As…** makes a notebook of the cells. The end of the file name chooses the type of the notebook. After a restart of the editor or the extension host, the window opens again with its cells, their output and the text in the box. The kernel starts from the beginning.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `interactiveWindow.executeWithShiftEnter` | `false` | Run the box with **Shift+Enter** instead of **Enter** |
+| `interactiveWindow.showExecutionHint` | `true` | Show in the empty box which key runs it |
+| `interactiveWindow.alwaysScrollOnNewCell` | `true` | Always scroll to the newest output. Otherwise the window only scrolls if you see its end. |
+| `interactiveWindow.collapseCellInputCode` | `fromEditor` | Collapse the code of new cells: `always`, `never`, or only that of cells which an extension adds |
+| `interactiveWindow.promptToSaveOnClose` | `false` | Ask before a window closes. It counts for windows that open later. |
+
 ## Extension edits
 
 Extensions can apply `NotebookEdit` operations to one or more open notebooks in a single `WorkspaceEdit`. They can insert, replace or remove cells and replace notebook or cell metadata. Cells outside the changed ranges keep their editors and individual undo histories. The workbench checks the full batch first. It rejects overlapping replacements, stale versions, edits to removed cells and changes during a save or execution. A confirmation prompt appears for edits marked `needsConfirmation`.

@@ -8,6 +8,7 @@ mod context;
 mod drag;
 mod find;
 mod folding;
+mod interactive;
 mod keys;
 mod links;
 mod look;
@@ -89,6 +90,8 @@ pub(super) struct Notebook {
     language: String,
     address: Option<Address>,
     cells: Vec<Cell>,
+    /// The box of an interactive window.
+    prompt: Option<Box<interactive::Prompt>>,
     /// The cell that the notebook stands for instead of the one in use.
     turn: Option<u64>,
     budget: preview::Budget,
@@ -132,8 +135,8 @@ impl Notebook {
 
     /// The text of each cell and its language.
     pub(super) fn code(&self) -> impl Iterator<Item = (&Entity<EditorState>, &str)> {
-        let cells = self.cells.iter();
-        cells.map(|cell| (&cell.editor, cell.language.as_str()))
+        self.faces()
+            .map(|cell| (&cell.editor, cell.language.as_str()))
     }
 
     pub(super) fn saving(&self) -> bool {
@@ -146,8 +149,10 @@ impl Notebook {
         window: &mut Window,
         cx: &mut Context<Workbench>,
     ) {
-        let cell = self.cells.get(self.selection.focus);
-        if let Some(cell) = cell.filter(|cell| self.in_text && cell.shows_text()) {
+        if let Some(cell) = self
+            .chosen()
+            .filter(|cell| self.in_text && cell.shows_text())
+        {
             window.focus(&cell.editor.focus_handle(cx), cx);
         } else {
             window.focus(self.list.as_ref().unwrap_or(fallback), cx);
@@ -155,6 +160,8 @@ impl Notebook {
     }
 
     fn accepts(&self, edit: &Edit, cx: &App) -> bool {
+        // Cells wait for each other in an interactive window, and more can come.
+        let holds = |cell: &Cell| cell.running && !self.is_interactive();
         if self.revision != edit.revision
             || self.disconnected
             || self.saving()
@@ -164,7 +171,7 @@ impl Notebook {
                 .map(|c| c.handle)
                 .eq(edit.before.iter().copied())
             || self.cells.iter().any(|c| {
-                c.running || c.editor.read(cx).is_composing() || c.editor.read(cx).value() != c.sent
+                holds(c) || c.editor.read(cx).is_composing() || c.editor.read(cx).value() != c.sent
             })
         {
             return false;
@@ -179,6 +186,12 @@ impl Notebook {
                 return false;
             }
             end = splice.index + splice.count;
+            if self.cells[splice.index..end]
+                .iter()
+                .any(|cell| cell.running)
+            {
+                return false;
+            }
             for cell in &splice.cells {
                 if cell.handle != handle
                     || cell.text.contains('\0')
@@ -198,8 +211,13 @@ impl Notebook {
     }
 
     fn changed(&mut self) {
-        self.dirty = true;
+        self.soil(true);
         self.revision += 1;
+    }
+
+    /// Whether there is something new to save.
+    fn soil(&mut self, dirty: bool) {
+        self.dirty |= dirty && !self.is_scratch();
     }
 
     fn saved(&mut self, revision: u64, clean: bool) -> bool {
@@ -345,6 +363,10 @@ impl Workbench {
             _focus: face.focus,
         };
         cell.set_text(face.sent);
+        if home.ran {
+            cell.editor
+                .update(cx, |state, cx| state.set_readonly(true, cx));
+        }
         cell.update_previews(data.previews, &home.id, &home.budget, cx);
         cell
     }
@@ -354,13 +376,19 @@ impl Workbench {
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
             return;
         };
-        let Some(index) = (book.cells.iter()).position(|cell| cell.handle == handle) else {
+        let Some(index) = book.faces().position(|cell| cell.handle == handle) else {
             return;
         };
         if book.id != id {
             return;
         }
-        let from_list = !std::mem::replace(&mut book.in_text, true);
+        let from_list = !book.in_text || book.asks();
+        let in_box = index == book.cells.len();
+        book.ask(in_box);
+        if in_box {
+            self.tell_cell();
+            return cx.notify();
+        }
         let old = book.selection.ranges.clone();
         if from_list || book.selection.focus != index {
             book.selection = Selection::single(index, book.cells.len());
@@ -388,6 +416,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if interactive::handles(command) {
+            return self.window_command(command, window, cx);
+        }
         if find::handles(command) {
             self.find_in_notebook(command, window, cx);
             return;
@@ -603,18 +634,19 @@ impl Workbench {
                 }
             }
             book.revision += 1;
-            book.dirty |= edit.dirty;
+            book.soil(edit.dirty);
             if structural {
                 book.clear_moved_status();
                 book.selection = book
                     .selection
                     .remap(&edit.before, book.cells.iter().map(|c| c.handle));
-                book.record(edit.before, old);
+                book.record(edit.before.clone(), old);
                 book.unfold_to(book.selection.focus);
-                if !book.cells.is_empty() {
+                if !book.cells.is_empty() && !book.is_interactive() {
                     book.scroll.scroll_to_item(book.selection.focus);
                 }
-                if book.cells.get(book.selection.focus).map(|c| c.handle) != selected {
+                let now = book.cells.get(book.selection.focus).map(|c| c.handle);
+                if now != selected && !book.asks() {
                     book.in_text = false;
                     if ix == self.active {
                         book.focus(&self.focus, window, cx);
@@ -622,6 +654,9 @@ impl Workbench {
                 }
             }
             selections.push(book.selection.ranges.clone());
+            if structural {
+                self.cells_added(ix, &edit.before);
+            }
         }
         self.sync_tabs();
         self.title(window);
@@ -654,12 +689,18 @@ impl Workbench {
             address,
             language,
             cells,
+            mut input,
         } = action
         {
+            if let Some(input) = &mut input
+                && let Some(path) = &mut input.backup
+                && let Ok(real) = workspace::canonicalize(path.as_path())
+            {
+                *path = real;
+            }
+            let kept = input.as_ref().and_then(|input| input.backup.as_ref());
             if page
-                && path
-                    .as_ref()
-                    .is_none_or(|path| self.unopened_index(path).is_none())
+                && (path.as_ref().or(kept)).is_none_or(|path| self.unopened_index(path).is_none())
             {
                 // The user closed the page or chose the text editor.
                 return self.send(json!({"type":"notebook","op":"close","id":id}));
@@ -726,6 +767,7 @@ impl Workbench {
                 path: path.clone(),
                 address: address.map(|address| *address),
                 budget: Default::default(),
+                ran: input.is_some(),
             };
             let cells = cells
                 .into_iter()
@@ -738,6 +780,7 @@ impl Workbench {
             if !cells.is_empty() {
                 scroll.scroll_to_item(selection.focus);
             }
+            let prompt = input.map(|input| Box::new(self.make_prompt(*input, &home, window, cx)));
             let book = Notebook {
                 id,
                 title,
@@ -748,12 +791,13 @@ impl Workbench {
                 language,
                 address: home.address,
                 cells,
+                in_text: prompt.is_some(),
+                prompt,
                 turn: None,
                 budget: home.budget,
                 next_handle,
                 selection,
                 list: Some(cx.focus_handle()),
-                in_text: false,
                 outputs: Some(cx.focus_handle()),
                 folded: BTreeSet::new(),
                 history: Default::default(),
@@ -890,7 +934,11 @@ impl Workbench {
                     if success == Some(false) {
                         book.last_failed = Some(handle);
                     }
-                    book.dirty |= dirty;
+                    let is_last = book.cells.last().is_some_and(|cell| cell.handle == handle);
+                    if is_last && !preserve_preview {
+                        book.grew(&self.settings);
+                    }
+                    book.soil(dirty);
                     let busy = book.cells.iter().any(|cell| cell.running);
                     match success.filter(|_| ended) {
                         Some(true) if !busy => self.signal(signals::Signal::CellCompleted, cx),
@@ -915,7 +963,7 @@ impl Workbench {
                 self.take_output(ix, &action, data, window, cx);
                 return;
             }
-            Action::Dirty => book.dirty = true,
+            Action::Dirty => book.soil(true),
             Action::Saved { clean, revision } => {
                 if book.saved(revision, clean) {
                     self.remove(ix, window, cx);
@@ -1011,6 +1059,7 @@ mod tests {
             language: "plaintext".into(),
             address: None,
             cells: vec![],
+            prompt: None,
             turn: None,
             budget: Default::default(),
             next_handle: 0,
