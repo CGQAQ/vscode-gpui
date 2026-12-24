@@ -129,6 +129,7 @@ Press **Ctrl+Z** in Explorer to take back the last file you created, renamed, mo
 - A deleted item returns with its contents, even after you deleted it permanently. Code GPUI keeps up to 5 MB per file and 50 MB per deletion in memory. If something was larger, look in the Recycle Bin.
 - If another file has taken the name of a deleted one, move that file away and undo again.
 - Undoing a move or copy does not bring back a file it replaced. That file is in the Recycle Bin.
+- If an extension changed texts along with the file, such as the imports of a renamed module, they go back with it. **Ctrl+Z** in such a text asks whether to take back both.
 - Closing the window or opening another folder in it forgets these steps.
 
 Code GPUI asks before it removes a file you created or copied. Set `explorer.confirmUndo` to `light` to ask only about created files, or to `verbose` to ask every time. Set `explorer.enableUndo` to `false` to turn off undo in Explorer.

@@ -177,7 +177,7 @@ The symbols of at most 50 code cells are shown.
 Cells have the features of their language, like files. You see problems, colors, inlay hints, code lenses, links and brackets in every cell on the page. In the text of a cell, use the keys and the right-click menu that you know from files: suggestions, parameters, hovers, definitions, references, renaming, quick fixes and formatting. HTML names in two tags can change together.
 
 - **Problems** lists each cell as its own file, such as **plan.ipynb • Cell 3**. Click a problem to go to its cell. F8 goes from one cell to the next too.
-- A definition or a reference can lead to another cell, and a new name can change several cells. Undo takes a new name back in one cell at a time.
+- A definition or a reference can lead to another cell, and a new name can change several cells. Undo takes a new name back in all of them. If other files changed too, it asks whether to take it back there as well.
 - References open in a list instead of a view below the line.
 - JavaScript, TypeScript, CSS, HTML and JSON work without an extension. Each cell stands alone for them: a name from another cell is unknown, and **Problems** has only mistakes in the syntax of JavaScript and TypeScript. Extensions for a notebook language can connect the cells.
 
@@ -332,7 +332,7 @@ Cells can show values too. After a cell has run, `notebook.inlineValues` puts th
 
 Extensions can apply `NotebookEdit` operations to one or more open notebooks in a single `WorkspaceEdit`. They can insert, replace or remove cells and replace notebook or cell metadata. Cells outside the changed ranges keep their editors and individual undo histories. The workbench checks the full batch first. It rejects overlapping replacements, stale versions, edits to removed cells and changes during a save or execution. A confirmation prompt appears for edits marked `needsConfirmation`.
 
-The host accepts up to 2,048 operations, 2,048 inserted cells and 16 MiB per batch. Save the notebook to write the edited cells, metadata and outputs to disk. Mixed text and notebook transactions and undo of a whole batch are still unsupported.
+The host accepts up to 2,048 operations, 2,048 inserted cells and 16 MiB per batch. Save the notebook to write the edited cells, metadata and outputs to disk. Undo of a whole batch is not possible yet, and neither is a batch that also changes texts.
 
 ## Extension renderers
 

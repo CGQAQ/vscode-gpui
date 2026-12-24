@@ -942,6 +942,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = undo_all::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_UNDO_FILES_PROBE").is_some() {
+        let launch = undo_files::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {
         let launch = output_views::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -2391,6 +2395,8 @@ mod typing_probe;
 mod typography_probe;
 #[path = "smoke/undo_all.rs"]
 mod undo_all;
+#[path = "smoke/undo_files.rs"]
+mod undo_files;
 #[path = "smoke/unopened.rs"]
 mod unopened_probe;
 #[path = "smoke/updates.rs"]
@@ -3576,6 +3582,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_UNDO_ALL_PROBE").is_some() {
         undo_all::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_UNDO_FILES_PROBE").is_some() {
+        undo_files::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {

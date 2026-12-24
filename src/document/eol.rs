@@ -15,7 +15,12 @@ struct Step {
 
 enum Edit {
     Toggle,
-    Text { destination: u64, toggle: bool },
+    /// The file itself was created or renamed.
+    File,
+    Text {
+        destination: u64,
+        toggle: bool,
+    },
 }
 
 #[derive(Default)]
@@ -87,6 +92,35 @@ impl EolHistory {
         self.record(Edit::Toggle);
     }
 
+    /// A change in several files created or renamed this one.
+    pub fn mark_file(&mut self, link: u64) {
+        self.replaying = None;
+        self.prepared = None;
+        self.linked = link;
+        self.record(Edit::File);
+    }
+
+    pub fn has_file_step(&self, link: u64) -> bool {
+        let mut steps = self.undo.iter().chain(&self.redo);
+        steps.any(|step| step.link == link && matches!(step.edit, Edit::File))
+    }
+
+    /// Whether the next step is one of the file, without a text.
+    pub fn is_file_step(&self, undo: bool) -> bool {
+        let stack = if undo { &self.undo } else { &self.redo };
+        matches!(stack.back(), Some(step) if matches!(step.edit, Edit::File))
+    }
+
+    /// Nobody can take back what happened to the file any more. Answers
+    /// whether there was such a step.
+    pub fn drop_file_steps(&mut self, undo: bool) -> bool {
+        let before = self.undo.len() + self.redo.len();
+        while self.is_file_step(undo) {
+            self.stacks(undo).0.pop_back();
+        }
+        before != self.undo.len() + self.redo.len()
+    }
+
     // Return the destination of a grouped text step if replay must continue
     // automatically. A mismatched destination must never undo another edit.
     pub fn continuation(&self, undo: bool) -> Option<Option<u64>> {
@@ -97,7 +131,7 @@ impl EolHistory {
             return None;
         }
         Some(match current.edit {
-            Edit::Toggle => None,
+            Edit::Toggle | Edit::File => None,
             Edit::Text { destination, .. } => Some(destination),
         })
     }
@@ -125,7 +159,7 @@ impl EolHistory {
         if matches!(
             from.back(),
             Some(Step {
-                edit: Edit::Toggle,
+                edit: Edit::Toggle | Edit::File,
                 ..
             })
         ) {
@@ -273,6 +307,24 @@ mod tests {
         // Another change ends what could be done again.
         history.text_changed("old", "other", false);
         assert!(!history.has_link(7));
+    }
+
+    #[test]
+    fn a_step_of_the_file_stands_between_those_of_its_text() {
+        let mut history = EolHistory::default();
+        history.text_changed("", "a", false);
+        history.mark_file(3);
+        history.text_changed("a", "ab", false);
+        assert!(history.has_file_step(3) && !history.is_file_step(true));
+        history.replay(true);
+        assert!(!history.text_changed("ab", "a", false));
+        assert!(history.is_file_step(true) && history.link(true) == Some(3));
+        assert!(history.replay(true));
+        assert!(history.is_file_step(false) && history.link(true).is_none());
+        assert!(history.replay(false));
+        // Nobody else can take it back any more.
+        assert!(history.drop_file_steps(true) && !history.drop_file_steps(true));
+        assert!(!history.has_link(3));
     }
 
     #[test]

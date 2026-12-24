@@ -1134,13 +1134,7 @@ impl Workbench {
                 request_id,
                 title, changes, virtual_changes,
             } => {
-                let ok = self.validate_virtual_edits(&virtual_changes,cx)
-                    && self.titled(title, |app| app.workspace_edit(changes, window, cx));
-                if ok {
-                    for edit in virtual_changes {
-                        self.virtual_edit(edit,window,cx);
-                    }
-                }
+                let ok = self.edit_everywhere(title, changes, virtual_changes, window, cx);
                 self.reply(request_id, ok, Value::Null);
             }
             Event::ChangeEncoding { path, version, request_id } => {

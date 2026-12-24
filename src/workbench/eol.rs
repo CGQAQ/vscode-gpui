@@ -151,6 +151,7 @@ impl Workbench {
         let Some((current, history)) = self.tabs[ix].eol_state() else {
             return;
         };
+        history.drop_file_steps(undo);
         // Each GPUI replace_all is atomic. Continue through the linked
         // entries only after GPUI reaches the expected intermediate model.
         let more = history.continuation(undo);

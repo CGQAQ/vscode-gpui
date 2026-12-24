@@ -681,7 +681,7 @@ impl Workbench {
             "Another file operation is in progress"
         );
         self.validate_operation(&operation)?;
-        if self.host.is_none() {
+        if self.host.is_none() || operation.origin.link().is_some() {
             return self.commit_file_operation(operation, Vec::new(), w, cx);
         }
         if self.end_edit() {
@@ -820,13 +820,13 @@ impl Workbench {
                 new
             }
         };
-        self.apply_changes(staged, w, cx);
+        self.along(|app| app.apply_changes(staged, w, cx));
         self.send(op.event());
         let step = match &op.kind {
             Kind::Rename { .. } => undo::moved(&[(path, &new)]),
             _ => undo::created(&new),
         };
-        self.did(op.origin, step, cx);
+        self.did(op.origin, step, w, cx);
         self.end_edit();
         let left = std::mem::take(&mut self.explorer.left);
         self.explorer.selection.single(Some(new.clone()));
@@ -1012,6 +1012,9 @@ impl Workbench {
             if !ids.is_empty() {
                 self.close_tabs(&ids, true, w, cx);
             }
+        }
+        if let Some(new) = new {
+            self.move_kept_undo(old, new);
         }
         self.closed_editors.remap(old, new);
         self.view_states.closed.remap(old, new);

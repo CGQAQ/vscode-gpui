@@ -39,7 +39,11 @@ This also works for **Replace All** in the Search view and for changes that exte
 
 If you have edited one of the files since then, or a closed one has changed on disk, only the file in front of you goes back. A message names the others. To undo the change everywhere, first undo your later edits in the files that it names. Do this before you press **Ctrl+Z** here, because afterwards each file has a step of its own.
 
-Files that a refactoring created, renamed or deleted stay as they are. A file that is open in a window of its own keeps the change too, and then only the file in front of you goes back.
+Files that the change created, renamed or deleted go back too: a new file is deleted, a renamed one gets its old name, and a deleted one returns with its contents. If a name is taken again or a new file has other contents by now, a message says so, and only the text in front of you goes back. **Undo this File** leaves all of these files alone.
+
+Cells of a notebook, texts of extensions and files in a window of their own belong to the step as well. Press the keys in the main window for this. In a window of its own, they take back the change in that file only.
+
+Undo and redo do not save the texts. The step is forgotten when you close the window.
 
 ## Settings
 

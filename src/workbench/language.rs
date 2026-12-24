@@ -305,32 +305,61 @@ impl Workbench {
             }
         }
         let mut events = Vec::new();
-        for op in operations {
-            match op {
-                Operation::Rename { path, new_path } => {
-                    self.remap_entry(&path, Some(&new_path), window, cx);
-                    events.push(json!({"type":"fileOperation","operation":"rename","path":path,"newPath":new_path}));
+        for op in &operations {
+            events.extend(self.follow_operation(op, window, cx));
+        }
+        self.apply_with_files(staged, operations, &discarded, window, cx);
+        self.finish_files(events, discarded, cx);
+        Ok(())
+    }
+
+    /// Open editors go along with a file. Answers what extensions hear of it.
+    pub(super) fn follow_operation(
+        &mut self,
+        op: &Operation,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Value> {
+        let mut event = json!({"type":"fileOperation"});
+        match op {
+            Operation::Rename { path, new_path } => {
+                self.remap_entry(path, Some(new_path), w, cx);
+                event["operation"] = json!("rename");
+                event["path"] = json!(path);
+                event["newPath"] = json!(new_path);
+            }
+            Operation::Delete { path, replaced } => {
+                self.remap_entry(path, None, w, cx);
+                if *replaced {
+                    return None;
                 }
-                Operation::Delete { path, replaced } => {
-                    self.remap_entry(&path, None, window, cx);
-                    if !replaced {
-                        events
-                            .push(json!({"type":"fileOperation","operation":"delete","path":path}));
-                    }
-                }
-                Operation::Create { path, .. } => {
-                    events.push(json!({"type":"fileOperation","operation":"create","path":path}));
-                }
+                event["operation"] = json!("delete");
+                event["path"] = json!(path);
+            }
+            Operation::Create { path, .. } => {
+                event["operation"] = json!("create");
+                event["path"] = json!(path);
             }
         }
-        self.apply_changes(staged, window, cx);
+        Some(event)
+    }
+
+    /// Files changed on disk, and these are left over.
+    pub(super) fn finish_files(
+        &mut self,
+        events: Vec<Value>,
+        discarded: Vec<workspace::resource::Backup>,
+        cx: &mut Context<Self>,
+    ) {
         for event in events {
             self.send(event);
         }
+        let trash = self.settings.get("files.enableTrash", "") != false;
         for backup in discarded {
             cx.spawn(async move |this, cx| {
                 let path = backup.path.clone();
-                if let Err(err) = cx.background_spawn(async move { backup.trash() }).await {
+                let discard = async move { backup.discard(trash) };
+                if let Err(err) = cx.background_spawn(discard).await {
                     let _ = this.update(cx, |app, cx| {
                         app.message(
                             "warn",
@@ -345,7 +374,6 @@ impl Workbench {
         self.workspace.refresh();
         self.refresh_git(cx);
         cx.notify();
-        Ok(())
     }
 
     pub(super) fn stage_changes(
@@ -455,7 +483,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let link = self.link_changes(&staged);
-        for (change, saved) in self.join_cell_changes(staged, window, cx) {
+        for (change, saved) in self.join_cell_changes(staged, link, window, cx) {
             let key = change.path.clone();
             self.in_text_at(&key, |app| {
                 app.apply_change(change, saved, link, window, cx)

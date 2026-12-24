@@ -39,6 +39,8 @@ pub(super) struct Entry {
     title: String,
     care: Care,
     change: Change,
+    /// The edits of extensions that went with it, or 0.
+    link: u64,
 }
 
 /// Who asked for an operation.
@@ -57,6 +59,16 @@ impl Origin {
         } else {
             Self::Undo(entry)
         }
+    }
+
+    /// The edits that go back with it, or forth. Extensions make no new ones.
+    pub fn link(&self) -> Option<(u64, bool)> {
+        let (entry, undo) = match self {
+            Self::User => return None,
+            Self::Undo(entry) => (entry, true),
+            Self::Redo(entry) => (entry, false),
+        };
+        (entry.link != 0).then_some((entry.link, undo))
     }
 
     /// A failure must not lose contents that exist nowhere else.
@@ -111,6 +123,7 @@ impl History {
                     title,
                     care,
                     change,
+                    link: 0,
                 });
             }
             Origin::Undo(entry) => self.redo.push(Entry { change, ..entry }),
@@ -201,14 +214,74 @@ impl Workbench {
         &mut self,
         origin: Origin,
         (title, care, change): (String, Care, Change),
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.search_names_again(cx);
+        let link = origin.link();
+        let is_new = matches!(origin, Origin::User);
         if self.undoes_files() {
             self.explorer.history.done(origin, title, care, change);
         } else {
             self.explorer.history = Default::default();
         }
+        self.join_edits(is_new);
+        if let Some((link, undo)) = link {
+            self.replay_operation(link, undo, w, cx);
+        }
+    }
+
+    /// Edits of extensions belong to the last operation.
+    pub(super) fn join_edits(&mut self, is_new: bool) {
+        let last = self.explorer.history.undo.last().filter(|_| is_new);
+        let title = last.map(|entry| entry.title.clone());
+        let link = self.take_operation(title.as_deref());
+        if let Some(entry) = self.explorer.history.undo.last_mut().filter(|_| link != 0) {
+            entry.link = link;
+        }
+    }
+
+    /// Undo in a text that an extension changed along with an operation takes
+    /// back both. `false` means that the operation can't go back any more.
+    pub(in crate::workbench) fn undoes_operation(
+        &mut self,
+        link: u64,
+        undo: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let place = move |app: &mut Self| {
+            let list = app.explorer.history.list(!undo);
+            list.iter().position(|entry| entry.link == link)
+        };
+        let Some(at) = place(self).filter(|_| self.undoes_files()) else {
+            return false;
+        };
+        if self.explorer.busy() {
+            self.message("info", "Finish the pending file operation first.", cx);
+            return true;
+        }
+        if !undo {
+            let entry = self.explorer.history.list(true).remove(at);
+            self.go_back(Origin::Redo(entry), w, cx);
+            return true;
+        }
+        let question = question(&self.explorer.history.undo[at].title);
+        let prompt = w.ask(PromptLevel::Info, &question, None, &["Yes", "No"], cx);
+        cx.spawn_in(w, async move |this, cx| {
+            let yes = matches!(prompt.await, Ok(0));
+            let _ = this.update_here(cx, |app, w, cx| {
+                if yes
+                    && !app.explorer.busy()
+                    && let Some(at) = place(app)
+                {
+                    let entry = app.explorer.history.undo.remove(at);
+                    app.go_back(Origin::Undo(entry), w, cx);
+                }
+            });
+        })
+        .detach();
+        true
     }
 
     /// Undo and redo belong to the files while Explorer has the keyboard.
@@ -245,13 +318,8 @@ impl Workbench {
         if redo || matches!(entry.change, Change::Lost(_)) || !entry.care.asks(level) {
             return self.go_back(Origin::new(entry, redo), w, cx);
         }
-        let prompt = w.ask(
-            PromptLevel::Info,
-            &format!("Would you like to undo “{}”?", entry.title),
-            None,
-            &["Yes", "No"],
-            cx,
-        );
+        let question = question(&entry.title);
+        let prompt = w.ask(PromptLevel::Info, &question, None, &["Yes", "No"], cx);
         cx.spawn_in(w, async move |this, cx| {
             let yes = matches!(prompt.await, Ok(0));
             let _ = this.update_here(cx, |app, w, cx| {
@@ -266,12 +334,18 @@ impl Workbench {
         .detach();
     }
 
-    fn go_back(&mut self, origin: Origin, w: &mut Window, cx: &mut Context<Self>) {
-        let (Origin::Undo(entry) | Origin::Redo(entry)) = &origin else {
+    fn go_back(&mut self, mut origin: Origin, w: &mut Window, cx: &mut Context<Self>) {
+        let ready = (origin.link()).is_none_or(|(link, undo)| self.operation_ready(link, undo, cx));
+        let (Origin::Undo(entry) | Origin::Redo(entry)) = &mut origin else {
             return;
         };
+        // Extensions are asked again if their texts have changed since.
+        if !ready {
+            entry.link = 0;
+        }
+        let change = entry.change.clone();
         let (failure, retry) = (origin.failure().unwrap(), origin.retry());
-        if let Err(error) = self.run_change(entry.change.clone(), origin, w, cx) {
+        if let Err(error) = self.run_change(change, origin, w, cx) {
             self.explorer.history.put_back(retry);
             self.message("warn", format!("{failure}. {error:#}"), cx);
         }
@@ -403,7 +477,7 @@ impl Workbench {
         }
         let paths: Vec<_> = kept.iter().map(|item| item.path().to_owned()).collect();
         self.send(restored_event(kept));
-        if self.trust.trusted && !self.workspace_edit(edits, w, cx) {
+        if self.trust.trusted && !self.along(|app| app.workspace_edit(edits, w, cx)) {
             self.message(
                 "warn",
                 "Files changed in the meantime. Additional edits were skipped.",
@@ -421,12 +495,17 @@ impl Workbench {
         self.did(
             origin,
             (String::new(), Care::Verbose, Change::Remove(paths)),
+            w,
             cx,
         );
         self.quick_files = Default::default();
         self.refresh_timeline(false, cx);
         cx.notify();
     }
+}
+
+fn question(title: &str) -> String {
+    format!("Would you like to undo “{title}”?")
 }
 
 pub(super) fn restored_event(kept: &[Kept]) -> Value {
@@ -485,6 +564,7 @@ mod tests {
             title: "x".into(),
             care: Care::Usual,
             change,
+            link: 0,
         };
         let mut history = History::default();
         history.put_back(Origin::Undo(entry(remove("x"))).retry());

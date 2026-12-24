@@ -380,18 +380,22 @@ impl Workbench {
                 }
                 app.forget_deleted(&items, lost, w, cx);
                 let mut origin = origin;
+                let is_new = matches!(origin, Origin::User);
                 if !items.is_empty() {
                     let paths: Vec<_> = items.iter().map(|item| item.path.as_path()).collect();
                     let step = undo::deleted(&paths, kept, trash);
-                    app.did(std::mem::take(&mut origin), step, cx);
+                    app.did(std::mem::take(&mut origin), step, w, cx);
                 }
                 // Never overwrite typing that landed in the meantime.
-                if !items.is_empty() && app.trust.trusted && !app.workspace_edit(edits, w, cx) {
-                    app.message(
-                        "warn",
-                        "Files changed during deletion. Additional edits were skipped.",
-                        cx,
-                    );
+                if !items.is_empty() && app.trust.trusted {
+                    if !app.along(|app| app.workspace_edit(edits, w, cx)) {
+                        app.message(
+                            "warn",
+                            "Files changed during deletion. Additional edits were skipped.",
+                            cx,
+                        );
+                    }
+                    app.join_edits(is_new);
                 }
                 if let Some(error) = error {
                     app.deletion_failed(left, trash, error, origin, w, cx);

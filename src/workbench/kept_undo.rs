@@ -64,14 +64,29 @@ impl Workbench {
         }
     }
 
-    /// Closed files with a step of a change in several files, and whether it
-    /// is the next one.
-    pub(super) fn kept_links(&self, id: u64, undo: bool) -> Vec<(&Path, bool)> {
+    /// Closed files with a step of a change in several files.
+    pub(super) fn kept_links(
+        &self,
+        id: u64,
+    ) -> impl Iterator<Item = (&Path, &document::EolHistory)> {
         let files = self.kept_undo.files.iter();
-        let files = files.filter(|kept| kept.eol_history.has_link(id));
-        files
-            .map(|kept| (&*kept.path, kept.eol_history.link(undo) == Some(id)))
-            .collect()
+        let files = files.filter(move |kept| kept.eol_history.has_link(id));
+        files.map(|kept| (&*kept.path, &kept.eol_history))
+    }
+
+    /// The steps of closed files go along when these are renamed.
+    pub(super) fn move_kept_undo(&mut self, old: &Path, new: &Path) {
+        let files = &mut self.kept_undo.files;
+        files.retain(|kept| !kept.path.starts_with(new) || kept.path.starts_with(old));
+        for kept in files.iter_mut() {
+            if let Ok(rest) = kept.path.strip_prefix(old) {
+                // Joining an empty path would add a separator.
+                kept.path = match rest.as_os_str().is_empty() {
+                    true => new.to_owned(),
+                    false => new.join(rest),
+                };
+            }
+        }
     }
 
     /// Whether a closed file that is opened now gets its undo steps back.

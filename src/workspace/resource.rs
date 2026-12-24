@@ -24,7 +24,7 @@ pub struct Snapshot {
     pub directory: Option<String>,
 }
 
-#[cfg(any(test, feature = "smoke"))]
+/// A file or folder as it is now.
 pub fn snapshot(path: &Path) -> Snapshot {
     Snapshot {
         path: path.to_owned(),
@@ -36,7 +36,7 @@ pub fn snapshot(path: &Path) -> Snapshot {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(
     tag = "operation",
     rename_all = "camelCase",
@@ -413,9 +413,14 @@ pub struct Backup {
 }
 
 impl Backup {
-    pub fn trash(self) -> Result<()> {
+    /// Without `trash` the file is gone for good.
+    pub fn discard(self, trash: bool) -> Result<()> {
         check(&self.path, self.stamp, false)?;
-        operations::trash(&self.root, &self.path)
+        if trash {
+            operations::trash(&self.root, &self.path)
+        } else {
+            operations::delete(&self.root, &self.path)
+        }
     }
 }
 

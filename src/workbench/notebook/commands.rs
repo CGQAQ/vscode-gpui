@@ -316,7 +316,10 @@ impl Workbench {
                 then.reveal = Reveal::No;
             }
             "undo" | "redo" => {
-                self.replay_cells(command == "undo", cx);
+                let (ix, undo) = (self.active, command == "undo");
+                if !self.replays_linked(ix, undo, w, cx) {
+                    self.replay_cells(ix, undo, cx);
+                }
             }
             "notebook.cell.edit" if len > 0 => book.enter_text(focus, Caret::Stay, w, cx),
             "notebook.cell.quitEdit" => book.show_in_list(focus),

@@ -50,7 +50,9 @@ To check a large change first, run **Search: Review Replacements…**. It lists 
 
 ### Take a replacement back
 
-Press **Ctrl+Z** in each open file, then save it. In a trusted workspace, [Local History](../README.md#restore-local-file-history) keeps the text from before under **Search and Replace**, also for files without a tab. One undo for all files at once does not exist yet.
+Press **Ctrl+Z** in one of the files and choose **Undo in … Files**. Files without a tab open, so that you can look at them and save them. [Rename and refactor](refactoring.md#undo) says when this is not possible.
+
+In a trusted workspace, [Local History](../README.md#restore-local-file-history) keeps the text from before under **Search and Replace**, also for files without a tab.
 
 If a file changes on disk before the replacement starts, nothing is replaced. If it happens later, the message says how many files are done. One replacement can cover 64 MiB of text.
 

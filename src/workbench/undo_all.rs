@@ -1,24 +1,46 @@
 //! A change in several files is one step. Undo in one of them asks whether to
-//! take it back in all of them, and Redo does it again everywhere.
+//! take it back in all of them, and Redo does it again everywhere. Files that
+//! it created, renamed or deleted belong to the step as well.
 use super::*;
 use gpui::{App, Div, div, px};
 use gpui_kit::component::input::{Redo, Undo};
 use std::collections::HashSet;
 
+mod files;
+use files::{Obstacle, Steps};
+use workspace::resource::{Backup, Operation};
+
 /// How many of these changes can be taken back as one.
 const MOST: usize = 100;
+/// Contents of files that were created or deleted stay in memory.
+const BYTES: usize = 64 * 1024 * 1024;
 const TITLE: &str = "Workspace Edit";
 
 struct Change {
     id: u64,
     title: String,
+    /// The texts that it changed, by the names that they had then.
     paths: Vec<PathBuf>,
+    files: Option<Steps>,
+    /// Extensions made it for an operation of Explorer, which has steps of
+    /// its own.
+    operation: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Linked {
     /// What the edit that is being made is called.
     title: Option<String>,
+    /// The texts of extensions that it changes too.
+    others: Vec<PathBuf>,
+    /// What it did to files.
+    files: Option<Steps>,
+    /// Its id, or 0.
+    current: u64,
+    /// One text is enough, because the edit goes with an operation.
+    along: bool,
+    /// The edits that went with the last operation, or 0.
+    operation: u64,
     changes: VecDeque<Change>,
     last: u64,
     /// A replacement changes some files at a time. This is the id for all of
@@ -29,14 +51,20 @@ pub(super) struct Linked {
     /// Nothing else starts while a question or a replay is open.
     asking: bool,
     replaying: bool,
+    /// The files of this change go back when its texts have.
+    after: Option<u64>,
     /// Only an editor in the window can undo a step. These are drawn beside it.
     drawn: Vec<Entity<EditorState>>,
 }
 
-/// A file with the same step on top.
+/// A text or a notebook with the same step on top.
+#[derive(Clone)]
 enum Place {
     Open(Entity<EditorState>),
     Closed(PathBuf, document::FileContents),
+    /// The change creates this file again, before its text comes back.
+    Later(PathBuf),
+    Book(String),
 }
 
 /// Files that keep a change from being taken back everywhere.
@@ -45,6 +73,8 @@ struct Blocked {
     changed: Vec<String>,
     gone: Vec<String>,
     diverged: Vec<String>,
+    /// Why a file can't be created, renamed or deleted.
+    reason: Option<String>,
 }
 
 impl Blocked {
@@ -67,10 +97,21 @@ impl Blocked {
         if !reasons.is_empty() {
             return Some(format!("{start}. {}", reasons.join(" ")));
         }
-        (!self.changed.is_empty()).then(|| {
+        if !self.changed.is_empty() {
             let files = self.changed.join(", ");
-            format!("{start} because changes were made to {files}")
-        })
+            return Some(format!("{start} because changes were made to {files}"));
+        }
+        let reason = self.reason.as_ref()?;
+        Some(format!("{start}. {reason}"))
+    }
+}
+
+/// What a message calls a file, or the text of an extension.
+fn label(path: &Path) -> String {
+    let text = path.display().to_string();
+    match document::scheme(path) {
+        Some(scheme) => text[scheme.len() + 1..].to_owned(),
+        None => text,
     }
 }
 
@@ -83,8 +124,49 @@ impl Workbench {
     ) -> T {
         self.linked_undo.title = title;
         let made = make(self);
-        self.linked_undo.title = None;
+        let linked = &mut self.linked_undo;
+        linked.title = None;
+        linked.others.clear();
+        linked.current = 0;
         made
+    }
+
+    /// Change files and texts of extensions in one step.
+    pub(super) fn edit_everywhere(
+        &mut self,
+        title: Option<String>,
+        changes: Vec<host::Change>,
+        others: Vec<host::VirtualChange>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.validate_virtual_edits(&others, cx) {
+            return false;
+        }
+        let keys = others.iter().filter_map(|other| {
+            let doc = self.virtual_editor(&other.uri);
+            let doc = doc.filter(|doc| is_changed(doc, other))?;
+            doc.key().map(Path::to_owned)
+        });
+        self.linked_undo.others = keys.collect();
+        self.titled(title, |app| {
+            if !app.workspace_edit(changes, w, cx) {
+                return false;
+            }
+            let link = app.linked_undo.current;
+            for other in others {
+                for tab in app.tabs.iter_mut().filter(|_| link != 0) {
+                    if let Tab::Virtual(doc) = tab
+                        && doc.uri == other.uri
+                        && is_changed(doc, &other)
+                    {
+                        doc.eol_history.link_step(link);
+                    }
+                }
+                app.virtual_edit(other, w, cx);
+            }
+            true
+        })
     }
 
     /// The id for the steps of an edit that changes several files, or 0.
@@ -92,28 +174,41 @@ impl Workbench {
         &mut self,
         staged: &[(host::Change, Option<document::FileContents>)],
     ) -> u64 {
-        let title = self.linked_undo.title.take();
-        let changes = staged.iter().filter(|(change, saved)| {
+        let changed = staged.iter().filter_map(|(change, saved)| {
             let new = change.text.replace("\r\n", "\n");
-            match saved {
-                Some(file) => file.text != new,
-                None => (self.text_view_index(&change.path, change.tab_id.as_deref()))
-                    .and_then(|ix| self.model_index(ix))
-                    .and_then(|ix| self.tabs[ix].doc())
-                    .is_some_and(|doc| doc.text != new),
+            if let Some(file) = saved {
+                return (file.text != new).then(|| change.path.clone());
             }
+            let ix = self.text_view_index(&change.path, change.tab_id.as_deref())?;
+            if let Tab::Notebook(book) = &self.tabs[ix] {
+                let cell = self.text_at(&change.path)?;
+                return (cell.text != new).then(|| book.place());
+            }
+            (self.text_of(ix)?.text != new).then(|| change.path.clone())
         });
-        let paths: Vec<_> = changes.map(|(change, _)| change.path.clone()).collect();
+        let mut paths: Vec<PathBuf> = vec![];
+        for path in changed.collect::<Vec<_>>() {
+            // Several cells are in one notebook.
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
         let linked = &mut self.linked_undo;
+        let title = linked.title.take();
+        paths.append(&mut linked.others);
+        let files = linked.files.take();
         let joins = linked.joining && linked.joined.is_some();
         if joins
             && let Some(change) =
                 (linked.changes.iter_mut()).find(|change| Some(change.id) == linked.joined)
         {
             change.paths.extend(paths);
+            linked.current = change.id;
             return change.id;
         }
-        if paths.len() < if joins { 1 } else { 2 } {
+        let least = if joins || linked.along { 1 } else { 2 };
+        if paths.len() < least && files.is_none() {
+            linked.current = 0;
             return 0;
         }
         linked.last += 1;
@@ -127,8 +222,98 @@ impl Workbench {
             id: linked.last,
             title: title.unwrap_or_else(|| TITLE.into()),
             paths,
+            files,
+            operation: false,
         });
+        let mut bytes = 0;
+        let mut newest = linked.changes.iter().rev();
+        let kept = newest.position(|change| {
+            bytes += change.files.as_ref().map_or(0, Steps::bytes);
+            bytes > BYTES
+        });
+        if let Some(kept) = kept {
+            let old = linked.changes.len() - kept;
+            linked.changes.drain(..old);
+        }
+        linked.current = linked.last;
         linked.last
+    }
+
+    /// Change the texts of an edit that did this to files before. All of it
+    /// is one step.
+    pub(super) fn apply_with_files(
+        &mut self,
+        staged: Vec<(host::Change, Option<document::FileContents>)>,
+        operations: Vec<Operation>,
+        backups: &[Backup],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !operations.is_empty() {
+            self.linked_undo.files = Steps::new(operations, backups);
+        }
+        self.apply_changes(staged, w, cx);
+        let id = self.linked_undo.current;
+        let texts = self
+            .linked_undo
+            .changes
+            .back()
+            .map(|change| !change.paths.is_empty());
+        // Without an editor there is nowhere to undo it.
+        if id != 0 && !self.mark_files(id, false, cx) && texts == Some(false) {
+            self.forget_link(id);
+        }
+    }
+
+    /// Make the edits of extensions that go with an operation of Explorer.
+    pub(super) fn along<T>(&mut self, make: impl FnOnce(&mut Self) -> T) -> T {
+        self.linked_undo.along = true;
+        self.linked_undo.current = 0;
+        let made = make(self);
+        self.linked_undo.along = false;
+        self.linked_undo.operation = std::mem::take(&mut self.linked_undo.current);
+        made
+    }
+
+    /// The edits that went with an operation are one step with it. Without a
+    /// name they stand alone.
+    pub(super) fn take_operation(&mut self, title: Option<&str>) -> u64 {
+        let id = std::mem::take(&mut self.linked_undo.operation);
+        let mut changes = self.linked_undo.changes.iter_mut();
+        let Some(change) = changes.find(|change| change.id == id) else {
+            return 0;
+        };
+        if let Some(title) = title {
+            change.title = title.to_owned();
+            change.operation = true;
+            return id;
+        }
+        if change.paths.len() < 2 {
+            self.forget_link(id);
+        }
+        0
+    }
+
+    /// Whether the edits of an operation can go back or forth with it.
+    pub(super) fn operation_ready(&self, id: u64, undo: bool, cx: &App) -> bool {
+        let mut changes = self.linked_undo.changes.iter();
+        !self.linked_undo.asking
+            && changes.any(|change| change.id == id)
+            && self.linked_places(id, undo, cx).is_ok()
+    }
+
+    /// The operation is done, and its texts follow.
+    pub(super) fn replay_operation(
+        &mut self,
+        id: u64,
+        undo: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.linked_places(id, undo, cx) {
+            Ok(places) => self.replay_linked(places, id, None, undo, w, cx),
+            Err(blocked) => self.part_linked(id, &blocked, undo, cx),
+        }
     }
 
     /// Edits until the end are one change, although they come one by one.
@@ -150,50 +335,72 @@ impl Workbench {
         changes.retain(|change| Some(change.id) != id || change.paths.len() > 1);
     }
 
-    /// Every file of a change, if it is the next step in all of them.
+    /// Every text of a change, if it is the next step in all of them.
     fn linked_places(&self, id: u64, undo: bool, cx: &App) -> Result<Vec<Place>, Blocked> {
         let mut blocked = Blocked::default();
         let mut places = vec![];
         let mut found = HashSet::new();
+        // A file that was only renamed has no text of the change.
+        let mut others = 0;
         for (ix, tab) in self.tabs.iter().enumerate() {
-            let Some(doc) = tab.doc().filter(|doc| doc.eol_history.has_link(id)) else {
-                continue;
+            let (path, ready, place) = match tab {
+                Tab::Linked(_) => continue,
+                Tab::Notebook(book) if book.has_link(id) => (
+                    book.place(),
+                    book.link(undo, cx) == Some((id, true)),
+                    Place::Book(book.id.clone()),
+                ),
+                tab => {
+                    let doc = tab.text().filter(|doc| doc.eol_history.has_link(id));
+                    let Some((doc, path)) = doc.and_then(|doc| Some((doc, doc.key()?))) else {
+                        continue;
+                    };
+                    others += usize::from(doc.eol_history.has_file_step(id));
+                    let state = doc.editor.read(cx);
+                    let ready = doc.eol_history.link(undo) == Some(id)
+                        && !self.detached_unsynced(ix, cx)
+                        && state.value() == doc.text
+                        && state.is_editable()
+                        && !state.is_composing();
+                    (path.to_owned(), ready, Place::Open(doc.editor.clone()))
+                }
             };
-            let Some(path) = &doc.path else {
-                continue;
-            };
-            found.insert(path.clone());
-            let state = doc.editor.read(cx);
-            let ready = doc.eol_history.link(undo) == Some(id)
-                && !self.detached_tab(ix)
-                && state.value() == doc.text
-                && state.is_editable()
-                && !state.is_composing();
             match ready {
-                true => places.push(Place::Open(doc.editor.clone())),
-                false => blocked.changed.push(path.display().to_string()),
+                true => places.push(place),
+                false => blocked.changed.push(label(&path)),
             }
+            found.insert(path);
         }
-        for (path, top) in self.kept_links(id, undo) {
+        let change = self.linked_undo.changes.iter().find(|c| c.id == id);
+        let steps = change.and_then(|change| change.files.as_ref());
+        for (path, history) in self.kept_links(id) {
             found.insert(path.to_path_buf());
+            others += usize::from(history.has_file_step(id));
+            let top = history.link(undo) == Some(id);
+            if steps.is_some_and(|steps| steps.creates(path, undo)) && !path.exists() {
+                match top {
+                    true => places.push(Place::Later(path.to_path_buf())),
+                    false => blocked.changed.push(label(path)),
+                }
+                continue;
+            }
             let fallback = self.settings.default_encoding(Some(path)).encoding;
             let file = document::read_as(path, None, fallback).ok();
             match file.filter(|file| self.keeps_undo_of(path, file, cx)) {
                 Some(file) if top => places.push(Place::Closed(path.to_path_buf(), file)),
-                Some(_) => blocked.changed.push(path.display().to_string()),
-                None => blocked.gone.push(path.display().to_string()),
+                Some(_) => blocked.changed.push(label(path)),
+                None => blocked.gone.push(label(path)),
             }
         }
-        let change = self.linked_undo.changes.iter().find(|c| c.id == id);
         let paths = change.map_or(&[][..], |change| &change.paths);
         // A file that was renamed since then counts under its new name.
-        let lost = paths.len().saturating_sub(found.len());
+        let lost = (paths.len() + others).saturating_sub(found.len());
         for path in (paths.iter().filter(|path| !found.contains(*path))).take(lost) {
-            let list = match self.index(path) {
+            let list = match self.key_index(path) {
                 Some(_) => &mut blocked.diverged,
                 None => &mut blocked.gone,
             };
-            list.push(path.display().to_string());
+            list.push(label(path));
         }
         match blocked.text(undo, "") {
             Some(_) => Err(blocked),
@@ -201,7 +408,47 @@ impl Workbench {
         }
     }
 
-    /// Undo or redo the next step of an editor in all files that it changed.
+    /// The same, if its files can go back or forth as well.
+    fn linked_ready(&self, id: u64, undo: bool, cx: &App) -> Result<Vec<Place>, Blocked> {
+        let places = self.linked_places(id, undo, cx)?;
+        let change = self.linked_undo.changes.iter().find(|c| c.id == id);
+        let Some(steps) = change.and_then(|change| change.files.as_ref()) else {
+            return Ok(places);
+        };
+        let names = places.iter().filter_map(|place| self.name_of_place(place));
+        let texts = names.collect();
+        match self.check_files(steps, undo, &texts, cx) {
+            Ok(()) => Ok(places),
+            Err(obstacle) => {
+                let mut blocked = Blocked::default();
+                match obstacle {
+                    Obstacle::Changed(path) => blocked.changed.push(label(&path)),
+                    Obstacle::Reason(text) => blocked.reason = Some(text),
+                }
+                Err(blocked)
+            }
+        }
+    }
+
+    fn name_of_place(&self, place: &Place) -> Option<PathBuf> {
+        match place {
+            Place::Closed(path, _) | Place::Later(path) => Some(path.clone()),
+            Place::Book(id) => Some(id.into()),
+            Place::Open(editor) => self.text_in(editor.entity_id())?.key().map(Path::to_owned),
+        }
+    }
+
+    /// How many files a change concerns, with those that it renames.
+    fn linked_count(&self, steps: Option<&Steps>, undo: bool, places: &[Place]) -> usize {
+        let names = places.iter().filter_map(|place| self.name_of_place(place));
+        let mut names: HashSet<_> = names.collect();
+        if let Some(steps) = steps {
+            names.extend(steps.touched(undo).into_iter().map(Path::to_owned));
+        }
+        names.len()
+    }
+
+    /// Undo or redo the next step of a tab in all files that it changed.
     /// `false` means that it is a step of this file alone.
     pub(super) fn replays_linked(
         &mut self,
@@ -210,11 +457,24 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(doc) = self.tabs[ix].doc() else {
-            return false;
-        };
-        let Some(id) = doc.eol_history.link(undo) else {
-            return false;
+        // Whether the file has nothing but another name.
+        let mut bare = false;
+        let (id, here) = match self.tabs.get(ix) {
+            Some(Tab::Notebook(book)) => match book.link(undo, cx) {
+                Some((id, _)) => (id, Place::Book(book.id.clone())),
+                None => return false,
+            },
+            Some(Tab::Linked(_)) | None => return false,
+            Some(tab) => {
+                let Some(doc) = tab.text() else {
+                    return false;
+                };
+                let Some(id) = doc.eol_history.link(undo) else {
+                    return false;
+                };
+                bare = doc.eol_history.is_file_step(undo);
+                (id, Place::Open(doc.editor.clone()))
+            }
         };
         let linked = &self.linked_undo;
         let Some(change) = linked.changes.iter().find(|change| change.id == id) else {
@@ -223,28 +483,40 @@ impl Workbench {
         if linked.asking {
             return true;
         }
-        let (editor, title) = (doc.editor.clone(), change.title.clone());
-        let places = match self.linked_places(id, undo, cx) {
+        let title = change.title.clone();
+        if change.operation && self.undoes_operation(id, undo, w, cx) {
+            return true;
+        }
+        let places = match self.linked_ready(id, undo, cx) {
             Ok(places) => places,
             Err(blocked) => {
                 self.part_linked(id, &blocked, undo, cx);
-                return false;
+                return bare;
             }
         };
-        if !undo {
-            self.replay_linked(places, id, editor, undo, w, cx);
+        let mut changes = self.linked_undo.changes.iter();
+        let Some(change) = changes.find(|change| change.id == id) else {
+            return false;
+        };
+        let steps = change.files.as_ref();
+        let count = self.linked_count(steps, undo, &places);
+        // Nothing else of the change can be left out.
+        if !undo || count < 2 || change.paths.is_empty() {
+            self.replay_linked(places, id, Some(here), undo, w, cx);
             return true;
         }
+        let detail = steps.map(|_| "Files that were created, renamed or deleted go back too.");
+        let mut answers = vec![gpui::PromptButton::new(format!("Undo in {count} Files"))];
+        if !bare {
+            answers.push(gpui::PromptButton::new("Undo this File"));
+        }
+        answers.push(gpui::PromptButton::cancel("Cancel"));
         self.linked_undo.asking = true;
         let answer = w.ask(
             gpui::PromptLevel::Info,
             &format!("Would you like to undo '{title}' across all files?"),
-            None,
-            &[
-                gpui::PromptButton::new(format!("Undo in {} Files", places.len())),
-                gpui::PromptButton::new("Undo this File"),
-                gpui::PromptButton::cancel("Cancel"),
-            ],
+            detail,
+            &answers,
             cx,
         );
         cx.spawn_in(w, async move |this, cx| {
@@ -253,16 +525,16 @@ impl Workbench {
                 app.linked_undo.asking = false;
                 match answer {
                     // A file can have changed while the question was open.
-                    Ok(0) => match app.linked_places(id, undo, cx) {
-                        Ok(places) => app.replay_linked(places, id, editor, undo, w, cx),
+                    Ok(0) => match app.linked_ready(id, undo, cx) {
+                        Ok(places) => app.replay_linked(places, id, Some(here), undo, w, cx),
                         Err(blocked) => {
                             app.part_linked(id, &blocked, undo, cx);
-                            replay_here(&editor, undo, w, cx);
+                            app.replay_here(here, undo, w, cx);
                         }
                     },
-                    Ok(1) => {
+                    Ok(1) if !bare => {
                         app.forget_link(id);
-                        replay_here(&editor, undo, w, cx);
+                        app.replay_here(here, undo, w, cx);
                     }
                     _ => {}
                 }
@@ -277,58 +549,121 @@ impl Workbench {
         self.linked_undo.changes.retain(|change| change.id != id);
     }
 
+    fn step_title(&self, id: u64) -> &str {
+        let mut changes = self.linked_undo.changes.iter();
+        let change = changes.find(|change| change.id == id);
+        change.map_or(TITLE, |change| &change.title)
+    }
+
     fn part_linked(&mut self, id: u64, blocked: &Blocked, undo: bool, cx: &mut Context<Self>) {
-        let changes = &self.linked_undo.changes;
-        let title = changes.iter().find(|change| change.id == id);
-        let title = title.map_or(TITLE, |change| &change.title);
-        if let Some(text) = blocked.text(undo, title) {
+        if let Some(text) = blocked.text(undo, self.step_title(id)) {
             self.message("warn", text, cx);
         }
         self.forget_link(id);
     }
 
+    /// The texts are ready, but something happened to a file.
+    fn files_failed(&mut self, id: u64, error: &anyhow::Error, undo: bool, cx: &mut Context<Self>) {
+        let blocked = Blocked {
+            reason: Some(format!("{error:#}")),
+            ..Default::default()
+        };
+        self.part_linked(id, &blocked, undo, cx);
+    }
+
+    /// Undo a step in one editor, after the workbench is free.
+    fn replay_here(&mut self, here: Place, undo: bool, w: &mut Window, cx: &mut Context<Self>) {
+        match here {
+            Place::Book(id) => {
+                if let Some(ix) = self.notebook_by_id(&id) {
+                    self.replay_cells(ix, undo, cx);
+                }
+            }
+            Place::Open(editor) => w.defer(cx, move |w, cx| {
+                editor.focus_handle(cx).focus(w, cx);
+                dispatch(&editor, undo, w, cx);
+            }),
+            Place::Closed(..) | Place::Later(_) => {}
+        }
+    }
+
     fn replay_linked(
         &mut self,
-        places: Vec<Place>,
+        mut places: Vec<Place>,
         id: u64,
-        here: Entity<EditorState>,
+        here: Option<Place>,
         undo: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut editors = vec![];
+        if !undo {
+            if let Err(error) = self.run_files(id, undo, w, cx) {
+                return self.files_failed(id, &error, undo, cx);
+            }
+            places = match self.linked_places(id, undo, cx) {
+                Ok(places) => places,
+                Err(blocked) => return self.part_linked(id, &blocked, undo, cx),
+            };
+        }
+        let (mut steps, mut editors) = (VecDeque::new(), vec![]);
         for place in places {
-            match place {
-                Place::Open(editor) => editors.push(editor),
+            let editor = match place {
+                Place::Later(_) => continue,
+                Place::Book(_) => {
+                    steps.push_back(place);
+                    continue;
+                }
+                Place::Open(editor) => editor,
                 Place::Closed(path, file) => {
                     let ix = self.add_doc(Some(path), file, w, cx);
-                    editors.extend(self.tabs[ix].editor().cloned());
+                    let Some(editor) = self.tabs[ix].editor() else {
+                        continue;
+                    };
+                    editor.clone()
                 }
+            };
+            let ix = self.text_editor_index(&editor);
+            if let Some((_, history)) = ix.and_then(|ix| self.tabs[ix].eol_state())
+                && history.is_file_step(undo)
+            {
+                history.replay(undo);
+                continue;
             }
+            steps.push_back(Place::Open(editor.clone()));
+            editors.push(editor);
         }
         self.sync_tabs();
         let hidden = (editors.iter()).filter(|editor| !editor.focus_handle(cx).is_rendered(w));
         self.linked_undo.drawn = hidden.cloned().collect();
         self.linked_undo.asking = true;
+        self.linked_undo.after = undo.then_some(id);
         cx.notify();
         let app = cx.weak_entity();
         w.defer(cx, move |w, cx| {
             w.draw(cx).clear(cx);
             let ready = (editors.iter()).all(|editor| editor.focus_handle(cx).is_rendered(w));
             if ready {
-                return replay_next(app, editors.into(), undo, w, cx);
+                return replay_next(app, steps, undo, w, cx);
             }
             let _ = app.update(cx, |app, cx| {
-                app.finish_linked(cx);
+                app.linked_undo.after = None;
+                app.finish_linked(w, cx);
                 app.forget_link(id);
-                replay_here(&here, undo, w, cx);
+                if let Some(here) = here {
+                    app.replay_here(here, undo, w, cx);
+                }
             });
         });
     }
 
-    fn finish_linked(&mut self, cx: &mut Context<Self>) {
+    fn finish_linked(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.linked_undo.drawn.clear();
         self.linked_undo.asking = false;
+        if let Some(id) = self.linked_undo.after.take()
+            && let Err(error) = self.run_files(id, true, w, cx)
+        {
+            self.files_failed(id, &error, true, cx);
+        }
         cx.notify();
     }
 
@@ -340,12 +675,22 @@ impl Workbench {
     /// Tell an editor to undo its step. The answer is whether it still has to.
     fn begin_linked(
         &mut self,
-        editor: &Entity<EditorState>,
+        place: &Place,
         undo: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(ix) = self.editor_index(editor) else {
+        let editor = match place {
+            Place::Open(editor) => editor,
+            Place::Book(id) => {
+                if let Some(ix) = self.notebook_by_id(id) {
+                    self.replay_cells(ix, undo, cx);
+                }
+                return false;
+            }
+            Place::Closed(..) | Place::Later(_) => return false,
+        };
+        let Some(ix) = self.text_editor_index(editor) else {
             return false;
         };
         self.before_replay(editor, undo, w, cx);
@@ -366,7 +711,7 @@ impl Workbench {
         let size = shown.map(|editor| editor.read(cx).input_bounds().size);
         let size = size.filter(|size| size.width > px(0.));
         let size = size.unwrap_or_else(|| w.viewport_size());
-        let docs = self.tabs.iter().filter_map(Tab::doc);
+        let docs = self.tabs.iter().filter_map(Tab::text);
         let docs: Vec<_> = docs.filter(|doc| hidden.contains(&doc.editor)).collect();
         let editors = docs.into_iter().map(|doc| {
             let path = doc.path.as_deref();
@@ -382,6 +727,11 @@ impl Workbench {
     }
 }
 
+/// Whether an edit gives the text of an extension another content.
+fn is_changed(doc: &Document, edit: &host::VirtualChange) -> bool {
+    edit.reload.is_none() && doc.text != edit.text.replace("\r\n", "\n")
+}
+
 fn dispatch(editor: &Entity<EditorState>, undo: bool, w: &mut Window, cx: &mut App) {
     let focus = editor.focus_handle(cx);
     match undo {
@@ -390,38 +740,37 @@ fn dispatch(editor: &Entity<EditorState>, undo: bool, w: &mut Window, cx: &mut A
     }
 }
 
-/// Undo a step in one editor, after the workbench is free.
-fn replay_here(editor: &Entity<EditorState>, undo: bool, w: &mut Window, cx: &mut App) {
-    let editor = editor.clone();
-    w.defer(cx, move |w, cx| {
-        editor.focus_handle(cx).focus(w, cx);
-        dispatch(&editor, undo, w, cx);
-    });
-}
-
-/// One file after the other, because each reports its change on its own.
+/// One text after the other, because each reports its change on its own.
 fn replay_next(
     app: gpui::WeakEntity<Workbench>,
-    mut editors: VecDeque<Entity<EditorState>>,
+    mut steps: VecDeque<Place>,
     undo: bool,
     w: &mut Window,
     cx: &mut App,
 ) {
-    let Some(editor) = editors.pop_front() else {
-        let _ = app.update(cx, |app, cx| app.finish_linked(cx));
+    let Some(step) = steps.pop_front() else {
+        let _ = app.update(cx, |app, cx| app.finish_linked(w, cx));
         return;
     };
-    let goes = app.update(cx, |app, cx| app.begin_linked(&editor, undo, w, cx));
-    if goes.unwrap_or_default() {
-        dispatch(&editor, undo, w, cx);
+    let goes = app.update(cx, |app, cx| app.begin_linked(&step, undo, w, cx));
+    if goes.unwrap_or_default()
+        && let Place::Open(editor) = &step
+    {
+        dispatch(editor, undo, w, cx);
         let _ = app.update(cx, |app, _| app.linked_undo.replaying = false);
     }
-    w.defer(cx, move |w, cx| replay_next(app, editors, undo, w, cx));
+    w.defer(cx, move |w, cx| replay_next(app, steps, undo, w, cx));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_of_an_extension_is_named_by_its_path() {
+        assert_eq!(label(Path::new("memfs:/a/b.txt")), "/a/b.txt");
+        assert_eq!(label(Path::new("a/b.txt")), "a/b.txt");
+    }
 
     #[test]
     fn says_why_a_change_cannot_be_taken_back_everywhere() {
@@ -431,6 +780,18 @@ mod tests {
         assert_eq!(
             blocked.text(false, "Rename").unwrap(),
             "Could not redo 'Rename' across all files because changes were made to a.js, b.js"
+        );
+        blocked.reason = Some("“old.js” already exists.".into());
+        assert!(
+            blocked
+                .text(false, "Rename")
+                .unwrap()
+                .ends_with("a.js, b.js")
+        );
+        blocked.changed.clear();
+        assert_eq!(
+            blocked.text(true, "Rename").unwrap(),
+            "Could not undo 'Rename' across all files. “old.js” already exists."
         );
         blocked.gone = vec!["c.js".into()];
         blocked.diverged = vec!["d.js".into()];

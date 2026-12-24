@@ -165,6 +165,8 @@ export const probes = [
     'Verified the preview of renames and code actions, with checks, types, comparisons, questions, saved files and the panel afterwards.'],
   ['editor', 'UNDO_ALL', 'smoke/undo_all.rs',
     'Verified one undo and redo for a change in several files, in open, hidden and closed files, with each answer and with files that changed since.'],
+  ['editor', 'UNDO_FILES', 'smoke/undo_files.rs',
+    'Verified one undo and redo for created, renamed and deleted files with their texts, for cells, texts of extensions and other windows, and for edits that go with a rename in Explorer.'],
   // explorer
   ['explorer', 'FILE_DECORATIONS', 'smoke.rs',
     'Verified Explorer, parent folder and editor tab decoration requests, refresh and disposal.'],

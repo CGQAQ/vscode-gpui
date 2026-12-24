@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.548.0
+
+**Undo takes back files too**: if a refactoring or an extension creates, renames or deletes files along with its edits, **Undo in … Files** takes back all of it. New files go, renamed ones get their old names, and deleted ones return with their contents. Redo does it again.
+
+If a name is taken by now, or a new file has other contents, a message says so and only the text in front of you goes back.
+
+**Cells, texts of extensions and files in windows of their own** are part of the step as well. A new name for a symbol in a notebook and in files is one step.
+
+**Undo in Explorer** also takes back what extensions changed along with a file, such as the imports of a renamed module. **Ctrl+Z** in such a text asks whether to take back both.
+
+Files that an edit deletes are deleted permanently if `files.enableTrash` is off, like in Explorer.
+
 ## 0.547.0
 
 On Windows, pages of extensions can no longer use the camera, the microphone, the location or devices, as in VS Code. Before, a question of WebView2 appeared.

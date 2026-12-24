@@ -81,12 +81,21 @@ pub(super) async fn exercise(
             app.focus_editor(w, cx);
         })
         .unwrap();
+    let question = "Would you like to undo 'Workspace Edit' across all files?";
+    cx.update(|cx| {
+        answers::install(cx);
+        answers::expect(cx, question, "Undo this File");
+    });
     key(cx, "cmd-z");
     wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs[app.active]
         .doc()
         .is_some_and(
             |doc| !doc.dirty() && doc.text.as_ref() == "second version\n"
         ));
+    cx.update(|cx| {
+        assert!(answers::done(cx));
+        modal::install(cx);
+    });
     let file = relocated.as_path();
     assert_eq!(fs::read_to_string(file).unwrap(), "second version\n");
 

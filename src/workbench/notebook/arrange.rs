@@ -31,6 +31,8 @@ struct Step {
     before: Shape,
     after: Shape,
     texts: Vec<Rewrite>,
+    /// The change in several files that this is a part of, or 0.
+    link: u64,
 }
 
 #[derive(Default)]
@@ -110,6 +112,7 @@ impl Notebook {
             },
             after: self.shape(),
             texts: vec![],
+            link: 0,
         });
     }
 
@@ -147,6 +150,42 @@ impl Notebook {
             events.push(cell.text_event(&self.id));
         }
         events
+    }
+
+    /// The last step is part of a change in several files.
+    pub(super) fn link_step(&mut self, link: u64) {
+        if let Some(step) = self.history.done.last_mut() {
+            step.link = link;
+        }
+    }
+
+    /// What an edit of several files calls it.
+    pub(in crate::workbench) fn place(&self) -> PathBuf {
+        self.path.clone().unwrap_or_else(|| (&self.id).into())
+    }
+
+    pub(in crate::workbench) fn has_link(&self, link: u64) -> bool {
+        let mut steps = self.history.done.iter().chain(&self.history.undone);
+        steps.any(|step| step.link == link)
+    }
+
+    /// The change in several files that the next step belongs to, and whether
+    /// all its cells still have their texts from then.
+    pub(in crate::workbench) fn link(&self, undo: bool, cx: &App) -> Option<(u64, bool)> {
+        let step = if undo {
+            self.history.done.last()
+        } else {
+            self.history.undone.last()
+        }?;
+        let same = step.texts.iter().all(|text| {
+            let now = if undo { &text.after } else { &text.before };
+            let cell = self.cells.iter().find(|cell| cell.handle == text.handle);
+            cell.is_some_and(|cell| {
+                let state = cell.editor.read(cx);
+                cell.sent == *now && !state.is_composing() && state.value() == *now
+            })
+        });
+        (step.link != 0).then_some((step.link, same))
     }
 
     /// Whether the last step gave a cell the text that it still has. Undo in
@@ -277,13 +316,19 @@ impl Workbench {
             before: before.clone(),
             after,
             texts: rewrites,
+            link: 0,
         });
         self.send_arranged(ix, before.order, order, added, texts, cx);
     }
 
     /// Take back the last change to the list of cells, or do it again.
-    pub(super) fn replay_cells(&mut self, undo: bool, cx: &mut Context<Self>) -> bool {
-        let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
+    pub(in crate::workbench) fn replay_cells(
+        &mut self,
+        ix: usize,
+        undo: bool,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
             return false;
         };
         let steps = if undo {
@@ -322,7 +367,7 @@ impl Workbench {
         } else {
             book.history.done.push(step);
         }
-        self.send_arranged(self.active, old, order, added, texts, cx);
+        self.send_arranged(ix, old, order, added, texts, cx);
         true
     }
 

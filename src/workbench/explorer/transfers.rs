@@ -451,7 +451,7 @@ impl Workbench {
             self.finish_remap(w, cx);
         }
         self.workspace.refresh();
-        self.apply_changes(edits, w, cx);
+        self.along(|app| app.apply_changes(edits, w, cx));
         self.send(event(plan));
         self.expanded = true;
         for folder in plan.folders() {
@@ -466,7 +466,7 @@ impl Workbench {
                 undo::moved(&pairs.collect::<Vec<_>>())
             }
         };
-        self.did(origin, step, cx);
+        self.did(origin, step, w, cx);
         if let Some(ix) = self
             .workspace
             .rows()

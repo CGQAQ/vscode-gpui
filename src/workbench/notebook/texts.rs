@@ -85,10 +85,12 @@ impl Workbench {
     }
 
     /// Make changes to several cells of a notebook one step to undo, such as
-    /// a new name for a symbol. All other changes come back.
+    /// a new name for a symbol. All other changes come back. With a `link`,
+    /// the change goes on in other files.
     pub(in crate::workbench) fn join_cell_changes<T>(
         &mut self,
         changes: Vec<(crate::host::Change, T)>,
+        link: u64,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<(crate::host::Change, T)> {
@@ -96,7 +98,9 @@ impl Workbench {
             let ix = app.key_index(&change.path)?;
             let mut cells = app.notebook_at(ix)?.cells.iter();
             let cell = cells.find(|cell| cell.doc.key() == Some(&change.path))?;
-            (change.tabstops.is_empty() && change.selection.is_none()).then_some((ix, cell.handle))
+            let moves = |selection: &crate::host::EditSelection| selection.after.is_some();
+            let follows = !change.selection.as_ref().is_some_and(moves);
+            (change.tabstops.is_empty() && follows).then_some((ix, cell.handle))
         };
         let places = changes.iter().map(|(change, _)| place(self, change));
         let places: Vec<_> = places.collect();
@@ -104,7 +108,7 @@ impl Workbench {
         let mut books: BTreeMap<usize, Vec<Change>> = BTreeMap::new();
         let mut rest = vec![];
         for ((change, other), at) in changes.into_iter().zip(&places) {
-            let several = at.filter(|at| count(at.0) > 1);
+            let several = at.filter(|at| link != 0 || count(at.0) > 1);
             let cell = several.and_then(|(ix, handle)| {
                 let mut cells = self.notebook_at(ix)?.cells.iter();
                 Some((ix, cells.find(|cell| cell.handle == handle)?))
@@ -121,6 +125,9 @@ impl Workbench {
         }
         for (ix, changes) in books {
             self.rewrite_cells(ix, changes, false, w, cx);
+            if let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) {
+                book.link_step(link);
+            }
         }
         rest
     }
