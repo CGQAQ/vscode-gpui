@@ -262,21 +262,18 @@ impl Workbench {
             .map_or_else(String::new, |p| p.to_string_lossy().into_owned());
         let group = self.git.rename_for(change);
         let renamed = group.is_some_and(|rename| rename.both());
-        let status_color = match change.conflict {
+        let status = match change.conflict {
             true => "!",
             false => &change.status,
         };
-        let status_color = theme::git(cx, status_color, colors.sidebar).unwrap_or(colors.modified);
+        let status_color = theme::git(cx, status, colors.sidebar).unwrap_or(colors.modified);
+        let status = status.to_owned();
         let open = change.clone();
         // A click on the row does the other one of these.
         let compares = !self.git_setting_on("openDiffOnClick");
         let opens = !compares && self.git_setting_on("showInlineOpenFileAction");
         let tip = group.map_or_else(|| self.change_tip(change), |g| g.detail());
         let title = group.map_or_else(|| name(path), |g| g.label(self.git_root()));
-        let status = group.map_or_else(
-            || change.status.clone(),
-            |g| if g.both() { "RR".into() } else { "RD".into() },
-        );
         line.says(roles::words([&*title, &dir, changes::word(change)]))
             .group("change")
             .child(self.file_icons.file(path, document::language(path), cx))
@@ -329,7 +326,7 @@ impl Workbench {
             .child(
                 label(status)
                     .flex_shrink_0()
-                    .w(px(if group.is_some() { 20. } else { 15. }))
+                    .w(px(15.))
                     .text_color(rgb(status_color)),
             )
     }

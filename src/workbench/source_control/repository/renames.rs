@@ -66,12 +66,18 @@ impl Rename {
         )
     }
 
-    pub(super) fn validate(&self, root: &Path) -> Result<()> {
+    /// Whether Git still tells the same about these files.
+    pub(super) fn check_known(&self, root: &Path) -> Result<()> {
         let repo = Repository::discover(root, Reading::default())?;
         ensure!(
             repo.renames.get(self.primary()).map(Arc::as_ref) == Some(self),
             "Git rename information changed. Review the conflict again."
         );
+        Ok(())
+    }
+
+    pub(super) fn validate(&self, root: &Path) -> Result<()> {
+        self.check_known(root)?;
         self.check_absent(root)?;
         let from = self.source.strip_prefix(root)?;
         if !self.both() {

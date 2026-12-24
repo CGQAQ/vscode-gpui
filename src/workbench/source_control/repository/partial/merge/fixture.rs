@@ -178,3 +178,83 @@ pub(in crate::workbench) fn seed_renames(root: &Path) {
     run(root, &["add", "keep"]);
     fs::write(root.join("keep"), "unstaged\n").unwrap();
 }
+
+fn merge(root: &Path, branch: &str) {
+    let result = git(root)
+        .args(["-c", "user.name=Synthetic"])
+        .args(["-c", "user.email=test@example.invalid"])
+        .args(["merge", "--no-edit", branch])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1));
+}
+
+/// Both sides have renamed `plan.txt` and changed the same line of it, and
+/// `list.txt`, of which only the other side has changed a line. Nobody can
+/// tell which name `one` and `two` have now. The other side has put a file
+/// into a folder that has another name here.
+pub(in crate::workbench) fn seed_changed_renames(root: &Path) {
+    let lines = |first: &str| {
+        let rest = (1..20).map(|line| format!("line {line}\n"));
+        format!("{first}\n{}", rest.collect::<String>())
+    };
+    let put = |file: &str, text: &str| {
+        let path = root.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    run(root, &["init", "--template=", "-b", "main"]);
+    run(root, &["config", "core.autocrlf", "false"]);
+    put("plan.txt", &lines("base"));
+    put("list.txt", &format!("list\n{}", lines("base")));
+    put("folder/first", "first in a folder\n");
+    put("folder/second", "second in a folder\n");
+    for name in ["one", "two"] {
+        put(name, "the same text\n");
+    }
+    run(root, &["add", "--all"]);
+    run(root, &["commit", "-m", "base"]);
+    for branch in ["other", "main"] {
+        if branch == "other" {
+            run(root, &["checkout", "-b", "other"]);
+            put("folder/added", "added\n");
+        } else {
+            run(root, &["checkout", "main"]);
+            fs::rename(root.join("folder"), root.join("moved")).unwrap();
+        }
+        for name in ["plan", "list"] {
+            fs::remove_file(root.join(format!("{name}.txt"))).unwrap();
+        }
+        put(&format!("plan-{branch}.txt"), &lines(branch));
+        let first = if branch == "other" { "other" } else { "base" };
+        put(
+            &format!("list-{branch}.txt"),
+            &format!("list\n{}", lines(first)),
+        );
+        for name in ["one", "two"] {
+            fs::rename(root.join(name), root.join(format!("{branch}-{name}"))).unwrap();
+        }
+        run(root, &["add", "--all"]);
+        run(root, &["commit", "-m", branch]);
+    }
+    merge(root, "other");
+}
+
+#[cfg(test)]
+pub(super) fn renamed() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = crate::workspace::canonicalize(dir.path()).unwrap();
+    seed_changed_renames(&root);
+    (dir, root)
+}
+
+/// The stages of these paths that are still in conflict.
+#[cfg(test)]
+pub(super) fn list(root: &Path, paths: &[&str]) -> String {
+    run(root, &[&["ls-files", "-u", "--"], paths].concat())
+}
+
+#[cfg(test)]
+pub(super) fn show(root: &Path, path: &str) -> String {
+    run(root, &["show", &format!(":{path}")])
+}

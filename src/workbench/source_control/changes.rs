@@ -209,7 +209,15 @@ impl Changes {
 /// How VS Code calls the state of a file.
 pub(in crate::workbench) fn word(change: &Change) -> &'static str {
     if change.conflict {
-        return "Conflict";
+        return match change.status.as_str() {
+            "DD" => "Conflict: Both Deleted",
+            "AU" => "Conflict: Added By Us",
+            "UD" => "Conflict: Deleted By Them",
+            "UA" => "Conflict: Added By Them",
+            "DU" => "Conflict: Deleted By Us",
+            "AA" => "Conflict: Both Added",
+            _ => "Conflict: Both Modified",
+        };
     }
     match (change.status.as_str(), change.staged) {
         ("M", true) => "Index Modified",

@@ -996,15 +996,17 @@ The [guide to the merge editor](docs/merging.md) explains how to:
 
 **Complete Merge** or **⌘S** on macOS and **Ctrl+S** on Windows opens a confirmation to save and stage this file. **Abort** discards this file’s draft after confirmation. It leaves the repository merge in progress and preserves unrelated staged and unstaged changes.
 
-The editor handles regular UTF-8 text with consistent line endings. Each side can contain up to 4 MiB and 100,000 lines. Use Git directly for binary files, custom filters, symlinks, ambiguous rename conflicts or to abort the entire repository merge.
+The editor handles regular UTF-8 text with consistent line endings. Each side can contain up to 4 MiB and 100,000 lines. For binary files, symlinks and texts that it can't show, choose or edit the file itself and select **Stage Changes**. **Git: Abort Merge** takes back the entire merge.
 
 ### Resolve a rename conflict
 
 If two branches renamed the same file, open the grouped entry in Source Control. Review the original and both destinations. **Keep Both** stages both files unchanged. **Keep Current Only…** and **Keep Incoming Only…** ask again before deleting the other destination. Cancel either prompt to keep the conflict. This stages the resolution without committing.
 
-Return detached editors first and save or close affected files. Resolving both renames requires two unmodified regular text files matching their branch versions. If one branch deleted the file instead, open the editable merge review to see its original path and decide whether to keep the renamed file.
+Return detached editors first and save or close affected files. If one branch deleted the file instead, open the editable merge review to see its original path and decide whether to keep the renamed file.
 
-Grouping requires a trusted repository, one merge head, one merge base and unambiguous rename evidence from Git. Ambiguous cases stay separate. For edited destinations or complex history, resolve the paths manually.
+If a branch also changed the file, Git puts the changes of both sides into both files, with a conflict where they don't fit. The question then has **Open Files** as well. Resolve the conflicts in the file that you want to keep, save it, open the entry again and choose. There are no actions above these conflicts, because Git marks them with eight characters instead of seven. The files are staged as they are at that time, also binary ones and those that you have edited.
+
+Grouping requires a trusted repository, one merge head, one merge base and unambiguous rename evidence from Git. In other cases each name has an entry of its own: click it to open the file, and select **Stage Changes** to keep it. The entry of the old name has no file. Stage it too. **Stage All Merge Changes** does this for all entries.
 
 ### Resolve a deletion or file mode change
 

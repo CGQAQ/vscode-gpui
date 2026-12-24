@@ -80,19 +80,27 @@ pub(super) fn handles(id: &str) -> bool {
     parse(id).is_some()
 }
 
-/// Lines that Git writes around both sides of a conflict.
-fn is_marker(line: &[u8]) -> bool {
+/// How long the lines are that Git writes around both sides of a conflict.
+const MARKER: usize = 7;
+/// They are longer in a file that both sides have renamed.
+pub(super) const RENAMED_MARKER: usize = 8;
+
+fn is_marker(line: &[u8], size: usize) -> bool {
     let line = line.strip_suffix(b"\n").unwrap_or(line);
     let line = line.strip_suffix(b"\r").unwrap_or(line);
-    let named = |sign: &[u8]| {
-        line.strip_prefix(sign)
-            .and_then(|rest| rest.first())
-            .is_some_and(u8::is_ascii_whitespace)
+    let Some(sign) = line.first() else {
+        return false;
     };
-    line == b"=======" || named(b"<<<<<<<") || named(b">>>>>>>")
+    let rest = &line[line.iter().take_while(|&char| char == sign).count()..];
+    line.len() - rest.len() == size
+        && match sign {
+            b'=' => rest.is_empty(),
+            b'<' | b'>' => rest.first().is_some_and(u8::is_ascii_whitespace),
+            _ => false,
+        }
 }
 
-fn has_markers(path: &Path) -> bool {
+pub(super) fn has_markers(path: &Path, size: usize) -> bool {
     let Ok(file) = std::fs::File::open(path) else {
         return false;
     };
@@ -102,7 +110,7 @@ fn has_markers(path: &Path) -> bool {
         .read_until(b'\n', &mut line)
         .is_ok_and(|count| count > 0)
     {
-        if is_marker(&line) {
+        if is_marker(&line, size) {
             return true;
         }
         line.clear();
@@ -110,7 +118,7 @@ fn has_markers(path: &Path) -> bool {
     false
 }
 
-fn conflicts_question(count: usize, first: &str) -> String {
+pub(super) fn conflicts_question(count: usize, first: &str) -> String {
     if count > 1 {
         format!("Are you sure you want to stage {count} files with merge conflicts?")
     } else {
@@ -205,7 +213,7 @@ impl Flow {
             .partition(|change| matches!(change.status.as_str(), "UD" | "DU"));
         let looked = self.git(move |_| {
             let is_open = |change: &Change| {
-                !matches!(change.status.as_str(), "UU" | "AA") || has_markers(&change.path)
+                !matches!(change.status.as_str(), "UU" | "AA") || has_markers(&change.path, MARKER)
             };
             Ok(merge.into_iter().partition::<Vec<_>, _>(is_open))
         });
@@ -450,9 +458,16 @@ impl Workbench {
         group: usize,
         path: &Path,
     ) -> Vec<(PathBuf, bool)> {
-        self.changes_in(group, path)
-            .map(|change| (change.path.clone(), change.staged))
-            .collect()
+        let mut wanted = vec![];
+        for change in self.changes_in(group, path) {
+            wanted.push((change.path.clone(), change.staged));
+            // One row stands for all names of a file that both sides renamed.
+            if let Some(rename) = self.git.rename_for(change).filter(|rename| rename.both()) {
+                let names = rename.paths().filter(|name| *name != change.path);
+                wanted.extend(names.map(|name| (name.to_owned(), change.staged)));
+            }
+        }
+        wanted
     }
 
     pub(in crate::workbench) fn changes_in(
@@ -605,7 +620,10 @@ mod tests {
             ">>>>>>> topic",
             "<<<<<<<\tx",
         ] {
-            assert!(is_marker(line.as_bytes()), "{line:?}");
+            assert!(is_marker(line.as_bytes(), MARKER), "{line:?}");
+            assert!(!is_marker(line.as_bytes(), RENAMED_MARKER), "{line:?}");
+            let longer = format!("{}{line}", &line[..1]);
+            assert!(is_marker(longer.as_bytes(), RENAMED_MARKER), "{line:?}");
         }
         for line in [
             "<<<<<<<",
@@ -615,14 +633,14 @@ mod tests {
             "========",
             "",
         ] {
-            assert!(!is_marker(line.as_bytes()), "{line:?}");
+            assert!(!is_marker(line.as_bytes(), MARKER), "{line:?}");
         }
         let file = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(file.path(), "one\n=======\ntwo").unwrap();
-        assert!(has_markers(file.path()));
+        assert!(has_markers(file.path(), MARKER));
         std::fs::write(file.path(), "one\n").unwrap();
-        assert!(!has_markers(file.path()));
-        assert!(!has_markers(Path::new("missing")));
+        assert!(!has_markers(file.path(), MARKER));
+        assert!(!has_markers(Path::new("missing"), MARKER));
     }
 
     #[test]

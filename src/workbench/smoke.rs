@@ -1100,6 +1100,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = local_history_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_RENAME_CONFLICTS_PROBE").is_some() {
+        let launch = rename_conflicts::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SEARCH_LONG_PROBE").is_some() {
         let launch = search_long::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2629,6 +2633,8 @@ mod real_input;
 mod refactor_preview;
 #[path = "smoke/references_view.rs"]
 mod references_view_probe;
+#[path = "smoke/rename_conflicts.rs"]
+mod rename_conflicts;
 #[path = "smoke/repl.rs"]
 mod repl_probe;
 #[path = "smoke/replacement.rs"]
@@ -4125,6 +4131,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LOCAL_HISTORY_PROBE").is_some() {
         local_history_probe::exercise(&view, cx, &root, draw, key, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RENAME_CONFLICTS_PROBE").is_some() {
+        rename_conflicts::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SEARCH_LONG_PROBE").is_some() {

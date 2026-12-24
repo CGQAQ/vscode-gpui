@@ -4,6 +4,7 @@ use super::*;
 mod disk;
 mod draft;
 pub(in crate::workbench) mod rename;
+pub(in crate::workbench) mod settle;
 use super::super::renames::Rename;
 pub(super) use disk::{DiskPlan, publish_creation, publish_delete};
 pub(in crate::workbench) use draft::Draft;
@@ -77,7 +78,7 @@ fn unmerged(change: &Change) -> Result<([Option<Blob>; 3], usize)> {
             .iter()
             .flatten()
             .all(|entry| matches!(entry.mode.as_str(), "100644" | "100755")),
-        "Use Git directly for renames, symbolic links or non-file conflicts."
+        "This is a link or no regular file. Stage it, or delete it and stage that."
     );
     let attr = output(
         git(repo)
@@ -150,7 +151,7 @@ impl MergeReview {
         if disk.contains('\r') {
             ensure!(
                 !disk.replace("\r\n", "").contains(['\r', '\n']),
-                "Use Git directly for conflicts with mixed line endings."
+                "The file mixes line endings. Edit the file itself and stage it."
             );
         }
         Ok(Self {

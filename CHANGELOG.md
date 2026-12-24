@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.628.0
+
+**Files that both sides renamed and changed** can be resolved in the app. The question now has **Open Files** too. Solve the conflicts in the file that you want to keep, save it and choose. This also works for binary files, links and files that you have edited.
+
+**Every other name in such a conflict is a row of its own.** Click it to open the file, and stage it to keep it, as in VS Code.
+
+**Conflicts have the letter and the words of VS Code**: `!`, and "Conflict: Both Modified" or "Conflict: Deleted By Them" for screen readers.
+
+**Stage Changes** in the menu of a renamed file stages all of its names.
+
 ## 0.627.0
 
 **Browser tabs come back after a restart**, with their titles and icons. Only the pages in front load. Each of the others loads when you go to its tab. A page that can't load any more, such as a deleted file, says so.

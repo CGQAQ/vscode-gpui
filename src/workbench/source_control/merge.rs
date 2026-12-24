@@ -246,6 +246,19 @@ impl Workbench {
         if let Some(group) = rename.as_ref().filter(|g| g.both()) {
             return self.review_rename(group.clone(), w, cx);
         }
+        // One name of a file that Git can't match with its other names. There
+        // are no two sides to merge, so VS Code opens the file as well.
+        match change.status.as_str() {
+            "AU" | "UA" => return self.open_change(&change, w, cx),
+            "DD" => {
+                let text = format!(
+                    "Both sides have deleted {} or given it another name. Stage it to confirm this.",
+                    name(&change.path)
+                );
+                return self.message("info", text, cx);
+            }
+            _ => {}
+        }
         if let Some(ix) = self.tabs.iter().position(|t| {
             t.doc()
                 .and_then(|d| self.merge_for(d))

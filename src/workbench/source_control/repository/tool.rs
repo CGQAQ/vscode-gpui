@@ -393,6 +393,11 @@ impl Tool {
         self.each(&["rm", "-q"], paths)
     }
 
+    /// Leave files out of the next commit, whatever is on the disk.
+    pub fn forget(&self, paths: &[PathBuf]) -> Done {
+        self.each(&["rm", "-q", "--cached", "-f", "--ignore-unmatch"], paths)
+    }
+
     /// Give a file another name, in the next commit as well.
     pub fn rename(&self, from: &Path, to: &Path) -> Done {
         let names = self.names(&[from.to_owned(), to.to_owned()]);

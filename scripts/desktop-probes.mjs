@@ -283,6 +283,8 @@ export const probes = [
     'Verified explicit delete approval, keeping the surviving file, independent mode and text choices and unrelated changes.'],
   ['git', 'GIT_RENAME', 'smoke/git_merge.rs',
     'Verified rename groups, dirty editor guards, both cancellation paths, confirmed resolution and preservation of unrelated work.'],
+  ['git', 'RENAME_CONFLICTS', 'smoke/rename_conflicts.rs',
+    'Verified renamed files with changes of both sides, one that stays and one that goes, both that stay, and names that Git can\'t match.'],
   // debug
   ['debug', 'BREAKPOINTS', 'smoke/breakpoints.rs',
     'Verified breakpoints beside and inside of lines, in commands and in their list, one that waits for another, and all of them off.'],
