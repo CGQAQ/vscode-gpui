@@ -669,6 +669,8 @@ export async function setup(workspace, roots, report) {
     'terminal.integrated.customGlyphs': true, 'terminal.integrated.rescaleOverlappingGlyphs': true,
     'terminal.integrated.enableImages': false, 'terminal.integrated.enableKittyKeyboardProtocol': true,
     'terminal.integrated.enableFileLinks': 'on',
+    'terminal.integrated.enablePersistentSessions': true, 'terminal.integrated.persistentSessionReviveProcess': 'onExit',
+    'terminal.integrated.persistentSessionScrollback': 100,
     'terminal.integrated.environmentChangesRelaunch': true, 'terminal.integrated.autoReplies': {},
     'terminal.integrated.detectLocale': 'auto', 'terminal.integrated.useWslProfiles': true,
     'terminal.integrated.allowInUntrustedWorkspace': false, [automation]: null,

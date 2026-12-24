@@ -55,7 +55,7 @@ fn listed(cx: &App, window: AnyWindowHandle) -> bool {
 }
 
 /// The windows read the user's settings again.
-fn set(cx: &mut AsyncApp, settings: Value) {
+pub(super) fn set(cx: &mut AsyncApp, settings: Value) {
     configure(cx, settings);
     for item in cx.update(|cx| items(cx)) {
         with(cx, &item, |app, _, cx| {

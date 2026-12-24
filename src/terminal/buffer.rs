@@ -537,7 +537,7 @@ impl Picked {
 }
 
 /// How many lines there are above the screen.
-fn history_len(screen: &mut Screen) -> usize {
+pub(super) fn history_len(screen: &mut Screen) -> usize {
     let view = screen.scrollback();
     screen.set_scrollback(usize::MAX);
     let len = screen.scrollback();
@@ -547,7 +547,7 @@ fn history_len(screen: &mut Screen) -> usize {
 
 /// Change a screen without a word to the parser, which may be in the middle of
 /// a sequence.
-fn apply(screen: &mut Screen, bytes: &[u8]) {
+pub(super) fn apply(screen: &mut Screen, bytes: &[u8]) {
     let mut parser = Parser::new(1, 1, 0);
     *parser.screen_mut() = screen.clone();
     parser.process(bytes);

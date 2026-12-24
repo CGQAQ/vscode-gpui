@@ -3265,6 +3265,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.action.terminal.detachSession",
+        "Terminal: Detach Session",
+        "",
+    ),
+    (
+        "workbench.action.terminal.attachToSession",
+        "Terminal: Attach to Session",
+        "",
+    ),
+    (
         "workbench.action.terminal.recordSession",
         "Developer: Record Terminal Session",
         "",

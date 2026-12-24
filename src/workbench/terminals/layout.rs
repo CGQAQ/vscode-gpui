@@ -71,6 +71,30 @@ impl Layout {
         }
     }
 
+    /// Add groups as they were at another time.
+    pub fn recall(&mut self, groups: Vec<Vec<(Id, f32)>>, selected: Option<Id>) {
+        for group in groups.into_iter().filter(|group| !group.is_empty()) {
+            let whole: f32 = group.iter().map(|(_, width)| width).sum();
+            let even = !(whole > 0. && group.iter().all(|(_, width)| *width > 0.));
+            let mut group: Vec<Slot> = group
+                .into_iter()
+                .map(|(id, width)| Slot {
+                    id,
+                    width: width / whole,
+                    last: Some(id) == selected,
+                })
+                .collect();
+            if even {
+                distribute(&mut group);
+            }
+            self.groups.push(group);
+        }
+        self.selected = selected
+            .filter(|id| self.contains(*id))
+            .or(self.selected)
+            .or_else(|| self.ids().next());
+    }
+
     pub fn remove(&mut self, id: Id) {
         let Some((index, i)) = self.location(id) else {
             return;

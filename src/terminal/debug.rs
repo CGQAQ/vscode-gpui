@@ -21,7 +21,7 @@ impl Session {
             }
         }
         let (mut session, changed) =
-            Self::spawn_pty(root, PtySize::default(), command, OutputStream::Private)?;
+            Self::spawn_pty("", root, PtySize::default(), command, OutputStream::Private)?;
         session.task = true;
         Ok((session, changed))
     }

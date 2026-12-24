@@ -1,6 +1,7 @@
 //! Several windows, without the native dialogs. The registry is dropped and
 //! read again from disk to stand for a new process.
 mod profiles;
+mod terminals;
 
 use super::*;
 use crate::workbench::smoke::answers::{self, done as asked};
@@ -163,6 +164,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 commands::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some() {
                 layouts::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_TERMINAL_SESSIONS_PROBE").is_some() {
+                terminals::exercise(project.path(), cx).await;
             } else {
                 exercise(project.path(), cx).await;
             }

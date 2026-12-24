@@ -7,6 +7,9 @@ use vt100::{Cell, Color, Screen};
 pub(in crate::terminal) struct Prompt {
     start: Option<Position>,
     anchor: String,
+    /// The whole prompt, how many cells it has, and in which size of screen.
+    whole: (String, u16),
+    size: (u16, u16),
     right: Option<u16>,
     generation: u64,
 }
@@ -49,6 +52,11 @@ impl Prompt {
                 let (row, col) = screen.cursor_position();
                 self.start = Some((row, col));
                 self.anchor = Self::anchor(screen, row, col);
+                let first = first_row(screen, row);
+                self.size = screen.size();
+                let cells = (row - first).saturating_mul(self.size.1);
+                let whole = screen.contents_between(first, 0, row, col);
+                self.whole = (whole.trim_end().to_owned(), cells.saturating_add(col));
                 self.generation = self.generation.wrapping_add(1);
                 self.right = None;
             }
@@ -87,10 +95,16 @@ impl Prompt {
         }
     }
 
-    fn read(&self, screen: &Screen) -> Option<Line> {
+    /// Where the command begins now.
+    fn find(&self, screen: &Screen) -> Option<Position> {
         let (start_row, start_col) = self.start?;
-        let (row, col) = screen.cursor_position();
-        let (height, width) = screen.size();
+        let row = screen.cursor_position().0;
+        if self.right.is_none() && screen.size() != self.size {
+            let found = self.find_whole(screen);
+            if found.is_some() {
+                return found;
+            }
+        }
         // The prompt may scroll up while typing a wrapped command. Follow only
         // soft wraps, stopping at any hard newline.
         let mut first = start_row.min(row);
@@ -103,6 +117,27 @@ impl Prompt {
             }
             first -= 1;
         }
+        Some((first, start_col))
+    }
+
+    /// The same prompt can take other rows after a new size.
+    fn find_whole(&self, screen: &Screen) -> Option<Position> {
+        let (whole, cells) = &self.whole;
+        let (row, col) = screen.cursor_position();
+        let first = first_row(screen, row);
+        let width = screen.size().1;
+        let (mut down, mut at) = (cells / width, cells % width);
+        if at == 0 && first + down > row {
+            (down, at) = (down.checked_sub(1)?, width);
+        }
+        let text = screen.contents_between(first, 0, row, col);
+        text.starts_with(whole).then_some((first + down, at))
+    }
+
+    fn read(&self, screen: &Screen) -> Option<Line> {
+        let (first, start_col) = self.find(screen)?;
+        let (row, col) = screen.cursor_position();
+        let (height, width) = screen.size();
         if first == row && col < start_col {
             return None;
         }
@@ -152,6 +187,12 @@ impl Prompt {
             cursor,
         })
     }
+}
+
+/// The row that a line begins with, if it goes on in others.
+fn first_row(screen: &Screen, row: u16) -> u16 {
+    let rows = (0..row).rev();
+    row - rows.take_while(|&row| screen.row_wrapped(row)).count() as u16
 }
 
 impl Line {
@@ -285,6 +326,37 @@ mod tests {
         assert_eq!(line(&p).unwrap().text, "git");
         p.process(b"\x1b[H>\x1b[1;6H");
         assert!(line(&p).is_none());
+    }
+
+    #[test]
+    fn a_long_prompt_stays_known_when_its_rows_change() {
+        let mut p = parser(24);
+        p.process(b"old\r\nlong/path/to/it $ \x1b]633;B\x07git st");
+        assert_eq!(line(&p).unwrap().text, "git st");
+        // Now it takes two rows, and later three with the command.
+        p.resize(5, 12);
+        p.process(b"\x1b[Hold\x1b[K\r\nlong/path/to/it $ git st\x1b[K");
+        let command = line(&p).unwrap();
+        assert_eq!((command.text.as_str(), command.cursor), ("git st", 6));
+        p.process(b"atus\x1b[2D");
+        assert_eq!(line(&p).unwrap().prefix(), "git stat");
+        p.resize(5, 9);
+        p.process(b"\x1b[H\x1b[Jlong/path/to/it $");
+        assert!(line(&p).is_none());
+        p.process(b" ");
+        assert_eq!(line(&p).unwrap().text, "");
+        p.process(b"\x1b[H\x1b[Jlong/other/to/it $ ");
+        assert!(line(&p).is_none());
+    }
+
+    #[test]
+    fn the_end_of_a_long_prompt_is_enough_after_clearing() {
+        let mut p = parser(12);
+        p.process(b"old\r\nlong/path/to/it $ \x1b]633;B\x07");
+        p.resize(4, 12);
+        assert_eq!(line(&p).unwrap().text, "");
+        p.process(b"\x1b[H\x1b[J/it $ git");
+        assert_eq!(line(&p).unwrap().text, "git");
     }
 
     #[test]

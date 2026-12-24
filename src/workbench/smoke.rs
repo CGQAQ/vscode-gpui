@@ -222,6 +222,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_FILES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SMALL_COMMANDS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_TERMINAL_SESSIONS_PROBE").is_some()
     {
         return windows::probe::run(project, cx);
     }
@@ -2295,7 +2296,7 @@ mod terminal_signs_probe;
 #[path = "smoke/terminal_start.rs"]
 mod terminal_start_probe;
 #[path = "smoke/terminal_suggest.rs"]
-mod terminal_suggest_probe;
+pub(super) mod terminal_suggest_probe;
 #[path = "smoke/terminal_tools.rs"]
 mod terminal_tools_probe;
 #[path = "smoke/test_results.rs"]

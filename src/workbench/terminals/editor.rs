@@ -24,6 +24,14 @@ impl Page {
         self.id.host().is_none()
     }
 
+    /// The number of a private shell.
+    pub fn shell(&self) -> Option<u64> {
+        match self.id {
+            Id::Shell(id) => Some(id),
+            _ => None,
+        }
+    }
+
     pub fn terminal_id(&self) -> Id {
         self.id
     }
@@ -140,17 +148,18 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(pane) = self.terminals.panes.get(&id) else {
-            return;
-        };
+        if let Some(ix) = self.add_terminal_editor(id) {
+            self.place_tab(ix, placement, w, cx);
+        }
+    }
+
+    /// A tab that is in no group yet.
+    pub(super) fn add_terminal_editor(&mut self, id: Id) -> Option<usize> {
+        let title = self.terminals.panes.get(&id)?.face.label.title.clone();
         self.terminals.serial += 1;
-        let page = Page {
-            id,
-            serial: self.terminals.serial,
-            title: pane.face.label.title.clone(),
-        };
-        self.tabs.push(Tab::Terminal(page));
-        self.place_tab(self.tabs.len() - 1, placement, w, cx);
+        let serial = self.terminals.serial;
+        self.tabs.push(Tab::Terminal(Page { id, serial, title }));
+        Some(self.tabs.len() - 1)
     }
 
     pub(super) fn reveal_terminal_editor(

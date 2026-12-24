@@ -18,6 +18,9 @@ pub(super) struct Added {
     changes: Vec<Change>,
     /// Why it should start again.
     pub(super) stale: Option<String>,
+    /// The shell began with another host. An extension that says nothing yet
+    /// may only need time to start.
+    pub(super) moved: bool,
 }
 
 /// Change the environment of a shell that did not start yet.
@@ -118,7 +121,7 @@ impl Workbench {
         apply(command, &changes);
         Added {
             changes,
-            stale: None,
+            ..Default::default()
         }
     }
 
@@ -151,7 +154,10 @@ impl Workbench {
             }
             let none = Contribution::default();
             let new = self.contribution(&pane.folder).unwrap_or(&none);
-            let extensions = changed(&pane.added.changes, &new.changes);
+            let mut extensions = changed(&pane.added.changes, &new.changes);
+            if pane.added.moved {
+                extensions.retain(|extension| new.about.contains_key(*extension));
+            }
             let stale = (!extensions.is_empty()).then(|| why(new, &extensions));
             let again = again && stale.is_some() && term.untouched();
             (*id, stale, again)

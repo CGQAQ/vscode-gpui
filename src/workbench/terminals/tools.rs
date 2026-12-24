@@ -35,6 +35,8 @@ impl Workbench {
     ) -> bool {
         match name {
             "recordSession" => self.record_terminal(w, cx),
+            "detachSession" => self.detach_shell(w, cx),
+            "attachToSession" => self.ask_session(w, cx),
             "switchTerminal" => self.switch_terminal(arg.as_str().unwrap_or_default(), w, cx),
             "setDimensions" | "sizeToContentWidth" | "sendSignal" | "copySelectionAsHtml" => {
                 let Some(id) = self.current_terminal_id() else {

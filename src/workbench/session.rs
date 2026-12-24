@@ -45,6 +45,9 @@ struct Entry {
     /// The changes of several files. Their texts are read again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     changes: Option<diff::many::Saved>,
+    /// The number of a shell that a window can have again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    terminal: Option<u64>,
     path: Option<PathBuf>,
     // The first saved view of a model carries the draft. Later views point
     // to its (pane, slot), including for untitled editors without a path.
@@ -393,7 +396,40 @@ impl Store {
         Ok(())
     }
 
-    fn stage(&self, snapshot: &Snapshot) -> Result<tempfile::NamedTempFile> {
+    /// Another file of the session, before the last snapshot.
+    pub(super) fn write_beside(&self, name: &str, value: &impl Serialize) -> Result<()> {
+        let writer = self.writer.lock().expect("session write lock");
+        if writer.finished {
+            return Ok(());
+        }
+        crate::document::replace(self.stage(value)?, &self.path.with_file_name(name))?;
+        Ok(())
+    }
+
+    pub(super) fn remove_beside(&self, name: &str) -> Result<()> {
+        match fs::remove_file(self.path.with_file_name(name)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+            _ => Ok(()),
+        }
+    }
+
+    /// Read a file and remove it, so that nothing in it happens twice.
+    pub(super) fn take_beside<T: serde::de::DeserializeOwned>(
+        &self,
+        name: &str,
+    ) -> Result<Option<T>> {
+        let path = self.path.with_file_name(name);
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        let size = fs::metadata(&path)?.len();
+        let bytes = (size <= LIMIT).then(|| fs::read(&path)).transpose()?;
+        self.remove_beside(name)?;
+        let bytes = bytes.context("The file is too large")?;
+        Ok(Some(serde_json::from_slice(&bytes)?))
+    }
+
+    fn stage(&self, snapshot: &impl Serialize) -> Result<tempfile::NamedTempFile> {
         let mut file = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
         {
             let mut out = BufWriter::new(file.as_file_mut());
@@ -689,6 +725,17 @@ impl Workbench {
                                 ..Default::default()
                             });
                         }
+                        if let Tab::Terminal(page) = tab {
+                            let shell = page.shell()?;
+                            slots[ix] = Some(next);
+                            next += 1;
+                            return Some(Entry {
+                                terminal: Some(shell),
+                                selected: self.groups.selected(group) == Some(ix),
+                                pinned: slot < self.groups.pinned_count(group),
+                                ..Default::default()
+                            });
+                        }
                         let model = self.model_index(ix).unwrap_or(ix);
                         let doc = self.tabs.get(model)?.doc()?;
                         if discard && doc.path.is_none() {
@@ -711,6 +758,7 @@ impl Workbench {
                             notebook: false,
                             media: None,
                             changes: None,
+                            terminal: None,
                             path: doc.path.clone(),
                             linked,
                             detached,
@@ -939,12 +987,14 @@ impl Workbench {
         let maximized = std::mem::take(&mut placement.maximized);
         self.panel_placement = placement;
         if let Some(panel) = state.visible_panel {
-            // Restore the surface without running the command that opens it.
-            // In particular, never start a shell or task from session data.
+            // Restore the surface without running the command that opens it,
+            // which could start another shell.
             self.bottom = panel;
-            let hides = self.terminal_setting("hideOnStartup").as_str();
-            self.bottom_visible =
-                panel != Bottom::Terminal || !matches!(hides, Some("whenEmpty" | "always"));
+            let hides = match self.terminal_setting("hideOnStartup").as_str() {
+                Some("whenEmpty") => !self.has_earlier_shells(),
+                hides => hides == Some("always"),
+            };
+            self.bottom_visible = panel != Bottom::Terminal || !hides;
         }
         // Another folder may have moved some of these since.
         self.rearrange_views(w, cx);
@@ -1020,6 +1070,11 @@ impl Workbench {
                         continue;
                     }
                     let Ok(ix) = self.add_search_file(path, w, cx) else {
+                        continue;
+                    };
+                    (ix, ix)
+                } else if let Some(shell) = entry.terminal {
+                    let Some(ix) = self.recall_terminal_editor(shell) else {
                         continue;
                     };
                     (ix, ix)
@@ -1190,10 +1245,13 @@ impl Workbench {
             Ok(pair) => pair,
             Err(e) => {
                 self.message("warn", format!("Session recovery disabled. {e:#}"), cx);
+                self.recall_shells(None, w, cx);
+                self.place_shells();
                 return;
             }
         };
         self.start_secondary(previous.is_some());
+        self.recall_shells(Some(&store), w, cx);
         if let Some(previous) = previous {
             let zen = previous.zen && self.settings.get("zenMode.restore", "") != false;
             self.restore_session(previous, w, cx);
@@ -1201,6 +1259,7 @@ impl Workbench {
                 self.set_zen(true, w, cx);
             }
         }
+        self.place_shells();
         self.attach_session(store, cx);
     }
 
@@ -1218,12 +1277,13 @@ impl Workbench {
                 .is_some_and(|s| Arc::ptr_eq(&s.monitor, &monitor))
         };
         let quitting = attached.clone();
-        cx.on_app_quit(move |this, _| {
+        cx.on_app_quit(move |this, cx| {
             this.drop_ready_updates();
-            if quitting(this)
-                && let Err(e) = this.finish_session(false)
-            {
-                eprintln!("Could not save session: {e:#}");
+            if quitting(this) {
+                this.remember_shells(&Next::Close, true, cx);
+                if let Err(e) = this.finish_session(false) {
+                    eprintln!("Could not save session: {e:#}");
+                }
             }
             async {}
         })
@@ -1314,6 +1374,7 @@ impl Workbench {
                     place.focused = focused == Some(part.window);
                 }
             }
+            self.store_shells(store);
             store.write_final(&snapshot, true, &paths)?;
             if discard {
                 self.drop_dirty_windows();
@@ -1393,6 +1454,7 @@ impl Workbench {
             return false;
         }
         self.sync_window(w, cx);
+        self.remember_shells(next, windows::ends(w, cx), cx);
         let (possible, silent) = self.keeps_drafts(next, w, cx);
         let can_keep = possible && self.can_keep_drafts();
         if self.dirty_models().next().is_none() || (can_keep && silent) {
@@ -1462,6 +1524,7 @@ impl Workbench {
                     return false;
                 }
                 app.sync_window(w, cx);
+                app.remember_shells(&next, windows::ends(w, cx), cx);
                 match app.finish_session_with_focus(discard, focused) {
                     Ok(()) => {
                         if discard {
@@ -1507,6 +1570,8 @@ impl Workbench {
             Ok(next) if movable && self.prepare_detached_quit(w, cx) => {
                 self.apply_session_move(next, cx);
                 self.finish_cli_wait();
+                // The same work goes on, and so do its shells.
+                self.keep_shells_here();
                 self.go(Next::open(project), w, cx);
             }
             _ => self.leave_now(Next::open(project), w, cx),
@@ -1901,7 +1966,37 @@ mod tests {
             media: None,
             changes: None,
             half: None,
+            terminal: None,
         }
+    }
+
+    #[test]
+    fn a_file_beside_the_session_is_read_once() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let (store, _) = Store::open(dir.path())?;
+        assert_eq!(store.take_beside::<Vec<u8>>("more.json")?, None);
+        store.write_beside("more.json", &vec![1, 2])?;
+        assert_eq!(store.take_beside("more.json")?, Some(vec![1, 2]));
+        assert_eq!(store.take_beside::<Vec<u8>>("more.json")?, None);
+        // A broken one is gone after the first try as well.
+        fs::write(dir.path().join("more.json"), "x")?;
+        assert!(store.take_beside::<Vec<u8>>("more.json").is_err());
+        store.remove_beside("more.json")?;
+        // Nothing follows the last snapshot.
+        store.write(&dirty_snapshot(), true)?;
+        store.write_beside("more.json", &vec![3])?;
+        assert_eq!(store.take_beside::<Vec<u8>>("more.json")?, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_shell_in_an_editor_keeps_its_place() {
+        let mut entry = draft(None);
+        let value = serde_json::to_value(&entry).unwrap();
+        assert!(value.get("terminal").is_none());
+        entry.terminal = Some(7);
+        let value = serde_json::to_value(&entry).unwrap();
+        assert!(serde_json::from_value::<Entry>(value).unwrap() == entry);
     }
 
     #[test]

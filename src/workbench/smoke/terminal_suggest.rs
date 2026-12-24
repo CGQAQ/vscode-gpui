@@ -11,7 +11,7 @@ pub(super) const GIT_BASH: &str = "C:/Program Files/Git/bin/bash.exe";
 
 /// The scripts of the build, with a line in front that keeps the shell away
 /// from the history of the user.
-pub(super) fn scripts(home: &Path) -> PathBuf {
+pub(in crate::workbench) fn scripts(home: &Path) -> PathBuf {
     let dir = home.join("scripts");
     fs::create_dir_all(&dir).unwrap();
     let from = integration::scripts().expect("the host is built with the scripts");

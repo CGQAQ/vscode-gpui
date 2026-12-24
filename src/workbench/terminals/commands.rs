@@ -47,6 +47,7 @@ pub(super) enum Kind {
     Rows,
     Signal,
     SignalName,
+    Session,
 }
 
 pub(super) struct Row {
@@ -95,6 +96,7 @@ impl Menu {
             }
             Kind::Signal => "Select signal to send to terminal process",
             Kind::SignalName => "Enter signal name (e.g., SIGTERM, SIGKILL)",
+            Kind::Session => "Select a terminal to attach to",
         }
     }
 
@@ -136,6 +138,12 @@ impl Menu {
     ) {
         app.focus_again(w, cx);
         app.end_link_list(&self, cx);
+        if matches!(self.kind, Kind::Session) {
+            if let Some(id) = item.and_then(|ix| self.rows.get(ix)?.other) {
+                app.attach_shell(id, w, cx);
+            }
+            return;
+        }
         let Some(pane) = app.terminals.panes.get(&self.id) else {
             return;
         };

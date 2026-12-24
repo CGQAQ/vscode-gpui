@@ -2378,8 +2378,26 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "terminal.integrated.hideOnStartup",
         title: "Terminal · Hide On Startup",
-        help: "Leave the panel closed when a window opens again and the panel showed terminals. Terminals are never restored, so whenEmpty and always do the same.",
+        help: "Leave the panel closed when a window opens again and the panel showed terminals: always, or only if no terminals come back.",
         values: &["never", "whenEmpty", "always"],
+    },
+    Setting {
+        key: "terminal.integrated.enablePersistentSessions",
+        title: "Terminal · Enable Persistent Sessions",
+        help: "Keep the shells of a window running while it reloads, and bring terminals back at the next start.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.persistentSessionReviveProcess",
+        title: "Terminal · Persistent Session Revive Process",
+        help: "When terminals come back with their text and a new shell: after the app was closed or the window showed another folder, also after only the window was closed, or never.",
+        values: &["onExit", "onExitAndWindowClose", "never"],
+    },
+    Setting {
+        key: "terminal.integrated.persistentSessionScrollback",
+        title: "Terminal · Persistent Session Scrollback",
+        help: "How many lines above the screen are kept for a terminal that comes back.",
+        values: &["100", "0", "500", "1000"],
     },
     Setting {
         key: "terminal.integrated.hideOnLastClosed",

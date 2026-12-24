@@ -537,6 +537,8 @@ export const probes = [
     'Verified links to files, folders, addresses, hidden addresses and words in terminals, and the list of them.'],
   ['terminals', 'TERMINAL_LOOK', 'smoke/terminal_look.rs',
     'Verified letter spacing, contrast, the shapes and blinking of the cursor, the number of kept lines and the bell of a terminal.'],
+  ['terminals', 'TERMINAL_SESSIONS', 'windows/probe/terminals.rs',
+    'Verified shells that go on after a reload, in another window and in more folders, and that come back with their text, places and folders at the next start.'],
   ['terminals', 'TERMINAL_SIGNS', 'smoke/terminal_signs.rs',
     'Verified signs, menus, fixes, sticky commands and the scroll bar of terminals, their size while it changes, and drawn letters.'],
   ['terminals', 'TERMINAL_START', 'smoke/terminal_start.rs',

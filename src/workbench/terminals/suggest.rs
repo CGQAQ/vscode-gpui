@@ -135,7 +135,12 @@ impl Workbench {
     }
 
     /// Ask the extensions for a private shell.
-    pub(super) fn serve_shell(&self, id: Id, term: &Entity<Terminal>, cx: &mut Context<Self>) {
+    pub(super) fn serve_shell(
+        &self,
+        id: Id,
+        term: &Entity<Terminal>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Subscription {
         cx.subscribe(term, move |this, term, event, cx| {
             let Id::Shell(number) = id else {
                 return;
@@ -166,7 +171,6 @@ impl Workbench {
             };
             this.send(message);
         })
-        .detach();
     }
 
     /// A new host does not know the shells that were there before it.

@@ -294,6 +294,7 @@ impl Workbench {
                 panel_only: true,
                 face: label::Face::new(Some(name), Some("debug")),
                 folder,
+                choice: None,
                 terminal,
                 fixes: None,
                 bell: None,

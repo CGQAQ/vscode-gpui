@@ -22,6 +22,7 @@ pub(super) mod list;
 mod menu;
 pub(super) mod preferences;
 pub(super) mod profiles;
+pub(super) mod sessions;
 pub(super) mod signs;
 pub(super) mod skip;
 mod start;
@@ -49,6 +50,8 @@ struct Pane {
     face: label::Face,
     terminal: Entity<Terminal>,
     folder: PathBuf,
+    /// The profile of a private shell.
+    choice: Option<profiles::Selection>,
     fixes: Option<u64>,
     /// Shown as long as this runs.
     bell: Option<gpui::Task<()>>,
@@ -70,6 +73,7 @@ pub(super) struct Terminals {
     may_end: bool,
     /// Records a terminal now.
     tape: Option<tools::Tape>,
+    sessions: sessions::Sessions,
 }
 
 impl Terminals {
@@ -86,6 +90,7 @@ impl Terminals {
             width: 0.,
             may_end: false,
             tape: None,
+            sessions: Default::default(),
         }
     }
 
@@ -501,10 +506,8 @@ impl Workbench {
         focus: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let Some(pane) = self.terminals.panes.remove(&id) else {
-            return;
-        };
+    ) -> Option<Pane> {
+        let pane = self.terminals.panes.remove(&id)?;
         if matches!(id, Id::Debug(_)) {
             // A focused editor or an outstanding draw may retain the Entity.
             // Stop the process now rather than waiting for the final reference.
@@ -520,7 +523,7 @@ impl Workbench {
             if let Some(handle) = keep {
                 window.focus(&handle, cx);
             }
-            return;
+            return Some(pane);
         }
         let selected = self.terminals.layout.selected == Some(id);
         let listed = self.terminals.list.focus.is_focused(window);
@@ -547,6 +550,7 @@ impl Workbench {
             self.sync_terminal_selection();
         }
         cx.notify();
+        Some(pane)
     }
 
     pub(super) fn drop_extension_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -656,6 +660,7 @@ impl Workbench {
                             .project
                             .shell_folder(folder)
                             .map_or(config.cwd, |folder| folder.path),
+                        choice: None,
                         fixes: None,
                         bell: None,
                         added: Default::default(),
@@ -797,7 +802,9 @@ impl Workbench {
                     pane.terminal.update(cx, |term, cx| term.stop_task(cx));
                 }
             }
-            Action::Close => self.remove_terminal(key, false, window, cx),
+            Action::Close => {
+                self.remove_terminal(key, false, window, cx);
+            }
         }
         Ok(())
     }

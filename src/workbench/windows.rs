@@ -475,7 +475,7 @@ pub(super) fn stay(cx: &mut App) {
 }
 
 /// Whether the process ends with this window.
-fn ends(w: &Window, cx: &App) -> bool {
+pub(super) fn ends(w: &Window, cx: &App) -> bool {
     cx.try_global::<Windows>().is_some_and(|windows| {
         windows.quitting
             || windows
@@ -730,6 +730,7 @@ impl Workbench {
         if let Some(project) = untitled {
             self.discard_untitled(&project, cx);
         }
+        self.send_shells(&next, w, cx);
         let mut ask = profiles::Ask::Usual;
         let (project, files, disable_extensions) = match next {
             Next::Close => return w.remove_window(),
@@ -759,6 +760,7 @@ impl Workbench {
             let _ = cx.update(|w, cx| {
                 let view = cx.new(|cx| Workbench::with_profile(launch, ask, None, w, cx));
                 register(&view, w, cx);
+                super::terminals::sessions::forget_moving(w, cx);
                 // A temporary profile must not go away in between.
                 drop(profile);
                 w.replace_root(cx, |w, cx| gpui_kit::base::Root::new(view, w, cx));

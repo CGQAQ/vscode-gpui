@@ -268,7 +268,7 @@ A split starts where the other shell is now. Linux and macOS know that folder. O
 | `terminal.integrated.cwd` | empty | The folder where terminals start |
 | `terminal.integrated.splitCwd` | `inherited` | Where a split starts. `initial` is where the other shell started, `workspaceRoot` the workspace folder |
 | `terminal.integrated.defaultLocation` | `view` | `editor` opens new terminals as editors, not in the panel |
-| `terminal.integrated.hideOnStartup` | `never` | With `whenEmpty` or `always`, the panel stays closed at the next start if it showed terminals |
+| `terminal.integrated.hideOnStartup` | `never` | Whether the panel stays closed when a window opens again and showed terminals before: `always`, or `whenEmpty` if none of them [comes back](#terminals-that-come-back) |
 
 ## Close a terminal
 
@@ -283,6 +283,31 @@ Code GPUI asks before you close an editor with a terminal in which a program sti
 | `terminal.integrated.ignoreProcessNames` | `starship`, `oh-my-posh`, `bash`, `zsh` | Programs that belong to the shell and don't count as running |
 | `terminal.integrated.showExitAlert` | `true` | Show the message about an exit code. A shell that can't start always shows one |
 | `terminal.integrated.hideOnLastClosed` | `true` | Close the panel with its last terminal |
+
+## Terminals that come back
+
+Your shells and the programs in them go on while a window reloads, when you save it as a workspace, and when an empty window gets its first folder. They keep their places in the panel, beside each other and as editors. `terminal.integrated.confirmOnExit` does not ask about them then.
+
+When you close the last window, quit the app or open another folder in a window, the shells end. The next time that the window shows this folder, each terminal has its text again, with colors, and a new shell below it that starts where the old one was. A line says **History restored** in between. The name, icon and color come back too.
+
+- The programs that ran do not start again.
+- The new shell belongs to the profile with the same name, with the settings that it has now. If there is no such profile, it is your usual one. If the folder is gone, the shell starts in the usual place.
+- Signs, links to commands and pictures of the old text are gone.
+- If you typed nothing in a terminal since it came back, its text stays as it was.
+- In Restricted Mode, nothing comes back, unless you turned on `terminal.integrated.allowInUntrustedWorkspace`.
+- Terminals of extensions, tasks and debugging end with their window.
+
+The text is in a file of your user data until the window opens again, also what a program printed that you want to keep to yourself. With `never` for `terminal.integrated.persistentSessionReviveProcess`, nothing is written.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `terminal.integrated.enablePersistentSessions` | `true` | Without it, all terminals end when a window reloads, and none comes back |
+| `terminal.integrated.persistentSessionReviveProcess` | `onExit` | `onExitAndWindowClose` also brings back the terminals of a window that you closed while others were open. `never` brings back none after their shells ended |
+| `terminal.integrated.persistentSessionScrollback` | `100` | How many lines above the screen come back |
+
+### Take a shell to another window
+
+**Terminal: Detach Session** takes the terminal out of its window. The shell goes on, with the program in it. **Terminal: Attach to Session** shows a list of such shells in any window and puts the chosen one there. Shells that nobody takes back end with the app.
 
 ## Run text and files from an editor
 

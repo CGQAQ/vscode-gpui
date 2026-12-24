@@ -23,6 +23,7 @@ mod look;
 mod marks;
 mod mouse;
 mod options;
+mod past;
 mod paste;
 mod paths;
 mod pictures;
@@ -47,6 +48,7 @@ pub use links::Listed;
 pub use look::Look;
 pub use marks::Command;
 pub use options::Options;
+pub use past::Past;
 pub use paths::Place;
 pub use plain::Plain;
 pub use program::About;
@@ -226,11 +228,22 @@ impl Session {
     fn spawn(
         root: &Path,
         size: PtySize,
+        command: CommandBuilder,
+        stream: OutputStream,
+    ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
+        Self::spawn_below("", root, size, command, stream)
+    }
+
+    /// The terminal shows a text before all that the program prints.
+    fn spawn_below(
+        text: &str,
+        root: &Path,
+        size: PtySize,
         mut command: CommandBuilder,
         stream: OutputStream,
     ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
         Self::terminal_env(&mut command);
-        Self::spawn_pty(root, size, command, stream)
+        Self::spawn_pty(text, root, size, command, stream)
     }
 
     fn terminal_env(command: &mut CommandBuilder) {
@@ -240,6 +253,7 @@ impl Session {
     }
 
     fn spawn_pty(
+        text: &str,
         root: &Path,
         size: PtySize,
         mut command: CommandBuilder,
@@ -265,12 +279,10 @@ impl Session {
         };
 
         let (input, keys) = mpsc::channel::<String>();
-        let parser = Arc::new(Mutex::new(Buffer::new(
-            size.rows,
-            size.cols,
-            HISTORY,
-            input.clone(),
-        )));
+        let lines = HISTORY.max(text.matches('\n').count());
+        let mut parser = Buffer::new(size.rows, size.cols, lines, input.clone());
+        parser.process(text.as_bytes());
+        let parser = Arc::new(Mutex::new(parser));
         let changed = Self::pump(
             pair.slave,
             reader,
@@ -451,6 +463,8 @@ pub struct Terminal {
     run: Option<ending::Run>,
     /// Keys that a program wants to hear about when they come up.
     held: Vec<String>,
+    /// What it showed before the shell began.
+    past: Option<Past>,
     focus: FocusHandle,
     session: Session,
     /// Counts the shells that ran here. The end of an earlier one can be
@@ -479,19 +493,23 @@ impl Terminal {
         root: &Path,
         command: CommandBuilder,
         scripts: Option<&Path>,
+        past: Option<Past>,
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Entity<Self>> {
         let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
         let program = program::Program::new(&command);
         let command = integration::integrate(command, scripts);
+        let size = past.as_ref().map(Past::size).unwrap_or_default();
+        let text = past.as_ref().map(|past| past.replay(size.rows));
+        let text = text.unwrap_or_default();
         let (session, changed) =
-            Session::spawn(root, PtySize::default(), command, OutputStream::Private)?;
+            Session::spawn_below(&text, root, size, command, OutputStream::Private)?;
         let terminal =
             Self::from_session(Some(root.to_owned()), session, Some(changed), window, cx);
         terminal.update(cx, |term, _| {
             (term.shell, term.run) = (shell, Some(run));
-            term.program = program;
+            (term.program, term.past) = (program, past);
         });
         Ok(terminal)
     }
@@ -511,7 +529,16 @@ impl Terminal {
         let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
         let program = program::Program::new(&command);
         let command = integration::integrate(command, scripts);
-        let (session, changed) = Session::spawn(root, self.size(), command, OutputStream::Private)?;
+        let size = self.size();
+        let text = match self.past.as_ref().filter(|_| self.untouched()) {
+            Some(past) => past.replay(size.rows),
+            None => String::new(),
+        };
+        let (session, changed) =
+            Session::spawn_below(&text, root, size, command, OutputStream::Private)?;
+        if text.is_empty() {
+            self.past = None;
+        }
         self.drop_pictures(cx);
         self.session = session;
         self.turn += 1;
@@ -580,6 +607,7 @@ impl Terminal {
                 program: Default::default(),
                 run: None,
                 held: vec![],
+                past: None,
                 focus,
                 suggest: Default::default(),
                 session,

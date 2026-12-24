@@ -373,6 +373,7 @@ export const nativeCommands = new Set([
   'workbench.action.terminal.setDimensions', 'workbench.action.terminal.sizeToContentWidth',
   'workbench.action.terminal.copySelectionAsHtml', 'workbench.action.terminal.sendSignal',
   'workbench.action.terminal.recordSession', 'workbench.action.terminal.switchTerminal',
+  'workbench.action.terminal.detachSession', 'workbench.action.terminal.attachToSession',
   'workbench.action.terminal.splitActiveTab', 'workbench.action.terminal.killActiveTab',
   'workbench.action.terminal.joinActiveTab', 'workbench.action.terminal.renameActiveTab',
   'workbench.action.terminal.changeIconActiveTab', 'workbench.action.terminal.changeColorActiveTab',

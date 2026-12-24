@@ -129,7 +129,11 @@ impl Workbench {
             return;
         };
         match self.prepare_session_move(&project, discard) {
-            Ok(session) => self.apply_session_move(session, cx),
+            Ok(session) => {
+                let old = self.session.clone();
+                self.apply_session_move(session, cx);
+                self.move_stored_shells(old);
+            }
             Err(error) => self.log(format!(
                 "The new workspace starts without editors. {error:#}"
             )),

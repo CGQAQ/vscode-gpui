@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.530.0
+
+Shells go on while a window **reloads**, with the programs that run in them and in the same places: in the panel, beside each other, or as editors. They also stay when you save the window as a workspace, and when an empty window gets its first folder.
+
+After a restart, terminals **come back** with their text, colors, names, icons and splits. A new shell begins below the old text, in the folder where the last one was. The same happens when a window shows another folder and then this one again.
+
+`terminal.integrated.persistentSessionReviveProcess` also brings back the terminals of a window that you closed, or none. `terminal.integrated.persistentSessionScrollback` has the number of lines, and `terminal.integrated.enablePersistentSessions` turns all of it off.
+
+**Terminal: Detach Session** takes a shell out of its window without ending it. **Terminal: Attach to Session** gets it back in any window.
+
+`terminal.integrated.hideOnStartup` with `whenEmpty` now only hides the panel if no terminals come back.
+
+Suggestions and the other help at a prompt work again after the width of a terminal changed and the prompt takes other rows than before.
+
 ## 0.529.0
 
 Code lenses in comparisons: set `diffEditor.codeLens` to `true`. Two columns show them for both files, one column for the modified file. A click does the same as in an editor.

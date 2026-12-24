@@ -266,7 +266,7 @@ The [terminal guide](docs/terminal.md) lists the commands and their keys: scroll
 
 Run **Terminal: Create New Terminal in Editor Area** or **Terminal: Create New Terminal in Editor Area to the Side**. To keep a running process, use **Terminal: Move Terminal into Editor Area** from the panel or **Terminal: Move Terminal into Panel** from its tab. The process, scrollback and input stay with the same terminal.
 
-If a program still runs in the terminal, Code GPUI asks before you close its editor. **Terminal: Kill the Active Terminal Editor** closes it from the keyboard. Task and debug terminals stay in the panel. Terminal processes are not restored after restarting the app.
+If a program still runs in the terminal, Code GPUI asks before you close its editor. **Terminal: Kill the Active Terminal Editor** closes it from the keyboard. Task and debug terminals stay in the panel. Shells go on while a window reloads. After a restart, terminals [come back](docs/terminal.md#terminals-that-come-back) with their text and a new shell.
 
 ## Use an extension terminal
 

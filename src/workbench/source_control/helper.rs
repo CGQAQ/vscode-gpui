@@ -1,7 +1,7 @@
 //! Git asks in this window for messages, names and passwords. The helper in
 //! `cli/helper.rs` brings the questions and takes the answers back.
 use super::*;
-use crate::cli::helper::{self, Answer, Question, Reception};
+use crate::cli::helper::{self, Answer, Call, Question, Reception};
 use anyhow::Context as _;
 use flow::{Flow, Step, Stop};
 use std::{collections::BTreeSet, fs, pin::pin};
@@ -22,9 +22,17 @@ struct Message {
     answer: Option<Answer>,
 }
 
+/// Where the helpers of Git come to, and what leads them there. It goes along
+/// with the shells to the next workbench of a window.
+pub(in crate::workbench) struct Desk {
+    _reception: Reception,
+    calls: async_channel::Receiver<Call>,
+    env: Env,
+}
+
 #[derive(Default)]
 pub(in crate::workbench) struct Helpers {
-    open: Option<(Reception, Env)>,
+    open: Option<Desk>,
     failed: bool,
     messages: Vec<Message>,
     tasks: Vec<Task<()>>,
@@ -155,8 +163,8 @@ impl Workbench {
             self.git_helpers.failed = true;
             self.log(format!("Git cannot ask in this window. {error:#}"));
         }
-        let (_, env) = self.git_helpers.open.as_ref()?;
-        Some(env.clone())
+        let desk = self.git_helpers.open.as_ref()?;
+        Some(desk.env.clone())
     }
 
     fn start_helpers(&mut self, w: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
@@ -172,8 +180,30 @@ impl Workbench {
         // Without this, SSH only asks if it has no terminal and a screen.
         env.push(("SSH_ASKPASS_REQUIRE", "force".into()));
         env.push(("GIT_EDITOR", helper::GIT_EDITOR.into()));
-        self.git_helpers.open = Some((reception, env));
+        let desk = Desk {
+            _reception: reception,
+            calls,
+            env,
+        };
+        self.serve_git(desk, w, cx);
+        Ok(())
+    }
 
+    /// Stop answering Git here.
+    pub(in crate::workbench) fn leave_desk(&mut self) -> Option<Desk> {
+        self.git_helpers.tasks.clear();
+        self.git_helpers.open.take()
+    }
+
+    /// Answer Git in this workbench from now on.
+    pub(in crate::workbench) fn serve_git(
+        &mut self,
+        desk: Desk,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let calls = desk.calls.clone();
+        self.git_helpers.open = Some(desk);
         // Files open right away, but only one question can be on screen.
         let (queue, questions) = async_channel::unbounded();
         let sort = cx.spawn_in(w, async move |this, cx| {
@@ -212,7 +242,6 @@ impl Workbench {
             }
         });
         self.git_helpers.tasks = vec![sort, ask];
-        Ok(())
     }
 
     /// Take away a question whose asker has gone.

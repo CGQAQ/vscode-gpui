@@ -90,7 +90,11 @@ impl Workbench {
         if std::mem::take(&mut self.terminals.may_end) {
             return false;
         }
-        let ids: Vec<_> = self.terminals.panes.keys().copied().collect();
+        let stay = self.shells_go_on(next);
+        let ids = self.terminals.panes.keys().copied();
+        let ids: Vec<_> = ids
+            .filter(|id| !stay || !matches!(id, Id::Shell(_)))
+            .collect();
         let asks = match self.terminal_setting("confirmOnExit").as_str() {
             Some("always") => !ids.is_empty(),
             Some("hasChildProcesses") => ids.iter().any(|id| self.is_busy(*id, cx)),

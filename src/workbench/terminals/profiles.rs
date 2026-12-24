@@ -2,9 +2,11 @@
 //! still goes through its Code OSS activation and registration lifecycle.
 use super::label::Face;
 use super::*;
+use crate::terminal::Past;
 use anyhow::{Context as _, Result, ensure};
+use model::Catalog;
+pub(super) use model::Selection;
 pub(in crate::workbench) use model::key;
-use model::{Catalog, Selection};
 use portable_pty::CommandBuilder;
 
 mod model;
@@ -51,6 +53,16 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = host::Preferen
         kind: kind.into(),
         ..Default::default()
     })
+}
+
+/// A shell that belongs to no window.
+pub(super) struct Shell {
+    pub terminal: Entity<Terminal>,
+    pub face: Face,
+    pub choice: Selection,
+    /// The workspace folder with the say about it.
+    pub root: PathBuf,
+    pub added: environment::Added,
 }
 
 enum Target {
@@ -291,14 +303,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let own = self.trust.trusted || self.own_shells_anyway();
-        let catalog = match own {
-            true => Catalog::load(self),
-            false => Ok(Catalog::restricted()),
-        };
-        let started = catalog.and_then(|catalog| {
-            let mut choices = catalog.choices();
-            let choice = choices.find(|choice| choice.name.as_deref() == Some(name));
+        let started = self.profile_named(Some(name)).and_then(|choice| {
             let choice =
                 choice.with_context(|| format!("There is no profile with the name {name}."))?;
             let (folder, place) = (self.active_shell_folder(), self.usual_place());
@@ -311,7 +316,7 @@ impl Workbench {
 
     /// The profiles of the person also count in Restricted Mode, where the
     /// settings of the folder don't.
-    fn own_shells_anyway(&self) -> bool {
+    pub(super) fn own_shells_anyway(&self) -> bool {
         !self.trust.trusted && self.terminal_setting("allowInUntrustedWorkspace") == true
     }
 
@@ -330,12 +335,28 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        let shell = self.open_shell(index, choice, start, None, window, cx)?;
+        let id = self.adopt_shell(shell, window, cx);
+        self.show_shell(id, destination, window, cx);
+        Ok(())
+    }
+
+    /// Start a shell that no one sees yet. It can begin below older text.
+    pub(super) fn open_shell(
+        &mut self,
+        index: usize,
+        choice: Option<Selection>,
+        start: Option<&Path>,
+        past: Option<Past>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Shell> {
         let folder = self
             .workspace
             .project
             .shell_folder(index)
             .context("Folder unavailable.")?;
-        let (selected, face, mut command) = self.resolve_shell(&folder.path, choice, cx)?;
+        let (choice, face, mut command) = self.resolve_shell(&folder.path, choice, cx)?;
         for (name, value) in self.git_env_of_terminal(window, cx) {
             command.env(name, value);
         }
@@ -345,56 +366,93 @@ impl Workbench {
             None => self.usual_start(&folder.path, cx),
         };
         super::start::check(&start)?;
-        let terminal = Terminal::open(&start, command, self.shell_scripts().as_deref(), window, cx)
+        let scripts = self.shell_scripts();
+        let terminal = Terminal::open(&start, command, scripts.as_deref(), past, window, cx)
             .context("The shell could not be started.")?;
+        Ok(Shell {
+            terminal,
+            face,
+            choice,
+            root: folder.path,
+            added,
+        })
+    }
+
+    /// Make a shell one of the terminals of this window.
+    pub(super) fn adopt_shell(
+        &mut self,
+        shell: Shell,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Id {
+        let Shell {
+            terminal,
+            face,
+            choice,
+            root,
+            added,
+        } = shell;
         self.configure_terminal(&terminal, cx);
         let id = Id::Shell(terminal.entity_id().as_u64());
-        let root = folder.path.clone();
-        cx.subscribe_in(
-            &terminal,
-            window,
-            move |app, term, _: &crate::terminal::Restart, w, cx| {
-                let env = app.git_env_of_terminal(w, cx);
-                if !app.terminals.panes.contains_key(&id) {
-                    return;
-                }
-                let result = app
-                    .resolve_shell(&root, Some(selected.clone()), cx)
-                    .and_then(|(_, _, mut command)| {
-                        for (name, value) in env {
-                            command.env(name, value);
-                        }
-                        let added = app.contribute(&root, &mut command);
-                        let scripts = app.shell_scripts();
-                        term.update(cx, |term, cx| term.restart(command, scripts.as_deref(), cx))
-                            .context("Could not restart shell.")?;
-                        if let Some(pane) = app.terminals.panes.get_mut(&id) {
-                            pane.added = added;
-                        }
-                        Ok(())
-                    });
-                if let Err(e) = result {
-                    app.message("error", format!("Terminal restart cancelled. {e}"), cx);
-                }
-            },
-        )
-        .detach();
-        self.serve_shell(id, &terminal, cx);
-        let _focus = self.track_terminal_focus(id, &terminal, window, cx);
+        // All of them end when another window takes the shell.
+        let bonds = [
+            cx.subscribe_in(
+                &terminal,
+                window,
+                move |app, _, _: &crate::terminal::Restart, w, cx| {
+                    if let Err(e) = app.restart_shell(id, w, cx) {
+                        app.message("error", format!("Terminal restart cancelled. {e}"), cx);
+                    }
+                },
+            ),
+            self.serve_shell(id, &terminal, cx),
+        ];
+        let focus = self.track_terminal_focus(id, &terminal, window, cx);
         self.keep_terminal(
             id,
             Pane {
-                _focus,
+                _focus: bonds.into_iter().fold(focus, gpui::Subscription::join),
                 panel_only: false,
                 face,
                 terminal,
-                folder: folder.path,
+                folder: root,
+                choice: Some(choice),
                 fixes: None,
                 bell: None,
                 added,
             },
             cx,
         );
+        id
+    }
+
+    fn restart_shell(&mut self, id: Id, w: &mut Window, cx: &mut Context<Self>) -> Result<()> {
+        let env = self.git_env_of_terminal(w, cx);
+        let Some(pane) = self.terminals.panes.get(&id) else {
+            return Ok(());
+        };
+        let (term, root) = (pane.terminal.clone(), pane.folder.clone());
+        let (_, _, mut command) = self.resolve_shell(&root, pane.choice.clone(), cx)?;
+        for (name, value) in env {
+            command.env(name, value);
+        }
+        let added = self.contribute(&root, &mut command);
+        let scripts = self.shell_scripts();
+        term.update(cx, |term, cx| term.restart(command, scripts.as_deref(), cx))
+            .context("Could not restart shell.")?;
+        if let Some(pane) = self.terminals.panes.get_mut(&id) {
+            pane.added = added;
+        }
+        Ok(())
+    }
+
+    pub(super) fn show_shell(
+        &mut self,
+        id: Id,
+        destination: Destination,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         match destination {
             Destination::Panel(parent) => {
                 self.terminals.layout.open(id, parent);
@@ -412,6 +470,16 @@ impl Workbench {
                 cx,
             ),
         }
-        Ok(())
+    }
+
+    /// The profile with this name, as the settings have it now.
+    pub(super) fn profile_named(&self, name: Option<&str>) -> Result<Option<Selection>> {
+        let own = self.trust.trusted || self.own_shells_anyway();
+        let catalog = match own {
+            true => Catalog::load(self)?,
+            false => Catalog::restricted(),
+        };
+        let mut choices = catalog.choices();
+        Ok(choices.find(|choice| choice.name.as_deref() == name))
     }
 }
