@@ -26,7 +26,7 @@ export function project(t) {
   t.after(async () => {
     await Promise.all(hosts.map(stop => stop()));
     // Windows keeps the folder of a program that has just ended for a moment.
-    rmSync(dir, { force: true, recursive: true, maxRetries: 10 });
+    rmSync(dir, { force: true, recursive: true, maxRetries: 10, retryDelay: 50 });
   });
   const root = join(dir, 'project');
   mkdirSync(root);

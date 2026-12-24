@@ -155,10 +155,11 @@ pub(super) async fn exercise(
     let plain = Modifiers::default();
 
     // Shift+Enter shows what a new name would change, and nothing else happens.
-    wait_for!(
-        |app: &Workbench, _: &App| app.is_loaded("fixture.refactoring")
-            && app.code_actions.allows(code_actions::REFACTOR)
-    );
+    // The extension offers renames, and then these. The app has actions of its own.
+    wait_for!(|app: &Workbench, _: &App| {
+        let [.., (_, kinds)] = app.code_actions.context();
+        kinds.contains("refactor.rewrite")
+    });
     ask(cx);
     wait_for!(prompted);
     for letter in ["t", "e", "r", "m"] {

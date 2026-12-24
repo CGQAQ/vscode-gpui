@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.590.0
+
+A program that goes on right after you changed a breakpoint knows about the change. Before, it could still stop at a breakpoint that you had just removed, or run past a new one.
+
+A program can start as soon as the window is open, also while the extensions still register their debuggers. Tasks that still run end before their extension host does, so their folder is free again.
+
 ## 0.589.0
 
 The text editor opens files up to 50 MB; before, it was 16 MB. A file with more than 300,000 lines or 20 million characters opens without colors, folding, Sticky Scroll, code lenses, marks for the word at the cursor and wrapped lines, as in VS Code. A message says so. **Forcefully Enable Features** turns them on again with `editor.largeFileOptimizations`, for all files or for one language.

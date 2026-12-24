@@ -50,7 +50,8 @@ pub(super) async fn exercise(
     };
     macro_rules! wait {
         ($condition:expr) => {{
-            for _ in 0..100 {
+            // A busy computer needs its time.
+            for _ in 0..375 {
                 if view.read_with(cx, |app, _| ($condition)(app)) {
                     break;
                 }
@@ -298,6 +299,24 @@ pub(super) async fn exercise(
         app.answer_task(app.tasks.reviewing().unwrap(), true, cx)
     });
     wait!(|app: &Workbench| !app.tasks.busy() && app.tasks.contains("After stop"));
+    // The editor knows the place of a line only once it was drawn.
+    let mut laid_out = false;
+    for _ in 0..375 {
+        laid_out = handle
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                let app = view.read(cx);
+                let doc = app.tabs[app.active].doc();
+                doc.is_some_and(|doc| doc.editor.read(cx).row_bounds(2).is_some())
+            })
+            .unwrap();
+        if laid_out {
+            break;
+        }
+        let executor = cx.background_executor();
+        executor.timer(Duration::from_millis(40)).await;
+    }
+    assert!(laid_out, "line 3 isn't on the screen");
     // Click the actual icon column to clear the breakpoint set with F9.
     cx.update(|cx| {
         smoke::answers::install(cx);

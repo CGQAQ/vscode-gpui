@@ -127,7 +127,11 @@ pub(super) async fn exercise(
     });
     draw(cx, "");
     click(cx, right - 38., y);
-    wait_for!(|app: &Workbench, _: &App| !app.notices.list.items().is_empty());
+    // The task that ran before can have left a message too.
+    wait_for!(|app: &Workbench, _: &App| {
+        let mut items = app.notices.list.items().iter();
+        items.any(|item| item.text.raw.contains("JavaScript Debugger"))
+    });
     draw(cx, "npm-debug");
     view.downgrade()
         .update_in(cx, |app, w, cx| {

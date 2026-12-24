@@ -99,7 +99,7 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
     this.api = api;
     this.terminals = terminals;
     this.generated = generated;
@@ -112,6 +112,7 @@ export class Session {
     this.startChild = startChild;
     this.configure = configure;
     this.cursor = new RunToCursor(syncSource);
+    this.changing = changing;
     this.breakpointEvent = breakpointEvent;
     this.pointHit = pointHit;
     this.showsLazy = showsLazy;
@@ -1025,9 +1026,10 @@ export class Session {
   async #resume(action, threadId, singleThread, extra = {}, revision) {
     // A later stop on another thread cannot be consumed by this reply.
     // Selecting another frame during the request does not retire a stop.
-    if (this.cursor.restoring) {
+    const pending = [this.cursor.restoring, this.changing()].filter(Boolean);
+    if (pending.length) {
       const epoch = this.#epoch;
-      await this.cursor.restoring;
+      await Promise.all(pending);
       if (epoch !== this.#epoch || this.#stopping) return;
     }
     if (this.cursor.installing || this.#stopping) return;

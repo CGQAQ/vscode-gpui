@@ -139,6 +139,24 @@ test('a breakpoint for memory gets a new ID in each program and can move', async
   await h.stop();
 });
 
+test('a program goes on with the breakpoints that were changed just before', async t => {
+  const { h, program, action, until, start, stop } = await setup(t, { text: 'set a 5\nadd a 2\nset b 1\nnop\n' });
+  action('points', { added: [{ id: 'end', path: program, line: 4, enabled: true }] });
+  await start();
+  // The debugger has to find the memory before it can have the breakpoint.
+  const point = { id: 'a', debugType: 'machine', dataId: '0x2000+4', address: '0x2000', bytes: 4, label: '0x2000', accessType: 'write',
+    enabled: true, canPersist: true };
+  action('restoreData', { data: [point] });
+  action('continue');
+  await until('state', u => u.status === 'paused' && u.reason === 'data breakpoint');
+  // The next line writes to the same place.
+  action('data', { id: 'a', field: 'remove' });
+  action('continue');
+  assert.equal((await until('state', u => u.status === 'paused')).reason, 'breakpoint');
+  await stop();
+  await h.stop();
+});
+
 test('a debugger without breakpoints for bytes says so', async t => {
   const { h, action, start, stop, seen } = await setup(t, { caps: { supportsDataBreakpointBytes: false } });
   action('restoreData', { data: [{ id: 'm', debugType: 'machine', label: '0x2000', dataId: '0x2000', address: '0x2000', bytes: 4, canPersist: true, enabled: true }] });

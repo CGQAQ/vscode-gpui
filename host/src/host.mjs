@@ -1260,7 +1260,7 @@ languageModelTools.shutdown();
 embeddings.shutdown();
 related.shutdown();
 languageModels.shutdown();
-tasks.shutdown();
+const ended = tasks.shutdown();
 scm.shutdown();
 testing.shutdown();
 timeline.shutdown();
@@ -1272,4 +1272,6 @@ await terminals.shutdown().catch(report);
 await debug.shutdown()?.catch(report);
 await Promise.race([Promise.allSettled(pending), delay(250, null, { ref: false })]);
 stopped = hosts.stop('Workbench disconnected');
+// A program that still ran would keep its folder in use.
+await Promise.race([ended, delay(2000, null, { ref: false })]);
 host.terminate('Workbench disconnected');

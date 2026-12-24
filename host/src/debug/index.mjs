@@ -33,7 +33,10 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const extensions = init.extensions.allExtensions;
   const visualizers = debugVisualizers({ api, extensions, menus, request, activate, dispatch, send, report });
   const contributions = extensions.flatMap(item => item.contributes?.debuggers || []);
-  const types = new Set(), factories = new Map();
+  // The extension host names them a little later, and a program can start before.
+  const types = new Set(contributions.filter(item => item.type && (item.label || item.program || item.runtime))
+    .map(item => item.type));
+  const factories = new Map();
   // $startDASession invokes the selected factory in the Node host, including
   // inline adapters. Asking for a descriptor here would invoke it twice.
   function adapterFor(type) {
@@ -54,7 +57,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const scripts = loadedScripts(sessions, publish);
   const files = windowPoints({
     contributions: extensions.flatMap(item => item.contributes?.breakpoints || []), debuggers: contributions, menus, breakpoints,
-    active: () => active, change, sync, group: bp => pointGroup(bp), resend, notify: notifyPoints, publish,
+    active: () => active, change, sync, group: bp => pointGroup(bp), resend: () => track(resend()), notify: notifyPoints, publish,
   });
   const reviews = launchReviews({ pick, saveEditors, runDebugTask, dispatch, report, sessions });
   const groups = new Map();
@@ -197,7 +200,21 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     notifyPoints();
   }
 
-  async function change(added, removed, changed = []) {
+  // A program that goes on has to know the breakpoints as they are now.
+  let changing;
+  function track(done) {
+    let timer;
+    const slow = new Promise(resolve => { timer = setTimeout(resolve, 1000); });
+    const known = Promise.all([changing, Promise.race([done.catch(() => {}), slow])]).then(() => {
+      clearTimeout(timer);
+      if (changing === known) changing = undefined;
+    });
+    changing = known;
+    return done;
+  }
+  function change(...rows) { return track(applyChange(...rows)); }
+
+  async function applyChange(added, removed, changed = []) {
     changed = [...changed, ...files.unlink(removed, changed)];
     const rearmed = changed.filter(bp => breakpoints.get(bp.id)?.triggeredBy !== bp.triggeredBy).map(bp => bp.id);
     const paths = new Set(), data = [];
@@ -534,6 +551,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         breakpointEvent: body => breakpointEvent(session, body),
         registerModes: list => modes.register(session.dto.type, list),
         syncSource: key => sync(session, key),
+        changing: () => changing,
         pointHit: (ids, frame) => files.hit(session, ids, frame),
         showsLazy,
         configure: () => resend(session),

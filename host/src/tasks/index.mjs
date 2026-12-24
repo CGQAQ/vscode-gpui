@@ -546,7 +546,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     },
     shutdown() {
       disconnected = true;
-      stopAll(true).catch(report);
+      return stopAll(true).catch(report);
     },
     service: {
       ...systems.service,
