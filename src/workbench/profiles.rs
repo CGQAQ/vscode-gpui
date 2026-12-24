@@ -10,9 +10,8 @@ use anyhow::{Context as _, Result, ensure};
 pub(super) use files::{EVERYWHERE, Files, is_application};
 use gpui::App;
 pub(super) use lists::Menu;
-pub(super) use model::Part;
-pub(super) use model::Profile;
-use model::{Registry, Temporary};
+use model::{PARTS, Registry, Temporary};
+pub(super) use model::{Part, Profile};
 use recent::Entry;
 use std::{fs, rc::Rc};
 
@@ -234,7 +233,7 @@ impl Current {
     }
 
     /// The files for the extension host, unless they are the usual ones.
-    pub fn host_files(&self) -> [Option<PathBuf>; 2] {
+    pub fn host_files(&self) -> [Option<PathBuf>; PARTS] {
         let other = !self.held.profile.is_default();
         Part::ALL.map(|part| self.file(part).ok().filter(|_| other))
     }
@@ -494,12 +493,17 @@ impl Workbench {
                 if shared.has(*part) || !from.try_exists()? {
                     continue;
                 }
+                let to = profile.file(&data, *part);
+                if *part == Part::Snippets {
+                    snippet_files::copy(&from, &to)?;
+                    continue;
+                }
                 let mut text = document::read(&from)?.text.to_string();
                 if *part == Part::Settings {
                     text = files::copied(&text, &application)
                         .with_context(|| format!("Cannot copy {}", from.display()))?;
                 }
-                fs::write(profile.file(&data, *part), text)?;
+                fs::write(to, text)?;
             }
             self.edit_profiles(|registry| registry.add(profile.clone()), w, cx)
         })();

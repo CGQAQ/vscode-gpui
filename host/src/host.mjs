@@ -164,7 +164,7 @@ if (!configuration.defaults.merge(configuration.userLocal, configuration.workspa
 const profiler = createProfiler({ extensions: init.extensions.allExtensions, send, log, stuck: runtime.stuck,
   folder: URI.revive(init.logsLocation).fsPath });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
-  home: join(dataDir, 'snippets'), folders: () => init.workspace.folders.map(folder => folder.uri.fsPath),
+  home: process.env.CODE_GPUI_USER_SNIPPETS || join(dataDir, 'snippets'), folders: () => init.workspace.folders.map(folder => folder.uri.fsPath),
 }, languageSnippets);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send, language => lookup.changed(language));
@@ -290,7 +290,7 @@ const terminals = createTerminals({
 const inputs = createInputResolver({ request, execute, send });
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
-  activeFile: docs.activeFile, userFile: join(dataDir, 'tasks.json'), send, request, report, dispatch, ui,
+  activeFile: docs.activeFile, userFile: process.env.CODE_GPUI_USER_TASKS || join(dataDir, 'tasks.json'), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
   ownSetting: key => configuration.userLocal.getValue(key),
   openFile: path => docs.showTextDocument(URI.file(path)), showProblems: () => execute('workbench.actions.view.problems') });

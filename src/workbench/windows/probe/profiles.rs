@@ -139,6 +139,26 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     // It shares the shortcuts.
     assert_eq!(file(cx, &first, Part::Keys), data.join("keybindings.json"));
 
+    // Its snippets and tasks are its own.
+    let snippets = file(cx, &first, Part::Snippets);
+    assert_eq!(snippets, own.with_file_name("snippets"));
+    fs::create_dir_all(&snippets).unwrap();
+    let text = json!({"Main": {"prefix":"main", "body":"fn main() {}"}}).to_string();
+    fs::write(snippets.join("rust.json"), text).unwrap();
+    with(cx, &first, |app, w, cx| {
+        app.open_preference_file("tasks", w, cx);
+        assert_eq!(app.active_path(), Some(&*own.with_file_name("tasks.json")));
+    });
+    command(cx, &first, profiles::MANAGE);
+    act(cx, &first, Act::Show(Some(rust.clone())));
+    act(cx, &first, Act::Open(Part::Snippets));
+    draw(cx, &first, "profiles-snippets");
+    with(cx, &first, |app, w, cx| {
+        assert_eq!(app.choices[0].title, "rust.json");
+        app.choose(0, w, cx);
+        assert_eq!(app.active_path(), Some(&*snippets.join("rust.json")));
+    });
+
     // Every profile can take a setting from the default one.
     with(cx, &first, |app, w, cx| {
         app.command(&Cmd("settings"), w, cx);
@@ -175,6 +195,10 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     with(cx, &second, |app, _, _| {
         assert_eq!((used(app), size_of_text(app)), ("Rust (Copy)", Some(20)));
     });
+
+    let copy = file(cx, &second, Part::Snippets);
+    assert!(copy != snippets && copy.join("rust.json").is_file());
+    assert!(file(cx, &second, Part::Tasks).is_file());
 
     // Only the window with this profile has its shortcut.
     let keys = file(cx, &second, Part::Keys);

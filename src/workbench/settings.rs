@@ -320,7 +320,7 @@ impl Workbench {
         } else if kind == commands::APPLICATION_FILE {
             profile()?.join("settings.json")
         } else if kind == "tasks" {
-            profile()?.join("tasks.json")
+            self.profiles.file(Part::Tasks)?
         } else if kind == "keybindings" {
             self.profiles.file(Part::Keys)?
         } else {
@@ -377,7 +377,7 @@ impl Workbench {
                 path,
                 if path.ends_with(Part::Keys.file()) {
                     "// Place your key bindings in this file to override the defaults\n[\n]\n"
-                } else if path.ends_with("tasks.json") {
+                } else if path.ends_with(Part::Tasks.file()) {
                     tasks::EMPTY
                 } else {
                     "{\n}\n"

@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.510.0
+
+[Profiles](docs/profiles.md) can have their own snippets and tasks. A new profile starts with copies, with none, or shares those of Default, as you choose for each of them.
+
+**Snippets: Configure Snippets** and **Tasks: Open User Tasks** open the files of the profile that the window uses. The **Profiles** page opens those of any profile.
+
+A profile that you already have shares its snippets and tasks with Default until you change that, so nothing gets lost.
+
 ## 0.509.0
 
 With `scm.repositories.explorer`, each repository in the list of Source Control opens like a folder. Below it stand its branches, stashes, tags and worktrees.

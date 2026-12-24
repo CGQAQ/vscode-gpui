@@ -22,22 +22,31 @@ const MAX_FOLDERS: usize = 4000;
 pub(in crate::workbench) enum Part {
     Settings,
     Keys,
+    Snippets,
+    Tasks,
 }
 
+pub(in crate::workbench) const PARTS: usize = 4;
+
 impl Part {
-    pub const ALL: [Self; 2] = [Self::Settings, Self::Keys];
+    pub const ALL: [Self; PARTS] = [Self::Settings, Self::Keys, Self::Snippets, Self::Tasks];
 
     pub fn title(self) -> &'static str {
         match self {
             Self::Settings => "Settings",
             Self::Keys => "Keyboard Shortcuts",
+            Self::Snippets => "Snippets",
+            Self::Tasks => "Tasks",
         }
     }
 
+    /// Its file, or the folder with its files.
     pub fn file(self) -> &'static str {
         match self {
             Self::Settings => "settings.json",
             Self::Keys => "keybindings.json",
+            Self::Snippets => "snippets",
+            Self::Tasks => "tasks.json",
         }
     }
 }
@@ -49,6 +58,15 @@ pub(in crate::workbench) struct Shared {
     settings: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     keybindings: bool,
+    // Profiles from before they had these shared them, and still do.
+    #[serde(default = "yes")]
+    snippets: bool,
+    #[serde(default = "yes")]
+    tasks: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Shared {
@@ -56,6 +74,8 @@ impl Shared {
         match part {
             Part::Settings => self.settings,
             Part::Keys => self.keybindings,
+            Part::Snippets => self.snippets,
+            Part::Tasks => self.tasks,
         }
     }
 
@@ -63,6 +83,8 @@ impl Shared {
         match part {
             Part::Settings => self.settings = on,
             Part::Keys => self.keybindings = on,
+            Part::Snippets => self.snippets = on,
+            Part::Tasks => self.tasks = on,
         }
     }
 
@@ -475,6 +497,21 @@ mod tests {
         assert_eq!(registry.folders.len(), MAX_FOLDERS);
         assert_eq!(registry.of(&folder("own")), Some(profile));
         assert_eq!(registry.of(&folder("0")), None);
+        Ok(())
+    }
+
+    #[test]
+    fn older_profiles_keep_the_snippets_and_tasks_of_default() -> Result<()> {
+        let parts = |shared: &str| -> Result<_> {
+            let shared: Shared = serde_json::from_str(shared)?;
+            Ok(Part::ALL.map(|part| shared.has(part)))
+        };
+        assert_eq!(parts("{}")?, [false, false, true, true]);
+        assert_eq!(parts(r#"{"keybindings":true}"#)?, [false, true, true, true]);
+        for own in [&[][..], &[Part::Snippets], &[Part::Settings, Part::Tasks]] {
+            let text = serde_json::to_string(&shared(own))?;
+            assert_eq!(serde_json::from_str::<Shared>(&text)?, shared(own));
+        }
         Ok(())
     }
 

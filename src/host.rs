@@ -2589,7 +2589,7 @@ impl Host {
         extensions: &[PathBuf],
         disabled: &crate::installed::enablement::Disabled,
         builtins: BuiltinLanguages,
-        user: [Option<PathBuf>; 2],
+        user: [Option<PathBuf>; 4],
         conditions: Conditions,
         logs: Option<&Path>,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
@@ -2683,8 +2683,13 @@ impl Host {
             "CODE_GPUI_BUILTIN_MARKDOWN",
             if builtins.markdown { "1" } else { "0" },
         );
-        // The settings and the shortcuts of another profile than the default one.
-        let names = ["CODE_GPUI_USER_SETTINGS", "CODE_GPUI_USER_KEYBINDINGS"];
+        // What another profile than the default one uses.
+        let names = [
+            "CODE_GPUI_USER_SETTINGS",
+            "CODE_GPUI_USER_KEYBINDINGS",
+            "CODE_GPUI_USER_SNIPPETS",
+            "CODE_GPUI_USER_TASKS",
+        ];
         for (name, path) in names.into_iter().zip(user) {
             match path {
                 Some(path) => command.env(name, path),

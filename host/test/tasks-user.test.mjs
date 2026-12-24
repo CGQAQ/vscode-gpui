@@ -34,6 +34,28 @@ async function reviews(h) {
   }
 }
 
+test('another profile brings its own tasks and snippets', async t => {
+  const p = setup(t, [task('Usual', 'usual')]);
+  const own = join(p.dir, 'own');
+  const save = (dir, name, data) => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, name), JSON.stringify(data));
+  };
+  save(join(p.dir, 'state', 'snippets'), 'rust.json', { Usual: { body: 'usual' } });
+  save(join(own, 'snippets'), 'rust.json', { Mine: { body: 'mine' } });
+  save(own, 'tasks.json', { version: '2.0.0', tasks: [task('Mine', 'mine')] });
+  p.env = { CODE_GPUI_USER_SNIPPETS: join(own, 'snippets'), CODE_GPUI_USER_TASKS: join(own, 'tasks.json') };
+  const h = await launch(t, p);
+  h.send({ type: 'document', path: p.path, version: 1, languageId: 'rust', explicitLanguage: true, text: '', active: true, dirty: false });
+  for (const id of ['workbench.action.tasks.runTask', 'editor.action.insertSnippet']) {
+    h.command(id);
+    const pick = await h.next('pick');
+    assert.deepEqual(pick.items.map(item => item.label), ['Mine'], id);
+    h.result(pick, null, false);
+  }
+  await h.stop();
+});
+
 test('tasks of the user run in every folder and leave names and defaults to the workspace', async t => {
   const isDefault = kind => ({ group: { kind, isDefault: true } });
   const p = setup(t, [

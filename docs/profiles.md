@@ -1,15 +1,15 @@
 # Profiles
 
-A profile is a named set of settings and keyboard shortcuts, for example one for each kind of work. You start with the profile **Default**. Every window uses one profile, and its extensions read the settings of that profile.
+A profile is a named set of settings, keyboard shortcuts, snippets and tasks, for example one for each kind of work. You start with the profile **Default**. Every window uses one profile, and its extensions read the settings of that profile.
 
 ## Create a profile
 
-Run **Profiles: New Profile...**, or choose **Preferences → Profiles** in the **File** menu (the app menu on macOS) and click **New Profile**. Type a name and choose an icon if you like. **Copy from** fills the new profile with what another one has. Then choose for the settings and for the shortcuts where they come from:
+Run **Profiles: New Profile...**, or choose **Preferences → Profiles** in the **File** menu (the app menu on macOS) and click **New Profile**. Type a name and choose an icon if you like. **Copy from** fills the new profile with what another one has. Then choose for each of them where it comes from:
 
 | Choice | What the profile gets |
 | --- | --- |
 | Default | It shares them with the Default profile, also when they change later |
-| None | It starts without any, and keeps its own |
+| None | It starts without any, and gets its own |
 | Copy of the source | It starts with a copy, and keeps its own |
 
 Click **Create**. The window keeps its profile until you check **Use this profile for the current window**.
@@ -35,11 +35,13 @@ At the start, `code-gpui --profile Work .` opens the current folder with the pro
 
 ## Change a profile
 
-Choose a profile in the list of the **Profiles** page. A new name is saved while you type. Under **Contents** you decide whether it shares its settings and shortcuts with Default. A file that it no longer uses stays and is there again when you change back. **Open JSON** shows the file.
+Choose a profile in the list of the **Profiles** page. A new name is saved while you type. Under **Contents** you decide what it shares with Default. A file that it no longer uses stays and is there again when you change back. **Open JSON** shows the file, and **Choose File** lists the snippet files.
+
+A profile from before it could have its own snippets and tasks shares them with Default until you change that here.
 
 **Folders & Workspaces** lists the folders that use the profile. Add folders here, open one in a new window, move it to another profile or remove it.
 
-**Delete** asks first. It deletes the settings and shortcuts of the profile. Its windows and folders go back to the profile for new windows, which is usually Default.
+**Delete** asks first. It deletes the settings, shortcuts, snippets and tasks of the profile. Its windows and folders go back to the profile for new windows, which is usually Default.
 
 ## Share one setting between profiles
 
@@ -49,6 +51,6 @@ Some settings always count for all profiles, such as proxies, updates and worksp
 
 ## What profiles share
 
-Extensions, their stored data, snippets, user tasks and the list of recent folders are the same in every profile. [Extension profiles](../README.md#share-an-extension-profile) choose packages and are separate from the profiles here.
+Extensions, their stored data and the list of recent folders are the same in every profile. [Extension profiles](../README.md#share-an-extension-profile) choose packages and are separate from the profiles here.
 
 The windows of one app share their colors. When profiles have different color themes, all windows show the theme of the one that you switched to last.

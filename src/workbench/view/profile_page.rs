@@ -403,7 +403,11 @@ impl Workbench {
                 part,
                 sources.child(choice(
                     ("profile-open", ix),
-                    "Open JSON",
+                    if part == Part::Snippets {
+                        "Choose File"
+                    } else {
+                        "Open JSON"
+                    },
                     Act::Open(part),
                     false,
                     cx,

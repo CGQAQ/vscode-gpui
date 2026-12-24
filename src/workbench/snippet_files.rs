@@ -79,6 +79,16 @@ fn files(folder: &Path, accepts: impl Fn(&str) -> bool) -> Vec<PathBuf> {
     found
 }
 
+/// Copies the user's own files to another profile.
+pub(super) fn copy(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for file in files(from, |ext| ext == "json" || ext == SHARED) {
+        fs::copy(&file, to.join(file_name(&file)))
+            .with_context(|| format!("Cannot copy {}", file.display()))?;
+    }
+    Ok(())
+}
+
 /// The languages that the snippets in a shared file are for. Without any the
 /// file is for all of them.
 fn scopes(data: &Value, known: &HashSet<&str>) -> String {
@@ -239,7 +249,7 @@ impl Workbench {
 
     /// Whether there are snippets that need no extension.
     pub(super) fn has_own_snippets(&self) -> bool {
-        let home = settings::profile().map(|dir| dir.join("snippets"));
+        let home = self.profiles.file(profiles::Part::Snippets);
         let own = |ext: &str| ext == "json" || ext == SHARED;
         home.is_ok_and(|home| !files(&home, own).is_empty()) || !self.shared_snippets().is_empty()
     }
@@ -276,15 +286,24 @@ impl Workbench {
     }
 
     pub(super) fn configure_snippets(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let home = match settings::profile() {
-            Ok(dir) => dir.join("snippets"),
-            Err(err) => return self.message("error", format!("{err:#}"), cx),
-        };
+        match self.profiles.file(profiles::Part::Snippets) {
+            Ok(home) => self.choose_snippet_file(&home, w, cx),
+            Err(err) => self.message("error", format!("{err:#}"), cx),
+        }
+    }
+
+    /// The files of a profile, which can be one that this window doesn't use.
+    pub(super) fn choose_snippet_file(
+        &mut self,
+        home: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let languages = document::languages::list();
         let languages: Vec<_> = languages.into_iter().map(|language| language.id).collect();
         let active = self.tabs.get(self.active).and_then(Tab::doc);
         let active = active.map(|doc| doc.language().to_owned());
-        let menu = self.snippet_menu(&home, &languages, active.as_deref());
+        let menu = self.snippet_menu(home, &languages, active.as_deref());
         self.pick(Picker::SnippetFiles(Box::new(menu)), w, cx);
     }
 

@@ -133,7 +133,7 @@ pub(in crate::workbench) struct Draft {
     pub icon: Option<String>,
     pub from: Option<Profile>,
     /// For `Part::ALL`.
-    pub sources: [Source; 2],
+    pub sources: [Source; model::PARTS],
     suggested: String,
 }
 
@@ -159,7 +159,7 @@ impl Draft {
                 Source::Copy
             } else {
                 Source::Own
-            }; 2],
+            }; model::PARTS],
             from,
         }
     }
@@ -496,9 +496,16 @@ impl Workbench {
                 self.set_preference(false, NEW_WINDOWS, value, cx);
             }
             (Act::Open(part), Some(profile)) => {
-                let result = settings::profile()
-                    .and_then(|data| self.open_or_create(&profile.file(&data, part), w, cx));
-                self.profile_failed(result, cx);
+                let file = settings::profile().map(|data| profile.file(&data, part));
+                let Some(file) = self.profile_failed(file, cx) else {
+                    return;
+                };
+                if part == Part::Snippets {
+                    self.choose_snippet_file(&file, w, cx);
+                } else {
+                    let result = self.open_or_create(&file, w, cx);
+                    self.profile_failed(result, cx);
+                }
             }
             (Act::Duplicate, Some(profile)) => self.new_profile(Some(profile), w, cx),
             (Act::Export, Some(_)) => self.command(&Cmd(PROFILE_EXPORT), w, cx),
@@ -644,14 +651,14 @@ mod tests {
         registry.add(first.clone())?;
         let mut draft = Draft::new(None, &registry);
         assert_eq!(draft.name, "Untitled 4");
-        assert_eq!(draft.sources, [Source::Own; 2]);
+        assert_eq!(draft.sources, [Source::Own; model::PARTS]);
         draft.sources[Part::Keys as usize] = Source::Default;
         assert!(draft.shared().has(Part::Keys) && !draft.shared().has(Part::Settings));
 
         draft.copy_from(Some(first.clone()), &registry);
         assert_eq!(draft.name, "Untitled 3 (Copy)");
         assert_eq!(draft.icon, icon);
-        assert_eq!(draft.sources, [Source::Copy; 2]);
+        assert_eq!(draft.sources, [Source::Copy; model::PARTS]);
         // What the user has typed stays.
         draft.name = "Mine".into();
         draft.copy_from(None, &registry);
