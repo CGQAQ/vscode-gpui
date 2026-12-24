@@ -200,6 +200,16 @@ A terminal keeps 1,000 lines above its screen. Change that with `terminal.integr
 
 With `terminal.integrated.enableVisualBell` a bell appears beside the name of a terminal when a program rings it. It stays for `bellDuration` milliseconds. Code GPUI makes no sound.
 
+## Show pictures
+
+Turn on `terminal.integrated.enableImages`, and programs can show pictures between the text of a terminal. They scroll with it, and **Terminal: Clear** removes them. Three forms are known: Sixel, the files of iTerm, and those of Kitty without animations.
+
+On Windows, the console only lets the form of iTerm through. So use a program that can write it. A picture on the screen goes away there when the size of the terminal changes. Terminals of extensions show all three forms.
+
+## Tell more keys apart
+
+In most terminals, Shift+Enter is the same as Enter for a program. Programs that know the keyboard protocol of Kitty can ask for the difference, and also when a key comes up. Code GPUI tells them. If one gets confused by this, turn off `terminal.integrated.enableKittyKeyboardProtocol`.
+
 ## Read lines that are too long
 
 **Terminal: Toggle Size to Content Width** (Alt+Z) makes the terminal as wide as the longest line that you see. Do it again to go back. Move the columns with the bar below them, or with Shift and the wheel. As soon as you type, the cursor comes back into view.

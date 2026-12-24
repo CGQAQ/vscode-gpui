@@ -663,6 +663,7 @@ export async function setup(workspace, roots, report) {
     'terminal.integrated.shellIntegration.quickFixEnabled': true, 'terminal.integrated.resizeDimensionsOverlay.enabled': true,
     'terminal.integrated.focusAfterRun': 'none', 'terminal.integrated.tabStopWidth': 8,
     'terminal.integrated.customGlyphs': true, 'terminal.integrated.rescaleOverlappingGlyphs': true,
+    'terminal.integrated.enableImages': false, 'terminal.integrated.enableKittyKeyboardProtocol': true,
     'terminal.integrated.enableFileLinks': 'on',
     'terminal.integrated.environmentChangesRelaunch': true, 'terminal.integrated.autoReplies': {},
     'terminal.integrated.detectLocale': 'auto', 'terminal.integrated.useWslProfiles': true,

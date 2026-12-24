@@ -164,8 +164,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, cx: &App| {
         term(app).read(cx).typed_text() == Some(format!("{words}y"))
     });
-    draw(cx, "");
-    assert!(area(cx).left() < end);
+    wait_for!(|app: &Workbench, cx: &App| term(app).read(cx).area().left() < end);
     type_in(cx, "");
     wait_for!(ready);
     run(cx, "setDimensions");

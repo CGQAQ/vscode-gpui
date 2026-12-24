@@ -76,6 +76,7 @@ const toggles = new Set([
   'terminal.integrated.stickyScroll.enabled', 'terminal.integrated.shellIntegration.showCommandGuide',
   'terminal.integrated.shellIntegration.quickFixEnabled', 'terminal.integrated.resizeDimensionsOverlay.enabled',
   'terminal.integrated.customGlyphs', 'terminal.integrated.rescaleOverlappingGlyphs',
+  'terminal.integrated.enableImages', 'terminal.integrated.enableKittyKeyboardProtocol',
   'terminal.integrated.environmentChangesRelaunch', 'terminal.integrated.useWslProfiles',
   'terminal.integrated.allowInUntrustedWorkspace',
   'notebook.globalToolbar', 'notebook.consolidatedRunButton', 'notebook.navigation.allowNavigateToSurroundingCells',

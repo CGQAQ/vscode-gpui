@@ -12,6 +12,7 @@ pub(super) struct Paint {
     /// Text that programs made links.
     pub anchors: Vec<Range<Position>>,
     pub picked: buffer::Picked,
+    pub pictures: pictures::Gallery,
 }
 
 /// Letters without a gap, so that a font can join them.
@@ -27,6 +28,8 @@ struct Word {
 struct Row {
     fills: Vec<(Range<u16>, u32)>,
     words: Vec<Word>,
+    /// Parts of pictures, each beginning with the tile of its first cell.
+    pictures: Vec<(Range<u16>, pictures::Tile)>,
     drawn: Vec<(Range<u16>, char, Hsla)>,
     underlines: Vec<(Range<u16>, Hsla)>,
     dashes: Vec<(Range<u16>, Hsla)>,
@@ -39,6 +42,7 @@ pub(super) struct Rows {
     rows: Vec<Row>,
     /// Its cells, shape and color.
     cursor: Option<(Position, u16, Shape, u32)>,
+    pictures: pictures::Gallery,
 }
 
 impl Terminal {
@@ -54,6 +58,7 @@ impl Terminal {
                 .map(|row| self.row(screen, row, paint))
                 .collect(),
             cursor,
+            pictures: paint.pictures.clone(),
         }
     }
 
@@ -64,6 +69,7 @@ impl Terminal {
             look: self.look.clone(),
             rows: lines.map(read).collect(),
             cursor: None,
+            pictures: paint.pictures.clone(),
         }
     }
 
@@ -80,6 +86,19 @@ impl Terminal {
                 break;
             };
             if cell.is_wide_continuation() {
+                continue;
+            }
+            let tile = pictures::Tile::of(cell);
+            if let Some(tile) = tile
+                && block != Some((row, col))
+            {
+                goes_on = false;
+                match out.pictures.last_mut() {
+                    Some((range, first)) if range.end == col && first.leads_to(tile, range) => {
+                        range.end = col + 1;
+                    }
+                    _ => out.pictures.push((col..col + 1, tile)),
+                }
                 continue;
             }
             let mut fg = colors.resolve(cell.fgcolor(), colors.fg, self.bright_bold && cell.bold());
@@ -111,7 +130,7 @@ impl Terminal {
             let underline = cell.underline() || paint.link.as_ref().is_some_and(on);
             let dashes = !underline && paint.anchors.iter().any(on);
             let text = cell.contents();
-            let blank = matches!(text, "" | " ");
+            let blank = matches!(text, "" | " ") || tile.is_some();
             if blank && !underline && !dashes {
                 goes_on = false;
                 continue;
@@ -279,6 +298,18 @@ impl Rows {
             }
         }
         for (ix, row) in self.rows.iter().enumerate() {
+            for (cols, tile) in &row.pictures {
+                if let Some(shown) = self.pictures.get(&tile.number) {
+                    let seen = area(ix, cols.clone());
+                    let (across, down) = (f32::from(tile.col), f32::from(tile.row));
+                    let hidden = point(cell.width * across, cell.height * down);
+                    let (wide, high) = shown.cells;
+                    let whole = Size::new(cell.width * wide, cell.height * high);
+                    let whole = Bounds::new(seen.origin - hidden, whole);
+                    let (corners, image) = (Default::default(), shown.image.clone());
+                    let _ = window.paint_image(seen, whole, corners, image, 0, false);
+                }
+            }
             for (cols, ch, color) in &row.drawn {
                 glyphs::paint(*ch, area(ix, cols.clone()), *color, window);
             }

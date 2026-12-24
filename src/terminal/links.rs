@@ -118,6 +118,15 @@ impl Anchors {
     /// The most that are kept.
     const MOST: usize = 5000;
 
+    /// A row of the screen went away, and those below it moved up.
+    pub fn removed(&mut self, gone: Line) {
+        for Range { start, end } in self.done.iter_mut().map(|link| &mut link.range) {
+            for line in [&mut start.0, &mut end.0] {
+                *line -= Line::from(*line > gone);
+            }
+        }
+    }
+
     /// Take a report of a program. The newest rows have to be in view.
     pub fn osc(&mut self, screen: &mut vt100::Screen, top: Line, params: &[&[u8]]) {
         let [b"8", _, address @ ..] = params else {

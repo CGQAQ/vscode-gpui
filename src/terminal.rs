@@ -17,6 +17,7 @@ mod glyphs;
 mod html;
 pub mod integration;
 mod keys;
+mod kitty;
 mod links;
 mod look;
 mod marks;
@@ -24,8 +25,10 @@ mod mouse;
 mod options;
 mod paste;
 mod paths;
+mod pictures;
 mod plain;
 mod program;
+mod questions;
 mod record;
 mod resized;
 mod rows;
@@ -56,8 +59,9 @@ use crate::{theme::terminal::Colors, workbench::clipboard};
 use buffer::{Buffer, HISTORY, Spot};
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, FontStyle,
-    FontWeight, KeyDownEvent, Keystroke, ModifiersChangedEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, Pixels, Point, ScrollEvent, Size, Window, canvas, div, prelude::*, px, rgb,
+    FontWeight, KeyDownEvent, KeyUpEvent, Keystroke, ModifiersChangedEvent, MouseButton,
+    MouseDownEvent, MouseMoveEvent, Pixels, Point, ScrollEvent, Size, Window, canvas, div,
+    prelude::*, px, rgb,
 };
 use gpui_kit::component::{ActiveTheme, input};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -90,6 +94,8 @@ struct Replies {
     prompt: suggest::Prompt,
     marks: marks::Marks,
     anchors: links::Anchors,
+    kitty: kitty::Kitty,
+    facts: questions::Facts,
 }
 
 impl vt100::Callbacks for Replies {
@@ -113,7 +119,6 @@ impl vt100::Callbacks for Replies {
         self.told = true;
     }
 
-    // Cursor position queries are common during shell prompt initialization.
     fn unhandled_csi(
         &mut self,
         screen: &mut Screen,
@@ -122,9 +127,12 @@ impl vt100::Callbacks for Replies {
         params: &[&[u16]],
         suffix: char,
     ) {
-        if prefix.is_none() && suffix == 'n' && params == [&[6_u16]] {
-            let (row, col) = screen.cursor_position();
-            let _ = self.input.send(format!("\x1b[{};{}R", row + 1, col + 1));
+        let answer = match suffix {
+            'u' => self.kitty.read(prefix, params, screen.alternate_screen()),
+            _ => questions::answer(screen, self.facts, prefix, params, suffix),
+        };
+        if let Some(answer) = answer {
+            let _ = self.input.send(answer);
         } else if prefix.is_none()
             && suffix == 'J'
             && params == [&[3_u16]]
@@ -441,6 +449,8 @@ pub struct Terminal {
     program: program::Program,
     /// Not for tasks and the debugger, which tell by themselves how they ended.
     run: Option<ending::Run>,
+    /// Keys that a program wants to hear about when they come up.
+    held: Vec<String>,
     focus: FocusHandle,
     session: Session,
     /// Counts the shells that ran here. The end of an earlier one can be
@@ -502,6 +512,7 @@ impl Terminal {
         let program = program::Program::new(&command);
         let command = integration::integrate(command, scripts);
         let (session, changed) = Session::spawn(root, self.size(), command, OutputStream::Private)?;
+        self.drop_pictures(cx);
         self.session = session;
         self.turn += 1;
         (self.shell, self.run) = (shell, Some(run));
@@ -517,10 +528,19 @@ impl Terminal {
         Ok(())
     }
 
+    /// The graphics card keeps pictures until someone says that they can go.
+    fn drop_pictures(&self, cx: &mut App) {
+        let gone = self.buffer().pictures.end();
+        for image in gone {
+            cx.drop_image(image, None);
+        }
+    }
+
     /// Rows and columns follow when it is drawn next.
     pub fn set_look(&mut self, look: Look, cx: &mut Context<Self>) {
         if self.look != look {
             self.look = look;
+            self.prepare_buffer();
             cx.notify();
         }
     }
@@ -549,6 +569,8 @@ impl Terminal {
                     Self::monitor_debug_group(cx);
                 }
             }
+            cx.on_release(|this: &mut Self, cx| this.drop_pictures(cx))
+                .detach();
             let focus = cx.focus_handle().tab_stop(true);
             cx.on_blur(&focus, window, |this, _, cx| this.dismiss_suggestions(cx))
                 .detach();
@@ -557,6 +579,7 @@ impl Terminal {
                 shell: Shell::default(),
                 program: Default::default(),
                 run: None,
+                held: vec![],
                 focus,
                 suggest: Default::default(),
                 session,
@@ -714,27 +737,67 @@ impl Terminal {
             cx.stop_propagation();
             return;
         }
-        if !self.type_key(stroke, cx) {
-            return;
+        let kind = match event.is_held {
+            true => kitty::Event::Repeat,
+            false => kitty::Event::Press,
+        };
+        if self.press_key(stroke, kind, cx) {
+            cx.stop_propagation();
         }
-        cx.stop_propagation();
+    }
+
+    fn key_up(&mut self, event: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        let Some(ix) = self.held.iter().position(|key| *key == stroke.key) else {
+            return;
+        };
+        self.held.remove(ix);
+        let (mode, wishes) = self.key_mode();
+        if let Some(text) = kitty::encode(stroke, mode, wishes, kitty::Event::Release) {
+            self.tell(text, cx);
+        }
     }
 
     /// Send a key to the shell. False if it means nothing there.
     pub fn type_key(&mut self, stroke: &gpui::Keystroke, cx: &mut Context<Self>) -> bool {
-        let parser = self.session.parser.lock().unwrap();
-        let application_cursor = parser.screen().application_cursor();
-        drop(parser);
+        self.press_key(stroke, kitty::Event::Press, cx)
+    }
+
+    fn key_mode(&self) -> (keys::Mode, u8) {
+        let buffer = self.buffer();
         let mode = keys::Mode {
-            application_cursor,
+            application_cursor: buffer.screen().application_cursor(),
             alt_types: cfg!(target_os = "macos") && !self.options.option_is_meta,
             alt_gr: cfg!(windows),
         };
-        let Some(text) = keys::encode(stroke, mode) else {
+        (mode, buffer.key_wishes())
+    }
+
+    fn press_key(
+        &mut self,
+        stroke: &gpui::Keystroke,
+        kind: kitty::Event,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let (mode, wishes) = self.key_mode();
+        let Some(text) = kitty::encode(stroke, mode, wishes, kind) else {
             return false;
         };
+        if wishes == 0 {
+            self.held.clear();
+        } else if !self.held.contains(&stroke.key) {
+            self.held.push(stroke.key.clone());
+        }
         self.typed_input(text, cx);
         true
+    }
+
+    /// Something that a program asked for. It is no input of a person.
+    fn tell(&mut self, text: String, cx: &mut Context<Self>) {
+        match self.session.master {
+            Some(_) => drop(self.session.input.send(text)),
+            None => cx.emit(TerminalEvent::Input(text)),
+        }
     }
 
     fn copy(&mut self, _: &input::Copy, _: &mut Window, cx: &mut Context<Self>) {
@@ -759,6 +822,8 @@ impl Terminal {
         buffer.keep(self.options.history);
         buffer.set_tab(self.options.tab);
         buffer.answers.set(&self.options.answers);
+        buffer.allow(self.options.pictures, self.options.kitty, self.look.cell);
+        buffer.pictures.through_console = cfg!(windows) && self.session.master.is_some();
     }
 
     /// Tell when a program rang the bell.
@@ -828,6 +893,9 @@ impl Render for Terminal {
         let cursor = self.cursor(window, cx).filter(|_| !closed);
         let colors = cx.global::<crate::theme::Active>().terminal;
         let mut parser = self.session.parser.lock().unwrap();
+        for image in parser.pictures.take_gone() {
+            let _ = window.drop_image(image);
+        }
         let sticky = self.sticky(&mut parser, colors);
         let sticky = sticky.map(|shown| self.sticky_view(shown, cx));
         let signs = self.sign_views(&mut parser, cx);
@@ -848,6 +916,7 @@ impl Render for Terminal {
             link: link.as_ref().map(|link| link.cells.clone()),
             anchors,
             picked,
+            pictures: parser.pictures.shown(),
         };
         let rows = self.rows(screen, &paint);
         let surface = div()
@@ -882,6 +951,7 @@ impl Render for Terminal {
             .on_action(cx.listener(Self::copy))
             .on_action(cx.listener(Self::paste))
             .on_key_down(cx.listener(Self::key_down))
+            .on_key_up(cx.listener(Self::key_up))
             .on_scroll(cx.listener(Self::scroll))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::middle_click))

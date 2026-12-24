@@ -2,7 +2,15 @@
 //! of the screen, and those change whenever output scrolls. A line keeps its
 //! number until it falls out of the history, so a selection and the places of
 //! commands stay where they are.
-use super::{Replies, answers::Answers, marks::Marks, record::Recording};
+use super::{
+    Replies,
+    answers::Answers,
+    marks::Marks,
+    pictures::{self, Part, Pictures},
+    questions::Facts,
+    record::Recording,
+};
+use gpui::{Pixels, Size};
 use std::{ops::Range, sync::mpsc, time::Instant};
 use vt100::{Parser, Screen};
 
@@ -25,6 +33,7 @@ pub(super) struct Buffer {
     tab: u16,
     pub answers: Answers,
     pub record: Option<Recording>,
+    pub pictures: Pictures,
 }
 
 impl Buffer {
@@ -39,6 +48,8 @@ impl Buffer {
             prompt: Default::default(),
             marks: Marks::default(),
             anchors: Default::default(),
+            kitty: Default::default(),
+            facts: Default::default(),
         };
         Self {
             parser: Parser::new_with_callbacks(rows, cols, lines, replies),
@@ -49,6 +60,7 @@ impl Buffer {
             tab: TAB,
             answers: Answers::default(),
             record: None,
+            pictures: Pictures::default(),
         }
     }
 
@@ -58,6 +70,7 @@ impl Buffer {
 
     pub fn resize(&mut self, rows: u16, cols: u16) {
         self.answers.resized();
+        self.leave_console();
         if let Some(record) = &self.record {
             record.lock().unwrap().resized(rows, cols);
         }
@@ -69,6 +82,17 @@ impl Buffer {
         screen.set_size(rows, cols);
         screen.set_scrollback(view);
         self.clear_selection();
+    }
+
+    /// Take a row out of the screen. Those below it move up, with all that is
+    /// known about them.
+    pub(super) fn remove_row(&mut self, row: u16) {
+        self.print(format!("\x1b[{};1H\x1b[M", row + 1).as_bytes());
+        let line = self.top() + Line::from(row);
+        self.marks().removed(line);
+        let told = self.parser.callbacks_mut();
+        told.anchors.removed(line);
+        told.prompt.removed(row);
     }
 
     /// Change how many lines there can be above the screen.
@@ -85,6 +109,27 @@ impl Buffer {
             rebuild(self.parser.screen_mut(), lines, lines);
             self.trim();
         }
+    }
+
+    /// What programs can ask for: pictures, and the keyboard of Kitty.
+    pub fn allow(&mut self, pictures: bool, kitty: bool, cell: Size<Pixels>) {
+        let cell = (f32::from(cell.width), f32::from(cell.height));
+        if !pictures {
+            self.pictures.clear();
+        }
+        (self.pictures.on, self.pictures.cell) = (pictures, cell);
+        let replies = self.parser.callbacks_mut();
+        replies.kitty.on = kitty;
+        replies.facts = Facts {
+            pictures,
+            cell: (cell.0.round() as u16, cell.1.round() as u16),
+        };
+    }
+
+    /// What a program wants to know about keys.
+    pub fn key_wishes(&self) -> u8 {
+        let other = self.screen().alternate_screen();
+        self.callbacks().kitty.flags(other)
     }
 
     /// Whether the bell rang since the last call.
@@ -113,13 +158,25 @@ impl Buffer {
         &mut self.parser.callbacks_mut().marks
     }
 
-    pub fn process(&mut self, mut bytes: &[u8]) {
+    pub fn process(&mut self, bytes: &[u8]) {
         for answer in self.answers.read(bytes, Instant::now()) {
             let _ = self.callbacks().input.send(answer);
         }
         if let Some(record) = &self.record {
             record.lock().unwrap().output(bytes);
         }
+        if !self.pictures.on {
+            return self.print(bytes);
+        }
+        for part in self.pictures.read(bytes) {
+            match part {
+                Part::Text(text) => self.print_from_console(&text),
+                Part::Picture(kind, body) => self.picture(kind, &body),
+            }
+        }
+    }
+
+    pub(super) fn print(&mut self, mut bytes: &[u8]) {
         let mut view = self.screen().scrollback();
         // A piece must not scroll by as many lines as there can be.
         let most = (self.callbacks().history - 1).min(256);
@@ -153,6 +210,8 @@ impl Buffer {
                 self.marks().restart(rows);
                 self.parser.callbacks_mut().anchors.clear();
                 self.parser.callbacks_mut().cursor = None;
+                self.parser.callbacks_mut().kitty.reset();
+                self.pictures.clear();
                 self.clear_selection();
                 view = 0;
                 continue;
@@ -441,6 +500,7 @@ impl Buffer {
         apply(screen, &steps);
         self.clear_selection();
         if !self.screen().alternate_screen() {
+            self.pictures.clear();
             let lines = self.callbacks().history;
             rebuild(self.parser.screen_mut(), lines, 0);
             let row = self.screen().cursor_position().0;
@@ -592,7 +652,7 @@ pub(super) fn text(screen: &mut Screen, top: Line, range: Range<Spot>, lines: &s
         let row = (line + back - top) as u16;
         let from = if line == start.0 { start.1 } else { 0 };
         let to = if line == end.0 { end.1 } else { u16::MAX };
-        let part = screen.contents_between(row, from, row, to);
+        let part = pictures::without(screen.contents_between(row, from, row, to));
         match parts.last_mut() {
             Some(last) if goes_on => last.push_str(&part),
             _ => parts.push(part),

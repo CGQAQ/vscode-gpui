@@ -38,7 +38,9 @@ impl Prompt {
         // A zero-column prompt has no prefix. Use the preceding row to
         // distinguish a hard newline that scrolled at the bottom of the PTY.
         let top = if col == 0 { row.saturating_sub(1) } else { row };
-        screen.contents_between(top, 0, row, col)
+        let text = screen.contents_between(top, 0, row, col);
+        // After a new size the console of Windows leaves out spaces at the end.
+        text.trim_end_matches(' ').to_owned()
     }
 
     pub fn osc(&mut self, screen: &Screen, params: &[&[u8]]) {
@@ -53,6 +55,13 @@ impl Prompt {
             [b"633", b"H", ..] => self.right = Some(screen.cursor_position().1),
             [b"633" | b"133", b"A" | b"C" | b"D" | b"E" | b"F", ..] => self.start = None,
             _ => {}
+        }
+    }
+
+    /// A row of the screen went away, and those below it moved up.
+    pub fn removed(&mut self, gone: u16) {
+        if let Some((row, _)) = &mut self.start {
+            *row -= u16::from(*row > gone);
         }
     }
 
@@ -262,6 +271,19 @@ mod tests {
         p.process(b"\x1b]633;C\x07password:");
         assert!(line(&p).is_none());
         p.process(b"\r\n\x1b]633;B\x07cmd\r\nunmarked");
+        assert!(line(&p).is_none());
+    }
+
+    #[test]
+    fn a_prompt_stays_known_when_the_console_prints_it_again() {
+        let mut p = parser(24);
+        p.process(b"$ \x1b]633;B\x07");
+        p.resize(4, 24);
+        p.process(b"\x1b[?25l\x1b[H$\x1b[K\r\n\x1b[K\r\n\x1b[K\x1b[1;3H\x1b[?25h");
+        assert_eq!(line(&p).unwrap().text, "");
+        p.process(b"git");
+        assert_eq!(line(&p).unwrap().text, "git");
+        p.process(b"\x1b[H>\x1b[1;6H");
         assert!(line(&p).is_none());
     }
 

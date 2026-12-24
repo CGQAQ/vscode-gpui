@@ -243,6 +243,18 @@ impl Marks {
         });
     }
 
+    /// A row of the screen went away, and those below it moved up.
+    pub fn removed(&mut self, gone: Line) {
+        let up = |line: &mut Line| *line -= Line::from(*line > gone);
+        self.guesses.iter_mut().for_each(up);
+        for command in self.done.iter_mut().chain(&mut self.now) {
+            up(&mut command.prompt);
+            command.input.iter_mut().for_each(|(line, _)| up(line));
+            command.output.iter_mut().for_each(up);
+            command.end.iter_mut().for_each(up);
+        }
+    }
+
     /// Forget commands on lines that are gone.
     pub fn trim(&mut self, oldest: Line) {
         self.guesses.retain(|line| *line >= oldest);

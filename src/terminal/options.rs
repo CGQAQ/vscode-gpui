@@ -41,6 +41,9 @@ pub struct Options {
     pub(super) signs: Shows,
     pub(super) sticky: Sticky,
     pub(super) file_links: bool,
+    pub(super) pictures: bool,
+    /// Programs can ask for more about keys.
+    pub(super) kitty: bool,
     /// Questions of programs, and what to type then.
     pub(super) answers: Vec<(String, String)>,
     /// Alt opens links instead of Ctrl or Cmd.
@@ -88,6 +91,8 @@ impl Options {
             shows_size: get("resizeDimensionsOverlay.enabled") != false,
             signs: Shows::read(&get),
             sticky: Sticky::read(&get),
+            pictures: on("enableImages"),
+            kitty: get("enableKittyKeyboardProtocol") != false,
             // It was true or false once.
             file_links: !matches!(get("enableFileLinks"), Value::Bool(false))
                 && get("enableFileLinks") != "off",
@@ -148,6 +153,10 @@ mod tests {
         assert!(!read(json!({ "enableFileLinks": "off" })).file_links);
         assert!(!read(json!({ "enableFileLinks": false })).file_links);
         assert!(read(json!({ "enableFileLinks": "notRemote" })).file_links);
+        // Nobody gets pictures without asking.
+        let usual = read(json!({}));
+        assert!(!usual.pictures && usual.kitty);
+        assert!(!read(json!({ "enableKittyKeyboardProtocol": false })).kitty);
         assert_eq!(read(json!({ "tabStopWidth": "4" })).tab, 8);
         let rules =
             json!({ "autoReplies": { "Sure?": "y\r", "Off?": null, "": "y", "Empty?": "" } });

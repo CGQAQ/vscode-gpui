@@ -133,6 +133,7 @@ impl Terminal {
             link: None,
             anchors: vec![],
             picked: buffer::Picked::none(),
+            pictures: buffer.pictures.shown(),
         };
         let mut rows = self.lines(buffer, pinned.rows.clone(), &paint);
         if pinned.cut {

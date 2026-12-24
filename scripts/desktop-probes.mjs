@@ -521,6 +521,8 @@ export const probes = [
     'Verified terminal commands that scroll, select, copy, clear, send, rename, join, resize and list what ran, with their keys.'],
   ['terminals', 'TERMINAL_ENVIRONMENT', 'smoke/terminal_environment.rs',
     'Verified variables of extensions in shells, signs and new starts when they change, answers to programs, the language and profiles without trust.'],
+  ['terminals', 'TERMINAL_PICTURES', 'smoke/terminal_pictures.rs',
+    'Verified pictures of programs in the terminal, and keys that a program can tell apart.'],
   ['terminals', 'TERMINAL_TOOLS', 'smoke/terminal_tools.rs',
     'Verified terminals with a fixed size and as wide as their content, copies with colors, a recording, and commands for several terminals of the list.'],
   ['terminals', 'TERMINAL_KEYS', 'smoke/terminal_keys.rs',

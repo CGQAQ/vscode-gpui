@@ -2559,6 +2559,18 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "terminal.integrated.enableImages",
+        title: "Terminal · Enable Images",
+        help: "Show pictures that programs print, in the forms of Sixel, iTerm and Kitty.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.enableKittyKeyboardProtocol",
+        title: "Terminal · Enable Kitty Keyboard Protocol",
+        help: "Tell programs that ask for it more about each key, so that Shift+Enter and Enter can do different things.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "terminal.integrated.rescaleOverlappingGlyphs",
         title: "Terminal · Rescale Overlapping Glyphs",
         help: "Make letters smaller that are too wide for their cell, such as Roman numerals of another font. Emoji and icons stay as they are.",

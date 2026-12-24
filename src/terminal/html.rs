@@ -1,5 +1,5 @@
 //! Text of a terminal with its colors, for programs that can show them.
-use super::{buffer::Line, *};
+use super::{buffer::Line, pictures::Tile, *};
 use crate::theme::Active;
 use std::fmt::Write as _;
 use vt100::Color;
@@ -84,10 +84,10 @@ fn row(screen: &Screen, row: u16, cols: Range<u16>, find: Find) -> String {
         if cell.is_wide_continuation() {
             continue;
         }
-        let style = Style::of(cell, find);
-        let text = match cell.contents() {
-            "" => " ",
-            text => text,
+        let (style, text) = match cell.contents() {
+            _ if Tile::of(cell).is_some() => (Style::default(), " "),
+            "" => (Style::of(cell, find), " "),
+            text => (Style::of(cell, find), text),
         };
         match parts.last_mut() {
             Some((last, letters)) if *last == style => letters.push_str(text),

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.523.0
+
+Programs can show pictures in the terminal if you turn on `terminal.integrated.enableImages`: Sixel, the files of iTerm, and those of Kitty. On Windows, the console only lets the form of iTerm through. Terminals of extensions show all three.
+
+Programs that ask for it can tell keys such as <kbd>Shift+Enter</kbd> and <kbd>Enter</kbd> apart, and learn when a key comes up (the keyboard protocol of Kitty). `terminal.integrated.enableKittyKeyboardProtocol` turns this off.
+
+The terminal answers more questions of programs: what it can do, its size in pixels and the size of a cell.
+
+On Windows, suggestions work again after the size of a terminal changed while its prompt was empty.
+
 ## 0.522.0
 
 **Terminal: Toggle Size to Content Width** (<kbd>Alt+Z</kbd>) makes a terminal as wide as its longest line, so that long lines don't wrap. A bar below the rows, or <kbd>Shift</kbd> and the wheel, move the columns.
