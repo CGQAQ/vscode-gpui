@@ -65,6 +65,7 @@ mod group_navigation;
 mod group_sizing;
 mod groups;
 mod guides;
+mod help;
 mod hierarchy;
 mod highlights;
 mod hovers;
@@ -2141,6 +2142,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (arrangement::CUSTOMIZE, "View: Customize Layout…", ""),
+    (arrangement::named::SWITCH, "View: Switch Layout...", ""),
+    (
+        arrangement::named::RESET,
+        "View: Switch to Default Layout",
+        "",
+    ),
+    (arrangement::named::NEW, "View: New Layout...", ""),
+    (arrangement::named::SAVE, "View: Save Layout", ""),
+    (arrangement::named::RENAME, "View: Rename Layout...", ""),
+    (arrangement::named::DELETE, "View: Delete Layout...", ""),
     (view_locations::MOVE, "View: Move View", ""),
     (view_locations::FOCUSED, "View: Move Focused View", ""),
     (view_locations::RESET, "View: Reset View Locations", ""),
@@ -5387,6 +5398,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (frame::on_top::ON, "View: Turn On Always on Top", ""),
     (frame::on_top::OFF, "View: Turn Off Always on Top", ""),
     (frame::ABOUT, "Help: About", ""),
+    (help::GUIDE, "Help: Documentation", ""),
+    (
+        help::KEYS,
+        "Help: Keyboard Shortcuts Reference",
+        "cmd-k cmd-r",
+    ),
+    (help::VIDEOS, "Help: Video Tutorials", ""),
+    (help::TIPS, "Help: Tips and Tricks", ""),
+    (help::REQUESTS, "Help: Search Feature Requests", ""),
+    (help::LICENSE, "Help: View License", ""),
     (windows::NEW, "File: New Window", "cmd-shift-n"),
     (windows::CLOSE_FOLDER, "File: Close Folder", "cmd-k f"),
     (windows::CLOSE, "File: Close Window", "cmd-shift-w"),
@@ -6091,6 +6112,7 @@ impl Workbench {
         this.refresh_recommendations(cx);
         this.watch_extension_updates(window, cx);
         Self::observe_zen(window, cx);
+        Self::watch_named_layouts(window, cx);
         this.start_session(window, cx);
         if let Some(entry) = recent::Entry::project(&this.workspace.project)
             && !projects::untitled::is_untitled(&this.workspace.project)
@@ -6445,8 +6467,10 @@ impl Workbench {
             "next" | "previous" => self.open_beside(cmd.0 == "next", window, cx),
             id if navigation::handles(id) => self.navigate(id, window, cx),
             id if frame::handles(id) => self.frame_command(id, window, cx),
+            id if help::handles(id) => self.help_command(id, window, cx),
             id if parts::handles(id) => self.part_command(id, window, cx),
             id if arrangement::handles(id) => self.layout_command(id, window, cx),
+            id if arrangement::named::handles(id) => self.named_layout_command(id, window, cx),
             id if notices::handles(id) => self.notice_command(id, window, cx),
             id if shell_command::handles(id) => self.shell_command(id, window, cx),
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),

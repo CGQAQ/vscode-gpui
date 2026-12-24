@@ -10,6 +10,7 @@ use gpui::AsyncApp;
 use std::fs;
 
 mod files;
+mod layouts;
 mod options;
 
 const EXIT: &str = "Are you sure you want to exit?";
@@ -157,6 +158,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 options::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_FILES_PROBE").is_some() {
                 files::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some() {
+                layouts::exercise(project.path(), cx).await;
             } else {
                 exercise(project.path(), cx).await;
             }

@@ -260,6 +260,8 @@ struct Snapshot {
     zoom: Option<f64>,
     #[serde(default)]
     view_locations: view_locations::Snapshot,
+    #[serde(default, skip_serializing_if = "arrangement::named::Memory::is_empty")]
+    named_layout: arrangement::named::Memory,
     secondary_width: f32,
     /// The widths of the list of terminals, if they are not the usual ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -777,6 +779,7 @@ impl Workbench {
             zen: self.zen_option("restore"),
             zoom: self.frame.own_zoom(),
             view_locations: self.snapshot_views(),
+            named_layout: self.layout_memory(),
             secondary_width: self.secondary.width,
             terminal_list: self.terminal_list_widths(),
             panel_height: self.bottom_height,
@@ -925,6 +928,7 @@ impl Workbench {
         if self.panel_maximized() {
             self.focus_editor(w, cx);
         }
+        self.recall_layout(state.named_layout, w, cx);
     }
 
     /// Tabs that stayed open and are in no group yet take their place too.
@@ -1264,6 +1268,9 @@ impl Workbench {
         discard: bool,
         focused: Option<u64>,
     ) -> Result<()> {
+        if let Err(error) = self.keep_layout() {
+            eprintln!("Could not save the layout: {error:#}");
+        }
         if let Some(store) = &self.session {
             let paths: Vec<_> = self
                 .tabs
@@ -2029,6 +2036,7 @@ mod tests {
 
     pub(super) fn dirty_snapshot() -> Snapshot {
         Snapshot {
+            named_layout: Default::default(),
             webviews: vec![WebviewDraft {
                 id: "panel".into(),
                 view_type: "test.view".into(),

@@ -52,6 +52,8 @@ pub(super) enum Picker {
     OutputChannels(Vec<Option<String>>),
     Logs(output::Menu),
     Layout(arrangement::customize::Menu),
+    /// Layouts that have a name.
+    Layouts(arrangement::named::Menu),
     Themes,
     IconThemes {
         kind: file_icons::Kind,
@@ -187,6 +189,7 @@ impl Picker {
             Self::Transfer(review) => review.prompt(),
             Self::LocalHistory(menu) => menu.prompt(),
             Self::SnippetFiles(menu) => menu.prompt(),
+            Self::Layouts(menu) => menu.prompt(),
             Self::Versions(menu) => &menu.prompt,
             Self::Rollback(menu) => &menu.prompt,
             Self::Approvals(all) => all.prompt(),
@@ -486,6 +489,7 @@ impl Workbench {
             }
             Picker::LocalHistory(menu) => menu.choices(&self.workspace.project, add),
             Picker::SnippetFiles(menu) => menu.choices(add),
+            Picker::Layouts(menu) => menu.choices(add),
             Picker::Recent => {
                 for (index, entry) in cx.global::<recent::List>().0.iter().enumerate() {
                     add(index, &entry.label(), &entry.detail());
@@ -785,6 +789,7 @@ impl Workbench {
             Picker::Eol(menu) if query.is_empty() => Some(menu.current()),
             Picker::Indent(menu) if query.is_empty() => menu.current(),
             Picker::Snooze(menu) if query.is_empty() => menu.current(),
+            Picker::Layouts(menu) if query.is_empty() => menu.current(),
             Picker::Themes if query.is_empty() => self.current_theme(),
             Picker::Zoom(menu) if query.is_empty() => menu.current(),
             Picker::IconThemes { kind, items, .. } if query.is_empty() => {
@@ -917,6 +922,11 @@ impl Workbench {
         {
             return cx.notify();
         }
+        if let Some(Picker::Layouts(menu)) = &mut self.picker
+            && !menu.accepts(&query)
+        {
+            return cx.notify();
+        }
         self.settle_preview(self.chosen_file().as_deref(), window, cx);
         let Some(picker) = self.picker.take() else {
             return;
@@ -979,6 +989,7 @@ impl Workbench {
             }
             Picker::LocalHistory(menu) => menu.submit(item, &query, self, window, cx),
             Picker::SnippetFiles(menu) => self.submit_snippet_file(*menu, item, &query, window, cx),
+            Picker::Layouts(menu) => self.submit_layout(menu, item, &query, window, cx),
             Picker::Recent => {
                 if let Some(entry) = item
                     .and_then(|index| cx.global::<recent::List>().0.get(index))

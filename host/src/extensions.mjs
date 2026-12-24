@@ -488,6 +488,7 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.panel.opensMaximized'] = 'preserve';
   defaults['workbench.panel.showLabels'] = true;
   defaults['workbench.secondarySideBar.showLabels'] = true;
+  defaults['workbench.namedLayouts.enabled'] = false;
   defaults['workbench.notifications.position'] = 'bottom-right';
   defaults['workbench.notifications.showInTitleBar'] = true;
   defaults['workbench.startupEditor'] = 'welcomePage';

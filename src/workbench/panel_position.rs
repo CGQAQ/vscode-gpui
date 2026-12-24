@@ -65,8 +65,8 @@ impl Position {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Placement {
     // None tracks the preference. An explicit move belongs to this workspace.
-    position: Option<Position>,
-    width: f32,
+    pub position: Option<Position>,
+    pub width: f32,
     /// The panel hides the editors whenever it is open.
     #[serde(default)]
     pub maximized: bool,

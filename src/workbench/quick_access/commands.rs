@@ -225,6 +225,7 @@ impl Workbench {
             || !self.image_command_listed(id, cx)
             || !self.sizing_available(id)
             || !self.layout_available(id)
+            || (arrangement::named::handles(id) && !self.named_layout_available(id))
             || (notebook::handles(id)
                 && id != notebook::STICKY
                 && !matches!(tab, Some(Tab::Notebook(_))))

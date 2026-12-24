@@ -1364,6 +1364,12 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "workbench.namedLayouts.enabled",
+        title: "Workbench · Named Layouts: Enabled",
+        help: "Save the layout of a window under a name, and switch between such layouts. A layout has the side bars, the panel, the editor groups and which views are hidden. It keeps the changes that you make while it is active.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "workbench.notifications.position",
         title: "Workbench · Notifications: Position",
         help: "The corner of the window that messages appear in.",

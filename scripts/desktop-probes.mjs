@@ -101,6 +101,8 @@ export const probes = [
     'Verified windows that stay on top, their border and icon, saving folders as a workspace before they go, a second start that shows an open window, and questions about PATH.'],
   ['layout', 'FILES', 'windows/probe/files.rs',
     'Verified messages about conflicts, write-protected and guarded files and other failed saves, a file and a folder in new windows, the workspace file, and a duplicate that is saved or discarded.'],
+  ['layout', 'NAMED_LAYOUTS', 'windows/probe/layouts.rs',
+    'Verified named layouts in two windows: names, switching, changes of both windows, a restart and deletion. Pages of the Help menu open.'],
   ['editor', 'PLACES', 'smoke/places.rs',
     'Verified going back and forward between places, by key and mouse, to closed files, past deleted ones, to edits and jumps, and a history for each group and editor.'],
   ['editor', 'EDITOR_COMMANDS', 'smoke/editor_commands.rs',

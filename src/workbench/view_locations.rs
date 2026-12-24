@@ -20,6 +20,8 @@ mod pins;
 mod places;
 use places::Places;
 pub(super) use places::Spot;
+mod shown;
+pub(super) use shown::Shown;
 mod stacks;
 pub(super) use stacks::{LEAST_WIDTH, Stack};
 use stacks::{Panes, Shape};

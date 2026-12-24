@@ -2345,6 +2345,14 @@ impl Workbench {
         {
             picker_view = picker_view.child(remark("error", mistake));
         }
+        if let Picker::Layouts(menu) = picker
+            && let Some(note) = menu.note()
+        {
+            let mistake = menu.shown_mistake(&self.query.read(cx).value());
+            picker_view = picker_view
+                .child((div().pt(px(5.)).text_size(px(12.))).child(note.to_owned()))
+                .children(mistake.map(|mistake| remark("error", mistake)));
+        }
         if height > 0. {
             picker_view = picker_view.child(
                 uniform_list(
@@ -2506,6 +2514,7 @@ impl Workbench {
         ) && !matches!(picker, Picker::TaskConfig(menu) if menu.is_input())
             && !matches!(picker, Picker::LocalHistory(menu) if menu.is_input())
             && !matches!(picker, Picker::SnippetFiles(menu) if menu.is_input())
+            && !matches!(picker, Picker::Layouts(menu) if menu.is_input())
         {
             let message = match picker {
                 Picker::WorkspaceSymbols {

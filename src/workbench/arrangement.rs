@@ -4,6 +4,7 @@ use parts::Part;
 use settings::Settings;
 
 pub(super) mod customize;
+pub(super) mod named;
 mod stored;
 #[cfg(test)]
 mod tests;
@@ -229,6 +230,7 @@ pub(super) struct Arrangement {
     stored: Stored,
     /// Whether the panel was open when the window was last drawn.
     panel_open: Option<bool>,
+    named: named::Named,
 }
 
 impl Arrangement {
@@ -237,6 +239,7 @@ impl Arrangement {
         Self {
             stored: stored.unwrap_or_default(),
             panel_open: None,
+            named: Default::default(),
         }
     }
 }

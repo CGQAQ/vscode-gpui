@@ -56,6 +56,7 @@ const toggles = new Set([
   'workbench.statusBar.visible', 'workbench.activityBar.compact', 'workbench.activityBar.autoHide',
   'workbench.panel.showLabels', 'workbench.secondarySideBar.showLabels', 'workbench.tips.enabled',
   'workbench.browser.openLocalhostLinks',
+  'workbench.namedLayouts.enabled',
   'workbench.notifications.showInTitleBar',
   'terminal.integrated.allowMnemonics', 'terminal.integrated.copyOnSelection', 'terminal.integrated.altClickMovesCursor',
   'terminal.integrated.cursorBlinking', 'terminal.integrated.enableVisualBell',

@@ -190,6 +190,17 @@ impl Workbench {
         } else {
             parse(&preset(id)?, false)?
         };
+        self.arrange_groups(next, stacked, window, cx);
+        Ok(Value::Null)
+    }
+
+    pub(super) fn arrange_groups(
+        &mut self,
+        next: Layout,
+        stacked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.resizing = None;
         self.groups.sync(self.tabs.len(), self.active);
         self.groups.apply_layout(next, stacked);
@@ -204,7 +215,6 @@ impl Workbench {
         self.sync_tabs();
         self.sync_panels();
         cx.notify();
-        Ok(Value::Null)
     }
 }
 

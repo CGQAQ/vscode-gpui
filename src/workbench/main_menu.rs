@@ -528,10 +528,15 @@ fn terminal() -> Menu {
 fn help(mac: bool) -> Menu {
     let mut items = vec![
         item("Show All Commands", "commands"),
-        item(
-            "Keyboard Shortcuts Reference",
-            "workbench.action.openGlobalKeybindings",
-        ),
+        item("Documentation", help::GUIDE),
+        line(),
+        item("Keyboard Shortcuts Reference", help::KEYS),
+        item("Video Tutorials", help::VIDEOS),
+        item("Tips and Tricks", help::TIPS),
+        line(),
+        item("Search Feature Requests", help::REQUESTS),
+        line(),
+        item("View License", help::LICENSE),
         line(),
         item(
             "Running Extensions",

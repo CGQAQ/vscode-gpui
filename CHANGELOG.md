@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.475.0
+
+**Named layouts**: arrange the window in one way to write and in another way to debug, and switch between both with **View: Switch Layout…**. Set `workbench.namedLayouts.enabled` to `true` first. A layout has the side bars, the panel, their sizes and views, and the grid of the editor groups. Your editors stay open.
+
+Layouts belong to all windows and profiles. Each window remembers its own for the next start.
+
+The Help menu and the Command Palette open the guide, tips, tutorials, feature requests and the licenses. **Help: Keyboard Shortcuts Reference** shows all default shortcuts.
+
 ## 0.474.0
 
 The question before an installation now says if you install something of a publisher for the first time. Later installations of the same publisher only ask **Install**, as long as Open VSX signed the package. **Extensions: Manage Trusted Extension Publishers** takes the trust back.

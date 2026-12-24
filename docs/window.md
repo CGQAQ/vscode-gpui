@@ -273,9 +273,28 @@ Tabs without room in the header are behind the button **Additional Views** at th
 
 Right-click the header of the panel or the secondary side bar and choose **Show Icons** to save room. Point at an icon to see its name. **Show Labels** brings the names back. The settings are `workbench.panel.showLabels` and `workbench.secondarySideBar.showLabels`.
 
+### Named layouts
+
+Arrange the window in one way to write and in another way to debug, and switch between both. Set `workbench.namedLayouts.enabled` to `true` first.
+
+1. Arrange the bars, the panel and the editor groups as you like them.
+2. Run **View: New Layout...** and type a name. The window now uses this layout.
+3. Change the window as you go on. The layout keeps every change.
+4. Run **View: Switch Layout...** to choose another layout, or **View: Switch to Default Layout** to go back to how the window was before.
+
+| Command | What it does |
+| --- | --- |
+| **View: Save Layout** | Store the changes now, so that other windows can use them. Without it, they are stored when you switch to another layout or close the window. |
+| **View: Rename Layout...** | Give a layout another name. |
+| **View: Delete Layout...** | Remove a layout, after a question. If this window uses it, the window goes back to its default layout. |
+
+A layout has the side bars and the panel with their sizes and open views, the place of the panel, the grid of the editor groups, and which views are hidden. It has no files: your editors stay open. If the grid gets smaller, the editors of the groups that go away move to the others. Zen Mode and a maximized editor group end when you switch.
+
+All windows share the layouts, also with other profiles. Each window remembers its own layout for the next start. Two windows can use the same layout at the same time. What one of them stores doesn't replace what the other changed elsewhere in the layout.
+
 ### Your own shortcuts
 
-In your own shortcuts, `panelAlignment`, `panelMaximized` and `mainEditorAreaVisible` tell how the window is arranged.
+In your own shortcuts, `panelAlignment`, `panelMaximized` and `mainEditorAreaVisible` tell how the window is arranged. `activeNamedLayout` has the ID of the named layout, or `default`. `hasNamedLayouts` tells whether there are any.
 
 ## Read messages
 
@@ -333,6 +352,18 @@ A window opens the editors you had last time. `workbench.startupEditor` decides 
 | `none` | Nothing. |
 
 While no editor is open, the editor area also lists some keyboard shortcuts. Set `workbench.tips.enabled` to `false` to hide them.
+
+## Get help
+
+The Help menu and the Command Palette lead to these pages:
+
+| Command | What it opens |
+| --- | --- |
+| **Help: Documentation** | The guide of Code GPUI, in the browser |
+| **Help: Keyboard Shortcuts Reference** (⌘K ⌘R on macOS, Ctrl+K Ctrl+R on Windows) | The list of all default shortcuts, in an editor. While you type in a file, these keys revert the selected lines instead |
+| **Help: Video Tutorials**, **Help: Tips and Tricks** | The pages of VS Code, in the browser. Not everything in them works here |
+| **Help: Search Feature Requests** | What others wish for Code GPUI, in the browser |
+| **Help: View License** | The licenses of what is inside the app, in an editor |
 
 ## Reduce motion
 

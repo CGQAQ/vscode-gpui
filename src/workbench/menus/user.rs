@@ -198,6 +198,8 @@ pub(in crate::workbench) struct Keys {
     panel: bool,
     panel_focus: bool,
     panel_position: &'static str,
+    layout: String,
+    layouts: bool,
     panel_alignment: &'static str,
     panel_maximized: bool,
     editors: bool,
@@ -365,6 +367,8 @@ impl Keys {
             panel: wb.bottom_visible,
             panel_focus: wb.bottom_visible && wb.parts.panel.contains_focused(window, cx),
             panel_position: wb.panel_position().key(),
+            layout: wb.active_named_layout().to_owned(),
+            layouts: wb.has_named_layouts(),
             panel_alignment: wb.alignment().key(),
             panel_maximized: wb.panel_maximized(),
             editors: !wb.panel_maximized(),
@@ -530,6 +534,8 @@ impl Keys {
             "panelVisible" => self.panel,
             "panelFocus" => self.panel_focus,
             "panelPosition" => return Some(self.panel_position),
+            "activeNamedLayout" => return Some(&self.layout),
+            "hasNamedLayouts" => self.layouts,
             "panelAlignment" => return Some(self.panel_alignment),
             "panelMaximized" => self.panel_maximized,
             "mainEditorAreaVisible" => self.editors,
@@ -789,6 +795,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         id if browsers::handles(id)
             || panel_position::handles(id)
             || arrangement::handles(id)
+            || arrangement::named::handles(id)
             || detached::handles(id)
             || notebook::handles(id) =>
         {

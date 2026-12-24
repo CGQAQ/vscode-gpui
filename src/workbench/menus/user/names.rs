@@ -8,13 +8,14 @@ const NAMES: &str = "\
     activeEditorGroupLast activeEditorGroupLocked activeEditorIsDirty \
     activeEditorIsFirstInGroup activeEditorIsLastInGroup activeEditorIsNotPreview \
     activeEditorIsPinned activeEditorIsReadonly activeEditorIsUntitled activeLogOutput.level \
+    activeNamedLayout \
     atEndOfWord breakpointItemType callStackItemType cursorAtEndOfQuickInputBox debugState \
     editorColumnSelection editorFocus editorHasMultipleSelections editorHasSelection \
     editorHoverFocused editorHoverVisible editorIsOpen editorLangId \
     editorPartMaximizedEditorGroup editorPartMultipleEditorGroups editorReadonly \
     editorTabMovesFocus editorTextFocus emptyEditorHintVisible explorerViewletFocus \
     extensionHostProfileRecorded isExtensionBisectActive isIssueTroubleshootActive \
-    profileSessionState filesExplorerFocus focusedView hasOtherSuggestions hasSnippetCompletions \
+    profileSessionState filesExplorerFocus focusedView hasNamedLayouts hasOtherSuggestions hasSnippetCompletions \
     inCommandsPicker inDebugMode inDebugRepl inEditorsPicker inFileSymbolsPicker \
     inFilesPicker inLaunchConfigurationsPicker inQuickInput inQuickOpen inRecentFilesPicker \
     inSearchEditor inSnippetMode inTasksPicker inTerminalPicker inTerminalsPicker \
