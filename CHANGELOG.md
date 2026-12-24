@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.526.0
+
+**Extensions that need a trusted workspace**: **Extensions: Show Extensions Unsupported By Workspace** has two lists now: extensions that don't work in Restricted Mode, and extensions that can do a part of their work there. Before, it listed all extensions. Themes and other extensions without code aren't in it any more.
+
+`@workspaceUnsupported:virtual` and `:virtualPartial` list the extensions that need files on a disk. With `extensions.supportVirtualWorkspaces` you can correct what an extension says about itself.
+
+**Other recommendations**: the Extensions view also recommends extensions that suit your files, for example one for Rust if the folder has a `Cargo.toml` or if you open a file that ends with `.rs`. A search for `@recommended` lists them below those of the workspace, and `@recommended:workspace` leaves them out. Code GPUI knows them without asking anyone, and installs nothing by itself. Rest the pointer on one to see which file it is for, or choose **Ignore Recommendation** in its menu.
+
 ## 0.525.0
 
 Extensions that are made for browsers only run in a process of their own now. If one of them is busy or crashes, your other extensions go on. Set `extensions.webWorker` to `false` if you don't want them to run, or to `true` to start their process always.

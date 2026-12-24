@@ -23,8 +23,8 @@ impl Workbench {
             Filter::Enabled => {
                 self.is_loaded(id) || self.is_builtin(id) && !self.explicitly_disabled(id)
             }
-            // Nothing of an extension runs in Restricted Mode.
-            Filter::Unsupported | Filter::Builtin => true,
+            Filter::Builtin => true,
+            limit => self.limited(id, limit),
         }
     }
 

@@ -33,7 +33,11 @@ pub(in crate::workbench) enum Shelf {
     Themes,
     Languages,
     Unsupported,
+    Limited,
+    Virtual,
+    VirtualLimited,
     Workspace,
+    Others,
 }
 use Shelf::*;
 
@@ -43,7 +47,7 @@ pub(in crate::workbench) const HEADER: f32 = 25.;
 pub(in crate::workbench) const LEAST: f32 = 80.;
 
 impl Shelf {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 24] = [
         Installed,
         Session,
         Popular,
@@ -63,7 +67,11 @@ impl Shelf {
         Themes,
         Languages,
         Unsupported,
+        Limited,
+        Virtual,
+        VirtualLimited,
         Workspace,
+        Others,
     ];
 
     /// The ones that the user can hide, because no search asks for them.
@@ -90,8 +98,12 @@ impl Shelf {
             Features => "workbench.views.extensions.builtinFeatureExtensions",
             Themes => "workbench.views.extensions.builtinThemeExtensions",
             Languages => "workbench.views.extensions.builtinProgrammingLanguageExtensions",
-            Unsupported => "workbench.views.extensions.searchWorkspaceUnsupported",
+            Unsupported => "workbench.views.extensions.untrustedUnsupportedExtensions",
+            Limited => "workbench.views.extensions.untrustedPartiallySupportedExtensions",
+            Virtual => "workbench.views.extensions.virtualUnsupportedExtensions",
+            VirtualLimited => "workbench.views.extensions.virtualPartiallySupportedExtensions",
             Workspace => "workbench.views.extensions.workspaceRecommendations",
+            Others => "workbench.views.extensions.otherRecommendations",
         }
     }
 
@@ -117,7 +129,11 @@ impl Shelf {
             Themes => "Themes",
             Languages => "Programming Languages",
             Unsupported => "Disabled in Restricted Mode",
+            Limited => "Limited in Restricted Mode",
+            Virtual => "Disabled in Virtual Workspaces",
+            VirtualLimited => "Limited in Virtual Workspaces",
             Workspace => "Workspace Recommendations",
+            Others => "Other Recommendations",
         }
     }
 
@@ -145,7 +161,7 @@ impl Shelf {
     }
 
     pub fn recommends(self) -> bool {
-        matches!(self, Recommended | Workspace)
+        matches!(self, Recommended | Workspace | Others)
     }
 
     pub fn remote(self) -> bool {
@@ -163,7 +179,10 @@ impl Shelf {
             Enabled | SearchEnabled => &[Filter::Enabled],
             Disabled | SearchDisabled => &[Filter::Disabled],
             Builtin | Features | Themes | Languages => &[Filter::Builtin],
-            Unsupported => &[Filter::Unsupported],
+            Unsupported => &[Filter::Untrusted],
+            Limited => &[Filter::UntrustedPartly],
+            Virtual => &[Filter::Virtual],
+            VirtualLimited => &[Filter::VirtualPartly],
             _ => &[],
         }
     }
@@ -177,7 +196,8 @@ fn candidates(query: &Query) -> &'static [Shelf] {
     match query.source() {
         Source::Help => &[],
         Source::Registry => &[Registry],
-        Source::Recommended => &[Workspace],
+        Source::Recommended if query.by_workspace => &[Workspace],
+        Source::Recommended => &[Workspace, Others],
         Source::Local => match query.filters.first() {
             None | Some(Filter::Installed) => &[SearchInstalled],
             Some(Filter::Outdated) => &[Outdated],
@@ -187,7 +207,11 @@ fn candidates(query: &Query) -> &'static [Shelf] {
             Some(Filter::Restart) => &[Restart],
             Some(Filter::Disabled) => &[SearchDisabled],
             Some(Filter::Enabled) => &[SearchEnabled],
-            Some(Filter::Unsupported) => &[Unsupported],
+            Some(Filter::Unsupported) => &[Unsupported, Limited],
+            Some(Filter::Untrusted) => &[Unsupported],
+            Some(Filter::UntrustedPartly) => &[Limited],
+            Some(Filter::Virtual) => &[Virtual],
+            Some(Filter::VirtualPartly) => &[VirtualLimited],
             Some(Filter::Builtin) if query.is_only(Filter::Builtin) => {
                 &[Features, Themes, Languages]
             }
@@ -300,7 +324,7 @@ impl Workbench {
                 self.trust.trusted
                     && self.lists_recommendations()
                     && self.gallery.asked.sort != Some(Sort::UpdateDate)
-                    && !self.recommended_extensions("").is_empty()
+                    && !self.all_recommendations().is_empty()
             }
             RecentlyUpdated if self.gallery.asked.has(Filter::Updates) => {
                 !self.shelf_ids(shelf).is_empty()
@@ -332,8 +356,9 @@ impl Workbench {
         let asked = &self.gallery.asked;
         match shelf {
             Session => self.session_extensions().map(|ext| &*ext.id).collect(),
-            Recommended => self.recommended_extensions(""),
+            Recommended => self.all_recommendations(),
             Workspace => self.recommended_extensions(&asked.text.to_lowercase()),
+            Others => self.other_recommendations(&asked.text.to_lowercase()),
             Registry | Popular => {
                 let items = self.shelf_listings(shelf);
                 items.iter().map(|item| &*item.id).collect()
@@ -530,7 +555,10 @@ mod tests {
         assert_eq!(shelves("@id:a.b"), [Registry]);
         assert_eq!(shelves("@popular"), [Registry]);
         assert_eq!(shelves("@recommended:keymaps"), [Registry]);
-        assert_eq!(shelves("@recommended git"), [Workspace]);
+        assert_eq!(shelves("@recommended git"), [Workspace, Others]);
+        assert_eq!(shelves("@recommended:workspace"), [Workspace]);
+        assert_eq!(shelves("@workspaceUnsupported"), [Unsupported, Limited]);
+        assert_eq!(shelves("@workspaceUnsupported:virtual"), [Virtual]);
         assert_eq!(shelves("@installed git"), [SearchInstalled]);
         assert_eq!(shelves("@updates"), [Outdated, RecentlyUpdated]);
         assert_eq!(shelves("@outdated"), [Outdated]);

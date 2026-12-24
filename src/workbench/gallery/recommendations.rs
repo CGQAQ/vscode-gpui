@@ -37,10 +37,13 @@ fn ids<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = String> + 'a {
         .map(str::to_ascii_lowercase)
 }
 
-/// Changes when somebody edits one of the files.
+/// Changes when somebody edits one of the files, or adds something to a folder.
 pub(super) fn stamps(project: &Project) -> Vec<Option<Stamp>> {
     let folders = project.folders.iter().take(MAX_FOLDERS);
-    let files = folders.map(|folder| folder.path.join(".vscode/extensions.json"));
+    let files = folders.flat_map(|folder| {
+        let file = folder.path.join(".vscode/extensions.json");
+        [folder.path.clone(), file]
+    });
     (project.file.iter().cloned())
         .chain(files)
         .map(|path| Stamp::read(&path))
@@ -51,7 +54,7 @@ pub(super) fn stamps(project: &Project) -> Vec<Option<Stamp>> {
 pub(super) struct Place {
     pub folder: Option<usize>,
     pub name: String,
-    ids: Vec<String>,
+    pub ids: Vec<String>,
 }
 
 impl Place {
@@ -178,7 +181,7 @@ mod tests {
         );
         assert_eq!(holding(edit::List::Unwanted, "local.unwanted"), [workspace]);
         let before = stamps(&project);
-        assert_eq!(before.len(), 3);
+        assert_eq!(before.len(), 5);
         fs::write(root.join("b/.vscode/extensions.json"), "{} // changed")?;
         assert_ne!(stamps(&project), before);
         fs::write(

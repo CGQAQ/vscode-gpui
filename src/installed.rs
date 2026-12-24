@@ -7,6 +7,7 @@ pub mod enablement;
 pub mod features;
 pub mod plan;
 pub mod profiles;
+pub mod support;
 
 use crate::vsix;
 use anyhow::{Context, Result, ensure};

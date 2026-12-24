@@ -898,6 +898,12 @@ const SETTINGS: &[Setting] = &[
         values: &[],
     },
     Setting {
+        key: "extensions.supportVirtualWorkspaces",
+        title: "Extensions · Support Virtual Workspaces",
+        help: "Say yourself whether an extension works without files on a disk, for example { \"publisher.name\": false }. The search @workspaceUnsupported:virtual lists those that don't.",
+        values: &[],
+    },
+    Setting {
         key: "extensions.experimental.deferredStartupFinishedActivation",
         title: "Extensions · Deferred Startup Finished Activation",
         help: "Start extensions that wait for the end of the startup one after another, with pauses, instead of all at once.",

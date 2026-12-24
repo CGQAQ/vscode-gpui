@@ -47,8 +47,8 @@ These filters list what is on your computer. They send nothing.
 | `@recentlyUpdated` | Packages that replaced another version within the last week |
 | `@updates` | The two lists above |
 | `@deprecated` | Installed extensions that Open VSX calls deprecated, after a check for updates |
-| `@recommended` | [Suggestions of the workspace](../README.md#workspace-recommendations) |
-| `@workspaceUnsupported` | Extensions that don't run in Restricted Mode, which are all of them |
+| `@recommended` | [Suggestions of the workspace](../README.md#workspace-recommendations), and extensions that suit your files. `@recommended:workspace` shows only the first |
+| `@workspaceUnsupported` | Extensions that [need a trusted workspace](#extensions-that-need-more-than-any-folder), or can do less without |
 
 These search Open VSX.
 
@@ -134,6 +134,8 @@ To change the lists, right-click an extension in the view:
 
 - **Add to Workspace Recommendations** and **Remove from Workspace Recommendations** edit the file. If there are several folders, choose one or more with **Space**. Comments and the other parts of the file stay as they are. Save the file first if you have it open with changes.
 - **Ignore Recommendation** hides one for you in all workspaces, without changing a file. **Undo Ignored Recommendation** brings it back.
+
+**Recommended** also has extensions that suit your files, for example one for Rust if there is a `Cargo.toml` in the folder or if you open a file that ends with `.rs`. A search for `@recommended` shows them as **Other Recommendations**. Rest the pointer on one to see which file it is for. The list is a part of Code GPUI, so nobody hears about your files. Recommendations that you or the workspace ignore aren't there.
 
 The Command Palette can add the extension whose page is open to the recommendations or to the ignored recommendations, which hide it for everyone. **Extensions: Configure Recommended Extensions (Workspace Folder)** opens the file of a folder and creates it if there is none. **(Workspace)** opens the workspace file.
 
@@ -223,6 +225,17 @@ You can move an extension out too, for example one that slows down the others. G
 | `extensions.experimental.affinity` | Which extensions get another process, by number. There can be up to 16 |
 
 Restart the extensions after a change. In these processes an extension can't sign in to a proxy that asks for a name and a password. **Start Profile** and **Debug Extension Host** only see the usual process. Extensions that connect to other computers always stay there.
+
+## Extensions that need more than any folder
+
+An extension says in its manifest whether it works in Restricted Mode, where you look at files that you don't trust. **Extensions: Show Extensions Unsupported By Workspace** lists your extensions in two views:
+
+- **Disabled in Restricted Mode** has those that need a trusted workspace, and those that need such an extension.
+- **Limited in Restricted Mode** has those that can do a part of their work without. In Code GPUI no extension runs in Restricted Mode yet, so these don't run either.
+
+Add `:untrusted` or `:untrustedPartial` to `@workspaceUnsupported` to see only one of them.
+
+Some extensions also need files on a disk. `@workspaceUnsupported:virtual` lists the ones that don't work in virtual workspaces, whose files are somewhere else, and `:virtualPartial` the ones that can do a part there. Code GPUI can't open such a workspace yet, so this is only for information. If you know better than the manifest, say so in `extensions.supportVirtualWorkspaces`, for example `{ "publisher.name": false }`.
 
 ## Links that extensions open
 

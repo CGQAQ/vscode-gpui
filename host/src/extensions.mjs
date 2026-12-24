@@ -484,6 +484,7 @@ export async function setup(workspace, roots, report) {
   defaults['extensions.supportNodeGlobalNavigator'] = false;
   defaults['extensions.webWorker'] = 'auto';
   defaults['extensions.experimental.affinity'] = {};
+  defaults['extensions.supportVirtualWorkspaces'] = {};
   defaults['extensions.experimental.deferredStartupFinishedActivation'] = false;
   defaults['extensions.showRecommendationsOnlyOnDemand'] = false;
   defaults['workbench.list.defaultFindMode'] = 'highlight';

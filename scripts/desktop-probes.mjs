@@ -614,6 +614,8 @@ export const probes = [
     'Verified the issue report with all its text, its questions, reports about extensions, and that nothing opens or is copied before a click.'],
   ['extensions', 'EXTENSION_RUNTIME', 'smoke.rs',
     'Verified extension activation, the running extensions page and host startup timings.'],
+  ['extensions', 'EXTENSION_LIMITS', 'smoke/extension_limits.rs',
+    'Verified extensions that need trust or files on a disk, and recommendations for the files of a window.'],
   ['extensions', 'WEB_EXTENSIONS', 'smoke/web_extensions.rs',
     'Verified extensions for the web and moved extensions in processes of their own, and the end of one of them.'],
   ['extensions', 'EXTENSION_VERSIONS', 'smoke/versions.rs',

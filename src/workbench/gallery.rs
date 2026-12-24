@@ -3,6 +3,7 @@ pub(super) mod commands;
 mod filter;
 pub(super) mod icons;
 mod kept;
+mod limits;
 pub(super) mod manage;
 pub(super) mod needs;
 pub(super) mod page;
@@ -12,6 +13,7 @@ mod recommendations;
 pub(super) mod releases;
 pub(super) mod shelves;
 pub(super) mod suggest;
+mod suited;
 pub(super) mod trust;
 pub(super) mod updates;
 
@@ -47,6 +49,7 @@ pub(super) struct Gallery {
     pub installing: Option<String>,
     pub pending_install: Option<installs::PendingInstall>,
     pub next: Option<usize>,
+    limits: limits::Limits,
     recommend: recommend::State,
     /// Whether the view was open in this window.
     visited: bool,
@@ -102,6 +105,7 @@ impl Gallery {
             installing: None,
             pending_install: None,
             next: None,
+            limits: Default::default(),
             recommend: Default::default(),
             visited: false,
             recommendations: vec![],
@@ -186,6 +190,7 @@ impl Workbench {
             !self.disable_extensions && !term.is_empty() && query.source() == Source::Registry;
         self.gallery.asked = query.clone();
         self.gallery.asked_text = term.clone();
+        self.read_limits(cx);
         cx.notify();
         if !self.gallery.searching {
             return;

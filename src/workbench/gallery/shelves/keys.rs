@@ -118,7 +118,7 @@ impl Workbench {
     ) {
         self.gallery.shelves.selected = Some((shelf, id.to_owned()));
         if shelf.recommends() {
-            if self.is_recommended(id) {
+            if self.recommended_because(id).is_some() {
                 self.lookup_extension(id, w, cx);
             }
         } else if shelf.remote() {

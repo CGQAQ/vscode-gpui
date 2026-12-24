@@ -6,6 +6,7 @@ use super::{
         edit::{self, List},
         ignored,
     },
+    suited::{self, Suited},
     *,
 };
 use crate::workbench::tasks::{Source, Target};
@@ -32,6 +33,8 @@ const IGNORE: &str = "workbench.extensions.action.ignoreRecommendation";
 const UNDO_IGNORE: &str = "workbench.extensions.action.undoIgnoredRecommendation";
 
 const FILE: &str = "extensions.json";
+/// The usual list is this long, unless the workspace recommends more.
+const SHOWN: usize = 8;
 /// One installation can hold this many packages.
 const MOST: usize = 12;
 
@@ -59,6 +62,10 @@ enum Offer {
 pub(super) struct State {
     /// What this user hides in all workspaces.
     ignored: Vec<String>,
+    /// What the workspace hides.
+    unwanted: Vec<String>,
+    /// What the files in the folders suggest.
+    suited: Vec<Suited>,
     offer: Offer,
 }
 
@@ -123,6 +130,7 @@ impl Workbench {
         self.gallery.recommendation_task = None;
         if self.disable_extensions || !self.trust.trusted {
             self.gallery.recommendations.clear();
+            self.gallery.recommend.suited.clear();
             return;
         }
         let project = self.workspace.project.clone();
@@ -137,21 +145,33 @@ impl Workbench {
                             let hidden = marker(&project).is_ok_and(|path| path.exists());
                             let ignored = settings::profile().and_then(|dir| ignored::read(&dir));
                             let ids = recommendations::load(&project);
-                            (ids, ignored.unwrap_or_default(), hidden)
+                            let places = recommendations::places(&project, List::Unwanted);
+                            let unwanted = places.into_iter().flat_map(|place| place.ids);
+                            let state = State {
+                                ignored: ignored.unwrap_or_default(),
+                                unwanted: unwanted.collect(),
+                                suited: suited::for_folders(&project),
+                                offer: match hidden {
+                                    true => Offer::Closed,
+                                    false => Offer::Unknown,
+                                },
+                            };
+                            (ids, state)
                         });
                         (next, read)
                     })
                     .await;
                 stamps = next;
-                if let Some((ids, ignored, hidden)) = read {
+                if let Some((ids, mut state)) = read {
                     let updated = this.update(cx, |app, cx| {
                         app.gallery.recommendations = ids;
-                        app.gallery.recommend.ignored = ignored;
-                        if hidden {
-                            app.gallery.recommend.offer = Offer::Closed;
-                        } else if app.gallery.recommend.offer == Offer::Unknown {
-                            app.gallery.recommend.offer = Offer::Open;
+                        if state.offer == Offer::Unknown {
+                            state.offer = match app.gallery.recommend.offer {
+                                Offer::Unknown | Offer::Open => Offer::Open,
+                                Offer::Closed => Offer::Closed,
+                            };
                         }
+                        app.gallery.recommend = state;
                         cx.notify();
                     });
                     if updated.is_err() {
@@ -201,6 +221,57 @@ impl Workbench {
             .take(100)
             .map(String::as_str)
             .collect()
+    }
+
+    /// What suits the files in this window, beside what the workspace recommends.
+    pub(in crate::workbench) fn other_recommendations(&self, terms: &str) -> Vec<&str> {
+        let all = self.suited_extensions();
+        let ids = all.into_iter().map(|item| item.id);
+        ids.filter(|id| terms.split_whitespace().all(|term| id.contains(term)))
+            .collect()
+    }
+
+    fn suited_extensions(&self) -> Vec<Suited> {
+        if self.disable_extensions || !self.trust.trusted {
+            return vec![];
+        }
+        let state = &self.gallery.recommend;
+        let mut all = state.suited.clone();
+        for tab in &self.tabs {
+            let path = tab.doc().and_then(|doc| doc.path.as_deref());
+            if let Some(name) = path.and_then(|path| path.file_name()?.to_str()) {
+                all.extend(suited::by_file(name).map(|id| Suited {
+                    id,
+                    file: name.to_owned(),
+                }));
+            }
+        }
+        suited::sort(&mut all);
+        all.retain(|Suited { id, .. }| {
+            !self.listed_here(id)
+                && !self.ignores(id)
+                && !state.unwanted.iter().any(|own| own == id)
+                && !self.is_installed(id)
+                && self.local_info(id).is_none()
+        });
+        all
+    }
+
+    /// What the view lists without a search: first what the workspace recommends.
+    pub(super) fn all_recommendations(&self) -> Vec<&str> {
+        let mut ids = self.recommended_extensions("");
+        let room = SHOWN.saturating_sub(ids.len());
+        ids.extend(self.other_recommendations("").into_iter().take(room));
+        ids
+    }
+
+    pub(in crate::workbench) fn recommended_because(&self, id: &str) -> Option<String> {
+        if self.is_recommended(id) {
+            return Some("Recommended by this workspace.".to_owned());
+        }
+        let mut all = self.suited_extensions().into_iter();
+        let item = all.find(|item| item.id == id)?;
+        Some(format!("Recommended because of {}.", item.file))
     }
 
     /// Whether the view lists recommendations before anyone asks for them.
@@ -471,7 +542,7 @@ impl Workbench {
         let (listed, ignored) = (self.listed_here(id), self.ignores(id));
         if ignored {
             actions.push((UNDO_IGNORE, "Undo Ignored Recommendation"));
-        } else if listed {
+        } else if listed || self.recommended_because(id).is_some() {
             actions.push((IGNORE, "Ignore Recommendation"));
         }
         if listed {

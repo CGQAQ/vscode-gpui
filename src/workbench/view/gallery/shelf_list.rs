@@ -386,6 +386,7 @@ impl Workbench {
                 vec![self.restricted_panel(text, cx).into_any_element()]
             }
             Shelf::Workspace => empty("No matching recommendations in this workspace."),
+            Shelf::Others => empty("No extensions suit your files. They may be here already."),
             Shelf::Outdated | Shelf::Deprecated => {
                 let updates = &self.gallery.updates;
                 if updates.checking {
@@ -402,7 +403,15 @@ impl Workbench {
                 "Nothing waits for a restart. Extensions that update themselves show up here.",
             ),
             Shelf::Unsupported if count > 0 => {
-                let text = "Extensions don't run while a workspace isn't trusted.";
+                let text = "These need a trusted workspace.";
+                vec![note(text.to_owned())]
+            }
+            Shelf::Limited if count > 0 => {
+                let text = "These support Restricted Mode in part. They don't run there yet.";
+                vec![note(text.to_owned())]
+            }
+            Shelf::Virtual | Shelf::VirtualLimited if count > 0 => {
+                let text = "These need files on a disk. All workspaces here have them.";
                 vec![note(text.to_owned())]
             }
             _ => empty("No matching extensions."),

@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     installed::{self, enablement},
-    workbench::gallery::{commands, updates},
+    workbench::gallery::{commands, shelves::Shelf, updates},
 };
 use gpui::AsyncApp;
 use sha2::{Digest, Sha256};
@@ -225,15 +225,16 @@ pub(super) async fn exercise(
             "@disabled ",
             format!("DISABLED: {HELPER}"),
         ),
-        (
-            commands::UNSUPPORTED,
-            "@workspaceUnsupported",
-            format!("DISABLED IN RESTRICTED MODE: {INSPECTOR} {THEME} {HELPER}"),
-        ),
     ] {
         run(cx, id);
         assert_eq!((term(cx).as_str(), shown(cx)), (text, vec![lists]));
     }
+    // A theme runs nothing, and the helper is off anyway.
+    run(cx, commands::UNSUPPORTED);
+    assert_eq!(term(cx), "@workspaceUnsupported");
+    wait_for!(|app: &Workbench, _: &App| app.shelf_ids(Shelf::Unsupported) == [INSPECTOR]);
+    let titles = shown(cx);
+    assert!(titles[1].starts_with("LIMITED IN RESTRICTED MODE: ") && titles.len() == 2);
     let set = |cx: &mut AsyncApp, text: &str| {
         view.downgrade()
             .update_in(cx, |app, w, cx| app.search_for_extensions(text, w, cx))

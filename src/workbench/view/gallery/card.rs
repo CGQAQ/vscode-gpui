@@ -113,10 +113,8 @@ impl Workbench {
         if let Some(reason) = self.disabled_reason(id) {
             card.notes.push((INFO, reason));
         }
-        if self.is_recommended(id) {
-            let text = "Recommended by this workspace.";
-            card.notes.push((STAR, text.to_owned()));
-        }
+        card.notes
+            .extend(self.recommended_because(id).map(|why| (STAR, why)));
         card
     }
 

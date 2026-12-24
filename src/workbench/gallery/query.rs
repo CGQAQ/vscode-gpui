@@ -38,7 +38,13 @@ pub enum Filter {
     Restart,
     Disabled,
     Enabled,
+    /// Extensions that Restricted Mode turns off, or limits.
     Unsupported,
+    Untrusted,
+    UntrustedPartly,
+    /// The same for workspaces without files on a disk.
+    Virtual,
+    VirtualPartly,
     Builtin,
 }
 
@@ -53,10 +59,26 @@ impl Filter {
             "restartrequired" => Self::Restart,
             "disabled" => Self::Disabled,
             "enabled" => Self::Enabled,
-            "workspaceunsupported" | "workspaceunsupported:untrusted" => Self::Unsupported,
+            "workspaceunsupported" => Self::Unsupported,
+            "workspaceunsupported:untrusted" => Self::Untrusted,
+            "workspaceunsupported:untrustedpartial" => Self::UntrustedPartly,
+            "workspaceunsupported:virtual" => Self::Virtual,
+            "workspaceunsupported:virtualpartial" => Self::VirtualPartly,
             "builtin" => Self::Builtin,
             _ => return None,
         })
+    }
+
+    /// Whether the manifests say who passes.
+    pub fn is_limit(self) -> bool {
+        matches!(
+            self,
+            Self::Unsupported
+                | Self::Untrusted
+                | Self::UntrustedPartly
+                | Self::Virtual
+                | Self::VirtualPartly
+        )
     }
 }
 
@@ -106,6 +128,8 @@ pub struct Query {
     ids: Vec<String>,
     tags: Vec<String>,
     recommended: bool,
+    /// Only what the files of the workspace recommend.
+    pub by_workspace: bool,
     popular: bool,
     published: bool,
     unfinished: bool,
@@ -178,8 +202,10 @@ impl Query {
                     query.ids.push(word[4..].to_owned());
                 } else {
                     match name {
-                        "recommended" | "recommended:all" | "recommended:workspace" => {
+                        "recommended" | "recommended:all" => query.recommended = true,
+                        "recommended:workspace" => {
                             query.recommended = true;
+                            query.by_workspace = true;
                         }
                         // Microsoft has lists for these. Open VSX has categories.
                         "recommended:keymaps" => {
@@ -380,7 +406,7 @@ mod tests {
             Query::parse("@recommended ab").source(),
             Source::Recommended
         );
-        assert!(Query::parse("@workspaceUnsupported:untrusted").has(Filter::Unsupported));
+        assert!(Query::parse("@workspaceUnsupported:untrusted").has(Filter::Untrusted));
         assert!(Query::parse("").is_plain() && Query::parse(" @sort:name").is_plain());
         assert!(!Query::parse("git").is_plain() && !Query::parse("@inst").is_plain());
         assert!(Query::parse("@builtin @sort:name").is_only(Filter::Builtin));

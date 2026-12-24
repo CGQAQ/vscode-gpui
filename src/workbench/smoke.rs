@@ -553,6 +553,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = editor_windows_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EXTENSION_LIMITS_PROBE").is_some() {
+        let launch = extension_limits_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_WEB_EXTENSIONS_PROBE").is_some() {
         let launch = web_extensions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2333,6 +2337,8 @@ mod working_sets;
 #[path = "smoke/zen.rs"]
 mod zen_probe;
 
+#[path = "smoke/extension_limits.rs"]
+mod extension_limits_probe;
 #[path = "smoke/wait.rs"]
 pub(crate) mod wait_probe;
 #[path = "smoke/web_extensions.rs"]
@@ -3135,6 +3141,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_HOST_TOOLS_PROBE").is_some() {
         host_tools_probe::exercise(&view, &root, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_LIMITS_PROBE").is_some() {
+        extension_limits_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WEB_EXTENSIONS_PROBE").is_some() {
