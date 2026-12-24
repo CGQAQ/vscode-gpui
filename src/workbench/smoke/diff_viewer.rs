@@ -319,11 +319,14 @@ pub(super) async fn exercise(
                 label: "Review".into(),
                 address: Some("test:viewer".into()),
                 files,
+                reveal: Some((0, None)),
                 ..Default::default()
             };
             app.show_multi_diff(opening, Default::default(), w, cx);
         })
         .unwrap();
+    // The changes get the place of the list of files.
+    run(cx, diff::many::contents::TOGGLE);
     wait_until!(view, cx, |app: &Workbench, _: &App| {
         app.active_multi_diff().is_some_and(|page| !page.busy())
     });

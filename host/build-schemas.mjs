@@ -58,6 +58,33 @@ const parts = [
   'workbench/contrib/mcp/browser/mcp.contribution',
   'workbench/contrib/tasks/browser/task.contribution',
   'workbench/services/themes/common/themeConfiguration',
+  'editor/contrib/codeAction/browser/codeActionContributions',
+  'platform/extensionManagement/common/extensionManagement',
+  'platform/keyboardLayout/common/keyboardConfig',
+  'platform/meteredConnection/common/meteredConnection.config.contribution',
+  'workbench/browser/actions/developerActions',
+  'workbench/browser/parts/editor/editorConfiguration',
+  'workbench/common/configuration',
+  'workbench/contrib/browserView/common/browserSearch',
+  'workbench/contrib/browserView/common/browserZoomService',
+  'workbench/contrib/browserView/electron-browser/browserView.contribution',
+  'workbench/contrib/bulkEdit/browser/bulkEditService',
+  'workbench/contrib/externalTerminal/electron-browser/externalTerminal.contribution',
+  'workbench/contrib/imageCarousel/browser/imageCarousel.contribution',
+  'workbench/contrib/interactive/browser/interactive.contribution',
+  'workbench/contrib/issue/electron-browser/issue.contribution',
+  'workbench/contrib/mediaPreview/browser/mediaPreview.contribution',
+  'workbench/contrib/namedLayouts/browser/namedLayouts',
+  'workbench/contrib/onboarding/browser/onboarding.contribution',
+  'workbench/contrib/performance/electron-browser/performance.contribution',
+  'workbench/contrib/remote/common/remote.contribution',
+  'workbench/contrib/share/browser/share.contribution',
+  'workbench/contrib/url/browser/url.contribution',
+  'workbench/contrib/welcomeGettingStarted/browser/gettingStarted.contribution',
+  'workbench/electron-browser/desktop.contribution',
+  'workbench/services/configuration/browser/configurationService',
+  'workbench/services/keybinding/browser/keyboardLayoutService',
+  'workbench/services/themes/electron-browser/themes.contribution',
   ...['accessibility', 'codeActions', 'codeEditor', 'comments', 'customEditor', 'debug', 'dropOrPasteInto', 'emmet', 'extensions',
     'externalTerminal', 'files', 'folding', 'format', 'inlineCompletions', 'keybindings', 'languageDetection', 'localHistory', 'markers',
     'mergeEditor', 'multiDiffEditor', 'notebook', 'outline', 'output', 'preferences', 'remote', 'sash', 'scm', 'scrollLocking', 'search',
@@ -105,6 +132,8 @@ for (const name of ['window', 'document', 'localStorage', 'matchMedia', 'Mutatio
   'Element', 'Node', 'customElements', 'requestAnimationFrame', 'location', 'screen', 'UIEvent', 'MouseEvent', 'KeyboardEvent']) {
   if (!(name in globalThis)) globalThis[name] = none;
 }
+// The window of VS Code talks to Electron with this. The system is asked elsewhere.
+globalThis.vscode ??= new Proxy({}, { get: (target, key) => key === 'process' ? undefined : none });
 // On a Mac some modules look for pictures of the Touch Bar.
 globalThis._VSCODE_FILE_ROOT = __dirname;
 `;

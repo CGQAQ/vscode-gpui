@@ -831,7 +831,7 @@ export async function setup(workspace, roots, report, mode) {
   }
   defaults['editor.accessibilitySupport'] = 'auto';
   for (const name of ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'walkthrough', 'notebook', 'replEditor',
-    'hover', 'notification', 'comments', 'debug', 'sourceControl', 'find', 'emptyEditorHint']) {
+    'hover', 'notification', 'comments', 'debug', 'sourceControl', 'multiDiffEditorFileList', 'find', 'emptyEditorHint']) {
     defaults['accessibility.verbosity.' + name] = true;
   }
   defaults['accessibility.accessibleView.closeOnKeyPress'] = true;

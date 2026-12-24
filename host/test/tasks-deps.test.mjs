@@ -153,7 +153,7 @@ for (const [name, dependency, error] of [
 test('extension fetchTasks followed by executeTask preserves hidden cross-type dependencies', async t => {
   const p = project(t);
   mkdirSync(join(p.root, '.vscode'));
-  writeFileSync(join(p.root, '.vscode/tasks.json'), JSON.stringify({ tasks: [command('compile'), build('compile')] }));
+  writeFileSync(join(p.root, '.vscode/tasks.json'), JSON.stringify({ tasks: [command('compile'), { ...build('compile'), type: 'shell' }] }));
   const fixture = join(p.dir, 'api');
   mkdirSync(fixture);
   writeFileSync(join(fixture, 'package.json'), JSON.stringify({

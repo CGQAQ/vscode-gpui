@@ -1,6 +1,8 @@
 //! One tab with the changes of several files, below each other. A file is
 //! read and compared when it comes into sight.
 pub(in crate::workbench) mod commands;
+pub(in crate::workbench) mod contents;
+mod contents_view;
 mod live;
 mod load;
 #[cfg(feature = "smoke")]
@@ -11,12 +13,16 @@ mod view;
 use super::*;
 use crate::{
     document, host,
-    workbench::{Tab, source_control::several::Origin},
+    workbench::{
+        Tab,
+        source_control::{changes::rows::Mode, several::Origin},
+    },
 };
 use gpui::{FocusHandle, Window};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -209,9 +215,15 @@ pub(super) enum Goal {
 }
 
 pub(in crate::workbench) struct List {
+    /// The files in the order of the list beside them.
     pub files: Vec<File>,
+    /// The order in which they came. Extensions and the next start get it.
+    given: Vec<Entry>,
+    mode: Mode,
     /// Another number when there are other files.
     version: u64,
+    /// Another number when they are others, or in another order.
+    order: u64,
     track: Rc<Track>,
     active: Cell<Option<u64>>,
     goal: Cell<Option<(u64, Goal)>>,
@@ -221,6 +233,7 @@ pub(in crate::workbench) struct List {
     pub(super) live: Cell<Option<u64>>,
     /// A tab for its unsaved changes comes in a moment.
     keeps: Cell<bool>,
+    steady: Rc<steady::Steady>,
     /// The group with the tab.
     group: Cell<u64>,
 }
@@ -235,6 +248,7 @@ pub(in crate::workbench) struct Page {
     /// The repository, if this shows changes of Git.
     pub git: Option<Origin>,
     pub list: List,
+    pub contents: contents::Contents,
     pub focus: FocusHandle,
     /// Whether something looks for changes of the files in sight.
     watching: Cell<bool>,
@@ -280,16 +294,21 @@ fn title(label: &str, count: usize) -> String {
 }
 
 impl List {
-    fn new(files: Vec<Entry>) -> Self {
+    fn new(given: Vec<Entry>, mode: Mode) -> Self {
+        let files = contents::arranged(&given, mode);
         Self {
             files: files.into_iter().map(File::new).collect(),
+            given,
+            mode,
             version: number(),
+            order: number(),
             track: Rc::default(),
             active: Cell::new(None),
             goal: Cell::new(None),
             in_text: Cell::new(false),
             live: Cell::new(None),
             keeps: Cell::new(false),
+            steady: Rc::default(),
             group: Cell::new(0),
         }
     }
@@ -334,23 +353,33 @@ impl List {
 
     /// Show other files. Those that were there keep everything.
     pub fn set_files(&mut self, entries: Vec<Entry>) {
-        if self.files.iter().map(|file| &file.entry).eq(&entries) {
+        if self.given == entries {
             return;
         }
         self.version = number();
+        self.given = entries;
+        self.arrange(self.mode);
+    }
+
+    /// Put the files into the order that they have in a list or in a tree.
+    fn arrange(&mut self, mode: Mode) {
+        let entries = contents::arranged(&self.given, mode);
+        self.mode = mode;
+        self.order = number();
         // Stay at the file in front, or at the one after it.
         let top = self.track.place();
         let ids = |files: &[File]| files.iter().map(|file| file.id).collect::<Vec<_>>();
         let before = ids(&self.files);
         let mut last = std::mem::take(&mut self.files);
-        let mut known = std::collections::HashMap::new();
-        for (ix, file) in last.iter().enumerate() {
-            known.entry(file.entry.clone()).or_insert(ix);
+        let mut known = HashMap::<_, Vec<_>>::new();
+        for (ix, file) in last.iter().enumerate().rev() {
+            known.entry(file.entry.clone()).or_default().push(ix);
         }
         let mut last = last.drain(..).map(Some).collect::<Vec<_>>();
         self.files = (entries.into_iter())
             .map(|entry| {
-                let old = known.remove(&entry).and_then(|ix| last[ix].take());
+                let old = known.get_mut(&entry).and_then(Vec::pop);
+                let old = old.and_then(|ix| last[ix].take());
                 old.unwrap_or_else(|| File::new(entry))
             })
             .collect();
@@ -380,7 +409,7 @@ impl List {
         if sent.contains(&self.version) {
             return None;
         }
-        let files = self.files.iter().map(|file| &file.entry);
+        let files = self.given.iter();
         let files: Vec<_> = files.map(|e| [&e.original, &e.modified]).collect();
         Some(json!({"type": "multiDiffList", "version": self.version, "files": files}))
     }
@@ -397,7 +426,7 @@ impl List {
 }
 
 impl Page {
-    fn new(saved: Saved, cx: &mut gpui::App) -> Self {
+    fn new(saved: Saved, mode: Mode, cx: &mut gpui::App) -> Self {
         let Saved {
             label,
             address,
@@ -410,7 +439,8 @@ impl Page {
             label,
             address,
             git,
-            list: List::new(files),
+            list: List::new(files, mode),
+            contents: contents::Contents::new(cx),
             focus: cx.focus_handle(),
             watching: Cell::new(false),
         }
@@ -446,12 +476,12 @@ impl Page {
     /// Show what a group of Git has now, and tell whether that is something
     /// else than before. Files with another mark are read again.
     pub fn follow(&mut self, files: Vec<(Entry, u64)>) -> bool {
-        let (entries, marks): (Vec<_>, Vec<_>) = files.into_iter().unzip();
-        let ids = |list: &List| list.files.iter().map(|file| file.id).collect::<Vec<_>>();
-        let before = ids(&self.list);
-        self.set_files(entries);
-        let mut changed = before != ids(&self.list);
-        for (file, mark) in self.list.files.iter().zip(marks) {
+        let marks: HashMap<_, _> = files.iter().cloned().collect();
+        let before = self.list.version;
+        self.set_files(files.into_iter().map(|(entry, _)| entry).collect());
+        let mut changed = before != self.list.version;
+        for file in &self.list.files {
+            let mark = marks.get(&file.entry).copied().unwrap_or_default();
             if file.mark.replace(mark) != mark {
                 file.ask();
                 changed = true;
@@ -484,11 +514,10 @@ impl Page {
     }
 
     pub fn saved(&self) -> Saved {
-        let entry = |file: &File| file.entry.clone();
         Saved {
             label: self.label.clone(),
             address: self.address.clone(),
-            files: self.list.files.iter().map(entry).collect(),
+            files: self.list.given.clone(),
             git: self.git.clone(),
         }
     }
@@ -503,7 +532,7 @@ impl Workbench {
         }
     }
 
-    fn multi_diff(&self, id: u64) -> Option<&Page> {
+    pub(in crate::workbench) fn multi_diff(&self, id: u64) -> Option<&Page> {
         self.tabs.iter().find_map(|tab| match tab {
             Tab::Changes(page) if page.id == id => Some(&**page),
             _ => None,
@@ -540,6 +569,7 @@ impl Workbench {
             reveal,
             git,
         } = opening;
+        let reveal = reveal.map(|(at, line)| (files.get(at).cloned(), line));
         let address = address.unwrap_or_else(|| format!("multi-diff-editor:{}", number()));
         let open = self
             .tabs
@@ -565,15 +595,19 @@ impl Workbench {
         };
         if let Tab::Changes(page) = &self.tabs[ix] {
             let list = &page.list;
-            let (at, line) = match reveal {
-                Some((at, line)) => (at, line.map_or(Goal::First, Goal::Line)),
-                None if open.is_none() => (0, Goal::First),
-                None => (usize::MAX, Goal::First),
+            let mut files = list.files.iter();
+            let (file, goal) = match reveal {
+                Some((entry, line)) => (
+                    files.find(|file| Some(&file.entry) == entry.as_ref()),
+                    line.map_or(Goal::First, Goal::Line),
+                ),
+                None if open.is_none() => (files.next(), Goal::First),
+                None => (None, Goal::First),
             };
-            if let Some(file) = list.files.get(at) {
+            if let Some(file) = file {
                 file.collapsed.set(false);
                 list.active.set(Some(file.id));
-                list.goal.set(Some((file.id, line)));
+                list.goal.set(Some((file.id, goal)));
             }
         }
         let ix = self.place_tab(ix, placement, w, cx);
@@ -631,7 +665,7 @@ impl Workbench {
         saved: Saved,
         cx: &mut Context<Self>,
     ) -> usize {
-        let page = Page::new(saved, cx);
+        let page = Page::new(saved, self.file_choices(cx).view, cx);
         self.tabs.push(Tab::Changes(Box::new(page)));
         self.tabs.len() - 1
     }
@@ -671,7 +705,7 @@ mod tests {
     #[test]
     fn the_host_hears_of_the_files_of_a_list_once() {
         let files = || vec![entry("was:/a", "mem:/a"), entry("", "mem:/b")];
-        let mut list = List::new(files());
+        let mut list = List::new(files(), Mode::List);
         let news = |list: &List, sent: &[u64]| Some(list.news(sent)?["files"].clone());
         let first = json!([["was:/a", "mem:/a"], [null, "mem:/b"]]);
         assert_eq!(news(&list, &[]), Some(first));
@@ -690,7 +724,7 @@ mod tests {
                 .map(|name| entry("", &format!("file:///{name}")))
                 .collect::<Vec<_>>()
         };
-        let mut list = List::new(entries("abcd"));
+        let mut list = List::new(entries("abcd"), Mode::List);
         list.track.set_heights(vec![500.; 4]);
         list.track.set_place(Top { file: 1, down: 30. });
         let ids = list.files.iter().map(|file| file.id).collect::<Vec<_>>();
@@ -698,7 +732,7 @@ mod tests {
         list.active.set(Some(ids[2]));
 
         // One file more above it moves nothing.
-        list.set_files(entries("eabcd"));
+        list.set_files(entries("0abcd"));
         assert_eq!(list.track.place(), Top { file: 2, down: 30. });
         assert!(list.files[2].collapsed.get() && !list.all_collapsed());
         assert_eq!(list.files[3].id, ids[2]);

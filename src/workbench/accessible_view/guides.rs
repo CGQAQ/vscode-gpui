@@ -224,6 +224,20 @@ This view lists the files that have changed since the last commit.
 
 In the message field, the up arrow in the first line shows older messages.";
 
+const FILES: &str = "\
+# Changed files
+
+This list has the files whose changes are in the editor.
+
+- Go through the files: up arrow and down arrow
+- Close or open a folder in the tree: left arrow and right arrow
+- Go to the changes of the file: {key:enter}
+- Show the changes and stay in the list: {key:space}
+- Hide the list: {multiDiffEditor.toggleFileList}
+- Come back to it from the changes: {multiDiffEditor.focusFileList}
+
+The arrow beside Toggle Files, above the changes, opens a menu. There you choose a list or a tree of folders, at the left or at the right.";
+
 const SEARCH: &str = "\
 # Search
 
@@ -316,6 +330,7 @@ pub(super) fn guide(topic: Topic) -> &'static str {
         Topic::Debug => DEBUG,
         Topic::Comments => COMMENTS,
         Topic::Changes => CHANGES,
+        Topic::Files => FILES,
         Topic::Search => SEARCH,
         Topic::Find => FIND,
         Topic::Shortcuts => SHORTCUTS,

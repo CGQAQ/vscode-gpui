@@ -192,7 +192,9 @@ export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, 
   function watch() {
     const files = [...others].flatMap(([scope, files]) => [...files.values()].map(path => [scope, path]));
     for (const [scope, path] of [...paths, ...files]) {
-      const listener = () => {
+      const listener = (now, before) => {
+        // Node also calls once for a file that isn't there.
+        if (!now.mtimeMs && !before.mtimeMs) return;
         if (listeners.get(path) === listener) refresh(scope).catch(report);
       };
       listeners.set(path, listener);

@@ -233,7 +233,7 @@ Node HTTPS and fetch requests can answer a CONNECT 407 Basic challenge after exp
 
 The `workspaceFolderLocations` proposal exposes the primary URI for each root after the first location subscription. Display names for locations come from their paths. Custom names on the workspace folders themselves remain unchanged.
 
-Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.
+Extensions using `shareProvider` can offer [Share](src/share.mjs) from the command palette if `workbench.experimental.share.enabled` is on. Selection changes cancel pending requests. [External URI openers](src/uri-openers.mjs) can handle HTTP and HTTPS links through a native picker. Browser launches still require HTTPS and approval, and handling a link never executes a command URI.
 
 The `scmValidation` proposal supports [source control input validation](src/scm-validation.mjs) on edits and selection changes. Validation shows error, warning or information text without blocking submission. Explicit messages expire by severity. Markdown messages are displayed as text.
 

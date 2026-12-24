@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.624.0
+
+The changes of several files have a list of the files beside them. Click a file to go to its changes. The list marks the file that you see.
+
+Choose a list or a tree of folders, at the left or at the right, in the menu beside **Toggle Files**. Drag the edge to change the width.
+
+**Multi Diff Editor: Focus File List** goes to the list with the keyboard. Space shows the changes of a file, and Enter goes to them. Alt+F1 opens the help of the list.
+
+The changes stand in the order of the list now.
+
+Extensions and the app can change 82 more settings of VS Code, such as the name of a forwarded port (`remote.portsAttributes`). **Share** is offered when `workbench.experimental.share.enabled` is on, as in VS Code.
+
+A comparison with one column keeps it while you drag an edge to make it wider. The menu shows **Inline (Temporary)** then, and **Automatic** ends it.
+
 ## 0.623.0
 
 **Menus of extensions in the Extensions view**: extensions can add commands to the menu of an extension, in the list and on its page (`extension/context`).

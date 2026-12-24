@@ -191,6 +191,8 @@ pub(super) async fn exercise(
     // Staged changes are only to be read.
     run(cx, "git.viewStagedChanges");
     wait_for!(|app: &Workbench, _: &App| opened(app, 1));
+    // Without the list, both sides have room beside each other.
+    run(cx, crate::workbench::diff::many::contents::TOGGLE);
     row(cx, "delta.txt", 4);
     key(cx, "x");
     view.read_with(cx, |app, _| {

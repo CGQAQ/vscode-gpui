@@ -207,6 +207,7 @@ pub(in crate::workbench) struct Keys {
     group: String,
     changes: String,
     change_list: [(&'static str, &'static str); 2],
+    changed_files: [(&'static str, &'static str); 2],
     repositories: (String, &'static str),
     chosen_repositories: (String, &'static str),
     /// Whether rows of repositories can close, and whether all are closed.
@@ -403,6 +404,7 @@ impl Keys {
             group: (wb.groups.focused() + 1).to_string(),
             changes: wb.marked_changes().to_string(),
             change_list: wb.change_list_context(),
+            changed_files: wb.contents_context(cx),
             repositories: wb.repository_context(),
             chosen_repositories: wb.choice_context(),
             repository_rows: wb.changes.together.folds(),
@@ -427,7 +429,7 @@ impl Keys {
                 .chain(wb.message_context(window, cx))
                 .chain(wb.list_context(window))
                 .chain(wb.merge_context())
-                .chain(wb.multi_diff_context(window))
+                .chain(wb.multi_diff_context(window, cx))
                 .chain(wb.crumb_context(window))
                 .chain(wb.coverage_context())
                 .chain(wb.comment_context(window, cx))
@@ -604,7 +606,9 @@ impl Keys {
         if let Some((_, value)) = self.parts.iter().find(|(name, _)| *name == key) {
             return Some(value);
         }
-        let mut fixed = self.change_list.iter().chain(&self.tools);
+        let mut fixed = (self.change_list.iter())
+            .chain(&self.changed_files)
+            .chain(&self.tools);
         if let Some((_, value)) = fixed.find(|(name, _)| *name == key) {
             return Some(value);
         }

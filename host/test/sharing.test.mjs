@@ -7,12 +7,11 @@ import { fileUri, launch, project, tabless } from './helpers.mjs';
 const fixture = 'test/sharing-fixture';
 const share = 'workbench.action.share';
 const position = character => ({ line: 0, character });
-async function setup(t, settings) {
+// Share is off until its setting is on, as in VS Code.
+async function setup(t, settings = { 'workbench.experimental.share.enabled': true }) {
   const p = project(t);
-  if (settings) {
-    mkdirSync(join(p.root, '.vscode'));
-    writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify(settings));
-  }
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify(settings));
   const h = await launch(t, p, fixture);
   const external = (href, allow = true, side = false) =>
     h.send({ type: 'command', id: 'fixture.external', args: [href, allow, side] });

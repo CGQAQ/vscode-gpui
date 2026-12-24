@@ -138,7 +138,7 @@ When you go to another part of the window, a screen reader says that there is he
 
 | Setting after `accessibility.verbosity.` | The hint |
 | --- | --- |
-| `terminal`, `diffEditor`, `notebook`, `replEditor`, `comments`, `debug`, `sourceControl`, `find`, `keybindingsEditor` | There is help for this part. `debug` is for the debug console and Run and Debug, and `find` is also for Search |
+| `terminal`, `diffEditor`, `notebook`, `replEditor`, `comments`, `debug`, `sourceControl`, `find`, `keybindingsEditor`, `multiDiffEditorFileList` | There is help for this part. `debug` is for the debug console and Run and Debug, `find` is also for Search, and `multiDiffEditorFileList` is for the list of [changed files](comparisons.md#the-list-of-files) |
 | `diffEditorActive` | The editor in front is a comparison |
 | `hover`, `notification`, `inlineCompletions`, `walkthrough` | How to read it as a text |
 | `emptyEditorHint` | What you can do in an empty editor |

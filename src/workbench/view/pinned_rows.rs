@@ -18,6 +18,10 @@ impl Workbench {
             _ => false,
         };
         let (back, group) = match list {
+            List::Listed(_) => {
+                let back = theme::named_color(cx, "multiDiffEditor.background", colors.editor);
+                (back.unwrap_or(colors.editor), None)
+            }
             List::Crumbs => (colors.picker, None),
             _ if below => (colors.panel, Some("panelStickyScroll")),
             _ => (colors.sidebar, Some("sideBarStickyScroll")),
@@ -53,6 +57,7 @@ impl Workbench {
             List::Crumbs => self.crumb_row(row, cx),
             List::Tree(ix) => Some(self.tree_item(ix, row, self.tree_marks(ix, w), cx)),
             List::Changes => self.change_line(row, false, cx),
+            List::Listed(page) => self.contents_row(page, row, cx),
             List::Tests => {
                 self.testing.items.get(row)?;
                 Some(self.test_row(row, cx))

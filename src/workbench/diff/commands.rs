@@ -159,7 +159,7 @@ impl Workbench {
 
     /// The comparison for commands in the tab in front. In a list of files
     /// it is the one with the cursor.
-    pub(super) fn front_comparison(&self) -> Option<&DiffEditor> {
+    pub(in crate::workbench) fn front_comparison(&self) -> Option<&DiffEditor> {
         match self.active_multi_diff() {
             Some(page) => page.list.chosen(),
             None => self.active_comparison(),
@@ -260,7 +260,10 @@ impl Workbench {
             ("activeCompareEditorCanSwap", is(DiffEditor::can_swap)),
             // Neither side of a comparison is typed in, and these views do not exist.
             ("diffEditorOriginalWritable", false),
-            ("diffEditorTemporaryInlineMode", false),
+            (
+                "diffEditorTemporaryInlineMode",
+                is(DiffEditor::keeps_column),
+            ),
             ("comparingMovedCode", self.compares_move()),
             ("isInDiffEditor", self.compares_in_front()),
             (
@@ -282,7 +285,8 @@ impl Workbench {
             return menu.menu("Open Text Diff Editor", Box::new(Cmd(id)));
         }
         let options = diff.state.options.get();
-        let view = toolbar::menu(NativeMenu::new(), options, diff.narrow());
+        let kept = diff.keeps_column();
+        let view = toolbar::menu(NativeMenu::new(), options, diff.narrow(), kept);
         let mut menu = menu.submenu("Diff View", view);
         if self.diff_viewer_focus().is_none() {
             menu = menu.menu("Open Accessible Diff Viewer", Box::new(Cmd(viewer::NEXT)));
@@ -363,8 +367,11 @@ impl Workbench {
             INLINE => set(options::SIDE_BY_SIDE, json!(false)),
             SIDE_BY_SIDE => set(options::SIDE_BY_SIDE, json!(true))
                 .and_then(|()| set(options::AUTOMATIC, json!(false))),
-            AUTOMATIC => set(options::SIDE_BY_SIDE, json!(true))
-                .and_then(|()| set(options::AUTOMATIC, json!(true))),
+            AUTOMATIC => {
+                state.steady.borrow().release();
+                set(options::SIDE_BY_SIDE, json!(true))
+                    .and_then(|()| set(options::AUTOMATIC, json!(true)))
+            }
             SPACE => set(options::AUTOMATIC, json!(!options.automatic)),
             WHITESPACE => {
                 let ignored = options.rules.ignore_trim_whitespace;

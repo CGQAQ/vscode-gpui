@@ -1,0 +1,4 @@
+{
+  "name": "references-setting-fixture", "publisher": "gpui", "version": "1.0.0", "engines": { "vscode": "^1.80.0" },
+  "contributes": { "configuration": { "properties": { "references.preferredLocation": { "type": "string", "default": "peek" } } } }
+}

@@ -13,7 +13,7 @@ pub(in crate::workbench) const EXPAND_ALL: &str = "multiDiffEditor.expandAll";
 const ALL: [&str; 5] = [OPEN, NEXT, PREVIOUS, COLLAPSE_ALL, EXPAND_ALL];
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    ALL.contains(&id)
+    ALL.contains(&id) || contents::ALL.contains(&id)
 }
 
 /// The key context in which the shortcuts of these commands work.
@@ -169,7 +169,7 @@ impl Workbench {
                 OPEN => false,
                 COLLAPSE_ALL => !page.list.all_collapsed(),
                 EXPAND_ALL => page.list.all_collapsed(),
-                _ => true,
+                _ => !contents::in_menu(id),
             },
             None => false,
         }
@@ -179,8 +179,10 @@ impl Workbench {
     pub(in crate::workbench) fn multi_diff_context(
         &self,
         w: &Window,
+        cx: &gpui::App,
     ) -> impl Iterator<Item = (&'static str, bool)> + use<> {
         let page = self.active_multi_diff();
+        let listed = page.is_some();
         let side_by_side = page.and_then(|page| page.list.chosen());
         let side_by_side = side_by_side.is_none_or(|diff| diff.state.layout() == Layout::Split);
         [
@@ -193,6 +195,15 @@ impl Workbench {
                 page.is_some_and(|page| page.list.all_collapsed()),
             ),
             ("multiDiffEditorRenderSideBySide", side_by_side),
+            ("multiDiffEditorFileListAvailable", listed),
+            (
+                "multiDiffEditorFileListEnabled",
+                listed && !self.file_choices(cx).hidden,
+            ),
+            (
+                "multiDiffEditorFileListFocus",
+                self.focused_contents(w).is_some(),
+            ),
         ]
         .into_iter()
     }
@@ -217,6 +228,9 @@ impl Workbench {
             return;
         }
         let (page_id, list) = (page.id, &page.list);
+        if contents::ALL.contains(&id) {
+            return self.contents_command(id, page_id, w, cx);
+        }
         if let Some(file) = list.active().filter(|_| matches!(id, NEXT | PREVIOUS)) {
             file.leave_move();
         }
@@ -474,7 +488,7 @@ mod tests {
     use super::*;
 
     fn list(files: &[(&str, &str)]) -> List {
-        let mut list = List::new(vec![Entry::default(); files.len()]);
+        let mut list = List::new(vec![Entry::default(); files.len()], Mode::List);
         for (file, (old, new)) in list.files.iter_mut().zip(files) {
             let prepared = Prepared::new((*old).into(), (*new).into());
             let diff = DiffEditor::new("".into(), "a:/a".into(), "b:/a".into(), prepared);
@@ -525,7 +539,7 @@ mod tests {
         assert_eq!(list.step(true), Some(Step::File(1, Goal::First)));
         list.choose(1, Goal::First);
         assert!(!list.files[1].collapsed.get());
-        assert_eq!(List::new(vec![]).step(true), None);
+        assert_eq!(List::new(vec![], Mode::List).step(true), None);
     }
 
     #[test]
@@ -555,7 +569,7 @@ mod tests {
 
     #[test]
     fn every_command_has_a_title_and_works_only_in_this_tab() {
-        for id in ALL {
+        for id in ALL.into_iter().chain(contents::ALL) {
             let mut own = crate::workbench::COMMANDS.iter().filter(|c| c.0 == id);
             assert!(own.next().is_some_and(|c| !c.1.is_empty()), "{id}");
             assert!(own.next().is_none(), "{id}");

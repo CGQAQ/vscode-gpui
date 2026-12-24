@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use together::beside_fields;
 
 mod messages;
-mod rows;
+pub(in crate::workbench) mod rows;
 pub(in crate::workbench) mod together;
 
 pub(in crate::workbench) const LIST: &str = "workbench.scm.action.setListViewMode";

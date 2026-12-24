@@ -169,7 +169,7 @@ impl Workbench {
         line.pl(px(START + self.indent_of(depth)))
     }
 
-    pub(super) fn chevron(&self, open: Option<bool>, cx: &gpui::App) -> gpui::Svg {
+    pub(in crate::workbench) fn chevron(&self, open: Option<bool>, cx: &gpui::App) -> gpui::Svg {
         let glyph = if open == Some(false) {
             (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT)
         } else {

@@ -52,7 +52,7 @@ test('extension edits are reviewed and acknowledged in order, with live settings
   });
   await change(1, [first, second], [extra], [], add);
   const added = await status();
-  assert.deepEqual(added.values, [null, 1, 2]);
+  assert.deepEqual(added.values, [0, 1, 2]);
   assert.deepEqual(added.changes, [added.values]);
   assert.deepEqual(added.locations, [p.root, extra]);
   assert.deepEqual(added.trusted, [true, true, false]);
@@ -66,11 +66,11 @@ test('extension edits are reviewed and acknowledged in order, with live settings
   const reversed = await status();
   assert.deepEqual(reversed.first, ['project', 1, true]);
   assert.deepEqual(reversed.locations, added.locations);
-  assert.deepEqual(reversed.values, [null, 2, 1]);
+  assert.deepEqual(reversed.values, [0, 2, 1]);
   assert.equal(reversed.trusts, 1);
   assert.equal(reversed.name, 'Extra');
   run('write', 1, 4);
-  assert.deepEqual(await h.message(), [null, 2, 4]);
+  assert.deepEqual(await h.message(), [0, 2, 4]);
   assert.equal(JSON.parse(readFileSync(settings(p.root)))['roots.value'], 4);
   run('rename', 1, 'Renamed');
   const rename = await h.next('workspaceFolders');

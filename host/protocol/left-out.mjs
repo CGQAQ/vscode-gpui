@@ -90,6 +90,7 @@ export const reasons = [
   ['How wide a character of a terminal is comes from the tables of the library that reads its output.', 'terminal.integrated.unicodeVersion'],
   ['Terminals use the console that is a part of Windows. The app brings no other one.', 'terminal.integrated.windowsUseConptyDll terminal.integrated.windowsReparentConsoleWindow'],
   ['The library that reads the output of terminals does not tell which text shall blink.', 'terminal.integrated.textBlinking'],
+  ['The symbols that changed in a file come from an extension that uses an unfinished part of the API (`structuralDiff`). VS Code brings none along, and shows nothing without one.', 'scm.structuralDiff.enabled workbench.scm.action.toggleShowStructuralDiff'],
   ['The limits for large files are fixed: colors end at 2 MB or 50,000 lines, pairs of brackets at 5 MB, and files open up to 16 MB.', 'editor.largeFileOptimizations'],
   ['VS Code always uses `accessibility.verbosity.inlineCompletions` in its place, which this app has too.', 'editor.inlineCompletionsAccessibilityVerbose'],
   ['It only adds something to the numbers that VS Code sends to Microsoft.', 'editor.inlineSuggest.experimental.emptyResponseInformation'],
@@ -107,6 +108,7 @@ leftOut.splice(4, 0, {
 /** Buttons that Code OSS gives an ID. No shortcut can run them. Here they are
  * looked up by their label in the file that has them. */
 export const buttons = new Map(Object.entries({
+  'src/workbench/diff/toolbar.rs': { 'diffEditor.viewMode.inlineTemporary': 'Inline (Temporary)' },
   'src/workbench/view/notice_view.rs': {
     'workbench.action.configureDoNotDisturbMode': 'Configure Do Not Disturb...', 'workbench.action.configureNotification': 'More Actions...',
     'workbench.action.configureNotificationsPosition': 'Configure Notifications Position...',

@@ -165,7 +165,7 @@ try {
         start: { line: 0, character: 0 }, end: { line: 1, character: 0 } });
     } else if (msg.type === 'semanticTokens') {
       if (msg.session === 7) {
-        assert.deepEqual(msg.legend, ['string', 'comment']);
+        assert.deepEqual(msg.legend, ['@tm/0/#A5D6FF', '@tm/0/#8B949E']);
         assert.deepEqual(msg.data, [0, 6, 5, 0, 1, 0, 8, 5, 1, 0]);
         const path = js('injection', 'const n = 42; // TODO\n');
         send({ type: 'semanticTokens', session: 70, path, version: 1,

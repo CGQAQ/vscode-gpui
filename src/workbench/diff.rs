@@ -29,6 +29,7 @@ pub(super) mod right;
 mod rows;
 pub(super) mod sash;
 mod select;
+mod steady;
 pub(super) use select::COPY;
 pub(super) mod sides;
 mod sticky;
@@ -67,6 +68,7 @@ use std::{
     cell::{Cell, RefCell},
     ops::Range,
     rc::Rc,
+    time::Instant,
 };
 
 pub(super) fn line_changes(before: String, after: String) -> Vec<[usize; 4]> {
@@ -166,6 +168,11 @@ struct State {
     width: Cell<Pixels>,
     /// The part of the width that the original has, if the user chose it.
     split: Cell<Option<f32>>,
+    steady: RefCell<Rc<steady::Steady>>,
+    /// The options that decide about the columns.
+    decided: Cell<Option<(bool, bool, f32)>>,
+    /// There is one column for now, although there is space for two.
+    kept: Cell<bool>,
     horizontal: Cell<Pixels>,
     /// Whether extensions have pictures beside the numbers.
     icons: Cell<bool>,
@@ -220,7 +227,7 @@ impl State {
     }
 
     fn layout(&self) -> Layout {
-        if self.options.get().split(self.width.get().into()) {
+        if !self.kept.get() && self.options.get().split(self.width.get().into()) {
             Layout::Split
         } else {
             Layout::Unified
@@ -320,6 +327,9 @@ impl DiffEditor {
                 origin: Default::default(),
                 width: Cell::new(px(800.)),
                 split: Cell::new(None),
+                steady: Default::default(),
+                decided: Cell::new(None),
+                kept: Cell::new(false),
                 horizontal: Cell::new(px(0.)),
                 icons: Cell::new(false),
                 current: Cell::new(0),
@@ -345,6 +355,19 @@ impl DiffEditor {
     /// Whether the automatic layout has one column at this width.
     fn narrow(&self) -> bool {
         f32::from(self.state.width.get()) <= self.state.options.get().breakpoint
+    }
+
+    /// Whether it has one column only until it gets another width.
+    pub(super) fn keeps_column(&self) -> bool {
+        self.state.kept.get()
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn columns(&self) -> usize {
+        match self.state.layout() {
+            Layout::Split => 2,
+            Layout::Unified => 1,
+        }
     }
 
     /// Git actions need the exact text, so they come and go with the changes.
@@ -445,6 +468,9 @@ impl DiffEditor {
             if !state.measured.get() && place.width > 0. {
                 state.width.set(px(place.width));
             }
+            let held = place.workbench.resizing.is_some();
+            state.steady.borrow().hold(held);
+            state.settle();
             self.compare_again(cx);
         }
         self.follow_editor(cx);
@@ -598,6 +624,7 @@ impl DiffEditor {
             }))
             .children(place.as_ref().and_then(|place| self.find_widget(place, cx)))
             .vertical_scrollbar(&state.scroll);
+        let tab = place.is_some();
         area.child(body)
             .on_children_prepainted(move |bounds, window, _| {
                 // Measure the list body after the header and optional preview notice.
@@ -624,15 +651,24 @@ impl DiffEditor {
                             end: shown.end,
                         }
                     }));
-                resize.measured.set(true);
+                let measured = resize.measured.replace(true);
                 if DiffEditor::bring_across(&resize, &style) {
                     let owner = owner.clone();
                     window.on_next_frame(move |_, cx| {
                         let _ = owner.update(cx, |_, cx| cx.notify());
                     });
                 }
-                if width == resize.width.replace(width) {
+                let last = resize.width.replace(width);
+                if measured {
+                    let widths = [last, width].map(f32::from);
+                    let steady = resize.steady.borrow();
+                    steady.measure(widths, window.viewport_size(), Instant::now());
+                }
+                if width == last {
                     return;
+                }
+                if tab {
+                    resize.settle();
                 }
                 // The next frame finds the same lines in the new rows.
                 let changed = resize.layout() != layout || style.wrap;

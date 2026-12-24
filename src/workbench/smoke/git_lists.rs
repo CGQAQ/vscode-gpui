@@ -375,7 +375,7 @@ pub(super) async fn exercise(
     key(cx, "enter");
     shows!(
         "Git Stash #0: For later (2 files)",
-        ["Modified notes.md 1", "Added idea.md 1"]
+        ["Added idea.md 1", "Modified notes.md 1"]
     );
     draw(cx, "git-list-stash");
     press(cx, "idea.md", Spot::Name);
@@ -397,9 +397,9 @@ pub(super) async fn exercise(
     let several = [
         "Added added.txt 1",
         "Modified data.bin data",
-        "Modified notes.md 1",
         "Deleted gone.txt 1",
         "Modified logo.png data",
+        "Modified notes.md 1",
         "Modified app.rs 2",
         "Renamed new.txt 0",
     ];

@@ -45,7 +45,7 @@ const provide = scheme => workspace.registerTextDocumentContentProvider(scheme, 
 } });
 const changed = new EventEmitter();
 let edition = 'one\n';
-const live = Uri.parse('live:/live.ts');
+const live = Uri.parse('live:/src/live.ts');
 const root = workspace.workspaceFolders[0].uri;
 const control = scm.createSourceControl('fixture', 'Fixture', root);
 const group = control.createResourceGroup('pending', 'Pending', { multiDiffEditorEnableViewChanges: true });
@@ -76,22 +76,24 @@ exports.activate = context => context.subscriptions.push(provide('was'), provide
     )
     .unwrap();
     let base = folder(root);
-    for name in ["old/docs", "new/docs", "many"] {
-        fs::create_dir_all(base.join(name)).unwrap();
-    }
-    let write = |name: &str, text: &str| fs::write(base.join(name), text).unwrap();
-    write("old/first.rs", &code(&[]));
-    write("new/first.rs", &code(&[4, 5, 60]));
-    write("old/docs/notes.md", "# Notes\n\nOne\n");
-    write("new/docs/notes.md", "# Notes\n\nTwo\n\nThree\n");
-    write("new/added.txt", "A new file\n");
-    write("old/gone.txt", "Not needed\nany more\n");
-    write("old/before.txt", "The same\n");
-    write("new/after.txt", "The same\n");
-    write("old/spaces.txt", "one\ntwo\n");
-    write("new/spaces.txt", "one\n  two\n");
-    fs::write(base.join("old/data.bin"), [1, 0, 2]).unwrap();
-    fs::write(base.join("new/data.bin"), [1, 0, 3]).unwrap();
+    let write = |name: &str, text: &str| {
+        let path = base.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    };
+    // The numbers are the order in the tab.
+    write("1/old/first.rs", &code(&[]));
+    write("1/new/first.rs", &code(&[4, 5, 60]));
+    write("2/old/docs/notes.md", "# Notes\n\nOne\n");
+    write("2/new/docs/notes.md", "# Notes\n\nTwo\n\nThree\n");
+    write("3/new/added.txt", "A new file\n");
+    write("4/old/gone.txt", "Not needed\nany more\n");
+    write("5/old/before.txt", "The same\n");
+    write("5/new/after.txt", "The same\n");
+    write("6/old/spaces.txt", "one\ntwo\n");
+    write("6/new/spaces.txt", "one\n  two\n");
+    write("7/old/data.bin", "\x01\0\x02");
+    write("7/new/data.bin", "\x01\0\x03");
     for index in 0..MANY {
         write(&format!("many/{index:04}.txt"), &format!("{index}\n"));
     }
@@ -114,9 +116,10 @@ pub(super) async fn exercise(
 ) {
     let base = workspace::canonicalize(folder(root)).unwrap();
     let uri = |name: &str| String::from(url::Url::from_file_path(base.join(name)).unwrap());
-    let entry = |old: &str, new: &str| {
-        let side =
-            |folder: &str, name: &str| (!name.is_empty()).then(|| uri(&format!("{folder}/{name}")));
+    let entry = |at: usize, old: &str, new: &str| {
+        let side = |folder: &str, name: &str| {
+            (!name.is_empty()).then(|| uri(&format!("{at}/{folder}/{name}")))
+        };
         Entry {
             original: side("old", old),
             modified: side("new", new),
@@ -124,13 +127,13 @@ pub(super) async fn exercise(
         }
     };
     let files = vec![
-        entry("first.rs", "first.rs"),
-        entry("docs/notes.md", "docs/notes.md"),
-        entry("", "added.txt"),
-        entry("gone.txt", ""),
-        entry("before.txt", "after.txt"),
-        entry("spaces.txt", "spaces.txt"),
-        entry("data.bin", "data.bin"),
+        entry(1, "first.rs", "first.rs"),
+        entry(2, "docs/notes.md", "docs/notes.md"),
+        entry(3, "", "added.txt"),
+        entry(4, "gone.txt", ""),
+        entry(5, "before.txt", "after.txt"),
+        entry(6, "spaces.txt", "spaces.txt"),
+        entry(7, "data.bin", "data.bin"),
     ];
     // Each frame can bring other files into sight, which are read then.
     macro_rules! settle {
@@ -226,6 +229,8 @@ pub(super) async fn exercise(
     // The first change is chosen, and only what is in sight was read.
     run(cx, "sidebar");
     show(cx, "Review", &files);
+    // The changes get the place of the list of files.
+    run(cx, diff::many::contents::TOGGLE);
     settle!();
     view.downgrade()
         .update_in(cx, |app, w, _| {
@@ -320,16 +325,16 @@ pub(super) async fn exercise(
     show(cx, "Review", &files);
     settle!(|app: &Workbench, _: &App| page(app).sight()[0].changes == Some(3));
     assert_eq!(
-        fs::read_to_string(base.join("new/first.rs")).unwrap(),
+        fs::read_to_string(base.join("1/new/first.rs")).unwrap(),
         code(&[4, 5, 60])
     );
     run(cx, "save");
     settle!(|_: &Workbench, _: &App| {
-        fs::read_to_string(base.join("new/first.rs"))
+        fs::read_to_string(base.join("1/new/first.rs"))
             .is_ok_and(|text| text == code(&[4, 5, 30, 60]))
     });
     // It follows other programs too.
-    fs::write(base.join("new/docs/notes.md"), "# Notes\n\nOne\n").unwrap();
+    fs::write(base.join("2/new/docs/notes.md"), "# Notes\n\nOne\n").unwrap();
     settle!(|app: &Workbench, _: &App| {
         let sight = page(app).sight();
         let mut notes = sight.iter().filter(|file| file.name == "notes.md");
@@ -339,7 +344,7 @@ pub(super) async fn exercise(
     press(cx, "first.rs", Spot::Revert(0), 1);
     settle!(|app: &Workbench, _: &App| page(app).sight()[0].changes == Some(2));
     view.read_with(cx, |app, _| {
-        let doc = app.index(&base.join("new/first.rs")).unwrap();
+        let doc = app.index(&base.join("1/new/first.rs")).unwrap();
         assert!(app.tabs[doc].dirty());
         assert_eq!(app.tabs[doc].doc().unwrap().text.as_ref(), code(&[30, 60]));
     });
@@ -379,9 +384,9 @@ pub(super) async fn exercise(
     assert!(left.iter().all(|file| file.collapsed));
 
     // Thousands of files are only names until they come into sight.
-    let mut large = vec![entry("first.rs", "first.rs")];
+    let mut large = vec![entry(1, "first.rs", "first.rs")];
     large.extend((0..MANY).map(|index| Entry {
-        original: Some(uri("old/gone.txt")),
+        original: Some(uri("4/old/gone.txt")),
         modified: Some(uri(&format!("many/{index:04}.txt"))),
         open: None,
     }));
@@ -411,10 +416,10 @@ pub(super) async fn exercise(
     settle!();
     let own = sight(cx);
     assert_eq!(
-        (own[0].changes, own[0].kind.as_str()),
+        (own[1].changes, own[1].kind.as_str()),
         (Some(1), "Modified")
     );
-    assert_eq!((own[1].changes, own[1].kind.as_str()), (Some(1), "Added"));
+    assert_eq!((own[0].changes, own[0].kind.as_str()), (Some(1), "Added"));
     assert!(
         own[2]
             .trouble
@@ -490,7 +495,7 @@ pub(super) async fn exercise(
     draw(cx, "multi-diff-group");
     // What the extension hears of the tab.
     view.read_with(cx, |app, _| app.execute("changes.tab"));
-    let heard = "The tab has was:/src/api.ts mem:/src/api.ts, was:/src/live.ts live:/live.ts";
+    let heard = "The tab has was:/src/api.ts mem:/src/api.ts, was:/src/live.ts live:/src/live.ts";
     settle!(|app: &Workbench, _: &App| app.output.iter().any(|line| line.contains(heard)));
     // Its document changes, then its group does.
     view.read_with(cx, |app, _| app.execute("changes.edit"));

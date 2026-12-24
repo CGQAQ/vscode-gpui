@@ -881,6 +881,17 @@ impl Workbench {
         tabs.position(|tab| matches!(tab, Tab::Diff(_, own) if *own == id))
     }
 
+    /// Another editor is in front, and a list of files that has the keyboard
+    /// keeps it.
+    fn activate_below_list(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let list = self.focused_contents(w);
+        let list = list.map(|page| page.contents.focus.clone());
+        self.activate(ix, w, cx);
+        if let Some(list) = list {
+            w.focus(&list, cx);
+        }
+    }
+
     /// Keep the editors of the comparisons on the screen in line with them.
     pub(in crate::workbench) fn sync_right_sides(
         &mut self,
@@ -897,7 +908,7 @@ impl Workbench {
             // The editor came after the tab.
             cx.defer_here(w, |app, w, cx| {
                 if app.misses_editor() {
-                    app.activate(app.front_index(), w, cx);
+                    app.activate_below_list(app.front_index(), w, cx);
                 }
             });
         }
@@ -1044,7 +1055,7 @@ impl Workbench {
             self.active = ix;
             cx.defer_here(w, move |app, w, cx| {
                 if let Some(ix) = app.seat_index(seat).filter(|ix| *ix == app.active) {
-                    app.activate(ix, w, cx);
+                    app.activate_below_list(ix, w, cx);
                 }
             });
         }

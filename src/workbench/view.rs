@@ -406,7 +406,11 @@ fn button_base(id: &'static str, text: &'static str, cx: &gpui::App) -> Stateful
         .child(say(text))
 }
 /// Give it a name with `says`, or a screen reader has nothing to read.
-fn list_row(ix: usize, selected: bool, colors: theme::Palette) -> Stateful<Div> {
+pub(in crate::workbench) fn list_row(
+    ix: usize,
+    selected: bool,
+    colors: theme::Palette,
+) -> Stateful<Div> {
     row()
         .id(ix)
         .role(Role::TreeItem)
@@ -2974,6 +2978,7 @@ impl Workbench {
                         Resize::Minimap(drag) => minimap::drag(this, drag, e.position.y, cx),
                         Resize::Halves(tab) => this.drag_halves(tab, e.position),
                         Resize::Sides(drag) => this.drag_comparison(drag, e.position.x),
+                        Resize::Contents(drag) => this.drag_contents(drag, e.position.x, cx),
                         Resize::Center(mut drag) => {
                             this.centered.state = drag.update(
                                 f32::from(e.position.x),
@@ -3057,9 +3062,10 @@ impl Workbench {
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| match this.resizing.take() {
-                    Some(Resize::Center(_) | Resize::Minimap(_)) => cx.notify(),
                     Some(Resize::Peek(_)) => this.keep_peek_layout(cx),
-                    _ => {}
+                    Some(Resize::Contents(_)) => this.keep_contents_width(false, cx),
+                    Some(_) => cx.notify(),
+                    None => {}
                 }),
             )
     }

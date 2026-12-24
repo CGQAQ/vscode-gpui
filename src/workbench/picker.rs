@@ -1338,6 +1338,7 @@ impl Workbench {
             || self.changes_key(event, window, cx)
             || self.repositories_key(event, window, cx)
             || self.graph_key(event, window, cx)
+            || self.contents_key(event, window, cx)
             || self.search_key(event, window, cx)
             || self.filter_key(event, window, cx)
             || self.shelves_key(event, window, cx)

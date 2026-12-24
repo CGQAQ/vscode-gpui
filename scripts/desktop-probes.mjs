@@ -540,6 +540,8 @@ export const probes = [
     'Verified moved code in comparisons: arrows between both sides, the block with the cursor, comparing one block alone, the ways back, hidden lines, one column, and lists of files.'],
   ['editor', 'DIFF_SPLIT', 'smoke/diff_split.rs',
     'Verified the line between the sides of a comparison: dragging it, with and without an editor, its limits, the double click, wrapped lines, the next comparisons of a group, and lists of files.'],
+  ['editor', 'FILE_LIST', 'smoke/file_list.rs',
+    'Verified the list of files beside their changes: its order, rows, keys, mouse, tree, sides, width and help, and one column that stays during a drag.'],
   ['editor', 'DIFF_VIEWER', 'smoke/diff_viewer.rs',
     'Verified the Accessible Diff Viewer: its groups, lines, keys and buttons, signals and names for a screen reader, the way back to both sides, and lists of files and changes of Git.'],
   ['editor', 'MULTI_DIFF', 'smoke/multi_diff.rs',

@@ -400,6 +400,9 @@ impl Workbench {
                                 Some(Resize::Sides(drag)) => {
                                     app.drag_comparison(drag, event.position.x);
                                 }
+                                Some(Resize::Contents(drag)) => {
+                                    app.drag_contents(drag, event.position.x, cx);
+                                }
                                 _ => return,
                             }
                             cx.notify();
@@ -412,6 +415,7 @@ impl Workbench {
                             app.drop_modal(room, cx);
                             match app.resizing.take() {
                                 Some(Resize::Peek(_)) => app.keep_peek_layout(cx),
+                                Some(Resize::Contents(_)) => app.keep_contents_width(false, cx),
                                 Some(_) => cx.notify(),
                                 None => {}
                             }

@@ -108,6 +108,8 @@ impl Workbench {
             return Topic::Debug;
         } else if in_changes {
             return Topic::Changes;
+        } else if self.focused_contents(w).is_some() {
+            return Topic::Files;
         } else if self.active_merge().is_some() {
             return Topic::Merge;
         }

@@ -187,7 +187,7 @@ test('files that use a file, the source of a definition and sorted imports have 
     write('two.ts', "import { one } from './one';\nconsole.log(one);\n");
     write('three.ts', "import './one';\n");
     box(write);
-  });
+  }, {}, resolve('test/references-setting-fixture'));
   const doc = edit('one.ts', readFileSync(join(root, 'one.ts'), 'utf8'), pos(0, 10));
   await ask('hover', pos(0, 10));
   h.send({ type: 'explorerMenu', id: 1, path: doc.path, folder: false, root: false, languageId: 'typescript' });

@@ -123,8 +123,8 @@ test('contributed bases preempt built-in fallback and semantic tokens override t
   const doc = document(p, 'javascript', 'const value = scale(42);\n');
   h.send(doc);
   const spans = await highlight(h, doc, start, { line: 1, character: 0 });
-  assert.deepEqual(spans, [[0, 0, 6, color.keyword], [0, 6, 5, 'string'], [0, 11, 3, color.keyword],
-    [0, 14, 5, 'comment'], [0, 19, 5, color.keyword]]);
+  assert.deepEqual(spans, [[0, 0, 6, color.keyword], [0, 6, 5, color.string], [0, 11, 3, color.keyword],
+    [0, 14, 5, color.comment], [0, 19, 5, color.keyword]]);
   await h.stop();
 });
 
@@ -322,7 +322,7 @@ test('semantic tokens override injected runs and native syntax keeps surrounding
   const doc = document(p, 'javascript', text);
   h.send(doc);
   assert.deepEqual(await highlight(h, doc, start, { line: 0, character: text.length }),
-    [[0, 3, 5, 'string'], [0, 8, 5, 'type'], [0, 13, 5, 'comment']]);
+    [[0, 3, 5, color.string], [0, 8, 5, 'type'], [0, 13, 5, color.comment]]);
   await h.stop();
 });
 

@@ -103,6 +103,9 @@ impl Workbench {
             List::Changes => (0..self.changes.rows.len())
                 .map(|row| long(&self.change_name(row)))
                 .collect(),
+            List::Listed(page) => (self.multi_diff(page).into_iter())
+                .flat_map(|page| self.contents_widths(page))
+                .collect(),
             List::Tests => {
                 let items = self.testing.items.iter();
                 items

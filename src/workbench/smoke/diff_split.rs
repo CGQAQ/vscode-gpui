@@ -279,7 +279,7 @@ pub(super) async fn exercise(
         modified: Some(uri(new)),
         open: None,
     };
-    let files = vec![entry("one.txt", "two.txt"), entry("left.ts", "right.ts")];
+    let files = vec![entry("two.txt", "one.txt"), entry("left.ts", "right.ts")];
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             let opening = Opening {
@@ -291,6 +291,8 @@ pub(super) async fn exercise(
             app.show_multi_diff(opening, Default::default(), w, cx);
         })
         .unwrap();
+    // The changes get the place of the list of files.
+    run(cx, diff::many::contents::TOGGLE);
     wait_until!(view, cx, |app: &Workbench, _: &App| {
         app.active_multi_diff().is_some_and(|page| !page.busy())
     });
@@ -299,7 +301,7 @@ pub(super) async fn exercise(
     let listed = |cx: &mut AsyncApp| {
         view.read_with(cx, |app, _| {
             let page = app.active_multi_diff().unwrap();
-            ["two.txt", "right.ts"].map(|name| {
+            ["one.txt", "right.ts"].map(|name| {
                 let diff = page.text_of(name).expect("read");
                 (diff.split_line(), diff.halves())
             })

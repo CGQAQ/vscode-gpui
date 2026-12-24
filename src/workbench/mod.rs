@@ -1683,6 +1683,28 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "alt-shift-f5",
     ),
     (
+        diff::many::contents::TOGGLE,
+        "Multi Diff Editor: Toggle Files",
+        "",
+    ),
+    (
+        diff::many::contents::FOCUS,
+        "Multi Diff Editor: Focus File List",
+        "",
+    ),
+    (
+        diff::many::contents::AS_LIST,
+        "Multi Diff Editor: View as List",
+        "",
+    ),
+    (
+        diff::many::contents::AS_TREE,
+        "Multi Diff Editor: View as Tree",
+        "",
+    ),
+    (diff::many::contents::LEFT, "Multi Diff Editor: Left", ""),
+    (diff::many::contents::RIGHT, "Multi Diff Editor: Right", ""),
+    (
         diff::many::commands::COLLAPSE_ALL,
         "Multi Diff Editor: Collapse All Diffs",
         "",
@@ -6885,6 +6907,8 @@ enum Resize {
     Halves(u64),
     /// Between the sides of a comparison.
     Sides(diff::sash::Drag),
+    /// Between the changes of several files and their list.
+    Contents(diff::many::contents::Drag),
     DebugToolbar {
         offset_x: f32,
         offset_y: f32,
@@ -7304,6 +7328,7 @@ impl Workbench {
         let developer = developer::Developer::new();
         bound::settle(window, cx);
         toolbars::init(cx);
+        diff::many::contents::init(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let query = cx.new(|cx| InputState::new(window, cx));

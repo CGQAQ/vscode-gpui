@@ -3,7 +3,7 @@ use super::*;
 use host::Preference;
 
 /// Each hint for a screen reader with the end of its key.
-const HINTS: [(&str, &str, &str); 15] = [
+const HINTS: [(&str, &str, &str); 16] = [
     (
         "terminal",
         "Terminal",
@@ -64,6 +64,11 @@ const HINTS: [(&str, &str, &str); 15] = [
         "sourceControl",
         "Source Control",
         "that there is help for Source Control when you go to it",
+    ),
+    (
+        "multiDiffEditorFileList",
+        "Changed Files",
+        "that there is help for the list beside the changes of several files when you go to it",
     ),
     (
         "find",
@@ -155,6 +160,7 @@ fn every_topic_has_a_row_for_its_hints() {
         Topic::Debug,
         Topic::Comments,
         Topic::Changes,
+        Topic::Files,
         Topic::Search,
         Topic::Find,
         Topic::Shortcuts,

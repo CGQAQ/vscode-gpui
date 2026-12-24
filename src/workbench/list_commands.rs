@@ -115,6 +115,8 @@ pub(super) enum List {
     Tests,
     /// The changes in Source Control.
     Changes,
+    /// The files beside their changes, in the tab with this number.
+    Listed(u64),
 }
 
 /// A row, whatever it shows.
@@ -246,6 +248,8 @@ impl Workbench {
             Some(List::Tests)
         } else if self.changes.focus.is_focused(w) && self.side_visible(Sidebar::Git) {
             Some(List::Changes)
+        } else if let Some(page) = self.focused_contents(w) {
+            Some(List::Listed(page.id))
         } else {
             self.focused_tree(w).map(List::Tree)
         }
@@ -272,6 +276,7 @@ impl Workbench {
                 self.view_locations.panes.focus(id)?.body.clone()
             }
             List::Changes => self.changes.focus.clone(),
+            List::Listed(page) => self.multi_diff(page)?.contents.focus.clone(),
             List::Extensions(shelf) => self.gallery.shelves.focus(shelf).body.clone(),
             List::Tests => self.test_tree.focus.clone(),
         })
@@ -291,6 +296,8 @@ impl Workbench {
             List::Tree(ix) => (self.trees.get(ix))
                 .and_then(|(tree, _)| tree.rows.get(row).map(|row| row.depth as usize)),
             List::Changes => self.changes.rows.get(row).map(|row| row.depth),
+            List::Listed(page) => (self.multi_diff(page))
+                .and_then(|page| self.contents_rows(page).get(row).map(|row| row.depth)),
             List::Tests => self.testing.items.get(row).map(|item| item.depth),
             List::Editors | List::Timeline | List::Calls | List::Extensions(_) => None,
         };
@@ -402,6 +409,11 @@ impl Workbench {
                 let lines = lines.map(|row| line(row.depth, row.open));
                 (lines.collect(), self.changes.position())
             }
+            List::Listed(page) => {
+                let (lines, at) = self.contents_lines(page);
+                let lines = lines.into_iter().map(|(depth, open)| line(depth, open));
+                (lines.collect(), at)
+            }
         }
     }
 
@@ -420,6 +432,7 @@ impl Workbench {
             List::Crumbs => &self.crumbs.list.as_ref()?.scroll,
             List::Tree(ix) => &self.trees.get(ix)?.1,
             List::Changes => &self.changes.scroll,
+            List::Listed(page) => &self.multi_diff(page)?.contents.scroll,
             List::Tests => &self.test_tree.scroll,
         })
     }
@@ -457,6 +470,7 @@ impl Workbench {
             List::Tree(ix) => self.go_in_tree(ix, row, false),
             List::Tests => self.select_test(row),
             List::Changes => self.changes.select(row),
+            List::Listed(page) => self.go_in_contents(page, row),
         }
         if let Some(scroll) = self.scroll_of(list) {
             scroll.scroll_to_item(row, ScrollStrategy::Nearest);
@@ -499,6 +513,7 @@ impl Workbench {
                     self.test_action("toggle", Some(&id), cx);
                 }
                 List::Changes => self.turn_changes(row, cx),
+                List::Listed(page) => self.turn_contents(page, row, cx),
                 _ => {}
             }
         }
@@ -565,6 +580,7 @@ impl Workbench {
             List::Tree(_) => self.tree_key(&event, w, cx),
             List::Tests => self.test_key(&event, w, cx),
             List::Changes => self.changes_key(&event, w, cx),
+            List::Listed(_) => self.contents_key(&event, w, cx),
             List::Timeline => {
                 self.timeline_key(&event, w, cx);
                 true
@@ -624,7 +640,12 @@ impl Workbench {
     fn open_line(&mut self, list: List, row: usize, w: &mut Window, cx: &mut Context<Self>) {
         let focus = w.focused(cx);
         match list {
-            List::Files | List::Editors | List::Search | List::Extensions(_) | List::Tests => {
+            List::Files
+            | List::Editors
+            | List::Search
+            | List::Extensions(_)
+            | List::Tests
+            | List::Listed(_) => {
                 self.press_in_list(list, "space", w, cx);
             }
             List::Outline => {

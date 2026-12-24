@@ -20,7 +20,7 @@ const ARROW: f32 = 16.;
 fn edge(list: List) -> f32 {
     match list {
         List::Files | List::Outline => 10.,
-        List::Changes | List::Tests => 4.,
+        List::Changes | List::Tests | List::Listed(_) => 4.,
         _ => 8.,
     }
 }

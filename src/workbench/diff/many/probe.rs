@@ -37,6 +37,32 @@ pub(in crate::workbench) enum Spot {
     Viewer(usize),
 }
 
+impl Workbench {
+    /// The rows of the list: `>` for the cursor, `*` for the file in sight,
+    /// `+` for a closed and `-` for an open folder.
+    pub fn listed_files(&self) -> Vec<String> {
+        let Some(page) = self.active_multi_diff() else {
+            return vec![];
+        };
+        let rows = self.contents_rows(page);
+        let rows = rows.iter().filter_map(|row| {
+            let place = page.place_of(row)?;
+            let cursor = if page.has_cursor(&place) { '>' } else { ' ' };
+            let current = if page.is_current(&place) { '*' } else { ' ' };
+            let name = match row.open {
+                Some(true) => format!("-{}", row.names),
+                Some(false) => format!("+{}", row.names),
+                None => {
+                    let kind = page.list.files[row.item].entry.kind();
+                    format!("{} {}", page.name(row.item), kind.letter().0)
+                }
+            };
+            Some(format!("{cursor}{current}{}{name}", "  ".repeat(row.depth)))
+        });
+        rows.collect()
+    }
+}
+
 impl Page {
     fn name(&self, ix: usize) -> String {
         document::name(Path::new(path_of(self.list.files[ix].entry.uri())))
@@ -157,6 +183,12 @@ impl Page {
         let origin = view.origin;
         (y > 0. && y < f32::from(view.size.height))
             .then(|| (f32::from(origin.x) + x, f32::from(origin.y) + y))
+    }
+
+    /// Where the rows of the list of files are, if it is shown.
+    pub fn listed(&self) -> Option<gpui::Bounds<Pixels>> {
+        let shown = self.contents.shown.get();
+        shown.then(|| self.contents.scroll.0.borrow().base_handle.bounds())
     }
 
     pub fn middle(&self) -> gpui::Point<Pixels> {

@@ -8,6 +8,8 @@ Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl** and **
 
 A comparison has two columns when its editor is wider than 900 pixels. In narrower ones, removed lines are above the added ones. The **…** button in the header has a menu to choose **Inline**, **Side by Side** or **Automatic**. **Compare: Toggle Inline View** switches between them.
 
+A comparison with one column keeps it while you drag an edge to make it wider, so that the lines stay below the pointer. The menu then shows **Inline (Temporary)**. Choose **Automatic** to get two columns, or make the editor narrow again.
+
 Drag the line between the columns to give one side more space. Each side keeps at least 100 pixels. A double-click on the line puts it back in the middle. The next comparisons in the same group of editors have it at the same place until you restart.
 
 | Setting | Default | What it does |
@@ -149,6 +151,18 @@ Files are read when they come into sight, so a list can have thousands of them. 
 - The list follows edits in other tabs and changes by other programs. **Save** saves all files of the list that have unsaved edits, and **File: Revert File** takes the edits of all of them back.
 
 Pictures and other data have a button that opens a comparison of their own. The tab opens again after a restart.
+
+### The list of files
+
+The files stand in a list beside their changes, each with the letter of what happened to it. The changes have the same order, and the list marks the file that you see.
+
+- Click a file to go to its changes. A double click also puts the cursor there.
+- **Multi Diff Editor: Focus File List** goes to the list with the keyboard. The arrow keys, **Home**, **End** and typed letters choose a file. **Space** shows its changes, and **Enter** goes to them.
+- **Alt+F1** in the list opens its help.
+- **Toggle Files** at the end of the toolbar hides the list or shows it again. The arrow beside it has a menu to choose **View as List** or **View as Tree**, which shows the folders, and **Left** or **Right**.
+- Drag the edge of the list to change its width. A double click on the edge takes the usual one.
+
+These choices count for all such tabs and all windows of a profile.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

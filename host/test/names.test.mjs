@@ -7,7 +7,7 @@ import test from 'node:test';
 
 const NAMES = /^(named|ticked|link|tab|says|rows|role|aria_label)$/;
 // The arrow of a row and a mark that belongs to it: the row says what they show.
-const PARTS = ['chevron', 'problem-places', 'refactor-fold', 'artifact-twistie', 'repository-twistie', 'test-arrow'];
+const PARTS = ['chevron', 'problem-places', 'refactor-fold', 'artifact-twistie', 'repository-twistie', 'test-arrow', 'contents-fold'];
 // A row that gets its name where its list is made, and free space of a bar.
 const OTHERS = ['breakpoint-row', 'tab-space'];
 // The editor for changes of several files. These still need names.

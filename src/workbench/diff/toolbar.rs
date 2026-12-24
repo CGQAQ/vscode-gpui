@@ -274,10 +274,10 @@ impl DiffEditor {
                     .on_click(self.on_command(id, cx)),
             );
         }
-        let narrow = self.narrow();
+        let (narrow, kept) = (self.narrow(), self.keeps_column());
         let more = button(("diff-more", key), "Diff View", MORE, 22., colors);
         tools.push(more.on_click(cx.listener(move |_, _, w, cx| {
-            menu(NativeMenu::new(), options, narrow).show(w.mouse_position(), w, cx);
+            menu(NativeMenu::new(), options, narrow, kept).show(w.mouse_position(), w, cx);
         })));
         tools
     }
@@ -378,7 +378,7 @@ impl DiffEditor {
     }
 }
 
-pub(super) fn menu(menu: NativeMenu, options: Options, narrow: bool) -> NativeMenu {
+pub(super) fn menu(menu: NativeMenu, options: Options, narrow: bool, kept: bool) -> NativeMenu {
     let item = |menu: NativeMenu, title: &str, on: bool, id| {
         menu.menu_with_check(title.to_owned(), on, Box::new(crate::workbench::Cmd(id)))
     };
@@ -393,9 +393,13 @@ pub(super) fn menu(menu: NativeMenu, options: Options, narrow: bool) -> NativeMe
         } else {
             "Automatic (Currently Side by Side)"
         },
-        automatic,
+        automatic && !kept,
         ids::AUTOMATIC,
     );
+    // It only tells, so there is nothing to run.
+    if kept {
+        menu = menu.menu_with_check("Inline (Temporary)", true, Box::new(gpui::NoAction));
+    }
     menu = menu.separator();
     item(
         menu,

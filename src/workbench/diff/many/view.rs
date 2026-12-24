@@ -78,6 +78,11 @@ impl Look {
         if self.cards { 1. } else { 0. }
     }
 
+    /// The part of the width that the lines don't have.
+    fn beside(self) -> f32 {
+        self.left + self.right + 2. * self.edge()
+    }
+
     fn height(self, file: &File) -> f32 {
         if file.collapsed.get() {
             return self.head;
@@ -131,9 +136,10 @@ impl Workbench {
         let options = options.compact(&self.settings, path.as_deref(), language);
         state.options.set(diff.fitting(options));
         let width = f32::from(list.track.view.get().size.width);
-        let width = width - look.left - look.right - 2. * look.edge();
-        state.width.set(px(width));
+        state.width.set(px(width - look.beside()));
         state.split.set(file.split.get());
+        state.steady.replace(list.steady.clone());
+        state.settle();
         diff.compare_again(cx);
         if state.sync_moves() {
             let row = state.cursor_row();
@@ -333,9 +339,21 @@ impl Workbench {
         let list = &page.list;
         let track = &list.track;
         let look = self.multi_diff_look();
+        let choices = self.file_choices(cx);
+        if choices.view != list.mode {
+            // Another window made this choice, or it has another profile now.
+            let app = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = app.update(cx, |app, cx| app.arrange_files(cx));
+            });
+        }
         if track.view.get().size.width <= px(0.) {
             // The next frame knows better.
-            let area = size(px(width.max(300.)), px(600.));
+            let beside = match choices.hidden {
+                true => 0.,
+                false => choices.width(width),
+            };
+            let area = size(px((width - beside).max(300.)), px(600.));
             track
                 .view
                 .set(gpui::Bounds::new(point(px(0.), px(0.)), area));
@@ -398,8 +416,8 @@ impl Workbench {
             .id(("many-files", page.id))
             .relative()
             .flex_1()
-            .min_h_0()
-            .w_full()
+            .min_w_0()
+            .h_full()
             .overflow_hidden()
             .track_focus(&page.focus)
             .on_key_down(cx.listener(Self::multi_diff_key))
@@ -434,7 +452,7 @@ impl Workbench {
             .size_full()
             .bg(rgb(back.unwrap_or(colors.editor)))
             .child(self.multi_diff_bar(page, cx))
-            .child(body)
+            .child(self.beside_contents(page, body, width, cx))
     }
 
     /// All files have the line between their sides at the same place, unless
@@ -457,11 +475,16 @@ impl Workbench {
         again: bool,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let track = page.list.track.clone();
+        let (track, steady) = (page.list.track.clone(), page.list.steady.clone());
+        let beside = self.multi_diff_look().beside();
+        steady.hold(self.resizing.is_some());
         let owner = cx.weak_entity();
         gpui::canvas(
             move |bounds, w, _| {
-                if track.view.replace(bounds).size != bounds.size || again {
+                let last = track.view.replace(bounds).size;
+                let widths = [last, bounds.size].map(|size| f32::from(size.width) - beside);
+                steady.measure(widths, w.viewport_size(), std::time::Instant::now());
+                if last != bounds.size || again {
                     w.on_next_frame(move |_, cx| {
                         let _ = owner.update(cx, |_, cx| cx.notify());
                     });
@@ -492,7 +515,7 @@ impl Workbench {
         let synced = self.syncs_splits();
         let options = page.list.chosen().map(|diff| {
             let options = diff.state.options.get();
-            (diff.version, options, diff.narrow())
+            (diff.version, options, diff.narrow(), diff.keeps_column())
         });
         super::super::row()
             .h(px(30.))
@@ -527,7 +550,7 @@ impl Workbench {
             ))
             .child(tool(commands::NEXT, "Go to Next Change", toolbar::NEXT, cx))
             .child(tool(fold, title, glyph, cx))
-            .when_some(options, |bar, (version, options, narrow)| {
+            .when_some(options, |bar, (version, options, narrow, kept)| {
                 let ignored = options.rules.ignore_trim_whitespace;
                 let id = super::super::commands::WHITESPACE;
                 bar.child(
@@ -554,7 +577,7 @@ impl Workbench {
                         colors,
                     )
                     .on_click(cx.listener(move |_, _, w, cx| {
-                        let menu = toolbar::menu(NativeMenu::new(), options, narrow);
+                        let menu = toolbar::menu(NativeMenu::new(), options, narrow, kept);
                         let menu = match options.side_by_side {
                             true => menu.menu_with_check(
                                 "Resize All Diffs Together",
@@ -567,6 +590,7 @@ impl Workbench {
                     })),
                 )
             })
+            .child(self.contents_buttons(page, cx))
     }
 
     fn change_card(
@@ -882,22 +906,7 @@ impl Workbench {
             let hover = color("list.hoverBackground", back, colors.hover);
             (if active { chosen } else { back }, hover)
         };
-        let (letter, tint) = match kind {
-            Kind::Added => (
-                "A",
-                Some(("gitDecoration.addedResourceForeground", colors.added)),
-            ),
-            Kind::Deleted => (
-                "D",
-                Some(("gitDecoration.deletedResourceForeground", 0xef7777)),
-            ),
-            Kind::Renamed => (
-                "R",
-                Some(("gitDecoration.modifiedResourceForeground", colors.modified)),
-            ),
-            Kind::Modified => ("", None),
-        };
-        let tint = tint.map(|(name, other)| color(name, colors.editor, other));
+        let mark = (kind != Kind::Modified).then(|| (kind.letter().0, kind.tint(cx)));
         let (path, folder) = self.change_label(entry.uri());
         let icon = document::language(&path);
         let icon = self.file_icons.file(&path, icon, cx);
@@ -1025,7 +1034,7 @@ impl Workbench {
                     }),
             )
             .children(old.map(|(path, folder)| label(&path, &folder, true)))
-            .when_some(tint, |s, tint| {
+            .when_some(mark, |s, (letter, tint)| {
                 s.child(
                     div()
                         .flex_shrink_0()
@@ -1067,7 +1076,7 @@ impl Workbench {
     }
 
     /// The path of a side for its icon, and its folder in the workspace.
-    fn change_label(&self, uri: &str) -> (PathBuf, String) {
+    pub(super) fn change_label(&self, uri: &str) -> (PathBuf, String) {
         let Some(path) = super::super::commands::place(uri) else {
             let path = PathBuf::from(path_of(uri));
             let folder = path.parent().map(|folder| folder.to_string_lossy());
@@ -1130,6 +1139,7 @@ impl Page {
             true => item(menu, "Expand All Diffs", commands::EXPAND_ALL),
             false => item(menu, "Collapse All Diffs", commands::COLLAPSE_ALL),
         };
+        let menu = item(menu, "Toggle Files", contents::TOGGLE);
         match self.is_stash() {
             true => (stash_tab::COMMANDS.into_iter())
                 .fold(menu.separator(), |menu, (id, title)| item(menu, title, id)),
