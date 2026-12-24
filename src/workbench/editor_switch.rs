@@ -191,6 +191,9 @@ impl Workbench {
         {
             return;
         }
+        if self.step_live(previous, cx) {
+            return;
+        }
         let count = self.choices.len();
         if count > 0 {
             // A rename prompt also lets the user cycle back to their typed text.

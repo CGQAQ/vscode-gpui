@@ -2,30 +2,13 @@ import { basename } from 'node:path';
 import { extendSelection, restoreSelection, selectAll, selectRow, topOf } from './tree-selection.mjs';
 import { treeMenus } from './tree-menus.mjs';
 import { treeDragOptions, treeDrags } from './tree-drag.mjs';
-import { codicon } from './extensions.mjs';
+import { picture } from './item-icons.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 
 const keys = new Set(['fold', 'selectAll', 'clear', 'collapseAll', 'collapseDeep']);
 
-const place = value => {
-  const uri = URI.revive(value);
-  return uri.scheme === 'file' ? uri.fsPath : uri.path;
-};
-
-/** An icon with a name, that of a file in the icon theme, or a picture of the extension. */
-function picture({ themeIcon, icon, iconDark, resourceUri, collapsibleState }) {
-  if (icon) {
-    const images = [icon, iconDark ?? icon].map(value => URI.revive(value));
-    return images.every(uri => uri.scheme === 'file') ? { picture: images.map(uri => uri.fsPath) } : undefined;
-  }
-  const kind = themeIcon?.id;
-  if (resourceUri && (!kind || kind === 'file' || kind === 'folder')) {
-    return { [(kind ? kind === 'folder' : collapsibleState) ? 'folder' : 'file']: place(resourceUri) };
-  }
-  const glyph = kind && codicon('$(' + kind + ')');
-  return glyph ? { glyph: { id: glyph.iconId, icon: glyph.icon, color: themeIcon.color?.id } } : undefined;
-}
+const iconOf = ({ themeIcon, icon, iconDark, resourceUri, collapsibleState }) => picture({
+  theme: themeIcon, images: icon && [icon, iconDark ?? icon], resource: resourceUri, folder: !!collapsibleState });
 
 // Items and converted command arguments live in the extension host. GPUI
 // receives only the current visible rows and returns opaque item handles.
@@ -117,7 +100,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
         rows.push({
           handle, menu: menu.index(item), branch, expanded, depth, resource: !!resourceUri, checked: checkbox?.isChecked,
           label: item.label?.label ?? basename(resourceUri?.path || handle), highlights: item.label?.highlights,
-          icon: picture(item),
+          icon: iconOf(item),
           description: typeof description === 'string' ? description : undefined,
           tooltip: typeof tooltip === 'string' ? tooltip : tooltip?.value,
           spoken: accessibilityInformation?.label,

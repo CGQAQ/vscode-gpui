@@ -61,13 +61,18 @@ impl Workbench {
                 StatusPart::Text { text } => {
                     label = label.child(div().min_w_0().truncate().child(text.clone()))
                 }
-                StatusPart::Icon { icon: ch, icon_id } => {
+                StatusPart::Icon {
+                    icon: ch,
+                    icon_id,
+                    spin,
+                } => {
                     if let Some(svg) = self
                         .product_icons
                         .lookup(icon_id)
                         .or_else(|| glyphs.get(ch).map(Vec::as_slice))
                     {
-                        label = label.child(icon(svg, 14., foreground));
+                        let picture = icon(svg, 14., foreground);
+                        label = label.child(if *spin { turning(picture) } else { picture });
                     }
                 }
             }

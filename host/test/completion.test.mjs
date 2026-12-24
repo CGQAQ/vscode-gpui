@@ -38,7 +38,7 @@ async function setup(t, text = 'const value = ans', position = pos(0, 17), langu
     }),
     dismiss: session => h.send({ type: 'dismissCompletion', session }),
     stats: () => { h.command('test.completionStats'); return h.message(); },
-    message: async () => (await h.next('message')).text,
+    message: async () => (await h.told()).text,
   };
 }
 

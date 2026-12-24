@@ -19,11 +19,12 @@ test('quick picks preserve initial checks and original item identity through sep
   const first = await h.next('pick');
   assert.equal(first.canPickMany, true);
   assert.deepEqual(first.items, [
-    { handle: 0, label: 'Alpha', picked: true },
+    { handle: 0, label: 'Alpha' },
     { handle: 2, label: 'Beta', group: 'Other' },
-    { handle: 3, label: 'Alpha', description: 'Another', picked: true },
+    { handle: 3, label: 'Alpha', description: 'Another', group: 'Other' },
   ]);
-  h.result(first, [3, 2, 2, 1, 98]);
+  assert.deepEqual(first.options.selectedRows, [0, 3]);
+  h.result(first, [2, 3]);
   assert.deepEqual(await h.message(), [2, 3]);
   run('pick');
   h.result(await h.next('pick'), []);
@@ -34,12 +35,12 @@ test('quick picks preserve initial checks and original item identity through sep
   run('pick');
   const pending = await h.next('pick');
   run('cancelPick');
-  assert.equal((await h.next('dismissPick')).requestId, pending.requestId);
+  for (let session; session !== pending.options.live.session;) ({ session } = await h.next('closeQuickInput'));
   assert.equal(await h.message(), 'pick dismissed');
   h.result(pending, [0]);
   run('pick', false);
   const single = await h.next('pick');
-  assert.equal(single.canPickMany, undefined);
+  assert.equal(single.canPickMany, false);
   h.result(single, 0);
   assert.equal(await h.message(), 0);
   await h.stop();
@@ -84,7 +85,7 @@ test('open and save dialogs use local URIs, folder flags, multiple selection and
   const open = await h.next('fileDialog');
   assert.deepEqual(open, {
     type: 'fileDialog', requestId: open.requestId, operation: 'open',
-    files: true, directories: true, multiple: true, defaultPath: root, filters,
+    files: true, directories: true, multiple: true, defaultPath: root, filters: [['Scripts', ['js', 'd.ts']]],
     title: 'Pick scripts', label: 'Import', types: ['js', 'd.ts'],
   });
   h.result(open, [file, other, root]);
@@ -96,14 +97,14 @@ test('open and save dialogs use local URIs, folder flags, multiple selection and
   assert.equal(save.operation, 'save');
   assert.equal(save.label, 'Export');
   assert.equal(save.defaultPath, destination);
-  assert.deepEqual(save.filters, { Text: ['txt'] });
+  assert.deepEqual(save.filters, [['Text', ['txt']]]);
   h.result(save, destination);
   assert.equal(await h.message(), destination);
   assert.equal(existsSync(destination), false);
   await h.stop();
 });
 
-test('dialog cancellation, default options, folder-only selection and mismatched files', async t => {
+test('dialog cancellation, default options, folder-only selection and files of other types', async t => {
   const { h, run, root, file } = await setup(t);
   run('dialog', 'open');
   const defaults = await h.next('fileDialog');
@@ -124,19 +125,15 @@ test('dialog cancellation, default options, folder-only selection and mismatched
   h.result(folder, [root]);
   assert.deepEqual(await h.message(), [root]);
 
+  // The filters only help to find a file.
   run('dialog', 'open', { filters: { Text: ['txt'] } });
   h.result(await h.next('fileDialog'), [file]);
-  assert.equal((await h.next('message')).level, 'warn');
-  assert.equal(await h.message(), null);
+  assert.deepEqual(await h.message(), [file]);
 
   run('dialog', 'open', { filters: { All: ['*'] } });
   h.result(await h.next('fileDialog'), [file]);
   assert.deepEqual(await h.message(), [file]);
 
-  for (const defaultUri of ['untitled:Draft', 'file://remote/path']) {
-    run('dialog', 'save', { defaultUri });
-    assert.match((await h.message()).error, /local file URI/);
-  }
   await h.stop();
 });
 
@@ -215,7 +212,7 @@ test('status placement, theme colors, inline glyphs and revision-bound action ar
   assert.equal(right.background, 'statusBarItem.warningBackground');
   assert.deepEqual(right.parts, [
     { text: 'A ' }, { icon: '\ueab2', iconId: 'check' },
-    { text: ' B ' }, { icon: '\ueb37', iconId: 'refresh' },
+    { text: ' B ' }, { icon: '\ueb37', iconId: 'refresh', spin: true },
     { text: '$(add) ' }, { icon: '\ueab2', iconId: 'check' },
   ]);
   assert.ok(!JSON.stringify(right).includes('status argument'));

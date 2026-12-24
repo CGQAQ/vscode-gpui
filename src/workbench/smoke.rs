@@ -1286,6 +1286,7 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_QUICK_INPUT_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_LIVE_INPUT_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_EXTENSION_LISTS_PROBE").is_some()
     {
         launch.extensions =
             vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("host/test/quick-input-fixture")];
@@ -2171,6 +2172,8 @@ mod extension_editing_probe;
 mod extension_filters_probe;
 #[path = "smoke/extension_find.rs"]
 mod extension_find_probe;
+#[path = "smoke/extension_lists.rs"]
+mod extension_lists_probe;
 #[path = "smoke/extension_needs.rs"]
 mod extension_needs_probe;
 #[path = "smoke/extension_page.rs"]
@@ -3365,6 +3368,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_WINDOW_COLORS_PROBE").is_some() {
         window_colors_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_LISTS_PROBE").is_some() {
+        extension_lists_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_FILE_DIALOGS_PROBE").is_some() {
@@ -5010,9 +5017,10 @@ async fn exercise(
             && app.selected == 1
             && app.choices.len() == 3);
         draw(cx, "live-picker");
-        // Both labels match. The initial focus on Beta must yield to Alpha.
+        // Both labels match. In a list with boxes, no row is active then.
         key(cx, "a");
-        wait_for!(|app: &Workbench, _: &App| app.selected == 0 && app.choices.len() == 3);
+        wait_for!(|app: &Workbench, _: &App| app.selected == 3 && app.choices.len() == 3);
+        key(cx, "down");
         key(cx, "down");
         key(cx, "space");
         key(cx, "enter");
@@ -5038,7 +5046,6 @@ async fn exercise(
         view.read_with(cx, |app, _| app.execute("quick.testLiveBox"));
         wait_for!(|app: &Workbench, cx: &App| app.live_input().is_some()
             && app.query.read(cx).selected_range() == (0..3));
-        key(cx, "enter");
         key(cx, "x");
         wait_for!(|app: &Workbench, _: &App| app
             .picker
@@ -5074,6 +5081,9 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_QUICK_INPUT_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.quick-input-test"));
         view.read_with(cx, |app, _| app.execute("quick.testInput"));
+        wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+        draw(cx, "");
+        key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app
             .picker
             .as_ref()
@@ -5083,7 +5093,6 @@ async fn exercise(
         view.read_with(cx, |app, cx| {
             assert_eq!(app.query.read(cx).selected_range(), 4..7)
         });
-        key(cx, "enter");
         draw(cx, "input-validation");
         key(cx, "x");
         key(cx, "enter");

@@ -94,6 +94,10 @@ test('a rejected quick pick item promise leaves no stale picker and a later sele
     const choice = await v.window.showQuickPick(['retry']);
     v.window.showInformationMessage(JSON.stringify([error, choice]));
   });
+  // It is open while its rows are on their way.
+  const failed = await h.next('pick');
+  assert.deepEqual(failed.items, []);
+  assert.equal((await h.next('closeQuickInput')).session, failed.options.live.session);
   const picker = await h.next('pick');
   assert.deepEqual(picker.items.map(item => item.label), ['retry']);
   h.result(picker, picker.items[0].handle);

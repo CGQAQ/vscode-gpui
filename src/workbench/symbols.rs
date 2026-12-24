@@ -220,12 +220,12 @@ impl Workbench {
             return;
         }
         self.input_changed(cx);
-        let query = self.query.read(cx).value();
-        if let Some(live) = self.live_input() {
-            self.quick_event(live, "value", json!(query.as_ref()));
-        }
         if !self.quick_typed(window, cx) {
             self.filter(cx);
+        }
+        if let Some(live) = self.live_input() {
+            let query = self.query.read(cx).value();
+            self.quick_event(live, "value", json!(query.as_ref()));
         }
     }
 }

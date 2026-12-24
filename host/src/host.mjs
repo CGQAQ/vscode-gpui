@@ -148,7 +148,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'codeActionList', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git', 'extensionRequest'];
+    const interactive = ['message', 'saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'codeActionList', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git', 'extensionRequest'];
     const browserPrompt = message.type === 'browserTab' && ['open', 'attach'].includes(message.op);
     const timer = interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
@@ -215,7 +215,8 @@ const docs = createDocuments({ fileChoice, trusted: () => trust.service.$request
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const encodings = workspaceEncodings({ init, docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
-  provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id) });
+  provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id),
+  files: () => docs.services.MainThreadFileSystem });
 const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.service.$requestWorkspaceTrust() });
 const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, configuration,
   extensions: init.extensions.allExtensions, newSource: parent => new CancellationTokenSource(parent) });
@@ -739,6 +740,8 @@ async function execute(id, args = [], current) {
       : Array.isArray(args[0]) ? args[0].map(inside) : inside(args[0]);
     // Commands of Git take a repository first, and then a branch or a commit.
     const text = id.startsWith('git.') ? args.slice(1).find(value => typeof value === 'string') : undefined;
+    // A command for lists may follow the one that opens a list.
+    await ui.listsReady();
     const { ok } = await request({ type: 'nativeCommand', id, arg, text });
     const uris = [args[0]].flat().map(revive).filter(Boolean);
     if (!ok && resetsContainer(id)) throw new Error('View container is unavailable: ' + id.slice(0, id.lastIndexOf('.')));

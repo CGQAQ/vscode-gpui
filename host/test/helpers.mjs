@@ -133,12 +133,28 @@ export async function launch(t, { dir, root, hosts, env, preload, handle }, ...e
   }
   const send = event => child.stdin.write(JSON.stringify(event) + '\n');
   const ready = await next('ready');
+  // Somebody chooses rows or types a text, and presses Enter. Without `ok` they press Escape.
+  function result(request, value, ok = true) {
+    const live = request.options?.live;
+    if (!live) return send({ type: 'result', requestId: request.requestId, ok, value });
+    const tell = (action, value) => send({ type: 'quickInput', ...live, action, value });
+    if (!ok) return tell('hide');
+    if (typeof value === 'string') tell('value', value);
+    else if (Array.isArray(value)) tell('selection', value);
+    else tell('active', [value]);
+    tell('accept');
+  }
+  // Somebody reads it and closes it.
+  async function told() {
+    const event = await next('message');
+    if (event.requestId) result(event, null, false);
+    return event;
+  }
   return {
-    send, next, ready,
+    send, next, ready, result, told,
     pendingTypes: () => queue.map(event => event.type),
     command: id => send({ type: 'command', id, args: [] }),
-    result: (request, value, ok = true) => send({ type: 'result', requestId: request.requestId, ok, value }),
-    message: async () => JSON.parse((await next('message')).text),
+    message: async () => JSON.parse((await told()).text),
     async crash() {
       child.kill('SIGKILL');
       await exited;

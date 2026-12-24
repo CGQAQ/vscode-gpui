@@ -197,7 +197,17 @@ pub(super) async fn exercise(
     let install_unsigned = command("installUnsigned");
     // Nothing is sent before the first answer.
     let look_up = "Look up the extension?";
-    let asked = REQUESTS.load(Ordering::Relaxed);
+    // The list may still look for what was just installed.
+    let mut asked = REQUESTS.load(Ordering::Relaxed);
+    loop {
+        cx.background_executor()
+            .timer(Duration::from_millis(400))
+            .await;
+        let now = REQUESTS.load(Ordering::Relaxed);
+        if std::mem::replace(&mut asked, now) == now {
+            break;
+        }
+    }
     expect(cx, look_up, "Cancel");
     ask(cx, json!([install_unsigned, "remote.bare"]));
     wait_for!(|app: &Workbench, cx: &App| still(app) && says("done") && answers::done(cx));

@@ -15,13 +15,7 @@ fn item(handle: usize, label: String) -> PickItem {
     PickItem {
         handle,
         label,
-        picked: false,
-        description: None,
-        detail: None,
-        group: None,
-        glyph: None,
-        always_show: false,
-        buttons: vec![],
+        ..Default::default()
     }
 }
 

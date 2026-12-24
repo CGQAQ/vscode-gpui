@@ -2,7 +2,7 @@ import { realpathSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { marked } from './text-marks.mjs';
-import { statusParts } from './ui.mjs';
+import { statusParts } from './item-icons.mjs';
 import { welcomeLines } from './views-welcome.mjs';
 
 const many = value => Array.isArray(value) ? value : [];

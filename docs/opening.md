@@ -10,7 +10,7 @@ Images open in an [image preview](images.md), sound and videos in a [player](sou
 
 Dialogs for files start in the folder of the last file that you used, then in the workspace. When nothing is open, they start in the folder of `files.dialog.defaultPath`, or in your home folder. This setting works only in user settings.
 
-When you open files, the dialog of the system decides itself where it starts. Only the one for saving gets the folder. The list in the window always starts there.
+On macOS and Linux, the dialog of the system decides itself where it starts when you open files. Only the one for saving gets the folder. On Windows and in the list in the window, all dialogs start there.
 
 ## Choose files without the dialog of the system
 

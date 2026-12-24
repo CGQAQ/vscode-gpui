@@ -1025,8 +1025,8 @@ impl Workbench {
             Event::Output { text } => self.log(text),
             Event::OutputChannel(event)=>self.channel_event(event,window,cx),
             Event::ChannelAppend{id,offset,text}=>self.append_output(id,offset,text),
-            Event::Message { level, text, source } => {
-                self.extension_message(&level, text, source.map(Into::into), cx)
+            Event::Message { request_id, level, text, source } => {
+                self.extension_message(request_id, &level, text, source.map(Into::into), cx)
             }
             Event::LanguageStatus { revision, items } => self.language_status.replace(revision, items),
             Event::Status(entry) => self.update_status(*entry),
@@ -1227,9 +1227,6 @@ impl Workbench {
             }
             Event::RenameSuggestions { session, revision, names } => {
                 self.receive_rename_suggestions(session, revision, names, cx);
-            }
-            Event::InputValidated { id, revision, validation } => {
-                self.input_validated(id, revision, validation, window, cx);
             }
             Event::CloseQuickInput { session } => {
                 if self.live_input().is_some_and(|live| live.session == session) {

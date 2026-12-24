@@ -536,7 +536,7 @@ The [guide to files in Explorer](docs/explorer.md) lists the commands, shortcuts
 - [Paste or drop files](docs/explorer.md#copy-move-and-drop) from other programs.
 - [Copy paths, compare two files or open a terminal](docs/explorer.md#commands-for-a-file) in a folder.
 
-The [guide to lists and trees](docs/lists.md) has the keys that all lists share, and settings for what a click does in them.
+The [guide to lists and trees](docs/lists.md) has the keys that all lists share, and settings for what a click does in them. [Lists, questions and messages of extensions](docs/extension-ui.md) work as in VS Code.
 
 The [guide to breadcrumbs](docs/breadcrumbs.md) explains the row above the text. It leads to the folders of a file, the files beside it and the symbols in it.
 

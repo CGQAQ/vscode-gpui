@@ -101,9 +101,9 @@ const ownContainers = new Map([
 export function codicon(value) {
   const icon = typeof value === 'string' && ThemeIcon.fromString(value);
   if (!icon) return;
-  const iconId = icon.id.split('~')[0];
+  const [iconId, change] = icon.id.split('~');
   const code = getCodiconFontCharacters()[iconId] ?? registeredIcons.get(iconId);
-  if (Number.isInteger(code)) return { iconId, icon: String.fromCodePoint(code) };
+  if (Number.isInteger(code)) return { iconId, icon: String.fromCodePoint(code), ...change === 'spin' && { spin: true } };
 }
 
 // Only explicit roots enter this registry. Neither workspace files nor the

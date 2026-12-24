@@ -1,13 +1,17 @@
-import { choices, liveInputs, valueSelection } from './live-input.mjs';
+import { liveInputs } from './live-input.mjs';
+
+/** VS Code waits so long for more letters before it asks for a check. */
+const PAUSE = 100;
 
 // MainThreadQuickOpen owns native prompts. Extension objects and validator
 // functions stay with ExtHostQuickOpen in the Code - OSS process.
-export function createQuickInput({ request, ext, send }) {
-  const live = liveInputs({ ext, send });
+export function createQuickInput({ ext, send, folders }) {
+  const live = liveInputs({ ext, send, folders });
+  // Lists whose rows have not come yet.
   const waiting = new Map();
-  let focusedPick;
-  let nextInput = 0;
-  let current;
+  // A list that opens in a moment.
+  let opening;
+
   async function validate(value) {
     try {
       const result = await ext.ExtHostQuickOpen.$validateInput(value);
@@ -19,83 +23,92 @@ export function createQuickInput({ request, ext, send }) {
     }
   }
 
-  function validateInput({ id, revision, value }) {
-    const session = current;
-    if (!session || session.id !== id || typeof value !== 'string' ||
-        !Number.isSafeInteger(revision) || revision <= session.revision) return;
-    session.revision = revision;
-    session.value = value;
-    session.validation = validate(value);
-    session.validation.then(validation => {
-      if (session === current && revision === session.revision) {
-        send({ type: 'inputValidated', id, revision, validation });
-      }
+  /** Shows it, and closes it with the first answer or when nobody wants one any more. */
+  function ask(properties, token, events) {
+    // In VS Code, this one would be on the screen for a moment.
+    if (token?.isCancellationRequested) return live.leave();
+    return new Promise(resolve => {
+      const finish = answer => {
+        cancellation?.dispose();
+        if (input.close()) resolve(answer);
+      };
+      const input = live.open(properties, { $onDidHide: () => finish(), ...events(finish, () => input) });
+      const cancellation = token?.onCancellationRequested(() => finish());
+    });
+  }
+
+  async function pick(contents, options, token) {
+    // Rows that are there already come together with the list.
+    const soon = Promise.race([contents.catch(() => {}), new Promise(resolve => setImmediate(resolve))]);
+    const [early] = await (opening = Promise.all([soon, opening?.then(() => {})]));
+    const many = !!options.canPickMany;
+    const rows = items => ({ busy: false, items,
+      ...many && { selectedItems: items.filter(item => item.picked).map(item => item.handle) } });
+    return ask({
+      type: 'quickPick', title: options.title, placeholder: options.placeHolder, prompt: options.prompt, canSelectMany: many,
+      ignoreFocusOut: options.ignoreFocusLost, matchOnDescription: options.matchOnDescription, matchOnDetail: options.matchOnDetail,
+      ...early ? rows(early) : { busy: true },
+    }, token, (finish, input) => {
+      if (!early) contents.then(items => input().set(rows(items)), () => finish());
+      return {
+        $onDidChangeActive(_, [handle]) { if (handle !== undefined) ext.ExtHostQuickOpen.$onItemSelected(handle); },
+        $onDidChangeSelection(_, [handle]) { if (!many && handle !== undefined) finish(handle); },
+        $onDidAccept() {
+          const { activeItems: [active], selectedItems } = input().state;
+          if (many) finish(selectedItems);
+          else if (active !== undefined) finish(active);
+        },
+      };
     });
   }
 
   const service = {
     ...live.service,
-    // VS Code may start a picker before the extension's item promise resolves.
     async $show(instance, options, token) {
-      focusedPick = undefined;
-      let cancellation;
-      const items = await new Promise(resolve => {
-        waiting.set(instance, resolve);
-        cancellation = token.onCancellationRequested(() => resolve(undefined));
-      });
-      cancellation.dispose();
-      waiting.delete(instance);
-      if (!items || token.isCancellationRequested) return;
-      const many = options.canPickMany === true;
-      const rows = choices(items, many);
-      focusedPick = { instance, rows };
-      const { ok, value } = await request({
-        type: 'pick', title: options.title, placeholder: options.placeHolder || options.prompt,
-        items: rows, canPickMany: many || undefined,
-        options: { focusId: instance, matchDescription: !!options.matchOnDescription,
-          matchDetail: !!options.matchOnDetail, ignoreFocusOut: !!options.ignoreFocusLost },
-      }, token);
-      if (focusedPick?.instance === instance) focusedPick = undefined;
-      if (!ok) return;
-      if (!many) return rows.find(item => item.handle === value)?.handle;
-      if (!Array.isArray(value)) return;
-      // Handles index the original array, which can have gaps for separators.
-      const handles = new Set(value);
-      return rows.filter(item => handles.has(item.handle)).map(item => item.handle);
+      const contents = new Promise((resolve, reject) => waiting.set(instance, { resolve, reject }));
+      try { return await pick(contents, options, token); }
+      finally { waiting.delete(instance); }
     },
-    $setItems(instance, items) { waiting.get(instance)?.(items); },
-    $setError(instance) { waiting.get(instance)?.(undefined); },
+    $setItems(instance, items) { waiting.get(instance)?.resolve(items); },
+    $setError(instance, error) { waiting.get(instance)?.reject(error); },
     async $input(options = {}, hasValidator, token) {
-      // Code - OSS exposes only the latest validator. Never pass text from
-      // a superseded prompt into a new extension's callback.
-      const session = { id: ++nextInput, revision: 0 };
-      current = session;
-      try {
-        const { ok, value } = await request({
-          type: 'pick', title: options.title, placeholder: options.placeHolder,
-          initialValue: options.value, options: {
-            prompt: options.prompt, password: options.password,
-            selection: valueSelection(options.valueSelection), ignoreFocusOut: options.ignoreFocusOut,
-            validator: hasValidator ? session.id : undefined,
+      // It takes the place of a list that opens earlier.
+      await opening;
+      const { title, prompt, password, valueSelection, ignoreFocusOut } = options ?? {};
+      let checked = options?.value || '';
+      let result = hasValidator ? validate(checked) : undefined;
+      let timer;
+      const check = value => {
+        if (hasValidator && value !== checked) result = validate(checked = value);
+        return result;
+      };
+      return ask({
+        type: 'inputBox', title, prompt, password, valueSelection, ignoreFocusOut, placeholder: options?.placeHolder, value: checked,
+      }, token, (finish, input) => {
+        // Another text can be there when the answer comes.
+        const show = (value, found) => {
+          if (value === checked) input().set({ validationMessage: found?.message, severity: found?.severity ?? 0 });
+        };
+        const end = answer => {
+          clearTimeout(timer);
+          finish(answer);
+        };
+        return {
+          $onDidHide: () => end(),
+          $onDidChangeValue(_, value) {
+            if (!hasValidator) return;
+            clearTimeout(timer);
+            timer = setTimeout(async () => show(value, await check(value)), PAUSE);
           },
-        }, token);
-        if (!ok || session !== current || typeof value !== 'string') return;
-        if (hasValidator) {
-          const result = await (value === session.value ? session.validation : validate(value));
-          if (session !== current || result?.severity === 3) return;
-        }
-        return value;
-      } finally {
-        if (session === current) current = undefined;
-      }
+          async $onDidAccept() {
+            const { value } = input().state;
+            const found = await check(value);
+            if (found?.severity === 3) show(value, found);
+            else end(value);
+          },
+        };
+      });
     },
   };
-  function focusPick({ id, handle }) {
-    if (focusedPick?.instance === id && focusedPick.handle !== handle &&
-        focusedPick.rows.some(item => item.handle === handle)) {
-      focusedPick.handle = handle;
-      return ext.ExtHostQuickOpen.$onItemSelected(handle);
-    }
-  }
-  return { service, choose: live.choose, events: { validateInput, focusPick, quickInput: live.onEvent } };
+  return { service, choose: live.choose, open: live.open, ready: () => opening, events: { quickInput: live.onEvent } };
 }

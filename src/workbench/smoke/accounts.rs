@@ -167,6 +167,7 @@ pub(super) async fn exercise(
         assert_eq!(title.as_deref(), Some("Manage Trusted Extensions"));
         assert!(checked.as_ref().is_some_and(|checked| checked.len() == 1));
     });
+    key(cx, "down");
     key(cx, "space");
     draw(cx, "");
     key(cx, "enter");

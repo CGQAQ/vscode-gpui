@@ -165,8 +165,8 @@ test('a list of profiles answers with what was chosen', async t => {
   const { h, call } = await setup(t);
   h.command('more');
   assert.equal(await h.message(), 'added');
-  const rows = ({ items }) => items.map(({ group, label, description, picked, buttons }) =>
-    [group, label, description, !!picked, buttons?.map(button => button.tooltip)].map(value => value ?? null));
+  const rows = ({ items, options }) => items.map(({ handle, group, label, description, buttons }) =>
+    [group, label, description, options.selectedRows.includes(handle), buttons?.map(button => button.tooltip)].map(value => value ?? null));
   const configure = ['Update Test Configuration'];
   const act = (list, action, more) => h.send({ type: 'quickInput', ...list.options.live, action, ...more });
 
@@ -176,7 +176,7 @@ test('a list of profiles answers with what was chosen', async t => {
   assert.equal(list.canPickMany, false);
   assert.deepEqual(rows(list), [
     ['Run', 'Run', 'Results', false, null], ['Debug', 'Debug', 'Results', false, null],
-    ['Run', 'Zipped', 'More tests', false, configure], [null, 'Checked', 'More tests', false, null],
+    ['Run', 'Zipped', 'More tests', false, configure], ['Run', 'Checked', 'More tests', false, null],
     ['Debug', 'Slowly', 'More tests', false, null]]);
   assert.ok(list.items.every(item => item.alwaysShow));
   act(list, 'selection', { value: [list.items[3].handle] });
@@ -199,7 +199,7 @@ test('a list of profiles answers with what was chosen', async t => {
   // Only what a test can use. Nobody chose anything here.
   call('vscode.pickTestProfile', { onlyForTest: { controllerId: 'more', item: { extId: id('more', 'all'), tags: [] } } });
   list = await h.next('pick');
-  assert.deepEqual(rows(list), [['Run', 'Zipped', null, false, configure], [null, 'Checked', null, false, null]]);
+  assert.deepEqual(rows(list), [['Run', 'Zipped', null, false, configure], ['Run', 'Checked', null, false, null]]);
   act(list, 'hide');
   assert.equal(await h.message(), null);
 

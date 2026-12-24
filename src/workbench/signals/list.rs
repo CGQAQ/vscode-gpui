@@ -51,17 +51,12 @@ impl Workbench {
         let mut items: Vec<_> = rows
             .map(|row| PickItem {
                 handle: row.signal as usize,
-                glyph: None,
                 picked: self.signal_checked(row, way),
                 label: match row.by_user() {
                     true => format!("{} ({})", row.name, self.signal_value(row, way)),
                     false => row.name.to_owned(),
                 },
-                description: None,
-                detail: None,
-                group: None,
-                always_show: false,
-                buttons: vec![],
+                ..Default::default()
             })
             .collect();
         items.sort_by(|a, b| a.label.cmp(&b.label));

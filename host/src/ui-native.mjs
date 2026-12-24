@@ -1,7 +1,7 @@
 // The upstream extension host owns the public Clipboard, Dialog and Progress
 // APIs. Keep OS interaction on the native side of the workbench pipe.
-import { stat } from 'node:fs/promises';
-import { basename, isAbsolute } from 'node:path';
+import { isAbsolute } from 'node:path';
+import { providerDialog } from './provider-dialog.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { mnemonicButtonLabel } from 'vs/base/common/labels.js';
 
@@ -13,15 +13,6 @@ export const localProgressId = () => nextProgressId--;
 
 function local(path) {
   return typeof path === 'string' && isAbsolute(path) && !path.includes('\0');
-}
-
-function defaultPath(resource) {
-  if (resource === undefined) return;
-  const uri = URI.revive(resource);
-  if (uri?.scheme !== 'file' || uri.authority || !local(uri.fsPath)) {
-    throw new Error('File dialogs require a local file URI');
-  }
-  return uri.fsPath;
 }
 
 function fileFilters(filters = {}) {
@@ -40,21 +31,11 @@ function fileFilters(filters = {}) {
   }));
 }
 
-async function selected(path, options) {
-  if (!local(path)) return false;
-  const info = await stat(path).catch(() => undefined);
-  if (info?.isDirectory()) return options.directories;
-  if (!options.files || !info?.isFile()) return false;
-  const extensions = Object.values(options.filters).flat();
-  const name = basename(path).toLowerCase();
-  return !extensions.length || extensions.some(ext => ext === '*' || name.endsWith('.' + ext.toLowerCase()));
-}
-
 /** Views have no progress bar of their own. The status bar shows it for them. */
 const progressPlace = location => location === undefined || location === 10 ? 'window'
   : location === 15 ? 'notification' : 'view';
 
-export function createNativeUI({ ext, request, send }) {
+export function createNativeUI({ ext, request, send, open, files }) {
   // Serialize modal prompts, including consent for every clipboard operation.
   // MainThreadClipboard does not carry the calling extension's identity.
   let pending = Promise.resolve();
@@ -86,28 +67,32 @@ export function createNativeUI({ ext, request, send }) {
     const directories = !save && !!options.canSelectFolders;
     const label = save ? options.saveLabel : options.openLabel;
     const filters = fileFilters(options.filters);
-    const types = Object.values(filters).flat();
+    const all = Object.values(filters).flat().map(type => type.toLowerCase());
+    // The first ending goes to names without one.
+    const types = all.includes('*') ? [] : all;
+    const start = options.defaultUri ? URI.revive(options.defaultUri) : undefined;
     const event = {
       type: 'fileDialog', operation,
       files: !directories || !!options.canSelectFiles, directories,
       multiple: !save && !!options.canSelectMany,
-      defaultPath: defaultPath(options.defaultUri),
+      defaultPath: start?.scheme === 'file' && local(start.fsPath) ? start.fsPath : undefined,
       title: typeof options.title === 'string' ? options.title : undefined,
       label: typeof label === 'string' ? label : undefined,
-      // The first ending goes to names without one.
-      filters, types: types.includes('*') ? [] : types.map(type => type.toLowerCase()),
+      filters: Object.entries(filters), types,
     };
+    if (start && start.scheme !== 'file') {
+      const chosen = await providerDialog({
+        files: files(), open, tell: text => send({ type: 'message', level: 'info', text }),
+        confirm: async text => await modalMessage('warn', text, undefined, [{ handle: 0, title: 'Yes' }]) === 0,
+      }, { start, save, wantFiles: event.files, wantFolders: directories, many: event.multiple, title: event.title,
+        label: event.label, types });
+      return save ? chosen?.[0] : chosen;
+    }
     const { ok, value } = await prompt(event);
     if (!ok) return;
     // A save dialog only selects a destination. Never change or write it.
     if (save) return local(value) ? URI.file(value) : undefined;
-    if (!Array.isArray(value) || !value.length || (!event.multiple && value.length > 1)) return;
-    for (const path of value) {
-      if (!await selected(path, event)) {
-        send({ type: 'message', level: 'warn', text: 'The selection does not match the requested file types.' });
-        return;
-      }
-    }
+    if (!Array.isArray(value) || !value.length || (!event.multiple && value.length > 1) || !value.every(local)) return;
     return value.map(path => URI.file(path));
   }
 

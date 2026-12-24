@@ -12,6 +12,13 @@
       { "command": "quick.testLiveBox", "title": "Test Dynamic Input" },
       { "command": "quick.testFolder", "title": "Test Workspace Picker" },
       { "command": "quick.testPreview", "title": "Test Picker Preview" },
+      { "command": "quick.testLate", "title": "Test Late" },
+      { "command": "quick.testLooks", "title": "Test Looks" },
+      { "command": "quick.testValue", "title": "Test Value" },
+      { "command": "quick.testMessage", "title": "Test Message" },
+      { "command": "quick.testDialog", "title": "Test Dialog" },
+      { "command": "quick.testOpen", "title": "Test Open Dialog" },
+      { "command": "quick.late", "title": "Fill the List" },
       { "command": "quick.cancel", "title": "Cancel Test Input" }
     ]
   }

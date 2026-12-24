@@ -1,7 +1,7 @@
 import { parseLinkedText } from 'vs/base/common/linkedText.js';
 import { parse } from 'vs/base/common/marshalling.js';
 import { URI } from 'vs/base/common/uri.js';
-import { statusParts } from './ui.mjs';
+import { statusParts } from './item-icons.mjs';
 
 // The short names that VS Code accepts for its own views.
 const views = new Map([

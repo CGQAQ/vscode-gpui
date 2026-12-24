@@ -4,49 +4,11 @@ import { createQuickInput } from './quick-input.mjs';
 import { createOutput } from './output.mjs';
 import { createNativeUI } from './ui-native.mjs';
 import { createPanels } from './panels.mjs';
-import { codicon } from './extensions.mjs';
+import { statusLabel, statusParts } from './item-icons.mjs';
 import { keyOf } from './texts.mjs';
 import { unsupportedSchemas } from 'vs/platform/markers/common/markerService.js';
 import { URI } from 'vs/base/common/uri.js';
-import { stripIcons } from 'vs/base/common/iconLabels.js';
 import { hash } from 'vs/base/common/hash.js';
-import { ThemeIcon } from 'vs/base/common/themables.js';
-
-export function statusLabel(text, name) {
-  const plain = stripIcons(text);
-  if (plain === text) return { text };
-  // Keep the single leading glyph for SCM commands and plain-label consumers.
-  const leading = /^\s*\$\(([A-Za-z0-9-]+)(?:~[A-Za-z]+)?\)/.exec(text);
-  const icon = leading ? codicon('$(' + leading[1] + ')') : undefined;
-  return { ...icon, text: plain.trim() || (icon ? '' : name) };
-}
-
-// Mirror renderLabelWithIcons without importing the browser DOM renderer.
-const iconPattern = new RegExp('(\\\\)?\\$\\(' + ThemeIcon.iconNameExpression +
-  '(?:' + ThemeIcon.iconModifierExpression + ')?\\)', 'g');
-export function statusParts(text, fallback) {
-  const parts = [];
-  let start = 0;
-  let literal = '';
-  for (const match of text.matchAll(iconPattern)) {
-    literal += text.slice(start, match.index);
-    start = match.index + match[0].length;
-    if (match[1]) {
-      literal += match[0].slice(1);
-      continue;
-    }
-    const icon = codicon(match[0]);
-    if (icon) {
-      if (literal) parts.push({ text: literal });
-      parts.push(icon);
-      literal = '';
-    }
-  }
-  literal += text.slice(start);
-  if (!parts.length && !literal.trim() && fallback) literal = fallback;
-  if (literal) parts.push({ text: literal });
-  return parts;
-}
 
 function statusBar({ send, execute, dispatch }) {
   const entries = new Map();
@@ -132,10 +94,10 @@ function diagnostics(send) {
   };
 }
 
-export function createUI({ ext, request, send, flushOutput, log, logLevel, workspace, extensions, execute, dispatch, activate, provided, isApart }) {
-  const quick = createQuickInput({ ext, request, send });
+export function createUI({ ext, request, send, flushOutput, log, logLevel, workspace, extensions, execute, dispatch, activate, provided, isApart, files }) {
+  const quick = createQuickInput({ ext, send, folders: () => workspace?.folders });
   const output = createOutput({ ext, send, flushOutput, log, base: logLevel });
-  const native = createNativeUI({ ext, request, send });
+  const native = createNativeUI({ ext, request, send, open: quick.open, files });
   const panels = createPanels({ ext, send, workspace, extensions, provided, isApart });
   const status = statusBar({ send, execute, dispatch });
   const links = createAppLinks({ ext, request, send, activate, extensions });
@@ -167,7 +129,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
     return (await request({ type: 'openExternal', url, clicked })).ok;
   }
   return {
-    panels, openExternal, choose: quick.choose, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
+    panels, openExternal, choose: quick.choose, listsReady: quick.ready, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
     copyShare: native.copyShare, saveAsPrompt: native.saveAsPrompt, readForPaste: native.readForPaste,
     events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click, windowState },
     showView: panels.showView,
@@ -188,13 +150,12 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
           if (options?.modal) return native.modalMessage(level, text, options.detail, commands);
           const sender = options?.source;
           const source = sender && { id: sender.identifier.value, label: sender.label };
-          if (commands?.length) {
-            const items = commands.map(({ handle, title }) => ({ handle, label: title }));
-            // The window shows it as a message with buttons, not as a list.
-            const reply = await request({ type: 'pick', title: text, items, notice: { level, source } });
-            return reply.ok ? reply.value : undefined;
-          }
-          send({ type: 'message', level, text, source });
+          // Both settle when somebody closes the message, not earlier.
+          if (!commands?.length) return void await request({ type: 'message', level, text, source });
+          const items = commands.map(({ handle, title }) => ({ handle, label: title }));
+          // The window shows it as a message with buttons, not as a list.
+          const reply = await request({ type: 'pick', title: text, items, notice: { level, source } });
+          return reply.ok ? reply.value : undefined;
         },
       },
       MainThreadStatusBar: status.service,

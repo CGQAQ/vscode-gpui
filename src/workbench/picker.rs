@@ -239,6 +239,8 @@ pub(super) struct Choice {
     /// Where the typed text is in both.
     pub marks: fuzzy::Marks,
     pub detail_marks: fuzzy::Marks,
+    /// The same for the line below.
+    pub note_marks: fuzzy::Marks,
     /// The name of the group that starts here.
     pub group: Option<SharedString>,
     /// Names the rows below. It cannot be chosen.
@@ -715,37 +717,47 @@ impl Workbench {
                 ..
             } => {
                 let options = &input.options;
+                let typed = self.query.read(cx).value();
+                let by_label = options.match_label != Some(false);
+                let sought = if by_label { typed.as_ref() } else { "" };
+                let query = quick_input::matching::Query::new(sought);
+                let own = input.answer.is_some();
                 for item in items {
-                    let rank = score(&item.label, query)
-                        .or_else(|| {
-                            item.description
-                                .as_deref()
-                                .filter(|_| options.match_description != Some(false))
-                                .and_then(|s| score(s, query))
-                                .map(|n| n + 2048)
-                        })
-                        .or_else(|| {
-                            item.detail
-                                .as_deref()
-                                .filter(|_| options.match_detail)
-                                .and_then(|s| score(s, query))
-                                .map(|n| n + 4096)
-                        })
-                        .or_else(|| item.always_show.then_some(usize::MAX));
-                    if let Some(rank) = rank {
+                    let fits = |text: Option<&str>, wanted: bool| {
+                        let text = text.filter(|_| wanted && !query.is_empty())?;
+                        query.marks(text)
+                    };
+                    let marks = fits(Some(&item.label), true);
+                    let describes = options.match_description != Some(false);
+                    let detail_marks = fits(item.description.as_deref(), describes);
+                    let note_marks = fits(item.detail.as_deref(), options.match_detail);
+                    let found = [&marks, &detail_marks, &note_marks];
+                    if query.is_empty() || item.always_show || found.iter().any(|m| m.is_some()) {
                         list.push(Choice {
                             index: item.handle,
                             title: item.label.clone(),
                             detail: item.description.clone().unwrap_or_default(),
-                            score: if options.keep_order { 0 } else { rank },
+                            score: usize::from(marks.is_none()),
                             glyph: item.glyph,
-                            marks: quick_access::marks(&item.label, query).unwrap_or_default(),
+                            marks: marks.unwrap_or_default(),
+                            detail_marks: detail_marks.unwrap_or_default(),
+                            note_marks: note_marks.unwrap_or_default(),
                             ..Default::default()
                         });
                     }
                 }
-                if input.answer.is_some() {
+                let grouped = own && items.iter().any(|item| item.group.is_some());
+                if grouped || own && query.is_empty() {
                     quick_input::arrange(&mut list, items, !query.is_empty());
+                } else if options.keep_order || query.is_empty() {
+                    list.iter_mut().for_each(|choice| choice.score = 0);
+                    quick_input::name_groups(&mut list, items);
+                } else {
+                    let name = |row: &Choice| (row.score == 0).then(|| row.title.clone());
+                    list.sort_by_cached_key(|row| query.rank(name(row).as_deref()));
+                    for (place, choice) in list.iter_mut().enumerate() {
+                        choice.score = place;
+                    }
                 }
             }
             Picker::Locations { targets, .. } => {
@@ -808,6 +820,10 @@ impl Workbench {
             menu.finish(query, &mut list);
         }
         self.choices = list;
+        if self.list_live(cx) {
+            return;
+        }
+        let Some(picker) = &self.picker else { return };
         let active = match picker {
             Picker::Coverage(_) if query.is_empty() => Some(self.coverage.active_choice()),
             Picker::CoverageOrder if query.is_empty() => Some(self.coverage.order.index()),
@@ -878,6 +894,7 @@ impl Workbench {
             }
             return true;
         }
+        let rows = self.boxes_at(ix);
         let Some(Picker::Extension {
             checked: Some(checked),
             input,
@@ -889,9 +906,13 @@ impl Workbench {
         if input.options.disabled {
             return true;
         }
-        if let Some(choice) = self.choices.get(ix) {
-            if !checked.remove(&choice.index) {
-                checked.insert(choice.index);
+        if !rows.is_empty() {
+            let all = rows.iter().all(|row| checked.contains(row));
+            for row in rows {
+                match all {
+                    true => checked.remove(&row),
+                    false => checked.insert(row),
+                };
             }
             self.selected = ix;
             let change = input.options.live.map(|live| (live, json!(checked)));

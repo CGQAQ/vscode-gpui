@@ -261,6 +261,15 @@ impl List {
         self.items.iter_mut().find(|item| item.id == id)
     }
 
+    /// Messages without a question stay when nobody waits for them any more.
+    pub fn release_plain(&mut self) {
+        for item in &mut self.items {
+            if matches!(item.owner, Owner::Question(_)) && item.buttons.is_empty() {
+                item.owner = Owner::Nobody;
+            }
+        }
+    }
+
     pub fn owned(&self, owner: Owner) -> Option<u64> {
         self.items
             .iter()

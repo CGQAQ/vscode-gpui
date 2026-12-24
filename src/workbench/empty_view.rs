@@ -18,7 +18,7 @@ pub struct Item {
     pub enabled: bool,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Line {
     pub button: bool,
     pub nodes: Vec<Node>,
@@ -31,7 +31,7 @@ impl Line {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Node {
     pub parts: Vec<StatusPart>,
     pub href: Option<String>,

@@ -33,6 +33,7 @@ mod hints;
 pub(super) mod hover_card;
 mod inline_toolbar;
 mod inner;
+mod item_look;
 pub(super) mod language_status;
 mod layout_controls;
 pub(super) mod letter_banner;
@@ -60,6 +61,7 @@ mod processes;
 mod profile_page;
 mod quick_diff;
 mod quick_rows;
+mod quick_view;
 mod refactor_view;
 pub(super) mod release_notes;
 mod repl;
@@ -122,6 +124,7 @@ use gpui::{
 use gpui_kit::component::input::{Editor, GutterStyle, Redo, Undo};
 pub(super) use looks::floating_button;
 use looks::*;
+use quick_rows::active_icon;
 use roles::Spoken;
 use toolbars::Bar;
 use view_locations::{Builtin, Inner, Side};
@@ -297,8 +300,10 @@ fn tool_base(
         .cursor_pointer()
         .text_color(rgb(colors.text))
         .active(|s| s.bg(gpui::rgba(colors.tool_down)))
-        .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-        .tooltip_show_delay(tip_delay::delay())
+        .when(!title.is_empty(), |s| {
+            s.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
+        })
 }
 fn tool(
     id: &'static str,
@@ -391,6 +396,10 @@ fn list_row(ix: usize, selected: bool, colors: theme::Palette) -> Stateful<Div> 
 
 /// What is wrong with the text in the field above.
 fn remark(level: &str, text: String, cx: &gpui::App) -> Div {
+    remark_with(level, div().child(text), cx)
+}
+
+fn remark_with(level: &str, text: impl Styled + IntoElement, cx: &gpui::App) -> Div {
     let p = theme::palette(cx);
     let kind = match level {
         "error" => "error",
@@ -408,7 +417,7 @@ fn remark(level: &str, text: String, cx: &gpui::App) -> Div {
         .border_1()
         .border_color(rgb(edge))
         .child(severity(level, cx))
-        .child(div().flex_1().min_w_0().text_size(px(12.)).child(text))
+        .child(text.flex_1().min_w_0().text_size(px(12.)))
 }
 
 impl Workbench {
@@ -2298,42 +2307,11 @@ impl Workbench {
         )
     }
 
-    fn quick_button(
-        &self,
-        button: &host::PickButton,
-        item: Option<usize>,
-        live: host::LiveInput,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let colors = theme::palette(cx);
-        let handle = button.handle;
-        let glyph = button.icon.and_then(icons::codicon);
-        let svg = self.product_icons.get(
-            button.icon_id.as_deref().unwrap_or_default(),
-            glyph.as_deref().unwrap_or(if handle == -1 {
-                icons::ARROW_LEFT
-            } else {
-                icons::ELLIPSIS
-            }),
-        );
-        tool_button(SharedString::from(format!("quick-{item:?}-{handle}")), button.tooltip.clone(), cx)
-            .child(icon(svg, 15., colors.icon))
-            .when(button.checked == Some(true), |s| s.toggled(cx))
-            .on_click(cx.listener(move |app,_,_,cx| {
-                cx.stop_propagation();
-                if app.live_input() != Some(live) {return;}
-                let mut message = json!({"type":"quickInput","session":live.session,"revision":live.revision,"action":"button","handle":handle});
-                if let Some(id) = item {message["item"] = json!(id);}
-                app.send(message);
-            }))
-    }
-
     fn overlay(&self, picker: &Picker, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let live = self.live_input();
-        let tall = matches!(picker, Picker::Extension { items: Some(items), input, .. }
-            if items.iter().any(|item| item.detail.is_some()
-                || item.group.is_some() && input.answer.is_none()));
+        let tall = matches!(picker, Picker::Extension { items: Some(items), .. }
+            if items.iter().any(|item| item.detail.is_some()));
         let row_height = if tall { 43. } else { 25. };
         let height = self.choices.len().min(if tall { 8 } else { 12 }) as f32 * row_height;
         let mut picker_view = col()
@@ -2385,59 +2363,8 @@ impl Workbench {
         if let Some(dialog) = paths {
             picker_view = picker_view.child(self.path_header(dialog, cx));
         }
-        if let Picker::Extension { title, input, .. } = picker
-            && (title.is_some() || input.options.busy || !input.options.buttons.is_empty())
-        {
-            let back = theme::line(cx, "quickInputTitle.background");
-            let mut header = row().mb(px(6.)).gap(px(4.)).bg(back);
-            if let Some(live) = live {
-                for back in input.options.buttons.iter().filter(|b| b.handle == -1) {
-                    header = header.child(self.quick_button(back, None, live, cx));
-                }
-            }
-            header = header.child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .child(title.clone().unwrap_or_default()),
-            );
-            if let Some(session) = input.options.rename_session {
-                let busy = input.options.busy;
-                header = header.child(
-                    button_base(
-                        "rename-suggestions",
-                        if busy { "Stop" } else { "Suggest Names" },
-                        cx,
-                    )
-                    .tooltip(move |w, cx| {
-                        Tooltip::new(if busy {
-                            "Stop generating names"
-                        } else {
-                            "Request new names (Ctrl+Space)"
-                        })
-                        .build(w, cx)
-                    })
-                    .tooltip_show_delay(tip_delay::delay())
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        app.request_rename_suggestions(session, busy, cx);
-                        w.focus(&app.query.focus_handle(cx), cx);
-                    })),
-                );
-            }
-            if input.options.busy {
-                header = header.child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(rgb(colors.dim))
-                        .child("Working…"),
-                );
-            }
-            if let Some(live) = live {
-                for button in input.options.buttons.iter().filter(|b| b.handle != -1) {
-                    header = header.child(self.quick_button(button, None, live, cx));
-                }
-            }
-            picker_view = picker_view.child(header);
+        if let Picker::Extension { title, input, .. } = picker {
+            picker_view = picker_view.children(self.quick_header(title.as_ref(), input, cx));
         }
         if picker.prompt().contains(['\n', '\r']) {
             picker_view = picker_view.child(
@@ -2450,44 +2377,40 @@ impl Workbench {
                     .child(translated(picker.prompt().to_owned())),
             );
         }
+        let field = row()
+            .flex_1()
+            .min_w_0()
+            .gap(px(3.))
+            .bg(rgb(colors.input))
+            .border_1()
+            .border_color(rgb(colors.accent))
+            .px(px(6.))
+            .rounded(px(3.))
+            .child(
+                Input::new(&self.query)
+                    .disabled(picker.input().is_some_and(|input| input.options.disabled))
+                    .appearance(false)
+                    .bordered(false)
+                    .focus_bordered(false)
+                    .h(px(28.)),
+            )
+            .children(self.quick_field_buttons(picker, host::ButtonPlace::Input, cx))
+            .children(paths.map(|dialog| self.path_accept(dialog, cx)))
+            .when(matches!(picker, Picker::Themes), |s| {
+                s.child(self.theme_button(cx))
+            });
         picker_view = picker_view.child(
             row()
                 .gap(px(3.))
-                .bg(rgb(colors.input))
-                .border_1()
-                .border_color(rgb(colors.accent))
-                .px(px(6.))
-                .rounded(px(3.))
-                .child(
-                    Input::new(&self.query)
-                        .disabled(picker.input().is_some_and(|input| input.options.disabled))
-                        .appearance(false)
-                        .bordered(false)
-                        .focus_bordered(false)
-                        .h(px(28.)),
-                )
-                .children(paths.map(|dialog| self.path_accept(dialog, cx)))
-                .when(matches!(picker, Picker::Themes), |s| {
-                    s.child(self.theme_button(cx))
-                }),
+                .child(field)
+                .children(self.quick_field_buttons(picker, host::ButtonPlace::Inline, cx)),
         );
         if let Some(note) = paths.and_then(|dialog| self.path_note(dialog, cx)) {
             picker_view = picker_view.child(note);
         }
-        if let Some(input) = picker.input() {
-            if let Some(prompt) = &input.options.prompt {
-                picker_view =
-                    picker_view.child(div().pt(px(5.)).text_size(px(12.)).child(prompt.clone()));
-            }
-            if let Some(result) = &input.validation {
-                let level = match result.severity {
-                    3 => "error",
-                    2 => "warn",
-                    _ => "info",
-                };
-                picker_view = picker_view.child(remark(level, result.message.clone(), cx));
-            }
-        }
+        picker_view = picker_view
+            .children(self.quick_progress(picker, cx))
+            .children(self.quick_note(picker, cx));
         if let Picker::SnippetFiles(menu) = picker
             && let Some(mistake) = menu.shown_mistake(&self.query.read(cx).value())
         {
@@ -2510,7 +2433,7 @@ impl Workbench {
                         range
                             .map(|ix| {
                                 let choice = &this.choices[ix];
-                                let active = ix == this.selected;
+                                let active = this.is_active_row(ix);
                                 let rename =
                                     this.rename_session().map(|id| (id, choice.title.clone()));
                                 let item = match &this.picker {
@@ -2519,19 +2442,6 @@ impl Workbench {
                                     }) => items.iter().find(|item| item.handle == choice.index),
                                     _ => None,
                                 };
-                                let subtitle = item
-                                    .map(|item| {
-                                        // Rows of the app name a group only once.
-                                        let own = this.picker.as_ref().and_then(Picker::input);
-                                        let own = own.is_some_and(|input| input.answer.is_some());
-                                        let group = item.group.as_deref().filter(|_| !own);
-                                        [group, item.detail.as_deref()]
-                                            .into_iter()
-                                            .flatten()
-                                            .collect::<Vec<_>>()
-                                            .join(" · ")
-                                    })
-                                    .unwrap_or_default();
                                 row()
                                     .id(ix)
                                     .named(Role::ListBoxOption, choice.title.clone())
@@ -2572,57 +2482,29 @@ impl Workbench {
                                             )
                                         },
                                     )
-                                    .when_some(this.choice_icon(choice, cx), |s, glyph| {
-                                        s.child(glyph)
-                                    })
+                                    .when_some(
+                                        this.choice_icon(choice, item, active, cx),
+                                        |s, glyph| s.child(glyph),
+                                    )
                                     .when_some(choice.glyph, |s, glyph| {
-                                        s.child(icon(
-                                            glyph,
-                                            16.,
-                                            match choice.tint {
-                                                Some(tint) => tint,
-                                                None if active => theme::color(
-                                                    cx,
-                                                    "quickInputList.focusIconForeground",
-                                                    colors.active,
-                                                    colors.active_text,
-                                                ),
-                                                None => colors.link,
-                                            },
-                                        ))
+                                        let tint = choice.tint.unwrap_or_else(|| match active {
+                                            true => active_icon(cx),
+                                            false => colors.link,
+                                        });
+                                        s.child(icon(glyph, 16., tint))
                                     })
                                     .child(
                                         col()
                                             .flex_1()
                                             .min_w_0()
-                                            .child(this.choice_texts(choice, active, cx))
-                                            .when(!subtitle.is_empty(), |s| {
-                                                s.child(
-                                                    div()
-                                                        .truncate()
-                                                        .text_size(px(11.))
-                                                        .text_color(rgb(if active {
-                                                            colors.active_text
-                                                        } else {
-                                                            colors.dim
-                                                        }))
-                                                        .child(subtitle),
-                                                )
-                                            }),
+                                            .child(this.choice_texts(choice, item, active, cx))
+                                            .children(this.choice_note(choice, item, active, cx)),
                                     )
                                     .child(this.choice_tail(ix, choice, active, cx))
                                     .children(this.choice_mark(choice, active, cx))
-                                    .when_some(live.zip(item), |mut s, (live, item)| {
-                                        for button in &item.buttons {
-                                            s = s.child(this.quick_button(
-                                                button,
-                                                Some(item.handle),
-                                                live,
-                                                cx,
-                                            ));
-                                        }
-                                        s
-                                    })
+                                    .children(live.zip(item).and_then(|(live, item)| {
+                                        this.quick_row_buttons(item, live, active, cx)
+                                    }))
                                     .on_click(cx.listener(
                                         move |this, event: &gpui::ClickEvent, w, cx| {
                                             if this.live_input() != live
@@ -2658,7 +2540,9 @@ impl Workbench {
             Picker::NewExtensionProfile(_)
                 | Picker::Debug(_)
                 | Picker::Extension { items: None, .. }
-        ) && !matches!(picker, Picker::TaskConfig(menu) if menu.is_input())
+        ) && !matches!(picker, Picker::Extension { items: Some(items), input, .. }
+                if items.is_empty() || input.options.busy)
+            && !matches!(picker, Picker::TaskConfig(menu) if menu.is_input())
             && !matches!(picker, Picker::Browser(menu) if menu.is_input())
             && !matches!(picker, Picker::LocalHistory(menu) if menu.is_input())
             && !matches!(picker, Picker::SnippetFiles(menu) if menu.is_input())

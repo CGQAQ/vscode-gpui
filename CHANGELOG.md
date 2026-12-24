@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.568.0
+
+A message of an extension now answers when somebody closes it, as in VS Code. Until now, the extension went on at once.
+
+Lists of extensions show icons, pictures and the icons of files, also between the words, and keep their buttons in the title, in the field or behind it. Prompts have links.
+
+Lists tell their extension about active and chosen rows as often and in the same order as VS Code. Several rows can be active, and an extension can check, activate or replace rows while the list is open.
+
+Typing in these lists finds the same rows as VS Code, in its order: the text itself, `*` for anything, or the first letters of words.
+
+A list whose rows come later opens at once and shows a moving line.
+
+Text fields show errors, warnings and hints of an extension. Only an error keeps them open, and the first text is checked before Enter.
+
+On Windows, dialogs for files have the title and all kinds of files that an extension asks for, and open files in the right folder.
+
+Extensions can ask for files of their own file systems, for example on a server. A list in the window shows the folders.
+
 ## 0.567.0
 
 **The Settings page works without a mouse.** Down or Enter goes from the search to the list, Left to the categories, Enter to the value, and Escape back one step at a time. The keys are those of VS Code and belong to commands, so you can change them.

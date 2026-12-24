@@ -1,7 +1,7 @@
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 import { CellStatusbarAlignment } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
-import { statusParts } from './ui.mjs';
+import { statusParts } from './item-icons.mjs';
 
 // Commands (including opaque ExtHostCommands delegates) and their cache IDs
 // stay in this process. GPUI receives presentation data and revisioned slots.

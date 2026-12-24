@@ -4,6 +4,8 @@ use super::*;
 use quick_access::history::Visit;
 use std::pin::Pin;
 
+#[cfg(windows)]
+mod native;
 pub(super) mod simple;
 use simple::{Dialog, Field, Step};
 
@@ -28,6 +30,10 @@ pub(super) struct Ask {
     pub folder: PathBuf,
     /// The first name for a new file.
     pub name: Option<String>,
+    /// The kinds of files that somebody can choose from, with their endings.
+    /// The dialogs of other systems have no place for them.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub filters: Vec<(String, Vec<String>)>,
     /// The endings of the files that fit. Empty means all.
     pub types: Vec<String>,
 }
@@ -41,6 +47,7 @@ impl Ask {
             label: None,
             folder,
             name: None,
+            filters: vec![],
             types: vec![],
         }
     }
@@ -136,17 +143,22 @@ impl Workbench {
         if services::smoke_test() {
             return Box::pin(std::future::ready(None));
         }
-        if ask.kind == Kind::Save {
-            let path = cx.prompt_for_new_path(&ask.folder, ask.name.as_deref());
-            return Box::pin(async move { Some(vec![path.await.ok()?.ok()??]) });
+        #[cfg(windows)]
+        return native::ask(ask, crate::webview::handle(w));
+        #[cfg(not(windows))]
+        {
+            if ask.kind == Kind::Save {
+                let path = cx.prompt_for_new_path(&ask.folder, ask.name.as_deref());
+                return Box::pin(async move { Some(vec![path.await.ok()?.ok()??]) });
+            }
+            let paths = cx.prompt_for_paths(PathPromptOptions {
+                files: ask.kind != Kind::Folder,
+                directories: ask.kind != Kind::File,
+                multiple: ask.many,
+                prompt: ask.label.map(Into::into),
+            });
+            Box::pin(async move { paths.await.ok()?.ok()? })
         }
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: ask.kind != Kind::Folder,
-            directories: ask.kind != Kind::File,
-            multiple: ask.many,
-            prompt: ask.label.map(Into::into),
-        });
-        Box::pin(async move { paths.await.ok()?.ok()? })
     }
 
     /// Ask for one path.

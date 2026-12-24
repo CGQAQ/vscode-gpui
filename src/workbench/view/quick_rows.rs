@@ -1,8 +1,23 @@
 //! The parts of a row in a picker: icon, texts, group, shortcut and buttons.
 use super::*;
 use crate::workbench::quick_access::{Button, Row, fuzzy::Marks};
+use gpui::App;
+use host::{PickItem, TextIcon};
+use item_look::Colors;
 
-fn highlighted(text: &str, marks: &Marks, color: u32) -> gpui::StyledText {
+pub(super) fn active_icon(cx: &App) -> u32 {
+    let colors = theme::palette(cx);
+    let name = "quickInputList.focusIconForeground";
+    theme::color(cx, name, colors.active, colors.active_text)
+}
+
+/// The icons in one of the three texts of an extension's row.
+fn icons_in(item: Option<&PickItem>, text: usize) -> &[TextIcon] {
+    let icons = item.and_then(|item| item.icons.get(text));
+    icons.map_or(&[], Vec::as_slice)
+}
+
+pub(super) fn highlighted(text: &str, marks: &Marks, color: u32) -> gpui::StyledText {
     let style = gpui::HighlightStyle {
         color: Some(rgb(color).into()),
         font_weight: Some(FontWeight::SEMIBOLD),
@@ -15,7 +30,21 @@ fn highlighted(text: &str, marks: &Marks, color: u32) -> gpui::StyledText {
 }
 
 impl Workbench {
-    pub(super) fn choice_icon(&self, choice: &Choice, cx: &gpui::App) -> Option<gpui::AnyElement> {
+    pub(super) fn choice_icon(
+        &self,
+        choice: &Choice,
+        item: Option<&PickItem>,
+        active: bool,
+        cx: &App,
+    ) -> Option<gpui::AnyElement> {
+        if let Some(look) = item.and_then(|item| item.look.as_ref()) {
+            let colors = theme::palette(cx);
+            let (usual, surface) = match active {
+                true => (active_icon(cx), colors.active),
+                false => (colors.text, colors.picker),
+            };
+            return self.item_picture(look, false, usual, surface, cx);
+        }
         if let Some(Picker::Editors(editors)) = &self.picker {
             let ix = editors.resolve(choice.index, self)?;
             return Some(self.tab_icon(&self.tabs[ix], cx));
@@ -40,8 +69,19 @@ impl Workbench {
     }
 
     /// The name, and right behind it what tells it apart from others.
-    pub(super) fn choice_texts(&self, choice: &Choice, active: bool, cx: &gpui::App) -> Div {
+    pub(super) fn choice_texts(
+        &self,
+        choice: &Choice,
+        item: Option<&PickItem>,
+        active: bool,
+        cx: &App,
+    ) -> Div {
         let colors = theme::palette(cx);
+        let text = if active {
+            colors.active_text
+        } else {
+            colors.text
+        };
         let (name, surface, usual, dim) = match active {
             true => (
                 "quickInputList.focusHighlightForeground",
@@ -63,27 +103,63 @@ impl Workbench {
             .gap(px(7.))
             .overflow_hidden()
             .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .when(choice.header, |s| s.font_weight(FontWeight::SEMIBOLD))
-                    .child(highlighted(&choice.title, &choice.marks, marked)),
-            )
-            .when(!choice.detail.is_empty(), |s| {
-                let text = choice.detail.clone();
-                s.child(
-                    div()
-                        .id("choice-detail")
-                        .flex_1()
-                        .min_w(px(40.))
-                        .text_size(px(11.))
-                        .truncate()
-                        .text_color(rgb(dim))
-                        .tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
-                        .tooltip_show_delay(tip_delay::delay())
-                        .child(highlighted(&choice.detail, &choice.detail_marks, marked)),
+                self.icon_text(
+                    &choice.title,
+                    &choice.marks,
+                    icons_in(item, 0),
+                    Colors { text, marked },
+                    16.,
                 )
-            })
+                .when(choice.header, |s| s.font_weight(FontWeight::SEMIBOLD)),
+            )
+            .when(
+                !choice.detail.is_empty() || !icons_in(item, 1).is_empty(),
+                |s| {
+                    let text = choice.detail.clone();
+                    s.child(
+                        div()
+                            .id("choice-detail")
+                            .flex_1()
+                            .min_w(px(40.))
+                            .text_size(px(11.))
+                            .truncate()
+                            .text_color(rgb(dim))
+                            .when(!text.is_empty(), |s| {
+                                s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                                    .tooltip_show_delay(tip_delay::delay())
+                            })
+                            .child(self.icon_text(
+                                &choice.detail,
+                                &choice.detail_marks,
+                                icons_in(item, 1),
+                                Colors { text: dim, marked },
+                                12.,
+                            )),
+                    )
+                },
+            )
+    }
+
+    /// The line below the name.
+    pub(super) fn choice_note(
+        &self,
+        choice: &Choice,
+        item: Option<&PickItem>,
+        active: bool,
+        cx: &App,
+    ) -> Option<Div> {
+        let text = item?.detail.as_deref()?;
+        let colors = theme::palette(cx);
+        let (text_color, marked) = match active {
+            true => (colors.active_text, colors.active_text),
+            false => (colors.dim, colors.link),
+        };
+        let colors = Colors {
+            text: text_color,
+            marked,
+        };
+        let line = self.icon_text(text, &choice.note_marks, icons_in(item, 2), colors, 12.);
+        Some(line.text_size(px(11.)).text_color(rgb(text_color)))
     }
 
     pub(super) fn choice_tail(

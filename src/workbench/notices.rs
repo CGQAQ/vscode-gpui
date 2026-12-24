@@ -182,24 +182,34 @@ impl Workbench {
     /// Tells the user something. The log has it as well.
     pub(super) fn message(&mut self, level: &str, text: impl Into<String>, cx: &mut Context<Self>) {
         let text = phrase(&text.into()).into_owned();
-        self.tell(level, Text::plain(text), None, cx);
+        self.tell(level, Text::plain(text), None, Owner::Nobody, cx);
     }
 
-    /// What an extension wants to tell.
+    /// What an extension wants to tell. A request ends with the message.
     pub(super) fn extension_message(
         &mut self,
+        request: Option<u64>,
         level: &str,
         text: String,
         source: Option<Source>,
         cx: &mut Context<Self>,
     ) {
-        match source {
-            Some(source) => self.tell(level, Text::linked(text), Some(source), cx),
-            None => self.message(level, text, cx),
-        }
+        let text = match &source {
+            Some(_) => Text::linked(text),
+            None => Text::plain(phrase(&text).into_owned()),
+        };
+        let owner = request.map_or(Owner::Nobody, Owner::Question);
+        self.tell(level, text, source, owner, cx);
     }
 
-    fn tell(&mut self, level: &str, text: Text, source: Option<Source>, cx: &mut Context<Self>) {
+    fn tell(
+        &mut self,
+        level: &str,
+        text: Text,
+        source: Option<Source>,
+        owner: Owner,
+        cx: &mut Context<Self>,
+    ) {
         let importance = match Level::new(level) {
             Level::Error => output::ERROR,
             Level::Warning => output::WARNING,
@@ -208,6 +218,7 @@ impl Workbench {
         self.log_as(importance, text.raw.clone());
         let mut notice = Notice::new(Level::new(level), text);
         notice.source = source;
+        notice.owner = owner;
         #[cfg(feature = "smoke")]
         if !self.keeps_quiet(&notice) {
             self.toast = Some((level.to_owned(), notice.text.raw.clone()));
@@ -749,13 +760,8 @@ impl Workbench {
             .map(|(handle, (_, label, quiet))| host::PickItem {
                 handle,
                 label: label.to_owned(),
-                glyph: None,
                 picked: !quiet,
-                description: None,
-                detail: None,
-                group: None,
-                always_show: false,
-                buttons: vec![],
+                ..Default::default()
             })
             .collect();
         let picker = Picker::Extension {
@@ -986,6 +992,8 @@ impl Workbench {
     pub(super) fn forget_host_notices(&mut self) {
         let kept = self.forget_host_progress();
         let list = &mut self.notices.list;
+        // What it told stays, but nobody waits any more.
+        list.release_plain();
         let gone = |item: &&Notice| match item.owner {
             Owner::Question(_) => true,
             Owner::Progress(id) => !kept.contains(&id),

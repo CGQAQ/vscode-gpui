@@ -680,6 +680,8 @@ export const probes = [
     'Verified inline webview geometry, native messaging, scroll visibility and editor disposal.'],
   ['extensions', 'JUPYTER', 'smoke/jupyter.rs',
     'Verified Jupyter notebooks: opening, numbers of runs, colors, long outputs, errors, pictures, HTML, copies, other presentations, saving and broken files.'],
+  ['extensions', 'EXTENSION_LISTS', 'smoke/extension_lists.rs',
+    'Verified lists of extensions: icons, buttons, late rows, the order of events, messages below a field, folders of another file system, and a message that somebody closes.'],
   ['extensions', 'LIVE_INPUT', 'smoke.rs',
     'Verified live updates, selections, correction, multi-step input, cancellation and item preview.'],
   ['extensions', 'LOCALIZATION', 'smoke.rs',

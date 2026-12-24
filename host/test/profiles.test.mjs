@@ -204,7 +204,7 @@ test('local .code-profile files round-trip via native file dialogs without a pro
   h.result(await h.next('pick'), 0);
   const save = await h.next('fileDialog');
   assert.equal(save.operation, 'save');
-  assert.deepEqual(save.filters, { Profile: ['code-profile'] });
+  assert.deepEqual(save.filters, [['Profile', ['code-profile']]]);
   h.result(save, target);
   await none(h);
   const options = await h.next('pick');

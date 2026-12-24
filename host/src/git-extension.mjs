@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { picture } from './pictures.mjs';
-import { statusLabel } from './ui.mjs';
+import { statusLabel } from './item-icons.mjs';
 
 const holds = (folder, path) => {
   const part = relative(folder, path);

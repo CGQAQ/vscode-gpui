@@ -1042,6 +1042,9 @@ pub struct FileDialog {
     pub default_path: Option<PathBuf>,
     pub title: Option<String>,
     pub label: Option<String>,
+    /// The kinds of files with their endings.
+    #[serde(default)]
+    pub filters: Vec<(String, Vec<String>)>,
     #[serde(default)]
     pub types: Vec<String>,
 }
@@ -1079,6 +1082,8 @@ pub enum TreeIcon {
         id: String,
         icon: char,
         color: Option<String>,
+        #[serde(default)]
+        spin: bool,
     },
     /// The file icon theme knows how these look.
     File(PathBuf),
@@ -1169,15 +1174,47 @@ pub struct PickItem {
     pub always_show: bool,
     #[serde(default)]
     pub buttons: Vec<PickButton>,
+    /// The picture of a row of an extension.
+    pub look: Option<TreeIcon>,
+    /// Icons in the label, the description and the detail.
+    #[serde(default)]
+    pub icons: Vec<Vec<TextIcon>>,
 }
-#[derive(Debug, Deserialize)]
+
+/// An icon between the letters of a text.
+#[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TextIcon {
+    /// How many bytes of the text come before it.
+    pub at: usize,
+    pub icon: char,
+    pub icon_id: String,
+    #[serde(default)]
+    pub spin: bool,
+    /// A space followed it.
+    #[serde(default)]
+    pub gap: bool,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct PickButton {
     pub handle: i32,
     pub tooltip: String,
-    pub icon: Option<char>,
-    pub icon_id: Option<String>,
+    pub look: Option<TreeIcon>,
+    #[serde(default)]
+    pub place: ButtonPlace,
     pub checked: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ButtonPlace {
+    #[default]
+    Title,
+    /// Behind the field with the text.
+    Inline,
+    /// In this field.
+    Input,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -1185,6 +1222,8 @@ pub struct LiveInput {
     pub session: u64,
     pub revision: u64,
     pub opening: bool,
+    /// The rows are new.
+    pub fresh: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1203,9 +1242,9 @@ pub struct PickOptions {
     pub selection: Option<[usize; 2]>,
     pub password: bool,
     pub ignore_focus_out: bool,
-    pub validator: Option<u64>,
     pub live: Option<LiveInput>,
-    pub focus_id: Option<u64>,
+    /// Off for lists that find their rows themselves.
+    pub match_label: Option<bool>,
     pub match_description: Option<bool>,
     pub match_detail: bool,
     pub keep_order: bool,
@@ -1213,8 +1252,13 @@ pub struct PickOptions {
     pub disabled: bool,
     pub busy: bool,
     pub active: Option<usize>,
+    /// The same for lists that stay open, where several can be active.
+    pub active_rows: Option<Vec<usize>>,
+    pub selected_rows: Option<Vec<usize>>,
     pub buttons: Vec<PickButton>,
     pub validation: Option<InputValidation>,
+    /// The prompt or the message with its links and icons.
+    pub note: Option<crate::workbench::empty_view::Line>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1428,7 +1472,7 @@ pub enum OutputChannel {
     ClearActive,
 }
 
-#[derive(Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum StatusPart {
     Text {
@@ -1438,6 +1482,8 @@ pub enum StatusPart {
         icon: char,
         #[serde(rename = "iconId")]
         icon_id: String,
+        #[serde(default)]
+        spin: bool,
     },
 }
 
@@ -1930,6 +1976,8 @@ pub enum Event {
         operation: secrets::Operation,
     },
     Message {
+        /// Somebody waits until the message is closed.
+        request_id: Option<u64>,
         level: String,
         text: String,
         source: Option<MessageSource>,
@@ -2150,11 +2198,6 @@ pub enum Event {
         session: u64,
         revision: u64,
         names: Vec<RenameName>,
-    },
-    InputValidated {
-        id: u64,
-        revision: u64,
-        validation: Option<InputValidation>,
     },
     CloseQuickInput {
         session: u64,

@@ -3,7 +3,7 @@
 import { createScmHistory } from './scm-history.mjs';
 import { createScmValidation } from './scm-validation.mjs';
 import { createScmDiff } from './scm-diff.mjs';
-import { statusLabel } from './ui.mjs';
+import { statusLabel } from './item-icons.mjs';
 import { createScmMenus, scmArgument } from './scm-menus.mjs';
 import { createScmLists, isCompared } from './scm-lists.mjs';
 import { URI } from 'vs/base/common/uri.js';

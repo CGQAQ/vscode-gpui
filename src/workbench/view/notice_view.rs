@@ -121,7 +121,7 @@ fn button(id: u64, ix: usize, label: String, cx: &App) -> Stateful<Div> {
 }
 
 /// Moves along until it is known how much is done.
-fn progress_bar(id: u64, percent: Option<f64>, cx: &App) -> gpui::AnyElement {
+pub(super) fn progress_bar(id: u64, percent: Option<f64>, cx: &App) -> gpui::AnyElement {
     let color = theme::tint(cx, "progressBar.background", 0x0078d4, 0x005fb8);
     let bar = div()
         .absolute()

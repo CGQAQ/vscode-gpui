@@ -198,7 +198,8 @@ async function accounts(t, p = project(t)) {
       const at = handle(answer.item);
       event('button', { item: at, handle: shown.items.find(item => item.handle === at).buttons.findIndex(b => b.tooltip.startsWith(answer.button)) });
     } else event(answer === 'back' ? 'button' : 'hide', { handle: -1 });
-    return { title: shown.title, items: shown.items.map(({ label, description, picked }) => ({ label, description, picked })) };
+    const picked = handle => shown.canPickMany ? shown.options.selectedRows.includes(handle) : undefined;
+    return { title: shown.title, items: shown.items.map(({ handle, label, description }) => ({ label, description, picked: picked(handle) })) };
   }
   return { h, read, grant, choose, shown, list };
 }

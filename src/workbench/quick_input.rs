@@ -2,6 +2,12 @@
 //! must never approve an edit or a different extension's next prompt.
 use super::*;
 
+mod live;
+pub(super) mod matching;
+
+use live::Live;
+pub(super) use live::name_groups;
+
 /// What a value of the app itself may be. Nothing if it is fine.
 pub(super) type Check = Box<dyn Fn(&str) -> Option<host::InputValidation>>;
 
@@ -15,9 +21,7 @@ pub(super) struct State {
     pub rename_names: Vec<host::RenameName>,
     rename_value: String,
     revision: u64,
-    pending: bool,
-    accept: bool,
-    timer: Option<Task<()>>,
+    pub live: Live,
 }
 
 /// Rows of the app itself name each group once, at its first row, and keep
@@ -31,15 +35,10 @@ pub(super) fn arrange(list: &mut [picker::Choice], items: &[host::PickItem], typ
     if typed {
         list.sort_by_key(|choice| item(choice).is_some_and(|item| item.always_show));
     }
-    let mut last = None;
-    for (ix, choice) in list.iter_mut().enumerate() {
+    for choice in &mut *list {
         choice.score = 0;
-        let group = item(choice).and_then(|item| item.group.as_deref());
-        if ix > 0 && group != last || ix == 0 && group.is_some() {
-            choice.group = Some(group.unwrap_or_default().to_owned().into());
-        }
-        last = group;
     }
+    name_groups(list, items);
 }
 
 impl State {
@@ -55,9 +54,9 @@ impl State {
         if self.options.disabled {
             return false;
         }
-        if self.pending {
-            self.accept = true;
-            return false;
+        // An extension decides itself what a mistake means.
+        if self.options.live.is_some() {
+            return true;
         }
         self.validation.as_ref().is_none_or(|v| v.severity != 3)
     }
@@ -117,41 +116,19 @@ impl Workbench {
         }
         let options = &picker.input().unwrap().options;
         let range = options.selection;
-        let select_default =
-            options.live.is_none() || options.live.is_some_and(|live| live.opening);
-        if let Some(live) = options.live
-            && !live.opening
-        {
-            // Updates are patches to a visible lifetime. Never reopen a
-            // dismissed picker or replace the user's in-flight typing.
-            if !self
-                .live_input()
-                .is_some_and(|old| old.session == live.session && old.revision <= live.revision)
-            {
+        let live = options.live;
+        let opening = live.is_none_or(|live| live.opening);
+        if opening {
+            self.pick_with_query(picker, value.as_deref().unwrap_or_default(), window, cx);
+            self.apply_live(cx);
+        } else {
+            let session = live.map(|live| live.session);
+            self.update_live(picker, value, window, cx);
+            if self.live_input().map(|live| live.session) != session {
                 return;
             }
-            let hint = picker.prompt();
-            self.query.update(cx, |q, cx| {
-                q.set_masked(options.password, window, cx);
-                q.set_placeholder(
-                    if hint.contains(['\n', '\r']) {
-                        String::new()
-                    } else {
-                        phrase(hint).into_owned()
-                    },
-                    window,
-                    cx,
-                );
-                if let Some(value) = value {
-                    q.set_value(value, window, cx);
-                }
-            });
-            self.picker = Some(picker);
-            self.filter(cx);
-        } else {
-            self.pick_with_query(picker, value.as_deref().unwrap_or_default(), window, cx);
         }
-        if range.is_some() || select_default {
+        if range.is_some() || opening {
             self.query.update(cx, |q, cx| {
                 q.set_selected_range(selection(&q.value(), range), cx)
             });
@@ -168,48 +145,7 @@ impl Workbench {
         self.preview_terminal_link(cx);
         self.custom_symbol_preview(cx);
         self.listed_signal();
-        let Some(Picker::Extension {
-            input,
-            items: Some(_),
-            ..
-        }) = &self.picker
-        else {
-            return;
-        };
-        let active = self.choices.get(self.selected).map(|row| row.index);
-        if let Some(live) = input.options.live {
-            self.quick_event(live, "active", json!(active.as_slice()));
-        } else if let (Some(id), Some(handle)) = (input.options.focus_id, active) {
-            self.send(json!({"type":"focusPick","id":id,"handle":handle}));
-        }
-    }
-
-    pub(super) fn accept_live_input(&mut self, ix: usize, cx: &mut Context<Self>) -> bool {
-        let Some(live) = self.live_input() else {
-            return false;
-        };
-        if let Some(Picker::Extension {
-            checked,
-            items: Some(_),
-            ..
-        }) = &self.picker
-        {
-            if let Some(checked) = checked {
-                self.quick_event(live, "selection", json!(checked));
-            } else {
-                let Some(index) = self.choices.get(ix).map(|choice| choice.index) else {
-                    return true;
-                };
-                self.selected = ix;
-                self.choice_focused(cx);
-                self.quick_event(live, "selection", json!([index]));
-            }
-        }
-        // The extension can change steps, update its validation message or
-        // keep the picker open. Only hide() or user dismissal ends it.
-        self.quick_event(live, "accept", Value::Null);
-        cx.notify();
-        true
+        self.focus_live();
     }
 
     pub(super) fn clear_masked_input(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -238,26 +174,8 @@ impl Workbench {
         }
         if let Some(check) = &input.check {
             input.validation = check(&self.query.read(cx).value());
-            return cx.notify();
+            cx.notify();
         }
-        let Some(id) = input.options.validator else {
-            return;
-        };
-        input.revision += 1;
-        let revision = input.revision;
-        input.accept = false;
-        input.pending = true;
-        input.validation = None;
-        input.timer = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(Duration::from_millis(125)).await;
-            let _ = this.update(cx, |app, cx| {
-                if let Some(Picker::Extension { input, .. }) = &app.picker
-                    && input.options.validator == Some(id) && input.revision == revision {
-                    let value = app.query.read(cx).value();
-                    app.send(json!({"type":"validateInput","id":id,"revision":revision,"value":value.as_ref()}));
-                }
-            });
-        }));
     }
 
     pub(super) fn rename_session(&self) -> Option<u64> {
@@ -315,28 +233,6 @@ impl Workbench {
             self.choice_scroll
                 .scroll_to_item(index, ScrollStrategy::Nearest);
         }
-    }
-
-    pub(super) fn input_validated(
-        &mut self,
-        id: u64,
-        revision: u64,
-        validation: Option<host::InputValidation>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(Picker::Extension { input, .. }) = &mut self.picker else {
-            return;
-        };
-        if input.options.validator != Some(id) || input.revision != revision || !input.pending {
-            return;
-        }
-        input.pending = false;
-        input.validation = validation;
-        if std::mem::take(&mut input.accept) {
-            self.choose(self.selected, window, cx);
-        }
-        cx.notify();
     }
 }
 

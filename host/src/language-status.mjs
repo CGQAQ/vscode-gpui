@@ -1,5 +1,5 @@
 import { score } from 'vs/editor/common/languageSelector.js';
-import { statusLabel, statusParts } from './ui.mjs';
+import { statusLabel, statusParts } from './item-icons.mjs';
 import { resourceOf } from './texts.mjs';
 
 function present(status) {

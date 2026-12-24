@@ -166,38 +166,15 @@ impl Workbench {
 
     pub(super) fn tree_picture(&self, item: &TreeRow, cx: &App) -> Option<AnyElement> {
         let colors = theme::palette(cx);
-        Some(match item.icon.as_ref()? {
-            TreeIcon::Glyph { id, icon: c, color } => {
-                let own = color
-                    .as_deref()
-                    .and_then(|key| theme::named_color(cx, key, colors.sidebar));
-                let usual = || {
-                    let (key, dark, light) = symbol(id)?;
-                    let key = format!("symbolIcon.{key}Foreground");
-                    Some(theme::tint(cx, &key, dark, light))
-                };
-                let glyph = self.product_icons.glyph(Some(id), Some(*c))?;
-                let color = own.or_else(usual).unwrap_or(colors.sidebar_text);
-                icon(&glyph, 16., color).into_any_element()
-            }
-            TreeIcon::File(path) => {
-                (self.file_icons).file(path, crate::document::language(path), cx)
-            }
-            TreeIcon::Folder(path) => {
-                let folder = self.file_icons.folder(path, false, item.expanded, cx)?;
-                folder.into_any_element()
-            }
-            TreeIcon::Picture([light, dark]) => {
-                let light_theme = matches!(
-                    cx.global::<theme::Active>().kind.as_str(),
-                    "light" | "hcLight"
-                );
-                gpui::img(if light_theme { light } else { dark }.clone())
-                    .size(px(16.))
-                    .flex_shrink_0()
-                    .into_any_element()
-            }
-        })
+        let look = item.icon.as_ref()?;
+        let symbol = match look {
+            TreeIcon::Glyph { id, .. } => symbol(id),
+            _ => None,
+        };
+        let usual = symbol.map_or(colors.sidebar_text, |(key, dark, light)| {
+            theme::tint(cx, &format!("symbolIcon.{key}Foreground"), dark, light)
+        });
+        self.item_picture(look, item.expanded, usual, colors.sidebar, cx)
     }
 }
 

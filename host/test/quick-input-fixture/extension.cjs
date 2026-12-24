@@ -103,6 +103,74 @@ exports.activate = context => {
       return report([result ?? null, calls]);
     } finally { source.dispose(); }
   });
+  let fill;
+  register('late', () => fill([{ label: 'A' }, { label: 'B', picked: true }]));
+  register('testLate', async () => {
+    const source = token = new vscode.CancellationTokenSource();
+    const rows = new Promise(resolve => { fill = resolve; });
+    const chosen = await window.showQuickPick(rows, { canPickMany: true }, source.token);
+    return report(chosen?.map(item => item.label) ?? null);
+  });
+  register('testLooks', () => {
+    const picker = window.createQuickPick();
+    const root = vscode.workspace.workspaceFolders[0].uri;
+    const file = vscode.ThemeIcon.File;
+    const picture = name => vscode.Uri.joinPath(context.extensionUri, name);
+    picker.step = 2;
+    picker.keepScrollPosition = true;
+    picker.prompt = 'See $(book) the [help](command:quick.cancel)';
+    picker.items = [
+      { label: '$(cloud) Sync $(arrow-right)all', description: '$(loading~spin) now',
+        iconPath: new vscode.ThemeIcon('sync~spin', new vscode.ThemeColor('charts.red')) },
+      { resourceUri: vscode.Uri.joinPath(root, 'test.js'), iconPath: file },
+      { label: 'Others', kind: vscode.QuickPickItemKind.Separator },
+      { label: 'Named', resourceUri: vscode.Uri.joinPath(root, 'test.js'), iconPath: file,
+        buttons: [{ iconPath: new vscode.ThemeIcon('trash'), tooltip: 'Remove' }] },
+      { resourceUri: vscode.Uri.joinPath(root, 'a/very/deep'), iconPath: vscode.ThemeIcon.Folder },
+      { label: 'Picture', iconPath: { light: picture('light.svg'), dark: picture('dark.svg') } },
+    ];
+    const iconPath = new vscode.ThemeIcon('case-sensitive');
+    picker.buttons = [{ iconPath }, { iconPath, location: vscode.QuickInputButtonLocation.Inline },
+      { iconPath, location: vscode.QuickInputButtonLocation.Input, toggle: { checked: true } }];
+    picker.onDidTriggerButton(({ location, toggle }) => report(['button', location, toggle?.checked]));
+    picker.show();
+  });
+  register('testValue', () => {
+    const picker = window.createQuickPick();
+    picker.onDidChangeValue(value => report(['value', value]));
+    picker.onDidChangeActive(items => {
+      report(['active', ...items.map(item => item.label)]);
+      if (items.length) picker.value = 'b';
+    });
+    picker.items = [{ label: 'A' }];
+    picker.value = 'a';
+    picker.show();
+  });
+  register('testMessage', async () => {
+    await window.showInformationMessage('Read this');
+    report('closed');
+  });
+  const { Directory, File } = vscode.FileType;
+  const tree = { '/': [['top', Directory]], '/top': [['b.txt', File], ['inner', Directory], ['a.js', File], ['c.png', File]],
+    '/top/inner': [['note.txt', File]] };
+  const refuse = () => { throw vscode.FileSystemError.NoPermissions(); };
+  context.subscriptions.push(vscode.workspace.registerFileSystemProvider('quickfs', {
+    createDirectory: refuse, readFile: refuse, writeFile: refuse, delete: refuse, rename: refuse,
+    onDidChangeFile: () => ({ dispose() {} }), watch: () => ({ dispose() {} }),
+    stat({ path }) {
+      const at = path.lastIndexOf('/');
+      const type = tree[path] ? Directory : tree[path.slice(0, at) || '/']?.find(([name]) => name === path.slice(at + 1))?.[1];
+      if (!type) throw vscode.FileSystemError.FileNotFound(path);
+      return { type, ctime: 0, mtime: 0, size: 0 };
+    },
+    readDirectory: ({ path }) => tree[path] ?? (() => { throw vscode.FileSystemError.FileNotFound(path); })(),
+  }));
+  register('testOpen', () => commands.executeCommand('quick.testDialog', 'open', { title: 'Load', filters: { Text: ['txt'] } }));
+  register('testDialog', async (kind, options) => {
+    options = { ...options, defaultUri: vscode.Uri.parse(options.defaultUri ?? 'quickfs:/top') };
+    if (kind === 'save') return report((await window.showSaveDialog(options))?.toString() ?? null);
+    return report((await window.showOpenDialog(options))?.map(String) ?? null);
+  });
   register('testMasked', async () => {
     const value = await window.showInputBox({ password: true, title: 'Masked test', value: 'masked-test' });
     return report(value === undefined ? 'cancelled' : 'received ' + value.length);

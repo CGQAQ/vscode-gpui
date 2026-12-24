@@ -206,9 +206,9 @@ impl Workbench {
             }
             _ => (start, None),
         };
-        let label = match self.simple_dialogs() {
+        // Other systems have no room for a title.
+        let label = match cfg!(windows) || self.simple_dialogs() {
             true => dialog.label,
-            // The dialog of the system has no room for a title.
             false => dialog.label.or(dialog.title.clone()),
         };
         let ask = Ask {
@@ -216,6 +216,7 @@ impl Workbench {
             title: dialog.title,
             label,
             name,
+            filters: dialog.filters,
             types: dialog.types,
             ..Ask::new(kind, folder)
         };
