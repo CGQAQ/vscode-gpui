@@ -11311,12 +11311,15 @@ async fn exercise(
         .is_some_and(|c| c.title == "Snippets: Insert Snippet"));
     key(cx, "down");
     key(cx, "enter");
-    wait_for!(
-        |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. }))
-            && a.choices
-                .first()
-                .is_some_and(|c| c.title == "logpair" && c.detail == "Log a named value")
-    );
+    // The snippets of the language are in the list, too.
+    wait_for!(|a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Extension { .. })));
+    for ch in ["l", "o", "g", "p"] {
+        key(cx, ch);
+    }
+    wait_for!(|a: &Workbench, _: &App| a
+        .choices
+        .first()
+        .is_some_and(|c| c.title == "logpair" && c.detail == "Log a named value"));
     draw(cx, "snippet-picker");
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[a.active].doc().unwrap().snippet.is_some());
@@ -11793,6 +11796,10 @@ async fn exercise(
     fs::write(&tokens, source).unwrap();
     view.downgrade()
         .update_in(cx, |app, w, cx| {
+            // The usual comments are as gray as the edges of plain letters.
+            let colors = json!({"strings":"#ff6633", "comments":"#33bbff"});
+            app.write_preference(false, "editor.tokenColorCustomizations", colors, cx)
+                .unwrap();
             assert!(app.open_file(&tokens, Some(column(0)), w, cx));
         })
         .unwrap();
@@ -11827,6 +11834,13 @@ async fn exercise(
                 })
                 .unwrap();
             actual = view.read_with(cx, |app, cx| {
+                use gpui_kit::component::ActiveTheme as _;
+                let syntax = &cx.theme().highlight_theme.style.syntax;
+                let roles = ["string", "comment"].map(|name| {
+                    let color = syntax.style(name).unwrap().color.unwrap();
+                    let color = gpui::Rgba::from(color);
+                    [color.r, color.g, color.b].map(|part| (part * 255.).round() as u8)
+                });
                 let doc = app.tabs[app.active].doc().unwrap();
                 assert!(!doc.dirty());
                 assert_eq!(doc.text.as_ref(), source);
@@ -11838,18 +11852,15 @@ async fn exercise(
                         for x in pixel(b.left())..pixel(b.right()) {
                             let [r, g, b, _] = image.get_pixel(x, y).0;
                             // ClearType produces red and green edge pixels
-                            // even on plain gray text. Match the actual Dark
-                            // Modern string and comment colors in the glyphs.
+                            // even on plain gray text. Match the actual string
+                            // and comment colors of the theme in the glyphs.
                             let matches = |[red, green, blue]: [u8; 3]| {
                                 r.abs_diff(red) < 14
                                     && g.abs_diff(green) < 14
                                     && b.abs_diff(blue) < 14
                             };
-                            if matches([0xce, 0x91, 0x78]) {
-                                return 1;
-                            }
-                            if matches([0x6a, 0x99, 0x55]) {
-                                return 2;
+                            if let Some(role) = roles.into_iter().position(matches) {
+                                return role + 1;
                             }
                         }
                     }
@@ -11863,6 +11874,10 @@ async fn exercise(
         draw(cx, snapshot);
         assert_eq!(actual, expected, "semantic colors {snapshot}");
     }
+    view.update(cx, |app, cx| {
+        app.write_setting(false, &["editor.tokenColorCustomizations"], None, cx)
+            .unwrap();
+    });
     key(cx, "cmd-w");
     wait_for!(|a: &Workbench, _: &App| a.tabs.len() == 2 && a.active == 1);
     println!("Verified native semantic colors, provider refresh and syntax restoration.");
@@ -12466,14 +12481,14 @@ async fn exercise(
     click(cx, 475., 171.);
     wait_for!(|a: &Workbench, _: &App| a.secondary.visible
         && a.secondary_pane().is_some_and(|p| p.id == secondary_id));
-    // The two compact toolbar buttons immediately precede the close button.
+    // The two buttons of the view come before those that close and maximize it.
     draw(cx, "secondary-toolbar");
-    click(cx, 1110., 52.);
+    click(cx, 1085., 52.);
     wait_for!(|a: &Workbench, _: &App| a
         .output
         .iter()
         .any(|s| s.contains("Session history requested")));
-    click(cx, 1135., 52.);
+    click(cx, 1110., 52.);
     wait_for!(|a: &Workbench, _: &App| a
         .output
         .iter()
@@ -12687,11 +12702,11 @@ async fn exercise(
             app.apply_matches(None, w, cx);
         })
         .unwrap();
-    wait_for!(
-        |a: &Workbench, _: &App| a.index(&search_path).is_some_and(|ix| a.tabs[ix]
+    // The search field gets the keys back at the end.
+    wait_for!(|a: &Workbench, _: &App| !a.search.applying
+        && a.index(&search_path).is_some_and(|ix| a.tabs[ix]
             .doc()
-            .is_some_and(|doc| !doc.dirty() && doc.text.as_ref() == "item_4 item_7\n"))
-    );
+            .is_some_and(|doc| !doc.dirty() && doc.text.as_ref() == "item_4 item_7\n")));
     assert_eq!(fs::read_to_string(&search_path).unwrap(), "item_4 item_7\n");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
@@ -12890,6 +12905,12 @@ async fn exercise(
     );
     exercise_custom_editors(handle, &view, &root, cx).await;
 
+    // The extensions look for new settings every few hundred milliseconds, so
+    // this one is early enough for the rename below.
+    view.update(cx, |app, cx| {
+        app.write_preference(false, "files.refactoring.autoSave", json!(false), cx)
+            .unwrap();
+    });
     let target = root.join("target #1.txt");
     let original = "\u{feff}😀 abc\r\n";
     fs::write(&target, original).unwrap();
@@ -12934,10 +12955,6 @@ async fn exercise(
     draw(cx, "references");
     key(cx, "escape");
     view.read_with(cx, |app, _| assert!(app.peek.is_none()));
-    view.update(cx, |app, cx| {
-        app.write_preference(false, "files.refactoring.autoSave", json!(false), cx)
-            .unwrap();
-    });
     key(cx, "f2");
     wait_for!(
         |a: &Workbench, cx: &App| a.query.read(cx).value().as_ref() == "ABC" && a.picker.is_some()

@@ -31,11 +31,11 @@ pub fn handles(id: &str) -> bool {
     matches!(id, FIX | AUTO | ANY | REFACTOR | SOURCE | IMPORTS | ALL)
 }
 
-/// The kind of action that a command needs to do anything.
+/// The kind that an extension must name before a command does anything. The
+/// other commands ask all extensions, because the kinds are only a hint.
 fn kind(id: &str) -> Option<&'static str> {
     Some(match id {
-        REFACTOR => "refactor",
-        SOURCE => "source",
+        AUTO => "quickfix",
         IMPORTS => "source.organizeImports",
         ALL => "source.fixAll",
         _ => return None,
@@ -119,7 +119,9 @@ impl CodeActions {
 /// Whether to look for actions at a cursor. Between spaces there is nothing
 /// that they could be about.
 fn beside_code(line: &str, column: usize) -> bool {
-    let (before, after) = line.split_at(column);
+    let Some((before, after)) = line.split_at_checked(column) else {
+        return false;
+    };
     let is_code = |c: Option<char>| c.is_some_and(|c| !c.is_whitespace());
     is_code(before.chars().next_back()) || is_code(after.chars().next())
 }
@@ -322,12 +324,13 @@ impl Workbench {
         };
         let text = doc.editor.read(cx).text();
         let Range { start, end } = seen.selection.clone();
-        let useful = start != end || seen.mode == Mode::Everywhere || {
-            let row = text.offset_to_point(start).row;
-            let line = text.slice_line(row).to_string();
-            beside_code(&line, start - text.line_start_offset(row))
+        // The text can be another one since then, such as after Format Document.
+        let current = seen.version == doc.version && end <= text.len();
+        let beside = || {
+            let at = text.offset_to_point(start);
+            beside_code(&text.slice_line(at.row).to_string(), at.column)
         };
-        if !useful || seen.version != doc.version {
+        if !current || (start == end && seen.mode != Mode::Everywhere && !beside()) {
             self.code_actions.bulb = None;
             return cx.notify();
         }
@@ -374,7 +377,11 @@ mod tests {
         actions.features.editor_has_code_actions_provider = true;
         actions.features.supported_code_action = "quickfix".into();
         assert!(actions.allows(FIX) && actions.allows(AUTO) && actions.allows(ANY));
-        assert!(!actions.allows(REFACTOR) && !actions.allows(IMPORTS));
+        assert!(!actions.allows(ALL) && !actions.allows(IMPORTS));
+        // Many extensions don't say which kinds they have.
+        actions.features.supported_code_action.clear();
+        assert!(actions.allows(REFACTOR) && actions.allows(SOURCE) && !actions.allows(AUTO));
+        actions.features.supported_code_action = "quickfix".into();
         let context = actions.context().map(|(_, value)| value);
         assert_eq!(context, ["false", "true", "quickfix"]);
     }
@@ -388,6 +395,9 @@ mod tests {
         assert!(beside_code("  a", 3));
         assert!(!beside_code("a  ", 3));
         assert!(beside_code("a  ", 1));
+        // The text became shorter, or has another letter there.
+        assert!(!beside_code("new", 14));
+        assert!(!beside_code("né", 2));
     }
 
     fn spot(text: &str, row: usize, column: usize, taken: bool) -> Option<Spot> {

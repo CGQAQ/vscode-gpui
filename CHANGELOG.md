@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.484.0
+
+Fixed: the editor closed by itself when a text got shorter just before the light bulb looked at the cursor, such as after **Undo** or **Format Document**.
+
+**Refactor…** and **Source Action…** also work with extensions that don't say which kinds of actions they have. They stayed gray for these before.
+
+**Auto Fix…** stays off until an extension says that it has quick fixes, as in VS Code.
+
 ## 0.483.0
 
 Browser tabs have an address bar that knows more. While you type, it offers pages from the history, your favorites, open browser tabs and a search. Choose the search engine with `workbench.browser.searchEngine`.

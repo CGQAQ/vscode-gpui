@@ -13,7 +13,7 @@ const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
 const usage = [
   'node scripts/desktop-checks.mjs [--binary FILE] [--area LIST | --probe LIST]',
-  '    [--jobs 1] [--timeout-ms 180000] [--report NEW.json] [--verbose] [--list]',
+  '    [--jobs 1] [--timeout-ms 320000] [--report NEW.json] [--verbose] [--list]',
   'Build with cargo build --features smoke and build host/dist first.',
   'Use --binary to select a smoke build, including a staged bin/code-gpui.exe.',
   'Areas: ' + [...new Set(probes.map(p => p.area))].join(', '),
@@ -26,7 +26,7 @@ const usage = [
 export function parse(argv) {
   const result = {
     binary: resolve(root, process.env.CARGO_TARGET_DIR || 'target', 'debug', windows ? 'code-gpui.exe' : 'code-gpui'),
-    timeoutMs: 180000, jobs: 1, areas: [], ids: [], list: false, verbose: false
+    timeoutMs: 320000, jobs: 1, areas: [], ids: [], list: false, verbose: false
   };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];

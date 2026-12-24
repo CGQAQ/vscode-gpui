@@ -223,8 +223,8 @@ impl Workbench {
         }
         let selected = doc.editor.read(cx).selected_range();
         if !selected.is_empty() {
-            let text = &doc.text[selected];
-            return prefixes.iter().any(|prefix| prefix == text);
+            let text = doc.text.get(selected);
+            return text.is_some_and(|text| prefixes.iter().any(|prefix| prefix == text));
         }
         let leading = self.typing_place(doc, cx).leading;
         prefixes
