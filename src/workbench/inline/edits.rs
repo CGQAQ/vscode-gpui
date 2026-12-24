@@ -224,6 +224,8 @@ impl Workbench {
             return self.send(json!({"type":"dismissInlineCompletions","session":request.id}));
         };
         let (id, editor, what) = (request.id, request.editor, Rc::new(what));
+        let again = self.inline.again.take();
+        let is_new = !again.is_some_and(|old| old.is_same(&what));
         let seen = |rows: Range<usize>| what.target[0].line < rows.end && rows.start <= last;
         let was_seen = state.visible_row_range().is_some_and(seen);
         if what.look != Look::Jump {
@@ -246,6 +248,9 @@ impl Workbench {
         });
         editor.update(cx, |state, cx| state.refresh(cx));
         self.send(json!({"type":"shownInlineCompletion","session":id}));
+        if is_new {
+            self.signal(signals::Signal::NextEditSuggestion, cx);
+        }
         self.announce_change(cx);
         cx.notify();
     }

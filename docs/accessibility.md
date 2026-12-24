@@ -6,9 +6,9 @@ Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**.
 
 ## Screen readers
 
-On Windows, Code GPUI notices when a screen reader runs. On macOS and Linux it notices when one reads the window. Sounds and announcements that are set to `auto` are then on. Press **Shift+Alt+F1**, or **Shift+Alt+F4** on Linux, to switch this on or off yourself. The choice is kept in `editor.accessibilitySupport`: `on`, `off` or `auto`.
+On Windows, Code GPUI notices when a screen reader runs. On macOS and Linux it notices when one reads the window. Sounds and announcements that are set to `auto` are then on. When it notices one for the first time, it asks whether to keep this on. **Yes** and **No** decide it for good. Without an answer it goes on as long as the screen reader runs. Press **Shift+Alt+F1**, or **Shift+Alt+F4** on Linux, to switch this on or off yourself. The choice is kept in `editor.accessibilitySupport`: `on`, `off` or `auto`.
 
-While the window serves a screen reader, the status bar shows **Screen Reader Optimized**. Click it to switch this off.
+While the window serves a screen reader, the status bar shows **Screen Reader Optimized**. Click it to get the question again.
 
 A screen reader finds names for the tabs, the side bars, the panel, the menus, the status bar and its items, buttons, links, notifications, pictures and terminals. In lists it reads the row at the cursor, with its place, its level and whether it is open: in the menus at the top, in the views of the side bars and the panel, in views of extensions, in the list of terminals, in the notification center, in settings and keyboard shortcuts, in breadcrumbs, in the places of a peek, in the steps of a [walkthrough](welcome.md), and in the processes, instructions and bytes of the [debugger](debugging.md) and of the Process Explorer. In a notebook it reads the chosen cell with its first line. A tab also says that the file is modified, pinned or a preview, and in which group it is.
 
@@ -44,6 +44,7 @@ A signal tells about something that is easy to miss without looking. It can play
 | The cursor gets into an error or a warning | `positionHasError`, `positionHasWarning` |
 | The line hides folded lines or has a breakpoint | `lineHasFoldedArea`, `lineHasBreakpoint` |
 | An inline suggestion appears | `lineHasInlineSuggestion` |
+| An extension suggests a [change elsewhere](suggestions.md#accept-changes-elsewhere) in the file | `nextEditSuggestion` |
 | The debugger stops at a breakpoint | `onDebugBreak` |
 | A task ends | `taskCompleted`, `taskFailed` |
 | A command in a terminal ends, or the bell rings | `terminalCommandSucceeded`, `terminalCommandFailed`, `terminalBell` |
@@ -53,6 +54,7 @@ A signal tells about something that is easy to miss without looking. It can play
 | A code action starts or is done | `codeActionTriggered`, `codeActionApplied` |
 | Something takes longer than three seconds | `progress` |
 | You empty a terminal, the output, the debug console or the search results | `clear` |
+| You want to read a line with its inlay hints, but it has none | `noInlayHints` |
 | A file is saved or formatted | `save`, `format` |
 
 `sound` is `auto`, `on` or `off`, and `announcement` is `auto` or `off`. With `auto` a signal only comes while a screen reader is in use. This plays a sound for errors at any time:
@@ -131,6 +133,14 @@ While the window serves a screen reader, Ctrl+Up in a terminal opens its output 
 ## Read the changes of a comparison
 
 **F7** and **Shift+F7** open the Accessible Diff Viewer in a comparison. It has the changes as a list of lines with the numbers of both texts. [Comparisons](comparisons.md#read-the-changes-line-by-line) describes its keys.
+
+### Read a line with its inlay hints
+
+Inlay hints are drawn between the letters of a line, but they are not part of its text. **Read Line with Inlay Hints** gives a screen reader the line of the cursor with the hints in it. Escape goes back to the text, and so does **Stop Inlay Hints Reading**. In a `when` clause, `isReadingLineWithInlayHints` is true in between.
+
+### Use the commands above a line
+
+**Show CodeLens Commands for Current Line** lists the links that an extension shows above the line of the cursor. Choose one to run it. Nothing happens if there are none.
 
 ## Hints for a screen reader
 

@@ -25,7 +25,7 @@ const NAMES: &str = "\
     inTextSearchPicker inViewsPicker inWorkspaceSymbolsPicker inZenMode \
     inlineCompletions.snoozed inputFocus interactiveInputCursorAtBoundary \
     interactiveWindowOpen isCenteredLayout isCompositeNotebook isInDiffEditor isInDiffLeftEditor \
-    isInDiffRightEditor isLinux isMac isWindows loadedScriptsItemType localHistoryItemSelectedForCompare mainEditorAreaVisible majorMinorUpdateAvailable mergeEditorLayout \
+    isInDiffRightEditor isLinux isMac isReadingLineWithInlayHints isWindows loadedScriptsItemType localHistoryItemSelectedForCompare mainEditorAreaVisible majorMinorUpdateAvailable mergeEditorLayout \
     mostRecentReplEditor multiCursorModifier multipleEditorGroups notebookCellEditable notebookCellEditorFocused \
     notebookCellExecuting notebookCellExecutionState notebookCellFocused \
     notebookCellHasErrorDiagnostics \

@@ -1528,6 +1528,14 @@ pub struct InlineChange {
     pub other: Option<String>,
 }
 
+impl InlineChange {
+    /// Whether it does the same, however it is drawn.
+    pub fn is_same(&self, other: &Self) -> bool {
+        let of = |change: &Self| (change.target, change.start, change.count);
+        of(self) == of(other) && self.lines == other.lines && self.added == other.added
+    }
+}
+
 #[derive(Debug, Default, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum InlineToolbar {

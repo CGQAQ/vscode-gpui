@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.630.0
+
+**Read a line with its inlay hints.** **Read Line with Inlay Hints** gives a screen reader the line of the cursor with the hints that are drawn between its letters. Escape goes back to the text. The signal `accessibility.signals.noInlayHints` tells about a line without hints.
+
+**Show CodeLens Commands for Current Line** lists the links that an extension shows above the line, to use them without a mouse.
+
+When a screen reader starts, a message asks whether to keep the editor in the mode for it. A click on **Screen Reader Optimized** in the status bar asks again, instead of switching the mode off at once.
+
+The signal `accessibility.signals.nextEditSuggestion` tells when an extension suggests a change elsewhere in the file, with a sound of its own.
+
 ## 0.629.0
 
 **Files open faster.** A TypeScript file with 500 lines opens in about 70 instead of 140 milliseconds, and each of 200 files in about 65 instead of 180. The colors of TypeScript, JavaScript, C++, Rust and Python need less than half the time to get ready, and the app reads and writes its own small files in larger pieces.

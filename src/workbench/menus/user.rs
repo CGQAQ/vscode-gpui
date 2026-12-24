@@ -192,6 +192,7 @@ pub(in crate::workbench) struct Keys {
     multiple: bool,
     anchor: bool,
     linked: bool,
+    line_hints: bool,
     pasted: bool,
     dropped: bool,
     empty_hint: bool,
@@ -380,6 +381,7 @@ impl Keys {
                 .is_some_and(|editor| wb.selection_anchor(editor).is_some()),
             pasted: wb.has_choices(false),
             dropped: wb.has_choices(true),
+            line_hints: wb.reads_line_hints(),
             linked: tab
                 .and_then(Tab::text_editor)
                 .is_some_and(|editor| !wb.linked_names(editor).is_empty()),
@@ -675,6 +677,7 @@ impl Keys {
             "editorHasMultipleSelections" => self.multiple,
             "selectionAnchorSet" => self.anchor,
             "LinkedEditingInputVisible" => self.linked,
+            "isReadingLineWithInlayHints" => self.line_hints,
             "pasteWidgetVisible" => self.pasted,
             "dropWidgetVisible" => self.dropped,
             "emptyEditorHintVisible" => self.empty_hint,
@@ -1259,6 +1262,9 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         | "workbench.panel.markers.view"
         | "workbench.panel.markers.view.focus" => "workbench.action.problems.focus",
         "workbench.action.output.toggleOutput" => "output",
+        // Their names before trees had a field to find something.
+        "list.toggleFilterOnType" => tree_find::MODE,
+        "list.toggleKeyboardNavigation" => tree_find::TYPE,
         "workbench.panel.output" => output::FOCUS,
         "workbench.output.action.toggleAutoScroll" => "output.lock",
         _ => return None,

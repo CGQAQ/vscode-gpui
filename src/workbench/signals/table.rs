@@ -29,6 +29,8 @@ pub(in crate::workbench) enum Signal {
     Clear,
     Save,
     Format,
+    NoInlayHints,
+    NextEditSuggestion,
 }
 
 pub(super) struct Row {
@@ -114,7 +116,7 @@ const fn row(
     }
 }
 
-pub(super) static ROWS: [Row; 25] = [
+pub(super) static ROWS: [Row; 27] = [
     row(
         Signal::ErrorHere,
         "positionHasError",
@@ -314,6 +316,22 @@ pub(super) static ROWS: [Row; 25] = [
         "when a file or a part of it is formatted",
         sound!("format"),
         Some("Format"),
+    ),
+    row(
+        Signal::NoInlayHints,
+        "noInlayHints",
+        "No Inlay Hints on Line",
+        "when Read Line with Inlay Hints finds none on the line",
+        ERROR,
+        Some("No Inlay Hints"),
+    ),
+    row(
+        Signal::NextEditSuggestion,
+        "nextEditSuggestion",
+        "Next Edit Suggestion on Line",
+        "when an extension suggests a change elsewhere in the file",
+        sound!("nextEditSuggestion"),
+        Some("Next Edit Suggestion"),
     ),
 ];
 

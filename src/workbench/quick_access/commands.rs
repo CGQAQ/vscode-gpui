@@ -255,6 +255,9 @@ impl Workbench {
             || inline::commands::action(id).is_some()
             || signatures::handles(id)
             || (tests_here::handles(id) && !self.offers_tests_here(cx))
+            || id == signals::ASK_READER
+            || (id == lenses::LIST && !self.offers_lenses())
+            || !self.offers_line_hints(id)
             || paste_choices::handles(id)
             || (matches!(id, detection::DETECT | syntax::AGAIN)
                 && tab.and_then(Tab::text).is_none())

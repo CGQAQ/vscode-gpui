@@ -92,6 +92,7 @@ mod layers;
 mod lenses;
 pub(crate) mod line_commands;
 mod line_ends;
+pub mod line_hints;
 mod linked;
 pub mod linked_editing;
 mod list_commands;
@@ -5633,6 +5634,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-shift-f2",
     ),
     (linked_editing::CANCEL, "Stop Linked Editing", ""),
+    (lenses::LIST, "Show CodeLens Commands for Current Line", ""),
+    (line_hints::START, "Read Line with Inlay Hints", ""),
+    (line_hints::STOP, "Stop Inlay Hints Reading", ""),
+    // Only the status bar and shortcuts have it.
+    (signals::ASK_READER, "Ask About the Screen Reader", ""),
     (
         detection::DETECT,
         "Detect Language from Content",
@@ -7198,6 +7204,7 @@ pub struct Workbench {
     sticky: sticky::Sticky,
     large_files: large_files::LargeFiles,
     lenses: lenses::Lenses,
+    line_hints: line_hints::LineHints,
     insets: insets::Insets,
     links: document_links::DocumentLinks,
     highlights: highlights::Highlights,
@@ -7513,6 +7520,7 @@ impl Workbench {
             sticky: Default::default(),
             large_files: Default::default(),
             lenses: Default::default(),
+            line_hints: Default::default(),
             insets: Default::default(),
             links: Default::default(),
             highlights: Default::default(),
@@ -8314,6 +8322,9 @@ impl Workbench {
             }
             linked_editing::START => self.link_names(cx),
             linked_editing::CANCEL => self.unlink_names(cx),
+            lenses::LIST => self.list_lenses(window, cx),
+            line_hints::START | line_hints::STOP => self.line_hint_command(cmd.0, window, cx),
+            signals::ASK_READER => self.ask_about_reader(cx),
             id if paste_choices::handles(id) => self.choices_command(id, cx),
             detection::DETECT => self.detect_language(cx),
             syntax::AGAIN => self.color_again(cx),

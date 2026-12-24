@@ -210,8 +210,11 @@ impl InlayHintProvider for Provider {
                 hint.position = pos;
                 true
             });
+            // What follows is drawn in the same way, but nobody calls it a hint.
+            let hints = items.len();
             items.extend(controls.await);
             let _ = owner.update_here(cx, |wb, w, cx| {
+                wb.keep_line_hints(editor, &items[..hints]);
                 items.extend(wb.swatch_rooms(editor, spaces, cx));
                 items.extend(wb.point_spaces(editor, cx));
                 items.extend(wb.change_room(editor, &text, cx));

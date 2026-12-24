@@ -511,8 +511,8 @@ impl Workbench {
                 "status.editor.screenReaderMode",
                 div().child("Screen Reader Optimized"),
                 "Screen Reader Optimized",
-                "Toggle Screen Reader Accessibility Mode",
-                signals::TOGGLE_READER,
+                "Screen Reader Mode",
+                signals::ASK_READER,
                 cx,
             );
         }

@@ -120,7 +120,46 @@ impl Lenses {
     }
 }
 
+/// Lists the lenses above the line of the cursor.
+pub(super) const LIST: &str = "codelens.showLensesInCurrentLine";
+
+/// One of the lenses in that list.
+#[derive(Clone)]
+pub(super) struct Listed {
+    pub title: String,
+    session: u64,
+    index: usize,
+}
+
 impl Workbench {
+    pub(super) fn offers_lenses(&self) -> bool {
+        self.lenses.enabled
+    }
+
+    pub(super) fn list_lenses(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
+            return;
+        };
+        let line = doc.editor.read(cx).cursor_position().line as usize;
+        let session = self.lenses.visible.iter().find(|s| s.matches(doc));
+        let listed = session.into_iter().flat_map(|session| {
+            let row = session.rows.get(&line).into_iter().flatten();
+            row.map(|(index, item)| Listed {
+                title: item.title.clone(),
+                session: session.id,
+                index: *index,
+            })
+        });
+        let listed: Vec<_> = listed.collect();
+        if !listed.is_empty() {
+            self.pick(Picker::Lenses(listed), w, cx);
+        }
+    }
+
+    pub(super) fn run_listed_lens(&mut self, lens: &Listed) {
+        self.send(json!({"type":"runCodeLens","session":lens.session,"index":lens.index}));
+    }
+
     pub(super) fn refresh_lenses(&mut self, enabled: bool, cx: &mut Context<Self>) {
         self.lenses.enabled = enabled;
         for session in self.lenses.visible.drain(..) {

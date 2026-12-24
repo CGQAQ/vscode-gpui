@@ -1016,6 +1016,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = key_menus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LINE_READING_PROBE").is_some() {
+        let launch = line_reading_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TOOLBARS_PROBE").is_some() {
         let launch = toolbars_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2483,6 +2487,8 @@ mod launcher_probe;
 mod layout_probe;
 #[path = "smoke/line_ends.rs"]
 mod line_ends_probe;
+#[path = "smoke/line_reading.rs"]
+mod line_reading_probe;
 #[path = "smoke/lines.rs"]
 mod lines_probe;
 #[path = "smoke/linked_editing.rs"]
@@ -3224,6 +3230,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_KEY_MENUS_PROBE").is_some() {
         key_menus_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LINE_READING_PROBE").is_some() {
+        line_reading_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TOOLBARS_PROBE").is_some() {

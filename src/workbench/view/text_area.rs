@@ -58,7 +58,10 @@ impl Workbench {
             .overflow_hidden()
             .child(text)
             .children(self.lens_layer(editor, doc, cx))
-            .when(!linked, |el| el.children(self.define_overlay(doc, cx)))
+            .when(!linked, |el| {
+                el.children(self.define_overlay(doc, cx))
+                    .children(self.line_hint_layer(editor))
+            })
     }
 
     /// The modified text of a comparison in its editor.

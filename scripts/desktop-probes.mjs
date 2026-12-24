@@ -588,6 +588,8 @@ export const probes = [
     'Verified the menu keys in tests, results, debugger lists, the console, commits, extensions, terminals, cells, comparisons and separate windows, the keys of the tree of tests, and Refresh by Tab.'],
   ['editor', 'TOOLBARS', 'smoke/toolbars.rs',
     'Verified one stop for Tab in a header, its arrow keys, names and menus without hidden buttons, the title bar, an editor, and the buttons of rows in Search, Source Control and a tree of an extension.'],
+  ['editor', 'LINE_READING', 'smoke/line_reading.rs',
+    'Verified a line read with its inlay hints, the signal for a line without them, the list of commands above a line and the question about a screen reader.'],
   ['languages', 'COLOR_PICKER', 'smoke/colors.rs',
     'Verified boxes before colors, the picker in a hover and at the cursor, formats, edits of extensions and the settings for colors.'],
   ['languages', 'SUGGESTIONS', 'smoke/suggestions.rs',

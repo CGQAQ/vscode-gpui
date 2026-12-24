@@ -36,6 +36,8 @@ pub(super) struct Inline {
     timer: Option<Task<()>>,
     current: Option<Request>,
     change: Option<edits::Change>,
+    /// The change that was there when the same question was asked again.
+    again: Option<Rc<InlineChange>>,
     /// Whether one suggestion was accepted after the other.
     in_flow: bool,
     pub(super) tint: Rc<tint::Tint>,
@@ -227,6 +229,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         self.inline.enabled = enabled;
+        let change = self.inline.change.as_ref().map(|c| c.what.clone());
+        let again = change.or_else(|| self.inline.again.take());
         if !enabled {
             self.cancel_inline(false, cx);
         } else if follows || only.is_some() {
@@ -248,6 +252,7 @@ impl Workbench {
             // Settings and provider events also cancel queries still in flight.
             self.request_inline(r.automatic, window, cx);
         }
+        self.inline.again = again.filter(|_| self.inline.current.is_some());
     }
 
     pub(super) fn schedule_inline(

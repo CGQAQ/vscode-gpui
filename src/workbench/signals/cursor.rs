@@ -139,7 +139,8 @@ impl Workbench {
 
     /// Follow the cursor of the editor in front. Every frame calls this.
     pub(in crate::workbench) fn sync_signals(&mut self, w: &Window, cx: &mut Context<Self>) {
-        self.sync_reader(w);
+        self.sync_reader(w, cx);
+        self.sync_line_hints(w);
         let wanted = PROPERTIES
             .iter()
             .flat_map(|(here, line)| here.iter().chain([line]))

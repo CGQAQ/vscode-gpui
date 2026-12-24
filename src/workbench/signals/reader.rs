@@ -1,9 +1,17 @@
 //! Whether the editor should serve a screen reader.
 use super::*;
+use crate::workbench::notices::model::{Act, Button, Level, Notice, Owner};
+use crate::workbench::notices::text::Text;
 use std::time::Instant;
 
 pub(in crate::workbench) const SETTING: &str = "editor.accessibilitySupport";
 pub(in crate::workbench) const TOGGLE: &str = "editor.action.toggleScreenReaderAccessibilityMode";
+
+/// Asks whether to serve it from now on.
+pub(in crate::workbench) const ASK: &str = "showEditorScreenReaderNotification";
+/// A reader that has just been found says other things first.
+const PAUSE: Duration = Duration::from_millis(100);
+const HELP: &str = "https://code.visualstudio.com/docs/editor/accessibility#_screen-readers";
 
 /// The system is asked again after this time.
 const REST: Duration = Duration::from_secs(1);
@@ -12,6 +20,12 @@ const REST: Duration = Duration::from_secs(1);
 pub(super) struct Reader {
     running: bool,
     asked: Option<Instant>,
+    /// The mode of the last frame, and the setting.
+    mode: Option<(bool, String)>,
+    /// The question comes once by itself.
+    prompted: bool,
+    #[cfg(feature = "smoke")]
+    pub pretended: bool,
 }
 
 /// Other programs read windows as well, such as tools that arrange them. Only
@@ -66,11 +80,60 @@ fn optimized(setting: Option<&str>, running: bool) -> bool {
 
 impl Workbench {
     /// Notice a screen reader that has started or ended.
-    pub(in crate::workbench) fn sync_reader(&mut self, w: &Window) {
+    pub(in crate::workbench) fn sync_reader(&mut self, w: &Window, cx: &mut Context<Self>) {
         let reader = &mut self.signals.reader;
         if reader.asked.is_none_or(|asked| asked.elapsed() > REST) {
             reader.running = system(w);
             reader.asked = Some(Instant::now());
+        }
+        #[cfg(feature = "smoke")]
+        (reader.running |= reader.pretended);
+        let optimized = self.reader_optimized();
+        let setting = self.settings.get(SETTING, "").as_str().unwrap_or("auto");
+        let mode = Some((optimized, setting.to_owned()));
+        if self.signals.reader.mode == mode {
+            return;
+        }
+        // An answer that is no longer needed goes away.
+        self.drop_owned(Owner::Reader, cx);
+        let is_new = !self.signals.reader.prompted;
+        let asks = is_new && matches!(&mode, Some((true, setting)) if setting == "auto");
+        self.signals.reader.mode = mode;
+        if asks {
+            self.signals.reader.prompted = true;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(PAUSE).await;
+                let _ = this.update(cx, |app, cx| app.ask_about_reader(cx));
+            })
+            .detach();
+        }
+    }
+
+    pub(in crate::workbench) fn ask_about_reader(&mut self, cx: &mut Context<Self>) {
+        let text = format!(
+            "Screen reader usage detected. Do you want to enable {SETTING} to optimize the editor for screen reader usage?"
+        );
+        let button = |label: &str, answer| Button {
+            label: label.into(),
+            act: Act::Reader(answer),
+        };
+        let mut notice = Notice::new(Level::Info, Text::plain(text)).with_buttons(vec![
+            button("Yes", "on"),
+            button("No", "off"),
+            button("Learn More", "help"),
+        ]);
+        notice.sticky = true;
+        self.replace_notice(notice, Owner::Reader, cx);
+    }
+
+    pub(in crate::workbench) fn answer_about_reader(
+        &mut self,
+        answer: &str,
+        cx: &mut Context<Self>,
+    ) {
+        match answer {
+            "help" => crate::external::open(HELP, cx),
+            _ => self.set_preference(false, SETTING, json!(answer), cx),
         }
     }
 

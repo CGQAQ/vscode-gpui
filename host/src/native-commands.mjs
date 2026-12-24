@@ -255,6 +255,8 @@ export const nativeCommands = new Set([
   'outline.focus', 'outline.toggleVisibility', 'outline.collapse', 'outline.expand', 'outline.followCursor',
   'outline.filterOnType', 'outline.sortByPosition', 'outline.sortByName', 'outline.sortByKind', 'timeline.toggleVisibility',
   'list.find', 'list.closeFind', 'list.toggleFindMode', 'list.toggleFindMatchType', 'list.triggerTypeNavigation',
+  'list.toggleFilterOnType', 'list.toggleKeyboardNavigation', 'showEditorScreenReaderNotification',
+  'inlayHints.startReadingLineWithHint', 'inlayHints.stopReadingLineWithHint', 'codelens.showLensesInCurrentLine',
   'breadcrumbs.toggle', 'breadcrumbs.toggleToOn', 'breadcrumbs.focus', 'breadcrumbs.focusAndSelect',
   'breadcrumbs.focusNext', 'breadcrumbs.focusPrevious', 'breadcrumbs.focusNextWithPicker',
   'breadcrumbs.focusPreviousWithPicker', 'breadcrumbs.selectFocused', 'breadcrumbs.revealFocused',

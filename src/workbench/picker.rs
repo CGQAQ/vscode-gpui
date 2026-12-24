@@ -22,6 +22,8 @@ pub(super) enum Picker {
     NewExtensionProfile(bool),
     Transfer(Box<explorer::Review>),
     Repositories(Vec<source_control::repositories::Repo>),
+    /// Commands above a line.
+    Lenses(Vec<lenses::Listed>),
     /// The repository to show, or that of the editor.
     ActiveRepository(Vec<source_control::repositories::Repo>),
     /// The same for the graph.
@@ -179,6 +181,7 @@ impl Picker {
             } => "Select Product Icon Theme (Up/Down Keys to Preview)",
             Self::IconThemes { .. } => "Select File Icon Theme (Up/Down Keys to Preview)",
             Self::Repositories(_) => "Select a Git repository",
+            Self::Lenses(_) => "Select a command",
             Self::ActiveRepository(_) => {
                 "Select the active repository, type to filter all repositories"
             }
@@ -533,6 +536,11 @@ impl Workbench {
                 for (ix, repo) in repos.iter().enumerate() {
                     let mark = if Some(repo.id) == shown { "✓ " } else { "" };
                     add(ix, &repo.name, &format!("{mark}{}", repo.title()));
+                }
+            }
+            Picker::Lenses(lenses) => {
+                for (ix, lens) in lenses.iter().enumerate() {
+                    add(ix, &lens.title, "");
                 }
             }
             Picker::ActiveRepository(repos) => {
@@ -1247,6 +1255,11 @@ impl Workbench {
             Picker::Repositories(repos) => {
                 if let Some(repo) = item.and_then(|ix| repos.get(ix)) {
                     self.show_repository(repo.id, window, cx);
+                }
+            }
+            Picker::Lenses(lenses) => {
+                if let Some(lens) = item.and_then(|ix| lenses.get(ix)) {
+                    self.run_listed_lens(lens);
                 }
             }
             Picker::ActiveRepository(repos) => {

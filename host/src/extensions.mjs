@@ -815,7 +815,8 @@ export async function setup(workspace, roots, report, mode) {
   });
   for (const name of ['positionHasError', 'positionHasWarning', 'lineHasError', 'lineHasWarning', 'lineHasFoldedArea',
     'lineHasBreakpoint', 'terminalQuickFix', 'onDebugBreak', 'taskCompleted', 'taskFailed', 'terminalCommandFailed',
-    'terminalCommandSucceeded', 'terminalBell', 'notebookCellCompleted', 'notebookCellFailed', 'clear']) {
+    'terminalCommandSucceeded', 'terminalBell', 'notebookCellCompleted', 'notebookCellFailed', 'clear', 'noInlayHints',
+    'nextEditSuggestion']) {
     defaults['accessibility.signals.' + name] = { sound: 'auto', announcement: 'auto' };
   }
   for (const name of ['lineHasInlineSuggestion', 'diffLineInserted', 'diffLineDeleted', 'diffLineModified',

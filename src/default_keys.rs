@@ -197,6 +197,8 @@ pub(crate) fn late(os: OperatingSystem, commands: Commands) -> Vec<Key> {
     }
     let id = "editor.action.cancelSelectionAnchor";
     list.add("escape", id, Some("SelectionAnchor > Input"));
+    let (stop, place) = (workbench::line_hints::STOP, workbench::line_hints::CONTEXT);
+    list.add("escape", stop, Some(place));
     for (id, key) in workbench::modal::KEYS.into_iter().skip(1) {
         list.add(key, id, Some("ModalNavigation"));
     }

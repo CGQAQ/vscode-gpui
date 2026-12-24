@@ -128,6 +128,12 @@ pub(super) async fn exercise(
     // The provider is known.
     pause(cx, 500).await;
 
+    // The host doesn't hear of it, so that it asks for no new suggestions.
+    let sound = "accessibility.signals.nextEditSuggestion";
+    view.update(cx, |app, _| {
+        app.settings.user[sound] = json!({"sound":"on"});
+        app.signals.heard();
+    });
     // A key within a line asks too. The new word is below the old one.
     place(cx, 0, 11);
     key(cx, "0");
@@ -135,6 +141,8 @@ pub(super) async fn exercise(
         |app: &Workbench, cx: &App| seen(app, cx) == Some((Look::Words, Some(Step::Accept), false))
     );
     draw(cx, "edits-word");
+    let heard = view.update(cx, |app, _| app.signals.heard());
+    assert_eq!(heard, ["nextEditSuggestion"]);
     let area =
         |app: &Workbench, cx: &App| app.change_in(&doc(app).editor, cx).unwrap().0.area.get();
     assert!(view.read_with(cx, |app, cx| area(app, cx).is_some()));
@@ -200,8 +208,13 @@ pub(super) async fn exercise(
     assert_eq!(view.read_with(cx, rows), None);
     // Without room beside it, or if the setting says so, it is below.
     view.update(cx, |app, cx| {
-        app.write_preference(false, inline::edits::BESIDE, json!("never"), cx)
-            .unwrap();
+        for (name, value) in [
+            (sound, json!({"sound":"on"})),
+            (inline::edits::BESIDE, json!("never")),
+        ] {
+            app.write_preference(false, name, value, cx).unwrap();
+        }
+        app.signals.heard();
     });
     wait_for!(|app: &Workbench, cx: &App| rows(app, cx) == Some((old + 1, 2)));
     draw(cx, "edits-lines");
@@ -212,6 +225,9 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, cx: &App| seen(app, cx).is_some() && rows(app, cx).is_none());
     pause(cx, 1_000).await;
     wait_for!(|app: &Workbench, cx: &App| seen(app, cx).is_some());
+    // The same change came again after each setting, which is nothing new.
+    let heard = view.update(cx, |app, _| app.signals.heard());
+    assert_eq!(heard, [""; 0]);
     draw(cx, "edits-over");
     view.update(cx, |app, cx| {
         for key in [inline::edits::BESIDE, inline::edits::SHIFTING] {

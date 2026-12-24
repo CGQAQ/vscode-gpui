@@ -28,7 +28,7 @@ fn commands_on(os: OperatingSystem) -> Vec<(&'static str, &'static str, String)>
     let mut rows: Vec<String> = vec![];
     for line in list.lines().skip(1) {
         // Only the first line of a row stands four spaces from the edge.
-        if line.starts_with("    ") && !line[4..].starts_with([' ', ')']) {
+        if line.starts_with("    ") && !line[4..].starts_with([' ', ')', '/']) {
             rows.push(String::new());
         }
         rows.last_mut().unwrap().push_str(line);

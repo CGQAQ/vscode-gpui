@@ -13,7 +13,7 @@ mod table;
 
 pub(super) use list::{SOUNDS, TEXTS, is_pick};
 pub(super) use preferences::preferences;
-pub(super) use reader::{SETTING as READER, TOGGLE as TOGGLE_READER};
+pub(super) use reader::{ASK as ASK_READER, SETTING as READER, TOGGLE as TOGGLE_READER};
 use table::Row;
 pub(super) use table::Signal;
 
@@ -267,6 +267,11 @@ impl Signals {
     /// As if enough time had passed for every sound to end.
     pub(super) fn quiet(&mut self) {
         self.player.playing.clear();
+    }
+
+    /// As if a screen reader had started.
+    pub(super) fn pretend_reader(&mut self) {
+        self.reader.pretended = true;
     }
 
     pub(super) fn said(&mut self) -> Vec<String> {

@@ -193,7 +193,7 @@ impl Tree {
         nodes.values().map(|node| &node["aria"])
     }
 
-    fn at(&self, key: &str) -> Option<&Value> {
+    pub(super) fn at(&self, key: &str) -> Option<&Value> {
         let id = self.0[key].as_str()?;
         Some(&self.0["nodes"][id]["aria"])
     }

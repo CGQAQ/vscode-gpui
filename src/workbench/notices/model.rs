@@ -85,6 +85,8 @@ pub enum Act {
     Program(Reply),
     /// Opens an address.
     Page(&'static str),
+    /// Whether to serve a screen reader.
+    Reader(&'static str),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -124,6 +126,7 @@ pub enum Owner {
     Save(u64),
     /// A program in a terminal sent it.
     Program(u64),
+    Reader,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -297,18 +297,18 @@ pub(super) async fn exercise(
     // The list plays each sound and saves which ones the user wants.
     // The rows themselves are said too.
     command(cx, "signals.sounds.help");
-    let first = "Breakpoint on Line, checked, 1 of 25";
+    let first = "Breakpoint on Line, checked, 1 of 27";
     heard(cx, line!(), &["break"], &[first]).await;
     draw(cx, "signal-sounds");
     view.read_with(cx, |app, _| {
         let titles: Vec<_> = app.choices.iter().map(|row| row.title.as_str()).collect();
-        assert_eq!(titles.len(), 25);
+        assert_eq!(titles.len(), 27);
         assert_eq!(titles[..2], ["Breakpoint on Line", "Clear"]);
         assert!(titles.contains(&"Save (never)"));
-        assert_eq!(app.picker.as_ref().unwrap().checked().unwrap().len(), 23);
+        assert_eq!(app.picker.as_ref().unwrap().checked().unwrap().len(), 25);
     });
     press(cx, &["down"]);
-    heard(cx, line!(), &["clear"], &["Clear, checked, 2 of 25"]).await;
+    heard(cx, line!(), &["clear"], &["Clear, checked, 2 of 27"]).await;
     let typed = |cx: &mut AsyncApp, text: &'static str| {
         view.downgrade()
             .update_in(cx, |app, w, cx| {
@@ -355,7 +355,7 @@ pub(super) async fn exercise(
     toggle(cx);
     press(cx, &["enter"]);
     let rows = [
-        "Breakpoint on Line, checked, 1 of 19",
+        "Breakpoint on Line, checked, 1 of 21",
         "Save (never), not checked, 1 of 1",
         "Save (never), checked, 1 of 1",
     ];

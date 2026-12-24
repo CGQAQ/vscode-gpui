@@ -384,6 +384,7 @@ impl Workbench {
             | Owner::Profile
             | Owner::Version
             | Owner::Report
+            | Owner::Reader
             | Owner::Nobody => {}
         }
     }
@@ -458,6 +459,7 @@ impl Workbench {
             (Act::Page(url), _) => self.open_page(url, sites::From::Elsewhere, false, w, cx),
             (Act::Speak(locale), _) => self.switch_language(Some(locale), w, cx),
             (Act::Find(id), _) => self.show_extension(&id, w, cx),
+            (Act::Reader(answer), _) => self.answer_about_reader(answer, cx),
             (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),
             (Act::Program(reply), Owner::Program(key)) => self.answer_note(key, reply, cx),
             (Act::Answer(_) | Act::Save(_) | Act::Program(_), _) => {}

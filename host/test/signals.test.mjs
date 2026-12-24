@@ -6,7 +6,7 @@ import { launch, project } from './helpers.mjs';
 
 const auto = ['positionHasError', 'positionHasWarning', 'lineHasError', 'lineHasWarning', 'lineHasFoldedArea', 'lineHasBreakpoint',
   'terminalQuickFix', 'onDebugBreak', 'taskCompleted', 'taskFailed', 'terminalCommandFailed', 'terminalCommandSucceeded',
-  'terminalBell', 'notebookCellCompleted', 'notebookCellFailed', 'clear'];
+  'terminalBell', 'notebookCellCompleted', 'notebookCellFailed', 'clear', 'noInlayHints', 'nextEditSuggestion'];
 const silent = ['lineHasInlineSuggestion', 'diffLineInserted', 'diffLineDeleted', 'diffLineModified', 'codeActionTriggered',
   'codeActionApplied'];
 
