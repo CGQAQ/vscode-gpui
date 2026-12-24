@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.527.0
+
+**Extensions without a signature**: if Open VSX says that an extension has no signature, **Install** in its menu first asks "Are you sure you want to install?". Nothing is downloaded before you choose **Install Anyway**, and the usual question with the packages still follows.
+
+**For extensions and keyboard shortcuts**: `workbench.extensions.action.showRecommendedExtension`, `installRecommendedExtension`, `installUnsigned` and `toggleIgnoreExtension` work with the ID of an extension. All that install something ask you first.
+
 ## 0.526.0
 
 **Extensions that need a trusted workspace**: **Extensions: Show Extensions Unsupported By Workspace** has two lists now: extensions that don't work in Restricted Mode, and extensions that can do a part of their work there. Before, it listed all extensions. Themes and other extensions without code aren't in it any more.

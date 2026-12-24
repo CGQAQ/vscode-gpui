@@ -39,6 +39,8 @@ pub struct Listing {
     /// Whether the publisher owns the name on Open VSX.
     pub verified: bool,
     pub pre_release: bool,
+    /// Whether the registry named its files, but no signature.
+    pub unsigned: bool,
 }
 
 pub struct Page {
@@ -62,6 +64,15 @@ struct Entry {
     pre_release: bool,
     deprecated: Option<bool>,
     downloadable: Option<bool>,
+    #[serde(default)]
+    files: Named,
+}
+
+/// The files that a list of extensions names, which may not be all.
+#[derive(Default, Deserialize)]
+struct Named {
+    sha256: Option<String>,
+    signature: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -126,6 +137,7 @@ impl Entry {
             reviews: self.review_count.unwrap_or_default(),
             verified: self.verified == Some(true),
             pre_release: self.pre_release,
+            unsigned: self.files.sha256.is_some() && self.files.signature.is_none(),
         })
     }
 }

@@ -10,6 +10,7 @@ const PEM: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA6kpsY+KcUgq+9VB7E
 pub(super) struct Release {
     pub version: &'static str,
     pub preview: bool,
+    pub signed: bool,
     pub date: String,
 }
 
@@ -18,6 +19,7 @@ impl Release {
         Self {
             version,
             preview: false,
+            signed: true,
             date: "2020-01-01T00:00:00Z".to_owned(),
         }
     }
@@ -27,13 +29,15 @@ impl Release {
         let file = |kind: &str| {
             format!("https://open-vsx.org/api/file/{publisher}/{name}/{version}/{kind}")
         };
+        let mut files = json!({"download":file("vsix"), "sha256":file("sha256")});
+        if self.signed {
+            files["signature"] = json!(file("signature"));
+            files["publicKey"] = json!("https://open-vsx.org/api/-/public-key/test");
+        }
         json!({
             "namespace":publisher, "name":name, "version":version, "preRelease":self.preview,
             "timestamp":self.date, "engines":{"vscode":"*"}, "targetPlatform":"universal",
-            "files":{
-                "download":file("vsix"), "sha256":file("sha256"), "signature":file("signature"),
-                "publicKey":"https://open-vsx.org/api/-/public-key/test"
-            }
+            "files":files
         })
     }
 }
@@ -82,6 +86,12 @@ pub(super) fn answer(
                 }
                 _ => data,
             }
+        }
+        [_, "api", publisher, name, which] => {
+            let known = releases(publisher, name);
+            let mut found = known.iter();
+            let found = found.find(|entry| which == "latest" || entry.version == which);
+            serde_json::to_vec(&found.unwrap().entry(publisher, name)).unwrap()
         }
         [_, "api", publisher, name, "universal", version] => {
             let known = releases(publisher, name);

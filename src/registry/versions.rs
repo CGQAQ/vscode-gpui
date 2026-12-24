@@ -70,14 +70,23 @@ impl Choice {
         self.pre_release || !self.version.pre.is_empty()
     }
 
-    /// The same for an extension of which only the ID is known.
-    pub fn fetch(&self, id: &str, dir: &Path) -> Result<(installed::Staged, String)> {
-        let item = Listing {
+    fn listing(&self, id: &str) -> Listing {
+        Listing {
             id: id.to_owned(),
             version: self.version.to_string(),
             ..Default::default()
-        };
-        self.download(&item, dir)
+        }
+    }
+
+    /// The same for an extension of which only the ID is known.
+    pub fn fetch(&self, id: &str, dir: &Path) -> Result<(installed::Staged, String)> {
+        self.download(&self.listing(id), dir)
+    }
+
+    /// Whether the registry has a signature for it. This doesn't check it.
+    pub fn is_signed(&self, id: &str) -> Result<bool> {
+        let release = self.resolve(&self.listing(id), |url| http::bytes(url, METADATA_LIMIT))?;
+        Ok(release.files.signature.is_some() && release.files.public_key.is_some())
     }
 }
 

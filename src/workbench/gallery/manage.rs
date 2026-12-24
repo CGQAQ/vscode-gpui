@@ -30,6 +30,8 @@ pub(in crate::workbench) enum Step {
     /// A command about versions and updates.
     Version(&'static str),
     Recommend(&'static str),
+    /// Any other command about one extension.
+    Named(&'static str),
     /// These are about a shelf of the view.
     ToggleView,
     MoveUp,
@@ -347,8 +349,13 @@ impl Workbench {
                 .menu_with_disabled(toggle, busy, action(Step::Toggle))
                 .separator();
         } else if listed && !self.is_loaded(id) {
+            // As in VS Code, this asks before it downloads.
+            let install = match self.listing(id).is_some_and(|item| item.unsigned) {
+                true => Step::Named(by_id::UNSIGNED),
+                false => Step::Install,
+            };
             menu = menu
-                .menu_with_disabled("Install", busy, action(Step::Install))
+                .menu_with_disabled("Install", busy, action(install))
                 .menu_with_disabled("Install Specific Version…", busy, action(Step::Versions))
                 .separator();
         }
@@ -428,6 +435,9 @@ impl Workbench {
             }
             Step::Recommend(command) => {
                 self.recommend_request(command, id, w, cx);
+            }
+            Step::Named(command) => {
+                self.named_request(command, id, w, cx);
             }
             Step::ToggleView | Step::MoveUp | Step::MoveDown => self.shelf_action(*step, id, cx),
         }

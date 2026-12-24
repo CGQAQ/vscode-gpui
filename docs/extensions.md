@@ -186,7 +186,7 @@ The Command Palette has the same commands for the extension whose page is open.
 
 The question before an installation starts with **Trust and install** if you install something of a publisher for the first time, and it names the publisher. Once you agree, the next extension of the same publisher only asks **Install**. It still names every package and installs nothing before you answer.
 
-This only works for packages that Open VSX signed. For others, and for VSIX files, nothing confirms who made them, so the question always says so. A package with a wrong signature is not installed.
+This only works for packages that Open VSX signed. For others, and for VSIX files, nothing confirms who made them, so the question always says so. If Open VSX says that an extension has no signature, **Install** in its menu asks **Are you sure you want to install?** before the download. A package with a wrong signature is not installed.
 
 Run **Extensions: Manage Trusted Extension Publishers** to stop trusting one. Its installed extensions stay.
 
@@ -201,6 +201,15 @@ Run **Extensions: Manage Trusted Extension Publishers** to stop trusting one. It
 An extension can ask to install, enable or uninstall another one. Code GPUI always shows you a question, with the reason that the extension gives. If you agree to look for it, its ID goes to Open VSX. You then confirm once more before anything is installed. An extension can also open the page of another one.
 
 For authors: `workbench.extensions.installExtension` takes an ID, an ID with a version such as `publisher.name@1.2.3`, or the URI of a VSIX file, and the options of VS Code. `workbench.extensions.uninstallExtension` and `extension.open` take an ID. All extensions restart after an installation or removal, so the call that asked for it never returns. It fails with "Canceled" if the user says no.
+
+These commands also take an ID. They return before the user has answered:
+
+| Command | What it does |
+| --- | --- |
+| `workbench.extensions.action.showRecommendedExtension` | Searches for the extension and opens its page |
+| `workbench.extensions.action.installRecommendedExtension` | The same, and asks whether to install it |
+| `workbench.extensions.action.installUnsigned` | Asks whether to look for the extension and install it, also if it has no signature |
+| `workbench.extensions.action.toggleIgnoreExtension` | Adds an installed extension to `settingsSync.ignoredExtensions` or removes it. Only VS Code uses this setting |
 
 | Setting | What it does |
 | --- | --- |

@@ -1,4 +1,5 @@
 pub(super) mod auto;
+mod by_id;
 pub(super) mod commands;
 mod filter;
 pub(super) mod icons;

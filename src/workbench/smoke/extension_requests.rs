@@ -7,11 +7,13 @@ use crate::{
     workbench::details::{Section, features::Features},
 };
 use gpui::AsyncApp;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 const TOOL: &str = "remote.tool";
 const WISHES: &str = "An extension wants to install another one";
 static REQUESTS: AtomicUsize = AtomicUsize::new(0);
+/// Whether anybody fetched the package without a signature.
+static DOWNLOADED: AtomicBool = AtomicBool::new(false);
 /// Runs what the file `ask.json` says, and writes how it ended.
 const CALLER: &str = "const v = require('vscode'), fs = require('node:fs'), path = require('node:path');
 exports.activate = context => context.subscriptions.push(v.commands.registerCommand('caller.ask', async () => {
@@ -48,7 +50,16 @@ pub(super) fn launch(root: &Path, launch: &mut Launch) {
     fs::write(&file, package("local", "file", "1.0.0")).unwrap();
     crate::registry::mock_requests(|url| {
         REQUESTS.fetch_add(1, Ordering::Relaxed);
-        let releases = |_: &str, _: &str| vec![Release::old("2.0.0"), Release::old("1.0.0")];
+        if url.path().ends_with("/bare/2.0.0/vsix") {
+            DOWNLOADED.store(true, Ordering::Relaxed);
+        }
+        let releases = |_: &str, name: &str| {
+            let release = |version| Release {
+                signed: name != "bare",
+                ..Release::old(version)
+            };
+            vec![release("2.0.0"), release("1.0.0")]
+        };
         signed_registry::answer(url, releases, package)
     });
 }
@@ -159,6 +170,67 @@ pub(super) async fn exercise(
     ask(cx, json!([uninstall, TOOL]));
     wait_for!(|_: &Workbench, _: &App| fs::read_to_string(&told)
         .is_ok_and(|text| text.starts_with("Extension 'remote.tool' is not installed.")));
+
+    // Commands of VS Code about recommended extensions: the search, the page
+    // and then the question.
+    let command = |name: &str| format!("workbench.extensions.action.{name}");
+    let shown = |app: &Workbench, id: &str| {
+        matches!(&app.tabs[app.active], Tab::Extension(page)
+            if page.listing.id == id && matches!(page.state, details::PageState::Ready { .. }))
+    };
+    ask(cx, json!([command("showRecommendedExtension"), TOOL]));
+    wait_for!(|app: &Workbench, cx: &App| says("done")
+        && app.gallery.term(cx) == "@id:remote.tool"
+        && shown(app, TOOL));
+    let look_up = "Look up the recommended extension?";
+    expect(cx, look_up, find);
+    let trust = "Install remote.tool 2.0.0?";
+    expect(cx, trust, "Install for Workspace");
+    ask(cx, json!([command("installRecommendedExtension"), TOOL]));
+    wait_for!(|app: &Workbench, _: &App| {
+        still(app) && version(app, TOOL).as_deref() == Some("2.0.0")
+    });
+
+    // An extension without a signature: ask before it is downloaded.
+    let unsigned =
+        "'remote.bare' is an extension from an unknown source. Are you sure you want to install?";
+    let install_unsigned = command("installUnsigned");
+    // Nothing is sent before the first answer.
+    let look_up = "Look up the extension?";
+    let asked = REQUESTS.load(Ordering::Relaxed);
+    expect(cx, look_up, "Cancel");
+    ask(cx, json!([install_unsigned, "remote.bare"]));
+    wait_for!(|app: &Workbench, cx: &App| still(app) && says("done") && answers::done(cx));
+    assert_eq!(REQUESTS.load(Ordering::Relaxed), asked);
+    expect(cx, look_up, "Look Up");
+    expect(cx, unsigned, "Cancel");
+    ask(cx, json!([install_unsigned, "remote.bare"]));
+    wait_for!(|app: &Workbench, _: &App| still(app) && says("done"));
+    cx.background_executor()
+        .timer(Duration::from_millis(300))
+        .await;
+    assert!(cx.update(|cx| answers::done(cx)) && !DOWNLOADED.load(Ordering::Relaxed));
+    let trust = "Trust and install remote.bare 2.0.0?";
+    expect(cx, look_up, "Look Up");
+    expect(cx, unsigned, "Install Anyway");
+    expect(cx, trust, "Install for Workspace");
+    ask(cx, json!([install_unsigned, "remote.bare"]));
+    wait_for!(|app: &Workbench, _: &App| still(app) && app.is_loaded("remote.bare"));
+    assert!(DOWNLOADED.load(Ordering::Relaxed));
+    // A signed one has no other question than usual.
+    expect(cx, look_up, "Look Up");
+    expect(cx, "Install remote.other 2.0.0?", "Cancel");
+    ask(cx, json!([install_unsigned, "remote.other"]));
+    wait_for!(|app: &Workbench, _: &App| still(app) && says("done"));
+    wait_for!(|_: &Workbench, cx: &App| answers::done(cx));
+
+    // For VS Code, which synchronizes the same settings.
+    let ignored = |app: &Workbench| app.settings.user["settingsSync.ignoredExtensions"].clone();
+    let sync = command("toggleIgnoreExtension");
+    ask(cx, json!([sync, TOOL]));
+    wait_for!(|app: &Workbench, _: &App| ignored(app) == json!([TOOL]));
+    ask(cx, json!([sync, TOOL]));
+    wait_for!(|app: &Workbench, _: &App| ignored(app).is_null());
     assert!(cx.update(|cx| answers::done(cx)));
     println!(
         "Verified extensions that install, enable, show and uninstall other extensions after a question."

@@ -272,6 +272,8 @@ export const nativeCommands = new Set([
   'workbench.extensions.action.showEnabledExtensions', 'workbench.extensions.action.showDisabledExtensions',
   'workbench.extensions.action.listWorkspaceUnsupportedExtensions', 'workbench.extensions.action.checkForUpdates',
   'workbench.extensions.action.installExtensions', 'workbench.extensions.action.showLanguageExtensions',
+  'workbench.extensions.action.installUnsigned', 'workbench.extensions.action.toggleIgnoreExtension',
+  'workbench.extensions.action.showRecommendedExtension', 'workbench.extensions.action.installRecommendedExtension',
   'workbench.extensions.action.showRecommendedKeymapExtensions',
   'workbench.views.extensions.installed.focus', 'workbench.views.extensions.installed.toggleVisibility',
   'workbench.views.extensions.popular.focus', 'workbench.views.extensions.popular.toggleVisibility',

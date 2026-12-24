@@ -75,6 +75,7 @@ pub(in crate::workbench) fn takes_argument(id: &str) -> bool {
     matches!(id, SEARCH | FOR_LANGUAGE | WITH_IDS)
         || manage::takes_argument(id)
         || recommend::takes_argument(id)
+        || by_id::handles(id)
 }
 
 /// The search that an extension asked for.
@@ -153,9 +154,12 @@ impl Workbench {
         if manage::takes_argument(id) {
             return self.manage_request(id, arg, window, cx);
         }
-        if recommend::takes_argument(id) {
+        if recommend::takes_argument(id) || by_id::handles(id) {
             let extension = arg.as_str().filter(|id| registry::split(id).is_some());
-            return extension.is_some_and(|name| self.recommend_request(id, name, window, cx));
+            return extension.is_some_and(|name| {
+                self.recommend_request(id, name, window, cx)
+                    || self.named_request(id, name, window, cx)
+            });
         }
         let Some(text) = asked(id, arg) else {
             return false;
