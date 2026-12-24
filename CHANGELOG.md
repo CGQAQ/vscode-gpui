@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.550.0
+
+On macOS, **Terminal: Copy Selection as HTML** and **Copy Output as HTML** keep the colors, and programs that can't show them get the plain text. Before, both copied the source of the page.
+
 ## 0.549.0
 
 The pictures in the README show the present look of the app, with the new icon in the title bar.

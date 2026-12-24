@@ -9,7 +9,8 @@ use std::{
 use tree_sitter::{ParseOptions, ParseState, Parser, Query, QueryCursor, StreamingIterator, Tree};
 
 /// Enough for a few megabytes. A longer document keeps its plain brackets.
-const BUDGET: Duration = Duration::from_millis(1_500);
+/// Tests run without optimization and many at a time.
+const BUDGET: Duration = Duration::from_millis(if cfg!(test) { 15_000 } else { 1_500 });
 const MOST_EMBEDDED: usize = 4_096;
 
 /// A range of one language.

@@ -18,7 +18,7 @@ fn frame(page: &str) -> String {
     [&head, before, page, after].concat()
 }
 
-/// Outside of Windows, the text of the page is all there can be.
+/// On Linux, the source of the page is all there can be.
 pub(crate) fn put_html(page: &str, text: &str, cx: &mut App) -> anyhow::Result<()> {
     #[cfg(feature = "smoke")]
     if services::smoke_test() {
@@ -33,10 +33,40 @@ pub(crate) fn put_html(page: &str, text: &str, cx: &mut App) -> anyhow::Result<(
             &text.replace("\r\n", "\n").replace('\n', "\r\n"),
         )
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        let _ = cx;
+        mac::put(page, text)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = text;
         put(ClipboardItem::new_string(page.to_owned()), cx);
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+    use objc2_foundation::NSString;
+
+    /// The names that macOS has for the two kinds of text.
+    pub fn put(page: &str, text: &str) -> anyhow::Result<()> {
+        // A program that gets bytes only would guess their encoding.
+        let page = format!("<meta charset=\"utf-8\">{page}");
+        let kinds = [("public.html", &*page), ("public.utf8-plain-text", text)];
+        // SAFETY: These are the types of the methods, and commands run on the
+        // main thread.
+        let done = unsafe {
+            let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), generalPasteboard];
+            let _: isize = msg_send![&board, clearContents];
+            kinds.iter().all(|(kind, text)| {
+                let (kind, text) = (NSString::from_str(kind), NSString::from_str(text));
+                msg_send![&board, setString: &*text, forType: &*kind]
+            })
+        };
+        anyhow::ensure!(done, "macOS did not take the text.");
         Ok(())
     }
 }

@@ -250,7 +250,8 @@ mod tests {
         let place = Place(tempfile::tempdir()?);
         let (one, two, three) = (place.dir("one"), place.dir("two"), place.dir("three"));
         put(&one, "a.b", "first");
-        put(&three, "a.b", "older");
+        // Another length, because Linux can give both files the same time.
+        put(&three, "a.b", "an older one");
         assert!(!adopt(&one, &two)? && ids(&one)?.is_empty());
         share(&one, &one, &["A.b"])?;
         assert!(!adopt(&one, &one)?);

@@ -78,7 +78,7 @@ On Windows, Ctrl+C copies only while something is selected. Otherwise it interru
 
 A selection stays with its text while you scroll. Copied lines have no spaces at their end, and a line that went on in the next row is one line again. **Select to Previous Line** and **Select to Next Line** have no keys.
 
-**Copy Selection as HTML** keeps the colors, for a program that can show them, such as a mail or a text document. Other programs get the plain text. The menu of the [mark beside a command](#see-how-commands-ended) has **Copy Output as HTML**. On macOS and Linux, both copy the source of the page instead.
+**Copy Selection as HTML** keeps the colors, for a program that can show them, such as a mail or a text document. Other programs get the plain text. The menu of the [mark beside a command](#see-how-commands-ended) has **Copy Output as HTML**. On Linux, both copy the source of the page instead.
 
 **Clear** removes everything but the prompt. On Windows, the prompt stays in its row.
 
