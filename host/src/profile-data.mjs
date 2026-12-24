@@ -59,7 +59,7 @@ const toggles = new Set([
   'workbench.statusBar.visible', 'workbench.activityBar.compact', 'workbench.activityBar.autoHide',
   'workbench.panel.showLabels', 'workbench.secondarySideBar.showLabels', 'workbench.secondarySideBar.forceMaximized', 'workbench.tips.enabled',
   'workbench.browser.openLocalhostLinks', 'workbench.browser.autoReloadOnFileChange', 'workbench.trustedDomains.promptInTrustedWorkspace',
-  'workbench.namedLayouts.enabled',
+  'workbench.namedLayouts.enabled', 'workbench.tree.enableStickyScroll', 'workbench.list.horizontalScrolling',
   'workbench.notifications.showInTitleBar',
   'terminal.integrated.allowMnemonics', 'terminal.integrated.copyOnSelection', 'terminal.integrated.altClickMovesCursor',
   'terminal.integrated.cursorBlinking', 'terminal.integrated.enableVisualBell',
@@ -170,6 +170,7 @@ const ranges = new Map([
   ...['editor', 'workbench.list', 'terminal.integrated'].flatMap(group => [
     [group + '.mouseWheelScrollSensitivity', [-100, 100]], [group + '.fastScrollSensitivity', [0, 100]],
   ]),
+  ['workbench.tree.stickyScrollMaxItemCount', [1, 1000]],
   ['editor.fontSize', [6, 100]], ['editor.codeLensFontSize', [0, 100]], ['terminal.integrated.fontSize', [6, 100]],
   ['terminal.integrated.letterSpacing', [-5, 100]], ['terminal.integrated.minimumContrastRatio', [1, 21]],
   ['terminal.integrated.cursorWidth', [1, 50]], ['terminal.integrated.scrollback', [0, 100000]],

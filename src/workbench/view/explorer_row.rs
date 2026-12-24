@@ -1,6 +1,7 @@
 //! One line of the Explorer tree. A row can join a chain of folders, and a
 //! file can hold other files.
 use super::{find_row::marked, *};
+use crate::workbench::list_commands::List;
 
 impl Workbench {
     /// How a click changes what is selected.
@@ -163,6 +164,9 @@ impl Workbench {
                     let (toggle, range) = app.picks(event, cx);
                     if !toggle && !range {
                         cx.stop_propagation();
+                        if app.is_pinned(List::Files, ix) {
+                            return app.fold_pinned(List::Files, ix, w, cx);
+                        }
                         w.focus(&app.explorer.focus, cx);
                         app.workspace.toggle(&toggled);
                         cx.notify();
@@ -214,6 +218,7 @@ impl Workbench {
             })
             .when(entry.is_dir, |s| s.children(self.found_badge(&path, cx)))
             .map(|s| self.decorate_file_row(s, &path, "explorer", cx))
+            .map(|s| self.tip(s, (List::Files, ix), self.path_tip(&path), cx))
             .children(self.coverage_badge(&path, cx))
             .when_some(badge, |s, text| {
                 s.child(label(text.to_string()).text_color(rgb(color)))
@@ -287,6 +292,9 @@ impl Workbench {
         let Some(row) = self.workspace.position(path) else {
             return;
         };
+        if self.takes_pinned(List::Files, row, event, w, cx) {
+            return;
+        }
         let folder = self.workspace.rows()[row].is_dir;
         let (toggle, range) = self.picks(event, cx);
         self.explorer

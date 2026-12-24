@@ -211,9 +211,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let panel = &mut self.problem_view;
-        if generation != panel.generation {
+        if generation != panel.generation
+            || self.takes_pinned(list_commands::List::Problems, row, event, w, cx)
+        {
             return;
         }
+        let panel = &mut self.problem_view;
         w.focus(&panel.focus, cx);
         cx.notify();
         let mods = event.modifiers();

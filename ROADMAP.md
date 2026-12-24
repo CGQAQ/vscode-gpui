@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.503.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.504.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1289/1587 (81.2%) | 298 |
+| Commands | 1295/1587 (81.6%) | 292 |
 | Settings | 726/905 (80.2%) | 179 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.504** · [Folders stay in view](docs/lists.md) while you scroll in a tree, and long names can be read to their end.
 - [x] **0.503** · [Git shows its progress, renamed files as one row, and all versions of a file](docs/git.md) in the Timeline.
 - [x] **0.502** · [Choose the language of the app](docs/display-language.md) with a language pack for VS Code.
 - [x] **0.501** · [Context menus open with the keyboard](docs/window.md) in many more places, and so does the tree of tests.

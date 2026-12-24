@@ -2,6 +2,7 @@ use super::{find_row::marked, *};
 use crate::workbench::locale::NativeMenu;
 use crate::workbench::{
     explorer::sections::{ROW, Section},
+    list_commands::List as Rows,
     outline::{self, Status},
     tree_find::Place,
 };
@@ -141,17 +142,16 @@ impl Workbench {
                     .child(message),
             );
         }
-        col().child(
-            uniform_list(
-                "outline-rows",
-                state.rows.len(),
-                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                    range.filter_map(|row| app.outline_row(row, cx)).collect()
-                }),
-            )
-            .size_full()
-            .track_scroll(&state.scroll),
+        let rows = uniform_list(
+            "outline-rows",
+            state.rows.len(),
+            cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|row| app.outline_row(row, cx)).collect()
+            }),
         )
+        .size_full()
+        .track_scroll(&state.scroll);
+        col().child(self.dress(Rows::Outline, rows, cx))
     }
 
     /// The buttons that a row for a cell shows under the mouse.
@@ -214,7 +214,11 @@ impl Workbench {
         )
     }
 
-    fn outline_row(&self, index: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn outline_row(
+        &self,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let state = &self.outline;
         let found = state.rows.get(index)?;
         let options = state.options()?;
@@ -245,6 +249,9 @@ impl Workbench {
                 .child(icon(glyph, 16., colors.sidebar_text))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     cx.stop_propagation();
+                    if app.is_pinned(Rows::Outline, index) {
+                        return app.fold_pinned(Rows::Outline, index, w, cx);
+                    }
                     w.focus(&app.outline.focus, cx);
                     app.turn_symbol(revision, index, event.modifiers().alt, cx);
                 }))
@@ -309,9 +316,11 @@ impl Workbench {
                 )
                 .children(badge)
                 .children(tools)
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                .tooltip_show_delay(tip_delay::delay())
+                .map(|s| self.tip(s, (Rows::Outline, index), tip, cx))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                    if app.takes_pinned(Rows::Outline, index, event, w, cx) {
+                        return;
+                    }
                     let side = event.modifiers().secondary(cx) || event.modifiers().alt;
                     let whole = event.click_count() == 2;
                     if app.click_opens(event) {

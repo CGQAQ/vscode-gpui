@@ -267,7 +267,8 @@ impl Workbench {
             Tab::Virtual(doc) if doc.debug_session.is_none() && doc.draft.is_none() => {
                 Some(doc.path_label().to_owned())
             }
-            _ => None,
+            _ => (tab.decoration_path())
+                .and_then(|path| self.file_decorations.entries.get(path)?.tooltip.clone()),
         };
         if style.index && !single {
             name = format!("{}: {name}", slot + 1);

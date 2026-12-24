@@ -261,8 +261,7 @@ impl Workbench {
         }
         if !explicit && doc.dirty() {
             doc.disk_warning = true;
-            let title = doc.title.clone();
-            self.message("warn", format!("{title} changed on disk. Use Save As to keep your edits or Revert File to reload."), cx);
+            self.warn_newer(ix, cx);
             return;
         }
         self.coverage

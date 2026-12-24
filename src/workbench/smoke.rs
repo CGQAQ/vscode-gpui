@@ -327,6 +327,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = window_options_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_STICKY_TREES_PROBE").is_some() {
+        let launch = sticky_trees_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LISTS_PROBE").is_some() {
         let launch = lists_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2152,6 +2156,8 @@ mod snippet_files_probe;
 mod snooze_probe;
 #[path = "smoke/sticky.rs"]
 mod sticky_probe;
+#[path = "smoke/sticky_trees.rs"]
+mod sticky_trees_probe;
 #[path = "smoke/stops.rs"]
 mod stops_probe;
 #[path = "smoke/suggestions.rs"]
@@ -2781,6 +2787,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_WINDOW_OPTIONS_PROBE").is_some() {
         window_options_probe::exercise(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_STICKY_TREES_PROBE").is_some() {
+        sticky_trees_probe::exercise(&view, cx, draw, key, modified_click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_LISTS_PROBE").is_some() {

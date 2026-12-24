@@ -2,6 +2,7 @@
 use super::title_scroll::Row;
 use super::*;
 use crate::workbench::crumbs::{List, Pane, Part, Rows};
+use crate::workbench::list_commands::List as Lists;
 
 const ROW: f32 = 22.;
 
@@ -123,6 +124,16 @@ impl Workbench {
 
     fn crumb_list(&self, list: &List, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
+        let rows = uniform_list(
+            "crumb-rows",
+            list.len(),
+            cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|row| app.crumb_row(row, cx)).collect()
+            }),
+        )
+        .size_full()
+        .track_scroll(&list.scroll);
+        let rows = self.dress(Lists::Crumbs, rows, cx);
         let room = self.crumbs.room;
         let wide = f32::from(room.width) - 8.;
         let width = (wide / 4.17).max(240.).min(wide);
@@ -147,24 +158,14 @@ impl Workbench {
                         .text_size(px(13.))
                         .text_color(rgb(colors.sidebar_text))
                         .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
-                        .child(
-                            uniform_list(
-                                "crumb-rows",
-                                list.len(),
-                                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                                    range.filter_map(|row| app.crumb_row(row, cx)).collect()
-                                }),
-                            )
-                            .size_full()
-                            .track_scroll(&list.scroll),
-                        ),
+                        .child(rows),
                 ),
             )
             .with_priority(2),
         )
     }
 
-    fn crumb_row(&self, index: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn crumb_row(&self, index: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let colors = theme::palette(cx);
         let list = self.crumbs.list.as_ref()?;
         let line = |depth: usize, open: Option<bool>, cx: &mut Context<Self>| {
@@ -176,8 +177,11 @@ impl Workbench {
                 div()
                     .id("chevron")
                     .child(icon(glyph, 16., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, _, cx| {
+                    .on_click(cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();
+                        if app.is_pinned(Lists::Crumbs, index) {
+                            return app.fold_pinned(Lists::Crumbs, index, w, cx);
+                        }
                         app.turn_crumb_row(index);
                         cx.notify();
                     }))

@@ -130,6 +130,7 @@ fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'stati
         .chain(crate::workbench::debug::keys(os).map(|(id, key, _)| (id, key)))
         .chain(crate::workbench::terminals::keys::keys(os))
         .chain(list_commands::keys())
+        .chain(crate::workbench::tree_pins::keys(os))
         .chain(empty_hint::KEYS)
         .chain(colors::KEYS)
         .chain(crate::workbench::modal::KEYS)

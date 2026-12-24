@@ -155,11 +155,16 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     quiet(cx, &first).await;
     command(cx, &first, conflict::DISCARD);
     holds(cx, &first, &a, "newer\n").await;
-    // Reverting settles it as well.
+    // Reverting settles it as well, and takes along what was said before.
     write_text(cx, &first, "mine again\n");
     fs::write(&a, "last\n").unwrap();
+    told(cx, &first, "a.txt changed on disk").await;
     command(cx, &first, "save");
     told(cx, &first, "The content of the file is newer").await;
+    let messages = first
+        .1
+        .read_with(cx, |app, _| app.notices.list.items().len());
+    assert_eq!(messages, 1);
     with(cx, &first, |app, w, cx| {
         app.revert_now(vec![app.active], w, cx)
     });

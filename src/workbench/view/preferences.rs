@@ -1304,6 +1304,24 @@ const SETTINGS: &[Setting] = &[
         values: &["singleClick", "doubleClick"],
     },
     Setting {
+        key: "workbench.tree.enableStickyScroll",
+        title: "Workbench · Tree: Enable Sticky Scroll",
+        help: "Keep the folders around the first visible row at the top of a tree.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "workbench.tree.stickyScrollMaxItemCount",
+        title: "Workbench · Tree: Sticky Scroll Max Item Count",
+        help: "The most rows that stay at the top of a tree. They never cover more than 40 % of it. Use settings.json for other values.",
+        values: &["7", "1", "2", "3", "4", "5", "10"],
+    },
+    Setting {
+        key: "workbench.list.horizontalScrolling",
+        title: "Workbench · List: Horizontal Scrolling",
+        help: "Scroll to the side in lists with long rows. Large lists get slower with it.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "workbench.view.alwaysShowHeaderActions",
         title: "Workbench · View: Always Show Header Actions",
         help: "Show the buttons of a view even while it is not in use.",

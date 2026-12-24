@@ -1,6 +1,6 @@
 # Lists and trees
 
-Explorer, Open Editors, Outline, Timeline, Search, Problems, Comments, Testing and the trees of extensions share the keys and the click settings on this page.
+Explorer, Open Editors, Outline, Timeline, Search, Source Control, Problems, Comments, Testing and the trees of extensions share the keys and the click settings on this page.
 
 ## Use the keyboard
 
@@ -19,6 +19,7 @@ Click a row or move to the list with F6 first. On macOS, use Cmd where this tabl
 | Ctrl+Shift+Enter | Add the row to the selection, or take it out |
 | Menu key or Shift+F10 | Open the menu of a right click for the row |
 | Ctrl+← | Close all folders |
+| Ctrl+K, Ctrl+I | Show the text that the mouse shows for the row, such as its full path. Escape hides it |
 | Ctrl+↑ and Ctrl+↓ | Scroll without moving to another row. In Explorer these keys move without selecting |
 | Alt+↑, Alt+↓, Alt+Home and Alt+End | Go to rows that a search in the list does not match, too |
 
@@ -38,8 +39,24 @@ Every key above belongs to a command whose name starts with `list.`, such as `li
 | `list.collapseAllToFocus` | Close everything inside the folder you are on |
 | `list.selectAndPreserveFocus` | Open the row and keep the keyboard in the list |
 | `list.clear` | Select one row instead of several. The second time, select none |
+| `list.scrollLeft` and `list.scrollRight` | Scroll to the side, with `workbench.list.horizontalScrolling` |
 
 Extensions can run these commands too. They apply to the list that has the keyboard.
+
+## Keep folders in view
+
+When you scroll down in a tree, the folders around the first visible row stay at its top. This works in Explorer, Outline, Search, Problems, Comments, Source Control, Refactor Preview, the lists of breadcrumbs and the trees of extensions.
+
+Click a folder at the top to go to its place in the tree. A click on the arrow in front of it closes it, too. With the keyboard, go to these rows with Tab. Then ↑ and ↓ choose one, Enter or Space goes to its place, and ← closes it.
+
+| Setting | Effect |
+| --- | --- |
+| `workbench.tree.enableStickyScroll` | `false` turns this off. **View: Toggle Tree Sticky Scroll** changes the setting. |
+| `workbench.tree.stickyScrollMaxItemCount` | The most rows that stay at the top. The default is 7. They never cover more than 40 % of the tree. |
+
+## Read long rows
+
+Rows that are too long end with an ellipsis. Turn on `workbench.list.horizontalScrolling` to scroll to the side instead. Large trees get slower with it.
 
 ## Choose what a click does
 

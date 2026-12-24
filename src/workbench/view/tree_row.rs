@@ -1,5 +1,6 @@
 //! The picture and the name in a row of an extension's tree.
 use super::*;
+use crate::workbench::list_commands::List;
 use gpui::{AnyElement, App, HighlightStyle, StyledText};
 use host::{TreeIcon, TreeRow};
 use std::ops::Range;
@@ -73,7 +74,90 @@ pub(super) fn has_button(tree: &host::Tree, icon: &str) -> bool {
     (actions.iter()).any(|action| action.icon_id.as_deref() == Some(icon))
 }
 
+/// What the rows of one tree have in common.
+#[derive(Clone, Copy)]
+pub(super) struct Marks {
+    /// The row with the keyboard.
+    cursor: Option<usize>,
+    /// Several selected rows are dragged together, and one is a file.
+    file: bool,
+}
+
 impl Workbench {
+    pub(super) fn tree_marks(&self, ix: usize, w: &Window) -> Marks {
+        let (tree, _) = &self.trees[ix];
+        let several = tree.selection.len() > 1 && !tree.drag_types.is_empty();
+        let mut rows = tree.rows.iter();
+        Marks {
+            cursor: tree.at().filter(|_| self.focused_tree(w) == Some(ix)),
+            file: several && rows.any(|row| row.resource && tree.selection.contains(&row.handle)),
+        }
+    }
+
+    pub(super) fn tree_item(
+        &self,
+        ix: usize,
+        row: usize,
+        marks: Marks,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let list = List::Tree(ix);
+        let (tree, _) = &self.trees[ix];
+        let item = &tree.rows[row];
+        let event = |action: &str| json!({"type":"treeAction","action":action,"id":tree.id,"handle":item.handle,"version":tree.version});
+        let [open, toggle, check] = ["open", "toggle", "check"].map(event);
+        let selected = tree.selection.contains(&item.handle);
+        let cursor = marks.cursor == Some(row) && (!selected || tree.selection.len() > 1);
+        let arrow = match item.expanded {
+            true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+            false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
+        };
+        let branch = div().id(("branch", row)).w(px(16.)).flex_shrink_0();
+        let branch = branch.when(item.branch, |s| {
+            s.child(icon(arrow, 16., colors.sidebar_text))
+                .on_click(cx.listener(move |app, event, w, cx| {
+                    cx.stop_propagation();
+                    if app.is_pinned(list, row) {
+                        return app.fold_pinned(list, row, w, cx);
+                    }
+                    app.click_tree_item(toggle.clone(), event, cx);
+                }))
+        });
+        list_row(row, selected, colors)
+            .when(cursor, |s| s.border_1().border_color(rgb(colors.accent)))
+            .pl(px(8. + 12. * item.depth as f32))
+            .child(branch)
+            .when_some(item.checked, |s, checked| {
+                s.child(
+                    div()
+                        .id(("check", row))
+                        .child(if checked { "☑" } else { "☐" })
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            cx.stop_propagation();
+                            app.send(check.clone());
+                        })),
+                )
+            })
+            .children(self.tree_picture(item, cx))
+            .child(div().truncate().child(name(item, cx)))
+            .when_some(item.description.clone(), |s, text| {
+                s.child(beside(text, cx))
+            })
+            .map(|s| {
+                let text = item.tooltip.clone().unwrap_or_else(|| item.label.clone());
+                self.tip(s, (list, row), text, cx)
+            })
+            .map(|s| self.tree_row_actions(s, tree, row, cx))
+            .map(|s| tree_drag::source(s, tree, item, marks.file, cx))
+            .map(|s| tree_drag::target(s, tree, Some(item), cx))
+            .on_click(cx.listener(move |app, event, w, cx| {
+                if !app.takes_pinned(list, row, event, w, cx) {
+                    app.click_tree_item(open.clone(), event, cx);
+                }
+            }))
+    }
+
     pub(super) fn tree_picture(&self, item: &TreeRow, cx: &App) -> Option<AnyElement> {
         let colors = theme::palette(cx);
         Some(match item.icon.as_ref()? {

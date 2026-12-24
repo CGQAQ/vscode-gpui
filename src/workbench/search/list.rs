@@ -910,6 +910,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.takes_pinned(list_commands::List::Search, row, event, w, cx) {
+            return;
+        }
         let mods = event.modifiers();
         let (adds, side) = (self.click_adds(mods, cx), self.click_goes_beside(mods, cx));
         let matches = &self.search.matches;

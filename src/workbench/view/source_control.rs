@@ -6,6 +6,7 @@ mod providers;
 mod repositories;
 mod submenus;
 use super::*;
+use crate::workbench::list_commands::List;
 use crate::workbench::source_control::{Change, changes::Key, finding, start};
 use gpui::{AnimationExt as _, rgba};
 use gpui_kit::component::input::{Textarea, TextareaState};
@@ -279,8 +280,7 @@ impl Workbench {
                     .gap(px(5.))
                     .overflow_hidden()
                     .id(("git-path", ix))
-                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                    .tooltip_show_delay(tip_delay::delay())
+                    .map(|s| self.tip(s, (List::Changes, ix), tip, cx))
                     .child(div().min_w_0().truncate().child(title))
                     .child(
                         div()

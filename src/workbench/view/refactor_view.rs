@@ -1,5 +1,6 @@
 use super::*;
 use crate::host::refactor::Kind;
+use crate::workbench::list_commands::List;
 use gpui::{App, HighlightStyle, StyledText, rgba};
 use refactor::{Live, Model, Row, Snippet};
 
@@ -89,6 +90,7 @@ impl Workbench {
         .min_h_0()
         .track_scroll(&view.scroll)
         .text_color(rgb(colors.text));
+        let list = self.dress(List::Refactor, list, cx);
         let ready = live.model.any_checked();
         let buttons =
             row()
@@ -142,7 +144,12 @@ impl Workbench {
         tools.child(tool(id, glyph, title, cx))
     }
 
-    fn refactor_row(&self, live: &Live, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn refactor_row(
+        &self,
+        live: &Live,
+        i: usize,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let generation = live.generation;
         let row = live.rows[i];
@@ -158,8 +165,11 @@ impl Workbench {
                         .id(("refactor-fold", i))
                         .flex_shrink_0()
                         .child(icon(glyph, 16., colors.text))
-                        .on_click(cx.listener(move |app, _, _, cx| {
+                        .on_click(cx.listener(move |app, _, w, cx| {
                             cx.stop_propagation();
+                            if app.is_pinned(List::Refactor, i) {
+                                return app.fold_pinned(List::Refactor, i, w, cx);
+                            }
                             app.turn_in_refactoring(generation, i, cx);
                         }))
                         .into_any_element()
@@ -193,8 +203,7 @@ impl Workbench {
         };
         line.when(live.model.is_disabled(row), |s| s.opacity(0.5))
             .when(!tooltip.is_empty(), |s| {
-                s.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                    .tooltip_show_delay(tip_delay::delay())
+                self.tip(s, (List::Refactor, i), tooltip, cx)
             })
             .on_mouse_down(
                 MouseButton::Right,

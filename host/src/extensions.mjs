@@ -485,6 +485,9 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.list.openMode'] = 'singleClick';
   defaults['workbench.list.multiSelectModifier'] = 'ctrlCmd';
   defaults['workbench.tree.expandMode'] = 'singleClick';
+  defaults['workbench.tree.enableStickyScroll'] = true;
+  defaults['workbench.tree.stickyScrollMaxItemCount'] = 7;
+  defaults['workbench.list.horizontalScrolling'] = false;
   defaults['terminal.integrated.allowMnemonics'] = false;
   defaults['workbench.panel.defaultLocation'] = 'bottom';
   defaults['workbench.sideBar.location'] = 'left';

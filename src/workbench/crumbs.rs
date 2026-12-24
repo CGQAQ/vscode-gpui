@@ -283,6 +283,13 @@ impl List {
         }
     }
 
+    pub fn depth(&self, row: usize) -> Option<usize> {
+        match &self.rows {
+            Rows::Files { rows, .. } => rows.get(row).map(|row| row.depth),
+            Rows::Symbols { rows, .. } => rows.get(row).map(|row| row.depth),
+        }
+    }
+
     pub fn select(&mut self, row: usize) {
         self.selected = Some(row);
         self.scroll.scroll_to_item(row, ScrollStrategy::Nearest);
@@ -753,6 +760,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.takes_pinned(list_commands::List::Crumbs, row, event, w, cx) {
+            return;
+        }
         let Some(list) = &mut self.crumbs.list else {
             return;
         };

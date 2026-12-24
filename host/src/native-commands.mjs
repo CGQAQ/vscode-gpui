@@ -217,6 +217,8 @@ export const nativeCommands = new Set([
   'list.focusParent', 'list.expandSelectionDown', 'list.expandSelectionUp', 'list.collapse', 'list.expand',
   'list.toggleExpand', 'list.collapseAll', 'list.collapseAllToFocus', 'list.select', 'list.selectAndPreserveFocus',
   'list.selectAll', 'list.toggleSelection', 'list.clear', 'list.scrollUp', 'list.scrollDown',
+  'list.scrollLeft', 'list.scrollRight', 'list.showHover', 'list.stickyScroll.collapse', 'list.stickyScrollselect',
+  'list.stickyScrolltoggleExpand', 'tree.toggleStickyScroll',
   'workbench.files.action.focusFilesExplorer', 'workbench.explorer.fileView.focus', 'selectForCompare', 'compareFiles',
   'compareSelected', 'workbench.files.action.compareFileWith', 'openInIntegratedTerminal', 'openInTerminal',
   'workbench.action.terminal.openNativeConsole', 'filesExplorer.findInFolder',

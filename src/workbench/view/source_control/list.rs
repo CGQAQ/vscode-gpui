@@ -1,5 +1,6 @@
 //! The rows of changes: groups, folders and files of Git or a provider.
 use super::*;
+use crate::workbench::list_commands::List;
 use crate::workbench::source_control::changes::{self, Key, Row};
 use menus::ScmTarget;
 
@@ -15,6 +16,15 @@ impl Workbench {
     }
 
     pub(super) fn change_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let rows = uniform_list(
+            "changes",
+            self.changes.rows.len(),
+            cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                range.filter_map(|ix| app.change_line(ix, cx)).collect()
+            }),
+        )
+        .size_full()
+        .track_scroll(&self.changes.scroll);
         div()
             .id("change-list")
             .flex_1()
@@ -27,20 +37,14 @@ impl Workbench {
                     app.view_and_sort().show(event.position, w, cx);
                 }),
             )
-            .child(
-                uniform_list(
-                    "changes",
-                    self.changes.rows.len(),
-                    cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                        range.filter_map(|ix| app.change_line(ix, cx)).collect()
-                    }),
-                )
-                .size_full()
-                .track_scroll(&self.changes.scroll),
-            )
+            .child(self.dress(List::Changes, rows, cx))
     }
 
-    fn change_line(&self, ix: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(in crate::workbench) fn change_line(
+        &self,
+        ix: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let found = self.changes.rows.get(ix)?;
         let (key, group) = (found.key.clone(), found.key.group());
         let mut target = self.scm.active.map(|handle| ScmTarget {
@@ -61,10 +65,10 @@ impl Workbench {
                 if let (Some(target), Some(group)) = (&mut target, provided) {
                     target.menu = group.menu;
                 }
-                self.group_line(line, found, target, cx)
+                self.group_line((line, ix), found, target, cx)
             }
             Key::Folder(_, path) => {
-                let line = self.folder_line(line, path, found, cx);
+                let line = self.folder_line((line, ix), path, found, cx);
                 if self.scm.active.is_none() {
                     let shown = self.shows_actions(Some(&key));
                     let line = line.group("change").child(spacer());
@@ -78,7 +82,8 @@ impl Workbench {
                     let resource = group.resources.get(found.item)?;
                     target.resource = Some(resource.handle);
                     target.menu = resource.menu;
-                    self.resource_line(self.indented(line, found), resource, *target, &key, cx)
+                    let line = (self.indented(line, found), ix);
+                    self.resource_line(line, resource, *target, &key, cx)
                 }
                 _ => {
                     let change = self.git.changes.get(found.item)?;
@@ -87,20 +92,24 @@ impl Workbench {
             },
         };
         Some(
-            line.on_click(cx.listener(move |app, _, w, cx| app.open_change_row(ix, true, w, cx)))
-                .on_mouse_down(
-                    MouseButton::Middle,
-                    cx.listener(move |app, _, w, cx| app.view_change_in_group(ix, w, cx)),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
-                        cx.stop_propagation();
-                        app.changes.selected = Some(key.clone());
-                        app.change_menu(&key, target, event.position, w, cx);
-                        cx.notify();
-                    }),
-                ),
+            line.on_click(cx.listener(move |app, event, w, cx| {
+                if !app.takes_pinned(List::Changes, ix, event, w, cx) {
+                    app.open_change_row(ix, true, w, cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |app, _, w, cx| app.view_change_in_group(ix, w, cx)),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    app.changes.selected = Some(key.clone());
+                    app.change_menu(&key, target, event.position, w, cx);
+                    cx.notify();
+                }),
+            ),
         )
     }
 
@@ -151,7 +160,7 @@ impl Workbench {
 
     fn group_line(
         &self,
-        line: Stateful<Div>,
+        (line, ix): (Stateful<Div>, usize),
         row: &Row,
         target: Option<ScmTarget>,
         cx: &mut Context<Self>,
@@ -159,7 +168,7 @@ impl Workbench {
         let (title, count) = self.change_group(row.key.group());
         let shown = self.shows_actions(Some(&row.key));
         line.pl(px(4.))
-            .child(self.chevron(row.open, cx))
+            .child(self.fold_mark((List::Changes, ix), self.chevron(row.open, cx), cx))
             .child(label(title.to_uppercase()))
             .child(spacer())
             .map(|s| match target {
@@ -171,24 +180,24 @@ impl Workbench {
 
     fn folder_line(
         &self,
-        line: Stateful<Div>,
+        (line, ix): (Stateful<Div>, usize),
         path: &Path,
         row: &Row,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let open = row.open == Some(true);
         let tip = path.to_string_lossy().into_owned();
-        line.pl(px(4. + STEP * row.depth as f32))
-            .child(self.chevron(row.open, cx))
+        let line = line
+            .pl(px(4. + STEP * row.depth as f32))
+            .child(self.fold_mark((List::Changes, ix), self.chevron(row.open, cx), cx))
             .children(self.file_icons.folder(path, false, open, cx))
-            .child(div().min_w_0().truncate().child(row.names.clone()))
-            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
+            .child(div().min_w_0().truncate().child(row.names.clone()));
+        self.tip(line, (List::Changes, ix), tip, cx)
     }
 
     fn resource_line(
         &self,
-        line: Stateful<Div>,
+        (line, ix): (Stateful<Div>, usize),
         resource: &host::scm::Resource,
         target: ScmTarget,
         key: &Key,
@@ -197,9 +206,8 @@ impl Workbench {
         let path = &resource.path;
         let tip = resource.tooltip.clone();
         let tree = self.changes.is_tree();
-        line.when(resource.faded, |s| s.opacity(0.65))
-            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
+        self.tip(line, (List::Changes, ix), tip, cx)
+            .when(resource.faded, |s| s.opacity(0.65))
             .child(self.file_icons.file(path, document::language(path), cx))
             .child(
                 div()

@@ -43,6 +43,7 @@ mod panel;
 mod paste_button;
 mod path_dialog;
 mod peek_view;
+mod pinned_rows;
 pub(super) mod pointer;
 pub(super) mod preferences;
 mod problem_list;
@@ -748,7 +749,6 @@ impl Workbench {
     }
 
     fn extension_tree(&self, ix: usize, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
         let (tree, scroll) = &self.trees[ix];
         if tree.empty
             && tree.message.is_none()
@@ -756,59 +756,33 @@ impl Workbench {
         {
             return col().flex_1().min_h_0().child(text);
         }
-        col().flex_1().min_h_0()
+        let rows = uniform_list(
+            ("extension-tree", ix),
+            tree.rows.len(),
+            cx.processor(move |this, range: std::ops::Range<usize>, w, cx| {
+                let marks = this.tree_marks(ix, w);
+                range
+                    .map(|row| this.tree_item(ix, row, marks, cx))
+                    .collect()
+            }),
+        )
+        .track_scroll(scroll)
+        .flex_1()
+        .min_h_0();
+        col()
+            .flex_1()
+            .min_h_0()
             .map(|s| tree_drag::target(s, tree, None, cx))
             .when_some(tree.message.clone(), |s, message| {
-                s.child(div().px(px(16.)).py(px(6.)).text_size(px(12.)).child(message))
+                s.child(
+                    div()
+                        .px(px(16.))
+                        .py(px(6.))
+                        .text_size(px(12.))
+                        .child(message),
+                )
             })
-            .child(uniform_list(("extension-tree", ix), tree.rows.len(),
-                cx.processor(move |this, range: std::ops::Range<usize>, w, cx| {
-                    let (tree, _) = &this.trees[ix];
-                    let cursor = tree.at().filter(|_| this.focused_tree(w) == Some(ix));
-                    let selected_resource = tree.selection.len() > 1 && !tree.drag_types.is_empty()
-                        && tree.rows.iter().any(|item| item.resource && tree.selection.contains(&item.handle));
-                    range.map(|row| {
-                        let item = &tree.rows[row];
-                        let event = |action: &str| {
-                            json!({"type":"treeAction","action":action,"id":tree.id,"handle":item.handle,"version":tree.version})
-                        };
-                        let open = event("open");
-                        let toggle = event("toggle");
-                        let check = event("check");
-                        let selected = tree.selection.contains(&item.handle);
-                        list_row(row, selected, colors)
-                            .when(cursor == Some(row) && (!selected || tree.selection.len() > 1), |s| {
-                                s.border_1().border_color(rgb(colors.accent))
-                            })
-                            .pl(px(8. + 12. * item.depth as f32))
-                            .child(div().id(("branch",row)).w(px(16.)).flex_shrink_0().when(item.branch, |s| {
-                                s.child(icon(if item.expanded { this.product_icons.get("chevron-down",icons::CHEVRON_DOWN) } else { this.product_icons.get("chevron-right",icons::CHEVRON_RIGHT) }, 16., colors.sidebar_text))
-                                .on_click(cx.listener(move |this, event, _, cx| {
-                                    cx.stop_propagation();
-                                    this.click_tree_item(toggle.clone(), event, cx);
-                                }))
-                            }))
-                            .when_some(item.checked, |s, checked| s.child(div().id(("check",row))
-                                .child(if checked { "☑" } else { "☐" })
-                                .on_click(cx.listener(move |this,_,_,cx| {
-                                    cx.stop_propagation();
-                                    this.send(check.clone());
-                                }))))
-                            .children(this.tree_picture(item, cx))
-                            .child(div().truncate().child(tree_row::name(item, cx)))
-                            .when_some(item.description.clone(), |s,d| s.child(tree_row::beside(d, cx)))
-                            .when_some(item.tooltip.clone(), |s,t| {
-                                s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)).tooltip_show_delay(tip_delay::delay())
-                            })
-                            .map(|s| this.tree_row_actions(s, tree, row, cx))
-                            .map(|s| tree_drag::source(s, tree, item, selected_resource, cx))
-                            .map(|s| tree_drag::target(s, tree, Some(item), cx))
-                            .on_click(cx.listener(move |this, event, _, cx| {
-                                this.click_tree_item(open.clone(), event, cx);
-                            }))
-                    }).collect::<Vec<_>>()
-                })
-            ).track_scroll(scroll).flex_1().min_h_0())
+            .child(self.dress(list_commands::List::Tree(ix), rows, cx))
     }
 
     fn decorate_file_row(
@@ -849,12 +823,16 @@ impl Workbench {
                     .child(badge.clone()),
             );
         }
-        if let Some(text) = item.tooltip.clone() {
-            row = row
-                .tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
-                .tooltip_show_delay(tip_delay::delay());
-        }
         row
+    }
+
+    /// The path of a file, and what a decoration says about it.
+    fn path_tip(&self, path: &Path) -> String {
+        let more = self.file_decorations.entries.get(path);
+        match more.and_then(|item| item.tooltip.as_deref()) {
+            Some(text) => format!("{} • {text}", path.display()),
+            None => path.display().to_string(),
+        }
     }
 
     /// Explorer: the files, with the other views around them.
@@ -886,6 +864,34 @@ impl Workbench {
             Some((index, depth, edit.folder, !edit.rename))
         });
         let inserted = edit.is_some_and(|(_, _, _, insert)| insert);
+        let rows = uniform_list(
+            "tree",
+            self.workspace.rows().len() + usize::from(inserted),
+            cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .map(|ix| {
+                        let Some((edited, depth, folder, insert)) = edit else {
+                            let entry = &app.workspace.rows()[ix];
+                            return app.explorer_row(ix, entry, cx);
+                        };
+                        if ix == edited {
+                            return app.explorer_edit_row(depth, folder, cx);
+                        }
+                        let row = ix - usize::from(insert && ix > edited);
+                        let entry = &app.workspace.rows()[row];
+                        app.explorer_row(ix, entry, cx)
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(&self.tree_scroll)
+        .flex_1()
+        .min_h_0();
+        // The row with the field is not one of the tree.
+        let rows = match edit {
+            Some(_) => rows,
+            None => self.dress(list_commands::List::Files, rows, cx),
+        };
         col()
             .child(
                 row()
@@ -918,7 +924,11 @@ impl Workbench {
                     )
                     .child(label(self.workspace.project.name().to_uppercase()))
                     .when(!self.workspace.project.multi(), |s| {
-                        self.decorate_file_row(s, &self.workspace.root, "explorer", cx)
+                        let root = &self.workspace.root;
+                        let tip = self.path_tip(root);
+                        self.decorate_file_row(s, root, "explorer", cx)
+                            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                            .tooltip_show_delay(tip_delay::delay())
                     })
                     .on_mouse_down(
                         MouseButton::Right,
@@ -961,36 +971,8 @@ impl Workbench {
                 )
             })
             .when(self.expanded, |s| {
-                s.children(self.file_find(cx)).child(
-                    self.explorer_space(
-                        col().flex_1().min_h_0().child(
-                            uniform_list(
-                                "tree",
-                                self.workspace.rows().len() + usize::from(inserted),
-                                cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
-                                    range
-                                        .map(|ix| {
-                                            let Some((edited, depth, folder, insert)) = edit else {
-                                                let entry = &app.workspace.rows()[ix];
-                                                return app.explorer_row(ix, entry, cx);
-                                            };
-                                            if ix == edited {
-                                                return app.explorer_edit_row(depth, folder, cx);
-                                            }
-                                            let row = ix - usize::from(insert && ix > edited);
-                                            let entry = &app.workspace.rows()[row];
-                                            app.explorer_row(ix, entry, cx)
-                                        })
-                                        .collect()
-                                }),
-                            )
-                            .track_scroll(&self.tree_scroll)
-                            .flex_1()
-                            .min_h_0(),
-                        ),
-                        cx,
-                    ),
-                )
+                s.children(self.file_find(cx))
+                    .child(self.explorer_space(col().flex_1().min_h_0().child(rows), cx))
             })
     }
 }

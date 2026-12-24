@@ -1,5 +1,6 @@
 //! The Comments view: every thread of the workspace, by file.
 use super::*;
+use crate::workbench::list_commands::List;
 use comment_threads::{BY_PLACE, BY_TIME, COLLAPSE, EXPAND, RESOLVED, Row, UNRESOLVED};
 use gpui::StyledText;
 use host::review_comments::Thread;
@@ -66,18 +67,17 @@ impl Workbench {
                     ),
             );
         }
-        body.child(
-            uniform_list(
-                "comment-rows",
-                count,
-                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                    (range.filter_map(|ix| app.comment_row(ix, cx))).collect()
-                }),
-            )
-            .flex_1()
-            .min_h_0()
-            .track_scroll(&self.comments.list_scroll),
+        let rows = uniform_list(
+            "comment-rows",
+            count,
+            cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                (range.filter_map(|ix| app.comment_row(ix, cx))).collect()
+            }),
         )
+        .flex_1()
+        .min_h_0()
+        .track_scroll(&self.comments.list_scroll);
+        body.child(self.dress(List::Comments, rows, cx))
     }
 
     fn comment_filters(&self, cx: &mut Context<Self>) -> Div {
@@ -132,7 +132,7 @@ impl Workbench {
             })
     }
 
-    fn comment_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    pub(super) fn comment_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let colors = theme::palette(cx);
         let comments = &self.comments;
         let line = comments.list.rows.get(ix)?;
@@ -141,9 +141,9 @@ impl Workbench {
         let row = list_row(ix, selected, colors);
         let row = match line {
             Row::File { first, open, .. } => {
-                self.comment_file(row, comments.thread(*first)?, *open, cx)
+                self.comment_file((row, ix), comments.thread(*first)?, *open, cx)
             }
-            Row::Thread(key) => self.comment_thread(row, comments.thread(*key)?, cx),
+            Row::Thread(key) => self.comment_thread((row, ix), comments.thread(*key)?, cx),
             Row::Replies(key) => {
                 let thread = comments.thread(*key)?;
                 let last = thread.comments.last()?;
@@ -159,16 +159,16 @@ impl Workbench {
                     )
             }
         };
-        Some(
-            row.on_click(
-                cx.listener(move |app, _, w, cx| app.open_comment_row(pick.clone(), w, cx)),
-            ),
-        )
+        Some(row.on_click(cx.listener(move |app, event, w, cx| {
+            if !app.takes_pinned(List::Comments, ix, event, w, cx) {
+                app.open_comment_row(pick.clone(), w, cx);
+            }
+        })))
     }
 
     fn comment_file(
         &self,
-        row: Stateful<Div>,
+        (row, ix): (Stateful<Div>, usize),
         thread: &Thread,
         open: bool,
         cx: &mut Context<Self>,
@@ -188,20 +188,21 @@ impl Workbench {
         } else {
             icons::CHEVRON_RIGHT
         };
-        row.pl(px(8.))
-            .child(icon(glyph, 16., colors.text))
+        let arrow = icon(glyph, 16., colors.text);
+        let row = row
+            .pl(px(8.))
+            .child(self.fold_mark((List::Comments, ix), arrow, cx))
             .child(self.file_icons.file(&path, document::language(&path), cx))
             .child(div().min_w_0().truncate().child(name))
             .children(folder.map(|folder| dim(folder, colors).max_w(relative(0.5))))
             .child(spacer())
-            .child(dim(thread.owner.clone(), colors))
-            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
+            .child(dim(thread.owner.clone(), colors));
+        self.tip(row, (List::Comments, ix), tip, cx)
     }
 
     fn comment_thread(
         &self,
-        row: Stateful<Div>,
+        (row, ix): (Stateful<Div>, usize),
         thread: &Thread,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -234,7 +235,8 @@ impl Workbench {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("\n");
-        row.pl(px(28.))
+        let row = row
+            .pl(px(28.))
             .child(icon(glyph, 16., theme::tint(cx, key, usual, usual)))
             .child(
                 div()
@@ -258,8 +260,7 @@ impl Workbench {
                 dim("·", colors)
             })
             .child(div().flex_1().min_w_0().truncate().child(preview))
-            .children(lines.map(|lines| dim(lines, colors).flex_shrink_0()))
-            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
+            .children(lines.map(|lines| dim(lines, colors).flex_shrink_0()));
+        self.tip(row, (List::Comments, ix), tip, cx)
     }
 }

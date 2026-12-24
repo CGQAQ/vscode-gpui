@@ -185,8 +185,35 @@ impl Workbench {
         self.tell_failed(notice, editor, dirty, cx);
     }
 
+    /// Another program changed a file that has edits here. The message about a
+    /// failed save says more, so it takes the place of this one.
+    pub(in crate::workbench) fn warn_newer(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(doc) = self.tabs.get(ix).and_then(Tab::doc) else {
+            return;
+        };
+        let editor = key(&doc.editor);
+        let told = self.notices.list.owned(Owner::Save(editor)).is_some();
+        if told
+            || self
+                .active_conflict()
+                .is_some_and(|path| doc.path.as_deref() == Some(path))
+        {
+            return;
+        }
+        let text = format!(
+            "{} changed on disk. Use Save As to keep your edits or Revert File to reload.",
+            doc.title
+        );
+        let notice = Notice::new(Level::Warning, Text::plain(text));
+        self.tell_failed(notice, editor, true, cx);
+    }
+
     fn tell_failed(&mut self, notice: Notice, editor: u64, dirty: bool, cx: &mut Context<Self>) {
-        self.log_as(output::ERROR, notice.text.raw.clone());
+        let importance = match notice.level {
+            Level::Error => output::ERROR,
+            _ => output::WARNING,
+        };
+        self.log_as(importance, notice.text.raw.clone());
         self.saves.failed.insert(editor, dirty);
         self.replace_notice(notice, Owner::Save(editor), cx);
     }

@@ -18,6 +18,9 @@ const FOLD_BELOW: &str = "list.collapseAllToFocus";
 const SCROLL_UP: &str = "list.scrollUp";
 const SCROLL_DOWN: &str = "list.scrollDown";
 
+/// The height of a row.
+pub(super) const ROW: f32 = 22.;
+
 /// Each list knows what these keys do, so the commands press them.
 const PRESSES: [(&str, &str); 13] = [
     ("list.focusDown", "down"),
@@ -53,7 +56,13 @@ pub(super) fn keys() -> impl Iterator<Item = (&'static str, &'static str)> {
 
 /// Commands for keys, which the command palette leaves out.
 pub(super) fn handles(id: &str) -> bool {
-    matches!(id, PRESERVE | PARENT | CLEAR | FOLD_BELOW) || keys().any(|(name, _)| name == id)
+    matches!(id, PRESERVE | PARENT | CLEAR | FOLD_BELOW)
+        || matches!(
+            id,
+            list_extras::LEFT | list_extras::RIGHT | list_extras::HOVER
+        )
+        || tree_pins::handles(id)
+        || keys().any(|(name, _)| name == id)
 }
 
 fn shortcut(key: &Keystroke, os: OperatingSystem) -> Option<&'static str> {
@@ -68,7 +77,7 @@ fn shortcut(key: &Keystroke, os: OperatingSystem) -> Option<&'static str> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum List {
+pub(super) enum List {
     Files,
     Editors,
     Outline,
@@ -86,14 +95,32 @@ enum List {
     /// A list in the Extensions view.
     Extensions(gallery::shelves::Shelf),
     Tests,
+    /// The changes in Source Control.
+    Changes,
 }
 
 /// A row, whatever it shows.
 #[derive(Clone, Copy, Debug)]
-struct Line {
+pub(super) struct Line {
     depth: usize,
     /// `None` without anything inside.
     open: Option<bool>,
+}
+
+fn problem_depth(row: &problems::Row) -> usize {
+    match row {
+        problems::Row::File { .. } => 0,
+        problems::Row::Marker { parent, .. } => usize::from(parent.is_some()),
+        problems::Row::Line { .. } | problems::Row::Related { .. } => 2,
+    }
+}
+
+fn comment_depth(row: &Entry) -> usize {
+    match row {
+        Entry::File { .. } => 0,
+        Entry::Thread(_) => 1,
+        Entry::Replies(_) => 2,
+    }
 }
 
 fn parent(lines: &[Line], at: usize) -> Option<usize> {
@@ -178,12 +205,61 @@ impl Workbench {
             Some(List::Extensions(shelf))
         } else if self.test_tree.focus.is_focused(w) && self.side_visible(Sidebar::Testing) {
             Some(List::Tests)
+        } else if self.changes.focus.is_focused(w) && self.side_visible(Sidebar::Git) {
+            Some(List::Changes)
         } else {
             self.focused_tree(w).map(List::Tree)
         }
     }
 
-    fn lines(&self, list: List) -> (Vec<Line>, Option<usize>) {
+    pub(super) fn list_focused(&self, w: &Window) -> bool {
+        self.focused_list(w).is_some()
+    }
+
+    pub(super) fn focus_of(&self, list: List) -> Option<FocusHandle> {
+        Some(match list {
+            List::Files => self.explorer.focus.clone(),
+            List::Editors => self.open_editors.focus.clone(),
+            List::Outline => self.outline.focus.clone(),
+            List::Timeline => self.timeline.focus.clone(),
+            List::Search => self.found.focus.clone(),
+            List::Calls => self.hierarchy.as_ref()?.focus.clone(),
+            List::Problems => self.problem_view.focus.clone(),
+            List::Comments => self.comments.focus.clone(),
+            List::Refactor => self.refactor.focus.clone(),
+            List::Crumbs => self.crumbs.focus.clone(),
+            List::Tree(ix) => {
+                let id = &self.trees.get(ix)?.0.id;
+                self.view_locations.panes.focus(id)?.body.clone()
+            }
+            List::Changes => self.changes.focus.clone(),
+            List::Extensions(shelf) => self.gallery.shelves.focus(shelf).body.clone(),
+            List::Tests => self.test_tree.focus.clone(),
+        })
+    }
+
+    /// How deep a row of a tree is. Other lists are flat.
+    pub(super) fn depth(&self, list: List, row: usize) -> usize {
+        let depth = match list {
+            List::Files => self.workspace.rows().get(row).map(|row| row.depth),
+            List::Outline => self.outline.rows.get(row).map(|row| row.depth),
+            List::Search => self.found.results.rows().get(row).map(|row| row.depth),
+            List::Problems => self.problem_view.tree.rows.get(row).map(problem_depth),
+            List::Comments => self.comments.list.rows.get(row).map(comment_depth),
+            List::Refactor => (self.refactor.live.as_ref())
+                .and_then(|live| live.rows.get(row).map(|row| live.depth(*row))),
+            List::Crumbs => self.crumbs.list.as_ref().and_then(|list| list.depth(row)),
+            List::Tree(ix) => (self.trees.get(ix))
+                .and_then(|(tree, _)| tree.rows.get(row).map(|row| row.depth as usize)),
+            List::Changes => self.changes.rows.get(row).map(|row| row.depth),
+            List::Editors | List::Timeline | List::Calls | List::Extensions(_) | List::Tests => {
+                None
+            }
+        };
+        depth.unwrap_or(0)
+    }
+
+    pub(super) fn lines(&self, list: List) -> (Vec<Line>, Option<usize>) {
         let line = |depth, open| Line { depth, open };
         let flat = |count| vec![line(0, None); count];
         match list {
@@ -232,21 +308,24 @@ impl Workbench {
             }
             List::Problems => {
                 let tree = &self.problem_view.tree;
-                let lines = tree.rows.iter().map(|row| match row {
-                    problems::Row::File { expanded, .. } => line(0, Some(*expanded)),
-                    problems::Row::Marker { parent, open, .. } => {
-                        line(usize::from(parent.is_some()), *open)
-                    }
-                    problems::Row::Line { .. } | problems::Row::Related { .. } => line(2, None),
+                let lines = tree.rows.iter().map(|row| {
+                    let open = match row {
+                        problems::Row::File { expanded, .. } => Some(*expanded),
+                        problems::Row::Marker { open, .. } => *open,
+                        problems::Row::Line { .. } | problems::Row::Related { .. } => None,
+                    };
+                    line(problem_depth(row), open)
                 });
                 (lines.collect(), tree.selected)
             }
             List::Comments => {
                 let list = &self.comments.list;
-                let lines = list.rows.iter().map(|row| match row {
-                    Entry::File { open, .. } => line(0, Some(*open)),
-                    Entry::Thread(_) => line(1, None),
-                    Entry::Replies(_) => line(2, None),
+                let lines = list.rows.iter().map(|row| {
+                    let open = match row {
+                        Entry::File { open, .. } => Some(*open),
+                        Entry::Thread(_) | Entry::Replies(_) => None,
+                    };
+                    line(comment_depth(row), open)
                 });
                 (lines.collect(), list.position())
             }
@@ -280,10 +359,15 @@ impl Workbench {
                 });
                 (lines.collect(), tree.at())
             }
+            List::Changes => {
+                let lines = self.changes.rows.iter();
+                let lines = lines.map(|row| line(row.depth, row.open));
+                (lines.collect(), self.changes.position())
+            }
         }
     }
 
-    fn scroll_of(&self, list: List) -> Option<&UniformListScrollHandle> {
+    pub(super) fn scroll_of(&self, list: List) -> Option<&UniformListScrollHandle> {
         Some(match list {
             List::Files => &self.tree_scroll,
             List::Editors => &self.open_editors.scroll,
@@ -296,12 +380,13 @@ impl Workbench {
             List::Refactor => &self.refactor.scroll,
             List::Extensions(shelf) => self.gallery.shelves.scroll(shelf),
             List::Crumbs => &self.crumbs.list.as_ref()?.scroll,
-            List::Tree(ix) => &self.trees[ix].1,
+            List::Tree(ix) => &self.trees.get(ix)?.1,
+            List::Changes => &self.changes.scroll,
             List::Tests => &self.test_tree.scroll,
         })
     }
 
-    fn go_to_line(&mut self, list: List, row: usize) {
+    pub(super) fn go_to_line(&mut self, list: List, row: usize) {
         match list {
             List::Files => {
                 let path = self.workspace.rows().get(row).map(|row| row.path.clone());
@@ -333,6 +418,7 @@ impl Workbench {
             }
             List::Tree(ix) => self.go_in_tree(ix, row, false),
             List::Tests => self.select_test(row),
+            List::Changes => self.changes.select(row),
         }
         if let Some(scroll) = self.scroll_of(list) {
             scroll.scroll_to_item(row, ScrollStrategy::Nearest);
@@ -374,6 +460,7 @@ impl Workbench {
                     let id = self.testing.items[row].id.clone();
                     self.test_action("toggle", Some(&id), cx);
                 }
+                List::Changes => self.turn_changes(row, cx),
                 _ => {}
             }
         }
@@ -397,14 +484,7 @@ impl Workbench {
                 self.outline_command(outline::COLLAPSE, w, cx);
                 return true;
             }
-            List::Search
-            | List::Problems
-            | List::Comments
-            | List::Crumbs
-            | List::Refactor
-            | List::Tests => {
-                self.close_lines(list, &lines, 0..lines.len(), cx);
-            }
+            _ => self.close_lines(list, &lines, 0..lines.len(), cx),
         }
         if let Some(at) = at {
             self.go_to_line(list, top(&lines, at));
@@ -413,23 +493,24 @@ impl Workbench {
     }
 
     /// Nothing happens at the end, so that the key can do something else.
-    fn scroll_list(&self, list: List, up: bool) -> bool {
+    fn scroll_list(&self, list: List, x: f32, y: f32) -> bool {
         let Some(scroll) = self.scroll_of(list) else {
             return false;
         };
         let handle = &scroll.0.borrow().base_handle;
-        let mut offset = handle.offset();
-        let by = px(if up { 10. } else { -10. });
-        let next = (offset.y + by).clamp(-handle.max_offset().y, px(0.));
-        if next == offset.y {
+        let (old, most) = (handle.offset(), handle.max_offset());
+        let next = gpui::point(
+            (old.x + px(x)).clamp(-most.x, px(0.)),
+            (old.y + px(y)).clamp(-most.y, px(0.)),
+        );
+        if next == old {
             return false;
         }
-        offset.y = next;
-        handle.set_offset(offset);
+        handle.set_offset(next);
         true
     }
 
-    fn press_in_list(
+    pub(super) fn press_in_list(
         &mut self,
         list: List,
         keys: &str,
@@ -457,6 +538,7 @@ impl Workbench {
             List::Crumbs => self.crumb_list_key(&event, w, cx),
             List::Tree(_) => self.tree_key(&event, w, cx),
             List::Tests => self.test_key(&event, w, cx),
+            List::Changes => self.changes_key(&event, w, cx),
             List::Timeline => {
                 self.timeline_key(&event, w, cx);
                 true
@@ -565,7 +647,11 @@ impl Workbench {
             return true;
         }
         match id {
-            SCROLL_UP | SCROLL_DOWN => return self.scroll_list(list, id == SCROLL_UP),
+            SCROLL_UP => return self.scroll_list(list, 0., 10.),
+            SCROLL_DOWN => return self.scroll_list(list, 0., -10.),
+            list_extras::LEFT => return self.scroll_list(list, 10., 0.),
+            list_extras::RIGHT => return self.scroll_list(list, -10., 0.),
+            list_extras::HOVER => return self.show_list_hover(list, cx),
             FOLD_ALL => return self.close_whole(list, w, cx),
             _ => {}
         }
@@ -597,7 +683,9 @@ impl Workbench {
     }
 
     pub(super) fn run_list_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(list) = self.focused_list(w) {
+        if tree_pins::handles(id) {
+            self.pins_command(id, w, cx);
+        } else if let Some(list) = self.focused_list(w) {
             self.run_in_list(list, id, w, cx);
             cx.notify();
         }
@@ -627,6 +715,9 @@ impl Workbench {
         if menu_key::opens(key) {
             return self.show_own_menu(key, w, cx);
         }
+        if self.hide_list_hover(&key.key, cx) || self.pins_key(event, w, cx) {
+            return true;
+        }
         let Some(id) = shortcut(key, cx.platform_info().os) else {
             return false;
         };
@@ -640,7 +731,8 @@ impl Workbench {
 
     /// What the conditions of shortcuts can ask about the list.
     pub(super) fn list_context(&self, w: &Window) -> Vec<(&'static str, bool)> {
-        let Some(list) = self.focused_list(w) else {
+        let pins = self.focused_pins(w);
+        let Some(list) = pins.or_else(|| self.focused_list(w)) else {
             return vec![];
         };
         let (lines, at) = self.lines(list);
@@ -664,6 +756,7 @@ impl Workbench {
         let child = at.is_some_and(|at| branch(&lines, at).len() > 1);
         vec![
             ("listFocus", true),
+            ("treestickyScrollFocused", pins.is_some()),
             ("listSupportsMultiselect", many),
             ("listMultiSelection", several),
             ("listHasSelectionOrFocus", at.is_some()),

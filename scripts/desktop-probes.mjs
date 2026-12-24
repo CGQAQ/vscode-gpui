@@ -42,6 +42,8 @@ export const probes = [
     'Verified the side bar on both sides, the activity bar at each place, the status bar, panel alignment, a maximized panel and Customize Layout.'],
   ['layout', 'LISTS', 'smoke/lists.rs',
     'Verified list commands in Explorer, Problems, Search and the tree of an extension, and what one click, two clicks and a modifier do.'],
+  ['layout', 'STICKY_TREES', 'smoke/sticky_trees.rs',
+    'Verified rows that stay at the top of the Explorer, an extension\'s tree, Outline, Problems, Comments, Refactor Preview, Search, changes and breadcrumbs, with clicks and keys, long rows and the text of a row.'],
   ['layout', 'CRUMBS', 'smoke/crumbs.rs',
     'Verified breadcrumbs with folders, files and symbols, their lists with keys and the mouse, previews in the editor, groups, copying and settings.'],
   ['layout', 'NOTIFICATIONS', 'smoke/notifications.rs',

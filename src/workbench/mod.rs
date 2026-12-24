@@ -87,6 +87,7 @@ mod line_ends;
 mod linked;
 pub mod linked_editing;
 mod list_commands;
+mod list_extras;
 mod local_history;
 mod locations;
 mod lookalikes;
@@ -191,6 +192,7 @@ mod timeline;
 mod tracked;
 mod tree_find;
 mod tree_keys;
+mod tree_pins;
 mod trust;
 mod type_ahead;
 mod typing;
@@ -2466,6 +2468,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("list.clear", "List: Clear", ""),
     ("list.scrollUp", "List: Scroll Up", ""),
     ("list.scrollDown", "List: Scroll Down", ""),
+    (list_extras::LEFT, "List: Scroll Left", ""),
+    (list_extras::RIGHT, "List: Scroll Right", ""),
+    (list_extras::HOVER, "List: Show Hover", ""),
+    (tree_pins::COLLAPSE, "List: Collapse Sticky Row", ""),
+    (tree_pins::SELECT, "List: Select Sticky Row", ""),
+    (tree_pins::EXPAND, "List: Go to Sticky Row", ""),
+    (tree_pins::TOGGLE, "View: Toggle Tree Sticky Scroll", ""),
     ("files.openTimeline", "Timeline: Show Active File", ""),
     (
         "timeline.showWorkspaceTimeline",
@@ -5973,6 +5982,7 @@ pub struct Workbench {
     views: Vec<WebPane>,
     trees: Vec<(host::Tree, UniformListScrollHandle)>,
     tree_keys: tree_keys::TreeKeys,
+    lists: list_extras::Lists,
     version: u64,
     groups: groups::Groups,
     active: usize,
@@ -6253,6 +6263,7 @@ impl Workbench {
             views: vec![],
             trees: vec![],
             tree_keys: Default::default(),
+            lists: Default::default(),
             version: 0,
             groups: Default::default(),
             active: 0,
@@ -6838,6 +6849,7 @@ impl Workbench {
             id if outline::handles(id) => self.outline_command(id, window, cx),
             id if tree_find::handles(id) => self.find_command(id, window, cx),
             id if list_commands::handles(id) => self.run_list_command(id, window, cx),
+            tree_pins::TOGGLE => self.toggle_pins(window, cx),
             id if crumbs::handles(id) => self.crumb_command(id, window, cx),
             id if media::handles(id) => self.image_command(id, window, cx),
             id if media::search::handles(id) => self.pdf_command(id, window, cx),
@@ -7059,6 +7071,9 @@ impl Workbench {
             }
             word_wrap::COMMAND => self.toggle_wrap(self.active, cx),
             "renameSymbol" => self.language_command(cmd.0, cx),
+            "hover" if self.list_focused(window) => {
+                self.run_list_command(list_extras::HOVER, window, cx);
+            }
             "hover" => self.show_hover(&Value::Null, false, cx),
             id if hovers::keys::handles(id) => {
                 self.hover_command(id, &Value::Null, window, cx);

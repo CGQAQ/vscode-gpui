@@ -170,7 +170,7 @@ impl Changes {
         self.rows.iter().position(|row| row.key == *selected)
     }
 
-    fn select(&mut self, row: usize) {
+    pub fn select(&mut self, row: usize) {
         if let Some(row) = self.rows.get(row) {
             self.selected = Some(row.key.clone());
         }
@@ -608,7 +608,7 @@ impl Workbench {
         true
     }
 
-    fn change_name(&self, row: usize) -> String {
+    pub(in crate::workbench) fn change_name(&self, row: usize) -> String {
         let row = &self.changes.rows[row];
         match &row.key {
             Key::Group(group) => self.change_group(*group).0,

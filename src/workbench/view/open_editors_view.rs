@@ -2,6 +2,7 @@ use super::*;
 use crate::workbench::{
     closing,
     explorer::sections::{ROW, Section},
+    list_commands::List,
     open_editors::{GroupAction, Key, Row},
     saving,
 };
@@ -202,7 +203,7 @@ impl Workbench {
                     .map(|folder| self.workspace.project.relative(folder))
                     .map(|folder| folder.to_string_lossy().into_owned())
                     .filter(|folder| !folder.is_empty() && folder != ".");
-                let tip = tab.path().map(|path| path.display().to_string());
+                let tip = tab.path().map(|path| self.path_tip(path));
                 let slot = self
                     .groups
                     .indices(group)
@@ -229,10 +230,7 @@ impl Workbench {
                     .when_some(tab.decoration_path(), |s, path| {
                         self.decorate_file_row(s, path, "explorer", cx)
                     })
-                    .when_some(tip, |s, tip| {
-                        s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                            .tooltip_show_delay(tip_delay::delay())
-                    })
+                    .when_some(tip, |s, tip| self.tip(s, (List::Editors, index), tip, cx))
                     .on_mouse_up(
                         MouseButton::Middle,
                         cx.listener(move |app, _, w, cx| {

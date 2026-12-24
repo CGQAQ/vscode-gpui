@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::list_commands::List;
 
 pub(super) fn glyph() -> &'static [u8] {
     static GLYPH: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
@@ -149,8 +150,12 @@ impl Workbench {
                     .pl(px(if child { 24. } else { 10. }))
                     .gap(px(6.))
                     .cursor_pointer()
-                    .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                    .tooltip_show_delay(tip_delay::delay())
+                    .map(|s| match index {
+                        Some(index) => self.tip(s, (List::Calls, index), tooltip, cx),
+                        None => s
+                            .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                            .tooltip_show_delay(tip_delay::delay()),
+                    })
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.hierarchy_row_action(index, false, w, cx)
                     }))

@@ -451,6 +451,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.takes_pinned(list_commands::List::Refactor, row, event, w, cx) {
+            return;
+        }
         w.focus(&self.refactor.focus, cx);
         let Some(live) = &mut self.refactor.live else {
             return;

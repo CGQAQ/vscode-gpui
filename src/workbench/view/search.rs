@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::list_commands::List;
 use crate::workbench::search::results::Item;
 use find_view as command;
 use gpui::{App, HighlightStyle, InteractiveText, StyledText, rgba};
@@ -380,8 +381,7 @@ impl Workbench {
         let messages: Vec<_> = messages
             .map(|(ix, message)| self.search_message(ix, message, cx))
             .collect();
-        let wide = self.side_width(Sidebar::Search) > WIDE
-            && self.settings.get("search.actionsPosition", "") == "auto";
+        let wide = self.search_wide();
         let rows = uniform_list(
             "search-rows",
             self.found.results.rows().len(),
@@ -390,10 +390,8 @@ impl Workbench {
                 rows.collect()
             }),
         );
-        let list = div()
-            .flex_1()
-            .min_h_0()
-            .child(rows.size_full().track_scroll(&self.found.scroll));
+        let rows = rows.size_full().track_scroll(&self.found.scroll);
+        let list = (div().flex_1().min_h_0()).child(self.dress(List::Search, rows, cx));
         #[cfg(feature = "smoke")]
         let list = list.on_children_prepainted(cx.processor(|app, bounds, _, _| {
             app.found.bounds = bounds;
@@ -420,7 +418,18 @@ impl Workbench {
             .child(list)
     }
 
-    fn search_row(&self, ix: usize, wide: bool, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+    /// Whether the buttons of a row stand beside its text.
+    pub(super) fn search_wide(&self) -> bool {
+        self.side_width(Sidebar::Search) > WIDE
+            && self.settings.get("search.actionsPosition", "") == "auto"
+    }
+
+    pub(super) fn search_row(
+        &self,
+        ix: usize,
+        wide: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let colors = theme::palette(cx);
         let results = &self.found.results;
         let found = results.rows().get(ix)?;
@@ -453,6 +462,7 @@ impl Workbench {
             true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
             false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
         };
+        let arrow = icon(chevron, 16., colors.sidebar_text);
         let chevron = div()
             .id("chevron")
             .child(icon(chevron, 16., colors.sidebar_text))
@@ -465,6 +475,10 @@ impl Workbench {
                     }
                 }))
             });
+        let chevron = match self.is_pinned(List::Search, ix) {
+            true => self.fold_mark((List::Search, ix), arrow, cx),
+            false => chevron,
+        };
         let actions = self.search_actions(ix, found.item == Item::Hit, cx);
         let actions = actions.when(!selected, |s| {
             s.invisible().group_hover(group, |s| s.visible())
@@ -544,8 +558,13 @@ impl Workbench {
                     })
             }
         };
+        let tip = match &found.item {
+            Item::Hit => hit.text.trim().to_owned(),
+            Item::Folder { path, .. } => self.path_tip(path),
+            Item::File => self.path_tip(&hit.path),
+        };
         Some(
-            line.children(aside)
+            self.tip(line.children(aside), (List::Search, ix), tip, cx)
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::list_commands::List;
 use gpui::{HighlightStyle, StyledText};
 use problems::table::{self, Column};
 
@@ -24,22 +25,21 @@ impl Workbench {
             if panel.tree.table {
                 body = body.child(self.problem_header(cx));
             }
-            body = body.child(
-                uniform_list(
-                    "problems-results",
-                    count,
-                    cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
-                        if app.problem_view.generation != generation {
-                            return Vec::new();
-                        }
-                        range.map(|row| app.problem_row(row, cx)).collect()
-                    }),
-                )
-                .flex_1()
-                .min_h_0()
-                .track_scroll(&panel.scroll)
-                .text_color(rgb(colors.text)),
-            );
+            let rows = uniform_list(
+                "problems-results",
+                count,
+                cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                    if app.problem_view.generation != generation {
+                        return Vec::new();
+                    }
+                    range.map(|row| app.problem_row(row, cx)).collect()
+                }),
+            )
+            .flex_1()
+            .min_h_0()
+            .track_scroll(&panel.scroll)
+            .text_color(rgb(colors.text));
+            body = body.child(self.dress(List::Problems, rows, cx));
         }
         #[cfg(feature = "smoke")]
         let body = body.on_children_prepainted(cx.processor(|app, bounds, _, _| {
@@ -234,7 +234,7 @@ impl Workbench {
             .into_any_element()
     }
 
-    fn problem_row(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn problem_row(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let panel = &self.problem_view;
         let generation = panel.generation;
         let colors = theme::palette(cx);
@@ -292,8 +292,7 @@ impl Workbench {
                     (line, tooltip)
                 }
             };
-        line.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
+        self.tip(line, (List::Problems, i), tooltip, cx)
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
@@ -329,7 +328,11 @@ impl Workbench {
                 div()
                     .id(("problem-file", i))
                     .flex_shrink_0()
-                    .child(self.problem_arrow(expanded, colors))
+                    .child(self.fold_mark(
+                        (List::Problems, i),
+                        self.problem_arrow(expanded, colors),
+                        cx,
+                    ))
                     .when(self.waits_to_expand(), |s| {
                         s.on_click(cx.listener(move |app, _, _, cx| {
                             cx.stop_propagation();

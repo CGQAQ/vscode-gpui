@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.504.0
+
+**Folders stay in view** while you scroll down in a tree: in Explorer, Outline, Search, Source Control, Problems, Comments, Refactor Preview, the lists of breadcrumbs and the trees of extensions. Click such a row to go to its place, or on its arrow to close it. `workbench.tree.enableStickyScroll` turns this off, and `workbench.tree.stickyScrollMaxItemCount` limits the number of rows.
+
+`workbench.list.horizontalScrolling` lets lists scroll to the side, so that you can read long names.
+
+<kbd>⌘K ⌘I</kbd> or <kbd>Ctrl+K Ctrl+I</kbd> in a list shows the text that the mouse shows for a row. Explorer and Search have such a text now, too: the full path, or the whole line of a match.
+
+The keys and commands for lists work in the changes of Source Control as well, for example <kbd>⌘←</kbd> or <kbd>Ctrl+←</kbd> to close everything.
+
+When another program changes a file that you are editing, there is one message about it instead of two. It goes away once you save or revert the file.
+
 ## 0.503.0
 
 Source Control shows up to `git.statusLimit` changes of a repository. If there are more, a message says so and offers to ignore a folder such as `node_modules`.

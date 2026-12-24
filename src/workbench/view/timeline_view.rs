@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::list_commands::List;
 use crate::workbench::{explorer::sections::Section, timeline::Row};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -272,8 +273,7 @@ impl Workbench {
                     }
                     Row::Open(_) | Row::Local(_) => self.timeline_row_menu(row, index, cx),
                 })
-                .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-                .tooltip_show_delay(tip_delay::delay())
+                .map(|s| self.tip(s, (List::Timeline, index), tooltip, cx))
                 .on_click(cx.listener(move |app, event, w, cx| {
                     app.click_timeline_row(version, index, event, w, cx)
                 })),
