@@ -238,6 +238,7 @@ pub(in crate::workbench) struct Keys {
     quick: quick_access::keys::Context,
     notebook: Option<notebook::State>,
     interactive_open: bool,
+    recent_repl: Option<String>,
     /// What the editor is made of: its kind, and the type of a page.
     editor: &'static str,
     page: Option<String>,
@@ -428,6 +429,7 @@ impl Keys {
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
             notebook,
             interactive_open: wb.has_interactive_window(),
+            recent_repl: wb.recent_repl_address(),
             editor: match tab {
                 Some(Tab::Doc(_)) => "workbench_dot_editors_dot_files_dot_textFileEditor",
                 Some(Tab::Virtual(_)) => "workbench_dot_editors_dot_textResourceEditor",
@@ -487,14 +489,15 @@ impl Keys {
             "accessibleViewCurrentProviderId" => return Some(self.read.unwrap_or("")),
             // Dots are written like this in conditions, see `normalized`.
             "activeEditor" if self.notebook.is_some() => {
-                let interactive = self.notebook.as_ref().is_some_and(|s| s.interactive);
-                return Some(if interactive {
-                    "workbench_dot_editor_dot_interactive"
-                } else {
-                    "workbench_dot_editor_dot_notebook"
+                let state = self.notebook.as_ref();
+                return Some(match state.map(|s| (s.interactive, s.repl)) {
+                    Some((_, true)) => "workbench_dot_editor_dot_repl",
+                    Some((true, _)) => "workbench_dot_editor_dot_interactive",
+                    _ => "workbench_dot_editor_dot_notebook",
                 });
             }
             "interactiveWindowOpen" => self.interactive_open,
+            "mostRecentReplEditor" => return Some(self.recent_repl.as_deref().unwrap_or("")),
             "activeEditor" if !self.editor.is_empty() => return Some(self.editor),
             "activeCustomEditorId" => return Some(self.custom.as_deref().unwrap_or("")),
             "activeWebviewPanelId" => return Some(self.page.as_deref().unwrap_or("")),
@@ -954,6 +957,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.debug.action.toggleRepl" => "debug.toggleConsole",
         "workbench.debug.panel.action.clearReplAction" => "debug.clearConsole",
         "repl.action.copyAll" | "workbench.debug.action.copyAll" => "debug.copyConsole",
+        "list.find.replInputFocus" => repl::FIND,
         tasks::MANAGE => tasks::MANAGE,
         tasks::CONFIGURE => tasks::CONFIGURE,
         tasks::DEFAULT_BUILD => tasks::DEFAULT_BUILD,

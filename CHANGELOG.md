@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.500.0
+
+Extensions can show a notebook as a **REPL** (`asRepl`), as the Python extension does for its native REPL: the cells above are what ran, and the last cell is the box for the code that runs next.
+
+**REPL: Focus Input Editor** (Alt+Home twice) and **REPL: Focus Most Recent REPL Execution** (Alt+End twice) go to the REPL that ran last, from any editor.
+
+A REPL without a file closes without a question and comes back after a restart with its cells and the text in the box. A REPL of a file is saved like other notebooks.
+
+A screen reader says the output when code in a REPL or an interactive window has run, and the keyboard goes to the box or to the cell (`accessibility.replEditor.readLastExecutionOutput`, `accessibility.replEditor.autoFocusReplExecution`).
+
+Alt+F1 has help for REPLs and interactive windows, and Alt+F2 shows the output of the last cell as a text.
+
+Extensions can run cells by their places with `notebook.cell.execute` and `notebook.cell.cancelExecution`, also in a notebook that is not in front.
+
+F3 opens the search in the debug console.
+
+The file that brings an interactive window back is written again a moment later if another program has it open.
+
 ## 0.499.0
 
 Zoom a page in a browser tab with Ctrl+= and Ctrl+-. Its site keeps the size. `workbench.browser.pageZoom` sets the size of all other pages.

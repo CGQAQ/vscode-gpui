@@ -618,6 +618,19 @@ test('interactive windows have the settings of VS Code', async t => {
   await h.stop();
 });
 
+test('extensions read what a screen reader does in REPLs', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({ 'accessibility.replEditor.autoFocusReplExecution': 'none' }));
+  const h = await run(t, p, async () => {
+    const config = v.workspace.getConfiguration('accessibility');
+    const names = ['replEditor.readLastExecutionOutput', 'replEditor.autoFocusReplExecution', 'verbosity.replEditor'];
+    await v.window.showInformationMessage(JSON.stringify(names.map(name => [config.inspect(name).defaultValue, config.get(name)])));
+  });
+  assert.deepEqual(await h.message(), [[true, true], ['input', 'none'], [true, true]]);
+  await h.stop();
+});
+
 test('whitespace commands await native settings writes and propagate failed updates', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('editor');

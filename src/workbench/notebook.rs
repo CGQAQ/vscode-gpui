@@ -23,6 +23,8 @@ mod plain;
 mod preferences;
 mod preview;
 mod renderer;
+mod repls;
+pub use repls::handles as is_repl_command;
 mod selection;
 mod status;
 mod sticky;
@@ -90,7 +92,7 @@ pub(super) struct Notebook {
     language: String,
     address: Option<Address>,
     cells: Vec<Cell>,
-    /// The box of an interactive window.
+    /// The box of an interactive window or a REPL.
     prompt: Option<Box<interactive::Prompt>>,
     /// The cell that the notebook stands for instead of the one in use.
     turn: Option<u64>,
@@ -419,6 +421,9 @@ impl Workbench {
         if interactive::handles(command) {
             return self.window_command(command, window, cx);
         }
+        if repls::handles(command) {
+            return self.repl_command(command, window, cx);
+        }
         if find::handles(command) {
             self.find_in_notebook(command, window, cx);
             return;
@@ -655,7 +660,7 @@ impl Workbench {
             }
             selections.push(book.selection.ranges.clone());
             if structural {
-                self.cells_added(ix, &edit.before);
+                self.cells_added(ix, &edit.before, window, cx);
             }
         }
         self.sync_tabs();
@@ -756,10 +761,9 @@ impl Workbench {
             }
             let next_handle = next_handle.unwrap_or(cells.len() as u64);
             let selection = Selection::new(selections, cell, cells.len());
-            let title = path
-                .as_deref()
-                .map(name)
-                .or(title)
+            // A REPL of a file has a name of its own.
+            let title = title
+                .or_else(|| path.as_deref().map(name))
                 .unwrap_or_else(|| "Untitled".into());
             let home = Home {
                 id: id.clone(),
@@ -939,11 +943,15 @@ impl Workbench {
                         book.grew(&self.settings);
                     }
                     book.soil(dirty);
+                    let read = (ended && book.is_interactive()).then(|| book.output_of(handle));
                     let busy = book.cells.iter().any(|cell| cell.running);
                     match success.filter(|_| ended) {
                         Some(true) if !busy => self.signal(signals::Signal::CellCompleted, cx),
                         Some(false) => self.signal(signals::Signal::CellFailed, cx),
                         _ => {}
+                    }
+                    if let Some(text) = read {
+                        self.read_output(text, cx);
                     }
                 }
             }

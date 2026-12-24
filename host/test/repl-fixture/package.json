@@ -1,0 +1,17 @@
+{
+  "name": "repl-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./index.cjs",
+  "activationEvents": ["*"],
+  "contributes": {
+    "commands": [
+      { "command": "test.repl", "title": "Test REPLs" },
+      { "command": "test.replBar", "title": "Restart", "icon": "$(debug-restart)" }
+    ],
+    "menus": {
+      "interactive/toolbar": [{ "command": "test.replBar", "group": "navigation", "when": "activeEditor == workbench.editor.repl && mostRecentReplEditor" }]
+    }
+  }
+}

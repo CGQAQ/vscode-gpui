@@ -3,14 +3,15 @@
 import { isDeepStrictEqual } from 'node:util';
 import { CellEditType as Edit, CellKind, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
+import { boxOf, cellsAbove } from './repl.mjs';
 
 function requireValid(condition) {
   if (!condition) throw new Error('Invalid notebook edit');
 }
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
-// The kernel of an interactive window adds cells while others still run.
+// Extensions add cells above a box while others still run.
 const editable = book => !book.closed && !book.saving && !book.pendingEdit
-  && (!!book.input || !book.cells.some(cell => cell.running));
+  && (!!boxOf(book) || !book.cells.some(cell => cell.running));
 
 // Extensions note ids and counts beside the cells, also while cells run and
 // while someone types. The workbench shows none of it.
@@ -34,8 +35,9 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
       requireValid(index < book.cells.length && object(edit.metadata));
       metadata.set(index, edit.metadata);
     } else {
+      // The box of a REPL stays, and stays the last cell.
       requireValid(editType === Edit.Replace && Array.isArray(cells) && Number.isSafeInteger(count)
-        && count >= 0 && index + count <= book.cells.length);
+        && count >= 0 && index + count <= cellsAbove(book).length);
       ranges.push({ index, count, cells });
     }
   }
@@ -77,7 +79,7 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
     index, count, cells: cells.map(cell => describe(staged, cell, budget)),
   }));
   const version = book.versionId;
-  const wire = { id: book.id, revision: book.revision, before: book.cells.map(cell => cell.handle), dirty, splices };
+  const wire = { id: book.id, revision: book.revision, before: cellsAbove(book).map(cell => cell.handle), dirty, splices };
   return {
     book, wire,
     current: () => editable(book) && book.versionId === version && book.revision === wire.revision,

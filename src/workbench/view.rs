@@ -1045,6 +1045,12 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
+            Tab::Notebook(book) if book.is_repl() => icon(
+                (self.product_icons).get("debug-line-by-line", icons::drawn('\u{ebd0}')),
+                16.,
+                colors.link,
+            )
+            .into_any_element(),
             Tab::Notebook(_) => icon(
                 self.product_icons.get("code", icons::CODE),
                 16.,
@@ -2643,6 +2649,9 @@ impl Render for Workbench {
                 }
                 if self.comment_in_view(cx) {
                     context.add("CommentWidget");
+                }
+                if self.has_recent_repl() {
+                    context.add("Repls");
                 }
                 if matches!(self.tabs.get(self.active), Some(Tab::Extension(_))) {
                     context.add("ExtensionEditor");

@@ -73,6 +73,35 @@ This editor combines two versions of a file. The current and the incoming versio
 - Go to the other version: {mergeEditor.toggleBetweenInputs}
 - Finish the merge: {mergeEditor.acceptMerge}";
 
+const REPL: &str = "\
+# The REPL
+
+The box at the bottom takes code. The cells above it are what ran, each with its output.
+
+## In the box
+
+- Run the code: {repl.execute} in a REPL, {interactive.execute} in an interactive window
+- Read the output of the last cell: {editor.action.accessibleView}
+- The cells above: {interactive.history.focus}
+
+## In the cells above
+
+- Next and previous cell: down and up arrow
+- Read the output of the cell: {editor.action.accessibleView}
+- The code of the cell, which can't be changed: {notebook.cell.edit}
+- Back to the list: {notebook.cell.quitEdit}
+- Delete the cell: {notebook.cell.delete}
+
+## From anywhere
+
+- The box of the REPL that ran last: {repl.input.focus}
+- The last cell of it: {repl.focusLastItemExecuted}
+
+## Settings
+
+- `accessibility.replEditor.readLastExecutionOutput`: hear the output when code has run
+- `accessibility.replEditor.autoFocusReplExecution`: where the keyboard goes when code runs";
+
 const NOTEBOOK: &str = "\
 # The notebook
 
@@ -258,6 +287,7 @@ pub(super) fn guide(topic: Topic) -> &'static str {
         Topic::Diff => DIFF,
         Topic::Merge => MERGE,
         Topic::Notebook => NOTEBOOK,
+        Topic::Repl => REPL,
         Topic::Terminal => TERMINAL,
         Topic::Console => CONSOLE,
         Topic::Debug => DEBUG,

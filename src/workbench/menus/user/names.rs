@@ -23,7 +23,7 @@ const NAMES: &str = "\
     inlineCompletions.snoozed inputFocus interactiveInputCursorAtBoundary \
     interactiveWindowOpen isCenteredLayout isCompositeNotebook isInDiffEditor isLinux isMac \
     isWindows loadedScriptsItemType localHistoryItemSelectedForCompare mainEditorAreaVisible mergeEditorLayout \
-    multiCursorModifier multipleEditorGroups notebookCellEditable notebookCellEditorFocused \
+    mostRecentReplEditor multiCursorModifier multipleEditorGroups notebookCellEditable notebookCellEditorFocused \
     notebookCellExecuting notebookCellExecutionState notebookCellFocused \
     notebookCellHasOutputs notebookCellInputIsCollapsed notebookCellLineNumbers \
     notebookCellListFocused notebookCellMarkdownEditMode notebookCellOutputIsCollapsed \

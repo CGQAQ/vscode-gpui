@@ -1,17 +1,20 @@
-// What is in the interactive windows, as files. The workbench opens these files
-// like notebooks after a restart. A window that the user closes leaves nothing.
+// What is in the interactive windows and in REPLs without a file, as files. The
+// workbench opens these files like notebooks after a restart. A window that the
+// user closes leaves nothing.
 import { mkdirSync, promises as fs, renameSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { VSBuffer } from 'vs/base/common/buffer.js';
+import { replaceFile } from './replace-file.mjs';
 
-const NAME = /^Interactive-([1-9]\d{0,8})\.interactive$/;
+const NAME = /^((?:Interactive|Repl)-[1-9]\d{0,8})\.interactive$/;
 // Text that a kernel prints piece by piece is not worth a file each time.
 const PAUSE = 500;
 
-export function encode({ name, metadata, cells, input }, kernel) {
+export function encode({ name, metadata, cells, input, repl, uri, viewType, dirty }, kernel) {
   const bytes = data => Buffer.from(data.buffer).toString('base64');
   return JSON.stringify({
-    version: 1, name, metadata, kernel, text: input.source, language: input.language,
+    version: 1, name, metadata, kernel, text: input?.source, language: input?.language,
+    repl: repl && { label: repl.label, uri: uri.toString(), viewType, dirty },
     cells: cells.map(({ cellKind, language, mime, source, metadata, internalMetadata, outputs }) => ({
       cellKind, language, mime, source, metadata, internalMetadata,
       outputs: outputs.map(({ outputId, metadata, items }) => ({
@@ -22,11 +25,11 @@ export function encode({ name, metadata, cells, input }, kernel) {
 }
 
 export function decode(text) {
-  const { version, name, metadata, kernel, text: draft, language, cells } = JSON.parse(text);
+  const { version, name, metadata, kernel, text: draft, language, repl, cells } = JSON.parse(text);
   if (version !== 1 || !Array.isArray(cells)) throw new Error('This interactive window was kept by another version');
   const bytes = data => VSBuffer.wrap(Buffer.from(data, 'base64'));
   return {
-    name, kernel, language, text: draft,
+    name, kernel, language, text: draft, repl,
     data: {
       metadata: metadata ?? {},
       cells: cells.map(({ outputs, ...cell }) => ({
@@ -41,30 +44,30 @@ export function decode(text) {
 export function createBackups({ storage, describe, report }) {
   const folder = join(storage, 'interactive');
   const waiting = new Map();
-  const at = number => join(folder, `Interactive-${number}.interactive`);
+  const at = name => join(folder, name + '.interactive');
   // Texts of the same moment must not be written in two orders.
   let last = Promise.resolve();
 
   async function write(book) {
-    const path = at(book.number);
+    const path = at(book.kept);
     if (book.closed) return;
     await fs.mkdir(folder, { recursive: true });
     await fs.writeFile(path + '.tmp', describe(book), { mode: 0o600 });
-    await fs.rename(path + '.tmp', path);
+    await replaceFile(path + '.tmp', path);
   }
   const queue = task => last = last.then(task).catch(report);
 
   return {
     at,
-    has: number => fs.access(at(number)).then(() => true, () => false),
-    /** The number of the window that a file belongs to. */
-    async number(path) {
-      const [, number] = NAME.exec(basename(path)) ?? [];
-      if (!number) return;
+    has: name => fs.access(at(name)).then(() => true, () => false),
+    /** The name of the window that a file belongs to. */
+    async nameOf(path) {
+      const [, name] = NAME.exec(basename(path)) ?? [];
+      if (!name) return;
       const same = await Promise.all([dirname(path), folder].map(dir => fs.realpath(dir))).catch(() => []);
-      return same.length && same[0] === same[1] ? Number(number) : undefined;
+      return same.length && same[0] === same[1] ? name : undefined;
     },
-    read: async number => decode(await fs.readFile(at(number), 'utf8')),
+    read: async name => decode(await fs.readFile(at(name), 'utf8')),
     write: book => queue(() => write(book)),
     /** Something in the window changed. */
     changed(book) {
@@ -77,7 +80,7 @@ export function createBackups({ storage, describe, report }) {
     remove(book) {
       clearTimeout(waiting.get(book));
       waiting.delete(book);
-      return queue(() => fs.rm(at(book.number), { force: true }));
+      return queue(() => fs.rm(at(book.kept), { force: true }));
     },
     /** The editor quits, and nothing runs after this. */
     shutdown() {
@@ -85,8 +88,8 @@ export function createBackups({ storage, describe, report }) {
         clearTimeout(timer);
         try {
           mkdirSync(folder, { recursive: true });
-          writeFileSync(at(book.number) + '.last', describe(book), { mode: 0o600 });
-          renameSync(at(book.number) + '.last', at(book.number));
+          writeFileSync(at(book.kept) + '.last', describe(book), { mode: 0o600 });
+          renameSync(at(book.kept) + '.last', at(book.kept));
         } catch (error) { report(error); }
       }
       waiting.clear();

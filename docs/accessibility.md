@@ -107,9 +107,16 @@ When you go to another part of the window, a screen reader says that there is he
 
 | Setting after `accessibility.verbosity.` | The hint |
 | --- | --- |
-| `terminal`, `diffEditor`, `notebook`, `comments`, `debug`, `sourceControl`, `find`, `keybindingsEditor` | There is help for this part. `debug` is for the debug console and Run and Debug, and `find` is also for Search |
+| `terminal`, `diffEditor`, `notebook`, `replEditor`, `comments`, `debug`, `sourceControl`, `find`, `keybindingsEditor` | There is help for this part. `debug` is for the debug console and Run and Debug, and `find` is also for Search |
 | `diffEditorActive` | The editor in front is a comparison |
 | `hover`, `notification`, `inlineCompletions` | How to read it as a text |
 | `emptyEditorHint` | What you can do in an empty editor |
 
 `editor.screenReaderAnnounceInlineSuggestion` turns off that a screen reader says the inline suggestion itself.
+
+REPLs and interactive windows have two more settings:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `accessibility.replEditor.readLastExecutionOutput` | `true` | A screen reader says the output when code has run |
+| `accessibility.replEditor.autoFocusReplExecution` | `input` | Where the keyboard goes when code runs in a REPL that you see: `input` is the box, `lastExecution` is the cell that runs, and `none` stays. It only counts while the window serves a screen reader |

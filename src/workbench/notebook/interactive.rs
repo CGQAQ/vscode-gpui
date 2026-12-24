@@ -1,5 +1,6 @@
-//! Interactive windows. Their cells are what ran, and only grow in number. The
-//! box below them holds the code that runs next, with a history of its own.
+//! Interactive windows and REPLs. Their cells are what ran, and only grow in
+//! number. The box below them holds the code that runs next, with a history of
+//! its own. The box of a REPL is the last cell of its notebook.
 use super::*;
 use crate::{host::notebook::Input, workbench::view::tool_button};
 use arrange::{Draft, Entry, Origin};
@@ -154,6 +155,9 @@ pub(super) struct Prompt {
     asks: bool,
     /// Whether nothing is lost when the window closes.
     pub scratch: bool,
+    repl: bool,
+    /// When a cell came last.
+    grew: Option<std::time::Instant>,
     past: Past,
     /// The file that brings the window back after a restart.
     backup: Option<PathBuf>,
@@ -166,6 +170,24 @@ pub(super) struct Prompt {
 impl Notebook {
     pub(in crate::workbench) fn is_interactive(&self) -> bool {
         self.prompt.is_some()
+    }
+
+    pub(in crate::workbench) fn is_repl(&self) -> bool {
+        self.prompt.as_ref().is_some_and(|prompt| prompt.repl)
+    }
+
+    /// When a cell came last, if this is a REPL.
+    pub(super) fn repl_grew(&self) -> Option<std::time::Instant> {
+        self.prompt.as_ref().filter(|prompt| prompt.repl)?.grew
+    }
+
+    /// A cell came. Tells whether this is a REPL.
+    pub(super) fn note_growth(&mut self) -> bool {
+        let Some(prompt) = &mut self.prompt else {
+            return false;
+        };
+        prompt.grew = Some(std::time::Instant::now());
+        prompt.repl
     }
 
     /// Whether the cell ran in an interactive window, where it stays as it is.
@@ -248,11 +270,12 @@ impl Notebook {
         self.prompt.as_ref().is_some_and(|prompt| prompt.scratch)
     }
 
-    /// The box has another text. The notebook has not changed.
+    /// The box has another text. Only a REPL has it in the notebook.
     pub(super) fn asked(&mut self) {
         if let Some(prompt) = &mut self.prompt {
             prompt.past.write(&prompt.cell.sent);
         }
+        self.soil(self.is_repl());
     }
 
     fn sees_last(&self) -> bool {
@@ -261,7 +284,7 @@ impl Notebook {
     }
 
     /// Show the end of the cells and stay there.
-    fn follow(&mut self) {
+    pub(super) fn follow(&mut self) {
         if let Some(prompt) = &mut self.prompt {
             prompt.follows = true;
             self.scroll.scroll_to_bottom();
@@ -324,7 +347,8 @@ impl Notebook {
         } else {
             crate::theme::tint(cx, INACTIVE, colors.border, colors.border)
         };
-        let play = tool_button("interactive-run", parts::title(RUN), cx)
+        let run = if self.is_repl() { repls::RUN } else { RUN };
+        let play = tool_button("interactive-run", parts::title(run), cx)
             .child(
                 gpui::svg()
                     .data(icons::drawn(PLAY))
@@ -333,14 +357,14 @@ impl Notebook {
             )
             .on_click(cx.listener(|app, _, w, cx| {
                 cx.stop_propagation();
-                app.notebook_command(RUN, w, cx);
+                app.notebook_command(run, w, cx);
             }));
         let metrics = app.metrics(None, &cell.language);
         let is_empty = cell.editor.read(cx).text().len() == 0;
         let hint = (is_empty && settings.get(HINT, "") != false).then(|| {
             let with_shift = settings.get(WITH_SHIFT, "") == true;
             let key = if with_shift { "shift-enter" } else { "enter" };
-            let key = app.palette_shortcut(RUN, key, cx);
+            let key = app.palette_shortcut(run, key, cx);
             let faint = "input.placeholderForeground";
             let faint = crate::theme::named_color(cx, faint, colors.panel);
             let words = div()
@@ -410,13 +434,19 @@ impl Notebook {
 }
 
 impl Tab {
-    pub(in crate::workbench) fn is_interactive(&self) -> bool {
+    /// Whether it is an interactive window or a REPL.
+    pub(in crate::workbench) fn has_box(&self) -> bool {
         matches!(self, Self::Notebook(book) if book.is_interactive())
+    }
+
+    /// Whether the host keeps all of this window for the next start.
+    pub(in crate::workbench) fn is_kept(&self) -> bool {
+        matches!(self, Self::Notebook(book) if book.backup().is_some())
     }
 
     /// Whether this window is lost when the user discards all changes.
     pub(in crate::workbench) fn is_dirty_window(&self) -> bool {
-        self.is_interactive() && self.dirty()
+        self.is_kept() && self.dirty()
     }
 }
 
@@ -431,6 +461,7 @@ impl Workbench {
     ) -> Prompt {
         let Input {
             uri,
+            repl,
             scratch,
             backup,
             cell,
@@ -444,6 +475,8 @@ impl Workbench {
             cell,
             asks: true,
             scratch,
+            repl,
+            grew: None,
             past,
             backup,
             follows: true,
@@ -465,7 +498,8 @@ impl Workbench {
 
     fn recent_window(&self) -> Option<usize> {
         let order = self.groups.editor_order(editor_switch::Order::Recent);
-        (order.into_iter()).find(|&ix| self.tabs[ix].is_interactive())
+        let is = |ix: &usize| matches!(&self.tabs[*ix], Tab::Notebook(book) if book.is_interactive() && !book.is_repl());
+        order.into_iter().find(is)
     }
 
     /// Whether the command palette leaves out a command of notebooks.
@@ -475,9 +509,12 @@ impl Workbench {
             _ => None,
         };
         let interactive = book.is_some_and(|book| book.is_interactive());
+        let repl = book.is_some_and(|book| book.is_repl());
         match id {
             BOX => self.recent_window().is_none(),
-            CELLS => !interactive,
+            CELLS => !interactive || repl,
+            repls::RUN => true,
+            id if repls::handles(id) => !self.has_recent_repl(),
             id if handles(id) => true,
             id => commands::handles(id) && (book.is_none() || interactive && !allows(id)),
         }
@@ -496,7 +533,7 @@ impl Workbench {
             return;
         };
         match id {
-            RUN => return self.run_prompt(w, cx),
+            RUN | repls::RUN => return self.run_prompt(w, cx),
             CLEAR => return self.write_prompt("", w, cx),
             OLDER | NEWER => {
                 let older = id == OLDER;
@@ -600,18 +637,28 @@ impl Workbench {
             self.send(event);
         }
         self.run_cells(ix, handles, cx);
+        self.repl_ran(ix, w, cx);
         self.title(w);
         cx.notify();
     }
 
     /// An extension put cells into a window.
-    pub(super) fn cells_added(&mut self, ix: usize, before: &[u64]) {
+    pub(super) fn cells_added(
+        &mut self,
+        ix: usize,
+        before: &[u64],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let collapse = self.settings.get(COLLAPSE, "").as_str().map(str::to_owned);
         let Some(book) = self.window_mut(ix) else {
             return;
         };
         let handles = book.cells.iter().map(|cell| cell.handle);
         let new: Vec<_> = handles.filter(|handle| !before.contains(handle)).collect();
+        if new.is_empty() {
+            return;
+        }
         book.collapse_new(&new, false, collapse.as_deref());
         if let Tab::Notebook(book) = &mut self.tabs[ix] {
             book.grew(&self.settings);
@@ -619,6 +666,7 @@ impl Workbench {
                 self.send(event);
             }
         }
+        self.repl_ran(ix, w, cx);
     }
 
     /// Nothing brings these windows back.

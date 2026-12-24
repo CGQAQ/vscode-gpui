@@ -24,7 +24,8 @@ const TEXT: When = |s| s.text;
 const BOTH: When = |s| s.cell;
 const OUTPUT: When = |s| s.in_output;
 const FINDING: When = |s| s.finding;
-const WINDOW: When = |s| s.interactive && !s.in_box;
+const WINDOW: When = |s| s.interactive && !s.repl && !s.in_box;
+const REPL: When = |s| s.asks && s.repl;
 /// The arrows belong to the box, and not to suggestions or a selection.
 const ASKS: When = |s| s.asks && !s.suggests && !s.selection && !s.cursors;
 const ONE_PLACE: When = |s| s.text && !s.selection && !s.cursors;
@@ -42,6 +43,9 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         _ => "shift-alt-f",
     };
     let mut rows: Vec<Row> = vec![
+        ("enter", repls::RUN, |s| REPL(s) && !s.with_shift),
+        ("shift-enter", repls::RUN, |s| REPL(s) && s.with_shift),
+        (key("cmd-enter", "ctrl-enter"), repls::RUN, REPL),
         ("enter", interactive::RUN, |s| s.asks && !s.with_shift),
         ("shift-enter", interactive::RUN, |s| {
             WINDOW(s) && s.with_shift
@@ -62,6 +66,9 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         ),
         (key("cmd-up", "ctrl-home"), interactive::TOP, WINDOW),
         (key("cmd-down", "ctrl-end"), interactive::BOTTOM, WINDOW),
+        ("cmd-down", repls::BOX, |s| {
+            s.interactive && (s.list || s.text)
+        }),
         ("escape", "notebook.hideFind", FINDING),
         ("cmd-f", "notebook.find", LIST),
         ("cmd-f", finder::FIND, |s| s.text || s.in_box),
@@ -436,8 +443,13 @@ mod tests {
         state.with_shift = true;
         assert_eq!(has("enter", &state), None);
         assert_eq!(has("shift-enter", &state), Some(interactive::RUN));
+        // A REPL has a command of its own, for the box only.
+        state.repl = true;
+        assert_eq!(has("shift-enter", &state), Some(repls::RUN));
+        assert_eq!(has("ctrl-enter", &state), Some(repls::RUN));
+        assert_eq!(has("ctrl-home", &state), None);
         // The list of cells keeps its keys.
-        let list = State {
+        let mut list = State {
             interactive: true,
             list: true,
             cell: true,
@@ -446,7 +458,11 @@ mod tests {
         assert_eq!(has("enter", &list), Some("notebook.cell.edit"));
         assert_eq!(has("ctrl-enter", &list), Some(interactive::RUN));
         assert_eq!(has("down", &list), Some(DOWN));
+        assert_eq!(has("cmd-down", &list), Some(repls::BOX));
         assert!(is_for_text("enter", OperatingSystem::Windows));
+        list.repl = true;
+        assert_ne!(has("ctrl-enter", &list), Some(repls::RUN));
+        assert_eq!(has("cmd-down", &list), Some(repls::BOX));
     }
 
     #[test]

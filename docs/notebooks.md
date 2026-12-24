@@ -274,6 +274,21 @@ The window closes without a question, and its cells are gone then. Set `interact
 | `interactiveWindow.collapseCellInputCode` | `fromEditor` | Collapse the code of new cells: `always`, `never`, or only that of cells which an extension adds |
 | `interactiveWindow.promptToSaveOnClose` | `false` | Ask before a window closes. It counts for windows that open later. |
 
+## REPLs
+
+An extension can show a notebook as a REPL, as the Python extension does for its native REPL. It looks and works like an interactive window: the cells above are what ran, and the box below them takes the code that runs next. The box is the last cell of the notebook. The language is that of this cell.
+
+The keys of the box are those of interactive windows, and `interactiveWindow.executeWithShiftEnter` counts here too. In the cells, **⌘↓** goes to the box on macOS. Two commands find the REPL that ran last from anywhere:
+
+| Command | Key |
+| --- | --- |
+| **REPL: Focus Input Editor** | **Alt+Home** twice |
+| **REPL: Focus Most Recent REPL Execution** | **Alt+End** twice |
+
+A REPL without a file closes without a question, unless `interactiveWindow.promptToSaveOnClose` is on. It opens again after a restart, with its cells and the text in the box. A REPL of a file is saved like other notebooks, with the text in the box as its last cell. Next time the file opens as an ordinary notebook.
+
+With a screen reader, the output is read when code has run, and the keyboard goes to the box when an extension runs code in a REPL that you see. See [Accessibility](accessibility.md) for the two settings.
+
 ## Extension edits
 
 Extensions can apply `NotebookEdit` operations to one or more open notebooks in a single `WorkspaceEdit`. They can insert, replace or remove cells and replace notebook or cell metadata. Cells outside the changed ranges keep their editors and individual undo histories. The workbench checks the full batch first. It rejects overlapping replacements, stale versions, edits to removed cells and changes during a save or execution. A confirmation prompt appears for edits marked `needsConfirmation`.

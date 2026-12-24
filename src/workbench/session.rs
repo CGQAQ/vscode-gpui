@@ -1332,7 +1332,7 @@ impl Workbench {
         self.session.is_some()
             && self.dirty_models().all(|tab| {
                 tab.doc().is_some()
-                    || tab.is_interactive()
+                    || tab.is_kept()
                     || tab.binary().is_some_and(|editor| editor.backed_up)
             })
     }

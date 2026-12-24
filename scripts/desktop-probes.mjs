@@ -596,6 +596,8 @@ export const probes = [
     'Verified modal prompts, button roles, original MessageItem identity, model consent and tool approval.'],
   ['extensions', 'INTERACTIVE', 'smoke/interactive.rs',
     'Verified interactive windows: the box with its keys, history and suggestions, cells that only grow, scrolling, collapsed code, a question, a save and a restart.'],
+  ['extensions', 'REPL', 'smoke/repl.rs',
+    'Verified REPLs: the last cell as the box, code of an extension, keys from other files, a screen reader, a restart and a file.'],
   ['extensions', 'NOTEBOOK_AS', 'smoke.rs',
     'Verified notebook Save As, selected cell, destination collision guard and subsequent Save.'],
   ['extensions', 'NOTEBOOK_CELLS', 'smoke.rs',

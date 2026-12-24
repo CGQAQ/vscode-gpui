@@ -12,7 +12,7 @@ const TOOLS: &str = "notebook.cellToolbarLocation";
 const DELETE_NOW: &str = "deleteCell.confirmed";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    (id.starts_with("notebook.") || interactive::handles(id))
+    (id.starts_with("notebook.") || interactive::handles(id) || repls::handles(id))
         && COMMANDS.iter().any(|row| row.0 == id)
 }
 

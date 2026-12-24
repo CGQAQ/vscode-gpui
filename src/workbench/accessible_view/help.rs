@@ -107,11 +107,12 @@ impl Workbench {
 mod tests {
     use super::*;
 
-    const TOPICS: [Topic; 13] = [
+    const TOPICS: [Topic; 14] = [
         Topic::Editor,
         Topic::Diff,
         Topic::Merge,
         Topic::Notebook,
+        Topic::Repl,
         Topic::Terminal,
         Topic::Console,
         Topic::Debug,

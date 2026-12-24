@@ -467,6 +467,11 @@ pub(crate) fn run(cx: &mut App) {
         let launch = interactive_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_REPL_PROBE").is_some() {
+        answers::install(cx);
+        let launch = repl_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FORMAT_PROBE").is_some() {
         let launch = notebook_format_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2091,6 +2096,8 @@ mod quick_diff_probe;
 mod refactor_preview;
 #[path = "smoke/references_view.rs"]
 mod references_view_probe;
+#[path = "smoke/repl.rs"]
+mod repl_probe;
 #[path = "smoke/replacement.rs"]
 mod replacement_probe;
 #[path = "smoke/report.rs"]
@@ -2892,6 +2899,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_INTERACTIVE_PROBE").is_some() {
         interactive_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REPL_PROBE").is_some() {
+        repl_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FORMAT_PROBE").is_some() {

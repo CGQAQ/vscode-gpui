@@ -503,6 +503,7 @@ async function execute(id, args = [], current) {
   if (id === openUrl) return typedUrl.run();
   if (id === searchRelated && related.contributions.length) return related.search();
   if (notebooks.commands.has(id)) return notebooks.commands.get(id)(...args);
+  if (notebooks.takesPlace(id, args[0])) return notebooks.runAt(id, ...args);
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
   if (accounts.commands.has(id)) return accounts.commands.get(id)(...args);
   if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });

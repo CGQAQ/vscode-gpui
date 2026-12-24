@@ -58,10 +58,13 @@ pub struct Address {
     pub after: String,
 }
 
-/// The box below the cells of an interactive window.
+/// The box below the cells of an interactive window or a REPL.
 #[derive(Debug, Deserialize)]
 pub struct Input {
     pub uri: String,
+    /// Whether it is the last cell of a notebook.
+    #[serde(default)]
+    pub repl: bool,
     /// Whether the window closes without a question.
     pub scratch: bool,
     /// The file that brings it back.

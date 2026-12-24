@@ -110,6 +110,7 @@ impl Workbench {
         }
         match self.tabs.get(self.active) {
             Some(Tab::Diff(..)) => Topic::Diff,
+            Some(Tab::Notebook(book)) if book.is_interactive() => Topic::Repl,
             Some(Tab::Notebook(_)) => Topic::Notebook,
             Some(Tab::Shortcuts(_)) => Topic::Shortcuts,
             _ => Topic::Editor,
@@ -162,7 +163,8 @@ impl Workbench {
                 return Some(found(Topic::Diff, pages, current));
             }
         }
-        if self.accessible_topic(w, cx) == Topic::Notebook
+        let topic = self.accessible_topic(w, cx);
+        if matches!(topic, Topic::Notebook | Topic::Repl)
             && let Some(Tab::Notebook(book)) = self.tabs.get(self.active)
         {
             let (texts, current) = book.outputs();
@@ -171,7 +173,7 @@ impl Workbench {
                 .map(|(cell, text)| page(format!("Output of cell {}", cell + 1), text));
             let pages: Vec<_> = pages.collect();
             if !pages.is_empty() {
-                return Some(found(Topic::Notebook, pages, current));
+                return Some(found(topic, pages, current));
             }
         }
         // Nothing here. Notifications that are gone can still be read.

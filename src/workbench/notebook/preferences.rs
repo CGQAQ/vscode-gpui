@@ -40,6 +40,18 @@ fn rows() -> Vec<Row> {
             vec![json!("fromEditor"), json!("always"), json!("never")],
         ),
         (
+            repls::READS,
+            "Accessibility · REPL Editor · Read Last Execution Output",
+            "Let a screen reader say the output when code in a REPL or an interactive window has run.",
+            on(),
+        ),
+        (
+            repls::GOES,
+            "Accessibility · REPL Editor · Auto Focus REPL Execution",
+            "With a screen reader, go to the box of a REPL when code runs in it, go to the cell that runs, or stay.",
+            vec![json!("input"), json!("lastExecution"), json!("none")],
+        ),
+        (
             "notebook.lineNumbers",
             "Notebook · Line Numbers",
             "Show line numbers in the cells of a notebook.",

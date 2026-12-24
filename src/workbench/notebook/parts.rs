@@ -24,7 +24,8 @@ pub(super) fn title(id: &str) -> &'static str {
     let row = COMMANDS.iter().find(|row| row.0 == id);
     row.map_or("", |row| {
         let title = row.1.trim_start_matches("Notebook: ");
-        title.trim_start_matches("Interactive Window: ")
+        let title = title.trim_start_matches("Interactive Window: ");
+        title.trim_start_matches("REPL: ")
     })
 }
 

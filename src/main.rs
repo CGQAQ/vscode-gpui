@@ -184,6 +184,8 @@ fn main() -> Result<()> {
                         Some(context)
                     } else if id.starts_with("workbench.action.browser.") {
                         Some("IntegratedBrowser")
+                    } else if workbench::is_repl_command(id) {
+                        Some("Repls && !Terminal")
                     } else if id == "search.action.openInEditor" {
                         Some("SearchSidebar > Input")
                     } else if id == "rerunSearchEditorSearch" {

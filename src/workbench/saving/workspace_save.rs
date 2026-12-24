@@ -87,8 +87,10 @@ impl Workbench {
         let tab = &self.tabs[ix];
         let (path, title) = match tab {
             Tab::Notebook(book) => match book.path.as_deref() {
-                Some(path) => (Some(path), format!("Copy of {}", book.title)),
-                None if book.is_interactive() => (None, format!("{}.ipynb", book.title)),
+                Some(path) => (Some(path), format!("Copy of {}", name(path))),
+                None if book.is_interactive() && !book.is_repl() => {
+                    (None, format!("{}.ipynb", book.title))
+                }
                 None => (None, book.title.clone()),
             },
             Tab::Virtual(doc) => (None, doc.title.clone()),

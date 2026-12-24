@@ -3,7 +3,7 @@ use super::*;
 use host::Preference;
 
 /// Each hint for a screen reader with the end of its key.
-const HINTS: [(&str, &str, &str); 13] = [
+const HINTS: [(&str, &str, &str); 14] = [
     (
         "terminal",
         "Terminal",
@@ -33,6 +33,11 @@ const HINTS: [(&str, &str, &str); 13] = [
         "notebook",
         "Notebook",
         "that there is help for a notebook when you go to it",
+    ),
+    (
+        "replEditor",
+        "REPL",
+        "that there is help for a REPL or an interactive window when you go to it",
     ),
     ("hover", "Hover", "how to read a hover as a text"),
     (
@@ -139,6 +144,7 @@ fn every_topic_has_a_row_for_its_hints() {
     for topic in [
         Topic::Diff,
         Topic::Notebook,
+        Topic::Repl,
         Topic::Terminal,
         Topic::Console,
         Topic::Debug,

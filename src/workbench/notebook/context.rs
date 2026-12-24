@@ -39,9 +39,10 @@ pub(in crate::workbench) struct State {
     pub at_end: bool,
     /// The setting that lets Up and Down leave a cell.
     pub leaves_cell: bool,
-    /// Whether it is an interactive window, and whether its box has the
-    /// keyboard.
+    /// Whether there is a box below the cells, whether that is the last cell
+    /// of a REPL, and whether it has the keyboard.
     pub interactive: bool,
+    pub repl: bool,
     pub asks: bool,
     /// Whether Shift+Enter runs the box, and Enter starts a new line.
     pub with_shift: bool,
@@ -158,6 +159,7 @@ impl Workbench {
             interruptible: book.kernel.interruptible,
             leaves_cell: options.leaves_cell,
             interactive: book.is_interactive(),
+            repl: book.is_repl(),
             with_shift: self.settings.get(interactive::WITH_SHIFT, "") == true,
             suggests: self.completion.menu().is_some(),
             ..Default::default()

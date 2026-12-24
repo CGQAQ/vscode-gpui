@@ -292,10 +292,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| app.notebook_index(&path) == Some(app.active));
     view.read_with(cx, |app, _| {
         assert!(!book(app).is_interactive() && !app.tabs[app.active].dirty());
-        assert_eq!(
-            app.tabs.iter().filter(|tab| tab.is_interactive()).count(),
-            0
-        );
+        assert_eq!(app.tabs.iter().filter(|tab| tab.has_box()).count(), 0);
         assert_eq!(printed(app), ["text: sum 2"]);
     });
     draw(cx, "interactive-saved");

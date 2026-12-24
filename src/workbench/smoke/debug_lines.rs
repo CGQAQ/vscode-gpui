@@ -248,6 +248,9 @@ pub(super) async fn exercise(
     assert_eq!(found(cx), (Some(0), 2));
     press(cx, &["escape"]);
     view.read_with(cx, |app, _| assert!(!app.repl.is_finding));
+    press(cx, &["f3"]);
+    view.read_with(cx, |app, _| assert!(app.repl.is_finding));
+    press(cx, &["escape"]);
 
     // Long lines go on to the right without wrapping.
     set(cx, "debug.console.wordWrap", json!(false));

@@ -130,6 +130,7 @@ pub(crate) use details::find::keys as details_find_keys;
 pub(crate) use diff::commands::key_context as diff_key_context;
 pub(crate) use diff::many::commands::key_context as multi_diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
+pub use notebook::is_repl_command;
 pub use readonly::Reason as ReadonlyReason;
 pub use saving::tidy::Step as TidyStep;
 pub(crate) use source_control::api::Call as GitCall;
@@ -4900,6 +4901,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "interactive.scrollToBottom",
         "Interactive Window: Scroll to Bottom",
         "",
+    ),
+    ("repl.execute", "REPL: Execute REPL input", ""),
+    (
+        "repl.focusLastItemExecuted",
+        "REPL: Focus Most Recent REPL Execution",
+        "alt-end alt-end",
+    ),
+    (
+        "repl.input.focus",
+        "REPL: Focus Input Editor",
+        "alt-home alt-home",
     ),
     ("runCell", "Notebook: Run or Stop Selected Cells", ""),
     ("notebook.cell.edit", "Notebook: Edit Cell", ""),

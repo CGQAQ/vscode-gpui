@@ -329,7 +329,8 @@ impl Workbench {
             self.console_command(FILTER, window, cx);
             return true;
         }
-        if name == "f" && key.modifiers == primary | Modifiers::alt() {
+        let is_alone = key.modifiers == Modifiers::default();
+        if name == "f" && key.modifiers == primary | Modifiers::alt() || name == "f3" && is_alone {
             self.console_command(FIND, window, cx);
             return true;
         }
