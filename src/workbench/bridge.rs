@@ -87,6 +87,7 @@ impl Workbench {
                 && (!smoke || std::env::var_os(probe).is_some())
                 && self.settings.get(setting, "") != false
         };
+        let practice = |setting| enabled(setting, "CODE_GPUI_PLAYGROUND_PROBE");
         host::BuiltinLanguages {
             git: enabled("git.enabled", "CODE_GPUI_GIT_PROBE")
                 || enabled("git.enabled", "CODE_GPUI_GIT_API_PROBE"),
@@ -100,6 +101,7 @@ impl Workbench {
                     "codeGPUI.typescript.enabled",
                     "CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE",
                 )
+                || practice("codeGPUI.typescript.enabled")
                 || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_CELL_TEXTS_PROBE")
                 || enabled(
                     "codeGPUI.typescript.enabled",
@@ -110,6 +112,7 @@ impl Workbench {
                     "CODE_GPUI_WINDOW_TEXTS_PROBE",
                 ),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE")
+                || practice("codeGPUI.json.enabled")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_EXTENSION_EDITING_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_LAUNCHER_PROBE")
@@ -118,9 +121,11 @@ impl Workbench {
                     "CODE_GPUI_CONFIGURATION_FILES_PROBE",
                 ),
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")
+                || practice("codeGPUI.css.enabled")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EMMET_PROBE")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EXTENSION_FILTERS_PROBE"),
-            emmet: enabled("codeGPUI.emmet.enabled", "CODE_GPUI_EMMET_PROBE"),
+            emmet: enabled("codeGPUI.emmet.enabled", "CODE_GPUI_EMMET_PROBE")
+                || practice("codeGPUI.emmet.enabled"),
             markdown: enabled("codeGPUI.markdown.enabled", "CODE_GPUI_MARKDOWN_PROBE")
                 || enabled(
                     "codeGPUI.markdown.enabled",
@@ -132,6 +137,7 @@ impl Workbench {
                 ),
             html: enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_HTML_EMBEDDED_PROBE")
+                || practice("codeGPUI.html.enabled")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_EMMET_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_LINKED_EDITING_PROBE")
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_TEXTS_PROBE")
@@ -450,6 +456,7 @@ impl Workbench {
         self.comments.opened = false;
         self.leave_tab(Bottom::Comments);
         self.sync_diagnostics(cx);
+        self.forget_pieces();
         let saved_views = self.snapshot_views();
         if matches!(self.picker, Some(Picker::ViewLocation(_))) {
             self.dismiss(window, cx);
@@ -490,7 +497,7 @@ impl Workbench {
             } else if matches!(self.tabs[i], Tab::Custom(_)) {
                 self.detach_custom(i, window, cx);
             } else if matches!(&self.tabs[i], Tab::Web(_))
-                || matches!(&self.tabs[i], Tab::Virtual(doc) if doc.history.is_none())
+                || matches!(&self.tabs[i], Tab::Virtual(doc) if doc.history.is_none() && doc.page.is_none())
                 || matches!(&self.tabs[i], Tab::Diff(editor, _) if editor.git.is_none() && editor.history.is_none() && !editor.original.starts_with("code-gpui-"))
                 || matches!(&self.tabs[i], Tab::Images(pair) if pair.origin.provided)
             {
@@ -521,6 +528,7 @@ impl Workbench {
             Event::ReserveUntitled {number} => self.untitled = self.untitled.max(number),
             Event::VirtualDocument(event) => self.virtual_document(*event, window, cx),
             Event::VirtualLabels { labels } => self.virtual_labels(labels, window, cx),
+            Event::Playground { texts } => self.pieces_known(texts, cx),
             Event::VirtualSaveRequest {request_id, uri, model, version} => {
                 if let Some(i) = self.tabs.iter().position(|tab| matches!(tab, Tab::Virtual(doc)
                     if doc.uri == uri && doc.model == model && doc.version == version && doc.writable)) {
@@ -934,6 +942,7 @@ impl Workbench {
                 ));
                 self.extensions = extensions;
                 self.tools_get_host();
+                self.tell_pieces();
                 self.builtin_commands = builtin_commands;
                 self.set_contributed_preferences(preferences,cx);
                 if self.settings.defaults != setting_defaults {

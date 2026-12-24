@@ -146,8 +146,10 @@ impl Workbench {
             tab: tab.tab_id(),
             path: tab.reopens().map(Path::to_owned),
             group: self.groups.id(self.groups.group_of(ix)?),
+            // The page has several texts with places of their own.
             range: tab
                 .editor()
+                .filter(|_| !matches!(tab, Tab::Virtual(doc) if doc.page.is_some()))
                 .map(|editor| document::selections(editor.read(cx)).0),
         })
     }

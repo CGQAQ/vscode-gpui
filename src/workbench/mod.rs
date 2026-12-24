@@ -117,6 +117,7 @@ mod paste_choices;
 mod peek;
 mod picker;
 mod placement;
+pub(crate) mod playground;
 mod problems;
 pub(crate) mod profiles;
 mod projects;
@@ -4677,6 +4678,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (walkthroughs::OPEN, "Help: Welcome", ""),
     (walkthroughs::LIST, "Welcome: Open Walkthrough…", ""),
     (walkthroughs::BACK, "Welcome: Go Back", "escape"),
+    (playground::OPEN, "Help: Interactive Editor Playground", ""),
+    (playground::UP, "Editor Playground: Scroll Up", "up"),
+    (playground::DOWN, "Editor Playground: Scroll Down", "down"),
+    (
+        playground::PAGE_UP,
+        "Editor Playground: Scroll Page Up",
+        "pageup",
+    ),
+    (
+        playground::PAGE_DOWN,
+        "Editor Playground: Scroll Page Down",
+        "pagedown",
+    ),
     (
         walkthroughs::ACCESS,
         "Help: Get Started with Accessibility Features",
@@ -7035,6 +7049,7 @@ impl Workbench {
             id if modal::handles(id) => self.modal_command(id, window, cx),
             id if halves::handles(id) => self.halves_command(id, window, cx),
             id if walkthroughs::handles(id) => self.guides_command(id, window, cx),
+            id if playground::handles(id) => self.playground_command(id, window, cx),
             id if group_merge::handles(id) => self.group_merge_command(id, window, cx),
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, &Value::Null, window, cx);

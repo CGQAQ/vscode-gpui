@@ -412,6 +412,8 @@ export const probes = [
     'Verified the secondary side bar over the whole window and in new folders, edges that light up and are easy to grab, editors that scroll together, and the delay of tooltips.'],
   ['editor', 'LANGUAGE_DETECTION', 'smoke/detection.rs',
     'Verified languages of new files and of files without an ending, the hint for a chosen language, and the command.'],
+  ['editor', 'PLAYGROUND', 'smoke/playground.rs',
+    'Verified the editor playground: its keys, a click on each text, languages that start later and again, and nothing to save.'],
   ['editor', 'WALKTHROUGHS', 'smoke/walkthroughs.rs',
     'Verified the welcome page: walkthroughs of the app and of an extension, their steps, pictures and texts, what completes them, and what is kept.'],
   ['editor', 'EDITOR_KIND', 'smoke/editor_kind.rs',

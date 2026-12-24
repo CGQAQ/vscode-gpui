@@ -53,6 +53,9 @@ impl Workbench {
         for (ix, tab) in self.tabs.iter().enumerate() {
             match tab {
                 Tab::Notebook(book) => texts.extend(book.texts().map(|doc| (&doc.editor, doc))),
+                Tab::Virtual(doc) if doc.page.is_some() => {
+                    texts.extend(tab.texts().map(|doc| (&doc.editor, doc)));
+                }
                 tab => {
                     let other = self.mirrored(ix).map(|view| &view.editor);
                     let editors = tab.editor().into_iter().chain(other);

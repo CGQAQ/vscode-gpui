@@ -454,6 +454,19 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     return show(resource, undefined, title);
   }
 
+  // The pieces of code of the editor playground. They live as long as its tab.
+  async function practice(texts) {
+    for (const { uri, text, languageId } of texts) {
+      if (documents.has(uri)) continue;
+      await add({ uri: URI.parse(uri), text: validate(text), crlf: false, languageId, writable: true, dirty: false });
+      activateLanguage(languageId);
+    }
+    send({ type: 'playground', texts: texts.map(({ uri }) => {
+      const { model, version, text } = documents.get(uri);
+      return { uri, model, version, text };
+    }) });
+  }
+
   async function release(key, doc) {
     if (documents.get(key) !== doc) return;
     documents.delete(key);
@@ -465,7 +478,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
 
   return {
     open, read, adopt, show, showText, showDebugSource, endDebugSession, edit, changed, write, save, revert,
-    createDraft, syncDraftNames, setLanguage, applyDrafts, saveDraft,
+    createDraft, syncDraftNames, practice, setLanguage, applyDrafts, saveDraft,
     watch: watchers.watch,
     supports: scheme => lookup(providers, scheme) !== undefined || lookup(fileSystems, scheme) !== undefined,
     onChange(callback) {

@@ -228,3 +228,36 @@ test('typing during a provider write keeps newer edits dirty and allows a subseq
   assert.equal(saved.hex, Buffer.from('\uFEFFsecond', 'utf16le').swap16().toString('hex'));
   await h.stop();
 });
+
+test('all texts of the editor playground are documents while its tab is open', async t => {
+  const h = await launch(t, project(t), fixture);
+  const uris = ['walkThroughSnippet:/playground/a.js', 'walkThroughSnippet:/playground/b.css'];
+  const texts = [
+    { uri: uris[0], text: 'let a = 1;\n', languageId: 'javascript' },
+    { uri: uris[1], text: 'a { }\n', languageId: 'css' },
+  ];
+  h.send({ type: 'playground', texts });
+  const known = (await h.next('playground')).texts;
+  assert.deepEqual(known.map(({ uri, version, text }) => ({ uri, version, text })),
+    texts.map(({ uri, text }) => ({ uri, version: 1, text })));
+  const [first, second] = known;
+  const page = { type: 'tabs', active: 0, groups: [{ id: 1, indices: [0], active: 0 }],
+    tabs: [{ ...editor('playground', uris[0]), title: 'Editor Playground', waiting: [uris[1]] }] };
+  h.send(page);
+  const change = { type: 'virtualChanged', dirty: false };
+  h.send({ ...change, uri: uris[1], model: second.model, version: 2, text: 'b { }\n' });
+  h.command('test.inspectSnapshot');
+  const open = await h.message();
+  assert.equal(open.active, uris[0]);
+  assert.equal(open.text, 'let a = 1;\n');
+  assert.deepEqual(open.documents.filter(key => uris.includes(key)), uris);
+
+  // A second message keeps what is there.
+  h.send({ type: 'playground', texts });
+  assert.deepEqual((await h.next('playground')).texts, [first, { ...second, version: 2, text: 'b { }\n' }]);
+  h.send(empty);
+  h.command('test.inspectSnapshot');
+  const closed = (await h.message()).documents;
+  assert.equal(closed.some(key => uris.includes(key)), false);
+  await h.stop();
+});

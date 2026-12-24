@@ -3,10 +3,11 @@
 use super::*;
 use crate::host::{Placement, StatusPart};
 use developer::tool::Kind;
-use empty_view::{Line, Node};
+use empty_view::{Line, Look, Node};
 use gpui::App;
 pub(super) use memory::News;
 use memory::{Memory, now};
+pub(super) use own::lines;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 

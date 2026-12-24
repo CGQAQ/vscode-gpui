@@ -12,7 +12,11 @@ use gpui_kit::component::text::TextView;
 const WIDE: f32 = 760.;
 
 /// Something that is not a button in a list, such as "More…".
-fn link(id: &'static str, text: &'static str, cx: &gpui::App) -> Stateful<Div> {
+pub(super) fn link(
+    id: impl Into<gpui::ElementId>,
+    text: &'static str,
+    cx: &gpui::App,
+) -> Stateful<Div> {
     div()
         .id(id)
         .text_color(rgb(theme::palette(cx).link))
@@ -329,7 +333,7 @@ impl Workbench {
             gpui::canvas(
                 move |step, w, _| {
                     if reveal.take() && show_step(&scroll, step) {
-                        w.refresh();
+                        w.request_animation_frame();
                     }
                 },
                 |_, _, _, _| {},
@@ -384,7 +388,7 @@ impl Workbench {
         )
     }
 
-    fn command_keys(&self, id: &str, cx: &gpui::App) -> String {
+    pub(super) fn command_keys(&self, id: &str, cx: &gpui::App) -> String {
         let id = menus::user::canonical(id);
         let own = COMMANDS.iter().find(|entry| entry.0 == id);
         self.palette_shortcut(id, own.map_or("", |entry| entry.2), cx)
@@ -505,7 +509,7 @@ impl Workbench {
 }
 
 /// Scroll so that a step is visible.
-fn show_step(scroll: &gpui::ScrollHandle, step: gpui::Bounds<gpui::Pixels>) -> bool {
+pub(super) fn show_step(scroll: &gpui::ScrollHandle, step: gpui::Bounds<gpui::Pixels>) -> bool {
     let view = scroll.bounds();
     let by = distance(
         (view.top().into(), view.bottom().into()),

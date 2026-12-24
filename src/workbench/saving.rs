@@ -291,7 +291,9 @@ impl Workbench {
         for tab in &mut self.tabs {
             match tab {
                 Tab::Doc(doc) => doc.configure_editor(&self.settings, self.host.as_ref(), cx),
-                Tab::Virtual(doc) => doc.configure_editor(&self.settings, self.host.as_ref(), cx),
+                Tab::Virtual(doc) => doc.each_piece(|doc| {
+                    doc.configure_editor(&self.settings, self.host.as_ref(), cx);
+                }),
                 Tab::Notebook(book) => {
                     book.configure_cells(&self.settings, self.host.as_ref(), cx);
                 }

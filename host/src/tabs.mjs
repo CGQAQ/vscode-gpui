@@ -89,6 +89,10 @@ function model({ tabs, active, groups, focused = 0 }) {
   });
 }
 
+// The editor playground has one tab for several texts. Languages only look at
+// the text of a tab when it opens, so another text there is another tab.
+const turned = (old, tab) => tab.id === 'playground' && !isDeepStrictEqual(old.input, tab.input);
+
 export function createTabs({ ext, request }) {
   const api = ext.ExtHostEditorTabs;
   let groups = model({ tabs: [], active: -1 });
@@ -134,9 +138,10 @@ export function createTabs({ ext, request }) {
     // A Tab's group is immutable. Complete removals before moving a tab to
     // another group so no observer ever sees two tabs with the same id.
     for (const { groupId, tabs } of groups) {
-      const kept = new Set(next[groupId - 1]?.tabs.map(tab => tab.id));
+      const kept = new Map(next[groupId - 1]?.tabs.map(tab => [tab.id, tab]));
       for (let i = tabs.length - 1; i >= 0; i--) {
-        if (!kept.has(tabs[i].id)) await apply(groupId, Op.TAB_CLOSE, i, tabs.splice(i, 1)[0]);
+        const tab = kept.get(tabs[i].id);
+        if (!tab || turned(tabs[i], tab)) await apply(groupId, Op.TAB_CLOSE, i, tabs.splice(i, 1)[0]);
       }
     }
     // A full model update fires only onDidChangeTabGroups. Send it only

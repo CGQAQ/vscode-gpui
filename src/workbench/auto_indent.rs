@@ -341,11 +341,7 @@ impl Workbench {
             .iter()
             .find_map(|tab| match tab {
                 Tab::Doc(d) if d.editor == *editor => Some(doc(d)),
-                Tab::Virtual(d) if d.editor == *editor => Some(Target {
-                    path: None,
-                    indent: self.settings.indentation(None, &d.language).style,
-                    language: d.language.clone(),
-                }),
+                Tab::Virtual(d) if d.editor == *editor => Some(doc(d)),
                 Tab::Notebook(book) => {
                     let doc = book.texts().find(|doc| doc.editor == *editor)?;
                     Some(Target {

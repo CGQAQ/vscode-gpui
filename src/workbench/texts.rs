@@ -82,9 +82,14 @@ impl Tab {
             Self::Diff(diff, _) => Some(diff.texts()),
             _ => None,
         };
+        let waiting = match self {
+            Self::Virtual(doc) => Some(doc.waiting().map(|doc| &**doc)),
+            _ => None,
+        };
         let own = if cells.is_none() { self.text() } else { None };
         (cells.into_iter().flatten())
             .chain(sides.into_iter().flatten())
+            .chain(waiting.into_iter().flatten())
             .chain(own)
     }
 
@@ -203,7 +208,9 @@ impl Workbench {
     pub(super) fn text_at(&self, key: &Path) -> Option<&Document> {
         let tab = &self.tabs[self.key_index(key)?];
         match tab {
-            Tab::Notebook(_) | Tab::Diff(..) => tab.texts().find(|doc| doc.key() == Some(key)),
+            Tab::Notebook(_) | Tab::Diff(..) | Tab::Virtual(_) => {
+                tab.texts().find(|doc| doc.key() == Some(key))
+            }
             tab => tab.text(),
         }
     }

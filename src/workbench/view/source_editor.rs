@@ -35,8 +35,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let content = self.source_editor_content(state, path, language, local, readonly, cx);
-        // The editors of a merge have none of these.
-        if local.is_some_and(|doc| self.merge_for(doc).is_some()) {
+        // The editors of a merge and of the playground have none of these.
+        if local.is_some_and(|doc| self.merge_for(doc).is_some()) || self.in_playground(state) {
             return content;
         }
         let content = self.with_quick_diff(state, content, cx);
@@ -111,6 +111,10 @@ impl Workbench {
             None => self.virtual_wrap(state),
         };
         let space = self.settings.space(path, language).wrapping(wraps);
+        let space = match self.in_playground(state) {
+            true => space.as_high_as_the_text(),
+            false => space,
+        };
         let typed = state.clone();
         let tab = match local {
             Some(doc) => doc.indent.tab_size,

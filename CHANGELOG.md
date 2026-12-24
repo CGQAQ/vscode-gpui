@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.520.0
+
+**Help: Interactive Editor Playground** opens a page with pieces of code to practice on: several cursors, suggestions, whole lines, new names, formatting, folding, errors, Emmet and types in JavaScript. Each one says what to try, with your own keys. Languages work there as they do in files. Nothing on the page is saved.
+
+Fixed: in texts that extensions open, such as those of a file system from an extension, moving lines and typing used the size of indentation from the settings, also when the text had another one.
+
+Fixed: a step of a walkthrough that opened outside of the visible part came into view only with the next movement of the mouse.
+
 ## 0.519.0
 
 Thin lines in trees show which rows belong to the same folder while the mouse is over the tree. `workbench.tree.renderIndentGuides` shows them always or never. A brighter line belongs to the folder of the selected row.

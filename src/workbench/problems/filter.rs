@@ -218,7 +218,10 @@ impl Filter {
         let mut seen = HashSet::new();
         let mut skipped: HashMap<&Path, bool> = HashMap::new();
         for (index, problem) in items.iter().enumerate() {
-            if !seen.insert(rows.ids[index]) {
+            // Mistakes in the playground are there to practice.
+            if !seen.insert(rows.ids[index])
+                || crate::workbench::playground::is_piece(&problem.path)
+            {
                 continue;
             }
             let path = problem.path.as_path();

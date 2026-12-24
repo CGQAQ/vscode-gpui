@@ -553,6 +553,7 @@ fn help(mac: bool) -> Menu {
         item("Welcome", walkthroughs::OPEN),
         item("Show All Commands", "commands"),
         item("Open Walkthrough…", walkthroughs::LIST),
+        item("Editor Playground", playground::OPEN),
         item(
             "Get Started with Accessibility Features",
             walkthroughs::ACCESS,

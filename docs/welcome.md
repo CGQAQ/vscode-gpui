@@ -27,3 +27,11 @@ Extensions can bring walkthroughs with pictures, drawings, texts and videos. The
 After you install an extension, its walkthrough opens. If you are writing in an editor at that time, it opens behind it. Set `workbench.welcomePage.walkthroughs.openOnInstall` to `false` to keep it closed.
 
 Pictures and videos have to be in the extension. For those on the web, you see the description instead. A video opens in a tab.
+
+## Editor playground
+
+**Help: Interactive Editor Playground** opens a page with pieces of code to practice on: several cursors, suggestions, whole lines, new names, formatting, folding, errors, Emmet and types in JavaScript. The text above each one says what to try, with your own keys. Click a piece of code and change it as you like. The languages work there as they do in files.
+
+While no text on the page has the keyboard, ↑ and ↓ scroll it, and Page Up and Page Down go further.
+
+Nothing on the page is saved. It closes without a question and starts again as new. Its errors have wavy lines, but they are not in the Problems list.

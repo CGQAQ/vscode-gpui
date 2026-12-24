@@ -99,6 +99,10 @@ function related({ resource, message, ...range }) {
   return { path: local ? keyOf(uri) : uri.path, local, message, ...place(range) };
 }
 
+// VS Code drops the mistakes in its editor playground. Ours shows them in the
+// text, and leaves them out of the list of problems.
+const isPractice = uri => uri.scheme === 'walkThroughSnippet' && uri.path.startsWith('/playground/');
+
 function diagnostics(send) {
   const byOwner = new Map();
   function publish() {
@@ -116,7 +120,7 @@ function diagnostics(send) {
     $changeMany(owner, entries) {
       const files = byOwner.get(owner) ?? new Map();
       for (const [uri, markers] of entries) {
-        if (unsupportedSchemas.has(uri.scheme)) continue;
+        if (unsupportedSchemas.has(uri.scheme) && !isPractice(uri)) continue;
         const key = keyOf(URI.revive(uri));
         if (markers?.length) files.set(key, markers);
         else files.delete(key);

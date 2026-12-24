@@ -47,6 +47,7 @@ mod paste_button;
 mod path_dialog;
 mod peek_view;
 mod pinned_rows;
+mod playground_view;
 pub(super) mod pointer;
 pub(super) mod preferences;
 mod problem_list;
@@ -1625,7 +1626,9 @@ impl Workbench {
                     tests.push(div().text_color(rgb(colors.link)).child(hit));
                 }
                 let merge = self.merge_for(doc).filter(|_| !linked);
+                let page = provider.and_then(|doc| Some((doc, doc.page.as_deref()?)));
                 let area = match merge {
+                    _ if page.is_some() => area,
                     Some(_) => area,
                     None => area
                         .children(self.crumbs_view(group, &title, tests, cx))
@@ -1699,7 +1702,7 @@ impl Workbench {
                 let path = doc.path.as_deref();
                 let room = width;
                 let width = self.half_width(ix, room);
-                let aside = if merge.is_some() {
+                let aside = if merge.is_some() || page.is_some() {
                     0.
                 } else {
                     self.minimap_room(path, doc.language(), Some(doc), width)
@@ -1711,6 +1714,9 @@ impl Workbench {
                     width
                 };
                 let text = self.with_finder(editor, (width, aside), text, cx);
+                if let Some((doc, page)) = page {
+                    return area.child(self.playground_view(doc, page, text, cx));
+                }
                 let text = match merge {
                     Some(_) => text,
                     None => self.with_half(ix, text, room, cx),

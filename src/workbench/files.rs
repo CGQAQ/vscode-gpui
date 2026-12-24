@@ -58,7 +58,7 @@ impl Workbench {
             window.focus(&page.query.focus_handle(cx), cx);
             return;
         }
-        if self.focus_tool(window, cx) {
+        if self.focus_tool(window, cx) || self.focus_playground(window, cx) {
             return;
         }
         if let Some(Tab::Search(page)) = self.tabs.get(self.active) {

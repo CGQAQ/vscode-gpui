@@ -194,6 +194,8 @@ fn main() -> Result<()> {
                         Some(context)
                     } else if id == workbench::walkthroughs::BACK {
                         Some("WelcomePage")
+                    } else if workbench::playground::scrolls(id) {
+                        Some(workbench::playground::CONTEXT)
                     } else if id.starts_with("workbench.action.browser.") {
                         Some("IntegratedBrowser")
                     } else if workbench::is_repl_command(id) {

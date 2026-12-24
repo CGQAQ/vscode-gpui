@@ -326,6 +326,14 @@ impl Space {
         }
     }
 
+    /// The page around the editor scrolls, and not the editor.
+    pub(super) fn as_high_as_the_text(self) -> Self {
+        Self {
+            beyond: false,
+            ..self
+        }
+    }
+
     /// Empty rows after the last line.
     fn rows(self, area: f32, line: f32, wide: bool) -> usize {
         if self.beyond {

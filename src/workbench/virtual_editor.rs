@@ -20,6 +20,8 @@ pub(super) struct ProviderTab {
     delay: Option<Task<()>>,
     /// This is an entry of the local history and not from an extension.
     pub history: Option<std::rc::Rc<local_history::Shown>>,
+    /// The other pieces of code, if this is the editor playground.
+    pub page: Option<Box<playground::Page>>,
     document: Document,
 }
 
@@ -47,7 +49,7 @@ struct Write {
 }
 
 impl ProviderTab {
-    fn new(label: host::VirtualLabel, version: u64, mut document: Document) -> Self {
+    pub(super) fn new(label: host::VirtualLabel, version: u64, mut document: Document) -> Self {
         // The host does not know the documents of the editor itself.
         document.address = (label.model != NATIVE).then(|| label.uri.clone().into());
         document.version = version;
@@ -63,6 +65,7 @@ impl ProviderTab {
             pending: None,
             delay: None,
             history: None,
+            page: None,
             document,
         }
     }
@@ -109,6 +112,9 @@ impl ProviderTab {
     }
 
     pub(super) fn dirty(&self) -> bool {
+        if playground::is_piece(Path::new(&self.uri)) {
+            return false;
+        }
         if let Some(draft) = &self.draft {
             return draft.associated || !self.text.is_empty();
         }
@@ -547,7 +553,8 @@ impl Workbench {
             self.prompt_workspace_save(target, reason, w, cx);
             return;
         }
-        if !doc.saving() && reason != Reason::Raw {
+        // Nothing in the playground is saved.
+        if !doc.saving() && reason != Reason::Raw && doc.page.is_none() {
             self.tidy_provider(ix, reason, w, cx);
         }
         let Tab::Virtual(doc) = &mut self.tabs[ix] else {

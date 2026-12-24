@@ -29,6 +29,7 @@ impl Tab {
     pub(super) fn tab_id(&self) -> String {
         match self {
             Self::Diff(_, id) => format!("diff:{id}"),
+            Self::Virtual(doc) if doc.page.is_some() => "playground".into(),
             Self::Virtual(doc) => format!("virtual:{}", doc.editor.entity_id().as_u64()),
             Self::Doc(doc) => doc.tab_id(),
             Self::Linked(view) => format!("text:{}", view.view_id),
@@ -62,7 +63,13 @@ impl Tab {
             Self::Doc(doc) => json!({"kind":"text","path":doc.key()}),
             Self::Linked(view) => json!({"kind":"text","path":view.key}),
             Self::Virtual(doc) => {
-                json!({"kind":"virtual","uri":doc.uri,"languageId":doc.language,"writable":doc.writable})
+                let mut item = json!({"kind":"virtual","uri":doc.uri,"languageId":doc.language,"writable":doc.writable});
+                let known = doc.waiting().filter(|one| one.address.is_some());
+                let waiting: Vec<_> = known.map(|one| &one.uri).collect();
+                if !waiting.is_empty() {
+                    item["waiting"] = json!(waiting);
+                }
+                item
             }
             Self::Web(pane) => json!({"kind":"webview","viewType":pane.view_type}),
             Self::Terminal(_) => json!({"kind":"terminal"}),

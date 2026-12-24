@@ -115,6 +115,20 @@ Or get a copy of a project from elsewhere: [clone a repository](command:git.clon
 
 const BEGINNER: &[Text] = &[
     step(
+        "playground",
+        "Try the editor",
+        "The playground has short pieces of code to practice on. Nothing in it is saved.
+[Open the Playground](command:workbench.action.showInteractivePlayground)",
+        &[
+            (
+                "editor.action.addSelectionToNextFindMatch",
+                "Also select the next one like this",
+            ),
+            ("editor.action.moveLinesDownAction", "Move lines down"),
+            ("editor.action.commentLine", "Make lines a comment"),
+        ],
+    ),
+    step(
         "terminal",
         "Use the terminal",
         "Run programs below your code. Errors that they print with a file and a line are links.
@@ -294,12 +308,21 @@ impl Text {
     }
 }
 
-/// The lines of an own text, with their links.
-pub(super) fn lines(text: &str) -> Vec<Line> {
+/// The lines of an own text, with their links and with code between ``.
+pub(in crate::workbench) fn lines(text: &str) -> Vec<Line> {
     let node = |text: &str, href: Option<&str>| Node {
         parts: vec![StatusPart::Text { text: text.into() }],
         href: href.map(Into::into),
         ..Default::default()
+    };
+    let plain = |text: &str| {
+        let parts = text.split('`').enumerate();
+        let parts = parts.filter(|(_, part)| !part.is_empty());
+        let nodes = parts.map(|(ix, part)| Node {
+            look: (ix % 2 == 1).then_some(Look::Code),
+            ..node(part, None)
+        });
+        nodes.collect::<Vec<_>>()
     };
     let line = |mut rest: &str| {
         let mut nodes = Vec::new();
@@ -307,15 +330,11 @@ pub(super) fn lines(text: &str) -> Vec<Line> {
             && let Some((label, after)) = after.split_once("](")
             && let Some((href, after)) = after.split_once(')')
         {
-            if !before.is_empty() {
-                nodes.push(node(before, None));
-            }
+            nodes.extend(plain(before));
             nodes.push(node(label, Some(href)));
             rest = after;
         }
-        if !rest.is_empty() {
-            nodes.push(node(rest, None));
-        }
+        nodes.extend(plain(rest));
         let button = nodes.len() == 1 && nodes[0].href.is_some();
         Line { button, nodes }
     };

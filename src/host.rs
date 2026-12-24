@@ -455,6 +455,15 @@ pub struct VirtualLabel {
     pub description: Option<String>,
 }
 
+/// A piece of code of the editor playground that languages know now.
+#[derive(Debug, Deserialize)]
+pub struct PlaygroundText {
+    pub uri: String,
+    pub model: u64,
+    pub version: u64,
+    pub text: String,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VirtualDocument {
@@ -1601,6 +1610,9 @@ pub enum Event {
     VirtualDocument(Box<VirtualDocument>),
     VirtualLabels {
         labels: Vec<VirtualLabel>,
+    },
+    Playground {
+        texts: Vec<PlaygroundText>,
     },
     VirtualSaveRequest {
         request_id: u64,

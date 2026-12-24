@@ -362,6 +362,7 @@ impl Keys {
                 .chain(wb.page_finder_facts(window, cx))
                 .chain(wb.halves_context())
                 .chain(wb.guides_context())
+                .chain(wb.playground_context(window, cx))
                 .collect(),
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),
