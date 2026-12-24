@@ -25,6 +25,8 @@ Code GPUI colors most languages with Tree-sitter. The scopes are still there for
 
 The arrow keys in a tree or a field belong to no shortcut. The log then says that nothing was found.
 
+**Developer: Inspect Key Mappings** opens a text about your keyboard: the name of its layout, what each shortcut is on it, and what each key types alone, with Shift and with AltGr. **Developer: Inspect Key Mappings (JSON)** has the layout and the keys only. The list of keys is only there on Windows.
+
 ## Show keys in a recording
 
 **Developer: Toggle Screencast Mode** shows the keys you press and the names of their commands in a strip over the window. A circle marks the mouse while a button is down.

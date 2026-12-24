@@ -594,6 +594,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("settings", "Preferences: Open Settings", "cmd-,"),
+    (settings::files::PAGE, "Preferences: Open Settings (UI)", ""),
     (browsers::OPEN, "Browser: Open Integrated Browser", ""),
     (
         browsers::OPEN_FILE,
@@ -4591,6 +4592,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (developer::KEYS, "Developer: Inspect Context Keys", ""),
     (
+        menus::shortcuts::inspect::TEXT,
+        "Developer: Inspect Key Mappings",
+        "",
+    ),
+    (
+        menus::shortcuts::inspect::JSON,
+        "Developer: Inspect Key Mappings (JSON)",
+        "",
+    ),
+    (
         developer::KEY_LOG,
         "Developer: Toggle Keyboard Shortcuts Troubleshooting",
         "",
@@ -6717,9 +6728,13 @@ impl Workbench {
                 .editor_menu(true, cx)
                 .show(window.mouse_position(), window, cx),
             "workbench.trust.manage" => self.manage_trust(window, cx),
-            "settings" => self.show_preferences(window, cx),
+            "settings" => self.open_settings(&Value::Null, window, cx),
+            settings::files::PAGE => self.show_preferences(window, cx),
             menus::shortcuts::OPEN => self.show_shortcuts(window, cx),
             menus::shortcuts::DEFINE => self.define_shortcut(window, cx),
+            id if menus::shortcuts::inspect::handles(id) => {
+                self.inspect_key_mappings(id, window, cx);
+            }
             id if settings::commands::handles(id) => {
                 self.settings_command(id, &Value::Null, window, cx)
             }

@@ -129,20 +129,24 @@ test('copied files become links, pictures and players, and only foreign media is
   await h.stop();
 });
 
-test('a dropped picture offers a Markdown image first, and can be left where it is', async t => {
+test('a dropped picture becomes a Markdown image, and can be left where it is', async t => {
   const { h, at, edit, supports, dir } = await setup(t, {}, { 'markdown.editor.drop.copyIntoWorkspace': 'never' });
   const outside = join(dir, 'photo.png');
   writeFileSync(outside, Buffer.from(png, 'base64'));
   const doc = edit('a.md', 'x', pos(0, 0));
   await supports('a.md');
-  h.send({ type: 'dropFiles', path: doc.path, version: doc.version, position: pos(0, 1), paths: [outside] });
-  const pick = await h.next('pick');
-  assert.deepEqual(pick.items.map(item => item.label), ['Insert Markdown Image', 'Insert Path']);
-  h.result(pick, 0);
+  h.send({ type: 'dropFiles', path: doc.path, version: doc.version, position: pos(0, 1), paths: [outside], chooses: true });
   const change = await h.next('edit');
   assert.equal(change.text, 'x![alt text](../photo.png)');
   assert.equal(change.path, at('a.md'));
   h.result(change);
+  // The button below it offers the path.
+  await h.next('transferChoices');
+  h.send({ ...doc, version: 2, text: change.text });
+  h.send({ type: 'changeTransfer', path: doc.path, version: 2 });
+  const pick = await h.next('pick');
+  assert.deepEqual(pick.items.map(item => item.label),
+    ['Insert Markdown Image', 'Insert Path', 'Configure preferred drop action...']);
   await h.stop();
 });
 

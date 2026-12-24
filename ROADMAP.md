@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.504.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.505.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1295/1587 (81.6%) | 292 |
-| Settings | 726/905 (80.2%) | 179 |
+| Commands | 1297/1587 (81.7%) | 290 |
+| Settings | 731/905 (80.8%) | 174 |
 <!-- parity:end -->
 
 Known means this editor refers to the name. The behavior can still differ, and some workflows here use other names. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.505** · [Settings as files](docs/settings.md) for everyone who prefers `settings.json` to the page, also with the defaults beside them.
 - [x] **0.504** · [Folders stay in view](docs/lists.md) while you scroll in a tree, and long names can be read to their end.
 - [x] **0.503** · [Git shows its progress, renamed files as one row, and all versions of a file](docs/git.md) in the Timeline.
 - [x] **0.502** · [Choose the language of the app](docs/display-language.md) with a language pack for VS Code.

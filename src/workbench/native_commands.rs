@@ -39,9 +39,20 @@ impl Workbench {
                 self.find_in_files(arg, w, cx);
                 return true;
             }
-            "workbench.action.openSettings" | "workbench.action.openSettings2" => {
+            "workbench.action.openSettings" => {
+                self.open_settings(arg, w, cx);
+                return true;
+            }
+            settings::files::PAGE => {
                 let query = arg.as_str().or_else(|| arg["query"].as_str());
                 self.show_settings(query, w, cx);
+                return true;
+            }
+            "workbench.action.openSettingsJson" | "workbench.action.openWorkspaceSettingsFile"
+                if settings::files::wanted(arg).is_some() =>
+            {
+                self.command(&Cmd(menus::native_id(id).unwrap()), w, cx);
+                self.reveal_wanted(arg, w, cx);
                 return true;
             }
             id if self.run_terminal_command(id, arg, w, cx) => return true,

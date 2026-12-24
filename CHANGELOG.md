@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.505.0
+
+Prefer files to pages? Set `workbench.settings.editor` to `json`, and **Ctrl+,** (⌘, on macOS) opens `settings.json`. The commands for user, workspace, folder and language settings follow. A search still opens the page, and so does **Preferences: Open Settings (UI)**.
+
+`workbench.settings.openDefaultSettings` shows all defaults beside a file with settings, and `workbench.settings.openDefaultKeybindings` does it for shortcuts.
+
+Settings for experts are no longer in the list. Search for `@tag:advanced` or turn on `workbench.settings.alwaysShowAdvancedSettings`.
+
+**Developer: Inspect Key Mappings** writes down the layout of your keyboard, what each shortcut is on it, and what each key types.
+
 ## 0.504.0
 
 **Folders stay in view** while you scroll down in a tree: in Explorer, Outline, Search, Source Control, Problems, Comments, Refactor Preview, the lists of breadcrumbs and the trees of extensions. Click such a row to go to its place, or on its arrow to close it. `workbench.tree.enableStickyScroll` turns this off, and `workbench.tree.stickyScrollMaxItemCount` limits the number of rows.

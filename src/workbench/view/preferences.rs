@@ -3595,6 +3595,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::source_control::git_preferences())
         .chain(local_history::preferences())
         .chain(settings::other_preferences())
+        .chain(settings::files::preferences())
         .chain(crate::workbench::source_control::merge::options::preferences())
         .chain(crate::workbench::repl::preferences())
         .chain(crate::workbench::signals::preferences())

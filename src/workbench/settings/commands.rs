@@ -85,7 +85,7 @@ impl Menu {
             }
             Self::Language(ids) => {
                 if let Some(id) = ids.get(item) {
-                    app.show_settings(Some(&format!("@lang:{id}")), w, cx);
+                    app.open_language_settings(id, w, cx);
                 }
             }
         }
@@ -117,11 +117,11 @@ impl Workbench {
     ) {
         let query = arg.as_str().or_else(|| arg["query"].as_str());
         match id {
-            USER => self.show_scope(Scope::User, query, w, cx),
+            USER => self.open_scope(Scope::User, query, w, cx),
             WORKSPACE => {
                 let scopes = Scope::available(&self.workspace.project);
                 if scopes.contains(&Scope::Workspace) {
-                    self.show_scope(Scope::Workspace, query, w, cx);
+                    self.open_scope(Scope::Workspace, query, w, cx);
                 } else {
                     self.message("info", NO_FOLDER, cx);
                 }
@@ -166,7 +166,7 @@ impl Workbench {
             Scope::Workspace
         };
         if !json {
-            return self.show_scope(scope, None, w, cx);
+            return self.open_scope(scope, None, w, cx);
         }
         if let Err(error) = self.open_scope_file(&scope, w, cx) {
             self.message(
@@ -184,10 +184,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Result<()> {
         let path = scope.file(self, "", cx)?;
-        self.open_or_create(&path, w, cx)
+        self.open_setting_file(&path, w, cx)
     }
 
-    fn show_scope(
+    pub(super) fn show_scope(
         &mut self,
         scope: Scope,
         query: Option<&str>,

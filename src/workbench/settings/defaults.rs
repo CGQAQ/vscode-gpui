@@ -17,7 +17,7 @@ fn pretty(value: &Value) -> String {
 }
 
 /// A setting that names no default starts with the empty value of its type.
-fn value(item: &Preference) -> Value {
+pub(super) fn value(item: &Preference) -> Value {
     if !item.default.is_null() {
         return item.default.clone();
     }

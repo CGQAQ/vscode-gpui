@@ -39,6 +39,8 @@ const toggles = new Set([
   'files.trimFinalNewlines', 'files.readonlyFromPermissions', 'files.refactoring.autoSave', 'editor.rename.enablePreview',
   'workbench.editor.centeredLayoutAutoResize', 'workbench.editor.centeredLayoutFixedWidth',
   'workbench.editor.closeEmptyGroups', 'workbench.editor.focusRecentEditorAfterClose',
+  'workbench.settings.openDefaultSettings', 'workbench.settings.useSplitJSON',
+  'workbench.settings.openDefaultKeybindings', 'workbench.settings.alwaysShowAdvancedSettings',
   'workbench.editor.languageDetection', 'workbench.editor.historyBasedLanguageDetection',
   'workbench.editor.preferHistoryBasedLanguageDetection',
   'workbench.editor.enablePreviewFromCodeNavigation', 'workbench.editor.revealIfOpen',
@@ -264,7 +266,7 @@ const variants = new Map([
   ['editor.pasteAs.showPasteSelector', ['afterPaste', 'never']],
   ['editor.minimap.autohide', ['none', 'mouseover', 'scroll']],
   ['editor.unusualLineTerminators', ['auto', 'off', 'prompt']],
-  ['workbench.editor.empty.hint', ['text', 'hidden']],
+  ['workbench.editor.empty.hint', ['text', 'hidden']], ['workbench.settings.editor', ['ui', 'json']],
   ...['nonBasicASCII', 'includeComments', 'includeStrings']
     .map(name => ['editor.unicodeHighlight.' + name, [true, false, 'inUntrustedWorkspace']]),
   ['editor.guides.bracketPairs', [true, false, 'active']],

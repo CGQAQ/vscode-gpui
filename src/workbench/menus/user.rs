@@ -904,7 +904,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
 
         "workbench.extensions.action.installVSIX" => "install",
         "workbench.extensions.action.installExtensionFromLocation" => "load",
-        "workbench.action.openSettings" | "workbench.action.openSettings2" => "settings",
+        "workbench.action.openSettings" => "settings",
         PROFILE_IMPORT => PROFILE_IMPORT,
         PROFILE_EXPORT => PROFILE_EXPORT,
         "workbench.action.openSettingsJson" => "settings.user",

@@ -17,6 +17,7 @@ A search covers all categories again and counts the matches in each one. Choose 
 | `@ext:publisher.name` | Settings of one extension |
 | `@id:editor.tabSize` | One setting |
 | `@tag:accessibility` | Settings that matter for [accessibility](accessibility.md) |
+| `@tag:advanced` | Settings for experts |
 
 | Key | In the list | In the categories |
 | --- | --- | --- |
@@ -29,10 +30,13 @@ A search covers all categories again and counts the matches in each one. Choose 
 
 Set `workbench.settings.settingsSearchTocBehavior` to `hide` to see only the list while you search. With `filter`, the default, the categories stay.
 
+Settings for experts are not in the list. Search for `@tag:advanced` or for the whole name of one to see it. Set `workbench.settings.alwaysShowAdvancedSettings` to `true` to see them all the time.
+
 ## Open settings by command
 
 | Command | What it opens |
 | --- | --- |
+| Preferences: Open Settings (UI) | The page with all settings |
 | Preferences: Open User Settings | Settings for you, in every window |
 | Preferences: Open Workspace Settings | Settings for this folder or workspace |
 | Preferences: Open Folder Settings | Settings for one folder of a workspace |
@@ -46,6 +50,19 @@ Set `workbench.settings.settingsSearchTocBehavior` to `hide` to see only the lis
 | Preferences: Open Default Keyboard Shortcuts (JSON) | All default shortcuts, and commands without one |
 
 The two folder commands are for workspaces with several folders and ask for one. You can also right-click a folder of the workspace in Explorer and choose **Open Folder Settings**. In a window with one folder this opens the workspace settings.
+
+## Use JSON files instead of the page
+
+Set `workbench.settings.editor` to `json` to open `settings.json` with Ctrl+, (⌘, on macOS) and with the commands for user, workspace and folder settings. **Configure Language Specific Settings...** then adds a part for the language to the file and puts the cursor into it. A search for settings still opens the page. So does **Preferences: Open Settings (UI)**.
+
+| Setting | What it does |
+| --- | --- |
+| `workbench.settings.editor` | `ui` opens the page, `json` the file |
+| `workbench.settings.openDefaultSettings` | Shows all default settings beside a file with settings |
+| `workbench.settings.useSplitJSON` | Does the same |
+| `workbench.settings.openDefaultKeybindings` | Shows all default shortcuts beside `keybindings.json` |
+
+The defaults and the file are in two groups next to each other.
 
 The documents with defaults are read-only. Run the command again to update them after you install an extension.
 

@@ -140,11 +140,22 @@ const ACCESSIBLE: [&str; 4] = [
     "window.zoomPerWindow",
 ];
 
+/// Settings for experts that the page leaves out.
+const ADVANCED: [&str; 1] = ["editor.suggest.reopenOnDelete"];
+
 fn tagged(item: &Preference, tag: &str) -> bool {
     item.tags.iter().any(|t| t.eq_ignore_ascii_case(tag))
         || tag == "accessibility"
             && item.owner.is_empty()
             && (item.key.starts_with("accessibility.") || ACCESSIBLE.contains(&item.key.as_str()))
+        || tag == "advanced" && item.owner.is_empty() && ADVANCED.contains(&item.key.as_str())
+}
+
+/// Whether a search in lowercase asks for a setting, or for all like it.
+fn is_wanted(item: &Preference, query: &str) -> bool {
+    !tagged(item, "advanced")
+        || query.split_whitespace().any(|word| word == "@tag:advanced")
+        || query.contains(&item.key.to_lowercase())
 }
 
 fn matches(item: &Preference, query: &str, modified: bool) -> bool {
@@ -321,10 +332,12 @@ impl Workbench {
             }
         };
         page.language = language;
+        let advanced = self.settings.get(files::ADVANCED, "") == true;
         page.rows = view::preferences::native()
             .chain(self.preferences.iter().cloned())
             .filter(|p| {
-                page.scope.supports(p, &page.language)
+                (advanced || is_wanted(p, &query))
+                    && page.scope.supports(p, &page.language)
                     && matches(
                         p,
                         &query,
@@ -876,6 +889,22 @@ mod tests {
             ..setting
         };
         assert!(matches(&tagged, "@tag:accessibility ruler", false));
+        let advanced = Preference {
+            tags: vec!["advanced".into()],
+            key: "fixtureUi.depth".into(),
+            ..tagged.clone()
+        };
+        assert!(is_wanted(&tagged, "ruler") && !is_wanted(&advanced, "ruler"));
+        for query in [
+            "ruler @tag:advanced",
+            "@id:fixtureui.depth",
+            "fixtureui.depth",
+        ] {
+            assert!(is_wanted(&advanced, query), "{query}");
+        }
+        for key in ADVANCED {
+            assert!(view::preferences::native().any(|p| p.key == key && !is_wanted(&p, "")));
+        }
         let found = view::preferences::native().filter(|p| matches(p, "@tag:accessibility", false));
         let found: Vec<_> = found.map(|p| p.key).collect();
         assert!(ACCESSIBLE.iter().all(|key| found.iter().any(|k| k == key)));

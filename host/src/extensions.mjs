@@ -786,6 +786,9 @@ export async function setup(workspace, roots, report) {
     showMarkSectionHeaders: true, markSectionHeaderRegex: '\\bMARK:\\s*(?<separator>\\-?)\\s*(?<label>.*)$',
     sectionHeaderFontSize: 9, sectionHeaderLetterSpacing: 1 };
   defaults['workbench.editor.empty.hint'] = 'text';
+  defaults['workbench.settings.editor'] = 'ui';
+  for (const key of ['openDefaultSettings', 'useSplitJSON', 'openDefaultKeybindings', 'alwaysShowAdvancedSettings'])
+    defaults['workbench.settings.' + key] = false;
   for (const [key, value] of Object.entries(minimap)) defaults['editor.minimap.' + key] = value;
   const brackets = { matchBrackets: 'always', 'bracketPairColorization.enabled': true,
     'bracketPairColorization.independentColorPoolPerBracketType': false, 'guides.bracketPairs': false,

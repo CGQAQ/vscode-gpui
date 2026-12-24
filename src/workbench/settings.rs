@@ -147,6 +147,7 @@ pub(super) mod commands;
 mod contents;
 mod defaults;
 mod editor;
+pub(super) mod files;
 mod language;
 mod others;
 mod schemas;
@@ -341,7 +342,7 @@ impl Workbench {
     ) {
         let result = (|| -> Result<()> {
             let path = self.preference_path(kind)?;
-            self.open_or_create(&path, w, cx)
+            self.open_setting_file(&path, w, cx)
         })();
         if let Err(e) = result {
             self.message("error", format!("Could not open preferences. {e:#}"), cx);
@@ -352,6 +353,21 @@ impl Workbench {
     pub(super) fn open_or_create(
         &mut self,
         path: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        let above = !path.ends_with("tasks.json");
+        let place = host::Placement {
+            column: above.then_some(modal::GROUP),
+            ..Default::default()
+        };
+        self.open_or_create_at(path, place, w, cx)
+    }
+
+    fn open_or_create_at(
+        &mut self,
+        path: &Path,
+        placement: host::Placement,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
@@ -370,12 +386,7 @@ impl Workbench {
                 true,
             )?;
         }
-        let above = !path.ends_with("tasks.json");
-        let place = host::Placement {
-            column: above.then_some(modal::GROUP),
-            ..Default::default()
-        };
-        self.open_text(path, place, w, cx);
+        self.open_text(path, placement, w, cx);
         Ok(())
     }
 
