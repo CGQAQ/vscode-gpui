@@ -55,7 +55,10 @@ struct Collation {
     case: Vec<bool>,
 }
 
-const PUNCTUATION: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+const PUNCTUATION: &str = "\t _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+/// The usual accents in their order: á, à, ă, â, ǎ, å, ä, ő, ã, ȧ, ç, ą, ā.
+const ACCENTS: &str =
+    "\u{301}\u{300}\u{306}\u{302}\u{30c}\u{30a}\u{308}\u{30b}\u{303}\u{307}\u{327}\u{328}\u{304}";
 const SYMBOLS: u32 = 0x100;
 const NUMBER: u32 = 0x20_0000;
 const LETTERS: u32 = 0x30_0000;
@@ -80,7 +83,9 @@ impl Collation {
                 key.letters.push(number.len() as u32);
                 key.letters.extend(number);
             } else if ('\u{300}'..='\u{36f}').contains(&c) {
-                key.accents.push(c as u32);
+                let rank = ACCENTS.chars().position(|accent| accent == c);
+                key.accents
+                    .push(rank.map_or(c as u32, |rank| 1 + rank as u32));
             } else if let Some(rank) = PUNCTUATION.find(c) {
                 key.letter(rank as u32, false);
             } else if !c.is_alphanumeric() {
@@ -265,6 +270,7 @@ mod tests {
             "B",
             "ea",
             "éa",
+            "èa",
             "eb",
             "file (2).txt",
             "file.txt",

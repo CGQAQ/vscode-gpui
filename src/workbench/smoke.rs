@@ -483,6 +483,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = multi_diff_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CONFORM_PROBE").is_some() {
+        let launch = conform_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SECOND_EDITOR_PROBE").is_some() {
         let launch = second_editor_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2317,6 +2321,8 @@ mod configuration_files_probe;
 mod configure_task_probe;
 #[path = "smoke/conflict_actions.rs"]
 mod conflict_actions_probe;
+#[path = "smoke/conform.rs"]
+mod conform_probe;
 #[path = "smoke/control_letters.rs"]
 mod control_letters_probe;
 #[path = "smoke/copying.rs"]
@@ -3547,6 +3553,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISON_SCOPES_PROBE").is_some() {
         comparison_scopes_probe::exercise(handle, &view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CONFORM_PROBE").is_some() {
+        conform_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SECOND_EDITOR_PROBE").is_some() {

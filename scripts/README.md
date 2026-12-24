@@ -105,6 +105,23 @@ node scripts/colorize-tests.mjs "\.(ts|js)$" --differences
 
 `--differences` lists what has another color, with the scopes in VS Code and the name of the color in the app. The scopes must be the same everywhere. The colors must be the same in languages that the grammars of VS Code color. In those that the window colors itself, [expected.json](colorize-tests/expected.json) has the part that is the same in percent, and the reasons for the rest. The script ends with an error if a number changes in any direction. Write better numbers with `--save`.
 
+## VS Code's own tests of the editor
+
+`scripts/conform.mjs` runs unit tests of Code - OSS in Node and writes down what each command does to a text and its cursors. They come from the pinned archive that the host is built from, so nothing is downloaded. The results are in [src/workbench/smoke/conform](../src/workbench/smoke/conform). The desktop check `CONFORM` gives the same texts to the commands of the app.
+
+```sh
+node scripts/desktop-checks.mjs --probe CONFORM --verbose
+```
+
+[differences.json](../src/workbench/smoke/conform/differences.json) lists the cases that end in another way here, with the reason. The check fails if any other case does, and also if one of these agrees: take it out of the list then. Run `node scripts/conform.mjs` again after an update of Code - OSS.
+
+The script can also make up texts, cursors and commands. The kinds are `lines`, `words`, `cursors`, `comments`, `brackets`, `smart` and `indents`. The check then only counts what agrees and writes the differences to `conform.txt` in the temporary folder.
+
+```sh
+node scripts/conform.mjs fuzz words 1500 1 target/words.json
+CODE_GPUI_CONFORM_CASES=target/words.json CODE_GPUI_CONFORM_PROBE=1 target/debug/code-gpui --smoke-test
+```
+
 ## Speed
 
 `scripts/speed.mjs` measures how long the app takes to start, how much the window works for a typed letter and a scrolled frame in files of 500, 10,000, 200,000 and 1,000,000 lines, how long a folder with 100,000 files takes in Explorer, Quick Open and Search, and how much memory stays after closing 200 files, 50 terminals and 20 web pages. `hosted` opens the 200 files with the extension host. The lines with `programs` and `others` count the programs below the app and their memory.

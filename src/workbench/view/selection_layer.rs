@@ -2,6 +2,7 @@
 //! what its find box has found. The component draws selections with square
 //! corners, only while it has the focus, and in the color of found text.
 use super::*;
+use cursor_motion::words::{Kind, classify};
 use finder::Finder;
 use fonts::Letters;
 use gpui::{
@@ -11,6 +12,7 @@ use gpui::{
 use gpui_kit::component::input::{
     OverviewRulerDecoration, Rope, RopeExt, TextDecoration, TextDecorationCollection,
 };
+use multi_cursor::Made;
 use std::{cell::RefCell, collections::HashMap, ops::Range, rc::Rc};
 
 /// More places than these have no mark, as in VS Code.
@@ -402,8 +404,6 @@ impl Colors {
 pub(in crate::workbench) struct Rule {
     /// None does the same as the find box.
     pub case: Option<bool>,
-    /// Only where the text is a whole word.
-    pub whole: bool,
     /// Also if it has more than one line.
     lines: bool,
     /// The number of UTF-16 units, or 0 for all.
@@ -444,7 +444,6 @@ impl settings::Settings {
             rounded: get("editor.roundedSelection") != false,
             echo: (get("editor.selectionHighlight") != false).then(|| Rule {
                 case: self.matches_case(path, language),
-                whole: false,
                 lines: get("editor.selectionHighlightMultiline") == true,
                 longest: longest.map_or(200, |longest| longest as usize),
             }),
@@ -457,13 +456,19 @@ impl settings::Settings {
 pub(in crate::workbench) struct Needle {
     pub text: String,
     pub case: bool,
-    pub whole: bool,
+    /// Only whole words, which end at these characters.
+    pub whole: Option<Rc<str>>,
 }
 
 impl Needle {
     /// What is selected, unless the settings leave it out or the find widget
     /// marks the same text.
-    pub fn selected(editor: &EditorState, rule: Rule, found: Option<&str>) -> Option<Self> {
+    pub fn selected(
+        editor: &EditorState,
+        rule: Rule,
+        whole: Option<Rc<str>>,
+        found: Option<&str>,
+    ) -> Option<Self> {
         let selections = editor.selections();
         let text = editor.text();
         let (first, _) = selections.first()?;
@@ -483,14 +488,14 @@ impl Needle {
             || selections[1..]
                 .iter()
                 .any(|(range, _)| range.is_empty() || fold(read(range)) != same)
-            || !rule.whole && found.is_some_and(|text| fold(text.to_owned()) == same)
+            || found.is_some_and(|text| fold(text.to_owned()) == same)
         {
             return None;
         }
         Some(Self {
             text: needle,
             case,
-            whole: rule.whole,
+            whole,
         })
     }
 
@@ -521,7 +526,7 @@ impl Needle {
                     }
                 };
                 from = hit.end;
-                if !self.whole || is_whole(text, &hit) {
+                if (self.whole.as_ref()).is_none_or(|ends| is_whole(text, &hit, ends)) {
                     return Some(hit);
                 }
             }
@@ -529,8 +534,8 @@ impl Needle {
     }
 }
 
-fn is_whole(text: &str, range: &Range<usize>) -> bool {
-    let is_word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$');
+fn is_whole(text: &str, range: &Range<usize>, separators: &str) -> bool {
+    let is_word = |c: Option<char>| c.is_some_and(|c| classify(c, separators) == Kind::Regular);
     let found = &text[range.clone()];
     let ends = |outer, inner| !is_word(outer) || !is_word(inner);
     ends(
@@ -630,29 +635,33 @@ impl Echo {
 
 /// The same text in every editor of a window.
 #[derive(Clone, Default)]
-pub(in crate::workbench) struct Echoes(Rc<RefCell<HashMap<EntityId, Echo>>>, Words);
-
-/// Selections that a command made from a cursor in a word.
-type Words = Rc<RefCell<Option<(EntityId, Vec<(Range<usize>, bool)>)>>>;
+pub(in crate::workbench) struct Echoes(
+    Rc<RefCell<HashMap<EntityId, Echo>>>,
+    Rc<RefCell<Option<(EntityId, Made)>>>,
+);
 
 impl Echoes {
-    /// Whether commands and marks take only whole words, as the first
-    /// command for these selections did.
-    pub(in crate::workbench) fn has_words(
-        &self,
-        editor: EntityId,
-        selections: &[(Range<usize>, bool)],
-    ) -> bool {
-        let words = self.1.borrow();
-        matches!(&*words, Some((id, made)) if *id == editor && made == selections)
+    /// What the last command for several cursors left in an editor.
+    pub(in crate::workbench) fn made(&self, editor: EntityId) -> Option<Made> {
+        let made = self.1.borrow();
+        made.as_ref()
+            .filter(|(id, _)| *id == editor)
+            .map(|(_, made)| made.clone())
     }
 
-    pub(in crate::workbench) fn keep_words(
-        &self,
-        editor: EntityId,
-        selections: Option<Vec<(Range<usize>, bool)>>,
-    ) {
-        self.1.replace(selections.map(|made| (editor, made)));
+    pub(in crate::workbench) fn keep(&self, editor: EntityId, made: Made) {
+        self.1.replace(Some((editor, made)));
+    }
+
+    /// Forget it when something else made the selections.
+    fn check(&self, editor: EntityId, selections: &[(Range<usize>, bool)]) {
+        let mut kept = self.1.borrow_mut();
+        if let Some((id, made)) = &mut *kept
+            && *id == editor
+            && !made.follow(selections)
+        {
+            *kept = None;
+        }
     }
 
     fn sync(
@@ -663,15 +672,20 @@ impl Echoes {
         cx: &mut App,
     ) {
         let editor = state.read(cx);
-        if let Some(rule) = &mut rule
-            && self.has_words(state.entity_id(), &editor.selections())
-        {
-            rule.whole = true;
-            rule.case = Some(true);
-        }
+        self.check(state.entity_id(), &editor.selections());
+        let made = self.made(state.entity_id());
+        let needle = made
+            .as_ref()
+            .and_then(|made| made.needle(&editor.selections()));
+        // Marks are where the next command would look.
+        let mut whole = needle.and_then(|needle| needle.whole.clone());
+        let is_word = whole.is_some();
         let finder = finder::of(state.entity_id(), cx);
         if let Some(rule) = &mut rule {
-            let same = || finder::matches_case(state, cx);
+            if rule.case.is_none() && !is_word {
+                whole = finder::whole(state, cx);
+            }
+            let same = || is_word || finder::matches_case(state, cx);
             rule.case = Some(rule.case.unwrap_or_else(same));
         }
         let small = editor.text().len() <= MOST_BYTES;
@@ -681,7 +695,7 @@ impl Echoes {
                 Some(finder) => finder.read(cx).shown_text(),
                 None => searched.or(session.is_active().then_some(session.query.as_str())),
             };
-            Needle::selected(editor, rule, found)
+            Needle::selected(editor, rule, whole, found.filter(|_| !is_word))
         });
         let selections = editor
             .selections()
@@ -841,6 +855,7 @@ fn paint(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use cursor_motion::words::DEFAULT_SEPARATORS;
 
     fn piece(row: i32, left: f32, right: f32) -> Piece {
         let top = px(row as f32 * 20.);
@@ -891,11 +906,11 @@ mod tests {
 
     #[test]
     fn the_same_text_is_found_without_the_selection() {
-        let find = |text: &str, case, whole, inside: &str| {
+        let find = |text: &str, case, whole: bool, inside: &str| {
             let needle = Needle {
                 text: text.into(),
                 case,
-                whole,
+                whole: whole.then(|| DEFAULT_SEPARATORS.into()),
             };
             needle
                 .find(inside, 0..inside.len())

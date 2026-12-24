@@ -32,7 +32,11 @@ Drag with the middle mouse button to select the same columns in several lines. Y
 
 Hold Alt and click to add a cursor. Choose **Selection → Ctrl+Click for Multi-Cursor** if you prefer Ctrl, or Cmd on macOS. Alt and a click then open links and go to definitions. The setting is `editor.multiCursorModifier`.
 
-Ctrl+D adds the next place with the selected text, and Ctrl+Shift+L adds all of them. If nothing is selected, both look for the whole word at the cursor. A message appears if a file would get more than 10,000 cursors. `editor.multiCursorLimit` changes that number.
+Ctrl+D adds the next place with the selected text, and Ctrl+Shift+L adds all of them. If nothing is selected, both look for the whole word at the cursor. If several cursors are in different words, Ctrl+D selects these words first. Esc goes back to the first selection.
+
+**Selection → Add Cursor Above** and **Add Cursor Below** add a cursor or selection beside each one you have. **Add Cursors to Line Ends** puts one at the end of each selected line.
+
+A message appears if a file would get more than 10,000 cursors. `editor.multiCursorLimit` changes that number.
 
 ## Choose what the middle button does
 
@@ -60,7 +64,7 @@ Set `editor.roundedSelection` to `false` for selections with square corners. The
 
 ## Expand a selection
 
-**Expand Selection** takes in more code each time, starting with a part of a word, such as `foo` in `fooBar`. Set `editor.smartSelect.selectSubwords` to `false` to start with the word. Set `editor.smartSelect.selectLeadingAndTrailingWhitespace` to `false` to skip the step that adds the space around lines.
+**Expand Selection** takes in more code each time, starting with a part of a word, such as `foo` in `fooBar`. In a language that no extension knows better, it goes from one pair of brackets to the next. With several cursors, each selection grows. Set `editor.smartSelect.selectSubwords` to `false` to start with the word. Set `editor.smartSelect.selectLeadingAndTrailingWhitespace` to `false` to skip the step that adds the space around lines.
 
 ## Languages without spaces
 

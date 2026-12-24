@@ -1489,7 +1489,9 @@ impl Workbench {
                 path,
                 version,
                 items,
+                others,
             } => {
+                let items = [vec![items], others].concat();
                 self.selection_ranges(session, &path, version, items, cx);
             }
             Event::Hierarchy(page) => self.update_hierarchy(*page, window, cx),

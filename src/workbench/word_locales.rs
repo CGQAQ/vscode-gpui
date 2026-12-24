@@ -133,6 +133,11 @@ impl Workbench {
         if known.asked.is_empty() && missing.is_empty() {
             return false;
         }
+        // Without extensions, nothing else may have started it.
+        if self.host.is_none() && !self.start_host(w, cx) {
+            return false;
+        }
+        let known = &mut self.word_locales;
         known.held.push(Held {
             id: id.into(),
             args: args.clone(),

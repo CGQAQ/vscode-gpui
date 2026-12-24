@@ -1,6 +1,6 @@
 //! The status bar and extension API share the same per-document options.
 use super::*;
-use document::indentation::{Defaults, Indent, leading};
+use document::indentation::{Defaults, Indent};
 
 const TABS: &str = "editor.action.indentUsingTabs";
 const SPACES: &str = "editor.action.indentUsingSpaces";
@@ -160,58 +160,7 @@ impl Menu {
     }
 }
 
-fn width(prefix: &str, size: usize) -> usize {
-    prefix.bytes().fold(0, |col, b| {
-        col + if b == b'\t' { size - col % size } else { 1 }
-    })
-}
-
-/// Convert the indentation of every line, and keep the selections on their text.
-fn rewrite(text: &str, style: Indent, selections: &mut [(Pos, Pos)]) -> Option<String> {
-    const LIMIT: usize = document::MOST;
-    let mut points = selections
-        .iter_mut()
-        .flat_map(|(a, b)| [a, b])
-        .collect::<Vec<_>>();
-    points.sort_unstable_by_key(|p| p.line);
-    let mut points = points.into_iter().peekable();
-    let mut result = String::with_capacity(text.len());
-    for (i, row) in text.split('\n').enumerate() {
-        if i != 0 {
-            result.push('\n');
-        }
-        let prefix = leading(row);
-        let columns = width(prefix, style.tab_size);
-        let tabs = if style.insert_spaces {
-            0
-        } else {
-            columns / style.tab_size
-        };
-        let spaces = columns - tabs * style.tab_size;
-        if result.len() + tabs + spaces > LIMIT {
-            return None;
-        }
-        result.extend(std::iter::repeat_n('\t', tabs));
-        result.extend(std::iter::repeat_n(' ', spaces));
-        result.push_str(&row[prefix.len()..]);
-        while let Some(p) = points.next_if(|p| p.line == i) {
-            p.character = if p.character >= prefix.len() {
-                tabs + spaces + p.character - prefix.len()
-            } else {
-                let column = width(&prefix[..p.character], style.tab_size);
-                if column >= tabs * style.tab_size {
-                    tabs + column - tabs * style.tab_size
-                } else {
-                    column.div_ceil(style.tab_size)
-                }
-            };
-        }
-        if result.len() > LIMIT {
-            return None;
-        }
-    }
-    Some(result)
-}
+const LIMIT: usize = document::MOST;
 
 impl Workbench {
     pub(super) fn indent_command(
@@ -253,9 +202,15 @@ impl Workbench {
                     return false;
                 }
                 style.insert_spaces = cmd == TO_SPACES;
-                let (first, rest) = document::selections(state);
-                let mut ranges = std::iter::once(first).chain(rest).collect::<Vec<_>>();
-                let Some(text) = rewrite(&doc.text, style, &mut ranges) else {
+                let ranges = state.selections();
+                let changed = line_commands::convert::convert(
+                    &doc.text,
+                    &ranges,
+                    style.tab_size,
+                    style.insert_spaces,
+                    LIMIT,
+                );
+                let Some((text, ranges)) = changed else {
                     self.message(
                         "warn",
                         "Indentation would exceed the 50 MiB editor limit.",
@@ -268,10 +223,8 @@ impl Workbench {
                     doc.snippet = None;
                     let editor = doc.editor.clone();
                     let edits = document::Tracked::between(&doc.text, &text);
-                    let now = editor.read(cx).selections();
                     let keep = tracked::Keep::Reveal;
-                    self.edit_text(&editor, &edits, &text, now, keep, w, cx);
-                    multi_cursor::set(&editor, ranges[0], &ranges[1..], cx);
+                    self.edit_text(&editor, &edits, &text, ranges, keep, w, cx);
                     self.changed(self.active, w, cx);
                 }
             }
@@ -335,35 +288,5 @@ impl Workbench {
             style.indent_size = Some(n);
         }
         doc.apply_indent(style, self.host.as_ref(), cx);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    const STYLE: Indent = Indent {
-        tab_size: 4,
-        insert_spaces: false,
-        indent_size: None,
-    };
-    fn p(line: usize, character: usize) -> Pos {
-        Pos { line, character }
-    }
-    #[test]
-    fn conversions_preserve_tab_stops_utf16_coordinates_and_selection_direction() {
-        let mut points = [(p(1, 5), p(0, 6)), (p(0, 2), p(0, 2))];
-        let original = "    😀\tend\n \tλxy\n      z";
-        let converted = rewrite(original, STYLE, &mut points).unwrap();
-        assert_eq!(converted, "\t😀\tend\n\tλxy\n\t  z");
-        assert_eq!(points, [(p(1, 4), p(0, 3)), (p(0, 1), p(0, 1))]);
-        let spaces = Indent {
-            insert_spaces: true,
-            ..STYLE
-        };
-        assert_eq!(
-            rewrite(&converted, spaces, &mut points).unwrap(),
-            "    😀\tend\n    λxy\n      z"
-        );
-        assert_eq!(points[0], (p(1, 7), p(0, 6)));
     }
 }

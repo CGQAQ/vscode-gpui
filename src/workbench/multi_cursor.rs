@@ -1,8 +1,11 @@
-//! The first selection is always the active one. GPUI keeps the other
-//! cursors in text order and merges duplicates and overlapping selections.
+//! VS Code keeps cursors in the order in which they came: Escape goes back to
+//! the oldest one, and the search for the same text goes on after the newest.
+//! GPUI scrolls to its active selection and sorts the others by their place,
+//! so these commands remember where the oldest and the newest one are.
 use super::*;
-use gpui_kit::component::input::RopeExt;
-use std::ops::Range;
+use cursor_motion::words::{DEFAULT_SEPARATORS, Kind, classify};
+use gpui_kit::component::input::{Rope, RopeExt};
+use std::{ops::Range, rc::Rc};
 use view::selection_layer::Needle;
 
 type Ranges = Vec<(Range<usize>, bool)>;
@@ -75,180 +78,448 @@ pub(super) fn word(text: &str, at: usize) -> Range<usize> {
     start..end
 }
 
-/// How commands compare text with the selected one.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Rule {
-    case: bool,
-    /// The first cursor had no selection, so only whole words count.
-    whole: bool,
-    most: usize,
+/// The word at a cursor, as the setting for words has it.
+fn word_of(text: &str, at: usize, separators: &str) -> Option<Range<usize>> {
+    let is_word = |c: char| classify(c, separators) == Kind::Regular;
+    let start = text[..at].trim_end_matches(is_word).len();
+    let end = text.len() - text[at..].trim_start_matches(is_word).len();
+    (start < end).then_some(start..end)
 }
 
-fn same_text(text: &str, selections: &Ranges, case: bool) -> bool {
-    let read = |range: &Range<usize>| &text[range.clone()];
-    let first = read(&selections[0].0);
-    let lower = (!case).then(|| first.to_lowercase());
-    selections.iter().all(|(range, _)| match &lower {
-        Some(first) => read(range).to_lowercase() == *first,
-        None => read(range) == first,
+/// How commands compare text with the selected one.
+#[derive(Clone, Debug)]
+struct Rule {
+    case: bool,
+    /// Only whole words count between these characters.
+    whole: Option<Rc<str>>,
+    separators: Rc<str>,
+    most: usize,
+    tab: usize,
+}
+
+/// What a command left for the next one.
+#[derive(Clone, Debug)]
+pub(super) struct Made {
+    /// As the editor gave them back.
+    selections: Ranges,
+    /// The places of these two in the order of the text.
+    oldest: usize,
+    newest: usize,
+    needle: Option<Needle>,
+}
+
+impl Made {
+    /// What to search for as long as nothing else changes the selections.
+    pub fn needle(&self, selections: &[(Range<usize>, bool)]) -> Option<&Needle> {
+        let needle = self.needle.as_ref();
+        needle.filter(|_| self.selections == selections)
+    }
+
+    /// What is left of it with these selections. Another one ends the search.
+    pub fn follow(&mut self, selections: &[(Range<usize>, bool)]) -> bool {
+        if self.selections != selections {
+            self.needle = None;
+        }
+        self.is_about(selections) && (selections.len() > 1 || self.needle.is_some())
+    }
+
+    /// Edits and movements keep the cursors in their order.
+    pub fn is_about(&self, selections: &[(Range<usize>, bool)]) -> bool {
+        self.selections.len() == selections.len()
+    }
+
+    #[cfg(feature = "smoke")]
+    pub fn first(selections: Ranges, first: usize, last: usize) -> Self {
+        Self {
+            selections,
+            oldest: first,
+            newest: last,
+            needle: None,
+        }
+    }
+}
+
+/// The selections in the order of the text.
+#[derive(Clone, Debug)]
+struct Cursors {
+    list: Ranges,
+    active: usize,
+    oldest: usize,
+    newest: usize,
+}
+
+impl Cursors {
+    fn new(mut list: Ranges, made: Option<&Made>) -> Self {
+        let active = list[0].0.start;
+        let made = made.filter(|made| made.is_about(&list));
+        list.sort_by_key(|(range, _)| range.start);
+        let active = list.iter().position(|(range, _)| range.start == active);
+        let active = active.unwrap_or(0);
+        let (oldest, newest) = made.map_or((active, active), |made| (made.oldest, made.newest));
+        Self {
+            list,
+            active,
+            oldest,
+            newest,
+        }
+    }
+
+    /// The oldest one is the first, as when there are too many.
+    fn ordered(&self) -> Ranges {
+        let mut list = self.list.clone();
+        let oldest = list.remove(self.oldest);
+        list.insert(0, oldest);
+        list
+    }
+}
+
+/// The selections after a command.
+#[derive(Debug)]
+struct Next {
+    /// The oldest one is the first.
+    list: Ranges,
+    newest: Range<usize>,
+    /// The one to scroll to.
+    active: Range<usize>,
+    needle: Option<Needle>,
+}
+
+/// The first of them has nothing selected if the others have the same text.
+fn same_text(text: &str, list: &Ranges, case: bool) -> bool {
+    let read = |range: &Range<usize>| match case {
+        true => text[range.clone()].to_owned(),
+        false => text[range.clone()].to_lowercase(),
+    };
+    let first = read(&list[0].0);
+    list.iter()
+        .all(|(range, _)| !range.is_empty() && read(range) == first)
+}
+
+/// What the oldest cursor searches for. A word is a match of its own.
+fn begin(text: &str, cursors: &Cursors, rule: &Rule) -> Option<(Needle, Option<Range<usize>>)> {
+    let range = &cursors.list[cursors.oldest].0;
+    let word = match range.is_empty() {
+        true => Some(word_of(text, range.start, &rule.separators)?),
+        false => None,
+    };
+    // A lone cursor means the whole word whatever the find box says.
+    let alone = word.is_some() && cursors.list.len() == 1;
+    let needle = Needle {
+        text: text[word.clone().unwrap_or(range.clone())].to_owned(),
+        case: alone || rule.case,
+        whole: match alone {
+            true => Some(rule.separators.clone()),
+            false => rule.whole.clone(),
+        },
+    };
+    Some((needle, word))
+}
+
+/// The next match that isn't selected yet.
+fn search(text: &str, cursors: &Cursors, needle: &Needle, forward: bool) -> Option<Range<usize>> {
+    let from = &cursors.list[cursors.newest].0;
+    let free = |hit: &Range<usize>| {
+        let i = (cursors.list).partition_point(|(range, _)| range.end <= hit.start);
+        let next = cursors.list.get(i);
+        next.is_none_or(|(range, _)| range.start >= hit.end)
+    };
+    if forward {
+        let after = needle.find(text, from.end..text.len());
+        return after.chain(needle.find(text, 0..from.start)).find(free);
+    }
+    let before = needle.find(text, 0..from.start).filter(free).last();
+    before.or_else(|| {
+        let after = needle.find(text, from.end..text.len());
+        after.filter(free).last()
     })
 }
 
-// Only occurrence commands create new matches. A plain extension selection
-// request carries exact ranges and never goes through search.
-fn occurrences(text: &str, mut selections: Ranges, cmd: &str, rule: Rule) -> Ranges {
-    let (first, reversed) = selections[0].clone();
-    let needle = if first.is_empty() {
-        word(text, first.start)
-    } else {
-        first.clone()
+/// Add the next match, or put it in the place of the newest selection.
+fn add(
+    text: &str,
+    cursors: &Cursors,
+    cmd: &str,
+    rule: &Rule,
+    old: Option<&Needle>,
+) -> Option<Next> {
+    let (needle, word) = match old {
+        Some(needle) => (needle.clone(), None),
+        None => begin(text, cursors, rule)?,
     };
-    if needle.is_empty() {
-        return selections;
-    }
-    if first.is_empty() {
-        selections[0] = (needle.clone(), false);
-        if cmd != ALL {
-            return selections;
+    let forward = matches!(cmd, NEXT | MOVE_NEXT);
+    let hit = word.or_else(|| search(text, cursors, &needle, forward));
+    let mut list = cursors.ordered();
+    let last = &cursors.list[cursors.newest];
+    let Some(hit) = hit else {
+        // The match is found again, from its start to its end.
+        for selection in list.iter_mut().filter(|selection| *selection == last) {
+            let mut found = needle.find(text, last.0.clone());
+            selection.1 &= found.next().as_ref() != Some(&last.0);
         }
-    }
-    let target = Needle {
-        text: text[needle.clone()].to_owned(),
-        case: rule.case,
-        whole: rule.whole,
+        return Some(Next {
+            newest: last.0.clone(),
+            active: cursors.list[cursors.active].0.clone(),
+            list,
+            needle: Some(needle),
+        });
     };
-    if cmd == ALL {
-        let others = target
-            .find(text, 0..text.len())
-            .filter(|hit| hit.end <= needle.start || hit.start >= needle.end)
-            .map(|hit| (hit, false));
-        return std::iter::once((needle.clone(), reversed))
-            .chain(others.take(rule.most))
-            .collect();
+    let moves = matches!(cmd, MOVE_NEXT | MOVE_PREVIOUS);
+    if moves {
+        list.retain(|selection| selection != last);
     }
-    let mut occupied = selections.iter().map(|(r, _)| r).collect::<Vec<_>>();
-    occupied.sort_by_key(|r| r.start);
-    let free = |hit: &Range<usize>| {
-        let i = occupied.partition_point(|r| r.end <= hit.start);
-        occupied.get(i).is_none_or(|r| r.start >= hit.end)
+    // The cursor in a word becomes the word.
+    let is_in = |(range, _): &(Range<usize>, bool)| {
+        range.is_empty() && hit.start <= range.start && range.end <= hit.end
     };
-    let before = target.find(text, 0..needle.start);
-    let after = target.find(text, needle.end..text.len());
-    let next = if cmd == PREVIOUS {
-        let (before, after) = (before.collect::<Vec<_>>(), after.collect::<Vec<_>>());
-        let hits = before.into_iter().rev().chain(after.into_iter().rev());
-        hits.into_iter().find(free)
-    } else {
-        after.chain(before).find(free)
-    };
-    if let Some(hit) = next {
-        selections.insert(0, (hit, reversed));
-    }
-    selections
-}
-
-/// Search again from the active selection and give up that selection.
-fn move_match(text: &str, selections: Ranges, cmd: &str, rule: Rule) -> Ranges {
-    let count = selections.len();
-    let mut next = occurrences(
-        text,
-        selections,
-        if cmd == MOVE_NEXT { NEXT } else { PREVIOUS },
-        rule,
+    let place = list.iter().position(is_in);
+    list.retain(|selection| !is_in(selection));
+    list.insert(
+        place.unwrap_or(list.len()).min(list.len()),
+        (hit.clone(), false),
     );
-    if next.len() > count {
-        next.remove(1);
+    let is_last = moves || place.is_none() || is_in(last);
+    Some(Next {
+        list,
+        newest: if is_last { hit.clone() } else { last.0.clone() },
+        active: hit,
+        needle: Some(needle),
+    })
+}
+
+fn select_all(text: &str, cursors: &Cursors, rule: &Rule, old: Option<&Needle>) -> Option<Next> {
+    let needle = match old {
+        Some(needle) => needle.clone(),
+        None => begin(text, cursors, rule)?.0,
+    };
+    let range = &cursors.list[cursors.oldest].0;
+    // The match with the oldest cursor counts if there are too many.
+    let (mut list, mut found) = (vec![], None);
+    for hit in needle.find(text, 0..text.len()) {
+        let is_here = hit.start <= range.end && range.start <= hit.end;
+        if found.is_none() && is_here {
+            found = Some(list.len());
+        } else if list.len() > rule.most && (found.is_some() || hit.start > range.end) {
+            break;
+        }
+        list.push((hit, false));
     }
-    next
+    let newest = list.last()?.0.clone();
+    if let Some(found) = found {
+        list.swap(0, found);
+    }
+    Some(Next {
+        active: list[0].0.clone(),
+        list,
+        newest,
+        needle: Some(needle),
+    })
 }
 
-/// Make the following cursor in the text the active one.
-fn focus(mut selections: Ranges, next: bool) -> Ranges {
-    let active = selections[0].0.start;
-    selections.sort_by_key(|(r, _)| r.start);
-    let at = selections.iter().position(|(r, _)| r.start == active);
-    let count = selections.len();
-    let to = at.unwrap_or(0) + if next { 1 } else { count - 1 };
-    selections.rotate_left(to % count);
-    selections
-}
-
-fn update(state: &EditorState, text: &str, cmd: &str, rule: Rule) -> Ranges {
-    let mut selections = state.selections();
-    let rope = state.text();
-    match cmd {
-        SINGLE => selections.truncate(1),
-        CHANGE_ALL => return occurrences(text, selections, ALL, rule),
-        MOVE_NEXT | MOVE_PREVIOUS => return move_match(text, selections, cmd, rule),
-        NEXT | PREVIOUS if !rule.whole && !same_text(text, &selections, rule.case) => {
-            for (range, reversed) in selections.iter_mut().filter(|(r, _)| r.is_empty()) {
-                (*range, *reversed) = (word(text, range.start), false);
-            }
+/// A cursor or selection one line further up or down, in the same column as it
+/// is shown.
+fn beside(text: &Rope, (range, reversed): &(Range<usize>, bool), up: bool, tab: usize) -> Ranges {
+    let step = |at: usize| {
+        let from = Pos::at(text, at);
+        let line = match up {
+            true => from.line.saturating_sub(1),
+            false => (from.line + 1).min(text.lines_len() - 1),
+        };
+        if line == from.line {
+            return at;
         }
-        FOCUS_NEXT | FOCUS_PREVIOUS => return focus(selections, cmd == FOCUS_NEXT),
-        TOP | BOTTOM => {
-            // Repeat the active selection's columns on every line to the edge.
-            let (start, end) = (
-                Pos::at(rope, selections[0].0.start),
-                Pos::at(rope, selections[0].0.end),
-            );
-            let line = |line: usize| {
-                let at = |character| Pos { line, character }.byte(rope);
-                let (a, b) = (at(start.character), at(end.character));
-                (a.min(b)..a.max(b), a > b)
-            };
-            return if cmd == TOP {
-                let lines = (0..=start.line).rev();
-                lines.take(rule.most + 1).map(line).collect()
+        let read = |line| text.slice_line(line).to_string();
+        let column = cursor_motion::column_of(&read(from.line), from.character, tab);
+        let character = cursor_motion::column_at(&read(line), column, tab);
+        Pos { line, character }.byte(text)
+    };
+    let (a, b) = (step(range.start), step(range.end));
+    vec![(a.min(b)..a.max(b), *reversed && a != b)]
+}
+
+fn lines(text: &Rope, cursors: &Cursors, cmd: &str, rule: &Rule) -> Next {
+    let up = cmd == ABOVE;
+    let mut list = vec![];
+    for selection in cursors.ordered() {
+        let other = beside(text, &selection, up, rule.tab);
+        list.push(selection);
+        list.extend(other);
+    }
+    let newest = beside(text, &cursors.list[cursors.newest], up, rule.tab);
+    let starts = list.iter().map(|(range, _)| range);
+    let edge = match up {
+        true => starts.min_by_key(|range| range.start),
+        false => starts.max_by_key(|range| range.start),
+    };
+    Next {
+        active: edge.unwrap().clone(),
+        newest: newest[0].0.clone(),
+        list,
+        needle: None,
+    }
+}
+
+/// The columns of the oldest selection on every line to the edge of the text.
+fn to_edge(text: &Rope, cursors: &Cursors, cmd: &str, rule: &Rule) -> Next {
+    let (range, _) = &cursors.list[cursors.oldest];
+    let (start, end) = (Pos::at(text, range.start), Pos::at(text, range.end));
+    let line = |line: usize| {
+        let at = |character| Pos { line, character }.byte(text);
+        let (a, b) = (at(start.character), at(end.character));
+        (a.min(b)..a.max(b), a > b)
+    };
+    let list: Ranges = if cmd == TOP {
+        let lines = (0..=start.line).rev();
+        lines.take(rule.most + 1).map(line).collect()
+    } else {
+        let lines = start.line..text.lines_len();
+        lines.take(rule.most + 1).map(line).collect()
+    };
+    Next {
+        active: list[0].0.clone(),
+        newest: list[list.len() - 1].0.clone(),
+        list,
+        needle: None,
+    }
+}
+
+/// A cursor at the end of each line. The last one stays where the selection
+/// ends.
+fn ends(text: &Rope, cursors: &Cursors, rule: &Rule) -> Option<Next> {
+    let mut list = vec![];
+    let mut active = None;
+    for selection in cursors.ordered() {
+        let (range, reversed) = &selection;
+        if range.is_empty() || list.len() > rule.most {
+            continue;
+        }
+        let (first, last) = (Pos::at(text, range.start), Pos::at(text, range.end));
+        let from = list.len();
+        for line in first.line..last.line {
+            let end = text.line_end_offset(line);
+            list.push((end..end, false));
+        }
+        if last.character > 0 {
+            list.push((range.end..range.end, false));
+        }
+        // The text stays where the selection was made.
+        if selection == cursors.list[cursors.active] {
+            let near = if *reversed {
+                list.get(from)
             } else {
-                (start.line..rope.lines_len())
-                    .take(rule.most + 1)
-                    .map(line)
-                    .collect()
+                list.last()
             };
+            active = near.cloned();
         }
-        ABOVE | BELOW => {
-            let (range, reversed) = &selections[0];
-            let mut point = Pos::at(rope, if *reversed { range.start } else { range.end });
-            let Some(line) = point
-                .line
-                .checked_add_signed(if cmd == ABOVE { -1 } else { 1 })
-            else {
-                return selections;
-            };
-            if line >= rope.lines_len() {
-                return selections;
-            }
-            point.line = line;
-            let i = point.byte(rope);
-            selections.insert(0, (i..i, false));
-        }
-        ENDS => {
-            let mut result = Vec::new();
-            for (range, _) in selections {
-                let start = rope.offset_to_point(range.start).row;
-                let last = rope.offset_to_point(range.end);
-                let end = if last.column == 0 && last.row > start {
-                    last.row - 1
-                } else {
-                    last.row
-                };
-                for line in start..=end {
-                    if result.len() > rule.most {
-                        return result;
-                    }
-                    let i = rope.line_end_offset(line);
-                    result.push((i..i, false));
+    }
+    let newest = list.last()?.0.clone();
+    Some(Next {
+        active: active.unwrap_or_else(|| list[0].clone()).0,
+        list,
+        newest,
+        needle: None,
+    })
+}
+
+/// Make the following cursor in the text the first one.
+fn focus(cursors: &Cursors, next: bool) -> Next {
+    let count = cursors.list.len();
+    let to = cursors.oldest + if next { 1 } else { count - 1 };
+    let mut list = cursors.list.clone();
+    list.rotate_left(to % count);
+    Next {
+        active: list[0].0.clone(),
+        newest: list[count - 1].0.clone(),
+        list,
+        needle: None,
+    }
+}
+
+fn single(cursors: &Cursors) -> Next {
+    let one = cursors.list[cursors.oldest].clone();
+    Next {
+        active: one.0.clone(),
+        newest: one.0.clone(),
+        list: vec![one],
+        needle: None,
+    }
+}
+
+/// None if a command has nothing to do.
+fn update(
+    rope: &Rope,
+    text: &str,
+    cursors: &Cursors,
+    cmd: &str,
+    rule: &Rule,
+    needle: Option<&Needle>,
+) -> Option<Next> {
+    match cmd {
+        SINGLE => Some(single(cursors)),
+        FOCUS_NEXT | FOCUS_PREVIOUS => Some(focus(cursors, cmd == FOCUS_NEXT)),
+        ABOVE | BELOW => Some(lines(rope, cursors, cmd, rule)),
+        TOP | BOTTOM => Some(to_edge(rope, cursors, cmd, rule)),
+        ENDS => ends(rope, cursors, rule),
+        ALL | CHANGE_ALL => select_all(text, cursors, rule, needle),
+        // Cursors with different texts select their words first.
+        NEXT if needle.is_none()
+            && cursors.list.len() > 1
+            && !same_text(text, &cursors.list, rule.case) =>
+        {
+            let mut cursors = cursors.clone();
+            for selection in cursors
+                .list
+                .iter_mut()
+                .filter(|(range, _)| range.is_empty())
+            {
+                if let Some(word) = word_of(text, selection.0.start, &rule.separators) {
+                    *selection = (word, false);
                 }
             }
-            return result;
+            Some(Next {
+                newest: cursors.list[cursors.newest].0.clone(),
+                active: cursors.list[cursors.active].0.clone(),
+                list: cursors.ordered(),
+                needle: None,
+            })
         }
-        _ => return occurrences(text, selections, cmd, rule),
+        _ => add(text, cursors, cmd, rule, needle),
     }
-    selections
 }
 
 impl Workbench {
+    /// The selection that was there before the others.
+    pub(super) fn oldest_selection(
+        &self,
+        editor: &Entity<EditorState>,
+        cx: &gpui::App,
+    ) -> (Range<usize>, bool) {
+        let made = self.echoes.made(editor.entity_id());
+        let cursors = Cursors::new(editor.read(cx).selections(), made.as_ref());
+        cursors.list[cursors.oldest].clone()
+    }
+
+    /// Escape goes back to the oldest cursor. GPUI would keep the newest.
+    pub(super) fn leave_cursors(
+        &mut self,
+        editor: &Entity<EditorState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let tab = self.tabs.get(self.active);
+        let is_active = tab.and_then(Tab::text_editor) == Some(editor);
+        let selections = editor.read(cx).selections();
+        let made = self.echoes.made(editor.entity_id());
+        let is_known = made.is_some_and(|made| made.is_about(&selections));
+        // Lists and hovers close first.
+        let is_open = self.suggest_context(cx).get("suggestWidgetVisible") == Some("true")
+            || self.hover_context(window, cx).visible;
+        is_active
+            && selections.len() > 1
+            && is_known
+            && !is_open
+            && self.multi_cursor(SINGLE, window, cx)
+    }
+
     pub(super) fn multi_cursor(
         &mut self,
         cmd: &str,
@@ -264,27 +535,53 @@ impl Workbench {
         if !is_command(cmd) || state.is_composing() || state.value() != *text {
             return false;
         }
-        let old = state.selections();
-        let finds = matches!(
-            cmd,
-            NEXT | PREVIOUS | ALL | MOVE_NEXT | MOVE_PREVIOUS | CHANGE_ALL
-        );
-        let whole = finds
-            && (old.len() == 1 && old[0].0.is_empty()
-                || self.echoes.has_words(editor.entity_id(), &old));
+        let separators = self.settings.at(path, "editor.wordSeparators", language);
         let case = self.settings.matches_case(path, language);
         let rule = Rule {
-            case: whole || case.unwrap_or_else(|| finder::matches_case(editor, cx)),
-            whole,
+            // The find box decides about both or about none.
+            whole: case.is_none().then(|| finder::whole(editor, cx)).flatten(),
+            case: case.unwrap_or_else(|| finder::matches_case(editor, cx)),
+            separators: separators.as_str().unwrap_or(DEFAULT_SEPARATORS).into(),
             most: self.settings.most_cursors(path, language),
+            tab: doc.indent.tab_size,
         };
-        let mut selections = update(state, text, cmd, rule);
-        let is_limited = selections.len() > rule.most;
-        selections.truncate(rule.most);
+        let old = state.selections();
+        let made = self.echoes.made(editor.entity_id());
+        let cursors = Cursors::new(old.clone(), made.as_ref());
+        let needle = made.as_ref().and_then(|made| made.needle(&old));
+        let Some(mut next) = update(state.text(), text, &cursors, cmd, &rule, needle) else {
+            return true;
+        };
+        let is_limited = next.list.len() > rule.most;
+        next.list.truncate(rule.most);
+        // The newest one may be one too many.
+        let find =
+            |range: &Range<usize>| next.list.iter().position(|selection| selection.0 == *range);
+        let at = find(&next.active).or_else(|| find(&old[0].0));
+        let oldest = next.list[0].0.clone();
+        let active = next.list.remove(at.unwrap_or(0));
+        next.list.insert(0, active);
         let editor = editor.clone();
-        editor.update(cx, |state, cx| state.set_selections(selections, cx));
-        let words = whole.then(|| editor.read(cx).selections());
-        self.echoes.keep_words(editor.entity_id(), words);
+        editor.update(cx, |state, cx| {
+            if state.selections() != next.list {
+                state.set_selections(next.list, cx);
+            }
+        });
+        let selections = editor.read(cx).selections();
+        // GPUI joins those that touch each other.
+        let mut sorted: Vec<_> = selections.iter().map(|(range, _)| range.clone()).collect();
+        sorted.sort_by_key(|range| range.start);
+        let place = |range: &Range<usize>| {
+            let at = sorted.partition_point(|other| other.end < range.end);
+            at.min(sorted.len() - 1)
+        };
+        let made = Made {
+            oldest: place(&oldest),
+            newest: place(&next.newest),
+            selections,
+            needle: next.needle,
+        };
+        self.echoes.keep(editor.entity_id(), made);
         window.focus(&editor.focus_handle(cx), cx);
         if is_limited {
             self.message("info", selecting::limited(rule.most), cx);
@@ -312,90 +609,167 @@ impl Workbench {
 mod tests {
     use super::*;
 
-    const EXACT: Rule = Rule {
-        case: true,
-        whole: false,
-        most: 100,
-    };
-
-    fn occurrences(text: &str, selections: Ranges, cmd: &str) -> Ranges {
-        super::occurrences(text, selections, cmd, EXACT)
-    }
-
-    fn move_match(text: &str, selections: Ranges, cmd: &str) -> Ranges {
-        super::move_match(text, selections, cmd, EXACT)
-    }
-
-    #[test]
-    fn occurrences_follow_the_rule_for_case_and_words() {
-        let text = "old Old bold old";
-        let find = |cmd, case, whole, most| {
-            let rule = Rule { case, whole, most };
-            let found = super::occurrences(text, vec![(0..3, false)], cmd, rule);
-            let starts = found.into_iter().map(|(range, _)| range.start);
-            starts.collect::<Vec<_>>()
+    /// "|" is a cursor, "<" or ">" the other end of its selection. "1" stands
+    /// before the oldest one and "2" before the newest.
+    fn read(marked: &str) -> (String, Cursors) {
+        let (mut text, mut ends) = (String::new(), vec![]);
+        let (mut oldest, mut newest, mut open) = (0, 0, None);
+        for c in marked.chars() {
+            match (c, open) {
+                ('1', _) => oldest = ends.len(),
+                ('2', _) => newest = ends.len(),
+                ('<', _) => open = Some((text.len(), false)),
+                ('[', _) => open = Some((text.len(), true)),
+                ('|', None) => ends.push((text.len()..text.len(), false)),
+                ('|' | ']', Some((start, reversed))) => {
+                    ends.push((start..text.len(), reversed));
+                    open = None;
+                }
+                _ => text.push(c),
+            }
+        }
+        let cursors = Cursors {
+            list: ends,
+            active: newest,
+            oldest,
+            newest,
         };
-        assert_eq!(find(ALL, true, false, 100), [0, 9, 13]);
-        assert_eq!(find(ALL, false, false, 100), [0, 4, 9, 13]);
-        assert_eq!(find(ALL, true, true, 100), [0, 13]);
-        // One more than the limit tells that there were too many.
-        assert_eq!(find(ALL, false, false, 2), [0, 4, 9]);
-        assert_eq!(find(NEXT, false, false, 100), [4, 0]);
-        assert_eq!(find(NEXT, true, true, 100), [13, 0]);
-        assert_eq!(find(PREVIOUS, true, false, 100), [13, 0]);
-        assert!(same_text(text, &vec![(0..3, false), (4..7, false)], false));
-        assert!(!same_text(text, &vec![(0..3, false), (4..7, false)], true));
+        (text, cursors)
+    }
+
+    fn run(cmd: &str, marked: &str, rule: &Rule, needle: Option<&str>) -> String {
+        let (text, cursors) = read(marked);
+        let needle = needle.map(|text| Needle {
+            text: text.to_owned(),
+            case: rule.case,
+            whole: None,
+        });
+        let next = update(
+            &Rope::from(text.as_str()),
+            &text,
+            &cursors,
+            cmd,
+            rule,
+            needle.as_ref(),
+        );
+        let Some(next) = next else {
+            return "nothing".to_owned();
+        };
+        let mut list: Vec<_> = next.list.iter().enumerate().collect();
+        list.sort_by_key(|(_, (range, _))| std::cmp::Reverse(range.start));
+        let mut shown = text;
+        for (at, (range, reversed)) in list {
+            let (start, end) = match (range.is_empty(), reversed) {
+                (true, _) => ("|", ""),
+                (_, false) => ("<", "|"),
+                (_, true) => ("[", "]"),
+            };
+            shown.insert_str(range.end, end);
+            shown.insert_str(range.start, start);
+            let newest = if *range == next.newest { "2" } else { "" };
+            let oldest = if at == 0 { "1" } else { "" };
+            shown.insert_str(range.start, &format!("{oldest}{newest}"));
+        }
+        shown
+    }
+
+    fn rule() -> Rule {
+        Rule {
+            case: true,
+            whole: None,
+            separators: DEFAULT_SEPARATORS.into(),
+            most: 100,
+            tab: 4,
+        }
     }
 
     #[test]
-    fn selection_wrap_preserves_primary_direction_and_skips_duplicates() {
-        let text = "cat 🙂 cat cat";
-        let first = vec![(9..12, true)];
-        let second = occurrences(text, first.clone(), NEXT);
-        assert_eq!(second, vec![(13..16, true), (9..12, true)]);
-        let third = occurrences(text, second, NEXT);
-        assert_eq!(third, vec![(0..3, true), (13..16, true), (9..12, true)]);
-        assert_eq!(occurrences(text, third.clone(), NEXT), third);
-        assert_eq!(occurrences(text, first, PREVIOUS)[0], (0..3, true));
+    fn matches_are_added_after_the_newest_selection() {
+        let go = |cmd, marked| run(cmd, marked, &rule(), Some("cat"));
+        assert_eq!(go(NEXT, "cat 🙂 <cat| cat"), "cat 🙂 1<cat| 2<cat|");
+        assert_eq!(go(NEXT, "cat 🙂 1<cat| 2<cat|"), "2<cat| 🙂 1<cat| <cat|");
+        assert_eq!(go(PREVIOUS, "cat <cat| cat"), "2<cat| 1<cat| cat");
+        assert_eq!(go(PREVIOUS, "2<cat| 1<cat| cat"), "<cat| 1<cat| 2<cat|");
+        // The one that was found is passed over if it is selected already.
+        assert_eq!(go(NEXT, "2<cat| 1<cat| cat"), "<cat| 1<cat| 2<cat|");
+        let all = "1<cat| <cat| 2<cat|";
+        assert_eq!(go(NEXT, all), all);
+        assert_eq!(go(MOVE_NEXT, all), all);
+        assert_eq!(go(MOVE_NEXT, "12<cat| cat cat"), "cat 12<cat| cat");
+        assert_eq!(go(MOVE_PREVIOUS, "12<cat| cat cat"), "cat cat 12<cat|");
+        assert_eq!(go(MOVE_NEXT, "1<cat| 2<cat| cat"), "1<cat| cat 2<cat|");
     }
 
     #[test]
-    fn matches_move_and_cursors_take_turns() {
-        let text = "cat cat cat";
-        let first = vec![(0..3, false)];
-        assert_eq!(move_match(text, first.clone(), MOVE_NEXT), [(4..7, false)]);
-        assert_eq!(move_match(text, first, MOVE_PREVIOUS), [(8..11, false)]);
-        let two = vec![(4..7, false), (0..3, false)];
+    fn a_cursor_stands_for_its_word() {
+        let go = |cmd, marked| run(cmd, marked, &rule(), None);
+        assert_eq!(go(NEXT, "a 变|量_x $变量_x"), "a 12<变量_x| $变量_x");
         assert_eq!(
-            move_match(text, two, MOVE_NEXT),
-            [(8..11, false), (0..3, false)]
+            go(ALL, "old O|ld Old bold Old_"),
+            "old 1<Old| 2<Old| bold Old_"
         );
-        let all = vec![(0..3, false), (4..7, false), (8..11, false)];
-        assert_eq!(move_match(text, all.clone(), MOVE_NEXT), all);
+        assert_eq!(go(ALL, "a + | b"), "nothing");
+        assert_eq!(go(MOVE_NEXT, "a b|c abc"), "a 12<bc| abc");
+        // Cursors with other texts select their words first, all of them.
+        assert_eq!(go(NEXT, "1a|b 2a|b ab"), "1<ab| 2<ab| ab");
+        assert_eq!(go(NEXT, "1<ab| 2x|y xy"), "1<ab| 2<xy| xy");
+        assert_eq!(go(NEXT, "1<ab| 2<AB| ab"), "1<ab| 2<AB| ab");
+        let other = Rule {
+            case: false,
+            ..rule()
+        };
         assert_eq!(
-            move_match(text, vec![(1..1, false)], MOVE_NEXT),
-            [(0..3, false)]
+            run(NEXT, "1<ab| 2<AB| ab", &other, None),
+            "1<ab| <AB| 2<ab|"
         );
-
-        // GPUI keeps the other cursors in text order, whatever the active one.
-        let next = focus(vec![(4..4, false), (0..0, false), (8..8, false)], true);
-        assert_eq!(next[0], (8..8, false));
-        assert_eq!(focus(next, true)[0], (0..0, false));
-        let previous = focus(vec![(0..0, false), (4..4, false)], false);
-        assert_eq!(previous[0], (4..4, false));
-        assert_eq!(focus(vec![(2..2, false)], true), [(2..2, false)]);
+        // The find box can ask for whole words.
+        let whole = Rule {
+            whole: Some(DEFAULT_SEPARATORS.into()),
+            ..rule()
+        };
+        assert_eq!(run(ALL, "<ab| abc ab", &whole, None), "1<ab| abc 2<ab|");
+        assert_eq!(go(ALL, "[ab] abc ab"), "1<ab| <ab|c 2<ab|");
     }
 
     #[test]
-    fn empty_caret_expands_to_a_word_before_selecting_more() {
-        let text = "变量_2 变量_2";
-        assert_eq!(
-            occurrences(text, vec![(3..3, false)], NEXT),
-            vec![(0..8, false)]
-        );
-        assert_eq!(
-            occurrences(text, vec![(12..12, false)], ALL),
-            vec![(9..17, false), (0..8, false)]
-        );
+    fn a_limit_keeps_the_oldest_and_counts_one_more() {
+        let few = Rule { most: 2, ..rule() };
+        let (text, cursors) = read("a a a <a| a a");
+        let next = select_all(&text, &cursors, &few, None).unwrap();
+        assert_eq!(next.list[0], (6..7, false));
+        assert!(next.list.len() > 2);
+        let next = to_edge(&Rope::from("a\nb\nc\nd"), &read("|a").1, BOTTOM, &few);
+        assert_eq!(next.list.len(), 3);
+    }
+
+    #[test]
+    fn cursors_are_added_in_the_same_column() {
+        let go = |cmd, marked| run(cmd, marked, &rule(), None);
+        assert_eq!(go(BELOW, "ab|c\nabc\nabc"), "ab1|c\nab2|c\nabc");
+        // The editor joins cursors in the same place.
+        assert_eq!(go(BELOW, "ab1|c\nab2|c\nabc"), "ab1|c\nab||c\nab2|c");
+        assert_eq!(go(ABOVE, "a12|bc\nabc"), "a2|12|bc\nabc");
+        // Wide characters and tabs count as they are shown.
+        assert_eq!(go(ABOVE, "\tab\n日本語|"), "\tab2|\n日本語1|");
+        assert_eq!(go(BELOW, "a<bc|d\nx\nabcd"), "a1<bc|d\nx2|\nabcd");
+    }
+
+    #[test]
+    fn lines_end_where_the_selection_ends() {
+        let go = |cmd, marked| run(cmd, marked, &rule(), None);
+        assert_eq!(go(ENDS, "a<bc\nabc\nab|c"), "abc1|\nabc|\nab2|c");
+        assert_eq!(go(ENDS, "a<bc\nabc\n|abc"), "abc1|\nabc2|\nabc");
+        assert_eq!(go(ENDS, "a|bc"), "nothing");
+        assert_eq!(go(TOP, "abcd\nx\na<bc|d"), "a2<bc|d\nx|\na1<bc|d");
+        assert_eq!(go(BOTTOM, "a<bc|d\nabcd"), "a1<bc|d\na2<bc|d");
+    }
+
+    #[test]
+    fn escape_goes_back_to_the_oldest_cursor() {
+        let go = |cmd, marked| run(cmd, marked, &rule(), None);
+        assert_eq!(go(SINGLE, "<cat| 1<cat| 2<cat|"), "cat 12<cat| cat");
+        assert_eq!(go(FOCUS_NEXT, "|a 1|b 2|c"), "|a 2|b 1|c");
+        assert_eq!(go(FOCUS_NEXT, "|a |b 12|c"), "1|a |b 2|c");
+        assert_eq!(go(FOCUS_PREVIOUS, "1|a |b 2|c"), "|a 2|b 1|c");
     }
 }

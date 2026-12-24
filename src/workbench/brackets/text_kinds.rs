@@ -322,6 +322,63 @@ fn kind_at(tree: &Tree, at: usize) -> Inside {
     inside
 }
 
+/// JavaScript has comments of its own between tags. VS Code calls the
+/// language there by this name.
+pub const TAGS: &str = "jsx-tags";
+
+/// The language at some places, unless it is that of the document. None means
+/// that this takes too long.
+pub fn languages_at(language: &str, text: &str, places: &[usize]) -> Option<Vec<Option<String>>> {
+    let tags = matches!(
+        language,
+        "javascript" | "javascriptreact" | "typescriptreact"
+    );
+    if !tags && !has_embedded(language) {
+        return Some(vec![None; places.len()]);
+    }
+    let Some((_, tree)) = read(language, text, 0..text.len(), &Cell::new(BUDGET))? else {
+        return Some(vec![None; places.len()]);
+    };
+    let parts = match tags {
+        true => vec![],
+        false => embedded(language, text, &tree),
+    };
+    let names = places.iter().map(|at| {
+        if tags {
+            return between_tags(&tree, *at).then(|| TAGS.to_owned());
+        }
+        let next = parts.partition_point(|(_, range)| range.end <= *at);
+        let (name, _) = parts.get(next).filter(|(_, range)| range.start <= *at)?;
+        (name != "markdown_inline").then(|| full_name(name).to_owned())
+    });
+    Some(names.collect())
+}
+
+/// Whether a place is in an element, but neither in its attributes nor in an
+/// expression.
+fn between_tags(tree: &Tree, at: usize) -> bool {
+    let mut cursor = tree.walk();
+    let mut inside = false;
+    while cursor.goto_first_child_for_byte(at).is_some() {
+        let node = cursor.node();
+        if node.start_byte() > at {
+            break;
+        }
+        inside = match node.kind() {
+            "jsx_element" | "jsx_fragment" => true,
+            name @ ("jsx_opening_element" | "jsx_self_closing_element") => {
+                let end = node.end_byte() - if name == "jsx_opening_element" { 1 } else { 2 };
+                let tag = node.child_by_field_name("name");
+                let start = tag.map_or(end, |tag| tag.end_byte());
+                !(start..end).contains(&at)
+            }
+            "jsx_expression" => at == node.start_byte() || at + 1 == node.end_byte(),
+            _ => inside,
+        };
+    }
+    inside
+}
+
 fn embedded(language: &str, text: &str, tree: &Tree) -> Vec<(String, Range<usize>)> {
     let name = crate::document::grammar(language);
     let Some(config) = LanguageRegistry::singleton().language(name) else {
@@ -367,6 +424,31 @@ pub fn guess(text: &str, comments: Option<&host::CommentSyntax>) -> Option<Vec<R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn places_have_the_language_of_their_block_or_tag() {
+        // The names at the marks.
+        let names = |language: &str, text: &str| {
+            let places: Vec<_> = text.match_indices('é').map(|(at, _)| at).collect();
+            let names = languages_at(language, text, &places).unwrap();
+            let names = names.into_iter().map(|name| name.unwrap_or("-".into()));
+            names.collect::<Vec<_>>().join(" ")
+        };
+        let text = "é<p>é</p><script>é;</script><style>é{}</style>é";
+        assert_eq!(names("html", text), "- - javascript css -");
+        let text = "é\n```py\né\n```\né";
+        assert_eq!(names("markdown", text), "- python -");
+        let text = "let é = (\n  <a b={é} c=\"é\">\né <b/> {é} é</a>\n); é";
+        for language in ["javascript", "typescriptreact"] {
+            assert_eq!(names(language, text), "- - - jsx-tags - jsx-tags -");
+        }
+        let text = "  <a>\n  <b c/>\n</a>";
+        let at = [0, 2, 6, 9, 11, 12, 14, 16];
+        let names = languages_at("javascript", text, &at).unwrap();
+        let tags = names.iter().map(Option::is_some).collect::<Vec<_>>();
+        assert_eq!(tags, [false, true, true, true, false, true, true, true]);
+        assert_eq!(languages_at("rust", "a", &[0]).unwrap(), [None]);
+    }
 
     #[test]
     fn places_are_in_comments_strings_or_code() {

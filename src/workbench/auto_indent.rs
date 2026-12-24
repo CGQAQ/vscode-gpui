@@ -215,17 +215,11 @@ fn join(mut breaks: Vec<Break>, keep_caret: bool) -> Change {
     change
 }
 
-/// A new line above or below each cursor's line, once for every line.
+/// A new line above or below the line of each cursor.
 fn insert_lines(model: &Model, strategy: Strategy, ranges: &Ranges, below: bool) -> Change {
-    let mut rows = Vec::new();
-    let mut breaks = Vec::new();
-    for (range, reversed) in ranges {
+    let breaks = ranges.iter().map(|(range, reversed)| {
         let row = model.row(if *reversed { range.start } else { range.end });
-        if rows.contains(&row) {
-            continue;
-        }
-        rows.push(row);
-        breaks.push(if below || row > 0 {
+        if below || row > 0 {
             let end = model.span(if below { row } else { row - 1 }).end;
             model.enter(strategy, end..end)
         } else {
@@ -234,13 +228,25 @@ fn insert_lines(model: &Model, strategy: Strategy, ranges: &Ranges, below: bool)
                 text: "\n".into(),
                 caret: 0,
             }
-        });
-    }
-    join(breaks, false)
+        }
+    });
+    join(breaks.collect(), false)
+}
+
+/// Where a cursor goes that is in an indentation which changes.
+#[derive(Clone, Copy, PartialEq)]
+enum Pull {
+    /// It keeps its column, or stays right in front of the text.
+    Text,
+    /// Also in a blank line it keeps its column.
+    Column,
+    /// In front of the text.
+    Behind,
 }
 
 /// Replace the indentation of some rows and keep the selections on their text.
-fn indent_rows(model: &Model, edits: Vec<(usize, String)>, ranges: &Ranges) -> Change {
+fn indent_rows(model: &Model, edits: Rows, ranges: &Ranges, pull: Pull) -> Change {
+    let ends = |at: usize| model.span(model.row(at)).end == at;
     let edits = edits
         .into_iter()
         .map(|(row, indent)| {
@@ -254,9 +260,13 @@ fn indent_rows(model: &Model, edits: Vec<(usize, String)>, ranges: &Ranges) -> C
             if at < range.start {
                 break;
             }
-            if at < range.end {
+            let is_blank = pull == Pull::Column && at == range.end && ends(at);
+            if pull != Pull::Behind && at < range.end || is_blank {
                 return (range.start as isize + shift) as usize
                     + (at - range.start).min(text.len());
+            }
+            if at < range.end {
+                return (range.start as isize + shift) as usize + text.len();
             }
             shift += text.len() as isize - range.len() as isize;
         }
@@ -268,6 +278,22 @@ fn indent_rows(model: &Model, edits: Vec<(usize, String)>, ranges: &Ranges) -> C
             .map(|(range, reversed)| (map(range.start)..map(range.end), *reversed))
             .collect(),
         edits,
+    }
+}
+
+/// A selection that ends in an indentation that goes away gets the first
+/// letter behind it. Else it would no longer have that line, and the next move
+/// would leave the line behind.
+fn keep_last_lines(change: &mut Change, ranges: &Ranges, text: &str) {
+    for (indent, _) in change.edits.iter().filter(|(_, new)| new.is_empty()) {
+        let letter = text[indent.end..].chars().next();
+        let letter = letter.filter(|c| *c != '\n').map_or(0, char::len_utf8);
+        for ((range, _), (old, _)) in change.ranges.iter_mut().zip(ranges) {
+            let ends = indent.start < old.end && old.end <= indent.end;
+            if ends && old.start < indent.start {
+                range.end += letter;
+            }
+        }
     }
 }
 
@@ -670,7 +696,7 @@ impl Workbench {
         for i in order {
             let at = carets[i].0.start;
             let inside = &old[ranges[i].0.clone()];
-            change.ranges[i] = (at + shift..at + shift + inside.len(), ranges[i].1);
+            change.ranges[i] = (at + shift..at + shift + inside.len(), false);
             shift += inside.len() + close.len();
             change.edits.push((at..at, format!("{inside}{close}")));
         }
@@ -702,6 +728,12 @@ impl Workbench {
             joined
         });
         for rows in blocks {
+            let is_empty = self.with_model(&target, &text, |model, _, _| {
+                rows.len() == 1 && model.line(rows.start).is_empty()
+            });
+            if is_empty {
+                continue;
+            }
             // The line that the block passed is indented first, since the
             // block may now depend on it.
             let passed = rows.start.checked_sub(1).filter(|_| down);
@@ -712,7 +744,9 @@ impl Workbench {
                     } else {
                         Vec::new()
                     };
-                    indent_rows(model, edits, &ranges)
+                    let mut change = indent_rows(model, edits, &ranges, Pull::Column);
+                    keep_last_lines(&mut change, &ranges, &text);
+                    change
                 });
                 for (range, indent) in change.edits.iter().rev() {
                     text.replace_range(range.clone(), indent);
@@ -747,7 +781,11 @@ impl Workbench {
             })
         })?;
         let change = self.with_model(&target, text, |model, _, _| {
-            indent_rows(model, change, ranges)
+            let pull = match change.len() {
+                1 => Pull::Text,
+                _ => Pull::Column,
+            };
+            indent_rows(model, change, ranges, pull)
         });
         (!change.edits.is_empty()).then_some(change)
     }
@@ -777,7 +815,7 @@ impl Workbench {
             } else {
                 model.reindent(0..model.row(text.len()) + 1)
             };
-            indent_rows(model, edits, ranges)
+            indent_rows(model, edits, ranges, Pull::Behind)
         }))
     }
 
@@ -835,7 +873,7 @@ fn typed_rows(model: &Model, indents: Vec<String>, carets: &Ranges) -> Change {
         .collect::<Vec<_>>();
     edits.sort();
     edits.dedup_by_key(|(row, _)| *row);
-    indent_rows(model, edits, carets)
+    indent_rows(model, edits, carets, Pull::Text)
 }
 
 /// A closing bracket on its own takes the indentation of the line that
@@ -862,7 +900,7 @@ fn bracket_row(
     let (from, to) = (model.row(open), model.row(close));
     let indent = model.style.normalize(leading(model.line(from)));
     (from < to && indent != leading(model.line(to)))
-        .then(|| indent_rows(model, vec![(to, indent)], carets))
+        .then(|| indent_rows(model, vec![(to, indent)], carets, Pull::Text))
 }
 
 fn line_start(text: &str, at: usize) -> usize {

@@ -51,17 +51,11 @@ impl Edit {
         match self {
             Self::MoveLeft | Self::MoveRight => shift(text, ranges, self == Self::MoveRight),
             Self::Transpose => transpose(text, ranges),
-            Self::FinalNewline => {
-                let last = &text[text.rfind('\n').map_or(0, |i| i + 1)..];
-                let mut edits = Vec::new();
-                if !last.trim().is_empty() {
-                    edits.push((text.len()..text.len(), "\n".to_owned()));
-                }
-                Change {
-                    edits,
-                    ranges: ranges.clone(),
-                }
-            }
+            // Only saving looks whether the text has one already.
+            Self::FinalNewline => Change {
+                edits: vec![(text.len()..text.len(), "\n".to_owned())],
+                ranges: ranges.clone(),
+            },
             Self::PreviousValue | Self::NextValue => {
                 step_value(text, ranges, self == Self::NextValue)
             }
@@ -191,7 +185,7 @@ fn shift(text: &str, ranges: &Ranges, right: bool) -> Change {
     let mut free = 0;
     let mut lost = Vec::new();
     for i in order {
-        let (range, reversed) = &ranges[i];
+        let (range, _) = &ranges[i];
         let line = line(text, range.start);
         // An adjacent selection was already pushed aside by the last one.
         if range.start < free {
@@ -226,7 +220,7 @@ fn shift(text: &str, ranges: &Ranges, right: bool) -> Change {
         } else {
             span.start
         };
-        change.ranges[i] = (start..start + range.len(), *reversed);
+        change.ranges[i] = (start..start + range.len(), false);
         change.edits.push((span, moved));
     }
     let mut i = 0;
@@ -501,7 +495,7 @@ mod tests {
     fn cutting_and_the_final_line_break_keep_the_caret() {
         check("editor.action.insertFinalNewLine", "a|b", "a|b\n");
         check("editor.action.insertFinalNewLine", "ab|", "ab|\n");
-        check("editor.action.insertFinalNewLine", "ab\n  |", "ab\n  |");
+        check("editor.action.insertFinalNewLine", "ab\n  |", "ab\n  |\n");
         check("cut", "a\nb|c\nd", "a\n|d");
         check("cut", "a\nbc|", "a|");
         check("cut", "a[b]c|\nd", "|d");

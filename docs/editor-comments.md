@@ -19,6 +19,8 @@ A selection ending in column one excludes that final row. The editor aligns pref
 - **Add** can put another prefix in front of an existing one.
 - **Remove** leaves unmarked lines alone.
 
+After **Toggle Block Comment** has removed a comment, its text is selected.
+
 Two settings default to true. Disable `editor.comments.insertSpace` to omit the space after the prefix or inside block delimiters. Disable `editor.comments.ignoreEmptyLines` to include blank lines in a selection. Toggling on a blank line still creates a comment ready for typing. Language overrides work in user and workspace settings.
 
 ```json
@@ -31,7 +33,7 @@ Two settings default to true. Disable `editor.comments.insertSpace` to omit the 
 
 ## Language support
 
-The editor looks up delimiters by the active document language. Rust and JavaScript use `//` and `/* */`. HTML and CSS support only blocks, so their line commands wrap whole lines. Plain text has no built-in comment delimiters. Embedded regions use their containing document's language.
+The editor looks up delimiters by the active document language. Rust and JavaScript use `//` and `/* */`. HTML and CSS support only blocks, so their line commands wrap whole lines. Plain text has no built-in comment delimiters. Scripts and styles in HTML and code blocks in Markdown have the comments of their own language. Between the tags of JSX, the commands use `{/* */}`.
 
 Extensions can declare a JSONC configuration file in `contributes.languages[].configuration`. The editor recognizes `comments.lineComment` as a string or an object such as `{ "comment": "#", "noIndent": true }`, and `comments.blockComment` as a pair of strings. The configuration file must be a regular file beneath the extension root.
 

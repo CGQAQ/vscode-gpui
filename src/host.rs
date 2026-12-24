@@ -2785,6 +2785,9 @@ pub enum Event {
         path: PathBuf,
         version: u64,
         items: Vec<TextRange>,
+        /// The same for more cursors.
+        #[serde(default)]
+        others: Vec<Vec<TextRange>>,
     },
     TriggerSuggest {
         #[serde(default)]

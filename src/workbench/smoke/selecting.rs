@@ -549,6 +549,25 @@ pub(super) async fn exercise(
         run(cx, "expandSelection");
         wait_for!(|app: &Workbench, cx: &App| selected(app, cx) == [expected]);
     }
+    // With several cursors, all of them grow and go back.
+    view.update(cx, |app, cx| {
+        editor(app).clone().update(cx, |state, cx| {
+            let all = state.text().to_string();
+            let places = ["alpha", "fooBar"].map(|word| all.find(word).unwrap() + 1);
+            state.set_selections(places.map(|at| (at..at, false)).into(), cx);
+        });
+    });
+    draw(cx, "");
+    let sorted = |app: &Workbench, cx: &App| {
+        let mut words = selected(app, cx);
+        words.sort();
+        words
+    };
+    run(cx, "expandSelection");
+    wait_for!(|app: &Workbench, cx: &App| sorted(app, cx) == ["alpha", "fooBar"]);
+    draw(cx, "selecting-several");
+    run(cx, "shrinkSelection");
+    wait_for!(|app: &Workbench, cx: &App| sorted(app, cx) == ["", ""]);
 
     // A separate window and a cell do the same.
     set(cx, "editor.selectedTextMatchMode", json!("findOptions"));

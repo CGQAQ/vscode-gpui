@@ -202,6 +202,40 @@ fn guides_stand_at_the_smallest_indentation() {
 }
 
 #[test]
+fn a_selection_grows_from_one_pair_to_the_next() {
+    let text = "if (a)\n{\n  for b {\n    c([], d);\n  }\n}";
+    let found = read("plaintext", text);
+    let grown = |at: &str| {
+        let ranges = found.growing(text, text.find(at).unwrap());
+        ranges
+            .into_iter()
+            .map(|range| &text[range])
+            .collect::<Vec<_>>()
+    };
+    let block = "{\n    c([], d);\n  }";
+    let whole = &text[7..];
+    assert_eq!(
+        grown("d"),
+        [
+            "[], d",
+            "([], d)",
+            &block[1..block.len() - 1],
+            block,
+            &format!("for b {block}"),
+            &format!("  for b {block}"),
+            &whole[1..whole.len() - 1],
+            whole,
+            text,
+            text,
+        ]
+    );
+    assert_eq!(grown("a)"), ["a", "(a)"]);
+    assert_eq!(grown("[")[0], "[], d");
+    assert_eq!(grown("]")[..2], ["", "[]"]);
+    assert_eq!(grown("if"), [""; 0]);
+}
+
+#[test]
 fn known_brackets_follow_an_edit() {
     let mut found = read("plaintext", "(a) [b] {c}");
     // Replace "b" with "long".

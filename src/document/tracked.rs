@@ -371,9 +371,14 @@ fn changed_lines(old: &str, new: &str, whole: (Range<usize>, Range<usize>)) -> V
         Some(std::time::Instant::now() + TIME),
     )
     .into_iter()
-    .filter(|op| op.tag() != similar::DiffTag::Equal)
-    .map(|op| {
-        let (a, b) = (op.old_range(), op.new_range());
+    .scan((0, 0), |at, op| {
+        // The places in a result can be wrong, the lengths are not.
+        let from = *at;
+        *at = (from.0 + op.old_range().len(), from.1 + op.new_range().len());
+        Some((op.tag(), from.0..at.0, from.1..at.1))
+    })
+    .filter(|(tag, ..)| *tag != similar::DiffTag::Equal)
+    .map(|(_, a, b)| {
         let (a, b) = (from[a.start]..from[a.end], to[b.start]..to[b.end]);
         let (x, y) = splice(&old[a.clone()], &new[b.clone()]);
         edit(
@@ -491,6 +496,23 @@ mod tests {
         let both = [edit(2..2, 2..3, false), edit(4..4, 5..6, false)];
         assert_eq!(follow(&both, 2..4), (3..6, true));
         assert_eq!(follow(&[edit(1..6, 1..2, false)], 2..4), (2..2, true));
+    }
+
+    #[test]
+    fn compared_lines_have_their_places_in_both_texts() {
+        let lines = |all: &str| all.split(' ').map(|line| format!("{line}\n")).collect();
+        for (old, new) in [
+            ("a b", "b b c"),
+            ("a b a a a b a a b", "b a b b a x"),
+            ("a b c a", "c b c b d"),
+            ("a b c d", "x b c y"),
+        ] {
+            let (old, new): (String, String) = (lines(old), lines(new));
+            let tracked = Tracked::between(&old, &new);
+            assert!(tracked.fits(&old, &new), "{old} {new} {tracked:?}");
+        }
+        let tracked = Tracked::between("a\nb\n", "b\nb\nc\n");
+        assert_eq!(tracked.place(2, false), 0);
     }
 
     #[test]

@@ -57,6 +57,32 @@ pub struct Found {
     pub pairs: Vec<Pair>,
 }
 
+/// A block with the text before it: `if a {` in its first line, or the line
+/// above it if both have the same indentation.
+fn heads(text: &str, block: Range<usize>) -> Vec<Range<usize>> {
+    let mut list = vec![];
+    if !text[block.clone()].contains('\n') {
+        return list;
+    }
+    let mut add = |line: usize, letters: usize| {
+        list.extend([letters..block.end, line..block.end]);
+    };
+    let letters = |line: Range<usize>| line.end - text[line].trim_start().len();
+    let start = text[..block.start].rfind('\n').map_or(0, |at| at + 1);
+    let first = letters(start..block.start);
+    if first < block.start {
+        add(start, first);
+    }
+    if let Some(end) = start.checked_sub(1) {
+        let above = text[..end].rfind('\n').map_or(0, |at| at + 1);
+        let first = letters(above..end);
+        if first < end && first - above == block.start - start {
+            add(above, first);
+        }
+    }
+    list
+}
+
 struct Kind {
     opens: u64,
     closes: u64,
@@ -429,6 +455,22 @@ impl Found {
         ranges()
             .find(|range| range.start == at)
             .or_else(|| ranges().find(|range| range.end == at))
+    }
+
+    /// What a growing selection takes: the text in each pair around a place,
+    /// the pair, and with a block the line in front of it.
+    pub fn growing(&self, text: &str, at: usize) -> Vec<Range<usize>> {
+        let end = self.pairs.partition_point(|pair| pair.open.start < at);
+        let mut list = vec![];
+        for pair in self.around(end) {
+            let Some(close) = &pair.close else { continue };
+            if pair.open.end <= at && at <= close.start {
+                let whole = pair.open.start..close.end;
+                list.extend([pair.open.end..close.start, whole.clone()]);
+                list.extend(heads(text, whole));
+            }
+        }
+        list
     }
 
     /// The innermost complete pair around this place.

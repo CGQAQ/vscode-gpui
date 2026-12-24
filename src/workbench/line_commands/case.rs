@@ -91,23 +91,23 @@ fn camel(text: &str) -> String {
 
 fn pascal(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
-    for (i, line) in text.split('\n').enumerate() {
-        if i > 0 {
-            result.push('\n');
-        }
-        for part in line.split_inclusive('.') {
-            for word in part.split(['_', ' ', '\t', '-']) {
-                let mut chars = word.chars();
-                let Some(c) = chars.next() else {
-                    continue;
-                };
-                result.extend(c.to_uppercase());
-                if c.is_alphabetic() && chars.clone().all(char::is_uppercase) {
-                    result.push_str(&chars.as_str().to_lowercase());
-                } else {
-                    result.push_str(chars.as_str());
-                }
-            }
+    let words = text.split_inclusive('.');
+    // A line break does not end a word.
+    for word in words.flat_map(|part| part.split(['_', ' ', '\t', '-'])) {
+        let mut chars = word.chars();
+        let Some(c) = chars.next() else {
+            continue;
+        };
+        let upper = |line: &str| !line.is_empty() && line.chars().all(char::is_uppercase);
+        let mut lines = chars.as_str().split('\n');
+        let first = lines
+            .next()
+            .is_some_and(|line| line.is_empty() || upper(line));
+        result.extend(c.to_uppercase());
+        if first && c.is_alphabetic() || lines.any(upper) {
+            result.push_str(&chars.as_str().to_lowercase());
+        } else {
+            result.push_str(chars.as_str());
         }
     }
     result

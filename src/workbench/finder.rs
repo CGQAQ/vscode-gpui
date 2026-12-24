@@ -255,6 +255,20 @@ pub(super) fn matches_case(editor: &Entity<EditorState>, cx: &App) -> bool {
         || registry.is_some_and(|registry| registry.memory.borrow().options.case)
 }
 
+/// The characters around words if those commands take only whole words.
+pub(super) fn whole(editor: &Entity<EditorState>, cx: &App) -> Option<Rc<str>> {
+    if let Some(finder) = of(editor.entity_id(), cx) {
+        let finder = finder.read(cx);
+        return finder
+            .options
+            .word
+            .then(|| finder.rules.separators().into());
+    }
+    let registry = cx.try_global::<Registry>()?;
+    let is_on = registry.memory.borrow().options.word;
+    is_on.then(|| cursor_motion::words::DEFAULT_SEPARATORS.into())
+}
+
 /// An edit that the owner of the editor has to make.
 pub(super) struct Edit {
     pub edits: Tracked,

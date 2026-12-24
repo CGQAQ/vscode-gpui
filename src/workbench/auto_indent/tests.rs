@@ -330,7 +330,10 @@ fn line_breaks_can_leave_the_caret_or_go_to_another_line() {
     );
     assert_eq!(run("if (a) {\nb|", above), "if (a) {\n  |\nb");
     let below = |model: &Model, ranges: &Ranges| insert_lines(model, Strategy::Full, ranges, true);
-    assert_eq!(run("if |(a)| {\nb();|", below), "if (a) {\n  |\nb();\n|");
+    assert_eq!(
+        run("if |(a)| {\nb();|", below),
+        "if (a) {\n  |\n  |\nb();\n|"
+    );
 }
 
 #[test]
@@ -536,7 +539,7 @@ fn only_one_typed_character_counts_as_typing() {
 fn moved(language: &str, before: &str, rows: Range<usize>) -> String {
     let (text, ranges) = parse(before);
     let change = with(language, indent(true, 4), &text, |model, _, _| {
-        indent_rows(model, model.moved(rows), &ranges)
+        indent_rows(model, model.moved(rows), &ranges, Pull::Column)
     });
     let (text, ranges) = change.apply(&text);
     mark(&text, &ranges)
@@ -560,6 +563,11 @@ fn moved_lines_take_the_indentation_of_their_new_block() {
         moved(RULES, "const a = [\n|const b = 2;\n    {\n    }\n];", 1..2),
         "const a = [\n    |const b = 2;\n    {\n    }\n];"
     );
+    // Also if the first of them is empty.
+    assert_eq!(
+        moved(RULES, "foo: {\n‹\nfoo;›\n}", 1..3),
+        "foo: {\n‹    \n    foo;›\n}"
+    );
     let same = "if (true) {\n|        var work = 1234;\n    var task = 1;\n}";
     assert_eq!(moved(PLAIN, same, 1..2), same);
     // A line does not become part of the comment above it.
@@ -567,11 +575,49 @@ fn moved_lines_take_the_indentation_of_their_new_block() {
     assert_eq!(moved("typescript", same, 3..4), same);
 }
 
+#[test]
+fn a_selection_keeps_its_last_line_without_the_indentation() {
+    let go = |before: &str| {
+        let (text, ranges) = parse(before);
+        let change = with(PLAIN, indent(true, 4), &text, |model, _, _| {
+            let rows = vec![(1, String::new())];
+            let mut change = indent_rows(model, rows, &ranges, Pull::Column);
+            keep_last_lines(&mut change, &ranges, &text);
+            change
+        });
+        let (text, ranges) = change.apply(&text);
+        mark(&text, &ranges)
+    };
+    assert_eq!(go("‹a\n  ›  ßb\n"), "‹a\nß›b\n");
+    assert_eq!(go("‹a\n    ›b\n"), "‹a\nb›\n");
+    assert_eq!(go("‹a\n  ›\n"), "‹a\n›\n");
+    assert_eq!(go("a\n‹  ›  b\n"), "a\n|b\n");
+    assert_eq!(go("‹a\n›    b\n"), "‹a\n›b\n");
+}
+
+#[test]
+fn cursors_in_an_indentation_go_to_the_text_or_keep_their_column() {
+    let go = |before: &str, pull| {
+        let (text, ranges) = parse(before);
+        let change = with(PLAIN, indent(true, 4), &text, |model, _, _| {
+            indent_rows(model, vec![(0, "  ".into())], &ranges, pull)
+        });
+        let (text, ranges) = change.apply(&text);
+        mark(&text, &ranges)
+    };
+    assert_eq!(go(" |   a", Pull::Text), " | a");
+    assert_eq!(go("   | a", Pull::Text), "  |a");
+    assert_eq!(go(" |   a", Pull::Behind), "  |a");
+    assert_eq!(go("    a|", Pull::Behind), "  a|");
+    assert_eq!(go("|", Pull::Text), "  |");
+    assert_eq!(go("|", Pull::Column), "|  ");
+}
+
 fn reindented(language: &str, tabs: bool, text: &str) -> String {
     let (text, ranges) = parse(text);
     let change = with(language, indent(!tabs, 4), &text, |model, _, _| {
         let last = model.row(text.len());
-        indent_rows(model, model.reindent(0..last + 1), &ranges)
+        indent_rows(model, model.reindent(0..last + 1), &ranges, Pull::Behind)
     });
     let (text, ranges) = change.apply(&text);
     mark(&text, &ranges)
@@ -648,7 +694,7 @@ fn pasted(language: &str, before: &str, new: &str, strings: bool) -> String {
         })
     });
     let change = with(language, indent(), &text, |model, _, _| {
-        indent_rows(model, rows.unwrap_or_default(), &ranges)
+        indent_rows(model, rows.unwrap_or_default(), &ranges, Pull::Column)
     });
     let (text, ranges) = change.apply(&text);
     mark(&text, &ranges)
@@ -660,7 +706,7 @@ fn pasted_lines_take_the_indentation_of_their_new_place() {
     let code = "if (a) {\n    b();\n\n}\n";
     assert_eq!(
         ts("function f() {\n|\n}", code),
-        "function f() {\n    if (a) {\n        b();\n    \n    }\n    |\n}"
+        "function f() {\n    if (a) {\n        b();\n    \n    }\n|    \n}"
     );
     // The line behind the text keeps its place.
     assert_eq!(

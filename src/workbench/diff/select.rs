@@ -543,7 +543,7 @@ impl Workbench {
         let editor = doc.editor.read(cx);
         let needle = style
             .echo
-            .and_then(|rule| Needle::selected(editor, rule, None));
+            .and_then(|rule| Needle::selected(editor, rule, None, None));
         let mut echo = diff.state.select.echoes[side.index()].borrow_mut();
         if echo.0 != needle {
             let find = |needle: &Needle| {

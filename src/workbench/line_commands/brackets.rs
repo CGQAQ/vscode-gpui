@@ -359,6 +359,10 @@ fn scan(text: &str, tokens: &Tokens, tree: Option<&Tree>, cursors: &mut [Cursor]
         if tree.is_some_and(|tree| in_literal(tree, &span, literal_comment)) {
             continue;
         }
+        // A closing one without a partner is no place to go to.
+        if kind.opens == 0 && kind.closes & active == 0 {
+            continue;
+        }
         let from = seen;
         while seen < cursors.len() && cursors[seen].at <= span.start {
             cursors[seen].next = Some(span.start);

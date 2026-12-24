@@ -21,8 +21,8 @@ async function setup(t, text = sample, column = 14, name = 'select.js', settings
     explicitLanguage: true, active: true, dirty: true, anchor: pos(column), activePosition: pos(column),
   };
   h.send(doc);
-  const request = session => h.send({
-    type: 'selectionRanges', session, path: doc.path, version: doc.version, position: doc.activePosition,
+  const request = (session, more) => h.send({
+    type: 'selectionRanges', session, path: doc.path, version: doc.version, position: doc.activePosition, ...more,
   });
   async function result(session) {
     const reply = await h.next('selectionRanges');
@@ -71,6 +71,25 @@ test('unmatched selectors retain subword, word, line and document ranges with CR
   request(1);
   assert.deepEqual(await result(1), [span(7, 12), span(2, 12), span(0, 15), span(0, 4, 1)]);
   await h.stop();
+});
+
+test('brackets count without a provider, and words are those of the language', async t => {
+  const known = { word: [2, 6], brackets: [span(2, 9), span(1, 10)].map(({ start, end }) => [start, end]) };
+  const text = ' (a-bc, d) e';
+  const { h, request, result } = await setup(t, text, 5, 'other.js');
+  request(1, known);
+  assert.deepEqual(await result(1), [span(4, 6), span(2, 6), span(2, 9), span(1, 10), span(0, 12)]);
+  // Each cursor has what is around it.
+  request(2, { ...known, others: [{ position: pos(8), word: [8, 9], brackets: known.brackets }, { position: pos(12) }] });
+  const { items, others } = await h.next('selectionRanges');
+  assert.deepEqual(items.length, 5);
+  assert.deepEqual(others, [[span(8, 9), span(2, 9), span(1, 10), span(0, 12)], [span(11, 12), span(0, 12)]]);
+  await h.stop();
+  // The provider for this file gives other ranges.
+  const other = await setup(t);
+  other.request(1, { brackets: [[pos(1), pos(16)]] });
+  assert.deepEqual(await other.result(1), expected);
+  await other.h.stop();
 });
 
 test('settings leave out parts of words and whole lines, but the public API gives all ranges', async t => {

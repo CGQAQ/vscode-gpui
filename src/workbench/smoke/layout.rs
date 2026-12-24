@@ -514,7 +514,9 @@ pub(super) async fn cursor_motion(
     assert_eq!(multi[0], [at(13, 4), at(12, 4)]);
     assert_eq!(multi[1], [[13, 4, 13, 5], [12, 4, 12, 5]]);
     assert_eq!(multi[2], multi[0]);
-    assert_eq!(multi[3], [at(13, 4)]);
+    // The oldest one stays.
+    assert_eq!(multi[3], [at(12, 4)]);
+    split_state(view, cx, json!(["select", 1, 13, 4, 13, 4])).await;
     key(cx, "cmd-\\");
     wait_until!(view, cx, |a: &Workbench, _: &App| a.groups.len() == 2);
     draw(cx, "");

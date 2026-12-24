@@ -55,6 +55,9 @@ fn jump_prefers_touching_right_then_enclosing_then_next_and_preserves_order() {
         vec![caret(3), caret(0), caret(6)]
     );
     assert_eq!(run(Jump, s, vec![(0..4, true)]).1, vec![caret(4)]);
+    // A closing one without a partner is skipped.
+    assert_eq!(run(Jump, "a )( b", vec![caret(0)]).1, vec![caret(3)]);
+    assert_eq!(run(Jump, "a )( b", vec![caret(2)]).1, vec![caret(3)]);
 }
 
 #[test]
@@ -167,7 +170,7 @@ fn unmatched_openings_never_block_completed_enclosing_pairs() {
     let s = "a {b ( c }";
     assert_eq!(selected("plaintext", s, 7, false), "{b ( c }");
     assert_eq!(run(Remove, s, vec![caret(7)]).0, "a b ( c ");
-    assert_eq!(run(Jump, "x ]", vec![caret(0)]).1, vec![caret(2)]);
+    assert_eq!(run(Jump, "x ]", vec![caret(0)]).1, vec![caret(0)]);
     assert!(
         Remove
             .transform("x ]", &vec![caret(2)], false, "plaintext", None, None)

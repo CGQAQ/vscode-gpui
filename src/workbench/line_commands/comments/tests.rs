@@ -10,8 +10,9 @@ fn defaults() -> Options {
 }
 
 fn run(lang: &str, action: Action, text: &str, ranges: Ranges) -> (String, Ranges) {
+    let syntaxes = vec![Some(&BUILTINS[lang]); ranges.len()];
     action
-        .transform(text, &ranges, &BUILTINS[lang], defaults())
+        .transform(text, &ranges, &syntaxes, defaults())
         .unwrap()
 }
 
@@ -89,14 +90,14 @@ fn empty_lines_options_and_column_one_comments() {
         .transform(
             text,
             &vec![(0..text.len(), false)],
-            &BUILTINS["python"],
+            &[Some(&BUILTINS["python"])],
             settings(),
         )
         .unwrap();
     assert_eq!(next, "#  x\n#\n#    y");
     assert_eq!(
         Toggle
-            .transform(&next, &ranges, &BUILTINS["python"], settings())
+            .transform(&next, &ranges, &[Some(&BUILTINS["python"])], settings())
             .unwrap()
             .0,
         text
@@ -120,18 +121,18 @@ fn block_only_modes_wrap_complete_lines_for_a_line_command() {
 #[test]
 fn block_edits_track_exact_ranges_empty_carets_and_separate_comments() {
     let text = "a😀x";
-    let ranges = vec![(1..5, true), (0..1, false), caret(6)];
+    let ranges = vec![(1..5, false), (0..1, false), caret(6)];
     let (next, selected) = run("rust", Block, text, ranges.clone());
     assert_eq!(next, "/* a *//* 😀 */x/*  */");
-    assert_eq!(selected, vec![(10..14, true), (3..4, false), caret(21)]);
+    assert_eq!(selected, vec![(10..14, false), (3..4, false), caret(21)]);
     assert_eq!(run("rust", Block, &next, selected), (text.into(), ranges));
     assert_eq!(
         run("rust", Block, "/* xyz */", vec![caret(4), caret(5)]),
-        ("xyz".into(), vec![caret(1), caret(2)])
+        ("xyz".into(), vec![(0..3, false), caret(2)])
     );
     assert_eq!(
         run("rust", Block, "a/*b*/c", vec![(1..6, true)]),
-        ("abc".into(), vec![(1..2, true)])
+        ("abc".into(), vec![(1..2, false)])
     );
     assert_eq!(
         run("python", Block, "\"\"\"xyz\"\"\"", vec![caret(6)]).0,
@@ -143,27 +144,32 @@ fn block_edits_track_exact_ranges_empty_carets_and_separate_comments() {
 fn unsupported_modes_and_invalid_ranges_do_not_edit() {
     assert!(
         Block
-            .transform("a", &vec![caret(0)], &BUILTINS["yaml"], defaults())
+            .transform("a", &vec![caret(0)], &[Some(&BUILTINS["yaml"])], defaults())
             .is_none()
     );
     assert!(
         Toggle
-            .transform("😀", &vec![caret(1)], &BUILTINS["yaml"], defaults())
+            .transform(
+                "😀",
+                &vec![caret(1)],
+                &[Some(&BUILTINS["yaml"])],
+                defaults()
+            )
             .is_none()
     );
     assert!(!BUILTINS.contains_key("plaintext"));
     let syntax: CommentSyntax =
         serde_json::from_value(json!({"line":"λ!","noIndent":true,"block":["«","»"]})).unwrap();
     let (next, ranges) = Toggle
-        .transform("  😀", &vec![caret(2)], &syntax, defaults())
+        .transform("  😀", &vec![caret(2)], &[Some(&syntax)], defaults())
         .unwrap();
     assert_eq!(next, "λ!   😀");
     assert_eq!(ranges, vec![caret(6)]);
     assert_eq!(
         Block
-            .transform("😀", &vec![(0..4, true)], &syntax, defaults())
+            .transform("😀", &vec![(0..4, true)], &[Some(&syntax)], defaults())
             .unwrap(),
-        ("« 😀 »".into(), vec![(3..7, true)])
+        ("« 😀 »".into(), vec![(3..7, false)])
     );
 }
 

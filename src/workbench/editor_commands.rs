@@ -276,7 +276,15 @@ pub(super) fn apply(
         .iter()
         .map(|(range, text)| (range.clone(), text.len()));
     let edits = document::Tracked::new(lengths);
-    if change.edits.windows(2).any(|pair| pair[0].1 != pair[1].1) {
+    // The editor would make one of selections that touch each other.
+    let differ = |(a, new): &(Range<usize>, String), (b, other): &(Range<usize>, String)| {
+        new != other || a.end == b.start && !new.is_empty()
+    };
+    if change
+        .edits
+        .windows(2)
+        .any(|pair| differ(&pair[0], &pair[1]))
+    {
         let (next, ranges) = change.apply(&editor.read(cx).value());
         tracked::apply(editor, &edits, &next, ranges, tracked::Keep::Reveal, w, cx);
         return;
@@ -396,7 +404,7 @@ impl Workbench {
                 return true;
             }
             Action::Cancel => {
-                let at = head(&ranges[0]);
+                let at = head(&self.oldest_selection(&editor, cx));
                 self.select(&editor, vec![(at..at, false)], w, cx);
                 return true;
             }

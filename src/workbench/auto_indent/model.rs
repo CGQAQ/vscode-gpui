@@ -582,7 +582,7 @@ impl<'a> Model<'a> {
 
     /// New indentation for lines that were just moved to these rows.
     pub(super) fn moved(&self, rows: Range<usize>) -> Vec<(usize, String)> {
-        if !self.rules.indents() || rows.is_empty() || self.line(rows.start).is_empty() {
+        if !self.rules.indents() || rows.is_empty() {
             return Vec::new();
         }
         let old = self.style.space_count(leading(self.line(rows.start))) as isize;

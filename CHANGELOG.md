@@ -1,5 +1,27 @@
 # Milestones
 
+## 0.636.0
+
+The commands for lines, words, comments, brackets and several cursors do the same as in VS Code in more than 2,100 steps from its own unit tests. A new check compares them.
+
+**Ctrl+D** goes on after the newest selection and selects the words first if the cursors are in different ones. **Move Last Selection to Next Match** moves only the newest one. **Esc** goes back to the first cursor.
+
+**Add Cursor Above** and **Add Cursor Below** add a cursor for each one there is, and keep selections and the column.
+
+**Expand Selection** goes from one pair of brackets to the next in every language, and works with several cursors.
+
+**Toggle Block Comment** finds the comment around the cursor and selects the text that is left. Several cursors in one line comment it once. Between the tags of JSX, the commands use `{/* */}`.
+
+**Move Line Up** and **Move Line Down** move neighbouring lines of several cursors together. **Copy Line** copies a line once if several cursors are in it, and **Insert Line Above** and **Insert Line Below** insert one for each cursor.
+
+**Sort Lines** puts `a` before `B` and `é` next to `e`. Explorer uses the same order for files.
+
+**Transform to** changes words according to `editor.wordSeparators`. **Convert Indentation to Spaces** and **… to Tabs** turn each tab into the same number of spaces and back.
+
+**Go to Bracket** skips a closing bracket without a partner, and the languages of `editor.wordSegmenterLocales` also work in a window without extensions.
+
+After a command that changes many lines, cursors, folds and marks stay with their text.
+
 ## 0.635.0
 
 - Extensions can color and annotate text wherever it is on the screen, as in VS Code: in the output, in the small editor of a peek, on both sides of comparisons, in comparisons of several files, in staged and committed versions from Git, and in the results of a Search Editor.

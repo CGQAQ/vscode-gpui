@@ -8,11 +8,13 @@ import { documentSettings } from './settings.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { resourceOf } from './texts.mjs';
 
-const nativeLimit = 256;
+// Ranges for one cursor, and for all of them.
+const nativeLimit = 256, mostRanges = 20_000;
+const place = p => ({ lineNumber: p.line + 1, column: p.character + 1 });
 
 // The pinned word provider handles camelCase, underscores and whitespace.
 // Supply only its read-only text model surface, without loading editor UI.
-function wordModel(text) {
+function wordModel(text, word) {
   const lines = new Map();
   function line(n) {
     if (!lines.has(n)) {
@@ -22,7 +24,10 @@ function wordModel(text) {
     return lines.get(n);
   }
   return {
-    getWordAtPosition: p => getWordAtText(p.column, DEFAULT_WORD_REGEXP, line(p.lineNumber), 0),
+    // Native knows what a word is in the language.
+    getWordAtPosition: p => word
+      ? { word: line(p.lineNumber).slice(word[0], word[1]), startColumn: word[0] + 1, endColumn: word[1] + 1 }
+      : getWordAtText(p.column, DEFAULT_WORD_REGEXP, line(p.lineNumber), 0),
     getFullModelRange: () => text.textLength.toRange(),
     getLineLength: n => text.getLineLength(n),
     getLineMaxColumn: n => text.getLineLength(n) + 1,
@@ -49,7 +54,7 @@ function chain(text, model, pos, candidates, spaces) {
   ranges.sort((a, b) => b.startLineNumber - a.startLineNumber || b.startColumn - a.startColumn ||
     a.endLineNumber - b.endLineNumber || a.endColumn - b.endColumn);
   const result = [];
-  let previous = Range.fromPositions(pos);
+  let previous;
   const add = range => {
     if (range.containsRange(previous) && !range.equalsRange(previous)) {
       result.push(range);
@@ -57,6 +62,10 @@ function chain(text, model, pos, candidates, spaces) {
     }
   };
   for (const range of ranges) {
+    if (!previous) {
+      result.push(previous = range);
+      continue;
+    }
     if (!range.containsRange(previous)) continue;
     const { startLineNumber: start, endLineNumber: end } = previous;
     if (spaces && (start !== range.startLineNumber || end !== range.endLineNumber)) {
@@ -84,8 +93,8 @@ export function createSelectionRanges({ ext, docs, active, activate, providers, 
     for (const p of positions) text.offset(p.lineNumber, p.column, 'selection');
     await activate('onLanguage:' + doc.languageId);
     if (state?.source.token.isCancellationRequested) return [];
-    const uri = resourceOf(doc.path);
-    const groups = await Promise.all(providers(registry, doc).map(async handle => {
+    const uri = resourceOf(doc.path), handles = providers(registry, doc);
+    const groups = await Promise.all(handles.map(async handle => {
       const source = state && new CancellationTokenSource(state.source.token);
       state?.queries.set(handle, source);
       try {
@@ -101,18 +110,22 @@ export function createSelectionRanges({ ext, docs, active, activate, providers, 
       return [];
     }));
     if (state?.source.token.isCancellationRequested) return [];
-    const model = wordModel(text);
+    // What native knows about each of these places.
+    const known = state ? [state.event, ...state.event.others ?? []] : [];
     // The settings are for the command. The API always gives every range.
     const settings = state && documentSettings(configuration, doc);
     const on = key => settings?.getValue('editor.smartSelect.' + key) !== false;
     const spaces = on('selectLeadingAndTrailingWhitespace');
-    return new WordSelectionRangeProvider(on('selectSubwords')).provideSelectionRanges(model, positions).map((fallback, i) => {
+    const words = new WordSelectionRangeProvider(on('selectSubwords'));
+    return positions.map((position, i) => {
+      const model = wordModel(text, known[i]?.word);
+      const [fallback] = words.provideSelectionRanges(model, [position]);
+      const brackets = (known[i]?.brackets ?? []).map(([start, end]) => ({ range: Range.fromPositions(place(start), place(end)) }));
       const ranges = groups.flatMap(group => (state ? group[i]?.slice(0, 2048) : group[i]) ?? []);
-      const nested = chain(text, model, positions[i], fallback.concat(ranges), spaces);
-      // An empty file has no larger native selection, but the API still
-      // promises a SelectionRange for each requested position.
-      if (!state && !nested.length) nested.push(model.getFullModelRange());
-      return nested;
+      // As in VS Code, brackets count if no extension knows the language.
+      const nested = chain(text, model, position, fallback.concat(handles.length ? ranges : brackets), spaces);
+      // Only the API gives an empty range, as between two brackets.
+      return state ? nested.filter(range => !range.isEmpty()) : nested;
     });
   }
 
@@ -131,7 +144,7 @@ export function createSelectionRanges({ ext, docs, active, activate, providers, 
 
   async function request(event) {
     cancel();
-    const { path, session, version, position } = event;
+    const { path, session, version, position, others = [] } = event;
     const doc = docs.get(path);
     const reply = { type: 'selectionRanges', path, session, version, position, items: [] };
     if (!doc || active() !== path || doc.version !== version) return send(reply);
@@ -140,14 +153,19 @@ export function createSelectionRanges({ ext, docs, active, activate, providers, 
       source: new CancellationTokenSource(), queries: new Map(),
     };
     try {
-      const [ranges] = await query(doc, [{ lineNumber: position.line + 1, column: position.character + 1 }], state);
+      const all = await query(doc, [position, ...others.map(other => other.position)].map(place), state);
       if (pending !== state || !fresh(state)) return;
-      // Retain the outermost range even when an extension returns a deep tree.
-      if (ranges.length > nativeLimit) ranges.splice(nativeLimit - 1, ranges.length - nativeLimit);
-      reply.items = ranges.map(range => ({
-        start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
-        end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
-      }));
+      const limit = Math.min(nativeLimit, Math.max(1, Math.floor(mostRanges / all.length)));
+      const lists = all.map(ranges => {
+        // Retain the outermost range even when an extension returns a deep tree.
+        if (ranges.length > limit) ranges.splice(limit - 1, ranges.length - limit);
+        return ranges.map(range => ({
+          start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
+          end: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
+        }));
+      });
+      reply.items = lists.shift();
+      if (lists.length) reply.others = lists;
     } finally {
       state.source.dispose();
       if (pending === state) {

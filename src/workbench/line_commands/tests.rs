@@ -1,5 +1,14 @@
 use super::*;
 
+fn transform(text: &str, ranges: &Ranges, op: Op, auto_save: bool) -> Option<(String, Ranges)> {
+    let separators = cursor_motion::words::DEFAULT_SEPARATORS;
+    let options = lines::Options {
+        auto_save,
+        separators,
+    };
+    lines::transform(text, ranges, op, &options)
+}
+
 fn run(text: &str, ranges: Ranges, op: Op) -> (String, Ranges) {
     transform(text, &ranges, op, false).unwrap()
 }
@@ -59,7 +68,7 @@ fn copy_duplicate_and_insert_follow_the_original_active_end() {
     );
     assert_eq!(
         run("ab cde", vec![(3..5, true), (0..2, false)], Duplicate),
-        ("abab cdcde".into(), vec![(7..9, true), (2..4, false)])
+        ("abab cdcde".into(), vec![(7..9, false), (2..4, false)])
     );
 }
 
@@ -105,7 +114,7 @@ fn join_collapses_the_seam_and_leaves_blank_rows_out() {
     );
     assert_eq!(
         run("ab\n \n  cd\nef", vec![(1..8, true)], Join),
-        ("ab cd\nef".into(), vec![(1..4, true)])
+        ("ab cd\nef".into(), vec![(1..4, false)])
     );
     assert_eq!(
         run("ab\ncd\nef\ngh", vec![caret(6), caret(0)], Join),
@@ -130,11 +139,11 @@ fn ordering_handles_whole_files_scopes_final_newlines_and_primary_cursor() {
     );
     assert_eq!(
         run(text, vec![(5..11, true)], Unique),
-        ("y\nΖ\nb\na\nc\n".into(), vec![(5..9, true)])
+        ("y\nΖ\nb\na\nc\n".into(), vec![(5..10, false)])
     );
     assert_eq!(
         run("ccc\na\nb\n", vec![caret(2)], Ascending),
-        ("a\nb\nccc\n".into(), vec![caret(6)])
+        ("a\nb\nccc\n".into(), vec![(0..8, false)])
     );
     assert_eq!(
         run("ccc\na\nb\n", vec![caret(2)], Reverse),
@@ -146,7 +155,7 @@ fn ordering_handles_whole_files_scopes_final_newlines_and_primary_cursor() {
     );
     assert_eq!(
         run("a\nb\na\n", vec![caret(5)], Unique),
-        ("a\nb\n".into(), vec![caret(1)])
+        ("a\nb\n".into(), vec![caret(4)])
     );
 }
 
@@ -231,7 +240,10 @@ fn every_command_returns_valid_byte_ranges_at_unicode_and_empty_boundaries() {
                     }
                     for cursors in entries {
                         let (next, result) = run(text, cursors.clone(), op);
-                        assert_eq!(result.len(), cursors.len());
+                        // What they change together leaves them one cursor.
+                        let meets = matches!(op, Join | Delete | Left | Right);
+                        let fewer = meets && result.len() == 1;
+                        assert!(fewer || result.len() == cursors.len(), "{op:?} {text:?}");
                         for (range, _) in result {
                             assert!(
                                 next.get(range.clone()).is_some(),

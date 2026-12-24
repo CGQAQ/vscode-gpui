@@ -279,6 +279,24 @@ impl Brackets {
         found.or_else(|| find::quoted(&text, &self.languages, at))
     }
 
+    /// What selections at some places grow to, from the inside out.
+    pub fn growing(&self, text: &Rope, places: &[usize]) -> Vec<Vec<Range<usize>>> {
+        let is_known = self.setup.needs_pairs() && !self.is_old && self.reading.is_none();
+        let is_ready = is_known && document::same_text(text, &self.text);
+        if !is_ready && text.len() > MOST_BYTES_AT_ONCE {
+            return vec![];
+        }
+        let text = text.to_string();
+        let grow = |found: &find::Found| {
+            let all = places.iter().map(|&at| found.growing(&text, at));
+            all.collect()
+        };
+        match is_ready {
+            true => grow(&self.found),
+            false => find::find(&text, &self.languages).map_or(vec![], |found| grow(&found)),
+        }
+    }
+
     fn color_of(&self, level: usize, own_level: usize) -> Option<u32> {
         let level = match self.setup.separate {
             true => own_level,

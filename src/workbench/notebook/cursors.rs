@@ -2,6 +2,7 @@
 //! The others repeat what the user types there, and Undo takes all of it back
 //! in one step.
 use super::*;
+use crate::workbench::cursor_motion::words::DEFAULT_SEPARATORS;
 use crate::workbench::view::selection_layer::Needle;
 use document::Ranges;
 use replays::Goal;
@@ -113,7 +114,7 @@ fn places<'c>(cells: impl Iterator<Item = (u64, &'c str)>, word: &str) -> Vec<Ma
     let needle = Needle {
         text: word.to_owned(),
         case: true,
-        whole: true,
+        whole: Some(DEFAULT_SEPARATORS.into()),
     };
     let found = cells.flat_map(|(handle, text)| {
         let hits: Vec<_> = needle.find(text, 0..text.len()).collect();

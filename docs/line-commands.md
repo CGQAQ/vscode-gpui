@@ -12,13 +12,13 @@ Use the Command Palette while editing a file. The **Selection** menu also offers
 | Join Lines | Ctrl+J | Command Palette |
 | Trim Trailing Whitespace | Cmd+K Cmd+X | Ctrl+K Ctrl+X |
 
-**Duplicate Selection** selects the new copy. With an empty cursor it copies the current line down. **Join Lines** removes indentation at the join. **Transpose Characters around the Cursor** swaps neighboring grapheme clusters, including an adjacent newline at the end of a line.
+**Duplicate Selection** selects the new copy. With an empty cursor it copies the current line down. **Join Lines** removes indentation at the join. **Copy Line** copies a line once, also with several cursors in it. **Transpose Characters around the Cursor** swaps neighboring grapheme clusters, including an adjacent newline at the end of a line.
 
-**Sort Lines Ascending**, **Sort Lines Descending**, **Reverse Lines** and **Delete Duplicate Lines** operate on the whole document for one single-line selection. For a multiline selection, end at column one to leave the last row outside the operation. The final newline is preserved. Sorting uses a stable Unicode lowercase key and can differ from locale-specific sorting. Duplicate detection uses exact text and retains the first occurrence.
+**Sort Lines Ascending**, **Sort Lines Descending**, **Reverse Lines** and **Delete Duplicate Lines** operate on the whole document for one single-line selection. For a multiline selection, end at column one to leave the last row outside the operation. The final newline is preserved. Sorting puts `a` before `B` and `é` next to `e`, as VS Code does in English. Duplicate detection uses exact text and retains the first occurrence.
 
 **Insert Line Above** and **Below** indent the new line like Enter does. A moved line takes the indentation of the block it lands in when `editor.autoIndent` is `full`, the default.
 
-Search for **Transform to** to change a selection or the identifier at each empty cursor. The choices are uppercase, lowercase, title, snake, kebab, camel and Pascal case. Identifier detection uses the same letters, numbers, underscore and dollar sign as Add Next Occurrence.
+Search for **Transform to** to change a selection or the word at each empty cursor. The choices are uppercase, lowercase, title, snake, kebab, camel and Pascal case. The characters of `editor.wordSeparators` end a word.
 
 ## When something else changes the file
 
