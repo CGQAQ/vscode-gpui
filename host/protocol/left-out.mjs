@@ -1,0 +1,93 @@
+// Names in the sources of Code OSS that this app will not get, each group with
+// its reason. Be strict: what somebody could miss stays in the tables of
+// `parity.md`. A name that ends in `*` stands for all names that start so.
+export const leftOut = [
+  ['Names of parts', 'They name an editor, a view, a log, a stored value or a line of a menu that only tells a state, or nothing in VS Code uses them. The command that shows a view is its name with `.focus`, and the tables count that.', `
+    debug.hoverWidget debug.replAccessibilityAnnouncer externalCommand notebook.contrib.editorStatus
+    notebook.editor.contrib.emptyCellEditorHint notebook.rendering scm.input.lastActionId
+    update.cancelling update.checking update.downloading update.updating
+    workbench.debug.disassemblyView workbench.panel.testResults.view workbench.view.remote workbench.view.testCoverage`],
+  ['Developer tools of Electron', 'They look into the web page that a window of VS Code is. A window of this app is no web page.', `
+    application.experimental.rendererProfiling debug.attachToCurrentCodeRenderer editor.action.debugEditorGpuRenderer
+    execCopy execCut execPaste workbench.action.configureRuntimeArguments workbench.action.debugExtensionHostAndRenderer
+    workbench.action.debugRenderer workbench.action.showContentTracing workbench.action.showGPUInfo
+    workbench.action.startHeapTracing workbench.action.startTracing workbench.action.stopTracing
+    workbench.action.terminal.showTextureAtlas workbench.action.toggleDevTools workbench.extensions.action.devtoolsExtensionHost`],
+  ['Tools to build VS Code', 'They show or reset what goes on inside of VS Code, for the people who write it.', `
+    developer.* editor.action.inlineSuggest.dev.* editor.inlayHints.Reset merge.dev.* multiDiffEditor.openLayoutDebug
+    notebook.clearNotebookEdtitorTypeCache notebook.developer.* notebook.inspectLayout notebook.toggleLayoutTroubleshoot
+    onboarding.developerMode onboarding.developerModeVariations perf.* resetGettingStartedProgress
+    terminal.integrated.developer.* workbench.action.onboarding.resetShownState workbench.action.pauseSocketWriting
+    workbench.action.removeLargeStorageDatabaseEntries workbench.action.snapshotTrackedDisposables
+    workbench.action.startTrackDisposables workbench.action.stopTrackDisposables workbench.action.toggleNotebookClipboardLog
+    workbench.action.triggerReconnect workbench.action.welcomeOnboarding2026 workbench.notebook.layout.gettingStarted`],
+  ['How VS Code works inside', 'They choose between two ways in which VS Code does the same work. This app has one way, with the same result.', `
+    editor.dirtyDiff.useDiffPackage diffEditor.experimental.verifyDiffSampleRate editor.editContext
+    editor.experimental.asyncTokenization* editor.experimental.editorView* editor.experimental.preferTreeSitter.*
+    editor.experimentalGpuAcceleration editor.experimentalWhitespaceRendering editor.minimalEdits.useDiffPackage
+    editor.textMateWebAssembly http.electronFetch terminal.integrated.gpuAcceleration workbench.enableExperiments`],
+  ['VS Code in a browser', 'They only do something when a browser shows VS Code as a page.', `
+    explorer.download explorer.upload workbench.action.remote.showWebStartEntryActions workbench.action.resetUserData
+    workbench.experimental.requestHidDevice workbench.experimental.requestSerialPort workbench.experimental.requestUsbDevice
+    workbench.extensions.action.openInstalledWebExtensionsResource`],
+  ['Remote machines', 'This app opens folders of this computer. A window for another machine needs a server that only VS Code has.', `
+    http.useLocalProxyConfiguration notebook.experimental.remoteSave remote.autoForwardPorts* remote.defaultExtensionsIfInstalledLocally
+    remote.downloadExtensionsLocally remote.extensionKind remote.localPortHost remote.restoreForwardedPorts
+    remoteExplorer.toggleForwardedPortsView terminal.integrated.localEcho* workbench.action.files.openLocalFile
+    workbench.action.files.openLocalFileFolder workbench.action.files.openLocalFolder workbench.action.files.saveLocalFile
+    workbench.action.openRemoteSettings workbench.action.openRemoteSettingsFile workbench.action.remote.close
+    workbench.action.remote.extensions workbench.action.remote.showMenu workbench.action.terminal.newLocal
+    workbench.browser.enableRemoteProxy workbench.extensions.actions.installLocalExtensionsInRemote
+    workbench.extensions.installLocalExtensions workbench.remote.action.closeUnusedPorts
+    workbench.remoteIndicator.showExtensionRecommendations workbench.remoteTunnel.*`],
+  ['Services of Microsoft', 'They belong to an account at Microsoft and its sync of settings, to the rules that a company sets for it, or to pages about VS Code.', `
+    extensions.gallery.authProvider workbench.accounts.showAvatar workbench.action.openNewsletterSignupUrl
+    workbench.action.openPrivacyStatementUrl workbench.action.openYouTubeUrl workbench.action.showPolicyDiagnostics
+    workbench.action.syncAccountPolicy workbench.actions.accounts.signIn workbench.extensions.action.installAndDonotSync
+    workbench.extensions.action.installPrereleaseAndDonotSync workbench.extensions.action.toggleIgnoreExtension
+    workbench.extensions.actions.gallery.signIn workbench.getCodeExchangeProxyEndpoints
+    workbench.views.extensions.marketplaceAccess.focus`],
+  ['Help of an AI', 'They need the chat of VS Code, its agents or its extension for speech.', `
+    accessibility.signals.dictationDisconnected accessibility.signals.editsKept accessibility.signals.editsUndone
+    accessibility.signals.voice* notebook.experimental.generate scm.editor.triggerSetup search.action.searchWithAI
+    search.searchView.keywordSuggestions search.searchView.semanticSearchBehavior settings.action.toggleAiSearch
+    workbench.action.askVScode workbench.action.editorDictation.* workbench.action.terminal.startVoice
+    workbench.action.terminal.stopVoice workbench.commandPalette.experimental.enableNaturalLanguageSearch
+    workbench.settings.enableNaturalLanguageSearch workbench.settings.showAISearchToggle
+    workbench.views.mcp.installed.focus workbench.views.mcp.marketplace.focus`],
+].map(([title, why, names]) => ({ title, why, names: names.trim().split(/\s+/) }));
+
+/** Parts of the sources that go to a group as a whole. */
+export const areas = { standalone: 'The editor of a web page', sessionChanges: 'Help of an AI' };
+leftOut.splice(4, 0, {
+  title: 'The editor of a web page', why: 'They belong to Monaco, the editor that other web pages embed. VS Code itself has its own ones.', names: [],
+});
+
+/** Buttons that Code OSS gives an ID. No shortcut can run them. Here they are
+ * looked up by their label in the file that has them. */
+export const buttons = new Map(Object.entries({
+  'src/workbench/view/open_editors_view.rs': { 'workbench.files.action.closeGroup': 'Close Group' },
+  'src/workbench/languages.rs': { 'workbench.action.showLanguageExtensions': 'Search Marketplace Extensions for' },
+  'src/workbench/unopened.rs': {
+    'workbench.action.openLargeFile': 'Open Anyway', 'workbench.action.configureEditorLargeFileConfirmation': 'Configure Limit',
+    'workbench.files.action.createMissingFile': 'Create File', 'workbench.files.action.openFolder': 'Open Folder',
+    'workbench.files.action.reveal': 'Reveal Folder',
+  },
+  'src/workbench/saving/conflict.rs': {
+    'workbench.action.files.revertEditors': 'Revert', 'workbench.action.files.saveEditors': 'Retry',
+    'workbench.files.action.configureSaveConflict': 'Configure', 'workbench.files.action.resolveConflict': 'Compare',
+    'workbench.files.action.resolveConflictLearnMore': 'Learn More',
+    'workbench.files.action.resolveConflictLearnMoreDoNotShowAgain': "Don't Show Again",
+    'workbench.files.action.revertModel': 'Revert', 'workbench.files.action.saveIgnoreModifiedSince': 'Overwrite',
+    'workbench.files.action.saveModel': 'Retry', 'workbench.files.action.saveModelAs': 'Save As...',
+    'workbench.files.action.saveModelElevated': 'Retry as {who}...', 'workbench.files.action.unlock': 'Overwrite',
+  },
+}).flatMap(([file, labels]) => Object.entries(labels).map(([id, label]) => [id, [file, label]])));
+
+/** Commands that work without being in a list of the app or of the host: an
+ * extension or a page of the app runs them. */
+export const direct = new Map(Object.entries({
+  'editor.action.hideLongLineWarningHover': 'src/workbench/hovers/keys.rs', 'vscode.diff': 'host/src/host.mjs',
+  'vscode.newWindow': 'host/src/window-commands.mjs', 'vscode.open': 'host/src/host.mjs',
+  'vscode.openFolder': 'host/src/window-commands.mjs', 'workbench.action.share': 'host/src/share.mjs',
+}));

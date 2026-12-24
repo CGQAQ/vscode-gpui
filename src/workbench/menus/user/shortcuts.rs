@@ -10,6 +10,8 @@ mod defaults;
 mod define;
 mod insert;
 pub(in crate::workbench) mod inspect;
+#[cfg(test)]
+mod parity;
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) mod probe;
 mod profile;

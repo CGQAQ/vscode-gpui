@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.517.0
+
+**The list of commands and settings of VS Code** counts by what this app really has. The script asks the app and the extension host about every name, so names that are put together from parts are found, such as `accessibility.signals.save`, and buttons of messages, such as Overwrite in the message of a save conflict. It also finds more names in the sources of VS Code: views with their `.focus`, commands in tables and in enums. Names that make no sense here, such as those for remote machines or for the page of a browser, stand at the end of the [list](host/protocol/parity.md) with a reason and no longer in the tables.
+
 ## 0.516.0
 
 A screen reader now reads the graph of source control: a commit with its author, branches and tags, and the files of a commit with what happened to them.

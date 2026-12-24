@@ -108,7 +108,7 @@ pub(in crate::workbench::menus) fn extra_keys(
 
 /// Keys that work in a list or in a mode only. Elsewhere they mean something
 /// else, so removing one of them must not take that away.
-fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
+pub(super) fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
     use crate::workbench::{
         accessible_view, colors, completions, crumbs, empty_hint, hovers, linked_editing,
         list_commands, peek, quick_access, quick_diff,
