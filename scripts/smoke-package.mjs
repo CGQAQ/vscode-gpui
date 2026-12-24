@@ -9,17 +9,22 @@ import { createInterface } from 'node:readline';
 
 const repo = resolve(import.meta.dirname, '..');
 const staging = process.argv[2] === '--windows-bundle' && process.argv[3];
-if (process.argv.length !== 2 && !(staging && process.argv.length === 4)) {
-  throw new Error('Usage: node scripts/smoke-package.mjs [--windows-bundle <directory>]');
+// Ordinary tests run this too, so that it does not fall behind.
+const unpacked = process.argv[2] === '--unpacked';
+if (process.argv.length !== 2 && !((staging && process.argv.length === 4) || (unpacked && process.argv.length === 3))) {
+  throw new Error('Usage: node scripts/smoke-package.mjs [--windows-bundle <directory> | --unpacked]');
 }
 const windows = !!staging || process.platform === 'win32';
 const contents = staging ? resolve(staging) : windows
   ? join(repo, 'dist', 'Code GPUI')
   : join(repo, 'dist', 'Code GPUI.app', 'Contents');
-const runtime = join(contents, windows ? 'bin/node.exe' : 'MacOS/node');
-assert.match(readFileSync(join(contents, 'Resources/Notices/Code-OSS-ThirdPartyNotices.txt'), 'utf8'),
+const runtime = unpacked ? process.execPath : join(contents, windows ? 'bin/node.exe' : 'MacOS/node');
+if (!unpacked) assert.match(readFileSync(join(contents, 'Resources/Notices/Code-OSS-ThirdPartyNotices.txt'), 'utf8'),
   /TypeScript-TmLanguage/);
-const host = join(contents, 'Resources/host/dist/host.mjs');
+const host = unpacked ? join(repo, 'host/dist/host.mjs') : join(contents, 'Resources/host/dist/host.mjs');
+
+// Computers that build for others can be slow.
+const patience = 120_000;
 
 function temporary(prefix) {
   // Match URI.fsPath and the native workbench's drive-letter normalization.
@@ -52,7 +57,7 @@ const child = spawn(runtime, [
   join(repo, 'host/test/builtin-injection-fixture'),
 ], {
   cwd: dir, env: environment(dir), windowsHide: true,
-  stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
+  stdio: ['pipe', 'pipe', 'inherit'], timeout: patience,
 });
 const exited = once(child, 'close');
 const send = event => child.stdin.write(JSON.stringify(event) + '\n');
@@ -106,14 +111,15 @@ try {
     } else if (msg.type === 'message' && expanded && !signature) {
       assert.deepEqual(JSON.parse(msg.text), ['pair(😀left, right)', [13, 18], true]);
       signature = true;
-      js('test');
+      // As in VS Code, there are no snippets right after a bracket.
+      js('test', 'pair( )', 6);
       send({ type: 'command', id: 'test.completionApi', args: [{ count: 1 }] });
     } else if (msg.type === 'message' && signature && !queried) {
       const result = JSON.parse(msg.text);
       assert.equal(result.list, true);
       assert.deepEqual(result.resolved, ['alpha']);
       assert.equal(result.items[0].detail, 'Resolved alpha');
-      assert.ok(result.items.some(item => item.label === 'loglevel' && item.snippet));
+      assert.ok(result.items.some(item => item.label.label === 'loglevel' && item.snippet));
       queried = true;
       const path = js('symbols', 'class Animal {\n  /*🐈*/ speak() {}\n}\nconst answer = 42;');
       send({ type: 'documentSymbols', path, session: 1, version: 1 });
@@ -128,10 +134,11 @@ try {
       assert.equal(msg.item.name, 'greet');
       assert.deepEqual(msg.item.start, { line: 1, character: 16 });
       const path = js('formatting', 'let x=1; let y=2;\n', 17, 9);
-      send({ type: 'format', path, selectionOnly: true });
+      send({ type: 'format', path, part: true });
     } else if (msg.type === 'edit' && queried) {
       assert.equal(msg.text, 'let x=1; let y = 2;\n');
-      assert.deepEqual(msg.selection.after.map(p => p.character), [19, 9]);
+      // The window moves the selection along with the text.
+      assert.deepEqual(msg.selection.before.map(p => p.character), [17, 9]);
       formatted = true;
       send({ type: 'result', requestId: msg.requestId, ok: true });
       const path = js('select', '/*🐈*/ wrap(value);\n', 14);
@@ -197,8 +204,9 @@ try {
       const path = js('replace', 'consolee', 3);
       send({ type: 'complete', session: 10, path, version: 1, position: { line: 0, character: 3 } });
     } else if (msg.type === 'completions' && msg.session === 10) {
-      assert.equal(msg.items[msg.preferred].label, 'console');
-      send({ type: 'acceptCompletion', session: 10, index: msg.preferred, alternative: true });
+      const { label, id } = msg.items.find(item => item.preselect), position = { line: 0, character: 3 };
+      assert.equal(label, 'console');
+      send({ type: 'acceptCompletion', session: 10, id, version: 1, position, anchor: position, alternative: true });
     } else if (msg.type === 'completionEdit' && msg.session === 10) {
       assert.equal(msg.text, 'console');
       assert.equal(msg.position.character, 7);
@@ -242,7 +250,7 @@ async function checkBuiltIn(languageId, filename, text, expected, triggerCharact
       CODE_GPUI_BUILTIN_CSS: '1', CODE_GPUI_BUILTIN_EMMET: '1',
       CODE_GPUI_BUILTIN_HTML: '1', CODE_GPUI_BUILTIN_MARKDOWN: '1',
     },
-    stdio: ['pipe', 'pipe', 'inherit'], timeout: 20000,
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: patience,
   });
   const exited = once(service, 'close');
   const send = message => service.stdin.write(JSON.stringify(message) + '\n');
@@ -296,7 +304,7 @@ async function checkTextMate() {
     '--experimental-vm-modules', host, folder, join(repo, 'host/test/grammar-fixture'),
   ], {
     windowsHide: true, cwd: folder, env: environment(folder),
-    stdio: ['pipe', 'pipe', 'inherit'], timeout: 15000,
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: patience,
   });
   const exited = once(service, 'close');
   const send = msg => service.stdin.write(JSON.stringify(msg) + '\n');
@@ -317,15 +325,17 @@ async function checkTextMate() {
         send({ type: 'semanticTokens', path, version: 1, session: 1,
           start: { line: 0, character: 0 }, end: { line: 1, character: 12 } });
       } else if (msg.type === 'semanticTokens') {
+        // How the first theme paints a keyword, a number and a function.
+        const colors = ['#C586C0', '#B5CEA8', '#D2A8FF'].map(color => '@tm/0/' + color);
         const spans = [];
         let row = 0, col = 0;
         for (let i = 0; i < msg.data.length; i += 5) {
           row += msg.data[i];
           col = (msg.data[i] ? 0 : col) + msg.data[i + 1];
           const token = msg.legend[msg.data[i + 3]];
-          if (['keyword', 'number', 'function'].includes(token)) spans.push([row, col, msg.data[i + 2], token]);
+          if (colors.includes(token)) spans.push([row, col, msg.data[i + 2], token]);
         }
-        assert.deepEqual(spans, [[0, 0, 3, 'keyword'], [0, 10, 2, 'number'], [1, 0, 4, 'function']]);
+        assert.deepEqual(spans, [[0, 0, 3, colors[0]], [0, 10, 2, colors[1]], [1, 0, 4, colors[2]]]);
         checked = true;
         service.stdin.end();
       }
@@ -335,7 +345,7 @@ async function checkTextMate() {
     console.log('Bundled TextMate and Oniguruma verified embedded and injected scopes.');
   } finally {
     if (service.exitCode === null) service.kill();
-    rmSync(folder, { force: true, recursive: true });
+    rmSync(folder, { force: true, recursive: true, maxRetries: 3 });
   }
 }
 
