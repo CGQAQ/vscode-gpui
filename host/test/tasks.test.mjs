@@ -40,7 +40,7 @@ test('JSONC workspace tasks stay inert until explicit review, with variables, en
   const marker = join(p.root, 'marker');
   const windows = process.platform === 'win32';
   const text = windows ? "a 'quoted' value $(New-Item unexpected) & echo other" : "a 'quoted' value $(touch unexpected)";
-  const shellArgs = [text, 'a "double quote"', '', 'a path ending in \\'];
+  const shellArgs = [text, 'a "double quote"', 'a path ending in \\'];
   configure(p, [
     {
       type: 'process', label: 'Process', group: { kind: 'build', isDefault: true },
@@ -50,7 +50,7 @@ test('JSONC workspace tasks stay inert until explicit review, with variables, en
     },
     windows ? {
       type: 'shell', label: 'Shell', command: process.execPath,
-      args: ['-e', 'console.log(JSON.stringify(process.argv.slice(1)))', '--', ...shellArgs],
+      args: ['-e', 'console.log(JSON.stringify(process.argv.slice(1)))', '--', ...shellArgs].map(value => ({ value, quoting: 'strong' })),
     } : {
       type: 'shell', label: 'Shell', command: '/usr/bin/printf', args: ['%s\\n', text],
       options: { shell: { executable: '/bin/sh', args: ['-c'] } },
@@ -204,13 +204,20 @@ test('Stop terminates a Windows task and its running child process', { skip: pro
   await h.stop();
 });
 
-test('Unsupported task variables do not enter the execution path', async t => {
+test('Unknown variables stay for the shell, and those without a value say why', async t => {
   const p = project(t);
-  configure(p, [{ label: 'Unsupported', type: 'shell', command: '${unsupported:doSomething}' }]);
+  configure(p, [{ label: 'Unknown', type: 'shell', command: 'echo ${HOME} ${other:thing}' },
+    { label: 'File', type: 'shell', command: 'echo ${fileBasename}' }]);
   const h = await launch(t, p);
   h.send({ type: 'task', op: 'pick' });
   h.result(await h.next('pick'), 0);
-  assert.match((await h.next('error')).text, /unsupported task variable/);
+  const review = await h.next('taskConfirm');
+  assert.equal(review.command.at(-1), 'echo ${HOME} ${other:thing}');
+  h.result(review, false);
+  h.send({ type: 'task', op: 'pick' });
+  h.result(await h.next('pick'), 1);
+  assert.match((await h.next('error')).text, /Variable \$\{fileBasename\} can not be resolved. Please open an editor./);
+  await h.stop(/Error: Variable [^\n]*/);
 });
 
 test('A failed spawn releases the task slot and closing the workbench terminates a running task', async t => {

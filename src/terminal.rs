@@ -254,6 +254,7 @@ pub fn inheriting(mut command: CommandBuilder) -> CommandBuilder {
 }
 
 impl Session {
+    #[cfg(test)]
     fn spawn(
         root: &Path,
         size: PtySize,
@@ -972,7 +973,7 @@ impl Terminal {
         if let Some(run) = &mut self.run {
             run.typed(means);
         }
-        if self.session.master.is_some() {
+        if self.session.master.is_some() && !self.is_over() {
             if !self.session.task {
                 // Never forward typed secrets.
                 cx.emit(TerminalEvent::ShellInput);

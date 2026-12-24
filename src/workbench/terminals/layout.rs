@@ -72,6 +72,18 @@ impl Layout {
         }
     }
 
+    /// A terminal takes the place of another one. False if that one has none.
+    pub fn replace(&mut self, old: Id, new: Id) -> bool {
+        let Some((index, i)) = self.location(old) else {
+            return false;
+        };
+        self.groups[index][i].id = new;
+        if self.selected == Some(old) {
+            self.selected = Some(new);
+        }
+        true
+    }
+
     /// Add groups as they were at another time.
     pub fn recall(&mut self, groups: Vec<Vec<(Id, f32)>>, selected: Option<Id>) {
         for group in groups.into_iter().filter(|group| !group.is_empty()) {
@@ -234,6 +246,23 @@ mod tests {
         layout.remove(Shell(1));
         assert!(layout.visible().is_empty());
         assert_eq!(layout.selected, None);
+    }
+
+    #[test]
+    fn a_terminal_takes_the_place_and_the_width_of_another_one() {
+        let mut layout = Layout::default();
+        layout.open(Extension(1), None);
+        layout.open(Extension(2), Some(Extension(1)));
+        layout.selected = Some(Extension(1));
+        layout.resize(Extension(1), Extension(2), 0.7, 0.);
+        assert!(layout.replace(Extension(1), Extension(3)));
+        assert_eq!(layout.selected, Some(Extension(3)));
+        let slots = layout.visible().iter().map(|slot| (slot.id, slot.width));
+        let slots: Vec<_> = slots.collect();
+        assert_eq!(slots[0], (Extension(3), 0.7));
+        assert_eq!(slots[1].0, Extension(2));
+        assert!(!layout.replace(Extension(1), Extension(4)));
+        assert!(!layout.contains(Extension(4)));
     }
 
     #[test]

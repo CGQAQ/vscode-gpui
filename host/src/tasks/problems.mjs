@@ -346,7 +346,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         }
         if (ended && !monitors.some(m => m.active)) {
           notify?.(errors);
-          tell?.(waiting(seen));
+          tell?.(waiting(seen), count, errors);
           watch.ready(errors);
         }
       }
@@ -355,6 +355,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     }
     return {
       worst: () => seen.worst,
+      count: () => count,
       append(chunk, stream) {
         if (disabled || (!watch && count >= 256)) return;
         if (endedCR[stream] && chunk.startsWith('\n')) chunk = chunk.slice(1);

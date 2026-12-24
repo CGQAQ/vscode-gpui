@@ -43,7 +43,7 @@ test('repeat fetches a new graph and asks for inputs and approvals again, even a
   configureBuild('edited', [processTask('Prepare', 'Ready')]);
   repeat(h);
   const input = await h.next('pick');
-  assert.equal(input.initialValue, undefined);
+  assert.equal(input.initialValue, 'A');
   h.result(input, 'B');
   const declined = await h.next('taskConfirm');
   assert.equal(declined.name, 'Prepare');
@@ -56,6 +56,26 @@ test('repeat fetches a new graph and asks for inputs and approvals again, even a
   const next = await h.next('taskConfirm');
   assert.equal(next.command.at(-1), 'edited C');
   assert.match(await finish(h, next), /Ready[\s\S]*edited C/);
+  await h.stop();
+});
+
+test('a task can run again with the values of the last time until its command changes', async t => {
+  const p = project(t);
+  const inputs = [{ id: 'target', type: 'promptString', password: true }];
+  const once = message => configure(p.root, [processTask('Build', message + ' ${input:target}', { runOptions: { reevaluateOnRerun: false } })], inputs);
+  once('first');
+  const h = await launch(t, p);
+  run(h, 'Build');
+  h.result(await h.next('pick'), 'secret');
+  assert.equal(await finish(h, await h.next('taskConfirm')), 'first secret');
+  repeat(h);
+  const again = await h.next('taskConfirm');
+  assert.equal(again.command.at(-1), 'first ${input:target}');
+  assert.equal(await finish(h, again), 'first secret');
+  once('second');
+  repeat(h);
+  h.result(await h.next('pick'), 'other');
+  assert.equal(await finish(h, await h.next('taskConfirm')), 'second other');
   await h.stop();
 });
 

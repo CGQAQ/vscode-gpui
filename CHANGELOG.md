@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.618.0
+
+**Tasks can ask for a password**: an input with `"password": true` hides what you type. The review, the log and the terminal show its name instead, and nobody keeps it. Other inputs begin with your last answer.
+
+**Terminals of tasks look and behave as in VS Code.** They begin with the command, say how the task ended, and close with a key. The next task reuses the terminal. `presentation` decides about `echo`, `showReuseMessage`, `clear`, `close`, `focus`, `revealProblems` and `preserveTerminalName`, tasks with the same `group` run side by side, and `icon` gives a terminal its icon and color.
+
+**Quotes in arguments**: `quoting` can be `escape`, `strong` or `weak` for each argument, with the quotes of Bash, PowerShell, the Command Prompt or your own shell. Without it, only an argument with a blank gets quotes, as in VS Code. Until now, this app also quoted signs such as `**Tasks can ask for a password**: an input with `"password": true` hides what you type. The review, the log and the terminal show its name instead, and nobody keeps it. Other inputs begin with your last answer.
+
+**Terminals of tasks look and behave as in VS Code.** They begin with the command, say how the task ended, and close with a key. The next task reuses the terminal. `presentation` decides about `echo`, `showReuseMessage`, `clear`, `close`, `focus`, `revealProblems` and `preserveTerminalName`, tasks with the same `group` run side by side, and `icon` gives a terminal its icon and color.
+
+**Quotes in arguments**: `quoting` can be `escape`, `strong` or `weak` for each argument, with the quotes of Bash, PowerShell, the Command Prompt or your own shell. Without it, only an argument with a blank  and `;`, which now mean something to the shell.
+
+**A task that already runs** can start again. Choose which run to end, or decide in advance with `instancePolicy`. With `"reevaluateOnRerun": false` a second run asks nothing again.
+
+The default build or test task can depend on the file in front, with a pattern in `isDefault`. Sections for `windows`, `osx` and `linux` count for `command`, `args`, `options` and `presentation`.
+
+Tasks and launch configurations know all variables of VS Code, and say the same as VS Code if one has no value.
+
 ## 0.617.0
 
 **Take a whole profile to another computer.** Export a profile to a `.code-profile` file with its settings, keyboard shortcuts, tasks, snippets, UI state and the names of its extensions, and uncheck what you want to leave out. The file has the format of VS Code.

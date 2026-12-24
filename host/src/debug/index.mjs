@@ -20,7 +20,7 @@ import { GeneratedSource, generatedSources } from './generated.mjs';
 import { debugSources } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
 
-export function createDebug({ ext, init, configuration, docs, request, resolveInputs, send, report, workspace, activate, dispatch, runDebugTask, menus, saveAll, saveDraft }) {
+export function createDebug({ ext, init, configuration, docs, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, saveAll, saveDraft }) {
   const api = ext.ExtHostDebugService;
   const terminals = debugTerminals({ send, request, workspace });
   const providers = new Map();
@@ -51,7 +51,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const choices = launchChoices({ workspace, contributions, extensions, providers, activate, api, request,
     addConfiguration: folder => folder ? launchFile.add(folder.uri) : launchFile.addToWorkspace() });
   const showLaunch = target => publish({ kind: 'launch', launch: choices.current(target) });
-  const pick = launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions,
+  const pick = launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions,
     choices, chosen: showLaunch });
   const modes = breakpointModes(publish);
   const scripts = loadedScripts(sessions, publish);

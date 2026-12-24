@@ -106,8 +106,10 @@ export async function run(job, api, send, terminals) {
     const event = job.callback ? { id, task: { ...task, _id: id } } : execution;
     await api.$onDidStartTask(event, job.terminal?.id ?? -1, task.definition);
     if (job.cancelled) return;
-    problems = job.matcher.start(job.watch, () => job.cancelled, matcherStatus,
-      state => job.terminal?.tell?.(state));
+    problems = job.matcher.start(job.watch, () => job.cancelled, matcherStatus, (state, count, errors) => {
+      job.terminal?.tell?.(state);
+      job.terminal?.found?.(count, errors);
+    });
     if (job.terminal) {
       code = await job.terminal.run();
       return;
@@ -146,6 +148,7 @@ export async function run(job, api, send, terminals) {
     job.exitFailed = !!error || !!code;
     job.hasErrors = await problems?.finish();
     if (!error) job.terminal?.tell?.(ended(code, problems?.worst() ?? 0, task.isBackground));
+    if (!job.cancelled) job.terminal?.found?.(problems?.count() ?? 0, job.hasErrors, code);
     await notifications;
     try { await api.$OnDidEndTask(execution); }
     finally { send({ op: 'ended', code, error, cancelled: !!job.cancelled }); }

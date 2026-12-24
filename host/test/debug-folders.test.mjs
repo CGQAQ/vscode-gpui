@@ -124,8 +124,9 @@ test('unknown named variables cannot silently fall back to the primary folder', 
 test('unscoped workspace launch requires an explicit workspace folder variable', async t => {
   const { h, pick } = await setup(t, [], [config]);
   h.result(await pick(), 0);
-  assert.match((await h.next('error')).text, /Unavailable debug variable workspaceFolder/);
-  await h.stop('Error: Unavailable debug variable workspaceFolder');
+  const text = "Variable workspaceFolder can not be resolved in a multi folder workspace. Scope this variable using ':' and a workspace folder name.";
+  assert.ok((await h.next('error')).text.includes(text));
+  await h.stop('Error: ' + text);
 });
 
 test('selected root and active file root stay distinct during launch', async t => {

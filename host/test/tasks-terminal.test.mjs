@@ -61,27 +61,114 @@ test('native task terminals launch the reviewed argv, stream UTF-8 diagnostics, 
     send(open.id, 'shellOutput', { data: chunk.toString('base64') });
   }
   send(open.id, 'exit', { code: 0 });
+  assert.equal((await terminal(h, 'data')).text, '\x1b[0m\x1b[7m * \x1b[0m Terminal will be reused by tasks, press any key to close it. \x1b[0m\n\r');
   assert.match((await terminal(h, 'title')).name, /Completed/);
   assert.match((await task(h, 'output')).text, /warning: 🌕/);
   assert.equal((await task(h, 'ended')).code, 0);
   assert.equal((await h.next('diagnostics')).items[0].message, '🌕');
   const second = await approve(h, 1);
-  assert.equal((await terminal(h, 'close')).id, open.id);
   const shell = await terminal(h, 'open');
+  assert.equal(shell.replaces, open.id);
+  assert.equal(shell.message, '\x1b[0m\x1b[7m * \x1b[0m Executing task: ' + second.command.at(-1) + ' \x1b[0m\n\r\r\n');
+  assert.equal((await terminal(h, 'close')).id, open.id);
+  // The focus of all tasks counts more than what the task says.
+  assert.equal((await terminal(h, 'show')).id, shell.id);
   assert.deepEqual([shell.shell, ...shell.args], second.command);
   assert.notEqual(shell.id, open.id);
   send(open.id, 'exit', { code: 1 });
   send(shell.id, 'pid', { pid: 12346 });
   send(shell.id, 'exit', { code: 5 });
+  const told = (await terminal(h, 'data')).text;
+  assert.match(told, /^\r\n.* \* .*The terminal process ".*" terminated with exit code: 5\./);
+  assert.match(told, /Terminal will be reused/);
   assert.match((await terminal(h, 'title')).name, /code 5/);
   assert.equal((await terminal(h, 'show')).id, shell.id);
   assert.equal((await task(h, 'ended')).code, 5);
   await approve(h, 2);
-  assert.equal((await terminal(h, 'close')).id, shell.id);
   const hidden = await terminal(h, 'open');
+  assert.equal(hidden.replaces, shell.id);
+  assert.equal((await terminal(h, 'close')).id, shell.id);
+  assert.equal((await terminal(h, 'show')).id, hidden.id);
   send(hidden.id, 'exit', { code: 1, error: 'launch failed' });
   assert.equal((await terminal(h, 'close')).id, hidden.id);
   assert.equal((await task(h, 'ended')).error, 'launch failed');
+  await h.stop();
+});
+
+test('a terminal looks as its task says, and a key closes it after the end', async t => {
+  const p = profile(t);
+  mkdirSync(join(p.root, '.vscode'));
+  const quiet = { reveal: 'never', echo: false, showReuseMessage: false, preserveTerminalName: true };
+  writeFileSync(join(p.root, '.vscode/tasks.json'), JSON.stringify({ tasks: [
+    { label: 'Own', type: 'process', command: 'own', icon: { id: 'rocket', color: 'terminal.ansiGreen' }, presentation: { ...quiet, panel: 'dedicated' } },
+    { label: 'New', type: 'process', command: 'new', presentation: { reveal: 'never', panel: 'new' } },
+    { label: 'Left', type: 'shell', command: 'left', group: 'test', presentation: { ...quiet, group: 'pair' } },
+    { label: 'Right', type: 'shell', command: 'right', presentation: { ...quiet, group: 'pair', clear: true } },
+    { label: 'Loud', type: 'process', command: 'loud', problemMatcher: '$gcc', presentation: { ...quiet, reveal: 'silent', revealProblems: 'onProblem' } },
+    { label: 'Silent', type: 'process', command: 'silent', problemMatcher: '$gcc', presentation: { ...quiet, reveal: 'silent' } },
+  ] }));
+  const h = await launch(t, p);
+  const exit = (id, code = 0) => h.send({ type: 'terminal', id, op: 'exit', code });
+  const ended = async () => { let end; do { end = (await h.next('task')).event; } while (end.op !== 'ended'); };
+  async function run(index, code) {
+    await approve(h, index);
+    const open = await terminal(h, 'open');
+    if (open.replaces) assert.equal((await terminal(h, 'close')).id, open.replaces);
+    if (code !== undefined) {
+      exit(open.id, code);
+      assert.equal((await terminal(h, 'data')).id, open.id);
+    }
+    return open;
+  }
+  const own = await run(0, 0);
+  assert.equal(own.message, undefined);
+  assert.deepEqual([own.icon, own.color], ['rocket', 'terminal.ansiGreen']);
+  await ended();
+  // Another task doesn't use it, but the same one does.
+  const fresh = await run(1, 0);
+  assert.equal(fresh.replaces, undefined);
+  await terminal(h, 'title');
+  await ended();
+  const again = await run(0, 0);
+  assert.equal(again.replaces, own.id);
+  await ended();
+  assert.equal((await run(1, 0)).replaces, undefined);
+  await terminal(h, 'title');
+  await ended();
+  // Two of a group are side by side, and each uses the place of the one before.
+  const left = await run(2);
+  assert.equal(left.icon, 'beaker');
+  assert.equal(left.parentId, undefined);
+  const right = await run(3);
+  assert.equal(right.parentId, left.id);
+  exit(right.id);
+  await terminal(h, 'data');
+  await ended();
+  const next = await run(3);
+  assert.deepEqual([next.replaces, next.clear, next.parentId], [right.id, true, undefined]);
+  for (const { id } of [next, left]) {
+    exit(id);
+    await terminal(h, 'data');
+    await ended();
+    h.send({ type: 'terminal', id, op: 'input', text: 'x' });
+    assert.equal((await terminal(h, 'close')).id, id);
+  }
+  // Problems bring up a view.
+  const problem = Buffer.from('test.js:1:1: error: bad\r\n').toString('base64');
+  const loud = await run(4);
+  h.send({ type: 'terminal', id: loud.id, op: 'shellOutput', data: problem });
+  exit(loud.id);
+  await terminal(h, 'data');
+  await h.next('diagnostics');
+  const command = await h.next('nativeCommand');
+  assert.equal(command.id, 'workbench.actions.view.problems');
+  h.result(command);
+  await ended();
+  const silent = await run(5);
+  h.send({ type: 'terminal', id: silent.id, op: 'shellOutput', data: problem });
+  exit(silent.id);
+  await terminal(h, 'data');
+  assert.equal((await terminal(h, 'show')).id, silent.id);
   await h.stop();
 });
 

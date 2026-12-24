@@ -162,8 +162,8 @@ impl Workbench {
             "name": "", "cwd": "", "custom": true, "args": [], "env": {}, "strict": false,
         });
         let launch = serde_json::from_value(launch).ok()?;
-        let terminal =
-            Terminal::open_extension(&self.workspace.project.root(), &launch, None, w, cx).ok()?;
+        let root = self.workspace.project.root();
+        let terminal = Terminal::open_extension(&root, &launch, None, None, w, cx).ok()?;
         self.configure_terminal(&terminal, cx);
         let resized = cx.subscribe(&terminal, |app, terminal, event: &TerminalEvent, cx| {
             if let TerminalEvent::Resize { columns, .. } = event {

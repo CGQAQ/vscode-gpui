@@ -1163,6 +1163,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = task_commands::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TASK_LOOKS_PROBE").is_some() {
+        let launch = task_looks::launch(&root, &file);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
         let launch = replacement_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -2667,6 +2671,7 @@ mod tab_options_probe;
 mod tabs_probe;
 #[path = "smoke/task_commands.rs"]
 mod task_commands;
+mod task_looks;
 #[path = "smoke/terminal_commands.rs"]
 mod terminal_commands_probe;
 #[path = "smoke/terminal_environment.rs"]
@@ -4144,6 +4149,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TASK_COMMANDS_PROBE").is_some() {
         task_commands::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TASK_LOOKS_PROBE").is_some() {
+        task_looks::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REPLACEMENT_PROBE").is_some() {
@@ -6040,7 +6049,7 @@ async fn exercise(
                     && app.tasks.contains("Building dev")
                     && app
                         .active_terminal()
-                        .is_some_and(|t| t.read(cx).contents().contains("Building dev")));
+                        .is_some_and(|t| t.read(cx).all_text().contains("Building dev")));
                 draw(cx, "interactive-task");
                 view.read_with(cx, |app, _| assert_eq!(app.tasks.exit_code(), Some(7)));
             }
@@ -6080,7 +6089,7 @@ async fn exercise(
                 && app
                     .choices
                     .first()
-                    .is_some_and(|c| c.title == "Development" && c.detail == "dev (default)"));
+                    .is_some_and(|c| c.title == "Development: dev" && c.detail == "(Default)"));
             key(cx, "enter");
             wait_for!(|app: &Workbench, cx: &App| app.picker.is_some()
                 && app.query.read(cx).value().as_ref() == "sample");

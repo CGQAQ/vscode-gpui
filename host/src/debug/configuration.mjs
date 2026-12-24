@@ -1,7 +1,10 @@
 import { collectInputs } from '../configuration-inputs.mjs';
+import { homedir } from 'node:os';
 import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
-import { containingFolder, namedFolder } from '../workspace.mjs';
+import { containingFolder, firstFolder, namedFolder } from '../workspace.mjs';
+import { programPaths, unresolved } from '../tasks/configuration.mjs';
+import { hostTokens } from '../tasks/inputs.mjs';
 import { configurations, isSame, launchPath, optionsOf, platformOptions, targetOf, visible } from './choices.mjs';
 
 // DAP startDebugging reuses the requesting adapter. Apply platform overrides
@@ -14,19 +17,32 @@ export function childConfiguration(parent, args) {
   return { ...config, request, type: parent.type, name: config.name || parent.name };
 }
 
+const inFolder = /^(workspaceFolder|workspaceRoot|cwd|workspaceFolderBasename|workspaceRootFolderName|relativeFile|relativeFileDirname)(?::(.+))?$/;
+
+/** The variables that only the extension host can tell, such as those of settings and of the selection. */
+function asked(config) {
+  const texts = [];
+  (function visit(value) {
+    if (typeof value === 'string') texts.push(value);
+    else if (value && typeof value === 'object') Object.values(value).forEach(visit);
+  })(config);
+  return hostTokens(texts).filter(token => !inFolder.test(token.slice(2, -1)) && !/^\$\{file/.test(token));
+}
+
 function substitute(config, workspace, folder, file, inputs) {
   const fileRoot = file && containingFolder(workspace.folders, file)?.uri.fsPath;
   const vars = {
     file, fileBasename: file && basename(file), fileDirname: file && dirname(file),
     fileExtname: file && extname(file), fileBasenameNoExtension: file && basename(file, extname(file)),
     fileWorkspaceFolder: fileRoot, fileWorkspaceFolderBasename: fileRoot && basename(fileRoot),
-    pathSeparator: sep, '/': sep,
+    fileDirnameBasename: file && basename(dirname(file)),
+    pathSeparator: sep, '/': sep, userHome: homedir(), ...programPaths,
   };
   function variable(_, key) {
     if (inputs.has(key)) return inputs.get(key);
     if (key.startsWith('env:')) return process.env[key.slice(4)] ?? '';
     if (Object.hasOwn(vars, key) && vars[key] != null) return vars[key];
-    const scoped = /^(workspaceFolder|workspaceRoot|cwd|workspaceFolderBasename|workspaceRootFolderName|relativeFile|relativeFileDirname)(?::(.+))?$/.exec(key);
+    const scoped = inFolder.exec(key);
     if (scoped) {
       const [, kind, name] = scoped;
       // A .code-workspace launch is deliberately unscoped. Never silently
@@ -36,7 +52,7 @@ function substitute(config, workspace, folder, file, inputs) {
       if (kind === 'relativeFileDirname' && file) return root ? relative(root, dirname(file)) || '.' : dirname(file);
       if (root) return kind === 'workspaceFolderBasename' || kind === 'workspaceRootFolderName' ? basename(root) : root;
     }
-    throw new Error('Unavailable debug variable ' + key);
+    return unresolved(key, file, workspace.folders.length > 1);
   }
   function visit(value) {
     if (Array.isArray(value)) return value.map(visit);
@@ -85,7 +101,7 @@ function members({ compound, folder }, options, workspace) {
   return [...selected];
 }
 
-export function launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions, choices, chosen }) {
+export function launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, resolveVariables, activate, api, providers, sessions, choices, chosen }) {
   const { scopeLabel } = choices;
   return async ({ file, requested, folderUri, noDebug, startedByUser, wanted, browses, query }, token) => {
     const uri = URI.revive(folderUri);
@@ -201,6 +217,12 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
           name: config.name || type, cwd: base, source: [scopeLabel(folder), 'Debug configuration'].filter(Boolean).join(' · '),
         }),
       });
+      // A picker can take the focus, so the selection counts from before.
+      const tokens = asked(config);
+      if (tokens.length) {
+        const found = await resolveVariables(folder?.uri ?? firstFolder(workspace), tokens);
+        for (const [key, value] of found) values.set(key, value);
+      }
       if (!await resolveInputs(prompts, token)) return;
       config = substitute(config, workspace, folder, file, values);
       // A launch such as ${workspaceFolder}/app.js must match native breakpoint paths.

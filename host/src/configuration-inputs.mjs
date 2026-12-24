@@ -1,36 +1,57 @@
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { raceCancellation } from 'vs/base/common/async.js';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { replaceState } from './profile-files.mjs';
 
-function prompt(definition, kind) {
-  const { type, id, description, options, default: initial } = definition;
-  // Resolved arguments are visible in the native review and debugger.
-  if (definition.password) throw new Error('Password ' + kind + ' inputs are not supported: ' + id);
-  if (initial != null && typeof initial !== 'string') throw new Error('Invalid default for ' + kind + ' input ' + id);
+const sections = { task: 'tasks', debug: 'launch' };
+const missing = (id, type, name) => new Error(`Input variable '${id}' is of type '${type}' and must include '${name}'.`);
+
+function check({ type, id, options }) {
+  if (type === 'promptString') return;
+  if (type !== 'pickString') throw new Error(`Input variable '${id}' can only be of type 'promptString', 'pickString', or 'command'.`);
+  if (!Array.isArray(options)) throw missing(id, type, 'options');
+  if (!options.every(option => typeof (option?.value ?? option) === 'string')) throw missing(id, type, 'value');
+}
+
+/** The question for a value. What was the answer the last time comes before the usual one. */
+function question({ type, id, description, options, default: usual, password }, kind, last) {
   const message = {
     type: 'pick', title: (kind === 'debug' ? 'Debug' : 'Task') + ' input · ' + (typeof description === 'string' && description || id),
-    placeholder: id,
+    placeholder: id, options: { ignoreFocusOut: true },
   };
   if (type === 'promptString') {
-    message.initialValue = initial;
+    if (password) message.options.password = true;
+    message.initialValue = last ?? (typeof usual === 'string' ? usual : undefined);
     return { message, read: value => typeof value === 'string' ? value : undefined };
   }
-  if (type !== 'pickString') throw new Error('Unsupported ' + kind + ' input type for ' + id);
-  if (!Array.isArray(options) || !options.length) throw new Error('Expected choices for ' + kind + ' input ' + id);
-  const choices = options.map(option => {
-    if (typeof option === 'string') return { value: option };
-    if (typeof option?.value !== 'string' || (option.label != null && typeof option.label !== 'string')) {
-      throw new Error('Invalid choice for ' + kind + ' input ' + id);
-    }
-    return option;
-  });
-  // The native single-selection picker highlights the first item.
-  const preferred = choices.findIndex(option => option.value === initial);
-  if (preferred > 0) choices.unshift(...choices.splice(preferred, 1));
-  message.items = choices.map(({ value, label }, handle) => ({
-    handle, label: label || value,
-    description: [label && value, value === initial && '(default)'].filter(Boolean).join(' ') || undefined,
-  }));
+  const choices = [];
+  for (const option of options) {
+    const value = option.value ?? option, label = typeof option.label === 'string' && option.label;
+    const choice = { value, label: label ? label + ': ' + value : value, description: value === usual ? '(Default)' : undefined };
+    if (value === usual || value === (last ?? usual)) choices.unshift(choice);
+    else choices.push(choice);
+  }
+  message.items = choices.map(({ label, description }, handle) => ({ handle, label, description }));
   return { message, read: handle => Number.isInteger(handle) ? choices[handle]?.value : undefined };
+}
+
+/** The last answers in a workspace. Passwords are never among them. */
+export function lastAnswers(file) {
+  function read() {
+    try { return JSON.parse(readFileSync(file, 'utf8')).filter(entry => entry.length === 2 && entry.every(text => typeof text === 'string')); }
+    catch { return []; }
+  }
+  return {
+    get: key => read().find(([name]) => name === key)?.[1],
+    set(key, value) {
+      const others = read().filter(([name]) => name !== key);
+      try {
+        mkdirSync(dirname(file), { recursive: true });
+        replaceState(file, [...others, [key, value]].slice(-5));
+      } catch {}
+    },
+  };
 }
 
 // Launch configurations can contain nested arrays and objects. The task
@@ -45,7 +66,8 @@ function* references(value) {
 
 // Validate every referenced definition before opening a picker or running
 // any command. Substitution is a separate pass, so answers remain literal.
-export function collectInputs(config, { kind, definitions, values, prompts, review, aliases }) {
+// The names of passwords go into `secrets`.
+export function collectInputs(config, { kind, definitions, values, prompts, review, aliases, secrets }) {
   const variables = new Set(references(config));
   for (const variable of variables) {
     const key = variable.slice(2, -1);
@@ -59,19 +81,24 @@ export function collectInputs(config, { kind, definitions, values, prompts, revi
       definition = { id, type: 'command', command, args: kind === 'debug' ? config : [...variables] };
     } else if (key.startsWith('input:')) {
       const id = key.slice(6);
-      const matches = Array.isArray(definitions) ? definitions.filter(item => item?.id === id) : [];
-      if (!id || matches.length !== 1) {
-        throw new Error((matches.length ? 'Ambiguous' : 'Unknown') + ' ' + kind + ' input ' + id);
+      if (!Array.isArray(definitions)) {
+        throw new Error(`Variable '${id}' must be defined in an 'inputs' section of the debug or task configuration.`);
       }
-      definition = matches[0];
+      // The last one counts if several have the name.
+      definition = definitions.findLast(item => item?.id === id);
+      if (!id || !definition) {
+        throw new Error(`Undefined input variable '${id}' encountered. Remove or define '${id}' to continue.`);
+      }
     } else continue;
     values.set(key, undefined);
     if (definition.type !== 'command') {
-      prompts.push({ ...prompt(definition, kind), values, key });
+      check(definition);
+      if (definition.type === 'promptString' && definition.password) secrets?.add(key);
+      prompts.push({ definition, kind, values, key });
       continue;
     }
     const { command, args, id } = definition;
-    if (definition.password || !id || typeof command !== 'string' || !command.trim() || /[\x00-\x1f]/.test(command)) {
+    if (!id || typeof command !== 'string' || !command.trim() || /[\x00-\x1f]/.test(command)) {
       throw new Error('Command ' + kind + ' input requires a command ID: ' + id);
     }
     // Snapshot the exact argument displayed in the trusted native panel.
@@ -87,18 +114,23 @@ export function collectInputs(config, { kind, definitions, values, prompts, revi
 
 // Cancelling a wait cannot undo extension code already run. Bind cancellation
 // to this approval ID so a late click can never cancel a later task or session.
-export function createInputResolver({ request, execute, send }) {
+export function createInputResolver({ request, execute, send, answers }) {
   const pending = new Map();
   async function resolve(prompts, token) {
-    for (const { message, read, command, argument, values, key } of prompts) {
-      const reply = await request(message, token);
-      if (!reply.ok || token.isCancellationRequested) return false;
-      if (!command) {
+    for (const { definition, kind, message, command, argument, values, key } of prompts) {
+      if (definition) {
+        const name = sections[kind] + '.' + definition.id, open = !(definition.type === 'promptString' && definition.password);
+        const { message, read } = question(definition, kind, open ? answers?.get(name) : undefined);
+        const reply = await request(message, token);
+        if (!reply.ok || token.isCancellationRequested) return false;
         const value = read(reply.value);
         if (typeof value !== 'string') return false;
         values.set(key, value);
+        if (open) answers?.set(name, value);
         continue;
       }
+      const reply = await request(message, token);
+      if (!reply.ok || token.isCancellationRequested) return false;
       if (reply.value !== true) return false;
       const id = reply.requestId;
       const source = new CancellationTokenSource(token);

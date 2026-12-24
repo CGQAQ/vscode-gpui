@@ -40,15 +40,22 @@ pub type Selected = (Range<Spot>, bool);
 impl gpui::EventEmitter<TerminalEvent> for Terminal {}
 
 impl Terminal {
+    /// `old` is what the terminal showed that this one replaces.
     pub fn open_extension(
         workspace: &Path,
         config: &Launch,
         scripts: Option<&integration::Scripts>,
+        old: Option<Past>,
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Entity<Self>> {
         let cwd = workspace.join(&config.cwd);
-        let size = PtySize::default();
+        let size = old.as_ref().map(Past::size).unwrap_or_default();
+        let mut text = match old {
+            Some(old) if !config.clear && !old.text.is_empty() => old.text + "\r\n\r\n",
+            _ => String::new(),
+        };
+        text += config.message.as_deref().unwrap_or_default();
         let (mut kind, mut run) = (Shell::default(), None);
         let mut program = program::Program::default();
         let mut loaded = false;
@@ -56,12 +63,10 @@ impl Terminal {
             // An extension pseudoterminal has no underlying shell or PTY. Feed
             // its output into the same VT parser used by the local session.
             let (input, _) = mpsc::channel();
-            let parser = Arc::new(Mutex::new(Buffer::new(
-                size.rows,
-                size.cols,
-                HISTORY,
-                input.clone(),
-            )));
+            let lines = HISTORY.max(text.matches('\n').count());
+            let mut parser = Buffer::new(size.rows, size.cols, lines, input.clone());
+            parser.process(text.as_bytes());
+            let parser = Arc::new(Mutex::new(parser));
             (
                 Session {
                     task: config.task,
@@ -112,13 +117,10 @@ impl Terminal {
                 true => OutputStream::Required,
                 false => OutputStream::events(config.data_events),
             };
-            let (session, changed) = Session::spawn(&cwd, size, command, stream)?;
+            let (session, changed) = Session::spawn_below(&text, &cwd, size, command, stream)?;
             (session, Some(changed))
         };
         session.task = config.task;
-        if let Some(text) = &config.message {
-            session.parser.lock().unwrap().process(text.as_bytes());
-        }
         let terminal = Self::from_session(None, session, changed, window, cx);
         terminal.update(cx, |term, _| {
             (term.shell, term.run) = (kind, run);
@@ -202,8 +204,14 @@ impl Terminal {
         cx.notify();
     }
 
+    /// A task that is done. The next key belongs to the host, which closes
+    /// the terminal.
+    pub(super) fn is_over(&self) -> bool {
+        self.process_task() && !self.session.is_debug() && self.session.child.is_none()
+    }
+
     pub fn write_data(&mut self, text: &str, cx: &mut Context<Self>) {
-        if self.session.master.is_none() {
+        if self.session.master.is_none() || self.is_over() {
             self.show_data(text, cx);
         }
     }

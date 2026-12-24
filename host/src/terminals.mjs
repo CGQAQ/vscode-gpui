@@ -1,4 +1,5 @@
 import { completeCustomTerminal, createTaskTerminals } from './tasks/terminals.mjs';
+import { taskFolder } from './tasks/configuration.mjs';
 import { targetColumn } from './tabs.mjs';
 import { ProcessPropertyType, TerminalExitReason as Reason, TerminalLocation } from 'vs/platform/terminal/common/terminal.js';
 import { randomUUID } from 'node:crypto';
@@ -325,7 +326,9 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
 
   return {
     task,
-    desktopTask: taskTerminals && createTaskTerminals({ allocate, api, close, emit, start, input, reason: Reason }),
+    desktopTask: taskTerminals && createTaskTerminals({ allocate, api, close, emit, start, input, reason: Reason,
+      showProblems: () => dispatch(execute('workbench.actions.view.problems')),
+      folderOf: task => workspace.configuration || workspace.folders.length > 1 ? taskFolder(task, workspace)?.name : undefined }),
     refreshCompletions: completions.refresh,
     refreshEnvironment: environment.refresh,
     /** What extensions said about the environment the last time. */
@@ -405,6 +408,10 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
           return term.finish?.(event.code, term.stopping !== undefined, event.error);
         }
         if (op === 'pid' && !term.finished) await term.processId(event.pid);
+        if (op === 'input' && (term.finished || !term.custom)) {
+          // Any key closes the terminal of a task that is done.
+          return term.finished ? close(term, Reason.Process) : undefined;
+        }
       }
       if (op === 'shellOutput') {
         if (term.finished || term.custom || typeof event.data !== 'string') return;

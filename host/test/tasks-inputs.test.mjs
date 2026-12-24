@@ -60,7 +60,7 @@ test('Task inputs are shared across dependencies and fully resolved before any c
   h.result(await h.next('pick'), process.execPath);
   const pick = await h.next('pick');
   assert.deepEqual(pick.items, [
-    { handle: 0, label: 'Development', description: 'dev (default)' }, { handle: 1, label: 'prod' },
+    { handle: 0, label: 'Development: dev', description: '(Default)' }, { handle: 1, label: 'prod' },
   ]);
   h.result(pick, 0);
   const first = await h.next('taskConfirm');
@@ -118,7 +118,8 @@ test('Task input definitions belong to their folder or workspace file, including
   for (const [index, value] of ['App', 'Library', 'shared'].entries()) {
     await choose(h, index);
     const input = await h.next('pick');
-    assert.equal(input.initialValue, value);
+    // Folders share the last answer to a question with the same name.
+    assert.equal(input.initialValue, ['App', 'App', 'Library'][index]);
     h.result(input, value);
     const review = await h.next('taskConfirm');
     assert.equal(review.command.at(-1), value);
@@ -128,15 +129,15 @@ test('Task input definitions belong to their folder or workspace file, including
   await h.stop();
 });
 
-test('Password, malformed command, unknown and duplicate inputs fail before any prompt or review', async t => {
+test('Malformed and unknown inputs fail before any prompt or review, and the last one of several counts', async t => {
   const p = project(t);
-  const bad = ['secret', 'execute', 'missing', 'duplicate'];
-  configure(p.root, [...bad.map(id => echo(id, '${input:text}', '${input:' + id + '}')), echo('ok', 'ok')], [
-    text, { ...text, id: 'secret', password: true }, { id: 'execute', type: 'command', command: '' },
-    { ...text, id: 'duplicate' }, { ...text, id: 'duplicate' },
+  const bad = ['execute', 'missing', 'empty', 'odd'];
+  configure(p.root, [...bad.map(id => echo(id, '${input:text}', '${input:' + id + '}')), echo('ok', 'ok'), echo('twice', '${input:twice}')], [
+    text, { id: 'execute', type: 'command', command: '' }, { id: 'empty', type: 'pickString' }, { id: 'odd', type: 'number' },
+    { ...text, id: 'twice', default: 'first' }, { ...text, id: 'twice', default: 'second' },
   ]);
   const h = await launch(t, p);
-  for (const [i, expected] of [/Password/, /Command/, /Unknown/, /Ambiguous/].entries()) {
+  for (const [i, expected] of [/requires a command ID/, /Undefined input variable 'missing' encountered/, /must include 'options'/, /can only be of type/].entries()) {
     await choose(h, i);
     assert.match((await h.next('error')).text, expected);
   }
@@ -144,13 +145,43 @@ test('Password, malformed command, unknown and duplicate inputs fail before any 
   const review = await h.next('taskConfirm');
   assert.equal(review.name, 'ok');
   h.result(review, false);
-  await h.stop(/Error: (?:Password|Command|Unknown|Ambiguous) task input[^\n]*/g);
+  await choose(h, bad.length + 1);
+  const twice = await h.next('pick');
+  assert.equal(twice.initialValue, 'second');
+  h.result(twice, undefined, false);
+  await h.stop(/Error: (?:Command task input|Undefined input variable|Input variable)[^\n]*/g);
+});
+
+test('Passwords are typed out of sight, and only the program sees them', async t => {
+  const p = project(t);
+  const secret = { id: 'secret', type: 'promptString', description: 'Token', password: true };
+  configure(p.root, [{ ...echo('login', '--token=${input:secret}', '${input:text}'), options: { env: { TOKEN: '${input:secret}' } } }], [secret, text]);
+  const h = await launch(t, p);
+  for (const initial of ['hello', 'user']) {
+    await choose(h);
+    const prompt = await h.next('pick');
+    assert.equal(prompt.options.password, true);
+    assert.equal(prompt.initialValue, undefined);
+    h.result(prompt, 'pa ss');
+    // Another answer is there again the next time.
+    const open = await h.next('pick');
+    assert.equal(open.options.password, undefined);
+    assert.equal(open.initialValue, initial);
+    h.result(open, 'user');
+    const review = await h.next('taskConfirm');
+    assert.deepEqual(review.command.slice(-2), ['--token=${input:secret}', 'user']);
+    assert.doesNotMatch(JSON.stringify(review), /pa ss/);
+    h.result(review, true);
+    assert.deepEqual(JSON.parse(await finish(h)), ['--token=pa ss', 'user']);
+  }
+  await h.stop();
 });
 
 test('Shell task arguments keep input text literal in the review and executed command', async t => {
   const p = project(t);
   const value = "a 'quoted' option $(echo surprise) & two";
-  const shell = { ...echo('Shell', { value: '${input:text}', quoting: 'strong' }), type: 'shell' };
+  const { args, ...task } = echo('Shell', '${input:text}');
+  const shell = { ...task, type: 'shell', args: args.map(value => ({ value, quoting: 'strong' })) };
   if (process.platform !== 'win32') shell.options = { shell: { executable: '/bin/sh' } };
   configure(p.root, [shell], [text]);
   const h = await launch(t, p);
@@ -291,15 +322,15 @@ test('Debug inputs come from the selected folder, cancel cleanly, and resolve be
   writeFileSync(file, JSON.stringify({ folders }));
   p.env = { CODE_GPUI_WORKSPACE_FOLDERS: JSON.stringify(folders), CODE_GPUI_WORKSPACE_FILE: file };
   const h = await launch(t, p, resolve('test/inline-debug'), inputExtension);
-  async function start() {
+  async function start(last = 'Library') {
     h.command('inline.startTaskLaunch');
     h.result(await h.next('pick'), 0);
     const pick = await h.next('pick');
     assert.match(pick.title, /Debug input · Target/);
-    assert.equal(pick.items[0].label, 'Development');
+    assert.equal(pick.items[0].label, 'Development: dev');
     h.result(pick, 0);
     const prompt = await h.next('pick');
-    assert.equal(prompt.initialValue, 'Library');
+    assert.equal(prompt.initialValue, last);
     h.result(prompt, '${input:target}');
     return h.next('taskConfirm');
   }
@@ -308,7 +339,7 @@ test('Debug inputs come from the selected folder, cancel cleanly, and resolve be
   assert.deepEqual((await h.next('task')).event, { op: 'dismissReview', id: stale.requestId });
   h.result(stale, true);
   assert.deepEqual(await h.message(), { started: false, active: false });
-  const review = await start();
+  const review = await start('${input:target}');
   assert.deepEqual(review.command, ['input.value', JSON.stringify({ value: 'Library' })]);
   assert.equal(review.cwd, folders[1].path);
   h.result(review, true);

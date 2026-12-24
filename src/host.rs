@@ -3075,6 +3075,8 @@ impl Host {
             }
         }
         command.env("CODE_GPUI_TASK_TERMINALS", "1");
+        // For ${execPath} in tasks and launch configurations.
+        command.env("CODE_GPUI_EXECUTABLE", &exe);
         command.env(
             "CODE_GPUI_NATIVE_POWER",
             if cfg!(any(windows, target_os = "macos")) {

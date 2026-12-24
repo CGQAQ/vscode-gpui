@@ -101,7 +101,7 @@ import { createLanguageLookup } from './language-lookup.mjs';
 import { createReviewComments } from './review-comments.mjs';
 import { RUN, runCommands } from './run-commands.mjs';
 import { createGitExtension } from './git-extension.mjs';
-import { createInputResolver } from './configuration-inputs.mjs';
+import { createInputResolver, lastAnswers } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
 import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
@@ -356,7 +356,8 @@ const terminals = createTerminals({
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
   report, activate, request, extensions: starters, storage,
 });
-const inputs = createInputResolver({ request, execute, send });
+const inputs = createInputResolver({ request, execute, send,
+  answers: lastAnswers(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'inputs.json')) });
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: starters,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, userFile: process.env.CODE_GPUI_USER_TASKS || join(dataDir, 'tasks.json'), send, request, report, dispatch, ui,
@@ -369,7 +370,7 @@ const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, dif
 const testing = createTesting({ ext, activate, send, dispatch, request, menus, storage, execute, choose: ui.choose });
 const debug = createDebug({
   ext, init: { ...init, extensions: { ...init.extensions, allExtensions: starters } }, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
-  resolveInputs: inputs.resolve, runDebugTask: tasks.runDebugTask,
+  resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask,
   saveAll: () => saves.$saveAll(false),
   async saveDraft() {
     const tab = tabs.active(), doc = docs.activeDocument();

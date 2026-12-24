@@ -8,7 +8,7 @@ The **Tasks** panel previews the executable and arguments, working directory and
 
 On the desktop, each approved process or shell task runs in a real terminal. Click its pane to type, paste, resize or send **Ctrl+C**. Extension pseudoterminals receive keyboard input and resize events too. Closing a running task terminal cancels that task. Parallel steps have separate terminals. The **Tasks** panel combines the log for the whole group, and problem matchers read the same output.
 
-Use `presentation.focus` to focus a task terminal automatically. `presentation.reveal` accepts `always`, `silent` (show on nonzero exit) and `never`. The next shared run replaces a completed shared terminal with a fresh pane. Set `presentation.panel` to `dedicated` to replace only that task’s pane, or `new` to keep previous runs. The workbench retains up to 32 completed task panes. Set `presentation.close` to close the pane on exit.
+[Decide how its terminal looks](#decide-how-the-terminal-of-a-task-looks) with `presentation` and `icon`. The workbench retains up to 32 completed task panes.
 
 Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, and click **Stop** or run **Tasks: Terminate Task** to cancel. The same panel is available from **Tasks: Show Task Output**.
 
@@ -36,6 +36,8 @@ If a project has a task with the same name, `dependsOn` and launch configuration
 
 Put a task into a group with `"group": "build"`, `"test"`, `"clean"` or `"rebuild"`. **Tasks: Run Build Task**, **Run Test Task**, **Run Clean Task** and **Run Rebuild Task** list the tasks of their group. A default task of the group goes straight to its review.
 
+A default can count for some files only. With `"group": { "kind": "build", "isDefault": "**/*.cpp" }` on one task and `"**/*.ts"` on another, **Tasks: Run Build Task** takes the one for the file in front.
+
 ## Review folder-open tasks
 
 Set `"runOptions": { "runOn": "folderOpen" }` on a task in a local folder or saved workspace configuration. When you open a trusted workspace, the Tasks panel offers these tasks for review. Use **Tasks: Manage Automatic Tasks** to review or skip a task, skip all pending tasks in this window or turn off prompts across workspaces.
@@ -44,13 +46,36 @@ Choosing **Review** shows the normal execution approval for the selected task. C
 
 Set `"task.allowAutomaticTasks": "off"` in user settings to suppress prompts globally. The `"on"` setting enables prompts and still requires approval. Discovery offers up to 256 tasks. Provider tasks need a local configuration entry.
 
+## Decide how the terminal of a task looks
+
+A terminal begins with the command that it runs. Once the task is done, it says how a task failed and stays until you press a key in it. The next task goes on below the text of the last one. Change this with `presentation` in a task, or at the top of the file for all of them.
+
+| Property | What it does |
+| --- | --- |
+| `reveal` | `always` shows the terminal, `never` leaves the panel as it is. `silent` shows it only if the task fails or a problem matcher finds an error. |
+| `revealProblems` | `always` shows **Problems** when the task starts, `onProblem` when a matcher finds something. The usual `never` does not. |
+| `focus` | The terminal takes the keyboard. |
+| `echo` | `false` leaves out the line with the command. |
+| `showReuseMessage` | `false` leaves out the line about the next key. A key still closes the terminal. |
+| `panel` | `shared` uses the terminal of any task that is done, `dedicated` only that of the same task. `new` gets a new one each time. |
+| `clear` | Begins with an empty terminal. |
+| `group` | Tasks with the same text here run side by side. |
+| `close` | Closes the terminal when the task ends. |
+| `preserveTerminalName` | The name of the terminal stays the name of the task, without how it ended. |
+
+`"icon": { "id": "rocket", "color": "terminal.ansiGreen" }` gives the terminal of a task an icon and a color.
+
 ## Run tasks together
 
 Use **Tasks: Run Task** again while a build or watcher is running. Each run has its own approvals, output, exit status and terminal. If another request arrives while you are reading a command, the current review stays on screen. Use the selector in the Tasks panel to switch between pending reviews, running tasks and recent results. Each entry includes its run number and source.
 
 **Tasks: Show Running Tasks** lists active runs. Choose **Tasks: Terminate Task** to stop one, or **Tasks: Terminate All Tasks** to stop all groups, including pending reviews and debugger watches. **Tasks: Restart All Running Tasks** requests fresh approvals for standalone tasks. Debugger watches belong to their own launch and finish independently.
 
-By default you can run one instance of each root task at a time. To allow two copies of the same task, add `"runOptions": { "instanceLimit": 2 }` to its definition. Pending reviews reserve slots too. A dependency shared by two independently reviewed groups runs separately in each group.
+By default you can run one instance of each root task at a time. To allow two copies of the same task, add `"runOptions": { "instanceLimit": 2 }` to its definition. Pending reviews reserve slots too.
+
+If all of them are in use, you can choose which one to end, so that the task starts again. `"instancePolicy"` in `runOptions` decides in advance: `terminateNewest`, `terminateOldest`, `warn` for a message, or `silent` for nothing. The usual one is `prompt`.
+
+A dependency shared by two independently reviewed groups runs separately in each group.
 
 ## Repeat a task
 
@@ -58,7 +83,7 @@ Choose **Tasks: Rerun Last Task** to repeat the last standalone task or group st
 
 Press **Ctrl+Shift+R** in the terminal of a task to run that task again, even if you started others since. A task that still runs ends first. If the terminal belongs to a group of tasks, the whole group runs again.
 
-The workbench fetches configured and provider tasks again in the original folder. If the task is missing or ambiguous, select it again. For tasks created directly by an extension, the original execution definition supplies the next plan. Inputs and approvals are always requested again, including when `reevaluateOnRerun` is false.
+The workbench fetches configured and provider tasks again in the original folder. If the task is missing or ambiguous, select it again. For tasks created directly by an extension, the original execution definition supplies the next plan. You approve each run. Inputs are asked again, too, with your last answer. With `"runOptions": { "reevaluateOnRerun": false }` the task runs with the same values as before, without questions. If its command changed in the file, the questions come again.
 
 To restart a particular task from the keyboard, add a binding like this to your user `keybindings.json`. Replace `Watch` with the exact label. The shortcut leaves a different running task alone.
 
@@ -145,7 +170,13 @@ Use `promptString` for text or `pickString` for a list. In `.vscode/tasks.json`,
 }
 ```
 
-Each input is requested once per configuration per run, including dependencies. **Escape** cancels the run. Check the resolved command and arguments in **Tasks** before approving. Enter only non-sensitive text because arguments appear in the review panel.
+Each input is requested once per configuration per run, including dependencies. **Escape** cancels the run. The next time, the question begins with your last answer. Check the resolved command and arguments in **Tasks** before approving.
+
+Add `"password": true` to a `promptString` to hide what you type. The review, the log and the terminal show `${input:…}` in place of a password, and nobody keeps it for the next time. The program gets the password in its arguments or variables, and other programs of yours can see those.
+
+### Variables
+
+Tasks and launch configurations know the variables of VS Code, among them `${workspaceFolder}`, `${file}` with its parts, `${lineNumber}`, `${columnNumber}`, `${selectedText}`, `${userHome}`, `${env:NAME}`, `${config:editor.fontSize}`, `${extensionInstallFolder:publisher.name}` and `${execPath}`. One with another name stays as it is, so that a shell can read it.
 
 ### Get a value from an extension
 
@@ -216,6 +247,10 @@ Use directory paths inside the workspace. The lookup skips symlinks, visits dire
 
 Running the task again clears its previous findings and leaves unrelated diagnostics intact. The panel accepts up to 8 matchers and 256 findings per run. It bounds retained output and regex evaluation time. Very long lines or bursts can be skipped.
 
+## Quotes in arguments
+
+A shell task can have its arguments in `args`. One with a blank gets the strong quotes of the shell, `'` for Bash and PowerShell and `"` for the Command Prompt. To decide yourself, write `{ "value": "a $b", "quoting": "weak" }`. `escape` puts the escape character of the shell before each special one, `strong` keeps the text as it is, and in `weak` quotes the shell still fills in variables. For a shell that Code GPUI does not know, describe the quotes in `options.shell.quoting`.
+
 ## Choose the shell for tasks
 
 Shell tasks that don't name a shell of their own run in the one of `terminal.integrated.automationProfile.windows`, `.osx` or `.linux` in your user settings:
@@ -238,7 +273,7 @@ Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or
 
 - Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, platform overrides, environment, working directory, shell choice and common workspace, environment and active-file variables. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
 - The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. Each group has a separate plain-text log with up to 2,000 lines and 1 MiB of text. The panel retains up to 16 finished runs. High-volume output may be truncated.
-- Password configuration inputs are unavailable. The desktop PTY combines stdout and stderr. A standalone host without a desktop terminal uses separate output pipes and closed stdin.
+- `promptOnClose` has no effect. A window [asks about running terminals](terminal.md) in any case. The desktop PTY combines stdout and stderr. A standalone host without a desktop terminal uses separate output pipes and closed stdin.
 - Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host, but gets the variables that extensions [add to shells](terminal.md#choose-the-shell-and-its-environment). Contributed profiles, links in extension terminals and environment collections are supported. Collections are not kept after the host ends, so an extension has to set them each time it starts. Extensions can split a terminal beside a parent terminal or the active pane.
 
 Only load trusted extensions. Task approval applies to the tasks API. Extensions can also start their own processes and terminals with your account's permissions. Closing the workbench or restarting its host ends the current task and extension terminals.

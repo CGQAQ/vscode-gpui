@@ -105,6 +105,11 @@ pub struct Launch {
     #[serde(skip)]
     pub bare: bool,
     pub message: Option<String>,
+    /// The terminal of a task that is done. This one takes its place, below
+    /// its text or without it.
+    pub replaces: Option<u64>,
+    #[serde(default)]
+    pub clear: bool,
     #[serde(default, rename = "linkProvider")]
     pub link_provider: bool,
     pub completions: Option<CompletionOptions>,

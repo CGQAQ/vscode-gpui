@@ -109,7 +109,10 @@ test('same-task concurrent runs count pending reviews and keep independent live 
   const pending = await review('Watch');
   run(h, 'Watch');
   await next(h, 'reveal', pending.run);
-  assert.match((await h.next('error')).text, /instance limit \(2\)/);
+  const full = await h.next('pick');
+  assert.equal(full.placeholder, 'Select an instance to terminate');
+  assert.deepEqual(full.items.map(item => item.description), ['#1', '#2']);
+  h.result(full, undefined, false);
   const b = await start(pending);
   output(h, b.id, 'b.c:1:1: warning: second');
   await next(h, 'output', b.run);
@@ -122,7 +125,42 @@ test('same-task concurrent runs count pending reviews and keep independent live 
   assert.deepEqual(await diagnostics(), ['latest', 'second']);
   await finish(c, false);
   await finish(b, false);
-  await h.stop(/Error: Task .* has reached its instance limit .*/);
+  await h.stop();
+});
+
+test('a task whose runs are all in use ends one of them, says so, or does nothing', async t => {
+  const task = (label, instancePolicy, instanceLimit) => ({ label, runOptions: { instancePolicy, instanceLimit } });
+  const { h, review, start, finish } = await setup(t, [
+    task('Newest', 'terminateNewest', 2), task('Oldest', 'terminateOldest', 2), task('Warn', 'warn'), task('Silent', 'silent'), task('Ask'),
+  ]);
+  for (const [name, index] of [['Newest', 1], ['Oldest', 0]]) {
+    const jobs = [await start(await review(name)), await start(await review(name))];
+    run(h, name);
+    await next(h, 'reveal', jobs[1].run);
+    assert.equal(await pane(h, 'stopTask'), jobs[index].id);
+    await finish(jobs[index], true);
+    const again = await start(await h.next('taskConfirm'));
+    await finish(again, false);
+    await finish(jobs[1 - index], false);
+  }
+  const warn = await start(await review('Warn'));
+  run(h, 'Warn');
+  await next(h, 'reveal', warn.run);
+  assert.equal((await h.next('message')).text, 'The instance limit for this task has been reached.');
+  await finish(warn, false);
+  const silent = await start(await review('Silent'));
+  run(h, 'Silent');
+  await next(h, 'reveal', silent.run);
+  await finish(silent, false);
+  // A review makes room, too.
+  const asked = await review('Ask');
+  run(h, 'Ask');
+  await next(h, 'reveal', asked.run);
+  h.result(await h.next('pick'), 0);
+  assert.equal((await next(h, 'dismissReview')).id, asked.requestId);
+  await next(h, 'ended', asked.run);
+  await finish(await start(await h.next('taskConfirm')), false);
+  await h.stop();
 });
 
 test('targeted restart re-fetches its own task and restarting all standalone tasks asks for fresh approvals', async t => {

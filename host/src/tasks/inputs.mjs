@@ -18,34 +18,55 @@ function inputFields(execution) {
   return fields;
 }
 
+// These come from the plan of the task, or from an answer.
+const known = new Set(['input', 'command', 'env', 'workspaceFolder', 'workspaceRoot', 'workspaceFolderBasename', 'userHome',
+  'pathSeparator', '/', 'execPath', 'execInstallFolder', 'file', 'fileWorkspaceFolder', 'relativeFile', 'fileDirname', 'fileBasename', 'fileExtname',
+  'fileBasenameNoExtension']);
+const scoped = new Set(['workspaceFolder', 'workspaceRoot', 'workspaceFolderBasename', 'input', 'command', 'env']);
+
+/** The variables in some texts that only the extension host can tell. */
+export function hostTokens(fields) {
+  const tokens = new Set();
+  for (const field of fields) {
+    if (typeof field !== 'string') continue;
+    for (const [token, name, colon] of field.matchAll(/\$\{([^}:]+)(:)?[^}]*}/g)) {
+      if (!known.has(name) || colon && !scoped.has(name)) tokens.add(token);
+    }
+  }
+  return [...tokens];
+}
+
 // Snapshot editor and scoped configuration variables before an input
 // command can change focus. Never expand variables inside a user's answer.
-const hostVariables = new Set(['selectedText', 'lineNumber', 'columnNumber', 'config', 'extensionInstallFolder',
-  'fileDirnameBasename', 'fileWorkspaceFolderBasename', 'relativeFileDirname', 'cwd', 'workspaceRootFolderName']);
-
 export async function taskInputs(jobs, review, resolveVariables) {
   // Jobs share answers only within their own parsed configuration and run.
-  const answers = new Map(), variables = new Map();
+  const answers = new Map(), variables = new Map(), secrets = new Map();
   const prompts = [];
   for (const { execution: { task } } of jobs) {
     const definitions = task[inputDefinitions];
-    if (!answers.has(definitions)) answers.set(definitions, new Map());
+    if (!answers.has(definitions)) {
+      answers.set(definitions, new Map());
+      secrets.set(definitions, new Set());
+    }
     const values = answers.get(definitions);
     const fields = inputFields(task.execution);
     collectInputs(fields, {
-      definitions, values, prompts, kind: 'task', review: () => review(task),
+      definitions, values, prompts, kind: 'task', review: () => review(task), secrets: secrets.get(definitions),
     });
-    const tokens = new Set();
-    for (const field of fields) {
-      if (typeof field !== 'string') continue;
-      for (const [token, name] of field.matchAll(/\$\{([^}:]+)(?::[^}]*)?}/g)) {
-        if (hostVariables.has(name)) tokens.add(token);
-      }
-    }
-    if (tokens.size) variables.set(task, await resolveVariables(task, [...tokens]));
+    const tokens = hostTokens(fields);
+    if (tokens.length) variables.set(task, await resolveVariables(task, tokens));
   }
-  return { prompts, values(task) {
+  function values(task) {
     const values = answers.get(task[inputDefinitions]);
     return variables.has(task) ? new Map([...values, ...variables.get(task)]) : values;
-  } };
+  }
+  return {
+    prompts, values,
+    /** The same without passwords, for everything that people see. Nothing if there are none. */
+    shown(task) {
+      const hidden = secrets.get(task[inputDefinitions]);
+      if (!hidden.size) return;
+      return new Map([...values(task)].map(([key, value]) => [key, hidden.has(key) ? '${' + key + '}' : value]));
+    },
+  };
 }

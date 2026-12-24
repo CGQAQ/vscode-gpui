@@ -587,6 +587,30 @@ impl Workbench {
         ids.any(|id| !matches!(id, Id::Shell(_)))
     }
 
+    /// A task runs again in the place of the terminal of an earlier one.
+    fn replace_terminal(
+        &mut self,
+        old: Id,
+        new: Id,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.terminals.layout.replace(old, new) {
+            return false;
+        }
+        if self.terminals.list.at == Some(old) {
+            self.terminals.list.at = Some(new);
+        }
+        let pane = self.terminals.panes.remove(&old);
+        if pane.is_some_and(|pane| pane.terminal.read(cx).owns_focus(window, cx)) {
+            let handle = self.terminals.panes[&new].terminal.focus_handle(cx);
+            window.focus(&handle, cx);
+        }
+        self.sync_terminal_selection();
+        cx.notify();
+        true
+    }
+
     pub(super) fn drop_extension_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.terminals.reviews.clear();
         let ids: Vec<_> = self
@@ -623,12 +647,16 @@ impl Workbench {
                     }
                 }
                 self.localize(&mut config);
+                let replaced = config.replaces.map(Id::Extension);
+                let old = replaced.and_then(|id| self.terminals.panes.get(&id));
+                let old = old.map(|pane| pane.terminal.read(cx).past(usize::MAX));
                 config.bare = !config.task && self.terminal_setting("inheritEnv") == false;
                 let scripts = self.shell_scripts();
                 let terminal = match Terminal::open_extension(
                     &self.workspace.root,
                     &config,
                     scripts.as_ref(),
+                    old,
                     window,
                     cx,
                 ) {
@@ -702,7 +730,9 @@ impl Workbench {
                     },
                     cx,
                 );
-                if let Some(place) = now {
+                let replaces = now.is_some()
+                    && replaced.is_some_and(|old| self.replace_terminal(old, key, window, cx));
+                if let Some(place) = now.filter(|_| !replaces) {
                     self.place_terminal(key, place, window, cx);
                 }
                 self.sync_terminal_selection();

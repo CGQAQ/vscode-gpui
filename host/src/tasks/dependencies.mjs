@@ -72,10 +72,12 @@ export async function preparePlans(group, workspace, file, matchers, inputs, sys
   for (const job of group.ordered) {
     const { task } = job.execution;
     if (!task.compound) {
-      job.plan = plan(task, workspace, file, inputs(task), shell);
+      job.plan = job.earlier ?? plan(task, workspace, file, inputs.values(task), shell, inputs.shown(task));
       if (task.execution?.process != null) {
+        const { executable, shown } = job.plan;
         await systems.resolveExecutable(taskFolder(task, workspace)?.uri ?? firstFolder(workspace), job.plan);
         if (group.cancelled) return;
+        if (shown?.executable === executable) shown.executable = job.plan.executable;
       }
       job.matcher = matchers(task, job.plan.cwd);
       group.reviews.push(job);

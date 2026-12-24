@@ -5,10 +5,12 @@ import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
-import { automation, folderOrigin, taskFolder, unchanged, workspaceTasks } from './configuration.mjs';
-import { containingFolder, firstFolder } from '../workspace.mjs';
+import { automation, folderOrigin, taskFolder, unchanged, visiblePlan, workspaceTasks } from './configuration.mjs';
+import { firstFolder } from '../workspace.mjs';
 import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
+import { limitOf, runToEnd } from './limits.mjs';
+import { defaultTasks } from './defaults.mjs';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 import { localProgressId } from '../ui-native.mjs';
@@ -112,27 +114,40 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   }
 
   // Reserve before opening any prompts. Identical labels from other folders
-  // and provider definitions with different parameters are independent.
-  function reserve(group) {
-    const task = group.execution.task;
-    const limit = task.runOptions?.instanceLimit ?? 1;
-    if (!Number.isSafeInteger(limit) || limit < 1) throw new Error('Invalid instanceLimit on ' + task.name);
+  // and provider definitions with different parameters are independent. Tells
+  // if the task has a place, which can take the end of another run.
+  async function reserve(group, folderToken) {
+    const task = group.execution.task, limit = limitOf(task), started = generation;
     group.identity = identity(task);
-    const matching = [...groups.values()].filter(other => other.identity === group.identity &&
-      isDeepStrictEqual(other.execution.task.definition, task.definition));
-    if (matching.length >= limit) {
+    for (;;) {
+      const matching = [...groups.values()].filter(other => other.identity === group.identity &&
+        isDeepStrictEqual(other.execution.task.definition, task.definition));
+      if (matching.length < limit) {
+        group.left = Promise.withResolvers();
+        groups.set(group.run, group);
+        return true;
+      }
+      if (folderToken) return false;
       emit({ op: 'reveal', run: matching.at(-1).run });
-      throw new Error('Task “' + task.name + '” has reached its instance limit (' + limit + ').');
+      if (group.phase) throw new Error('Task “' + task.name + '” has reached its instance limit (' + limit + ').');
+      const old = await runToEnd(task, matching, { request, send });
+      if (!old || disconnected || started !== generation) return false;
+      repeating.delete(old.run);
+      await stopGroup(old);
+      // An extension can have a permission that it never used.
+      if (old.approved && !old.started) release(old);
+      await old.left.promise;
+      if (disconnected || started !== generation) return false;
     }
-    groups.set(group.run, group);
   }
 
   function release(group) {
     group.cancel?.dispose();
     groups.delete(group.run);
+    group.left?.resolve();
     if (group.saved) {
-      // Keep only standalone task locators, never resolved inputs, execution
-      // plans, debug-owned watches, or approval credentials.
+      // Keep only standalone task locators, never debug-owned watches or
+      // approval credentials. Plans are there if a task asks for the same again.
       completed.set(group.run, group.saved);
       if (completed.size > 32) completed.delete(completed.keys().next().value);
     }
@@ -148,27 +163,28 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
 
   // Always bind consent to one immutable launch plan. Even executeTask calls
   // originating in an extension must go through the native review panel.
-  async function prepare(value, debug, folderToken) {
+  async function prepare(value, debug, folderToken, plans) {
     if (disconnected) throw new Error('The workbench has closed');
     const task = value.definition ? value : known.get(value.id) ?? aliases.get(value.id);
     if (!task) throw new Error('Task is no longer available. Refresh the task list.');
     const group = prepareGroup(task, catalogs.get(task), workspace, fingerprint, debug?.phase);
     try {
       checkAvailable(group);
-      reserve(group);
+      if (!await reserve(group, folderToken)) return;
+      for (const job of group.ordered) job.earlier = plans?.get(planKey(job.execution.task));
       group.cancel = debug?.token.onCancellationRequested(() => stopGroup(group).catch(report));
       const file = debug ? debug.file : activeFile();
       const source = task => [folderToken ? 'Folder open' : debug?.phase, sourceLabel(task, task.source.extensionId ?? task.source.label)]
         .filter(Boolean).join(' · ');
       const folder = task => taskFolder(task, workspace)?.uri ?? firstFolder(workspace);
-      const inputs = await taskInputs(group.ordered, task => ({
+      const inputs = await taskInputs(group.ordered.filter(job => !job.earlier), task => ({
         run: group.run, name: task.name, source: source(task), cwd: folder(task).fsPath, folderToken,
       }), (task, variables) => systems.resolveVariables(folder(task), variables));
       if (!await resolveInputs(inputs.prompts, group.consent.token) || disconnected || group.cancelled) return;
-      await preparePlans(group, workspace, file, matchers, inputs.values, systems, ownSetting(automation));
+      await preparePlans(group, workspace, file, matchers, inputs, systems, ownSetting(automation));
       if (disconnected || group.cancelled) return;
       for (const [index, job] of group.reviews.entries()) {
-        const { plan: prepared, execution: { task } } = job;
+        const { execution: { task } } = job, prepared = visiblePlan(job.plan);
         const result = await request({
           type: 'taskConfirm', run: group.run, name: task.name, folderToken,
           source: source(task),
@@ -208,6 +224,9 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     if (!job.phase) {
       const task = job.execution.task;
       previous = job.saved = rememberTask(task, discovered.has(task), job.run);
+      if (task.runOptions?.reevaluateOnRerun === false) {
+        previous.plans = new Map(job.reviews.map(step => [planKey(step.execution.task), step.plan]));
+      }
     }
     for (const step of job.ordered) {
       // Tasks reconstructed from native CustomExecution events can be
@@ -234,8 +253,11 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     return { job, done };
   }
 
-  async function launch(task) {
-    const group = await prepare(task);
+  // A plan is for one task as it was in its file.
+  const planKey = task => identity(task) + fingerprint([task.definition, task.execution]);
+
+  async function launch(task, plans) {
+    const group = await prepare(task, undefined, undefined, plans);
     if (group) dispatch(begin(group).done);
   }
 
@@ -367,7 +389,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
           text: 'Cannot uniquely identify “' + saved.name + '” in its original workspace folder. Choose a task again.' });
         return;
       }
-      return launch(task);
+      return launch(task, saved.plans);
     } finally {
       if (repeating.get(key) === ticket) repeating.delete(key);
     }
@@ -475,17 +497,10 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
       return;
     }
     if (group && !filter) {
-      let defaults = available.filter(task => task.group.isDefault === true);
-      // The defaults of the workspace come before the one of the user.
-      const near = defaults.filter(task => task.source.scope !== TaskScope.Global);
-      if (near.length) defaults = near;
-      if (defaults.length > 1) {
-        const file = activeFile();
-        const folder = file && containingFolder(workspace.folders, file);
-        if (folder) defaults = defaults.filter(task => taskFolder(task, workspace) === folder);
-      }
+      const defaults = defaultTasks(available, activeFile(), workspace);
       // launch always goes through review. Ambiguities retain the task picker.
       if (defaults.length === 1) return launch(defaults[0]);
+      if (defaults.length) available = defaults;
     }
     const selection = await request({
       type: 'pick', title: 'Run Task', placeholder: 'Select a task to review',
@@ -497,7 +512,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   }
 
   return {
-    choose, runDebugTask,
+    choose, runDebugTask, resolveVariables: systems.resolveVariables,
     /** The button in the status bar while a program waits for its task. */
     cancelProgress(id) {
       if (!slow || slow.id !== id) return false;
