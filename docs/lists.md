@@ -40,12 +40,13 @@ Every key above belongs to a command whose name starts with `list.`, such as `li
 | `list.selectAndPreserveFocus` | Open the row and keep the keyboard in the list |
 | `list.clear` | Select one row instead of several. The second time, select none |
 | `list.scrollLeft` and `list.scrollRight` | Scroll to the side, with `workbench.list.horizontalScrolling` |
+| `list.resizeColumn` | Set how wide a column of the [table of problems](problems.md) is |
 
 Extensions can run these commands too. They apply to the list that has the keyboard.
 
 ## Keep folders in view
 
-When you scroll down in a tree, the folders around the first visible row stay at its top. This works in Explorer, Outline, Search, Problems, Comments, Source Control, Refactor Preview, the lists of breadcrumbs and the trees of extensions.
+When you scroll down in a tree, the folders around the first visible row stay at its top. This works in Explorer, Outline, Search, Testing, Problems, Comments, Source Control, Refactor Preview, the lists of breadcrumbs and the trees of extensions.
 
 Click a folder at the top to go to its place in the tree. A click on the arrow in front of it closes it, too. With the keyboard, go to these rows with Tab. Then ↑ and ↓ choose one, Enter or Space goes to its place, and ← closes it.
 
@@ -53,6 +54,17 @@ Click a folder at the top to go to its place in the tree. A click on the arrow i
 | --- | --- |
 | `workbench.tree.enableStickyScroll` | `false` turns this off. **View: Toggle Tree Sticky Scroll** changes the setting. |
 | `workbench.tree.stickyScrollMaxItemCount` | The most rows that stay at the top. The default is 7. They never cover more than 40 % of the tree. |
+
+## See what a folder contains
+
+While the mouse is over a tree, thin lines show which rows belong to the same folder. A brighter line belongs to the folder that the selected row is in, or to the selected folder if it is open. This one also shows without the mouse.
+
+| Setting | Effect |
+| --- | --- |
+| `workbench.tree.renderIndentGuides` | `onHover` is the default. `always` shows the lines without the mouse, too. `none` shows none. |
+| `workbench.tree.indent` | How many pixels each step goes in, from 4 to 40. The default is 8. |
+
+The settings apply to all trees, such as Explorer, Source Control, Testing, Test Results, Variables, Watch, the Debug Console and the trees of extensions. The lists of breakpoints and debug sessions and the files of a commit use the indent, but have no lines.
 
 ## Read long rows
 

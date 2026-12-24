@@ -131,7 +131,7 @@ impl Workbench {
             .when(cursor, |s| {
                 s.border_1().border_color(gpui::rgba(colors.row_line))
             })
-            .pl(px(8. + 12. * item.depth as f32))
+            .pl(px(8. + self.indent_of(item.depth as usize)))
             .child(branch)
             .when_some(item.checked, |s, checked| {
                 s.child(

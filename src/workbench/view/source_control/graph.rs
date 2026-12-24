@@ -12,7 +12,6 @@ const HEADER: f32 = 25.;
 const ROOM: f32 = 240.;
 /// Space before the first line of the graph.
 const START: f32 = 2.;
-const STEP: f32 = 12.;
 /// The usual background of badges in dark and light themes.
 const DARK: u32 = 0x616161ff;
 const LIGHT: u32 = 0xccccccff;
@@ -514,10 +513,10 @@ impl Workbench {
             }
             place => {
                 let left = START + WIDTH * (node.below.len() + 1) as f32;
-                let depth = found.depth.saturating_sub(1) as f32;
+                let depth = found.depth.saturating_sub(1);
                 let wide = (!node.commit.parents.is_empty()).then(|| node.column());
                 let line = line
-                    .pl(px(left + STEP * depth))
+                    .pl(px(left + self.indent_of(depth)))
                     .child(Drawing::passing(&node.below, wide, cx).element());
                 match place {
                     Place::Folder(path) => self.graph_folder(line, path, found, cx),

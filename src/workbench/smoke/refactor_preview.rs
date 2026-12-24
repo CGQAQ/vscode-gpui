@@ -155,7 +155,10 @@ pub(super) async fn exercise(
     let plain = Modifiers::default();
 
     // Shift+Enter shows what a new name would change, and nothing else happens.
-    wait_for!(|app: &Workbench, _: &App| app.code_actions.allows(code_actions::REFACTOR));
+    wait_for!(
+        |app: &Workbench, _: &App| app.is_loaded("fixture.refactoring")
+            && app.code_actions.allows(code_actions::REFACTOR)
+    );
     ask(cx);
     wait_for!(prompted);
     for letter in ["t", "e", "r", "m"] {
@@ -204,12 +207,12 @@ pub(super) async fn exercise(
     });
     key(cx, "right");
     let (x, y) = place(cx, Some(1));
-    click(cx, x + 52., y, 1, plain);
+    click(cx, x + 44., y, 1, plain);
     draw(cx, "refactor-by-mouse");
     view.read_with(cx, |app, _| {
         assert_eq!(checks(app), [false, false, true, true, false]);
     });
-    click(cx, x + 52., y, 1, plain);
+    click(cx, x + 44., y, 1, plain);
     draw(cx, "");
 
     // The accepted changes are made and saved. All else is as before.
@@ -262,7 +265,7 @@ pub(super) async fn exercise(
     for name in ["new.txt", "old.txt"] {
         let row = named(cx, name);
         let (x, y) = place(cx, Some(row));
-        click(cx, x + 54., y, 1, plain);
+        click(cx, x + 44., y, 1, plain);
         draw(cx, "");
     }
     let row = named(cx, "old.txt");

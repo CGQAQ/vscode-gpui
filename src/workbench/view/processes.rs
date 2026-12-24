@@ -32,6 +32,8 @@ impl Workbench {
         let colors = theme::palette(cx);
         let state = &self.developer.processes;
         let rows = self.process_rows(cx);
+        let depths = rows.iter().map(|row| row.depth).collect();
+        let at = (rows.iter()).position(|row| row.id.to_string() == page.selected);
         let titles = ["CPU (%)", "Memory (MB)", "PID"].map(str::to_owned);
         let mut view = col()
             .flex_1()
@@ -48,7 +50,7 @@ impl Workbench {
             let text = format!("Cannot list the processes. {error}");
             view = view.child(div().px(px(14.)).child(text));
         }
-        view.child(
+        view.child(tree_lines::with_guides(
             uniform_list(
                 "processes",
                 rows.len(),
@@ -60,7 +62,8 @@ impl Workbench {
             .track_scroll(&page.scroll)
             .flex_1()
             .min_h_0(),
-        )
+            self.tree_guides(13., depths, at),
+        ))
         .key_context("ProcessExplorer")
     }
 
@@ -87,7 +90,7 @@ impl Workbench {
                     }))
             });
         let name = row()
-            .pl(px(item.depth as f32 * 16.))
+            .pl(px(self.indent_of(item.depth)))
             .child(arrow)
             .child(div().min_w_0().truncate().child(item.name.clone()));
         let numbers = [

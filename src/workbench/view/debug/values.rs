@@ -4,6 +4,7 @@ use crate::workbench::debug::{
     memory as bytes,
     values::{Pane, Trail, ValueRow},
 };
+use crate::workbench::list_commands::ROW;
 use gpui::ClickEvent;
 
 static EYE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea70}').unwrap());
@@ -21,6 +22,11 @@ impl Workbench {
         };
         let rows = self.debug.value_rows(pane);
         let count = rows.len();
+        let depths = rows.iter().map(|row| row.trail.len() - 1).collect();
+        let chosen = self.debug.tree(pane).list.chosen.as_ref();
+        let at = (rows.iter()).position(|row| Some(&row.trail) == chosen);
+        let lines = self.tree_guides(10., depths, at);
+        let lines = lines.map(|lines| lines.draw(0..count, px(ROW), cx));
         let rows = rows.into_iter().enumerate();
         let rows: Vec<_> = rows
             .map(|(index, row)| self.value_row(pane, index, &row, cx))
@@ -28,6 +34,8 @@ impl Workbench {
         col()
             .id(id)
             .rows(context, count)
+            .group(tree_lines::GROUP)
+            .relative()
             .w_full()
             .flex_shrink_0()
             .key_context(context)
@@ -38,6 +46,7 @@ impl Workbench {
                 s.track_focus(focus)
             })
             .children(rows)
+            .children(lines.into_iter().flatten())
     }
 
     fn shows_types(&self) -> bool {
@@ -114,10 +123,10 @@ impl Workbench {
             .relative()
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
-            .pl(px(11. + 12. * (trail.len() - 1) as f32))
+            .pl(px(11. + self.indent_of(trail.len() - 1)))
             .pr(px(5.))
             .gap(px(4.))
-            .h(px(22.))
+            .h(px(ROW))
             .flex_shrink_0()
             .cursor_pointer()
             .when(is_chosen, |s| s.chosen(colors).child(in_view(list, scroll)))

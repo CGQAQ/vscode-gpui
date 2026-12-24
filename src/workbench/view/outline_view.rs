@@ -299,7 +299,7 @@ impl Workbench {
                 .branch(found.depth, found.open)
                 .follows(state.selected() == Some(index), self)
                 .h(px(ROW))
-                .pl(px(10. + 12. * found.depth as f32))
+                .pl(px(10. + self.indent_of(found.depth)))
                 .text_color(rgb(text))
                 .map(|s| match chevron {
                     Some(chevron) => s.child(chevron),

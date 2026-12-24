@@ -9,6 +9,8 @@ use gpui::{
 use list_commands::{List, ROW};
 
 pub(super) const HOVER: &str = "list.showHover";
+/// The same, or the text about the code at the cursor.
+pub(super) const HOVER_ANY: &str = "workbench.action.showHover";
 pub(super) const LEFT: &str = "list.scrollLeft";
 pub(super) const RIGHT: &str = "list.scrollRight";
 const WIDE: &str = "workbench.list.horizontalScrolling";
@@ -40,6 +42,7 @@ impl Workbench {
                 .with_width_from_item(self.widest(list)),
             false => rows,
         };
+        let rows = self.list_guides(list, rows);
         self.pinned(list, rows, cx)
     }
 
@@ -100,9 +103,16 @@ impl Workbench {
             List::Changes => (0..self.changes.rows.len())
                 .map(|row| long(&self.change_name(row)))
                 .collect(),
+            List::Tests => {
+                let items = self.testing.items.iter();
+                items
+                    .map(|item| long(&item.label) + item.description.as_deref().map_or(0, long))
+                    .collect()
+            }
             _ => vec![],
         };
-        let deep = |row: usize| 2 * self.depth(list, row);
+        // A letter is about this wide.
+        let deep = |row: usize| (self.indent_of(self.depth(list, row)) / 6.) as usize;
         (0..rows.len()).max_by_key(|row| rows[*row] + deep(*row))
     }
 

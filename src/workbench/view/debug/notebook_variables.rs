@@ -35,6 +35,7 @@ impl Workbench {
         }
         state.is_drawn.set(true);
         let count = state.rows.len();
+        let depths = state.rows.iter().map(|row| row.depth).collect();
         let rows = uniform_list(
             "notebook-variable-list",
             count,
@@ -54,7 +55,10 @@ impl Workbench {
             .on_key_down(cx.listener(|app, event, _, cx| app.variable_key(event, cx)))
             .on_action(cx.listener(|app, action: &RowCommand, _, cx| app.run_variable(action, cx)))
             .when_some(state.list.focus.as_ref(), |s, focus| s.track_focus(focus))
-            .child(rows);
+            .child(tree_lines::with_guides(
+                rows,
+                self.tree_guides(10., depths, state.place()),
+            ));
         Some(view.child(list))
     }
 
@@ -84,7 +88,7 @@ impl Workbench {
             .tooltip_show_delay(tip_delay::delay())
             .w_full()
             .h(px(ROW))
-            .pl(px(11. + 12. * item.depth as f32))
+            .pl(px(11. + self.indent_of(item.depth)))
             .pr(px(5.))
             .gap(px(4.))
             .cursor_pointer()

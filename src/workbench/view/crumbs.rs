@@ -325,7 +325,7 @@ impl Workbench {
             });
             list_row(index, list.selected == Some(index), colors)
                 .branch(depth, open)
-                .pl(px(8. + 12. * depth as f32))
+                .pl(px(8. + self.indent_of(depth)))
                 .map(|s| match chevron {
                     Some(chevron) => s.child(chevron),
                     None => s.child(div().w(px(16.)).flex_shrink_0()),

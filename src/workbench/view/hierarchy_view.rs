@@ -167,7 +167,7 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .h_full()
-                    .pl(px(if child { 24. } else { 10. }))
+                    .pl(px(if child { 16. + self.indent_of(1) } else { 10. }))
                     .gap(px(6.))
                     .cursor_pointer()
                     .map(|s| match index {

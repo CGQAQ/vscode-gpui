@@ -57,9 +57,19 @@ impl Workbench {
         repos: &[Repo],
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        let lines = self.repository_lines(repos);
+        let (id, part) = (self.repositories.at, &self.repositories.part);
+        let at =
+            (lines.iter()).position(|line| Some(repos[line.repo].id) == id && line.part == *part);
+        // Without artifacts, the rows have no arrows.
+        let edge = match lines.iter().any(|line| line.open.is_some()) {
+            true => 4.,
+            false => 12.,
+        };
+        let depths = lines.iter().map(|line| line.depth).collect();
         let list = uniform_list(
             "repository-rows",
-            self.repository_lines(repos).len(),
+            lines.len(),
             cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
                 app.repository_rows(range, cx)
             }),
@@ -69,7 +79,10 @@ impl Workbench {
             .rows("Repositories", repos.len())
             .key_context("ScmRepositories")
             .track_focus(&self.repositories.focus)
-            .child(list.size_full().track_scroll(&self.repositories.scroll))
+            .child(tree_lines::with_guides(
+                list.size_full().track_scroll(&self.repositories.scroll),
+                self.tree_guides(edge, depths, at),
+            ))
     }
 
     fn repository_rows(
@@ -140,8 +153,9 @@ impl Workbench {
             .follows(at, self)
             .flex_shrink_0()
             .map(|s| match open {
-                None => s.pl(px(if repo.inside { 28. } else { 12. })),
-                Some(_) => s.pl(px(4. + 12. * line.depth as f32)).child(
+                None if repo.inside => s.pl(px(20. + self.indent_of(line.depth))),
+                None => s.pl(px(12.)),
+                Some(_) => s.pl(px(4. + self.indent_of(line.depth))).child(
                     div()
                         .id(("repository-twistie", ix))
                         .flex_shrink_0()

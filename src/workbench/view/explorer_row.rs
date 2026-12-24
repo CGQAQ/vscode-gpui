@@ -46,7 +46,7 @@ impl Workbench {
             .w_full()
             .gap(px(5.))
             .pr(px(6.))
-            .pl(px(10. + 12. * depth as f32))
+            .pl(px(10. + self.indent_of(depth)))
             .child(div().ml(px(12.)).child(glyph))
             .child(
                 // The typed name stays where the name of the row was.
@@ -78,7 +78,7 @@ impl Workbench {
                 div()
                     .absolute()
                     .top(px(22.))
-                    .left(px(10. + 12. * depth as f32))
+                    .left(px(10. + self.indent_of(depth)))
                     .child(
                         gpui::deferred(
                             gpui::anchored().child(
@@ -189,7 +189,7 @@ impl Workbench {
             .when(!root && self.drags_files(), |s| {
                 file_drop::source(s, path.clone(), cx)
             })
-            .pl(px(10. + 12. * entry.depth as f32))
+            .pl(px(10. + self.indent_of(entry.depth)))
             .text_color(rgb(color))
             .children(chevron)
             .map(|s| {

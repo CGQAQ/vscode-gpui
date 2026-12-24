@@ -306,8 +306,8 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         items: [...rows, { handle: items.length, label: setting, alwaysShow: true }] }, token);
       if (!ok || !current()) return;
       if (value === items.length) {
-        return void await request({ type: 'nativeCommand', id: 'workbench.action.openSettings',
-          arg: 'editor.' + (what.drop ? 'dropIntoEditor' : 'pasteAs') + '.preferences' });
+        const kind = what.drop ? 'Drop' : 'Paste';
+        return void await request({ type: 'nativeCommand', id: 'workbench.action.configurePreferred' + kind + 'Action' });
       }
       if (!items[value] || items[value] === choice) return;
       expected = undefined;

@@ -114,6 +114,9 @@ impl Workbench {
     pub(super) fn coverage_view(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let closed = self.coverage.closed;
+        let depths = (self.coverage.tree.rows.iter())
+            .map(|row| row.depth)
+            .collect();
         let arrow = if closed {
             self.product_icons
                 .get("chevron-right", icons::CHEVRON_RIGHT)
@@ -208,7 +211,7 @@ impl Workbench {
                             cx.stop_propagation();
                         }
                     }))
-                    .child(
+                    .child(tree_lines::with_guides(
                         uniform_list(
                             "test-coverage",
                             self.coverage.tree.rows.len(),
@@ -218,7 +221,8 @@ impl Workbench {
                         )
                         .size_full()
                         .track_scroll(&self.coverage.scroll),
-                    ),
+                        self.tree_guides(4., depths, self.coverage.tree.position()),
+                    )),
             )
     }
 
@@ -345,7 +349,7 @@ impl Workbench {
             .says(spoken)
             .branch(*depth, *open)
             .follows(selected, self)
-            .pl(px(4. + 12. * *depth as f32))
+            .pl(px(4. + self.indent_of(*depth)))
             .gap(px(4.))
             .child(chevron)
             .children(glyph)

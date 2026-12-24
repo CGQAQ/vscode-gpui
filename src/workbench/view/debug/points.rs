@@ -269,7 +269,7 @@ impl Workbench {
                 help,
                 cx,
             );
-            let inner = inner.when(is_tree, |s| s.pl(px(28.)));
+            let inner = inner.when(is_tree, |s| s.pl(px(20. + self.indent_of(1))));
             list = add(list, row, spoken, inner, cx);
         }
         list

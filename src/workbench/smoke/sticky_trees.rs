@@ -182,7 +182,7 @@ pub(super) async fn exercise(
     assert_eq!((pins(cx, List::Files), top(cx, List::Files)), (vec![], 1.));
     scroll(cx, List::Files, 12.);
     let (x, y) = line(cx, List::Files, 2);
-    click(cx, x + 42., y);
+    click(cx, x + 34., y);
     assert_eq!(files(cx), ("leaves".into(), 8));
     press(cx, "right");
     assert_eq!(files(cx).1, 48);

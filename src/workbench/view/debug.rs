@@ -756,7 +756,7 @@ impl Workbench {
                         .named(Role::Button, spoken)
                         .w_full()
                         .h(px(23.))
-                        .pl(px(12. + 14. * line.depth.min(5) as f32))
+                        .pl(px(12. + self.indent_of(line.depth.min(5))))
                         .pr(px(12.))
                         .gap(px(6.))
                         .flex_shrink_0()

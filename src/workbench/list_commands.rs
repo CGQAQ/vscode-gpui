@@ -59,7 +59,11 @@ pub(super) fn handles(id: &str) -> bool {
     matches!(id, PRESERVE | PARENT | CLEAR | FOLD_BELOW)
         || matches!(
             id,
-            list_extras::LEFT | list_extras::RIGHT | list_extras::HOVER
+            list_extras::LEFT
+                | list_extras::RIGHT
+                | list_extras::HOVER
+                | list_extras::HOVER_ANY
+                | problems::columns::RESIZE
         )
         || tree_pins::handles(id)
         || keys().any(|(name, _)| name == id)
@@ -102,7 +106,7 @@ pub(super) enum List {
 /// A row, whatever it shows.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Line {
-    depth: usize,
+    pub depth: usize,
     /// `None` without anything inside.
     open: Option<bool>,
 }
@@ -252,9 +256,8 @@ impl Workbench {
             List::Tree(ix) => (self.trees.get(ix))
                 .and_then(|(tree, _)| tree.rows.get(row).map(|row| row.depth as usize)),
             List::Changes => self.changes.rows.get(row).map(|row| row.depth),
-            List::Editors | List::Timeline | List::Calls | List::Extensions(_) | List::Tests => {
-                None
-            }
+            List::Tests => self.testing.items.get(row).map(|item| item.depth),
+            List::Editors | List::Timeline | List::Calls | List::Extensions(_) => None,
         };
         depth.unwrap_or(0)
     }
@@ -652,6 +655,9 @@ impl Workbench {
             list_extras::LEFT => return self.scroll_list(list, 10., 0.),
             list_extras::RIGHT => return self.scroll_list(list, -10., 0.),
             list_extras::HOVER => return self.show_list_hover(list, cx),
+            problems::columns::RESIZE => {
+                return list == List::Problems && self.ask_problem_column(w, cx);
+            }
             FOLD_ALL => return self.close_whole(list, w, cx),
             _ => {}
         }

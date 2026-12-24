@@ -162,7 +162,7 @@ impl Workbench {
                 let last_one = format!("Last reply from {}", last.author);
                 let time = self.comment_time(last.timestamp.as_deref());
                 let when = time.as_deref().unwrap_or_default();
-                row.pl(px(46.))
+                row.pl(px(30. + self.indent_of(2)))
                     .says(roles::words([&*count, &*last_one, when]))
                     .branch(2, None)
                     .child(icon(&INDENT, 14., colors.dim))
@@ -265,7 +265,7 @@ impl Workbench {
             .collect::<Vec<_>>()
             .join("\n");
         let row = row
-            .pl(px(28.))
+            .pl(px(20. + self.indent_of(1)))
             .says(spoken)
             .branch(1, None)
             .child(icon(glyph, 16., theme::tint(cx, key, usual, usual)))

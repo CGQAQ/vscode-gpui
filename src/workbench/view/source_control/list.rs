@@ -4,9 +4,8 @@ use crate::workbench::list_commands::List;
 use crate::workbench::source_control::changes::{self, Key, Row};
 use menus::ScmTarget;
 
-/// Space before a file in a list, and what each folder around it adds.
+/// Space before a file in a list.
 const START: f32 = 21.;
-const STEP: f32 = 12.;
 
 impl Workbench {
     /// Whether the buttons of a row show without the mouse.
@@ -147,7 +146,7 @@ impl Workbench {
     /// Files in a tree stand below the names of their folders.
     fn indented(&self, line: Stateful<Div>, row: &Row) -> Stateful<Div> {
         if self.changes.is_tree() {
-            line.pl(px(START + STEP * row.depth as f32))
+            line.pl(px(START + self.indent_of(row.depth)))
         } else {
             line.pl(px(START))
         }
@@ -194,7 +193,7 @@ impl Workbench {
         let tip = path.to_string_lossy().into_owned();
         let line = line
             .says(row.names.clone())
-            .pl(px(4. + STEP * row.depth as f32))
+            .pl(px(4. + self.indent_of(row.depth)))
             .child(self.fold_mark((List::Changes, ix), self.chevron(row.open, cx), cx))
             .children(self.file_icons.folder(path, false, open, cx))
             .child(div().min_w_0().truncate().child(row.names.clone()));

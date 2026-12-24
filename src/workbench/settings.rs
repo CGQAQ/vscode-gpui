@@ -150,6 +150,7 @@ mod editor;
 pub(super) mod files;
 mod language;
 mod others;
+pub(super) mod preferred;
 mod schemas;
 mod storage;
 pub(super) mod toc;

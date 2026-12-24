@@ -3611,6 +3611,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(fonts::preferences())
         .chain(sash::preferences())
         .chain(tip_delay::preferences())
+        .chain(tree_lines::preferences())
         .chain(paste_choices::preferences())
         .chain(detection::preferences())
         .chain(inline::preferences())

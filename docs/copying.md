@@ -42,6 +42,8 @@ You see the same button after you [drop a file into a text](../README.md#drop-fi
 | `editor.pasteAs.preferences` | Kinds of ways to prefer, such as `["text.updateImports"]`. The first one that an extension offers is used. |
 | `editor.pasteAs.enabled` | Set to `false` to keep what you paste away from extensions. |
 
+The last entry of the list opens your settings file with the cursor in the list of preferred kinds. **Configure Preferred Paste Action...** in the Command Palette does the same. **Configure Preferred Drop Action...** goes to `editor.dropIntoEditor.preferences`, which is the same for files that you drop. Save the file to use what you add.
+
 ## Limits
 
 - Code GPUI copies plain text without colors, so `editor.copyWithSyntaxHighlighting` has no effect.

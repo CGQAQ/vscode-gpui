@@ -152,7 +152,7 @@ test('what was pasted can become another choice, and plain text again', async t 
 
   await change(6, 3);
   const { id, arg } = await h.next('nativeCommand');
-  assert.deepEqual([id, arg], ['workbench.action.openSettings', 'editor.pasteAs.preferences']);
+  assert.deepEqual([id, arg], ['workbench.action.configurePreferredPasteAction', undefined]);
 
   // Nothing is offered when there is only one way, or without the button.
   h.send({ ...event, type: 'automaticPaste', version: 6, text: 'plain', preferences: [], chooses: true });

@@ -461,7 +461,7 @@ impl Workbench {
             .relative()
             .group(group.clone())
             .h(px(ROW))
-            .pl(px(8. + 10. * found.depth as f32))
+            .pl(px(8. + self.indent_of(found.depth)))
             .text_color(rgb(colors.row_text(selected, colors.sidebar_text)))
             .when(cursor && (!selected || results.many()), |s| {
                 s.border_1().border_color(gpui::rgba(colors.row_line))
@@ -566,7 +566,7 @@ impl Workbench {
                 if more > 0 {
                     place += &format!("+{more}");
                 }
-                line.pl(px(26. + 10. * found.depth as f32))
+                line.pl(px(26. + self.indent_of(found.depth)))
                     .child(div().min_w_0().truncate().text_size(px(12.)).child(code))
                     .children(inline)
                     .child(spacer())

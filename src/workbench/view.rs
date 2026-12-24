@@ -86,6 +86,7 @@ pub(super) mod tip_delay;
 mod title_scroll;
 mod tree_actions;
 mod tree_drag;
+pub(super) mod tree_lines;
 mod tree_row;
 mod unopened_view;
 pub(super) mod viewport;

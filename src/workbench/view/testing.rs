@@ -1,4 +1,5 @@
 use super::*;
+use crate::workbench::list_commands::List;
 use host::testing::Watch;
 
 pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 2h8m-6 0v7l-7 11q-1 2 2 2h14q3 0 2-2L14 9V2M7 14h10"/></svg>"#;
@@ -107,7 +108,11 @@ impl Workbench {
                     .flex_1()
                     .min_h_0()
                     .track_focus(&self.test_tree.focus)
-                    .child(tree.size_full().track_scroll(&self.test_tree.scroll)),
+                    .child(self.dress(
+                        List::Tests,
+                        tree.size_full().track_scroll(&self.test_tree.scroll),
+                        cx,
+                    )),
             )
         })
         .when(!self.coverage.files.is_empty(), |body| {
@@ -173,7 +178,7 @@ impl Workbench {
             })
     }
 
-    fn test_row(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn test_row(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let item = &self.testing.items[ix];
         let (mark, tint) = match item.state.as_str() {
@@ -201,7 +206,7 @@ impl Workbench {
             state.unwrap_or("not yet run"),
             &item.error,
         ]);
-        row()
+        let line = row()
             .id(("test", ix))
             .role(Role::TreeItem)
             .says(spoken)
@@ -209,14 +214,13 @@ impl Workbench {
             .group("test-row")
             .w_full()
             .h(px(24.))
-            .pl(px(4. + item.depth as f32 * 12.))
+            .pl(px(4. + self.indent_of(item.depth)))
             .pr(px(6.))
             .gap(px(4.))
             .when(selected, |s| s.chosen(colors))
             .when(!selected, |s| s.hover(|s| s.hovered(colors)))
-            .cursor_pointer()
-            .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
+            .cursor_pointer();
+        self.tip(line, (List::Tests, ix), title, cx)
             .on_click(cx.listener(move |app, event, w, cx| app.click_test(ix, event, w, cx)))
             .on_mouse_down(
                 MouseButton::Right,
@@ -240,8 +244,11 @@ impl Workbench {
                             14.,
                             colors.sidebar_text,
                         ))
-                        .on_click(cx.listener(move |app, _, _, cx| {
+                        .on_click(cx.listener(move |app, _, w, cx| {
                             cx.stop_propagation();
+                            if app.is_pinned(List::Tests, ix) {
+                                return app.fold_pinned(List::Tests, ix, w, cx);
+                            }
                             app.test_action("toggle", Some(&id), cx);
                         }))
                     }),

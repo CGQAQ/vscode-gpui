@@ -70,6 +70,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.takes_pinned(list_commands::List::Tests, row, event, w, cx) {
+            return;
+        }
         self.select_test(row);
         w.focus(&self.test_tree.focus, cx);
         cx.notify();

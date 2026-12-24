@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.519.0
+
+Thin lines in trees show which rows belong to the same folder while the mouse is over the tree. `workbench.tree.renderIndentGuides` shows them always or never. A brighter line belongs to the folder of the selected row.
+
+`workbench.tree.indent` sets how far each step goes in, from 4 to 40 pixels. The default is 8 as in VS Code, so trees are a little narrower than before.
+
+Suites stay at the top of the **Testing** view while you scroll, like folders in other trees.
+
+`list.resizeColumn` sets the width of a column in the table of problems. The window remembers the widths.
+
+`workbench.action.showHover` shows the hover of the editor or the text of a row, whichever has the keyboard.
+
+**Configure Preferred Paste Action...** and **Configure Preferred Drop Action...** open your settings file at the list of preferred kinds. The last entry of the list of ways to paste or drop does the same.
+
 ## 0.518.0
 
 Two versions of a notebook are compared cell by cell, side by side: from Source Control, with **Compare Selected**, and wherever else two files are compared. This works for Jupyter notebooks and for those of extensions.

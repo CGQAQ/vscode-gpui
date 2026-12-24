@@ -8,9 +8,6 @@ use crate::workbench::source_control::{
     repositories::{Id, Repo},
 };
 
-/// What each folder around a row adds.
-const STEP: f32 = 12.;
-
 /// Titles and commands in the menu of a row. Lines are between the groups.
 type Entries = &'static [&'static [(&'static str, &'static str)]];
 
@@ -194,7 +191,7 @@ impl Workbench {
             .branch(line.depth, line.open)
             .follows(shown, self)
             .group("artifact")
-            .pl(px(4. + STEP * line.depth as f32))
+            .pl(px(4. + self.indent_of(line.depth)))
             .text_size(px(13.))
             .border_1()
             .border_color(gpui::transparent_black())

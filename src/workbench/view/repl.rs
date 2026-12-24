@@ -17,9 +17,9 @@ fn symbol(kind: &str) -> char {
     }
 }
 
-/// The room left of the text, and how far a group moves it.
+/// The room left of the text, and what the arrow of a group takes from it.
 const EDGE: f32 = 18.;
-const STEP: f32 = 14.;
+const ARROW: f32 = 14.;
 
 fn line_menu(can_paste: bool) -> NativeMenu {
     let copy = NativeMenu::new()
@@ -52,11 +52,12 @@ impl Workbench {
         let words = StyledText::new(line.text.clone()).with_highlights(places.map(|at| (at, mark)));
         let content = row()
             .id(("console-line", id))
+            .relative()
             .w_full()
             .items_start()
             .gap(px(5.))
             .pl(px(
-                EDGE + STEP * line.depth as f32 - f32::from(line.group.is_some()) * STEP
+                EDGE + self.indent_of(line.depth) - f32::from(line.group.is_some()) * ARROW
             ))
             .pr(px(EDGE))
             .when(is_chosen, |s| s.chosen(colors))
@@ -89,7 +90,8 @@ impl Workbench {
                     .min_w_0()
                     .when(!wraps, |s| s.whitespace_nowrap())
                     .child(words),
-            );
+            )
+            .children(self.row_guides(EDGE - ARROW - 7., line.depth, cx));
         content
             .on_mouse_down(
                 MouseButton::Left,
@@ -126,7 +128,7 @@ impl Workbench {
             let letter = fonts.ch_advance(fonts.resolve_font(&text.font), px(text.size));
             let letter = letter.unwrap_or(px(text.size));
             let lines = rows.ids().filter_map(|id| self.repl.line(id));
-            let widths = lines.map(|l| letter * l.columns as f32 + px(STEP * l.depth as f32));
+            let widths = lines.map(|l| letter * l.columns as f32 + px(self.indent_of(l.depth)));
             // The rest is for the edges and the number of a line that repeats.
             widths.fold(px(0.), gpui::Pixels::max) + px(2. * EDGE + 48.)
         });
@@ -143,6 +145,7 @@ impl Workbench {
         .size_full();
         let frame = div()
             .id("debug-console")
+            .group(tree_lines::GROUP)
             .named(Role::Group, "Debug Console")
             .track_focus(&self.repl.lines_focus)
             .flex_1()

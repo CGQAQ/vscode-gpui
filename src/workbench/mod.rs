@@ -2541,6 +2541,18 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (list_extras::LEFT, "List: Scroll Left", ""),
     (list_extras::RIGHT, "List: Scroll Right", ""),
     (list_extras::HOVER, "List: Show Hover", ""),
+    (list_extras::HOVER_ANY, "Show Hover", ""),
+    (problems::columns::RESIZE, "List: Resize Column", ""),
+    (
+        settings::preferred::DROP_ACTION,
+        "Configure Preferred Drop Action...",
+        "",
+    ),
+    (
+        settings::preferred::PASTE_ACTION,
+        "Configure Preferred Paste Action...",
+        "",
+    ),
     (tree_pins::COLLAPSE, "List: Collapse Sticky Row", ""),
     (tree_pins::SELECT, "List: Select Sticky Row", ""),
     (tree_pins::EXPAND, "List: Go to Sticky Row", ""),
@@ -7049,6 +7061,7 @@ impl Workbench {
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),
             id if outline::handles(id) => self.outline_command(id, window, cx),
             id if tree_find::handles(id) => self.find_command(id, window, cx),
+            list_extras::HOVER_ANY => self.command(&Cmd("hover"), window, cx),
             id if list_commands::handles(id) => self.run_list_command(id, window, cx),
             tree_pins::TOGGLE => self.toggle_pins(window, cx),
             id if crumbs::handles(id) => self.crumb_command(id, window, cx),
@@ -7277,6 +7290,9 @@ impl Workbench {
                 self.run_list_command(list_extras::HOVER, window, cx);
             }
             "hover" => self.show_hover(&Value::Null, false, cx),
+            settings::preferred::DROP_ACTION | settings::preferred::PASTE_ACTION => {
+                self.configure_preferred(cmd.0, window, cx);
+            }
             id if hovers::keys::handles(id) => {
                 self.hover_command(id, &Value::Null, window, cx);
             }

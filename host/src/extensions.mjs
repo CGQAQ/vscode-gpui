@@ -490,6 +490,8 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.list.openMode'] = 'singleClick';
   defaults['workbench.list.multiSelectModifier'] = 'ctrlCmd';
   defaults['workbench.tree.expandMode'] = 'singleClick';
+  defaults['workbench.tree.indent'] = 8;
+  defaults['workbench.tree.renderIndentGuides'] = 'onHover';
   defaults['workbench.tree.enableStickyScroll'] = true;
   defaults['workbench.tree.stickyScrollMaxItemCount'] = 7;
   defaults['workbench.list.horizontalScrolling'] = false;

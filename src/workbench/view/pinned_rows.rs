@@ -53,9 +53,11 @@ impl Workbench {
             List::Crumbs => self.crumb_row(row, cx),
             List::Tree(ix) => Some(self.tree_item(ix, row, self.tree_marks(ix, w), cx)),
             List::Changes => self.change_line(row, cx),
-            List::Editors | List::Timeline | List::Calls | List::Extensions(_) | List::Tests => {
-                None
+            List::Tests => {
+                self.testing.items.get(row)?;
+                Some(self.test_row(row, cx))
             }
+            List::Editors | List::Timeline | List::Calls | List::Extensions(_) => None,
         }
     }
 

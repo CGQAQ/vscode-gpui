@@ -453,6 +453,7 @@ impl Workbench {
             Some(peek) if spot == Spot::Peek => (&peek.focus, &peek.scroll),
             _ => (&self.results.focus, &self.results.scroll),
         };
+        let depths = tree.rows.iter().map(|row| row.depth).collect();
         div()
             .id(("test-results", spot as usize))
             .rows("Test Results", tree.rows.len())
@@ -463,7 +464,7 @@ impl Workbench {
                     cx.stop_propagation();
                 }
             }))
-            .child(
+            .child(tree_lines::with_guides(
                 uniform_list(
                     ("test-results-tree", spot as usize),
                     tree.rows.len(),
@@ -475,7 +476,8 @@ impl Workbench {
                 )
                 .size_full()
                 .track_scroll(scroll),
-            )
+                self.tree_guides(5., depths, tree.position()),
+            ))
     }
 
     fn result_row(&self, spot: Spot, ix: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -543,7 +545,7 @@ impl Workbench {
                 .branch(row.depth, row.open)
                 .follows(selected, self)
                 .group("result-row")
-                .pl(px(6. + 12. * row.depth as f32))
+                .pl(px(6. + self.indent_of(row.depth)))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())
                 .child(

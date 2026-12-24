@@ -1,6 +1,7 @@
 //! The section with all scripts that the running programs have loaded.
 use super::*;
 use crate::workbench::debug::scripts::{COLLAPSE, Kind, MOST, SECTION, ScriptRow};
+use crate::workbench::list_commands::ROW;
 use gpui::ClickEvent;
 
 impl Workbench {
@@ -46,10 +47,16 @@ impl Workbench {
             .enumerate()
             .map(|(index, row)| self.script_row(index, row, cx))
             .collect();
+        let depths = rows.iter().take(MOST).map(|row| row.depth).collect();
+        let at = &self.debug.scripts.list.chosen;
+        let at = (rows.iter()).position(|row| Some(&row.key) == at.as_ref());
+        let lines = self.tree_guides(11., depths, at);
         Some(
             body.child(
                 col()
                     .id("loaded-scripts")
+                    .group(tree_lines::GROUP)
+                    .relative()
                     .w_full()
                     .flex_shrink_0()
                     .key_context("LoadedScripts")
@@ -64,6 +71,12 @@ impl Workbench {
                         }))
                     })
                     .children(list)
+                    .children(
+                        lines
+                            .map(|lines| lines.draw(0..MOST, px(ROW), cx))
+                            .into_iter()
+                            .flatten(),
+                    )
                     .when(more > 0, |s| {
                         s.child(note(format!("{more} more. Search finds all of them.")))
                     }),
@@ -95,7 +108,7 @@ impl Workbench {
         list_row(index, is_chosen, colors)
             .relative()
             .flex_shrink_0()
-            .pl(px(12. + 12. * line.depth as f32))
+            .pl(px(12. + self.indent_of(line.depth)))
             .gap(px(4.))
             .when(is_chosen, |s| {
                 s.child(in_view(&self.debug.scripts.list, &self.debug.scroll))

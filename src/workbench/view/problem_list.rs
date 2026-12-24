@@ -268,7 +268,7 @@ impl Workbench {
                     let text = problem.message.lines().nth(at).unwrap_or_default();
                     let text = short(text);
                     let line = line
-                        .pl(px(52.))
+                        .pl(px(49. + self.indent_of(1)))
                         .child(div().min_w_0().truncate().child(self.marked_text(&text)));
                     (line, problem.message.clone())
                 }
@@ -277,7 +277,7 @@ impl Workbench {
                     let at = position(place.line, place.character);
                     let tooltip = format!("{} {at}\n{}", place.path.display(), place.message);
                     let line =
-                        line.pl(px(64.))
+                        line.pl(px(48. + self.indent_of(2)))
                             .child(
                                 div()
                                     .flex_shrink_0()
@@ -487,7 +487,7 @@ impl Workbench {
                 }))
         });
         let line = line
-            .pl(px(11.))
+            .pl(px(8. + self.indent_of(1)))
             .child(twistie)
             .child(severity(&problem.severity, cx))
             .child(div().min_w_0().truncate().child(self.marked_text(&text)))
@@ -503,6 +503,9 @@ impl Workbench {
     fn problem_cell(&self, column: Column) -> Div {
         let cell = row().h_full().min_w_0().overflow_hidden().pl(px(10.));
         let share = |cell: Div, share: f32| cell.flex_basis(px(0.)).flex_grow(share);
+        if let Some(part) = self.problem_view.widths[column as usize] {
+            return cell.w(relative(part));
+        }
         match column {
             Column::Severity => cell.w(px(36.)).flex_shrink_0(),
             Column::Code | Column::Source => share(cell, 1.).min_w(px(70.)).max_w(px(300.)),

@@ -175,7 +175,7 @@ const ranges = new Map([
   ...['editor', 'workbench.list', 'terminal.integrated'].flatMap(group => [
     [group + '.mouseWheelScrollSensitivity', [-100, 100]], [group + '.fastScrollSensitivity', [0, 100]],
   ]),
-  ['workbench.tree.stickyScrollMaxItemCount', [1, 1000]],
+  ['workbench.tree.indent', [4, 40]], ['workbench.tree.stickyScrollMaxItemCount', [1, 1000]],
   ['editor.fontSize', [6, 100]], ['editor.codeLensFontSize', [0, 100]], ['terminal.integrated.fontSize', [6, 100]],
   ['terminal.integrated.letterSpacing', [-5, 100]], ['terminal.integrated.minimumContrastRatio', [1, 21]],
   ['terminal.integrated.cursorWidth', [1, 50]], ['terminal.integrated.scrollback', [0, 100000]],
@@ -390,6 +390,7 @@ const variants = new Map([
   ['breadcrumbs.symbolSortOrder', ['position', 'name', 'type']],
   ['workbench.list.multiSelectModifier', ['ctrlCmd', 'alt']],
   ['workbench.tree.expandMode', ['singleClick', 'doubleClick']],
+  ['workbench.tree.renderIndentGuides', ['none', 'onHover', 'always']],
   ['explorer.incrementalNaming', ['simple', 'smart', 'disabled']],
   ['explorer.copyPathSeparator', ['auto', '/', '\\']],
   ['explorer.copyRelativePathSeparator', ['auto', '/', '\\']],

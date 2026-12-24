@@ -179,7 +179,7 @@ impl Workbench {
         let line = list_row(i, live.at() == Some(i), colors)
             .branch(live.depth(row), live.is_open(row))
             .follows(live.at() == Some(i), self)
-            .pl(px(8. + 16. * live.depth(row) as f32))
+            .pl(px(8. + self.indent_of(live.depth(row))))
             .child(match live.is_open(row) {
                 Some(open) => {
                     let glyph = match open {

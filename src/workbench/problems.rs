@@ -1,6 +1,7 @@
 //! The Problems panel projects the latest host snapshot. Only the current
 //! projection can handle an open, copy or Quick Fix action.
 mod actions;
+pub(super) mod columns;
 mod copy;
 pub(super) mod filter;
 pub(super) mod table;
@@ -96,6 +97,7 @@ pub(super) struct Memory {
     table: Option<bool>,
     sort: Option<Sort>,
     single_line: bool,
+    widths: columns::Widths,
 }
 
 impl Memory {
@@ -119,6 +121,7 @@ pub(super) struct Panel {
     pub generation: u64,
     pub tree: tree::Tree,
     pub sort: Option<Sort>,
+    pub widths: columns::Widths,
     /// The view that the user chose, whatever the setting says.
     table: Option<bool>,
     /// The file that the user looks at, and whether it has problems.
@@ -153,6 +156,7 @@ impl Panel {
             generation: 0,
             tree: Default::default(),
             sort: None,
+            widths: Default::default(),
             table: None,
             path: None,
             known: false,
@@ -482,6 +486,7 @@ impl Workbench {
             table: panel.table,
             sort: panel.sort,
             single_line: panel.tree.single(),
+            widths: panel.widths,
         }
     }
 
@@ -499,6 +504,7 @@ impl Workbench {
         panel.filter = memory.filter;
         panel.table = memory.table;
         panel.sort = memory.sort;
+        panel.widths = memory.widths;
         panel.tree.set_single(memory.single_line);
         self.refresh_problems();
     }
