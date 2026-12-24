@@ -67,7 +67,7 @@ impl Workbench {
         let strips = (0..self.groups.len())
             .map(|group| self.groups.indices(group))
             .collect::<Vec<_>>();
-        if let Some(ix) = beside(&strips, self.groups.focused(), self.active, forward) {
+        if let Some(ix) = beside(&strips, self.groups.focused(), self.front_index(), forward) {
             self.activate(ix, w, cx);
         }
     }
@@ -80,7 +80,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let strip = self.groups.indices(self.groups.focused());
-        let at = strip.iter().position(|&ix| ix == self.active);
+        let at = strip.iter().position(|&ix| ix == self.front_index());
         let target = match id {
             NEXT => at.and_then(|at| strip.get(at + 1)).or(strip.first()),
             PREVIOUS => at.and_then(|at| strip[..at].last()).or(strip.last()),

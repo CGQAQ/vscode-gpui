@@ -267,7 +267,7 @@ impl Workbench {
         let Some(doc) = self.colored(editor) else {
             return 0;
         };
-        let letters = self.letters(doc.path.as_deref(), doc.language(), cx);
+        let (_, letters) = self.look_of(&doc.editor, doc.path.as_deref(), doc.language(), cx);
         let space = letters.width(' ', w).max(gpui::px(1.));
         (letters.size * ROOM / space).round().max(1.) as usize
     }
@@ -355,7 +355,7 @@ impl Workbench {
 
     /// Whether a click at this place is one on a box.
     pub(super) fn hits_swatch(&self, at: Point<Pixels>) -> bool {
-        let mut visible = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
+        let mut visible = (0..self.groups.len()).filter_map(|group| self.groups.showing(group));
         visible.any(|ix| {
             let editor = self.tabs.get(ix).and_then(Tab::editor);
             editor.is_some_and(|editor| self.swatch_at(editor, at).is_some())

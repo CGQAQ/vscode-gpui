@@ -435,7 +435,7 @@ impl Workbench {
 
     /// The file in the active editor, and whether it shows the staged one.
     pub(super) fn changed_file(&self) -> Option<(PathBuf, bool)> {
-        match self.tabs.get(self.active)? {
+        match self.front_tab()? {
             Tab::Diff(editor, _) => match &editor.git {
                 Some((path, staged)) => Some((path.clone(), *staged)),
                 None => {

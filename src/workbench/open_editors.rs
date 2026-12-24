@@ -166,7 +166,7 @@ impl Workbench {
 
     pub(super) fn show_unsaved_editor(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let unsaved = |row: &Row| match *row {
-            Row::Editor { ix, .. } if self.tabs[ix].dirty() => Some(ix),
+            Row::Editor { ix, .. } if self.has_changes(ix) => Some(ix),
             _ => None,
         };
         if let Some(ix) = self.open_editor_rows().iter().find_map(unsaved) {
@@ -292,7 +292,7 @@ impl Workbench {
             }
             menu = menu.separator();
         }
-        if tab.dirty() {
+        if self.has_changes(ix) {
             menu = run(menu, "Save", "save");
             if tab.path().is_some() {
                 menu = run(menu, "Revert File", "revert");

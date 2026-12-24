@@ -149,7 +149,7 @@ impl Workbench {
     }
 
     pub(super) fn diff_uri(&self) -> Option<&str> {
-        match self.tabs.get(self.active)? {
+        match self.front_tab()? {
             Tab::Diff(editor, _) => Some(&editor.modified),
             _ => None,
         }

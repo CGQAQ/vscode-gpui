@@ -146,7 +146,7 @@ impl Workbench {
         }
         let Some(menu) = self.completion.menu() else {
             let Some(terminal) = self.focused_terminal(w, cx) else {
-                return self.compared_line(w);
+                return self.compared_line(w, cx);
             };
             let (row, index, count) = terminal.read(cx).spoken_suggestion()?;
             return Some(row_words(&[&row], index, count));
@@ -165,9 +165,9 @@ impl Workbench {
     }
 
     /// The line at the cursor of a comparison, which isn't an editor.
-    fn compared_line(&self, w: &Window) -> Option<String> {
+    fn compared_line(&self, w: &Window, cx: &App) -> Option<String> {
         match self.tabs.get(self.active) {
-            Some(Tab::Diff(diff, _)) if self.focus.is_focused(w) => diff.spoken_line(),
+            Some(Tab::Diff(diff, _)) if self.focus.is_focused(w) => diff.spoken_line(cx),
             _ => None,
         }
     }

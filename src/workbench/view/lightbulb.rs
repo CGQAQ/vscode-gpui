@@ -22,7 +22,7 @@ impl Workbench {
         let text = editor.text();
         let cursor = text.offset_to_point(bulb.at.min(text.len()));
         let line = |row: usize| text.slice_line(row).to_string();
-        let letters = self.letters(doc.path.as_deref(), doc.language(), cx);
+        let (_, letters) = self.look_of(&bulb.editor, doc.path.as_deref(), doc.language(), cx);
         let system = w.text_system();
         let face = system.resolve_font(&letters.font);
         let space = system.advance(face, letters.size, ' ').ok()?.width;

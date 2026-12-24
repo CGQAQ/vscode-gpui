@@ -1,0 +1,1186 @@
+//! The modified text of a comparison in a real editor, if it is a file. The
+//! list of the comparison draws everything beside and behind the text. The
+//! editor lies on top of it, and empty rows keep its lines where they belong.
+//! It is a tab like any other, inside of the tab of the comparison.
+use super::*;
+use crate::{
+    document::{self, Document, Encoding},
+    workbench::{EditorState, Tab},
+};
+use gpui::{
+    AnyElement, App, Entity, HighlightStyle, MouseDownEvent, UnderlineStyle, Window, canvas, rgba,
+};
+use gpui_kit::{
+    base::Scrollbar,
+    component::input::{RopeExt, Spacer, SpacerProvider, TextDecoration, TextDecorationCollection},
+};
+use rows::Extra;
+use std::{collections::HashMap, path::PathBuf, time::Duration};
+
+/// How long a frame waits for the comparison of a changed text.
+const PATIENCE: Duration = Duration::from_millis(12);
+/// Beside the text are the scroll bar and buttons.
+const ROOM: [f32; 2] = [22., 36.];
+const EMPTY: f32 = 3.;
+
+/// How far a text is scrolled, across and down.
+type Place = (Pixels, f64);
+
+pub(in crate::workbench) struct Right {
+    pub(super) editor: Entity<EditorState>,
+    words: TextDecorationCollection,
+    /// Where only the original has text.
+    lost: RefCell<Rc<[usize]>>,
+    spacers: RefCell<Option<Rc<Spacers>>>,
+    /// Rows that the editor has below a line for something else.
+    spaces: RefCell<Vec<(usize, usize)>>,
+    /// The rows of each wrapped line, and what the editor was like then.
+    heights: RefCell<Option<Rc<[usize]>>>,
+    laid_out: Cell<Option<usize>>,
+    /// The version of the text that was compared, and whether it was saved.
+    pub(super) compared: Cell<Option<(u64, bool)>>,
+    source: RefCell<Option<Arc<Source>>>,
+    busy: Cell<bool>,
+    /// The comparison whose words are marked, and the colors for that.
+    marked: RefCell<Option<(Arc<Model>, [u32; 2])>>,
+    /// Where the editor and the list were.
+    seen: Cell<[Place; 2]>,
+    /// The editor keeps its place, and the list follows.
+    leads: Cell<bool>,
+    /// The list goes to another change, and the editor follows.
+    trails: Cell<bool>,
+    /// From the edge of the editor to its text.
+    gutter: Cell<Pixels>,
+    /// The line with the cursor, and the first and the last selected one.
+    lines: Cell<Option<(usize, [usize; 2])>>,
+    /// The version of the text that Git was asked about.
+    reviewed: Cell<Option<u64>>,
+}
+
+/// The editors of all comparisons, by the number of their tab.
+#[derive(Default)]
+pub(in crate::workbench) struct Rights(HashMap<u64, Rc<Right>>);
+
+/// How the editor looks, so that its lines fit to those of the list.
+#[derive(Clone, Copy)]
+pub(in crate::workbench) struct Fit {
+    pub size: f32,
+    pub line: f32,
+    pub wrap: bool,
+    pub lenses: bool,
+}
+
+#[derive(PartialEq, Debug)]
+struct Spacers {
+    above: Vec<(usize, usize)>,
+    below: Vec<(usize, usize)>,
+}
+
+impl Spacers {
+    fn new(rows: &Rows, spaces: &[(usize, usize)], lines: usize) -> Self {
+        // The rows that the editor has for itself are right below their line.
+        let own = |line: usize| {
+            let at = spaces.binary_search_by_key(&line, |space| space.0);
+            at.map_or(0, |at| spaces[at].1)
+        };
+        let mut below: Vec<_> = (spaces.iter())
+            .copied()
+            .filter(|(line, rows)| *line < lines && *rows > 0)
+            .collect();
+        let mut above = Vec::new();
+        for (line, rows) in rows.above() {
+            let rows = rows.saturating_sub(line.checked_sub(1).map_or(0, own));
+            if rows == 0 {
+                continue;
+            }
+            match line.checked_sub(1) {
+                Some(last) if line >= lines => below.push((last, rows)),
+                _ => above.push((line, rows)),
+            }
+        }
+        Self { above, below }
+    }
+}
+
+impl SpacerProvider for Spacers {
+    fn spacers(&self, lines: Range<usize>, _: &App) -> Vec<Spacer> {
+        let part = |list: &[(usize, usize)], make: fn(usize, usize) -> Spacer| {
+            let start = list.partition_point(|(line, _)| *line < lines.start);
+            let own = list[start..]
+                .iter()
+                .take_while(|(line, _)| *line < lines.end);
+            own.map(|&(line, rows)| make(line, rows))
+                .collect::<Vec<_>>()
+        };
+        let mut spacers = part(&self.above, Spacer::above);
+        spacers.extend(part(&self.below, Spacer::below));
+        spacers
+    }
+}
+
+fn differ(a: Place, b: Place) -> bool {
+    (a.0 - b.0).abs() > px(0.5) || (a.1 - b.1).abs() > 0.5
+}
+
+impl Right {
+    fn new(editor: Entity<EditorState>, w: &mut Window, cx: &mut App) -> Self {
+        let words = editor.update(cx, |state, cx| {
+            state.set_folding(false, w, cx);
+            state.create_decorations_collection(Vec::new(), cx)
+        });
+        Self {
+            editor,
+            words,
+            lost: RefCell::new(Rc::from([])),
+            spacers: Default::default(),
+            spaces: Default::default(),
+            heights: Default::default(),
+            laid_out: Default::default(),
+            compared: Default::default(),
+            source: Default::default(),
+            busy: Default::default(),
+            marked: Default::default(),
+            seen: Cell::new([(px(0.), -1.); 2]),
+            leads: Default::default(),
+            trails: Default::default(),
+            // What the narrowest numbers and the column to fold need.
+            gutter: Cell::new(px(2.)),
+            lines: Default::default(),
+            reviewed: Default::default(),
+        }
+    }
+
+    /// Another tab shows this editor now.
+    fn leave(&self, cx: &mut App) {
+        self.words.clear(cx);
+        self.editor
+            .update(cx, |state, cx| state.set_spacer_provider(None, cx));
+    }
+
+    /// What the rows of the list need to know about the editor.
+    pub(super) fn extra(&self, model: &Model, extra: Extra) -> Extra {
+        let spaces = self.spaces.borrow();
+        let count = model.new.len();
+        let tail = model.new.ends_line().then(|| {
+            let own = spaces.iter().find(|space| space.0 == count);
+            1 + own.map_or(0, |space| space.1)
+        });
+        Extra {
+            tail: tail.unwrap_or(0),
+            heights: extra
+                .wrap
+                .is_some()
+                .then(|| self.heights.borrow().clone())
+                .flatten(),
+            spaces: spaces
+                .iter()
+                .filter(|space| space.0 < count)
+                .copied()
+                .collect(),
+            ..extra
+        }
+    }
+
+    /// Lines have other rows than before.
+    pub(super) fn estimate(&self, heights: Option<Rc<[usize]>>) {
+        *self.heights.borrow_mut() = heights;
+        self.laid_out.set(None);
+    }
+
+    pub(super) fn leads(&self) -> bool {
+        self.leads.get()
+    }
+
+    /// Put the cursor at the start of a line that the list goes to.
+    pub(super) fn go_to(&self, line: usize, cx: &mut App) {
+        self.editor.update(cx, |state, cx| {
+            let text = state.text();
+            let last = text.lines_len().saturating_sub(1);
+            let at = text.line_start_offset(line.min(last));
+            state.set_selected_range_with_direction(at..at, false, cx);
+        });
+        self.trails.set(true);
+    }
+
+    pub(super) fn cursor_line(&self, cx: &App) -> usize {
+        let editor = self.editor.read(cx);
+        Pos::at(editor.text(), editor.cursor()).line
+    }
+
+    /// The line with the cursor, and all lines with selected text.
+    fn chosen_lines(&self, cx: &App) -> (usize, [usize; 2]) {
+        let editor = self.editor.read(cx);
+        let [first, last] = select::lines(editor.text(), &editor.selected_range());
+        (self.cursor_line(cx).clamp(first, last), [first, last])
+    }
+
+    /// The mouse goes down beside the text. A line is selected by its number.
+    pub(super) fn number_pressed(&self, state: &State, event: &MouseDownEvent, cx: &mut App) {
+        let at = event.position;
+        let editor = self.editor.read(cx);
+        let text = editor.input_bounds().left() + editor.line_number_width();
+        let numbers = state.area(Side::New).left()..text;
+        let Some(line) = state.line_at(at.y).filter(|_| numbers.contains(&at.x)) else {
+            return;
+        };
+        state.select.take_click();
+        self.editor.update(cx, |editor, cx| {
+            let text = editor.text();
+            let line = line.min(text.lines_len().saturating_sub(1));
+            let own = text.line_start_offset(line)..select::next_line(text, line);
+            let last = editor.selections().first().map(|last| select::ends(last).0);
+            let from = match last.filter(|_| event.modifiers.shift) {
+                Some(anchor) => anchor..anchor,
+                None => own.clone(),
+            };
+            editor.set_selections(vec![select::joined(&from, &own)], cx);
+        });
+    }
+
+    fn set_spacers(&self, rows: &Rows, cx: &mut App) {
+        let lines = self.editor.read(cx).text().lines_len();
+        let next = Spacers::new(rows, &self.spaces.borrow(), lines);
+        let mut spacers = self.spacers.borrow_mut();
+        if spacers.as_deref() == Some(&next) {
+            return;
+        }
+        let next = Rc::new(next);
+        *spacers = Some(next.clone());
+        self.editor
+            .update(cx, |state, cx| state.set_spacer_provider(Some(next), cx));
+    }
+
+    /// Mark the words that changed.
+    fn mark(&self, model: &Arc<Model>, empty: bool, ink: Ink, cx: &mut App) {
+        let mut marked = self.marked.borrow_mut();
+        let colors = [ink.text, ink.edge];
+        let same = |last: &(Arc<Model>, _)| Arc::ptr_eq(&last.0, model) && last.1 == colors;
+        if marked.as_ref().is_some_and(same) {
+            return;
+        }
+        *marked = Some((model.clone(), colors));
+        let text = self.editor.read(cx).text().clone();
+        let offset = |spot: Spot| {
+            if spot.line >= text.lines_len() {
+                return text.len();
+            }
+            let start = text.line_start_offset(spot.line);
+            text.floor_char_boundary((start + spot.column).min(text.len()))
+        };
+        let words = model.words().into_iter();
+        let words: Vec<_> = words
+            .map(|word| offset(word.start)..offset(word.end))
+            .collect();
+        let style = HighlightStyle {
+            background_color: Some(rgba(ink.text).into()),
+            underline: (ink.edge != 0).then(|| UnderlineStyle {
+                thickness: px(1.),
+                color: Some(rgba(ink.edge).into()),
+                wavy: false,
+            }),
+            ..Default::default()
+        };
+        let full = words.iter().filter(|word| !word.is_empty());
+        self.words.set(
+            full.map(|word| TextDecoration::new(word.clone(), style))
+                .collect(),
+            cx,
+        );
+        let lost = words.iter().filter(|word| empty && word.is_empty());
+        *self.lost.borrow_mut() = lost.map(|word| word.start).collect();
+    }
+
+    fn places(&self, state: &State, cx: &App) -> [Place; 2] {
+        let editor = self.editor.read(cx);
+        let list = state.scroll.0.borrow().base_handle.offset();
+        [
+            (-editor.scroll_offset().x, -editor.scroll_y_f64()),
+            (state.horizontal.get(), f64::from(f32::from(-list.y))),
+        ]
+    }
+
+    /// The list and the editor scroll together. Tells whether the list has to
+    /// move, which it does in the next frame.
+    pub(super) fn settle(&self, state: &State, cx: &mut App) -> bool {
+        let [own, list] = self.places(state, cx);
+        let [own_seen, list_seen] = self.seen.get();
+        let trails = self.trails.get();
+        if self.leads.take() || !trails && differ(own, own_seen) {
+            self.seen.set([own, own]);
+            if !differ(own, list) {
+                return false;
+            }
+            state.horizontal.set(own.0);
+            state.reach.set(own.0);
+            let scroll = state.scroll.0.borrow();
+            let x = scroll.base_handle.offset().x;
+            let y = px(-own.1 as f32);
+            scroll.base_handle.set_offset(gpui::point(x, y));
+            return true;
+        }
+        if trails || differ(list, list_seen) {
+            self.seen.set([list, list]);
+            self.editor.update(cx, |state, cx| {
+                state.set_scroll_offset(gpui::point(-list.0, px(-list.1 as f32)), cx);
+                state.set_scroll_y_f64(-list.1, cx);
+            });
+        }
+        false
+    }
+
+    /// The editor has its place in this frame. Tells whether something else
+    /// has to follow in the next one.
+    fn laid_out(
+        &self,
+        state: &State,
+        area: gpui::Bounds<Pixels>,
+        wrap: bool,
+        cx: &mut App,
+    ) -> bool {
+        let editor = self.editor.read(cx);
+        let gutter = editor.input_bounds().left() - area.left() + editor.line_number_width();
+        let mut again = (self.gutter.replace(gutter) - gutter).abs() > px(0.25);
+        if wrap {
+            let map = editor.display_map();
+            let lines = editor.text().lines_len();
+            if map.wrap_row_count() > 0
+                && self.laid_out.replace(Some(map.version())) != Some(map.version())
+            {
+                let rows = |line| {
+                    map.buffer_line_to_display_row_range(line)
+                        .map_or(1, |rows| rows.len())
+                };
+                let heights: Rc<[usize]> = (0..lines).map(rows).collect();
+                let mut last = self.heights.borrow_mut();
+                if last.as_ref() != Some(&heights) {
+                    *last = Some(heights);
+                    again = true;
+                }
+            }
+        }
+        if self.trails.take() {
+            self.seen.set([self.places(state, cx)[0]; 2]);
+        }
+        self.settle(state, cx) || again
+    }
+}
+
+impl State {
+    /// Go on from a line of the modified text.
+    fn aim(&self, line: usize, next: bool) {
+        let model = self.model();
+        let changes = &model.changes;
+        let count = changes.len();
+        if count == 0 {
+            return;
+        }
+        let current = if next {
+            changes.partition_point(|change| change.ranges().1.start <= line) + count - 1
+        } else {
+            changes.partition_point(|change| {
+                let lines = change.ranges().1;
+                lines.end.max(lines.start + 1) <= line
+            })
+        };
+        self.current.set(current % count);
+    }
+
+    /// The cursor of the editor went to another line.
+    fn enter(&self, line: usize, chooses: bool) {
+        let layout = self.layout();
+        let model = self.model();
+        let row = model.modified_row(line, layout);
+        let change = row.and_then(|row| Some((row, model.change_at(row, layout)?)));
+        if let Some((_, change)) = change {
+            self.current.set(change);
+        }
+        self.selected
+            .set(change.map(|(row, _)| row).filter(|_| chooses));
+        self.select.rows.take();
+    }
+
+    /// The line of the modified text at a height in the window.
+    fn line_at(&self, y: Pixels) -> Option<usize> {
+        let scrolled = self.scroll.0.borrow().base_handle.offset().y;
+        let index = ((y - self.origin.get().y - scrolled) / px(LINE)).floor();
+        let rows = self.rows.borrow();
+        let index = (index >= 0. && (index as usize) < rows.len()).then_some(index as usize)?;
+        let (model, layout) = (self.model(), self.layout());
+        match rows.item(index) {
+            rows::Item::Line { row, .. } => line::sides(layout, &model.row(row, layout))[1],
+            rows::Item::Tail(_) => Some(model.new.len()),
+            _ => None,
+        }
+    }
+}
+
+impl DiffEditor {
+    /// Whether an editor shows the modified text.
+    pub(in crate::workbench) fn is_live(&self) -> bool {
+        self.right.is_some()
+    }
+
+    /// An editor has no room for words of the original in its lines.
+    pub(super) fn fitting(&self, mut options: Options) -> Options {
+        options.rules.inline &= !self.is_live();
+        options
+    }
+
+    /// The place of the first change for a cursor.
+    fn first_place(&self) -> Pos {
+        if let Some(at) = self.state.cursors[Side::New.index()].get() {
+            return at;
+        }
+        let model = self.state.model();
+        let change = model.changes.get(self.state.current.get());
+        Pos {
+            line: change.map_or(0, |change| change.ranges().1.start),
+            character: 0,
+        }
+    }
+
+    /// The change that a command goes to depends on the cursor.
+    pub(super) fn aim(&self, next: bool, cx: &App) {
+        if let Some(right) = &self.right
+            && self.state.side.get() == Side::New
+        {
+            self.state.aim(right.cursor_line(cx), next);
+        }
+    }
+
+    /// Put the editor beside the lines of the list, as they are now.
+    pub(super) fn fit_right(&self, rows: &Rows, style: &Style, cx: &mut App) {
+        let Some(right) = &self.right else { return };
+        right.set_spacers(rows, cx);
+        let model = self.state.model();
+        right.mark(&model, style.empty_marks, style.inks.added, cx);
+    }
+
+    /// The editor for the modified text, on top of the list.
+    pub(super) fn right_layer(
+        &self,
+        place: &super::Place,
+        style: &Style,
+        cx: &mut Context<Workbench>,
+    ) -> Option<AnyElement> {
+        let right = self.right.clone()?;
+        let split = style.layout == Layout::Split;
+        let room = ROOM[usize::from(!split)];
+        let width = style.text_widths(self.state.width.get())[1].into();
+        let numbers = match split {
+            true => style.gutter,
+            false => style.old_gutter + style.gutter,
+        };
+        let layer = div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(numbers + px(line::SIGN) - right.gutter.get())
+            .right(px(room));
+        let (before, after, target) = (right.clone(), right.clone(), right.editor.clone());
+        let states = [self.state.clone(), self.state.clone(), self.state.clone()];
+        let [first, last, rows] = states;
+        let (wrap, version) = (style.wrap, self.version);
+        let lost = right.clone();
+        let ink = style.inks.added;
+        let color = if ink.text == 0 { ink.edge } else { ink.text };
+        // The list has the scroll bar, so there is no track in the editor.
+        let text = div().absolute().inset_0().right(-Scrollbar::width());
+        let text = text.child((place.workbench).right_text(&right.editor, width, cx)?);
+        let layer = layer
+            .overflow_hidden()
+            // A click has to know whose text it hits before the editor.
+            .capture_any_mouse_down(cx.listener(move |app, event: &MouseDownEvent, w, cx| {
+                if rows.hit(event.position).is_some() {
+                    // The removed lines in one column.
+                    app.comparison_pressed(version, event, w, cx);
+                    w.prevent_default();
+                    cx.stop_propagation();
+                } else {
+                    app.right_pressed(version, w, cx);
+                }
+            }))
+            // The comparison leaves this click alone.
+            .on_any_mouse_down(|_, w, _| w.prevent_default())
+            .capture_any_mouse_up(cx.listener(move |app, _, w, cx| {
+                app.right_released(&target, w, cx);
+            }))
+            .child(
+                canvas(
+                    move |_, _, cx| _ = before.settle(&first, cx),
+                    |_, _, _, _| (),
+                )
+                .absolute()
+                .size_0(),
+            )
+            .child(text)
+            .child(
+                canvas(
+                    move |area, w, cx| {
+                        if after.laid_out(&last, area, wrap, cx) {
+                            w.request_animation_frame();
+                        }
+                    },
+                    move |area, _, w, cx| lost.paint_lost(area, color, w, cx),
+                )
+                .absolute()
+                .inset_0(),
+            );
+        let layer = match split {
+            true => style.over(div(), div().relative().h_full().child(layer)),
+            false => layer,
+        };
+        Some(layer.into_any_element())
+    }
+}
+
+impl Right {
+    /// Thin lines where only the original has something.
+    fn paint_lost(&self, area: gpui::Bounds<Pixels>, color: u32, w: &mut Window, cx: &App) {
+        let lost = self.lost.borrow();
+        let state = self.editor.read(cx);
+        let Some(shown) = state.visible_row_range().filter(|_| !lost.is_empty()) else {
+            return;
+        };
+        let map = state.display_map();
+        let line = |row| {
+            state
+                .text()
+                .line_start_offset(map.display_row_to_buffer_line(row))
+        };
+        let start = lost.partition_point(|at| *at < line(shown.start));
+        let mask = gpui::ContentMask { bounds: area };
+        w.with_content_mask(Some(mask), |w| {
+            for &at in &lost[start..] {
+                let Some(letter) = state.range_to_bounds(&(at..at)) else {
+                    break;
+                };
+                let size = gpui::size(px(EMPTY), letter.size.height - px(4.));
+                let origin = letter.origin + gpui::point(px(-1.), px(2.));
+                let bar = gpui::Bounds::new(origin, size);
+                w.paint_quad(gpui::fill(bar, rgba(color)));
+            }
+        });
+    }
+}
+
+impl Workbench {
+    /// The tab that the strip shows as the active one. The user can be in an
+    /// editor inside of it.
+    pub(in crate::workbench) fn front_tab(&self) -> Option<&Tab> {
+        self.tabs.get(self.front_index())
+    }
+
+    pub(in crate::workbench) fn front_index(&self) -> usize {
+        self.groups.outer(self.active)
+    }
+
+    /// Whether a tab or the editor inside of it has unsaved changes.
+    pub(in crate::workbench) fn has_changes(&self, ix: usize) -> bool {
+        self.tabs[ix].dirty() || self.tabs[self.groups.text_tab(ix)].dirty()
+    }
+
+    /// The text would be gone with its comparison.
+    pub(in crate::workbench) fn unsaved_inside(&self, inner: usize) -> bool {
+        self.tabs[inner].dirty() && self.sibling_view(inner).is_none()
+    }
+
+    /// The comparison around an editor.
+    fn around(&self, editor: &Entity<EditorState>) -> Option<&DiffEditor> {
+        let mut rights = self.rights.0.iter();
+        let (id, _) = rights.find(|(_, right)| right.editor == *editor)?;
+        self.tabs.iter().find_map(|tab| match tab {
+            Tab::Diff(diff, own) if own == id => Some(&**diff),
+            _ => None,
+        })
+    }
+
+    /// The modified text of a comparison, also if it is in an editor.
+    pub(super) fn modified_doc<'a>(&'a self, diff: &'a DiffEditor) -> Option<&'a Document> {
+        let Some(right) = &diff.right else {
+            return diff.text(Side::New);
+        };
+        let mut tabs = self.tabs.iter();
+        self.text_of(tabs.position(|tab| tab.editor() == Some(&right.editor))?)
+    }
+
+    /// How an editor inside of a comparison has to look.
+    pub(in crate::workbench) fn fit_of(&self, editor: &Entity<EditorState>) -> Option<Fit> {
+        let options = self.around(editor)?.state.options.get();
+        Some(Fit {
+            size: line::TEXT,
+            line: LINE,
+            wrap: options.wrap,
+            lenses: options.lenses,
+        })
+    }
+
+    /// Whether the line of the cursor has the color of a change already.
+    pub(in crate::workbench) fn in_change(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
+        let Some(diff) = self.around(editor) else {
+            return false;
+        };
+        let editor = editor.read(cx);
+        let line = Pos::at(editor.text(), editor.cursor()).line;
+        let (model, layout) = (diff.state.model(), diff.state.layout());
+        let row = model.modified_row(line, layout);
+        row.is_some_and(|row| model.change_at(row, layout).is_some())
+    }
+
+    /// The file whose text can be edited in this comparison.
+    fn right_path(&self, ix: usize) -> Option<PathBuf> {
+        let Tab::Diff(diff, _) = &self.tabs[ix] else {
+            return None;
+        };
+        let options = self.diff_options(&diff.modified);
+        // The cells of a notebook, or its text beside them, cannot change here.
+        if diff.state.stuck.get()
+            || diff.cells.is_some()
+            || diff.as_text
+            || !diff.writable()
+            || options.hide.is_some()
+            || diff.state.model.borrow().limited
+            || self.compared_type(diff).is_some()
+        {
+            return None;
+        }
+        let path = diff.modified_path()?;
+        let is_text = |ix: usize| matches!(self.tabs[ix], Tab::Doc(_)) && !self.detached_tab(ix);
+        self.index(&path).is_none_or(is_text).then_some(path)
+    }
+
+    /// Where the user goes with this tab: into the editor of a comparison,
+    /// unless they work with its other side.
+    pub(in crate::workbench) fn entrance(
+        &mut self,
+        ix: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let chosen = match self.tabs.get(ix) {
+            Some(Tab::Diff(diff, _)) => diff.state.side.get(),
+            _ => return ix,
+        };
+        self.groups.position_new(ix, self.tabs.len());
+        self.groups.sync_background(self.tabs.len());
+        let Some(Tab::Diff(_, id)) = self.tabs.get(ix) else {
+            return ix;
+        };
+        let id = *id;
+        self.sync_right(id, w, cx);
+        let Some(ix) = self.diff_index(id) else {
+            return ix;
+        };
+        let inner = self.groups.inner(ix).filter(|_| chosen == Side::New);
+        inner.unwrap_or(ix)
+    }
+
+    /// The user is in the editor of a comparison, wherever they come from.
+    pub(in crate::workbench) fn choose_side(&self, ix: usize) {
+        if self.groups.is_inner(ix)
+            && let Some(Tab::Diff(diff, _)) = self.tabs.get(self.groups.outer(ix))
+        {
+            diff.state.side.set(Side::New);
+        }
+    }
+
+    /// What the editors of comparisons have between their lines.
+    pub(in crate::workbench) fn sync_right_spaces(&self, cx: &App) {
+        for right in self.rights.0.values() {
+            let next = self.editor_gaps(&right.editor, cx);
+            right.spaces.replace(next);
+        }
+    }
+
+    fn diff_index(&self, id: u64) -> Option<usize> {
+        let mut tabs = self.tabs.iter();
+        tabs.position(|tab| matches!(tab, Tab::Diff(_, own) if *own == id))
+    }
+
+    /// Keep the editors of the comparisons on the screen in line with them.
+    pub(in crate::workbench) fn sync_right_sides(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.groups.sync_background(self.tabs.len());
+        let shown = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
+        let shown = shown.filter_map(|ix| match self.tabs.get(ix)? {
+            Tab::Diff(_, id) => Some(*id),
+            _ => None,
+        });
+        for id in shown.collect::<Vec<_>>() {
+            self.sync_right(id, w, cx);
+        }
+        let front = self.active;
+        if let Some(Tab::Diff(diff, _)) = self.tabs.get(front)
+            && diff.state.side.get() == Side::New
+            && self.groups.inner(front).is_some()
+        {
+            // The editor came after the tab.
+            cx.defer_in(w, move |app, w, cx| {
+                if app.active == front && app.groups.inner(front).is_some() {
+                    app.activate(front, w, cx);
+                }
+            });
+        }
+        let mut rights = std::mem::take(&mut self.rights.0);
+        rights.retain(|id, right| {
+            let inner = self.diff_index(*id).and_then(|ix| self.groups.inner(ix));
+            let editor = inner.and_then(|inner| self.tabs[inner].editor());
+            let stays = editor == Some(&right.editor);
+            if !stays {
+                right.leave(cx);
+            }
+            stays
+        });
+        self.rights.0 = rights;
+    }
+
+    fn sync_right(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut ix) = self.diff_index(id) else {
+            return;
+        };
+        let path = self.right_path(ix);
+        if let Some(inner) = self.groups.inner(ix)
+            && (path.is_none() || self.tabs[inner].path() != path.as_deref())
+        {
+            self.release_right(id, w, cx);
+            let Some(now) = self.diff_index(id) else {
+                return;
+            };
+            ix = now;
+        }
+        if self.groups.inner(ix).is_none()
+            && let Some(path) = path
+            && !self.attach_right(ix, path, w, cx)
+            && let Tab::Diff(diff, _) = &self.tabs[ix]
+        {
+            diff.state.stuck.set(true);
+        }
+        self.follow_right(ix, w, cx);
+    }
+
+    /// Open the file inside of its comparison.
+    fn attach_right(
+        &mut self,
+        ix: usize,
+        path: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Tab::Diff(diff, _) = &self.tabs[ix] else {
+            return false;
+        };
+        let at = diff.first_place();
+        let own = match self.index(&path) {
+            Some(open) => self.add_linked_view(open, w, cx),
+            None => {
+                // It has to be the text that is on the screen already.
+                let fallback = match diff.encoding.fallback() {
+                    Encoding::Utf8 => self.settings.default_encoding(Some(&path)).encoding,
+                    known => known,
+                };
+                let Ok(file) = document::read_as(&path, None, fallback) else {
+                    return false;
+                };
+                let own = self.add_doc(Some(path), file, w, cx);
+                if let Some(doc) = self.tabs[own].doc() {
+                    self.send(doc.snapshot(false));
+                }
+                own
+            }
+        };
+        self.groups.put_inside(own, ix);
+        self.set_selection(own, at, at, cx);
+        true
+    }
+
+    /// The comparison is only to be read from now on. Changes that are not
+    /// saved get a tab of their own.
+    fn release_right(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.diff_index(id) else {
+            return;
+        };
+        let Some(inner) = self.groups.inner(ix) else {
+            return;
+        };
+        let Tab::Diff(diff, _) = &self.tabs[ix] else {
+            return;
+        };
+        let same = diff.modified_path().as_deref() == self.tabs[inner].path();
+        let was_active = self.active == inner;
+        if self.unsaved_inside(inner) || !same {
+            self.groups.take_outside(inner);
+        } else {
+            self.discard_tab(inner, w, cx);
+            if self.active != super::super::NO_EDITOR && self.active > inner {
+                self.active -= 1;
+            }
+        }
+        self.version += 1;
+        let version = self.version;
+        let Some(ix) = self.diff_index(id) else {
+            return;
+        };
+        if let Tab::Diff(diff, _) = &mut self.tabs[ix] {
+            // A version always means the same text to extensions.
+            diff.version = version;
+            diff.right = None;
+            diff.texts = None;
+            diff.known = [None, None];
+        }
+        if was_active {
+            self.active = ix;
+            cx.defer_in(w, move |app, w, cx| {
+                if let Some(ix) = app.diff_index(id).filter(|ix| *ix == app.active) {
+                    app.activate(ix, w, cx);
+                }
+            });
+        }
+    }
+
+    /// Compare the text again when it has changed.
+    fn follow_right(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(inner) = self.groups.inner(ix) else {
+            return;
+        };
+        let Some(Tab::Diff(diff, id)) = self.tabs.get(ix) else {
+            return;
+        };
+        let (id, version) = (*id, diff.version);
+        let Some(editor) = self.tabs[inner].editor().cloned() else {
+            return;
+        };
+        let right = match self.rights.0.get(&id) {
+            Some(right) if right.editor == editor => right.clone(),
+            last => {
+                if let Some(last) = last {
+                    last.leave(cx);
+                }
+                let right = Rc::new(Right::new(editor, w, cx));
+                self.rights.0.insert(id, right.clone());
+                right
+            }
+        };
+        if let Tab::Diff(diff, _) = &mut self.tabs[ix]
+            && diff.right.replace(right.clone()).is_none()
+            && right.compared.get().is_some()
+        {
+            // Another comparison of the same file goes on at the same place.
+            right.leads.set(true);
+        }
+        let is_front = self.active == inner;
+        let Some(doc) = self.model_index(inner).and_then(|ix| self.tabs[ix].doc()) else {
+            return;
+        };
+        let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) else {
+            return;
+        };
+        let state = &diff.state;
+        let now = (doc.version, !doc.dirty());
+        let known = right.source.borrow().clone();
+        let is_known = known.is_some_and(|source| Arc::ptr_eq(&source, &state.new));
+        if !(is_known && right.compared.get() == Some(now)) {
+            let text = current_text(doc);
+            if state.new.text == text {
+                right.compared.set(Some(now));
+                *right.source.borrow_mut() = Some(state.new.clone());
+            } else if !right.busy.get() {
+                self.compare_right(id, version, now, text.to_owned(), &right, cx);
+            }
+        } else if is_front && !state.viewer.is_open() {
+            // The viewer has its own line.
+            let chosen = right.chosen_lines(cx);
+            if right.lines.replace(Some(chosen)) != Some(chosen) {
+                let (line, lines) = chosen;
+                let has_git = diff.partial.is_some();
+                state.enter(line, has_git);
+                if has_git && lines[0] < lines[1] {
+                    state.choose_lines(Side::New, lines);
+                }
+            }
+        }
+        if !is_front {
+            // The lines of the other side can be chosen by now.
+            right.lines.set(None);
+        }
+        self.review_right(ix, cx);
+    }
+
+    fn compare_right(
+        &mut self,
+        id: u64,
+        version: u64,
+        now: (u64, bool),
+        text: String,
+        right: &Rc<Right>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(diff) = self.comparison(version) else {
+            return;
+        };
+        let options = diff.fitting(self.diff_options(&diff.modified));
+        let (old, rules) = (diff.state.old.clone(), options.rules);
+        let work = cx
+            .background_spawn(async move { Model::with(old, Arc::new(Source::new(text)), rules) });
+        match cx.foreground_executor().block_with_timeout(PATIENCE, work) {
+            Ok(model) => self.right_compared(id, now, model, right),
+            Err(work) => {
+                right.busy.set(true);
+                let right = right.clone();
+                cx.spawn(async move |this, cx| {
+                    let model = work.await;
+                    right.busy.set(false);
+                    let _ = this.update(cx, |app, cx| {
+                        let ix = app.diff_index(id);
+                        let inner = ix.and_then(|ix| app.groups.inner(ix));
+                        let doc = inner.and_then(|ix| app.model_index(ix));
+                        let doc = doc.and_then(|ix| app.tabs[ix].doc());
+                        // The next frame starts again if the text went on.
+                        if doc.is_some_and(|doc| (doc.version, !doc.dirty()) == now) {
+                            app.right_compared(id, now, model, &right);
+                        }
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
+        }
+    }
+
+    fn right_compared(&mut self, id: u64, now: (u64, bool), model: Model, right: &Rc<Right>) {
+        let Some(ix) = self.diff_index(id) else {
+            return;
+        };
+        let Tab::Diff(diff, _) = &mut self.tabs[ix] else {
+            return;
+        };
+        let mut next = diff.renewed(Prepared(model));
+        next.version = diff.version;
+        next.known = std::mem::take(&mut diff.known);
+        next.texts = diff.texts.take();
+        next.right = Some(right.clone());
+        next.state.colors[0].swap(&diff.state.colors[0]);
+        right.compared.set(Some(now));
+        *right.source.borrow_mut() = Some(next.state.new.clone());
+        right.estimate(None);
+        right.lines.set(None);
+        right.leads.set(true);
+        **diff = next;
+    }
+
+    /// Git can stage parts of the text again after it was saved.
+    fn review_right(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(Tab::Diff(diff, id)) = self.tabs.get(ix) else {
+            return;
+        };
+        let (Some(right), Some((path, false)), None) = (&diff.right, &diff.git, &diff.partial)
+        else {
+            return;
+        };
+        let Some((version, true)) = right.compared.get() else {
+            return;
+        };
+        let doc = self.groups.inner(ix).and_then(|ix| self.model_index(ix));
+        let doc = doc.and_then(|ix| self.tabs[ix].doc());
+        let is_plain = doc.is_some_and(|doc| doc.saved.encoding == Encoding::Utf8);
+        if !is_plain || !self.trust.trusted || right.reviewed.get() == Some(version) {
+            return;
+        }
+        let mut changes = self.git.changes.iter();
+        let Some(change) = changes.find(|change| !change.staged && change.path == *path) else {
+            return;
+        };
+        right.reviewed.set(Some(version));
+        let (change, root) = (change.clone(), self.git_root().to_owned());
+        let (id, right) = (*id, right.clone());
+        let review = cx.background_spawn(async move { change.partial_review(&root).ok() });
+        cx.spawn(async move |this, cx| {
+            let review = review.await;
+            let _ = this.update(cx, |app, cx| {
+                let ix = app.diff_index(id);
+                if let Some(Tab::Diff(diff, _)) = ix.map(|ix| &mut app.tabs[ix])
+                    && right.compared.get() == Some((version, true))
+                    && diff.partial.is_none()
+                {
+                    diff.enable_partial(review);
+                    right.lines.set(None);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The mouse goes down in the editor of a comparison.
+    fn right_pressed(&mut self, version: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(diff) = self.comparison(version) else {
+            return;
+        };
+        diff.state.side.set(Side::New);
+        let is_mine = |tab: &Tab| matches!(tab, Tab::Diff(diff, _) if diff.version == version);
+        let Some(ix) = self.tabs.iter().position(is_mine) else {
+            return;
+        };
+        // A linked view takes over after the mouse went up.
+        if let Some(inner) = self.groups.inner(ix)
+            && inner != self.active
+            && !matches!(self.tabs[inner], Tab::Linked(_))
+        {
+            self.activate(ix, w, cx);
+        }
+    }
+
+    /// A linked view takes over after the mouse went up, so that a selection
+    /// ends where it began.
+    fn right_released(
+        &mut self,
+        editor: &Entity<EditorState>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let editor = editor.clone();
+        cx.defer_in(w, move |app, w, cx| {
+            let ix = app
+                .tabs
+                .iter()
+                .position(|tab| tab.editor() == Some(&editor));
+            if let Some(ix) = ix.filter(|&ix| ix != app.active)
+                && matches!(app.tabs[ix], Tab::Linked(_))
+                && app.groups.is_inner(ix)
+            {
+                app.activate(ix, w, cx);
+            }
+        });
+    }
+
+    /// Go to a place in the editor of the comparison in front.
+    pub(super) fn reveal_right(&mut self, at: Pos, cx: &mut Context<Self>) -> bool {
+        let ix = self.front_index();
+        let Some(inner) = self.groups.inner(ix) else {
+            return false;
+        };
+        if let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) {
+            diff.state.side.set(Side::New);
+            diff.reveal(at, at, 2);
+        }
+        self.set_selection(inner, at, at, cx);
+        cx.notify();
+        true
+    }
+}
+
+/// The text as Git and the disk have it, if it is saved. All line ends of a
+/// comparison count the same.
+fn current_text(doc: &Document) -> &str {
+    if doc.dirty() {
+        return &doc.text;
+    }
+    let text: &str = &doc.saved.original;
+    text.strip_prefix('\u{feff}').unwrap_or(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LAYOUTS: [Layout; 2] = [Layout::Split, Layout::Unified];
+
+    fn editor(old: &str, new: &str) -> DiffEditor {
+        let prepared = Prepared::new(old.into(), new.into());
+        DiffEditor::new("".into(), "a:/a".into(), "b:/a".into(), prepared)
+    }
+
+    /// Line 2 is new, two lines are gone before line 4, and line 8 is new.
+    fn sample() -> DiffEditor {
+        editor(
+            "0\n1\n2\nx\ny\n3\n4\n5\n6\n7\n",
+            "0\n1\nn\n2\n3\n4\n5\n6\nlast\n7\n",
+        )
+    }
+
+    #[test]
+    fn commands_go_on_from_the_line_of_the_cursor() {
+        let sample = sample();
+        let state = &sample.state;
+        assert_eq!(state.model().changes.len(), 3);
+        for (line, next, previous) in [(0, 0, 2), (2, 1, 2), (3, 1, 0), (5, 2, 1), (9, 0, 2)] {
+            state.aim(line, true);
+            assert_eq!((state.current.get() + 1) % 3, next, "after {line}");
+            state.aim(line, false);
+            assert_eq!((state.current.get() + 2) % 3, previous, "before {line}");
+        }
+        // Two equal texts have nothing to go to.
+        editor("a\n", "a\n").state.aim(0, true);
+    }
+
+    #[test]
+    fn the_cursor_chooses_a_changed_line() {
+        let editor = sample();
+        let state = &editor.state;
+        for layout in LAYOUTS {
+            state
+                .width
+                .set(px(if layout == Layout::Split { 2000. } else { 400. }));
+            assert!(state.layout() == layout);
+            let row = state.model().modified_row(8, layout);
+            state.choose_lines(Side::New, [0, 8]);
+            assert_eq!(state.chosen_rows(), row.map(|row| 0..row + 1));
+            state.enter(8, true);
+            assert_eq!(state.chosen_rows(), row.map(|row| row..row + 1));
+            assert_eq!((state.current.get(), state.selected.get()), (2, row));
+            // The last change stays the current one between two of them.
+            state.enter(5, true);
+            assert_eq!((state.current.get(), state.selected.get()), (2, None));
+            state.enter(2, false);
+            assert_eq!((state.current.get(), state.selected.get()), (0, None));
+        }
+    }
+
+    #[test]
+    fn empty_rows_keep_lines_beside_each_other() {
+        let spacers = |old: &str, new: &str, spaces: &[(usize, usize)]| {
+            let model = editor(old, new).state.model();
+            let extra = Extra {
+                spaces: spaces.to_vec(),
+                ..Default::default()
+            };
+            let rows = Rows::new(model, Layout::Split, extra, |_| 1);
+            let made = Spacers::new(&rows, spaces, new.split('\n').count());
+            (made.above, made.below)
+        };
+        let old = "a\nx\ny\nb\n";
+        assert_eq!(spacers(old, "a\nb\n", &[]), (vec![(1, 2)], vec![]));
+        // What the editor has below a line itself is not added again.
+        let own = [(0, 3)];
+        assert_eq!(spacers(old, "a\nb\n", &own), (vec![(1, 2)], own.to_vec()));
+        // Code lenses of both sides need room, too.
+        let model = editor("a\nb\nc\n", "a\nb\nc\n").state.model();
+        let extra = Extra {
+            lenses: [Some([0, 2].into()), Some([1, 2].into())],
+            ..Default::default()
+        };
+        let rows = Rows::new(model, Layout::Split, extra, |_| 1);
+        let made = Spacers::new(&rows, &[], 4);
+        assert_eq!(made.above, [(0, 1), (1, 1), (2, 1)]);
+        // At the end there may be no line that they could be above.
+        assert_eq!(spacers("a\nx\n", "a\n", &[]), (vec![(1, 1)], vec![]));
+        assert_eq!(spacers("a\nx", "a", &[]), (vec![], vec![(0, 1)]));
+    }
+
+    #[test]
+    fn only_the_rows_of_the_lines_in_view_are_made() {
+        let spacers = Spacers {
+            above: vec![(1, 2), (5, 1), (9, 4)],
+            below: vec![(4, 1), (6, 3)],
+        };
+        let count = |lines: Range<usize>| {
+            let part = |list: &[(usize, usize)]| {
+                list.iter().filter(|(line, _)| lines.contains(line)).count()
+            };
+            part(&spacers.above) + part(&spacers.below)
+        };
+        assert_eq!([count(0..10), count(4..6), count(7..9)], [5, 2, 0]);
+    }
+}

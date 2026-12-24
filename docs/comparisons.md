@@ -50,9 +50,21 @@ The keys of an editor move the cursor and select in the side that you clicked: a
 
 **Ctrl+F** searches in the side with the cursor. **F3** and **Shift+F3** go to the next and the previous match.
 
-In a comparison of Git, the lines with selected text are the ones that **Stage Lines**, **Unstage Lines** and **Revert Lines** work with, also if they belong to several changes. Without a selection these buttons work with the line that you clicked. There **Up** and **Down** alone go from one changed line to the next.
+In a comparison of Git, the lines with selected text are the ones that **Stage Lines**, **Unstage Lines** and **Revert Lines** work with, also if they belong to several changes. Without a selection these buttons work with the line that you clicked. There **Up** and **Down** alone go from one changed line to the next, unless the cursor is in a side where you can type.
 
 A right-click has the commands for the text: its definition and references, those of Git and of your extensions, and **Copy**.
+
+## Edit the modified side
+
+When the modified side is a text file on your computer, you can type there. It is the same text as in the tab of the file, with the same Undo. Suggestions, quick fixes, **Rename Symbol**, several cursors, Find and the right-click menu are those of an editor. The comparison follows while you type, and lines stay beside those of the original.
+
+- **Ctrl+S** saves the file. The tab has a dot while there are unsaved changes, and closing it asks about them unless the file is open in another tab.
+- In a comparison with Git, the buttons to stage or revert come back a moment after you save. They work with the change or the line at the cursor, or with the lines that you have selected.
+- **Alt+F5** and **Shift+Alt+F5** move the cursor to the next or previous change.
+- While the file is also open beside the comparison, inlay hints and color boxes are only in the editor that you used last, as with a split editor.
+- After a restart, unsaved changes are in a tab of the file.
+
+The modified side can only be read while `diffEditor.hideUnchangedRegions.enabled` hides lines, in a list of several files, in a notebook, and while the file is open in another window.
 
 ## Ask about the code
 
@@ -66,7 +78,7 @@ A place in the modified file stays in the comparison. Other places open in their
 
 The original side works in the same way when the language knows its text. CSS and HTML also know texts from Git, but JavaScript and TypeScript only know files on your computer. Extensions decide for themselves.
 
-If you have changed the modified file in another tab since, that side has only its colors. Save the file and open the comparison again, or undo the changes.
+If you cannot type in the modified side and its file has changed in another tab, that side has only its colors. Save the file and open the comparison again, or undo the changes.
 
 ## Compare texts without files
 
@@ -91,7 +103,7 @@ Click **Toggle Collapse Unchanged Regions** to hide lines that are far from a ch
 
 When the modified side is a file on your computer, each change has a button that puts the original lines back. In two columns it is an arrow between them. **Diff Editor: Revert** does the same for the current change.
 
-The file becomes an edited document in a tab. Nothing is saved, and Undo in that tab brings the change back. If the file changed since you opened the comparison, the button only refreshes the comparison.
+Nothing is saved yet, and Undo brings the change back. If you cannot type in the modified side, the file opens in a tab of its own for this. If it changed since you opened the comparison, the button only refreshes the comparison.
 
 Set `diffEditor.renderGutterMenu` to `false` to have the button only in two columns, and `diffEditor.renderMarginRevertIcon` to `false` as well to have none.
 
@@ -104,7 +116,7 @@ Set `diffEditor.renderGutterMenu` to `false` to have the button only in two colu
 | `diffEditor.maxFileSize` | `50` | Megabytes. Larger files count as one change. `0` has no limit. |
 | `diffEditor.experimental.showMoves` | `false` | In two columns, says where moved code came from and where it went. Click the label to go there. |
 | `diffEditor.experimental.showEmptyDecorations` | `true` | Marks the place where the other side has more characters |
-| `diffEditor.experimental.useTrueInlineView` | `false` | In one column, shows changed words in one line. The old words are struck through, in front of the new ones. Lines that were added, removed or joined still have rows of their own. |
+| `diffEditor.experimental.useTrueInlineView` | `false` | In one column, shows changed words in one line. The old words are struck through, in front of the new ones. Lines that were added, removed or joined still have rows of their own. While you can type in the modified side, all old lines have. |
 
 ## Code lenses
 
@@ -135,8 +147,9 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 
 ## Limits
 
-- You cannot type in a comparison. Open the file or the untitled document to edit it, to rename something or to fix a problem.
-- Comparisons do not have several cursors, inlay hints, colored brackets or sticky scroll, and lists of several files do not have code lenses.
+- You cannot type in the original side, or in a side that is not a file. Open the document to edit it.
+- A side that you cannot type in does not have several cursors, inlay hints or colored brackets. No side has sticky scroll, and lists of several files do not have code lenses.
+- The modified side keeps the font of the comparison, whatever the settings of the editor say.
 - The box of Find can cover the first two lines.
 - Each side can have up to 16 MB and 100,000 lines, whatever `diffEditor.maxFileSize` says.
 - Git can stage single hunks and lines only while the file is saved.

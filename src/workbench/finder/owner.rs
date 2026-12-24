@@ -63,7 +63,10 @@ impl Workbench {
             Tab::Virtual(doc) => (None, doc.language.as_str()),
             _ => return None,
         };
-        let line = self.metrics(path, language).height;
+        let fit = self.tabs[ix]
+            .editor()
+            .and_then(|editor| self.fit_of(editor));
+        let line = fit.map_or_else(|| self.metrics(path, language).height, |fit| fit.line);
         Some(Rules::read(&self.settings, path, language, line))
     }
 
@@ -77,11 +80,16 @@ impl Workbench {
             let rules = Rules::read(&self.settings, None, "jsonc", line);
             return Some((editor, rules));
         }
-        if let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) {
-            let doc = diff.searched_text()?;
-            let path = doc.path.as_deref();
-            let rules = Rules::read(&self.settings, path, doc.language(), 20.);
-            return Some((&doc.editor, rules));
+        // An editor inside of a comparison is one of its sides.
+        if let Some(Tab::Diff(diff, _)) = self.tabs.get(self.groups.outer(ix)) {
+            if let Some(doc) = diff.searched_text() {
+                let path = doc.path.as_deref();
+                let rules = Rules::read(&self.settings, path, doc.language(), 20.);
+                return Some((&doc.editor, rules));
+            }
+            if diff.covered() {
+                return None;
+            }
         }
         Some((self.tabs.get(ix)?.editor()?, self.find_rules(ix)?))
     }
@@ -91,7 +99,7 @@ impl Workbench {
         let mut all = std::mem::take(&mut self.finders.all);
         all.retain(|(id, finder)| {
             let group = self.groups.with_id(*id);
-            let shown = group.and_then(|group| self.groups.selected(group));
+            let shown = group.and_then(|group| self.groups.showing(group));
             let place = shown.and_then(|ix| self.find_place(ix));
             finder.update(cx, |finder, cx| match place {
                 Some((editor, rules)) => finder.sync(editor, rules, cx),

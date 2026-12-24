@@ -81,6 +81,7 @@ impl Lines {
             Item::Inset => return div().h(px(LINE)).w_full().into_any_element(),
             Item::Lenses(lines) => return self.lens_row(lines),
             Item::Hidden(region) => return toolbar::hidden(state, region, index, style, owner),
+            Item::Tail(row) => return style.tail(model, row == 0).into_any_element(),
             Item::Moved(block, side) => {
                 return toolbar::moved(state, (block, side), style, owner, cx);
             }

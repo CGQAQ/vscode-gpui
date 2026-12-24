@@ -431,7 +431,7 @@ impl Workbench {
     }
 
     /// The type of the notebooks if a comparison can show cells.
-    fn compared_type(&self, diff: &DiffEditor) -> Option<String> {
+    pub(in crate::workbench) fn compared_type(&self, diff: &DiffEditor) -> Option<String> {
         let reads = self.trust.trusted
             && !self.disable_extensions
             && diff.merge_labels.is_none()

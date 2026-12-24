@@ -632,7 +632,7 @@ pub(super) async fn exercise(
         })
         .unwrap();
     wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
-        app.tabs.get(app.active),
+        app.front_tab(),
         Some(Tab::Diff(..))
     ));
     draw(cx, "");

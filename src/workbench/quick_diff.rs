@@ -581,9 +581,8 @@ impl Workbench {
             return;
         };
         let pane = self.quick_pane().filter(|&ix| {
-            let group = self.groups.group_of(ix);
             self.tabs[ix].path() == Some(&quick.path)
-                && group.is_some_and(|group| self.groups.selected(group) == Some(ix))
+                && self.groups.visible(ix)
                 && !self.detached_tab(ix)
         });
         let marks = pane.and_then(|ix| self.quick_marks(ix));

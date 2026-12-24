@@ -162,7 +162,7 @@ pub(super) async fn exercise(
         let at = view
             .downgrade()
             .update_in(cx, |app, w, cx| {
-                (app.compared_side(w), app.compared_selection(cx))
+                (app.compared_side(w, cx), app.compared_selection(cx))
             })
             .unwrap();
         (at.0, at.1.is_some_and(|(_, selects)| selects))
@@ -175,6 +175,20 @@ pub(super) async fn exercise(
             .unwrap();
     };
 
+    // The modified side is no editor while lines can be hidden.
+    let only_read = |cx: &mut AsyncApp, on: bool| {
+        view.update(cx, |app, cx| {
+            for (name, value) in [
+                ("enabled", json!(on)),
+                ("minimumLineCount", json!(if on { 99 } else { 3 })),
+            ] {
+                let name = format!("diffEditor.hideUnchangedRegions.{name}");
+                app.write_preference(false, &name, value, cx).unwrap();
+            }
+            app.apply_settings(cx);
+        });
+    };
+    only_read(cx, true);
     compare(cx, "left.ts", "right.ts");
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .compared()
@@ -329,6 +343,7 @@ pub(super) async fn exercise(
     run(cx, diff::commands::SIDE_BY_SIDE);
 
     // A file in a list is no different.
+    only_read(cx, false);
     let uri = |name: &str| String::from(url::Url::from_file_path(base.join(name)).unwrap());
     let entry = |old: &str, new: &str| Entry {
         original: Some(uri(old)),
@@ -389,6 +404,7 @@ pub(super) async fn exercise(
     assert_eq!(facts(cx).0, None);
 
     // Git stages and unstages the lines with selected text.
+    only_read(cx, true);
     view.update(cx, |app, cx| app.refresh_git(cx));
     let kept = base.join("kept.txt");
     wait_until!(view, cx, |app: &Workbench, _: &App| {

@@ -160,6 +160,33 @@ impl Workbench {
         }
     }
 
+    /// How the text in an editor looks. Inside of a comparison it is like the
+    /// text beside it.
+    pub(super) fn look_of(
+        &self,
+        editor: &Entity<EditorState>,
+        path: Option<&Path>,
+        language: &str,
+        cx: &App,
+    ) -> (Metrics, fonts::Letters) {
+        let Some(fit) = self.fit_of(editor) else {
+            return (
+                self.metrics(path, language),
+                self.letters(path, language, cx),
+            );
+        };
+        use gpui_kit::component::Theme;
+        let metrics = Metrics {
+            font: fit.size,
+            height: fit.line,
+        };
+        let letters = fonts::Letters {
+            font: gpui::font(Theme::global(cx).mono_font_family.clone()),
+            size: gpui::px(fit.size),
+        };
+        (metrics, letters)
+    }
+
     /// The cursor an extension chose for an untitled or provider editor.
     pub(super) fn virtual_cursor(&self, editor: &Entity<EditorState>) -> Option<CursorStyle> {
         self.tabs.iter().find_map(|tab| match tab {

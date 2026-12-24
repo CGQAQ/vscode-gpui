@@ -25,7 +25,8 @@ impl DiffEditor {
     }
 
     pub(in crate::workbench) fn modified_path(&self) -> Option<PathBuf> {
-        url::Url::parse(&self.modified).ok()?.to_file_path().ok()
+        let path = url::Url::parse(&self.modified).ok()?.to_file_path().ok()?;
+        Some(crate::workspace::normalize(path))
     }
 
     /// Whether changes can be taken back. A preview does not have the end of
@@ -67,6 +68,8 @@ impl DiffEditor {
             scroll: state.scroll.clone(),
             goal: Cell::new(None),
             measured: state.measured.clone(),
+            stuck: Cell::new(false),
+            reach: state.reach.clone(),
             origin: state.origin.clone(),
             width: state.width.clone(),
             split: state.split.clone(),
@@ -99,6 +102,7 @@ impl DiffEditor {
             as_text: false,
             known: [None, None],
             texts: None,
+            right: None,
             state: Rc::new(next),
         }
     }
@@ -189,6 +193,10 @@ impl Workbench {
         let Some(diff) = self.comparison(version) else {
             return;
         };
+        // One that can be edited follows the text of its file.
+        if diff.is_live() {
+            return cx.notify();
+        }
         let next = diff.updated(Arc::new(Source::new(text)));
         self.replace_comparison(version, next);
         cx.notify();

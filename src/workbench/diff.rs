@@ -20,6 +20,7 @@ mod plain;
 pub(super) mod probe;
 mod regions;
 mod revert;
+pub(super) mod right;
 mod rows;
 pub(super) mod sash;
 mod select;
@@ -54,6 +55,7 @@ use lines::Lines;
 use model::{Layout, Model, Side, Source};
 use options::Options;
 use regions::Region;
+use right::Right;
 use rows::Rows;
 use std::{
     cell::{Cell, RefCell},
@@ -119,6 +121,8 @@ pub(super) struct DiffEditor {
     /// What the extension host knows the sides by, if it has the same texts.
     known: [Option<crate::host::ComparedText>; 2],
     texts: Option<Box<sides::Texts>>,
+    /// The editor for the modified text, if it is an open file.
+    right: Option<Rc<Right>>,
     state: Rc<State>,
 }
 
@@ -146,6 +150,10 @@ struct State {
     goal: Cell<Option<(usize, Layout)>>,
     // False before the first frame.
     measured: Cell<bool>,
+    // The file could not be opened inside of the comparison.
+    stuck: Cell<bool>,
+    // How far the editor inside went to the right.
+    reach: Cell<Pixels>,
     origin: Cell<Point<Pixels>>,
     width: Cell<Pixels>,
     /// The part of the width that the original has, if the user chose it.
@@ -273,6 +281,7 @@ impl DiffEditor {
             as_text: false,
             known: [None, None],
             texts: None,
+            right: None,
             state: Rc::new(State {
                 viewport: Cell::new(None),
                 rows: RefCell::new(Rc::new(Rows::plain(model.clone(), Layout::Split))),
@@ -286,6 +295,8 @@ impl DiffEditor {
                 scroll,
                 goal: Cell::new(None),
                 measured: Cell::new(false),
+                stuck: Cell::new(false),
+                reach: Cell::new(px(0.)),
                 origin: Default::default(),
                 width: Cell::new(px(800.)),
                 split: Cell::new(None),
@@ -395,8 +406,12 @@ impl DiffEditor {
     ) -> Div {
         let colors = theme::palette(cx);
         let state = &self.state;
+        let right = self.right.as_ref().filter(|_| place.is_some());
+        if let Some(right) = right {
+            right.settle(state, cx);
+        }
         if let Some(place) = &place {
-            state.options.set(place.options);
+            state.options.set(self.fitting(place.options));
             state
                 .split
                 .set(place.workbench.splits.get((place.group, false)));
@@ -419,7 +434,8 @@ impl DiffEditor {
             let place = place.as_ref()?;
             Some(self.paint(place.workbench, place.focused, cx))
         });
-        let key = Rc::as_ptr(state) as usize;
+        // The place outlives the text while someone types.
+        let key = Rc::as_ptr(&state.scroll.0) as usize;
         let mut style = state.style(&model, hide_line_numbers, cx);
         if in_cell {
             style.current = None;
@@ -451,7 +467,7 @@ impl DiffEditor {
         {
             return area.child(viewer);
         }
-        if model.rows(layout) == 0 {
+        if model.rows(layout) == 0 && right.is_none() {
             return area;
         }
         let revert = place.is_some() && self.reverts() && options.reverts(layout);
@@ -460,7 +476,11 @@ impl DiffEditor {
         let lenses = self.lenses(place.as_ref(), cx);
         state.lenses.replace(lenses.clone());
         let (rows, overlay) = self.inset_rows(place.as_ref(), style, &family, cx);
-        let count = rows.len();
+        let text = place.as_ref().and_then(|place| {
+            self.fit_right(&rows, &style, cx);
+            self.right_layer(place, &style, cx)
+        });
+        let (count, lines) = (rows.len(), rows.end());
         let widths = style.text_widths(state.width.get());
         let mut list = uniform_list(("diff-lines", key), count, {
             let family = family.clone();
@@ -508,7 +528,7 @@ impl DiffEditor {
         let body = div()
             .id(("diff-body", key))
             .named(Role::List, words(["Comparison", &*self.title]))
-            .aria_size_of_set(count)
+            .aria_size_of_set(lines)
             .relative()
             .flex()
             .flex_col()
@@ -529,6 +549,7 @@ impl DiffEditor {
                 .children(self.track_drag(cx))
             })
             .child(list)
+            .children(text)
             .children(overlay)
             .children(place.as_ref().and_then(|place| {
                 let group = (place.group, false);

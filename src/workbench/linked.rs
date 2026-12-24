@@ -388,6 +388,7 @@ impl Workbench {
             for (&model, &keep) in &kept {
                 if keep != model
                     && !self.detaching_tab(model)
+                    && !self.groups.is_inner(model)
                     && self.groups.group_of(model) == Some(group)
                 {
                     self.promote_linked(keep, w, cx);

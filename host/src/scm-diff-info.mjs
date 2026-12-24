@@ -39,7 +39,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
 
   // An editor can show a comparison alongside a normal view of the same
   // resource. Their original revisions and command results can differ.
-  const jobKey = (uri, editor) => editor?.startsWith('diff:') ? '\0' + editor : uri.toString();
+  const jobKey = (uri, editor) => docs.comparisonOf(editor) ? '\0' + editor : uri.toString();
   const resource = doc => doc.uri ?? resourceOf(doc.path);
   const unsubscribe = docs.virtual.onChange(() => schedule());
 
@@ -110,7 +110,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
     for (const key of jobs.keys()) if (!requested.has(key)) stop(key);
     for (const [key, { uri, handles, editors, gutter }] of requested) {
       const doc = snapshot(uri);
-      const comparison = docs.diffTab(editors[0]);
+      const comparison = docs.comparisonOf(editors[0]);
       const original = comparison?.original;
       // Attaching another consumer to a pending/finished document must not
       // ask the provider or its content resolver for the same revision twice.
@@ -208,7 +208,7 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
     const cached = jobs.get(key);
     const source = cached ? undefined : new CancellationTokenSource();
     try {
-      const read = cached?.read ?? createReader(uri, doc, source.token, docs.diffTab(editor)?.original);
+      const read = cached?.read ?? createReader(uri, doc, source.token, docs.comparisonOf(editor)?.original);
       const entries = await read();
       if (cached && jobs.get(key) !== cached) return [];
       if (!docs.visibleEditors().has(editor) || snapshot(uri)?.version !== doc.version) return [];

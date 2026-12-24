@@ -459,7 +459,7 @@ impl Workbench {
     pub(super) fn shown_editors(&self) -> Vec<(Entity<EditorState>, Option<PathBuf>, String)> {
         let mut shown = vec![];
         for group in 0..self.groups.len() {
-            let selected = self.groups.selected(group);
+            let selected = self.groups.showing(group);
             let Some(tab) = selected.and_then(|index| self.tabs.get(index)) else {
                 continue;
             };

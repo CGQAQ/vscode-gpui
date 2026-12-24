@@ -4,8 +4,15 @@ use super::*;
 use crate::workbench::locale::Tooltip;
 use crate::workbench::view::roles::Spoken;
 use gpui::{AnyElement, App, AvailableSpace, MouseButton, Role, canvas, div, point, px, rgb, size};
-use gpui_kit::component::input::{RopeExt, Spacer, SpacerProvider};
-use std::{collections::HashMap, ops::Range, rc::Rc};
+use gpui_kit::component::{
+    ActiveTheme as _,
+    input::{RopeExt, Spacer, SpacerProvider},
+};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    rc::Rc,
+};
 
 #[derive(Default)]
 pub(super) struct Lenses {
@@ -24,6 +31,8 @@ struct Session {
     version: u64,
     language: String,
     editor: Entity<EditorState>,
+    /// A comparison asked, which has a setting of its own.
+    compared: bool,
     _timer: Task<()>,
     rows: Rc<LensRows>,
     lines: Option<Rc<[usize]>>,
@@ -35,6 +44,10 @@ impl Session {
             && self.version == doc.version
             && self.language == doc.language()
             && Some(self.path.as_path()) == doc.key()
+    }
+
+    fn serves(&self, (doc, compared): &(&Document, bool)) -> bool {
+        self.compared == *compared && self.matches(doc)
     }
 
     fn dismiss(&self, host: Option<&Host>) {
@@ -122,18 +135,29 @@ impl Workbench {
         if !self.lenses.enabled || self.host.is_none() {
             return;
         }
-        let texts = self.shown_texts().chain(self.compared_with_lenses());
-        let texts = texts.filter(|doc| doc.key().is_some());
+        let own = (self.shown_texts()).filter(|doc| self.fit_of(&doc.editor).is_none());
+        let compared = self.compared_with_lenses().map(|doc| (doc, true));
+        let texts = compared.chain(own.map(|doc| (doc, false)));
+        // An editor and a comparison can show the same text.
+        let mut seen = HashSet::new();
+        let texts =
+            texts.filter(|(doc, _)| doc.key().is_some() && seen.insert(doc.editor.entity_id()));
         let (known, new): (Vec<_>, Vec<_>) =
-            texts.partition(|doc| self.lenses.visible.iter().any(|s| s.matches(doc)));
+            texts.partition(|text| self.lenses.visible.iter().any(|s| s.serves(text)));
         let kept: Vec<_> = (self.lenses.visible.iter())
-            .map(|session| known.iter().any(|doc| session.matches(doc)))
+            .map(|session| known.iter().any(|text| session.serves(text)))
             .collect();
         let new: Vec<_> = new
             .into_iter()
-            .filter_map(|doc| {
+            .filter_map(|(doc, compared)| {
                 let (editor, path) = (doc.editor.clone(), doc.key()?.to_owned());
-                Some((editor, doc.version, path, doc.language().to_owned()))
+                // The rows stay free until the answer, or the text would jump
+                // while someone types.
+                let mut last = self.lenses.visible.iter();
+                let lines = last.find(|s| s.editor == editor);
+                let lines = lines.and_then(|s| s.lines.clone());
+                let language = doc.language().to_owned();
+                Some((editor, doc.version, path, language, compared, lines))
             })
             .collect();
         let mut kept = kept.into_iter();
@@ -144,7 +168,7 @@ impl Workbench {
             session.dismiss(self.host.as_ref());
             false
         });
-        for (editor, version, path, language) in new {
+        for (editor, version, path, language, compared, lines) in new {
             self.lenses.sequence += 1;
             let id = self.lenses.sequence;
             let timer = cx.spawn(async move |owner, cx| {
@@ -155,6 +179,7 @@ impl Workbench {
                     if let Some(s) = wb.lenses.visible.iter().find(|s| s.id == id) {
                         wb.send(json!({
                             "type": "codeLenses", "session":id, "path":s.path, "version":s.version,
+                            "compared":s.compared,
                         }));
                     }
                 });
@@ -165,8 +190,9 @@ impl Workbench {
                 version,
                 path,
                 language,
+                compared,
                 rows: Default::default(),
-                lines: None,
+                lines,
                 _timer: timer,
             });
         }
@@ -239,7 +265,9 @@ impl Workbench {
         previous: &mut HashMap<Entity<EditorState>, Rc<EditorSpacers>>,
         cx: &mut Context<Self>,
     ) {
-        let session = (self.lenses.visible.iter()).find(|s| s.editor == editor);
+        let session = (self.lenses.visible.iter())
+            .find(|s| s.editor == editor)
+            .filter(|session| self.shows_lenses(session));
         let above = session.and_then(|s| s.lines.clone());
         let height = session.map_or(1, |s| self.lens_height(Some(&s.path), &s.language, cx));
         let below = self.editor_gaps(&editor, cx);
@@ -283,25 +311,59 @@ impl Workbench {
         ((size * 1.1 / metrics.height).ceil() as usize).max(1)
     }
 
+    fn lens_session(&self, doc: &Document) -> Option<&Session> {
+        self.lenses.visible.iter().find(|s| s.matches(doc))
+    }
+
     /// The number of the session and the lenses of a text on the screen.
     pub(super) fn lenses_of(&self, doc: &Document) -> Option<(u64, Rc<LensRows>)> {
-        let mut sessions = self.lenses.visible.iter();
-        let session = sessions.find(|s| s.matches(doc) && !s.rows.is_empty())?;
-        Some((session.id, session.rows.clone()))
+        let session = self.lens_session(doc)?;
+        (!session.rows.is_empty()).then(|| (session.id, session.rows.clone()))
+    }
+
+    /// The lines of a text on the screen that have lenses above them.
+    pub(super) fn lens_lines_of(&self, doc: &Document) -> Option<Rc<[usize]>> {
+        self.lens_session(doc)?.lines.clone()
+    }
+
+    /// Whether an editor outside of comparisons has the lenses of its text.
+    fn shows_lenses(&self, session: &Session) -> bool {
+        let is_on = || {
+            let path = Some(session.path.as_path());
+            let own = (self.settings).at(path, "editor.codeLens", &session.language);
+            own.as_bool() != Some(false)
+        };
+        !session.compared || is_on()
     }
 
     pub(super) fn lens_layer(
         &self,
+        editor: &Entity<EditorState>,
         doc: &Document,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
         let (id, rows) = self.lenses_of(doc)?;
-        let editor = doc.editor.clone();
         let owner = cx.weak_entity();
         let (path, language) = (doc.path.as_deref(), doc.language());
-        let editor_size = self.metrics(path, language).font;
-        let (font, text_size) = (self.settings).lens_font(path, language, editor_size, cx);
-        let rows_needed = self.lens_height(path, language, cx) as f32;
+        let fit = self.fit_of(editor);
+        let editor_size = fit.map_or_else(|| self.metrics(path, language).font, |fit| fit.size);
+        let (mut font, mut text_size) = (self.settings).lens_font(path, language, editor_size, cx);
+        let rows_needed = match fit {
+            // They have one row there, which is as high as the others, and look
+            // like those of the other side.
+            Some(fit) if fit.lenses => {
+                let mono = cx.theme().mono_font_family.clone();
+                font = font.or_else(|| Some(gpui::font(mono)));
+                text_size = text_size.min((fit.line / 1.1).floor());
+                1.
+            }
+            Some(_) => return None,
+            // A second view of a text has none.
+            None if *editor != doc.editor => return None,
+            None if !self.shows_lenses(self.lens_session(doc)?) => return None,
+            None => self.lens_height(path, language, cx) as f32,
+        };
+        let editor = editor.clone();
         // The canvas follows Editor in prepaint order. Read this frame's
         // row geometry after wrapping, folding and scrolling have been applied.
         Some(
@@ -430,7 +492,9 @@ fn lens_action(
                 if !wb.text_at(&s.path).is_some_and(|d| s.matches(d)) {
                     return;
                 }
-                if wb.active != ix {
+                // Another view of the same text can have the focus.
+                let front = wb.tabs.get(wb.active).and_then(|_| wb.text_of(wb.active));
+                if wb.active != ix && !front.is_some_and(|doc| s.matches(doc)) {
                     wb.activate(ix, w, cx);
                 }
                 wb.send(json!({"type":"runCodeLens","session":id,"index":index}));

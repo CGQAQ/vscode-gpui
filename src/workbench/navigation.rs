@@ -141,13 +141,14 @@ impl Tab {
 
 impl Workbench {
     fn place(&self, ix: usize, cx: &App) -> Option<Place> {
-        let tab = self.tabs.get(ix)?;
+        let tab = self.tabs.get(self.groups.outer(ix))?;
+        let text = &self.tabs[ix];
         Some(Place {
             tab: tab.tab_id(),
             path: tab.reopens().map(Path::to_owned),
             group: self.groups.id(self.groups.group_of(ix)?),
             // The page has several texts with places of their own.
-            range: tab
+            range: text
                 .editor()
                 .filter(|_| !matches!(tab, Tab::Virtual(doc) if doc.page.is_some()))
                 .map(|editor| document::selections(editor.read(cx)).0),
@@ -158,11 +159,7 @@ impl Workbench {
         match self.navigation.scope {
             Scope::Everything => String::new(),
             Scope::Group => self.groups.id(self.groups.focused()).to_string(),
-            Scope::Editor => self
-                .tabs
-                .get(self.active)
-                .map(Tab::tab_id)
-                .unwrap_or_default(),
+            Scope::Editor => self.front_tab().map(Tab::tab_id).unwrap_or_default(),
         }
     }
 

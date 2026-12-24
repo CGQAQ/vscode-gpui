@@ -129,7 +129,7 @@ fn load(
 impl Workbench {
     /// The entry in the active editor.
     pub(in crate::workbench) fn shown_history(&self) -> Option<&Rc<Shown>> {
-        match self.tabs.get(self.active)? {
+        match self.front_tab()? {
             Tab::Diff(diff, _) => diff.history.as_ref(),
             Tab::Virtual(doc) => doc.history.as_ref(),
             _ => None,

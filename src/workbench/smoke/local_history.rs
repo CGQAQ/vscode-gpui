@@ -66,7 +66,7 @@ fn labels(app: &Workbench) -> Vec<String> {
 
 /// The names in the title of the comparison in front, without the dates.
 fn compared(app: &Workbench) -> Option<String> {
-    let Some(Tab::Diff(diff, _)) = app.tabs.get(app.active) else {
+    let Some(Tab::Diff(diff, _)) = app.front_tab() else {
         return None;
     };
     let side = |text: &str| {

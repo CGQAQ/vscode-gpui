@@ -160,7 +160,7 @@ impl Workbench {
         let notice = model.limited || model.too_large || model.simplified || model.timed_out;
         let before = if notice { NOTICE } else { 0. };
         let family = cx.theme().mono_font_family.clone();
-        if let Some(next) = state.next_rows(Vec::new(), &style, &family, cx) {
+        if let Some(next) = state.next_rows(Vec::new(), None, &style, &family, cx) {
             let next = Rc::new(next);
             let last = state.rows.replace(next.clone());
             let place = list.track.place();

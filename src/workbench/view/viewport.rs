@@ -86,7 +86,7 @@ impl Workbench {
     pub(super) fn sync_editor_viewports(&mut self, cx: &App) {
         let Some(host) = &self.host else { return };
         for group in 0..self.groups.len() {
-            let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {
+            let Some(tab) = self.groups.showing(group).and_then(|ix| self.tabs.get(ix)) else {
                 continue;
             };
             let hidden = self.groups.hides(group);

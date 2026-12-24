@@ -2,7 +2,7 @@
 //! equally high, so a wrapped line and a webview take several of them.
 use super::{Layout, Model, lenses::LensLines, model::Side};
 use gpui::{Pixels, SharedString};
-use std::{collections::BTreeMap, ops::Range, sync::Arc};
+use std::{collections::BTreeMap, ops::Range, rc::Rc, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Item {
@@ -18,11 +18,16 @@ pub(super) enum Item {
     /// Code lenses above a line of the original or the modified text.
     Lenses([Option<usize>; 2]),
     Inset,
+    /// The empty line after the last line break. Only a text that can be
+    /// edited has it, and rows below it.
+    Tail(usize),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
     Inset(u64),
+    /// Room that an editor needs below a line.
+    Space,
     Moved(usize, Side),
     Lenses([Option<usize>; 2]),
     Hidden(usize),
@@ -48,6 +53,12 @@ pub(super) struct Extra {
     /// Webviews with the line above them and their height, in their order.
     pub insets: Vec<(u64, usize, usize)>,
     pub lenses: LensLines,
+    /// Lines of the modified text with rows below them in its editor.
+    pub spaces: Vec<(usize, usize)>,
+    /// Rows of the empty line at the end.
+    pub tail: usize,
+    /// How many rows the lines of the modified text take in its editor.
+    pub heights: Option<Rc<[usize]>>,
 }
 
 pub(super) struct Rows {
@@ -96,6 +107,11 @@ impl Rows {
                 gaps.push(gap(Kind::Inset(handle), row + 1, 0, height));
             }
         }
+        for &(line, height) in &extra.spaces {
+            if let Some(row) = model.modified_row(line, layout) {
+                gaps.push(gap(Kind::Space, row + 1, 0, height));
+            }
+        }
         if layout == Layout::Split {
             for (i, block) in model.moves.iter().enumerate() {
                 let old = model.original_row(block.old.start, layout);
@@ -123,10 +139,11 @@ impl Rows {
         // Webviews belong to the line before them, labels to the one after.
         gaps.sort_by_key(|gap| {
             let order = match gap.kind {
-                Kind::Inset(_) => 0,
-                Kind::Moved(..) => 1,
-                Kind::Lenses(_) => 2,
-                _ => 3,
+                Kind::Space => 0,
+                Kind::Inset(_) => 1,
+                Kind::Moved(..) => 2,
+                Kind::Lenses(_) => 3,
+                _ => 4,
             };
             (gap.row, order)
         });
@@ -150,6 +167,11 @@ impl Rows {
     }
 
     pub fn len(&self) -> usize {
+        self.end() + self.extra.tail
+    }
+
+    /// The row after the last line of the comparison.
+    pub fn end(&self) -> usize {
         self.display(self.model.rows(self.layout))
     }
 
@@ -163,6 +185,12 @@ impl Rows {
     }
 
     pub fn item(&self, index: usize) -> Item {
+        if let Some(row) = index
+            .checked_sub(self.end())
+            .filter(|_| self.extra.tail > 0)
+        {
+            return Item::Tail(row);
+        }
         let Some(gap) = self.before(index) else {
             return Item::Line {
                 row: index,
@@ -175,7 +203,7 @@ impl Rows {
             return Item::Line { row, part: 0 };
         }
         match gap.kind {
-            Kind::Inset(_) => Item::Inset,
+            Kind::Inset(_) | Kind::Space => Item::Inset,
             Kind::Moved(block, side) => Item::Moved(block, side),
             Kind::Lenses(lines) => Item::Lenses(lines),
             Kind::Hidden(region) => Item::Hidden(region),
@@ -203,6 +231,7 @@ impl Rows {
     pub fn source(&self, list: Range<usize>) -> Range<usize> {
         let edge = |index: usize, start: bool| match self.item(index) {
             Item::Line { row, .. } => row + usize::from(!start),
+            Item::Tail(_) => self.model.rows(self.layout),
             item => {
                 let gap = self.before(index).unwrap();
                 let whole = start && matches!(item, Item::Hidden(_));
@@ -227,6 +256,7 @@ impl Rows {
                 };
                 return (start + part.min(height - 1)).min(last);
             }
+            Item::Tail(row) => return (next.end() + row).min(last),
             _ => {
                 let gap = self.before(index).unwrap();
                 if let Kind::Inset(_) = gap.kind
@@ -244,6 +274,34 @@ impl Rows {
     /// The list row there of a row of this comparison.
     pub fn target(&self, next: &Self, row: usize, layout: Layout) -> usize {
         next.display(self.model.carry(row, layout, &next.model, next.layout))
+    }
+
+    /// The empty rows that an editor needs above each line of the modified text
+    /// to have it in the same row, and those at its end. A line that is not in
+    /// the list has none.
+    pub fn above(&self) -> Vec<(usize, usize)> {
+        let mut spaces = Vec::new();
+        let mut used = 0;
+        let count = self.model.new.len();
+        let height = |line: usize| {
+            let own = self.extra.heights.as_ref().and_then(|rows| rows.get(line));
+            own.copied().unwrap_or(1)
+        };
+        for line in 0..count {
+            let Some(row) = self.model.modified_row(line, self.layout) else {
+                break;
+            };
+            let at = self.display(row);
+            if at > used {
+                spaces.push((line, at - used));
+            }
+            used = at.max(used) + height(line);
+        }
+        let end = self.end();
+        if end > used {
+            spaces.push((count, end - used));
+        }
+        spaces
     }
 
     pub fn insets(&self) -> impl Iterator<Item = (u64, Range<usize>)> {
@@ -328,6 +386,67 @@ mod tests {
         let none = make(Layout::Split, &[]);
         let row = model.modified_row(3, Layout::Split).unwrap() + 1;
         assert_eq!(from.anchor(&none, at(&from) + 32), row);
+    }
+
+    #[test]
+    fn an_editor_has_its_lines_in_the_same_rows() {
+        let model = model();
+        for layout in LAYOUTS {
+            for (wrap, heights) in [
+                (None, [1; 8]),
+                (
+                    Some(("mono".into(), [gpui::px(80.); 2])),
+                    [1, 3, 1, 1, 2, 1, 1, 1],
+                ),
+            ] {
+                let extra = Extra {
+                    wrap,
+                    insets: vec![(1, 0, 2)],
+                    tail: 2,
+                    heights: Some(Rc::from(heights)),
+                    ..Default::default()
+                };
+                let rows = Rows::new(model.clone(), layout, extra, |row| {
+                    // The first line of the original is longer.
+                    let new = model.row(row, layout).new.map_or(1, |line| heights[line]);
+                    if row == 0 { 4 } else { new }
+                });
+                let mut at = 0;
+                let spaces = rows.above();
+                let above = |line| {
+                    let own = spaces.iter().find(|(own, _)| *own == line);
+                    own.map_or(0, |(_, rows)| *rows)
+                };
+                assert_eq!(heights.len(), model.new.len());
+                for (line, height) in heights.into_iter().enumerate() {
+                    at += above(line);
+                    let row = model.modified_row(line, layout).unwrap();
+                    assert_eq!(at, rows.display(row), "{layout:?} {line}");
+                    at += height;
+                }
+                at += above(model.new.len());
+                assert_eq!(at + 2, rows.len());
+                assert_eq!(rows.item(at - 1), line_part(&rows, at - 1));
+                assert_eq!(
+                    (rows.item(at), rows.item(at + 1)),
+                    (Item::Tail(0), Item::Tail(1))
+                );
+                assert_eq!(
+                    rows.source(at..at + 2),
+                    model.rows(layout)..model.rows(layout)
+                );
+                assert_eq!(rows.source(0..at + 2), 0..model.rows(layout));
+                let plain = Rows::plain(model.clone(), layout);
+                assert_eq!(rows.anchor(&plain, at), plain.len() - 1);
+                assert_eq!(rows.anchor(&rows, at + 1), at + 1);
+            }
+        }
+    }
+
+    fn line_part(rows: &Rows, index: usize) -> Item {
+        let item = rows.item(index);
+        assert!(matches!(item, Item::Line { .. }), "{item:?}");
+        item
     }
 
     #[test]

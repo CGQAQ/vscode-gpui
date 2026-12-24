@@ -299,8 +299,8 @@ pub(super) async fn exercise(
     assert_eq!(copied(cx).as_deref(), Some("second\n\nMore about it"));
     command(cx, "git.timeline.selectForCompare");
     let title = |cx: &mut AsyncApp| {
-        view.read_with(cx, |app, _| match &app.tabs[app.active] {
-            Tab::Diff(editor, _) => editor.title.to_string(),
+        view.read_with(cx, |app, _| match app.front_tab() {
+            Some(Tab::Diff(editor, _)) => editor.title.to_string(),
             _ => String::new(),
         })
     };
@@ -309,7 +309,7 @@ pub(super) async fn exercise(
         command(cx, "git.timeline.compareWithSelected");
         let wanted = format!("file ({}) ↔ file ({what})", &commit[..8]);
         wait_for!(|app: &Workbench, _: &App| {
-            matches!(&app.tabs[app.active], Tab::Diff(editor, _) if editor.title == wanted)
+            matches!(app.front_tab(), Some(Tab::Diff(editor, _)) if editor.title == wanted)
         });
         if row == "home" {
             draw(cx, "git-timeline-compare");
@@ -319,7 +319,7 @@ pub(super) async fn exercise(
     }
     command(cx, "git.timeline.openDiff");
     wait_for!(|app: &Workbench, _: &App| {
-        matches!(&app.tabs[app.active], Tab::Diff(editor, _) if editor.git.is_some())
+        matches!(app.front_tab(), Some(Tab::Diff(editor, _)) if editor.git.is_some())
     });
     assert_eq!(title(cx), "file (Index)");
     assert_eq!(view.read_with(cx, |app, _| timeline(app)).len(), all.len());
@@ -349,7 +349,7 @@ pub(super) async fn exercise(
     let address = |path: &Path| String::from(url::Url::from_file_path(path).unwrap());
     let sides = [address(&file), address(&other)];
     wait_for!(|app: &Workbench, _: &App| {
-        matches!(&app.tabs[app.active], Tab::Diff(editor, _)
+        matches!(app.front_tab(), Some(Tab::Diff(editor, _))
             if [&editor.original, &editor.modified] == [&sides[0], &sides[1]])
     });
     assert_eq!(title(cx), "file (Working Tree)");

@@ -119,6 +119,7 @@ impl Workbench {
             "close" => self.close_all(&editors, &[], w, cx),
             _ => {
                 for ix in editors {
+                    let ix = self.groups.text_tab(ix);
                     if self.tabs[ix].dirty() && self.tabs[ix].path().is_some() {
                         self.request_save(ix, saving::Reason::Raw, w, cx);
                     }
@@ -138,7 +139,7 @@ impl Workbench {
             menu = item(menu, "Copy Path", file_commands::COPY_PATH);
             menu = item(menu, "Copy Relative Path", file_commands::COPY_RELATIVE).separator();
         }
-        if editors.iter().any(|ix| self.tabs[*ix].dirty()) {
+        if editors.iter().any(|ix| self.has_changes(*ix)) {
             menu = item(menu, "Save", "save");
             if files > 0 {
                 menu = item(menu, "Revert File", "revert");

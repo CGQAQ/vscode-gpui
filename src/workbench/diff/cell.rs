@@ -53,6 +53,7 @@ impl DiffEditor {
             hover: Hsla::default(),
             tones: super::sides::tones(cx),
             cursor: None,
+            live: false,
         };
         self.show(true, None, Some(paint), cx)
     }

@@ -55,22 +55,25 @@ impl Workbench {
         readonly: bool,
         cx: &mut Context<Self>,
     ) -> Div {
-        let metrics = self.metrics(path, language);
-        let letters = self.letters(path, language, cx);
-        let mode = if self.zen_option("hideLineNumbers") {
+        // Its lines are beside those of another text, with their numbers.
+        let fit = self.fit_of(state);
+        let (metrics, letters) = self.look_of(state, path, language, cx);
+        let mode = if fit.is_some() || self.zen_option("hideLineNumbers") {
             LineNumbers::Off
         } else {
             local
                 .map(|doc| doc.line_numbers)
                 .unwrap_or_else(|| self.settings.line_numbers(path, language))
         };
-        let folding = local.is_none_or(|doc| {
-            self.merge_for(doc).is_none()
-                && self.settings.at(path, "editor.folding", language) != false
-        });
+        let folding = fit.is_none()
+            && local.is_none_or(|doc| {
+                self.merge_for(doc).is_none()
+                    && self.settings.at(path, "editor.folding", language) != false
+            });
         let colors = theme::palette(cx);
         let owner = cx.weak_entity();
         let mut lines = self.settings.lines(path, language, readonly);
+        lines.text &= !self.in_change(state, cx);
         lines.numbers = mode;
         lines.folding = folding;
         let compared = self.compared_lines(state);
@@ -115,6 +118,7 @@ impl Workbench {
             true => space.as_high_as_the_text(),
             false => space,
         };
+        let space = fit.map_or(space, |fit| space.beside(fit.wrap));
         let typed = state.clone();
         let tab = match local {
             Some(doc) => doc.indent.tab_size,
@@ -237,7 +241,9 @@ impl Workbench {
                 let _ = owner.update(cx, |app, cx| app.zoom_editors(steps, cx));
             })
         }));
-        let sticky = self.sticky_layer(state, &letters, lines, cx);
+        let sticky = (fit.is_none())
+            .then(|| self.sticky_layer(state, &letters, lines, cx))
+            .flatten();
         let hint = self.empty_hint_layer(state, &letters, px(metrics.height), cx);
         content.children(sticky).children(hint)
     }

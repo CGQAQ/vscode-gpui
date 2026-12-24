@@ -6,6 +6,8 @@ use std::{collections::HashMap, ops::Range, sync::Arc};
 const LINE_LIMIT: usize = 100_000;
 const MATCH_LIMIT: usize = 250_000;
 const DISPLAY_BYTES: usize = 4096;
+/// Lines in which the exact comparison looks for the changed part at once.
+const MOST_PAIRS: usize = 5_000;
 const NO_NEWLINE: &str = "  ⟨no newline⟩";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -107,7 +109,8 @@ impl Source {
         lines
     }
 
-    fn ends_line(&self) -> bool {
+    /// Whether an editor has an empty line after these.
+    pub(super) fn ends_line(&self) -> bool {
         self.len().checked_sub(1).is_none_or(|i| self.line(i).1)
     }
 
@@ -493,6 +496,37 @@ impl Model {
             parts.push(end..text.len());
         }
         parts
+    }
+
+    /// All changed parts of the modified text. An empty one is where the
+    /// original has text that this one has not.
+    pub(super) fn words(&self) -> Vec<Range<Spot>> {
+        let mut paired = (self.changes.iter()).filter(|c| !c.old.is_empty() && !c.new.is_empty());
+        if let Some(marks) = &self.marks {
+            let Some(mut change) = paired.next() else {
+                return Vec::new();
+            };
+            let mut words = Vec::new();
+            for mark in marks {
+                while change.new.end <= mark.new.start.line {
+                    match paired.next() {
+                        Some(next) => change = next,
+                        None => return words,
+                    }
+                }
+                if change.new.start <= mark.new.start.line {
+                    words.push(mark.new.clone());
+                }
+            }
+            return words;
+        }
+        let pairs = paired.flat_map(|change| change.old.clone().zip(change.new.clone()));
+        let words = pairs.take(MOST_PAIRS).map(|(old, line)| {
+            let (_, part) = highlight(self.old.line(old).0, self.new.line(line).0);
+            let spot = |column| Spot { line, column };
+            spot(part.start)..spot(part.end)
+        });
+        words.filter(|word| word.start != word.end).collect()
     }
 
     pub(super) fn line_changes(&self) -> Vec<[usize; 4]> {

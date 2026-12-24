@@ -193,6 +193,9 @@ impl DiffEditor {
                         if app.turn_diff_viewer(version, next, cx) {
                             return;
                         }
+                        if let Some(diff) = app.comparison(version) {
+                            diff.aim(next, cx);
+                        }
                         nav.navigate(next);
                         if let Some(diff) = app.comparison(version) {
                             diff.follow_change(cx);

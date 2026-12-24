@@ -53,7 +53,7 @@ pub(super) async fn exercise(
     click: impl Fn(&mut AsyncApp, f32, f32, usize),
 ) {
     fn diff(app: &Workbench) -> Option<&diff::DiffEditor> {
-        match app.tabs.get(app.active) {
+        match app.front_tab() {
             Some(Tab::Diff(editor, _)) => Some(editor),
             _ => None,
         }
@@ -175,7 +175,10 @@ pub(super) async fn exercise(
     settle!(|shown| shown.changes == 4);
 
     // Unchanged lines go away, and come back piece by piece.
-    let all = shown(cx).rows;
+    // While lines can be hidden, the modified side is no editor. An editor
+    // also has the empty line at the end.
+    let live = shown(cx).rows;
+    let all = live - 1;
     press(cx, Spot::Tool(1));
     let folded = shown(cx);
     let (count, lines) = (folded.hidden.len(), folded.hidden.iter().sum::<usize>());
@@ -206,12 +209,13 @@ pub(super) async fn exercise(
     press(cx, Spot::Hidden(0, 2));
     assert_eq!(shown(cx).hidden[0], 30 - 2 * 3 - 2);
     run(cx, ids::COLLAPSE);
-    assert_eq!(shown(cx).rows, all);
+    draw(cx, "");
+    assert_eq!(shown(cx).rows, live);
 
     // Moved lines have a label that leads to their other place.
     run(cx, ids::MOVES);
     settle!(|shown| shown.moves == 1);
-    assert_eq!(shown(cx).rows, all + 2);
+    assert_eq!(shown(cx).rows, live + 2);
     key(cx, "alt-f5");
     draw(cx, "");
     draw(cx, "comparison-moved");
@@ -251,7 +255,7 @@ pub(super) async fn exercise(
         draw(cx, "");
     }
     draw(cx, "");
-    assert_eq!(text(cx), None);
+    assert_eq!(text(cx), Some((right.clone(), false)));
     press(cx, Spot::Revert(0));
     let without = right.replacen("folder + '/' + name", "folder + name", 1);
     wait_until!(view, cx, |app: &Workbench, _: &App| diff(app).is_some());
@@ -274,9 +278,9 @@ pub(super) async fn exercise(
     assert!(!shown(cx).original_side);
     key(cx, "cmd-k");
     key(cx, "shift-o");
-    wait_until!(view, cx, |app: &Workbench, _: &App| app
-        .active_path()
-        .is_some_and(|path| path.ends_with("right.js")));
+    wait_until!(view, cx, |app: &Workbench, _: &App| diff(app).is_none()
+        && (app.active_path())
+            .is_some_and(|path| path.ends_with("right.js")));
     draw(cx, "");
     let editor = view.read_with(cx, |app, _| app.tabs[app.active].editor().unwrap().clone());
     view.downgrade()
@@ -288,17 +292,40 @@ pub(super) async fn exercise(
     key(cx, "cmd-z");
     draw(cx, "");
     assert_eq!(text(cx), Some((right.clone(), false)));
-    // Another change in the meantime is not overwritten.
-    view.downgrade()
-        .update_in(cx, |app, w, cx| {
-            let ix = app.tabs.iter().position(|t| matches!(t, Tab::Diff(..)));
-            app.activate(ix.unwrap(), w, cx);
-        })
-        .unwrap();
-    draw(cx, "");
+    // The comparison went along. Without an editor in it, it does not see
+    // another change, but does not overwrite it either.
+    let front = |cx: &mut AsyncApp, compared: bool| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let ix = app.tabs.iter().enumerate().position(|(ix, tab)| {
+                    !app.groups.is_inner(ix) && matches!(tab, Tab::Diff(..)) == compared
+                });
+                app.activate(ix.unwrap(), w, cx);
+            })
+            .unwrap();
+        draw(cx, "");
+        draw(cx, "");
+    };
+    front(cx, true);
+    assert_eq!(shown(cx).changes, 4);
+    run(cx, ids::COLLAPSE);
+    front(cx, false);
+    key(cx, "cmd-end");
+    key(cx, "enter");
+    front(cx, true);
     toast(cx);
+    let edited = text(cx).unwrap();
+    assert!(edited.1);
     run(cx, ids::REVERT);
     assert!(toast(cx).unwrap().contains("changed since"));
+    let new = view.read_with(cx, |app, _| diff(app).unwrap().new_text().to_owned());
+    assert_eq!(new, edited.0);
+    assert_eq!(text(cx), Some(edited));
+    front(cx, false);
+    key(cx, "cmd-z");
+    front(cx, true);
+    run(cx, ids::COLLAPSE);
+    draw(cx, "");
     assert_eq!(text(cx), Some((right.clone(), false)));
     assert_eq!(shown(cx).changes, 4);
 

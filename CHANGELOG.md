@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.543.0
+
+The modified side of a comparison is an **editor** now, if it is a text file on your computer. Type there with suggestions, quick fixes, **Rename Symbol**, Find and all other commands of a file.
+
+The comparison follows while you type, and the lines stay beside those of the original, also with wrapped lines and in one column.
+
+It is the same text as in the tab of the file, with the same Undo. Ctrl+S saves it, and closing the comparison asks about unsaved changes if the file is open nowhere else.
+
+In a comparison with Git, the buttons to stage or revert come back after you save. **Git: Stage Selected Ranges** and **Git: Revert Selected Ranges** work with the lines that you select there, and the index beside them follows.
+
+Alt+F5 and Shift+Alt+F5 move the cursor to the next or previous change.
+
+Inlay hints, highlights of the same name, bracket colors and color boxes appear in that side, too. **View: Toggle Locked Scrolling Across Editors** moves it together with other editors.
+
 ## 0.542.0
 
 Three dots mark the edges beside the side bars and the panel, where you can drag. They fade away while the mouse rests. `workbench.sash.autoHideGrippers` and `workbench.sash.autoHideGrippersDelay` change that.

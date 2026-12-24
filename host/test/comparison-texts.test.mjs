@@ -15,7 +15,7 @@ async function open(t, options = {}) {
   const path = join(p.root, options.name ?? 'plan.notes');
   const { original = fileUri(path).replace('file:', 'code-gpui-index:'), modified = fileUri(path) } = options;
   const compare = (version, [left, right] = [before, after], ...others) => {
-    const tab = { id: 'review', kind: 'diff', title: 'Review', original, modified, diffVersion: version };
+    const tab = { id: 'review', kind: 'diff', title: 'Review', original, modified, diffVersion: version, ...options.editor?.(path) };
     h.send({ type: 'diffDocument', tabId: tab.id, original, modified, version, before: left, text: right });
     const tabs = [tab, ...others], active = others.length;
     h.send({ type: 'tabs', active, tabs, groups: [{ id: 1, active, indices: tabs.map((_, i) => i) }] });
@@ -31,9 +31,13 @@ async function open(t, options = {}) {
     h.command('texts.info');
     return h.message();
   };
+  const run = async (name, ...args) => {
+    h.send({ type: 'command', id: 'texts.run', args: [name, ...args] });
+    return h.message();
+  };
   // The extension runs from here on.
   await info();
-  return { h, p, path, compare, ask, info };
+  return { h, p, path, compare, ask, info, run };
 }
 
 test('languages answer about both sides', async t => {
@@ -105,6 +109,31 @@ test('a side has no language while its file has another text', async t => {
   h.send({ type: 'close', path });
   compare(8, [before, before]);
   assert.deepEqual((await h.next('comparison')).texts.map(text => text.path.split(':')[1]), ['8', '8']);
+  await h.stop();
+});
+
+test('the modified text in an editor is the active editor of extensions', async t => {
+  const { h, path, compare, info, run } = await open(t, { editor: path => ({ path, view: 'text:9', dirty: true }) });
+  const doc = { type: 'document', path, languageId: 'notes', version: 1, text: after, dirty: false, active: true };
+  h.send(doc);
+  compare(7);
+  // The editor asks about its text itself.
+  assert.deepEqual((await h.next('comparison')).texts.map(text => text?.languageId ?? null), ['notes', null]);
+  assert.equal(await run('active'), fileUri(path));
+  assert.deepEqual(await run('visible'), [[fileUri(path), 1]]);
+  h.send({ ...doc, version: 2, text: 'x' + after, dirty: true });
+  assert.equal((await info()).find(doc => doc.uri === fileUri(path)).text, 'x' + after);
+  await run('mark');
+  const updates = [];
+  do updates.push((await h.next('decorations')).update); while (updates.at(-1).kind !== 'set');
+  assert.deepEqual([updates.at(-1).path, updates.at(-1).version], [path, 2]);
+  assert.deepEqual(await run('tab'), { modified: fileUri(path), dirty: true });
+  // Hiding the editor closes the tab around it.
+  h.send({ type: 'command', id: 'texts.run', args: ['hide'] });
+  const closing = await h.next('closeTabs');
+  assert.deepEqual(closing.ids, ['review']);
+  h.result(closing);
+  assert.equal(await h.message(), null);
   await h.stop();
 });
 

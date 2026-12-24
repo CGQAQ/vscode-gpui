@@ -405,7 +405,13 @@ pub(super) async fn exercise(
     assert_eq!(about, "editor");
     inside(cell(cx, 1), at);
 
-    // A comparison, below its cursor.
+    // A comparison, below its cursor. While lines can be hidden, no side of
+    // it is an editor.
+    update(cx, &|app, _, cx| {
+        let name = "diffEditor.hideUnchangedRegions.enabled";
+        app.write_preference(false, name, true.into(), cx).unwrap();
+        app.apply_settings(cx);
+    });
     view.read_with(cx, |app, _| app.execute("keys.compare"));
     wait_for!(|app: &Workbench, _: &App| {
         app.active_comparison()
@@ -426,6 +432,14 @@ pub(super) async fn exercise(
     // At first the cursor is at the change in the last line.
     assert!(step.x > px(3.) && step.y < px(-10.), "{first:?} {second:?}");
     draw(cx, "key-menus-comparison");
+    update(cx, &|app, _, cx| {
+        let name = "diffEditor.hideUnchangedRegions.enabled";
+        app.write_preference(false, name, false.into(), cx).unwrap();
+        app.apply_settings(cx);
+    });
+    wait_for!(|app: &Workbench, _: &App| app.groups.is_inner(app.active));
+    let (about, _) = menu!("shift-f10");
+    assert_eq!(about, "editor");
 
     // A window of its own.
     update(cx, &|app, w, cx| {

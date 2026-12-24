@@ -118,7 +118,7 @@ impl Workbench {
                 profile.map(|(name, _)| name.to_owned()).unwrap_or_default()
             }
             "appName" => APP.into(),
-            "dirty" if tab.is_some_and(Tab::dirty) => "● ".into(),
+            "dirty" if tab.is_some() && self.has_changes(ix) => "● ".into(),
             "focusedView" => self.focused_view(w, cx),
             "activeRepositoryName" if !self.git.branch.is_empty() => self.git_folder_name(),
             "activeRepositoryBranchName" => self.git.branch.clone(),
@@ -167,6 +167,7 @@ impl Workbench {
 
     /// The title of a window that shows this editor.
     pub(in crate::workbench) fn window_title(&self, ix: usize, w: &Window, cx: &App) -> String {
+        let ix = self.groups.outer(ix);
         let template = self.settings.get("window.title", "");
         let template = template.as_str().unwrap_or(DEFAULT);
         let longer = self.title_for_reader(template);

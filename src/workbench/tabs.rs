@@ -138,12 +138,27 @@ fn new_diff_documents<'a>(
 }
 
 impl Workbench {
+    /// What extensions know about a tab. A comparison in which the user can
+    /// type also names its editor.
+    fn tab_item(&self, ix: usize) -> Value {
+        let mut item = self.tabs[ix].tab_snapshot();
+        if let Some(own) = self.groups.inner(ix).map(|ix| &self.tabs[ix])
+            && let Some(path) = own.view_key()
+        {
+            item["dirty"] = own.dirty().into();
+            item["path"] = json!(path);
+            item["view"] = own.tab_id().into();
+        }
+        item
+    }
+
     pub(super) fn tab_context(&self, ix: usize, cx: &gpui::App) -> Option<Value> {
-        let tab = self.tabs.get(ix)?;
+        let ix = self.groups.outer(ix);
+        self.tabs.get(ix)?;
         let group = self.groups.group_of(ix)?;
         let slots = self.groups.indices(group);
         let index = slots.iter().position(|slot| *slot == ix)?;
-        let mut context = tab.tab_snapshot();
+        let mut context = self.tab_item(ix);
         context["groupId"] = (group + 1).into();
         context["editorIndex"] = index.into();
         context["groupCount"] = self.groups.len().into();
@@ -151,13 +166,14 @@ impl Workbench {
         context["pinned"] = self.groups.is_pinned(ix).into();
         context["preview"] = self.groups.is_preview(ix).into();
         context["groupLocked"] = self.groups.locked(group).into();
-        if let Some(editor) = tab.editor() {
+        let text = self.groups.text_tab(ix);
+        if let Some(editor) = self.tabs[text].editor() {
             let state = editor.read(cx);
             context["hasSelection"] = (!state.selected_range().is_empty()).into();
             context["multipleSelections"] = (state.selections().len() > 1).into();
         }
         if let Some(doc) = self
-            .model_index(ix)
+            .model_index(text)
             .and_then(|model| self.tabs[model].doc())
         {
             context["languageId"] = doc.language().into();
@@ -452,7 +468,7 @@ impl Workbench {
             && (placement.background
                 || (placement.preserve_focus
                     && still_visible
-                    && (ix == previous || self.groups.visible(ix))))
+                    && (ix == self.groups.outer(previous) || self.groups.visible(ix))))
         {
             // A background document load or a reveal beside the active
             // editor must publish its model without stealing keyboard focus.
@@ -505,7 +521,7 @@ impl Workbench {
         if let Some(focus) = focus {
             w.focus(&focus, cx)
         }
-        self.active
+        self.front_index()
     }
 
     pub(super) fn new_in_group(&mut self, group: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -622,7 +638,7 @@ impl Workbench {
         // Native shortcuts also work without a running extension host.
         self.cursor_goals.retain(|id, _| {
             (0..self.groups.len())
-                .filter_map(|group| self.groups.selected(group))
+                .filter_map(|group| self.groups.showing(group))
                 .any(|ix| self.tabs[ix].tab_id() == *id)
         });
         self.column_selections
@@ -632,11 +648,13 @@ impl Workbench {
             return;
         }
         let Some(host) = &self.host else { return };
-        let tabs = self.tabs.iter().map(Tab::tab_snapshot).collect::<Vec<_>>();
-        let active = if self.active >= tabs.len() {
+        // An editor inside of a comparison is a part of that tab.
+        let own = (0..self.tabs.len()).filter(|ix| !self.groups.is_inner(*ix));
+        let tabs = own.map(|ix| self.tab_item(ix)).collect::<Vec<_>>();
+        let active = if self.active >= self.tabs.len() {
             -1
         } else {
-            self.active as i64
+            self.groups.public(self.front_index()) as i64
         };
         let mut snapshot = json!({"type":"tabs","active":active,"focused":self.groups.focused(),"tabs":tabs,"groups":self.groups.snapshot()});
         if self.active_merge().is_some() {
@@ -647,10 +665,10 @@ impl Workbench {
             // Reopening a hidden view creates a fresh TextEditor even if
             // the viewport, document version and tab ID are unchanged.
             let visible = (0..self.groups.len())
-                .filter_map(|group| self.groups.selected(group))
-                .filter_map(|ix| tabs[ix]["id"].as_str())
+                .filter_map(|group| self.groups.showing(group))
+                .map(|ix| self.tabs[ix].tab_id())
                 .collect::<std::collections::BTreeSet<_>>();
-            self.viewports.retain(|id, _| visible.contains(id.as_str()));
+            self.viewports.retain(|id, _| visible.contains(id));
             // The host pairs these bounded messages with the following layout.
             for document in new_diff_documents(&self.tabs, self.last_tabs.as_ref()) {
                 host.send(document);
@@ -700,13 +718,13 @@ impl Workbench {
             {
                 return false;
             }
-            if tab.dirty() {
-                let Some(model) = self.model_index(ix) else {
+            if self.has_changes(ix) {
+                let Some(model) = self.model_index(self.groups.text_tab(ix)) else {
                     return false;
                 };
                 dirty.insert(model);
             }
-            indices.push(ix);
+            indices.push(self.groups.outer(ix));
         }
         indices.sort_unstable();
         indices.dedup();
@@ -715,7 +733,7 @@ impl Workbench {
         // count each other as the surviving editor.
         if !dirty.is_empty() {
             for ix in 0..self.tabs.len() {
-                if indices.binary_search(&ix).is_err()
+                if indices.binary_search(&self.groups.outer(ix)).is_err()
                     && let Some(model) = self.model_index(ix)
                 {
                     dirty.remove(&model);
@@ -763,7 +781,7 @@ impl Workbench {
             .collect::<std::collections::BTreeSet<_>>();
         let focus = w
             .focused(cx)
-            .filter(|_| preserve_focus && !indices.contains(&self.active));
+            .filter(|_| preserve_focus && !indices.contains(&self.front_index()));
         let auto_close = self.groups.closes_empty();
         if auto_close {
             // Already empty groups must go before tab removals can renumber them.
@@ -780,7 +798,7 @@ impl Workbench {
             .into_iter()
             .map(|ix| {
                 (
-                    ix == self.active,
+                    ix == self.front_index(),
                     self.groups.visible(ix),
                     self.tabs[ix].tab_id(),
                 )

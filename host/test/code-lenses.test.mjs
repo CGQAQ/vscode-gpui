@@ -23,10 +23,10 @@ async function setup(t, text = sample, settings) {
     active: true, dirty: true, languageId: 'javascript', explicitLanguage: true };
   h.send(doc);
   assert.equal((await h.next('refreshCodeLenses')).enabled, true);
-  const request = (session, file = doc) =>
-    h.send({ type: 'codeLenses', session, path: file.path, version: file.version });
-  async function lenses(session, file = doc) {
-    request(session, file);
+  const request = (session, file = doc, compared) =>
+    h.send({ type: 'codeLenses', session, path: file.path, version: file.version, compared });
+  async function lenses(session, file = doc, compared) {
+    request(session, file, compared);
     const reply = await h.next('codeLenses');
     assert.equal(reply.session, session);
     assert.equal(reply.path, file.path);
@@ -125,6 +125,8 @@ test('language-specific CodeLens settings leave background extension queries ena
     'editor.codeLens': true, '[javascript]': { 'editor.codeLens': false },
   });
   assert.deepEqual(await lenses(1), []);
+  // Comparisons ask only if their own setting is on.
+  assert.deepEqual(await lenses(2, doc, true), [select, end]);
   const other = { ...doc, path: resolve(doc.path, '..', 'other', 'lenses.js'), active: false };
   mkdirSync(resolve(other.path, '..'));
   writeFileSync(other.path, sample);

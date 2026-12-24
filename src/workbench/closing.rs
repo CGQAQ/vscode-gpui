@@ -90,7 +90,7 @@ impl Workbench {
             SAVED => unpinned(group)
                 .filter(|&i| {
                     let tab = &self.tabs[i];
-                    !matches!(tab, Tab::Terminal(_)) && !tab.dirty() && !self.saving_now(i)
+                    !matches!(tab, Tab::Terminal(_)) && !self.has_changes(i) && !self.saving_now(i)
                 })
                 .collect(),
             WHOLE_GROUP => return (groups.indices(group).to_vec(), vec![group]),
@@ -98,7 +98,8 @@ impl Workbench {
             EVERYWHERE => (0..self.tabs.len())
                 .filter(|&i| {
                     let model = |i: Option<usize>| i.and_then(|i| self.model_index(i));
-                    Some(i) == ix || (model(ix).is_some() && model(ix) == model(Some(i)))
+                    let same = model(ix).is_some() && model(ix) == model(Some(i));
+                    !self.groups.is_inner(i) && (Some(i) == ix || same)
                 })
                 .collect(),
             ALL => every.flat_map(unpinned).collect(),
@@ -171,7 +172,7 @@ impl Workbench {
         let model = self.index(path);
         let tabs = (0..self.tabs.len())
             .filter(|&ix| model.is_some() && self.model_index(ix) == model)
-            .filter(|&ix| !self.detached_tab(ix))
+            .filter(|&ix| !self.detached_tab(ix) && !self.groups.is_inner(ix))
             .collect();
         self.remove_tabs(tabs, &[], true, w, cx);
     }
@@ -207,6 +208,13 @@ impl Workbench {
             .collect()
     }
 
+    /// These tabs with the editors inside of them, which close too.
+    fn with_inner(&self, tabs: Vec<usize>) -> Vec<usize> {
+        let inner = tabs.iter().filter_map(|&ix| self.groups.inner(ix));
+        let inner = Vec::from_iter(inner);
+        tabs.into_iter().chain(inner).collect()
+    }
+
     fn find_tabs(&self, ids: &[String]) -> Vec<usize> {
         ids.iter()
             .filter_map(|id| self.tabs.iter().position(|tab| tab.tab_id() == *id))
@@ -225,11 +233,12 @@ impl Workbench {
                 .map(|&ix| app.tabs[ix].tab_id())
                 .collect::<Vec<_>>()
         };
-        let closing = ids(self, tabs);
-        if !self.return_tabs(tabs, w, cx) {
+        let outer: Vec<_> = tabs.iter().map(|&ix| self.groups.outer(ix)).collect();
+        let closing = ids(self, &outer);
+        if !self.return_tabs(&outer, w, cx) {
             return;
         }
-        let tabs = self.find_tabs(&closing);
+        let tabs = self.with_inner(self.find_tabs(&closing));
         if tabs.iter().any(|&ix| self.saving_now(ix)) {
             return self.message("info", "Wait for the current save to finish.", cx);
         }
@@ -322,7 +331,7 @@ impl Workbench {
         let tabs = self.find_tabs(&plan.closing);
         let mut settle = Vec::new();
         let mut keep = BTreeSet::new();
-        for ix in self.losing(&tabs) {
+        for ix in self.losing(&self.with_inner(tabs.clone())) {
             let id = self.tabs[ix].tab_id();
             let merge = plan.merges.saves(&id);
             let save = merge.unwrap_or(plan.save || plan.quiet.contains(&id));
@@ -341,6 +350,7 @@ impl Workbench {
             .iter()
             .copied()
             .filter(|&ix| !keep.contains(&self.tabs[ix].tab_id()))
+            .filter(|&ix| !keep.contains(&self.tabs[self.groups.text_tab(ix)].tab_id()))
             .collect();
         let groups = if keep.is_empty() {
             &plan.groups[..]

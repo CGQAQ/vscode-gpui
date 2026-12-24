@@ -334,6 +334,20 @@ impl Space {
         }
     }
 
+    /// For lines beside those of a list, which has the scroll bar.
+    pub(super) fn beside(self, wraps: bool) -> Self {
+        Self {
+            beyond: false,
+            around: 0,
+            top: 0.,
+            bottom: 0.,
+            bars: self.bars.hidden(),
+            wraps,
+            flat: false,
+            ..self
+        }
+    }
+
     /// Empty rows after the last line.
     fn rows(self, area: f32, line: f32, wide: bool) -> usize {
         if self.beyond {

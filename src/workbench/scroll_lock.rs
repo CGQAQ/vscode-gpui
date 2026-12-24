@@ -108,7 +108,7 @@ impl Workbench {
         let maximized = self.groups.maximized().then(|| self.groups.focused());
         let editors: Vec<_> = (0..self.groups.len())
             .filter(|group| maximized.is_none_or(|only| only == *group))
-            .filter_map(|group| self.tabs.get(self.groups.selected(group)?)?.editor())
+            .filter_map(|group| self.tabs.get(self.groups.showing(group)?)?.editor())
             .cloned()
             .collect();
         let offset = |editor: &Entity<EditorState>| {

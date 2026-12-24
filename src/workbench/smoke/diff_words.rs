@@ -27,7 +27,7 @@ pub(super) fn launch(root: &Path) -> Launch {
 }
 
 fn diff(app: &Workbench) -> &diff::DiffEditor {
-    match app.tabs.get(app.active) {
+    match app.front_tab() {
         Some(Tab::Diff(editor, _)) => editor,
         _ => panic!("no comparison"),
     }
@@ -98,6 +98,11 @@ pub(super) async fn exercise(
     let rows = |cx: &mut AsyncApp| view.read_with(cx, |app, _| diff(app).shown().rows);
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.texts"));
     run(cx, "sidebar");
+    // Nothing is long enough to be hidden, but the text is only to be read.
+    let hide = "diffEditor.hideUnchangedRegions.enabled";
+    let minimum = "diffEditor.hideUnchangedRegions.minimumLineCount";
+    set(cx, minimum, json!(99));
+    set(cx, hide, json!(true));
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             let files = ["before.notes", "after.notes"].map(|name| base.join(name));
@@ -106,7 +111,7 @@ pub(super) async fn exercise(
         })
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| {
-        let is_diff = matches!(app.tabs.get(app.active), Some(Tab::Diff(..)));
+        let is_diff = matches!(app.front_tab(), Some(Tab::Diff(..)));
         is_diff && diff(app).known() == [true, true]
     });
 
@@ -175,6 +180,63 @@ pub(super) async fn exercise(
     set(cx, "diffEditor.renderSideBySide", json!(true));
     assert_eq!(rows(cx), 9);
     assert_eq!(struck(cx, 4), [""; 0]);
+
+    // An editor on the right has room above its lines for code lenses, and
+    // both texts in lines of their own.
+    set(cx, hide, json!(false));
+    wait_for!(|app: &Workbench, _: &App| diff(app).is_live());
+    set(cx, "diffEditor.codeLens", json!(true));
+    // The empty line at the end is a row, too.
+    wait_for!(|app: &Workbench, _: &App| lenses(app) == both && diff(app).shown().rows == 13);
+    draw(cx, "diff-lenses-editor");
+    let beside = |cx: &mut AsyncApp, pairs: &[(usize, usize)]| {
+        view.read_with(cx, |app, cx| {
+            let editor = diff(app).right_editor().unwrap().read(cx);
+            for &(old, new) in pairs {
+                let own = editor.row_bounds(new).unwrap().center().y;
+                let other = diff(app).letter(true, old, 0).unwrap().y;
+                assert!((own - other).abs() < gpui::px(1.), "{old} and {new}");
+            }
+        });
+    };
+    beside(cx, &[(0, 0), (1, 2), (3, 4), (5, 6), (6, 7)]);
+    press(cx, 0, true).await;
+    press(cx, 4, false).await;
+    // The rows stay while someone types, until there are other lenses.
+    let typed = |cx: &mut AsyncApp, text: &str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let editor = diff(app).right_editor().unwrap().clone();
+                editor.update(cx, |state, cx| {
+                    let end = state.text().len();
+                    state.set_selected_range_with_direction(end..end, false, cx);
+                    state.insert(text, w, cx);
+                });
+            })
+            .unwrap();
+        for _ in 0..3 {
+            draw(cx, "");
+        }
+    };
+    typed(cx, "e");
+    view.read_with(cx, |app, _| assert_eq!(lenses(app), both));
+    beside(cx, &[(0, 0), (6, 7)]);
+    typed(cx, "\nlet last");
+    wait_for!(|app: &Workbench, _: &App| lenses(app).last() == Some(&[None, Some(10)]));
+    run(cx, diff::commands::INLINE);
+    let one = [0, 4, 8, 10].map(|line| [None, Some(line)]);
+    wait_for!(|app: &Workbench, _: &App| lenses(app) == one && !diff(app).shown().busy);
+    assert_eq!(struck(cx, 4), [""; 0]);
+    draw(cx, "diff-lenses-editor-inline");
+    press(cx, 4, false).await;
+    // Without its setting the comparison has none, whatever others have.
+    set(cx, "diffEditor.codeLens", json!(false));
+    set(cx, "editor.codeLens", json!(true));
+    wait_for!(|app: &Workbench, _: &App| lenses(app).is_empty());
+    view.read_with(cx, |app, cx| {
+        let editor = diff(app).right_editor().unwrap().read(cx);
+        assert!(!editor.display_map().is_spacer_row(0));
+    });
     println!(
         "Verified code lenses on both sides of a comparison and in one column, their setting, clicks on them, and changed words in the line that they are in."
     );

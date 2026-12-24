@@ -256,7 +256,7 @@ impl Workbench {
 
     /// From a comparison, the file opens where that one was.
     fn open_changed_file(&mut self, change: &Change, w: &mut Window, cx: &mut Context<Self>) {
-        let line = match self.tabs.get(self.active) {
+        let line = match self.front_tab() {
             Some(Tab::Diff(editor, _)) if !change.staged => {
                 let seen = editor.viewport();
                 seen.and_then(|seen| editor.modified_range(seen))

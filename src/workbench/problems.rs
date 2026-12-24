@@ -203,7 +203,7 @@ impl Panel {
 
 impl Workbench {
     fn problem_file(&self) -> Option<PathBuf> {
-        match self.tabs.get(self.active)? {
+        match self.front_tab()? {
             Tab::Notebook(book) => book
                 .focused_key()
                 .or(book.path.as_deref())

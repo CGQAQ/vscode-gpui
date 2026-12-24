@@ -194,7 +194,7 @@ pub(super) async fn exercise(
     click(cx, x, y);
     is_in!("web");
     wait_for!(|app: &Workbench, _: &App| app.active_multi_diff().is_none()
-        && matches!(app.tabs.get(app.active), Some(Tab::Diff(..))));
+        && matches!(app.front_tab(), Some(Tab::Diff(..))));
     let subject = |app: &Workbench| {
         let node = app.graph.nodes.first();
         node.map(|node| node.commit.subject.clone())
@@ -276,7 +276,7 @@ pub(super) async fn exercise(
     click(cx, x, y + 4.);
     is_in!("docs");
     view.read_with(cx, |app, _| {
-        assert!(matches!(app.tabs.get(app.active), Some(Tab::Diff(..))));
+        assert!(matches!(app.front_tab(), Some(Tab::Diff(..))));
         assert!(app.partial_available("git.diff.stageHunk"));
     });
     command(cx, "git.diff.stageHunk");

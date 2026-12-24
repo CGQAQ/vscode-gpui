@@ -37,7 +37,7 @@ pub(super) fn launch(root: &Path) -> Launch {
 }
 
 fn diff(app: &Workbench) -> Option<&diff::DiffEditor> {
-    match app.tabs.get(app.active) {
+    match app.front_tab() {
         Some(Tab::Diff(editor, _)) => Some(editor),
         _ => None,
     }
@@ -146,6 +146,12 @@ pub(super) async fn exercise(
     };
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.texts"));
     run(cx, "sidebar");
+    // The modified side is not an editor while lines can be hidden.
+    view.update(cx, |app, cx| {
+        let name = "diffEditor.hideUnchangedRegions.enabled";
+        app.write_preference(false, name, true.into(), cx).unwrap();
+        app.apply_settings(cx);
+    });
     compare(cx, "before.notes", "plan.notes");
     wait_for!(|app: &Workbench, _: &App| known(app));
     fn linked(app: &Workbench) -> bool {

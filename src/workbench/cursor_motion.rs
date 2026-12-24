@@ -367,7 +367,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.compares_in_front() {
+        // An editor inside of a comparison has cursors of its own.
+        let types = self.groups.is_inner(self.active) && self.diff_viewer_focus().is_none();
+        if self.compares_in_front() && !types {
             return self.read_comparison(id, args, window, cx);
         }
         let page = self

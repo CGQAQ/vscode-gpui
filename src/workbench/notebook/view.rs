@@ -583,7 +583,7 @@ impl Notebook {
                     app.brackets.of(cell.editor.entity_id()).cloned(),
                     None,
                 ))
-                .children(app.lens_layer(&cell.doc, cx))
+                .children(app.lens_layer(&cell.doc.editor, &cell.doc, cx))
                 .children(cursor_layer::layer(
                     &cell.editor,
                     cursor,

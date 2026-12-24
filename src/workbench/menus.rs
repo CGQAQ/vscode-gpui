@@ -471,7 +471,7 @@ impl Workbench {
         if self.active_comparison().is_some()
             && let Some((is_old, selects)) = self.compared_selection(cx)
         {
-            index |= u16::from(selects) | u16::from(is_old) << 4;
+            index = index & !16 | u16::from(selects) | u16::from(is_old) << 4;
         }
         if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
             if !doc.editor.read(cx).selected_range().is_empty() {

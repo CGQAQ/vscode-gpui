@@ -356,7 +356,7 @@ impl Workbench {
 
     /// The file whose conflict the active comparison settles.
     pub(in crate::workbench) fn active_conflict(&self) -> Option<&Path> {
-        match self.tabs.get(self.active)? {
+        match self.front_tab()? {
             Tab::Diff(diff, _) => diff.conflict.as_deref(),
             _ => None,
         }
@@ -372,7 +372,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let named = |tab: &Tab| matches!(tab, Tab::Diff(diff, _) if Some(diff.version) == version);
-        let ix = self.tabs.iter().position(named).unwrap_or(self.active);
+        let ix = (self.tabs.iter().position(named)).unwrap_or_else(|| self.front_index());
         let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) else {
             return;
         };

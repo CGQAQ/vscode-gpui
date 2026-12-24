@@ -45,6 +45,11 @@ impl Selecting {
         self.drag.take();
     }
 
+    /// The release of the mouse is no click.
+    pub fn take_click(&self) {
+        self.moved.set(true);
+    }
+
     /// Scroll to the side for the cursor in the next frame.
     pub fn bring_across(&self) {
         self.follows.set(true);
@@ -100,7 +105,7 @@ impl Unit {
     }
 }
 
-fn next_line(text: &Rope, row: usize) -> usize {
+pub(super) fn next_line(text: &Rope, row: usize) -> usize {
     match row + 1 < text.lines_len() {
         true => text.line_start_offset(row + 1),
         false => text.len(),
@@ -126,9 +131,18 @@ fn word(line: &str, at: usize, separators: &str) -> Range<usize> {
 }
 
 /// Both parts and what is between them, and whether it goes back.
-fn joined(from: &Range<usize>, to: &Range<usize>) -> (Range<usize>, bool) {
+pub(super) fn joined(from: &Range<usize>, to: &Range<usize>) -> (Range<usize>, bool) {
     let range = from.start.min(to.start)..from.end.max(to.end);
     (range, to.start < from.start)
+}
+
+/// The first and the last line of a selection.
+pub(super) fn lines(text: &Rope, range: &Range<usize>) -> [usize; 2] {
+    let first = text.offset_to_point(range.start).row;
+    let end = text.offset_to_point(range.end);
+    // Not the line after whole lines.
+    let last = end.row - usize::from(end.column == 0 && end.row > first);
+    [first, last]
 }
 
 /// Where a selection began, and where its cursor is.
@@ -226,6 +240,18 @@ impl State {
         match side {
             Side::Old => model.original_row(line, layout),
             Side::New => model.modified_row(line, layout),
+        }
+    }
+
+    /// Commands of Git are about these lines of a text.
+    pub(super) fn choose_lines(&self, side: Side, [first, last]: [usize; 2]) {
+        let (model, layout) = (self.model(), self.layout());
+        let row = |line: usize| match side {
+            Side::Old => model.original_row(line.min(model.old.len().checked_sub(1)?), layout),
+            Side::New => model.modified_row(line.min(model.new.len().checked_sub(1)?), layout),
+        };
+        if let (Some(first), Some(last)) = (row(first), row(last)) {
+            self.choose_rows(first..last + 1);
         }
     }
 }
@@ -339,18 +365,7 @@ impl DiffEditor {
             state.select.rows.take();
             return;
         }
-        let first = text.offset_to_point(range.start).row;
-        let end = text.offset_to_point(range.end);
-        // Not the line after whole lines.
-        let last = end.row - usize::from(end.column == 0);
-        let (model, layout) = (state.model(), state.layout());
-        let row = |line: usize| match side {
-            Side::Old => model.original_row(line.min(model.old.len().checked_sub(1)?), layout),
-            Side::New => model.modified_row(line.min(model.new.len().checked_sub(1)?), layout),
-        };
-        if let (Some(first), Some(last)) = (row(first), row(last)) {
-            state.choose_rows(first..last + 1);
-        }
+        state.choose_lines(side, lines(text, &range));
     }
 
     /// The cursor goes to the line that is chosen for Git.
@@ -360,8 +375,15 @@ impl DiffEditor {
             return;
         };
         let row = state.model().row(row, state.layout());
-        let place = (row.new.map(|line| (Side::New, line)))
-            .or_else(|| row.old.map(|line| (Side::Old, line)));
+        let places = [(Side::New, row.new), (Side::Old, row.old)];
+        let mut places = places
+            .into_iter()
+            .filter_map(|(side, line)| Some((side, line?)));
+        let place = match self.is_live() {
+            // The keyboard stays where it is.
+            true => places.find(|(side, _)| *side == state.side.get()),
+            false => places.next(),
+        };
         if let Some((side, line)) = place {
             state.side.set(side);
             self.go_to_line(side, line, cx);
@@ -614,6 +636,17 @@ mod tests {
         assert_eq!(&"  a"[word("  a", 0, SIGNS)], "  ");
         assert_eq!(word("", 0, SIGNS), 0..0);
         assert_eq!(&"a   b"[word("a   b", 2, SIGNS)], "   ");
+    }
+
+    #[test]
+    fn a_line_belongs_to_a_selection_if_some_of_it_is_selected() {
+        let text = Rope::from("one\ntwo\n\nfour");
+        let of = |range| lines(&text, &range);
+        assert_eq!(of(5..5), [1, 1]);
+        assert_eq!(of(4..4), [1, 1]);
+        assert_eq!(of(0..8), [0, 1]);
+        assert_eq!(of(0..9), [0, 2]);
+        assert_eq!(of(2..10), [0, 3]);
     }
 
     #[test]

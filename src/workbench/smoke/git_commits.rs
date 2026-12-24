@@ -222,7 +222,7 @@ pub(super) async fn exercise(
     assert_eq!(rows(cx), ["CHANGES", "a.txt", "new.txt"]);
 
     // A click compares a file or opens it. The comparison goes when it is staged.
-    let is_diff = |app: &Workbench, _: &App| matches!(app.tabs[app.active], Tab::Diff(..));
+    let is_diff = |app: &Workbench, _: &App| matches!(app.front_tab(), Some(Tab::Diff(..)));
     press_button(cx, "a.txt", 160.);
     wait_for!(is_diff);
     set(cx, "git.closeDiffOnOperation", json!(true));

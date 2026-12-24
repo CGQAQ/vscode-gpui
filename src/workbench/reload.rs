@@ -102,7 +102,7 @@ impl Workbench {
     /// Close a text editor without keeping its changes. Other editors still
     /// ask, because their changes cannot be recovered.
     pub(super) fn revert_and_close(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let ix = self.active;
+        let ix = self.groups.text_tab(self.active);
         let model = self.model_index(ix);
         if self.sibling_view(ix).is_some()
             && let Some(doc) = model.and_then(|model| self.tabs[model].doc())
@@ -133,7 +133,7 @@ impl Workbench {
     /// The files of these tabs, each once, and how many have changes.
     fn reverted(&self, tabs: &[usize]) -> (Vec<Probe>, usize) {
         let models: std::collections::BTreeSet<_> = (tabs.iter())
-            .filter_map(|ix| self.model_index(*ix))
+            .filter_map(|ix| self.model_index(self.groups.text_tab(*ix)))
             .collect();
         let probes: Vec<_> = (models.into_iter())
             .filter_map(|ix| self.tabs[ix].doc().and_then(Probe::new))

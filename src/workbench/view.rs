@@ -83,6 +83,7 @@ pub(super) mod tab_strip;
 mod tab_style;
 mod test_results;
 mod testing;
+mod text_area;
 mod timeline_actions;
 mod timeline_view;
 pub(super) mod tip_delay;
@@ -1302,7 +1303,7 @@ impl Workbench {
                             && !this.on_title_buttons(group, e.position)
                             && !this
                                 .groups
-                                .selected(group)
+                                .showing(group)
                                 .is_some_and(|ix| matches!(this.tabs[ix], Tab::Linked(_)))
                         {
                             this.focus_group_at(group, w, cx);
@@ -1311,12 +1312,13 @@ impl Workbench {
                     .capture_any_mouse_up(cx.listener(move |this, _, w, cx| {
                         // Let the inactive editor finish hit testing and drag selection
                         // using its own layout before handing off the writable buffer.
-                        if let Some(ix) = this.groups.selected(group)
+                        if let Some(ix) = this.groups.showing(group)
                             && matches!(this.tabs[ix], Tab::Linked(_))
+                            && this.groups.selected(group) != Some(this.active)
                         {
                             cx.defer_in(w, move |app, w, cx| {
                                 if group < app.groups.len()
-                                    && app.groups.selected(group) == Some(ix)
+                                    && app.groups.showing(group) == Some(ix)
                                     && matches!(app.tabs.get(ix), Some(Tab::Linked(_)))
                                 {
                                     app.focus_group_at(group, w, cx);
@@ -1627,7 +1629,6 @@ impl Workbench {
                     Some(doc) => !doc.writable,
                     None => linked || doc.readonly.is_some(),
                 };
-                let target = editor.entity_id();
                 let mut tests: Vec<_> = state.map(|text| div().child(text)).into_iter().collect();
                 let mut covered = None;
                 if !linked && provider.is_none() {
@@ -1646,72 +1647,20 @@ impl Workbench {
                         .children(self.crumbs_view(group, &title, tests, cx))
                         .children(covered),
                 };
-                let text = {
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .pl(px(10.))
-                        .relative()
-                        .key_context(self.document_context(doc))
-                        .capture_action(cx.listener(
-                            move |app, _: &gpui_kit::component::input::Copy, window, cx| {
-                                app.copy_from_editor(target, false, window, cx);
-                            },
-                        ))
-                        .capture_action(cx.listener(
-                            move |app, _: &gpui_kit::component::input::Cut, window, cx| {
-                                if app.extension_cut(target, window, cx) {
-                                    cx.stop_propagation();
-                                } else {
-                                    app.copy_from_editor(target, true, window, cx);
-                                }
-                            },
-                        ))
-                        .capture_action(cx.listener(
-                            move |app, _: &gpui_kit::component::input::Paste, window, cx| {
-                                if app.automatic_paste(target, window, cx)
-                                    || app.take_paste(target, window, cx)
-                                {
-                                    cx.stop_propagation();
-                                } else {
-                                    cx.propagate();
-                                }
-                            },
-                        ))
-                        .on_drag_move(file_drop::external_move)
-                        .on_drop(
-                            cx.listener(move |app, drag: &file_drop::FileDrag, window, cx| {
-                                if drag.owner == cx.entity_id()
-                                    && file_drop::valid_paths(drag.paths())
-                                    && drag.paths().iter().all(|path| !path.is_dir())
-                                {
-                                    app.file_drop(target, drag.paths(), window, cx);
-                                }
-                            }),
-                        )
-                        .on_drop(
-                            cx.listener(move |app, drag: &gpui::ExternalPaths, window, cx| {
-                                app.file_drop(target, drag.paths(), window, cx);
-                            }),
-                        )
-                        .when(!linked, |el| {
-                            el.capture_any_mouse_down(cx.listener(Self::editor_mouse_down))
-                        })
-                        .overflow_hidden()
-                        .child(self.source_editor(
-                            editor,
-                            doc.path.as_deref(),
-                            doc.language(),
-                            Some(doc),
-                            readonly,
-                            cx,
-                        ))
-                        .when(!linked, |el| {
-                            el.children(self.lens_layer(doc, cx))
-                                .children(self.define_overlay(doc, cx))
-                                .children(self.workspace_button(doc, cx))
-                        })
-                };
+                let text = self
+                    .source_editor(
+                        editor,
+                        doc.path.as_deref(),
+                        doc.language(),
+                        Some(doc),
+                        readonly,
+                        cx,
+                    )
+                    .into_any_element();
+                let text = self
+                    .text_area(editor, doc, linked, text, cx)
+                    .pl(px(10.))
+                    .when(!linked, |el| el.children(self.workspace_button(doc, cx)));
                 let path = doc.path.as_deref();
                 let room = width;
                 let width = self.half_width(ix, room);
@@ -2719,6 +2668,7 @@ impl Render for Workbench {
         self.sync_page_zoom(window);
         self.sync_title(window, cx);
         self.sync_linked(window, cx);
+        self.sync_right_sides(window, cx);
         self.sync_finders(cx);
         self.sync_highlight_peers(cx);
         self.sync_brackets(window, cx);
@@ -2741,6 +2691,7 @@ impl Render for Workbench {
         self.sync_symbols(cx);
         self.sync_peek(window, cx);
         self.sync_editor_spacers(cx);
+        self.sync_right_spaces(cx);
         self.sync_document_links(cx);
         self.sync_blame(false, cx);
         self.sync_sections(window, cx);

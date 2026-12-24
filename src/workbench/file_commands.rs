@@ -130,7 +130,7 @@ impl Workbench {
     /// The file that the active editor shows. For a comparison this is the
     /// changed side.
     pub(super) fn editor_file(&self) -> Option<PathBuf> {
-        match self.tabs.get(self.active)? {
+        match self.front_tab()? {
             Tab::Diff(editor, _) => {
                 let uri = url::Url::parse(&editor.modified).ok()?;
                 let path = (uri.scheme() == "file").then(|| uri.to_file_path().ok())??;

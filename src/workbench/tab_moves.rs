@@ -114,7 +114,7 @@ impl Workbench {
                 .copied()
                 .find(|&other| other != ix && self.model_index(other) == Some(model))
         });
-        let previous = self.tabs.get(self.active).map(Tab::tab_id);
+        let previous = self.front_tab().map(Tab::tab_id);
         self.keep_preview(ix, cx);
         self.groups
             .move_tab(ix, target, slot, sibling, preserve_focus);
@@ -128,7 +128,7 @@ impl Workbench {
             || (preserve_focus && previous == self.tabs.get(active).map(Tab::tab_id))
         {
             // The tabs vector may have shrunk while focus stayed put.
-            self.active = active;
+            self.active = self.entrance(active, w, cx);
             self.sync_panels();
         } else {
             let focus = w.focused(cx).filter(|_| {

@@ -62,7 +62,7 @@ impl Workbench {
         store.seen.retain(|id, _| open.contains(id));
         store.ignored.retain(|id| open.contains(id));
         for group in 0..self.groups.len() {
-            let index = self.groups.selected(group);
+            let index = self.groups.showing(group);
             let Some(doc) = index.and_then(|index| self.tabs.get(index)?.doc()) else {
                 continue;
             };

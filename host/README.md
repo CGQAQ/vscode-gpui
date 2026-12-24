@@ -513,7 +513,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `documentHighlights`, `dismissDocumentHighlights` | Request `session, path, version, position` for the active file with optional `occurrencesHighlight` and up to 64 visible local peers in `others` as `{path, version}`. Cancel by session |
 | `documentColors`, `dismissDocumentColors` | Query a document with `session, path, version` or cancel by session |
 | `semanticTokens`, `dismissSemanticTokens` | Query `session, path, version, start, end` for a saved file or cancel by session |
-| `codeLenses`, `dismissCodeLenses`, `runCodeLens` | Query `session, path, version` for each visible editor. Dismiss by session or run the selected `session, index`. |
+| `codeLenses`, `dismissCodeLenses`, `runCodeLens` | Query `session, path, version` for each visible editor, and `compared` if a comparison asks, where `editor.codeLens` does not count. Dismiss by session or run the selected `session, index`. |
 | `inlineCompletions`, `shownInlineCompletion`, `dismissInlineCompletions`, `acceptInlineCompletion` | Query `session, path, version, position, automatic`. Show or choose by `session, index`, optionally accept `partial` (`word` or `line`), and cancel by `session, rejected`. |
 | `inlayHints`, `dismissInlayHints` | Request `session, path, version, start, end, debugContext?` for a visible document, including the current pause context for inline values. Cancel by session |
 | `selectionRanges`, `dismissSelectionRanges` | Request `session, path, version, position` at the caret, cancel by session |

@@ -367,7 +367,7 @@ pub(super) async fn exercise(
     // A comparison of one input with the base.
     command(cx, merge::COMPARE_LEFT);
     wait_until!(view, cx, |app: &Workbench, _: &App| {
-        matches!(&app.tabs[app.active], Tab::Diff(diff, _)
+        matches!(app.front_tab(), Some(Tab::Diff(diff, _))
             if diff.title == "notes.txt (Base ↔ Incoming)")
     });
     draw(cx, "merge-compare");

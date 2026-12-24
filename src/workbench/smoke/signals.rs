@@ -199,7 +199,7 @@ pub(super) async fn exercise(
     };
     let is_shown = |title: &'static str| {
         move |app: &Workbench, _: &App| {
-            let tab = app.tabs.get(app.active);
+            let tab = app.front_tab();
             tab.is_some_and(|tab| tab.title().contains(title))
         }
     };
@@ -406,7 +406,7 @@ pub(super) async fn exercise(
         cx,
         line!(),
         &["diffLineModified", "diffLineInserted"],
-        &[first, "last, line 8, added", first],
+        &["last, line 8, added", first],
     )
     .await;
 

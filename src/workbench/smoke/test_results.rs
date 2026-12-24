@@ -240,7 +240,7 @@ pub(super) async fn exercise(
     });
     command(cx, "testing.openMessageInEditor");
     view.read_with(cx, |app, _| {
-        assert!(matches!(app.tabs[app.active], Tab::Diff(..)))
+        assert!(matches!(app.front_tab(), Some(Tab::Diff(..))))
     });
     key(cx, "cmd-w");
     command(cx, "testing.goToPreviousMessage");

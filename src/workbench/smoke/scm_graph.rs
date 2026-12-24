@@ -108,7 +108,7 @@ pub(super) async fn exercise(
         let focus = view.read_with(cx, |app, _| app.graph.focus.clone());
         handle.update(cx, |_, w, _| focus.is_focused(w)).unwrap()
     };
-    let title = |app: &Workbench| match app.tabs.get(app.active) {
+    let title = |app: &Workbench| match app.front_tab() {
         Some(Tab::Diff(editor, _)) => editor.title.clone(),
         _ => String::new(),
     };

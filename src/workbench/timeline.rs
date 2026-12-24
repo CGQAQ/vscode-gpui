@@ -210,7 +210,7 @@ impl Workbench {
         if let Some(target) = &self.timeline.pinned {
             return Some(target.clone());
         }
-        let path = match self.tabs.get(self.active)? {
+        let path = match self.front_tab()? {
             Tab::Diff(diff, _) => diff.timeline_path.as_deref(),
             Tab::Images(pair) => pair.origin.timeline.as_deref(),
             Tab::Virtual(doc) => doc.history.as_ref().map(|s| s.entry.path.as_path()),

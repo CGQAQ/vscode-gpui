@@ -1,7 +1,7 @@
 //! The commands and keys of the viewer, and what follows its chosen line.
 use super::{many::Goal, *};
 use crate::workbench::signals::Signal;
-use gpui::{KeyDownEvent, Modifiers, Window};
+use gpui::{App, KeyDownEvent, Modifiers, Window};
 
 pub(in crate::workbench) const NEXT: &str = "editor.action.accessibleDiffViewer.next";
 pub(in crate::workbench) const PREVIOUS: &str = "editor.action.accessibleDiffViewer.prev";
@@ -35,12 +35,20 @@ fn press(key: &str, held: Modifiers) -> Option<Press> {
 
 impl DiffEditor {
     /// The line of the modified text where the cursor is.
-    fn cursor_line(&self) -> usize {
+    fn cursor_line(&self, cx: &App) -> usize {
         let state = &self.state;
+        if let Some(right) = &self.right {
+            return right.cursor_line(cx);
+        }
         let model = state.model();
         let change = || Some(model.changes.get(state.current.get())?.ranges().1.start);
         let cursor = state.cursors[Side::New.index()].get();
         cursor.map(|at| at.line).or_else(change).unwrap_or(0)
+    }
+
+    /// Whether the viewer is over the texts.
+    pub(in crate::workbench) fn covered(&self) -> bool {
+        self.state.viewer.is_open()
     }
 
     /// The cursor and the commands for changes go where the viewer is.
@@ -88,7 +96,7 @@ impl Workbench {
         if !was_open {
             let at = match self.active_multi_diff() {
                 Some(page) => page.cursor_line(version).unwrap_or(0),
-                None => diff.cursor_line(),
+                None => diff.cursor_line(cx),
             };
             if !state.open_viewer(at, cx.focus_handle()) {
                 return self.announce("There are no changes.", cx);

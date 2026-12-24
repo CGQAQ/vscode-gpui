@@ -1,5 +1,6 @@
 //! What a comparison shows, for the desktop workflows.
 use super::{rows::Item, *};
+use crate::workbench::EditorState;
 
 pub(in crate::workbench) struct Shown {
     pub split: bool,
@@ -38,6 +39,12 @@ pub(in crate::workbench) enum Spot {
 }
 
 impl DiffEditor {
+    /// If the rows are the ones of this text in the modified side.
+    pub(in crate::workbench) fn compared_with(&self, version: u64, saved: bool) -> bool {
+        let right = self.right.as_ref();
+        right.is_some_and(|right| right.compared.get() == Some((version, saved)))
+    }
+
     pub(in crate::workbench) fn shown(&self) -> Shown {
         let state = &self.state;
         let model = state.model();
@@ -158,10 +165,30 @@ impl DiffEditor {
         ))
     }
 
+    /// The editor of the modified text.
+    pub(in crate::workbench) fn right_editor(&self) -> Option<&gpui::Entity<EditorState>> {
+        Some(&self.right.as_ref()?.editor)
+    }
+
+    /// The number of a line in the editor of the modified text.
+    pub(in crate::workbench) fn right_number(
+        &self,
+        line: usize,
+        cx: &gpui::App,
+    ) -> Option<Point<Pixels>> {
+        let editor = self.right_editor()?.read(cx);
+        let y = editor.row_bounds(line)?.center().y;
+        Some(gpui::point(self.state.area(Side::New).left() + px(12.), y))
+    }
+
     /// The side with the cursor and its place there.
     pub(in crate::workbench) fn cursor(&self, cx: &gpui::App) -> (bool, Pos) {
-        let doc = self.chosen_text().unwrap();
         let old = self.state.side.get() == Side::Old;
+        if let Some(editor) = self.right_editor().filter(|_| !old) {
+            let editor = editor.read(cx);
+            return (old, Pos::at(editor.text(), editor.cursor()));
+        }
+        let doc = self.chosen_text().unwrap();
         (old, doc.current_selection(cx).1)
     }
 

@@ -252,7 +252,7 @@ impl Workbench {
         let tab = &self.tabs[ix];
         let active = self.groups.selected(group) == Some(ix);
         let focused = self.groups.focused() == group;
-        let dirty = tab.dirty();
+        let dirty = self.has_changes(ix);
         let size = if single {
             Sizing::Fit
         } else {

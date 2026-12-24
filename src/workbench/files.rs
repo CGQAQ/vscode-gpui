@@ -121,12 +121,14 @@ impl Workbench {
         self.cancel_inline(false, cx);
         self.cancel_completion(cx);
         self.dismiss_signature(cx);
+        let ix = self.entrance(ix, window, cx);
         self.active = if ix == NO_EDITOR && self.groups.selected(self.groups.focused()).is_none() {
             NO_EDITOR
         } else {
             ix.min(self.tabs.len().saturating_sub(1))
         };
         self.promote_linked(self.active, window, cx);
+        self.choose_side(self.active);
         self.keep_passing(self.active);
         if let Some(doc) = self.tabs.get_mut(self.active).and_then(Tab::doc_mut) {
             doc.preloaded = false;
@@ -143,7 +145,7 @@ impl Workbench {
             .groups
             .indices(group)
             .iter()
-            .position(|ix| *ix == self.active)
+            .position(|ix| *ix == self.front_index())
         {
             self.groups.reveal(group, local);
         }
@@ -360,7 +362,7 @@ impl Workbench {
         let mut added = false;
         let new = matches!(&self.tabs[ix], Tab::Doc(doc) if existing.is_none() || doc.preloaded);
         if existing.is_some()
-            && !placement.background
+            && (!placement.background || self.groups.is_inner(ix))
             && matches!(&self.tabs[ix], Tab::Doc(doc) if !doc.preloaded)
         {
             (view, added) = self.view_to_open(ix, &mut placement, window, cx);
@@ -445,7 +447,12 @@ impl Workbench {
             let recent = self.groups.editor_order(editor_switch::Order::Recent);
             let mut recent = recent.into_iter();
             let found = recent.find(|&slot| self.model_index(slot) == Some(ix));
-            return (found.unwrap_or(ix), false);
+            match found {
+                Some(found) => return (found, false),
+                // It is only in a comparison.
+                None if self.groups.is_inner(ix) => Some(self.open_group()),
+                None => return (ix, false),
+            }
         } else {
             Some(self.open_group())
         };
@@ -710,7 +717,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let Some(ix) = (0..self.groups.len())
-            .filter_map(|group| self.groups.selected(group))
+            .filter_map(|group| self.groups.showing(group))
             .find(|&ix| {
                 self.tabs
                     .get(ix)
@@ -1183,13 +1190,18 @@ impl Workbench {
             }
             return;
         }
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
+        // The other side of a comparison can have the focus.
+        let ix = match self.tabs.len() {
+            0 => return,
+            _ => self.groups.text_tab(self.active),
+        };
+        let Some(doc) = (self.model_index(ix)).and_then(|ix| self.tabs[ix].doc()) else {
             return;
         };
         if save_as || doc.path.is_none() {
-            self.prompt_save(self.active, saving::Reason::Manual, window, cx);
+            self.prompt_save(ix, saving::Reason::Manual, window, cx);
         } else {
-            self.request_save(self.active, saving::Reason::Manual, window, cx);
+            self.request_save(ix, saving::Reason::Manual, window, cx);
         }
     }
     pub(super) fn prompt_save(
@@ -1326,6 +1338,7 @@ impl Workbench {
     }
 
     pub(super) fn remove(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let ix = self.groups.outer(ix);
         if self.sibling_view(ix).is_none() {
             self.remember_closed(ix, cx);
         }
@@ -1348,6 +1361,13 @@ impl Workbench {
         {
             return self.active;
         }
+        let ix = match self.groups.inner(ix) {
+            Some(inner) => {
+                self.discard_tab(inner, window, cx);
+                ix - usize::from(inner < ix)
+            }
+            None => ix,
+        };
         self.keep_view(ix, cx);
         if matches!(self.tabs[ix], Tab::Doc(_))
             && let Some(other) = self.sibling_view(ix)

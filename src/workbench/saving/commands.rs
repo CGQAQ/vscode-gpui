@@ -55,6 +55,7 @@ impl Workbench {
         // Two views of one file share its unsaved changes.
         let models: BTreeSet<_> = tabs
             .into_iter()
+            .map(|ix| self.groups.text_tab(ix))
             .map(|ix| self.model_index(ix).unwrap_or(ix))
             .filter(|&ix| self.tabs[ix].dirty())
             .collect();

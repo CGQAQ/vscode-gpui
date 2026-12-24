@@ -323,7 +323,7 @@ impl Workbench {
         if worktrees::handles(command) {
             return self.worktree_command(command, None, w, cx);
         }
-        let path = match self.tabs.get(self.active) {
+        let path = match self.front_tab() {
             Some(Tab::Diff(editor, _)) => editor.git.as_ref().map(|(path, _)| path.as_path()),
             Some(Tab::Images(pair)) => pair.origin.git.as_ref().map(|(path, _)| path.as_path()),
             _ => self.active_path(),
@@ -476,7 +476,7 @@ impl Workbench {
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
             let _ = this.update_in(cx, |app, w, cx| {
-                if !app.require_trust(cx) || refresh.is_some_and(|v| !matches!(app.tabs.get(app.active), Some(Tab::Diff(editor, _)) if editor.version == v)) {
+                if !app.require_trust(cx) || refresh.is_some_and(|v| !matches!(app.front_tab(), Some(Tab::Diff(editor, _)) if editor.version == v)) {
                     return;
                 }
                 let (prepared, encoding, review) = match result {

@@ -80,7 +80,7 @@ pub(super) async fn exercise(
     let said = |cx: &mut AsyncApp| view.update(cx, |app, _| app.signals.said());
     let heard = |cx: &mut AsyncApp| view.update(cx, |app, _| app.signals.heard());
     fn diff(app: &Workbench) -> Option<&diff::DiffEditor> {
-        match app.tabs.get(app.active) {
+        match app.front_tab() {
             Some(Tab::Diff(editor, _)) => Some(editor),
             _ => None,
         }
@@ -169,9 +169,23 @@ pub(super) async fn exercise(
     press(cx, &["down", "escape"]);
     assert!(shown(cx).is_none());
     assert_eq!((cursor(cx), current(cx)), ((false, 68), 2));
+    // The modified side is an editor. Its keys come back now.
+    let text = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, _| {
+            assert!(diff(app).unwrap().is_live() && app.groups.is_inner(app.active));
+            app.tabs[app.active].doc().unwrap().text.clone()
+        })
+    };
+    let before = text(cx);
+    press(cx, &["x"]);
+    assert_eq!(text(cx).len(), before.len() + 1);
+    run(cx, "undo");
+    assert_eq!(text(cx), before);
     draw(cx, "diff-viewer-closed");
     press(cx, &["f7"]);
     assert_eq!(header(cx), "3/3: @@ -70,1 +71,0 @@");
+    press(cx, &["x"]);
+    assert_eq!(text(cx), before);
     // Enter takes the side of a removed line.
     press(cx, &["down", "down", "down", "down"]);
     assert_eq!(words(cx), "- line 70 original line 70");
@@ -259,6 +273,26 @@ pub(super) async fn exercise(
     draw(cx, "");
     draw(cx, "");
     assert!(shown(cx).is_none());
+
+    // A text that can only be read has the viewer, too.
+    let hide = |cx: &mut AsyncApp, on: bool| {
+        view.update(cx, |app, cx| {
+            let name = "diffEditor.hideUnchangedRegions.enabled";
+            app.write_preference(false, name, json!(on), cx).unwrap();
+            app.apply_settings(cx);
+        });
+        draw(cx, "");
+        draw(cx, "");
+    };
+    hide(cx, true);
+    view.read_with(cx, |app, _| assert!(!diff(app).unwrap().is_live()));
+    press(cx, &["f7", "down", "down"]);
+    assert_eq!(shown(cx).unwrap().line, 2);
+    press(cx, &["shift-f7", "escape"]);
+    assert!(shown(cx).is_none());
+    assert!(!cursor(cx).0);
+    hide(cx, false);
+    view.read_with(cx, |app, _| assert!(diff(app).unwrap().is_live()));
 
     // Without changes there is nothing to open.
     said(cx);
@@ -360,6 +394,20 @@ pub(super) async fn exercise(
     assert_eq!(header(cx), "1/1: @@ -2,1 +2,1 @@");
     press(cx, &["down", "escape"]);
     assert!(shown(cx).is_none());
+    // In one column a removed line is one of its own, whatever line the cursor
+    // of the editor is in.
+    run(cx, ids::INLINE);
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        diff(app).is_some_and(|diff| diff.partial.is_some())
+    });
+    let before = view.read_with(cx, |app, _| version(app));
+    press(cx, &["f7", "down", "down"]);
+    assert_eq!(words(cx), "- two original line 2");
+    run(cx, "git.stageSelectedRanges");
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        app.git_update.is_none() && version(app) > before
+    });
+    assert_eq!(git(&base, &["show", ":kept.txt"]), "one\nthree\nfour");
     println!(
         "Verified the Accessible Diff Viewer: its groups, lines, keys and buttons, signals and names for a screen reader, the way back to both sides, and lists of files and changes of Git."
     );

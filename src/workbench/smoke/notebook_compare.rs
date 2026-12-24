@@ -361,6 +361,8 @@ pub(super) async fn exercise(
         assert_eq!(app.tabs[app.active].tab_snapshot()["kind"], "diff");
     });
     draw(cx, "notebook-compare-as-text");
+    // Neither the cells nor their text have an editor.
+    view.read_with(cx, |app, _| assert!(app.groups.inner(app.active).is_none()));
     run(cx, "workbench.action.toggleEditorType");
     wait_for!(|app: &Workbench, _: &App| !app.compared_sketch().is_empty());
 

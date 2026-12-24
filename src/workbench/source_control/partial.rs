@@ -34,7 +34,7 @@ impl Workbench {
         if !handles(id) {
             return true;
         }
-        let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) else {
+        let Some(Tab::Diff(editor, _)) = self.front_tab() else {
             return false;
         };
         let Some(review) = &editor.partial else {
@@ -59,7 +59,7 @@ impl Workbench {
             || self.folder_changes.pending
             || review.root != self.git_root()
             || !self.git.changes.contains(&review.change)
-            || !matches!(self.tabs.get(self.active), Some(Tab::Diff(editor, _))
+            || !matches!(self.front_tab(), Some(Tab::Diff(editor, _))
                 if editor.version == request.version
                 && editor.selection(request.line).is_some_and(|s| s.same(&request.selection)))
         {
@@ -119,7 +119,7 @@ impl Workbench {
         if !self.partial_available(id) || self.git_update.is_some() || self.git_commit.running {
             return;
         }
-        let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) else {
+        let Some(Tab::Diff(editor, _)) = self.front_tab() else {
             return;
         };
         if version.is_some_and(|v| v != editor.version) {
@@ -129,7 +129,7 @@ impl Workbench {
         if !root.is_some_and(|root| self.enter_around(&root, w, cx)) {
             return;
         }
-        let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) else {
+        let Some(Tab::Diff(editor, _)) = self.front_tab() else {
             return;
         };
         let Some((operation, line)) = action(id) else {
@@ -210,16 +210,28 @@ impl Workbench {
                 app.refresh_git_gutters(cx);
                 app.sync_blame(true, cx);
                 if !matches!(published, Ok(true)) || app.git.error.is_some() ||
-                    !matches!(app.tabs.get(app.active), Some(Tab::Diff(editor, _)) if editor.version == request.version) {
+                    !matches!(app.front_tab(), Some(Tab::Diff(editor, _)) if editor.version == request.version) {
                     return;
                 }
-                if let Some(change) = app.git.changes.iter().find(|c| c.path == path && c.staged == request.review.change.staged).cloned() {
-                    app.load_comparison(change, Some(request.version), false, w, cx);
-                } else {
-                    app.remove(app.active, w, cx);
-                }
+                app.compare_again(request.version, w, cx);
             });
         }).detach();
         cx.notify();
+    }
+
+    /// Git has other texts now for the comparison in front.
+    pub(super) fn compare_again(&mut self, version: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(Tab::Diff(editor, _)) = self.front_tab() else {
+            return;
+        };
+        let Some((path, staged)) = editor.git.as_ref().filter(|_| editor.version == version) else {
+            return;
+        };
+        let same = |change: &&Change| change.path == *path && change.staged == *staged;
+        if let Some(change) = self.git.changes.iter().find(same).cloned() {
+            self.load_comparison(change, Some(version), false, w, cx);
+        } else if !self.has_changes(self.front_index()) {
+            self.remove(self.active, w, cx);
+        }
     }
 }

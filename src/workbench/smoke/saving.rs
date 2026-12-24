@@ -166,7 +166,7 @@ pub(super) async fn run(
     key(cx, "cmd-s");
     press!(newer, "Compare");
     wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
-        app.tabs.get(app.active), Some(Tab::Diff(diff, _)) if diff.title.ends_with("Resolve save conflict")
+        app.front_tab(), Some(Tab::Diff(diff, _)) if diff.title.ends_with("Resolve save conflict")
     ));
     draw(cx, "saving-conflict");
     key(cx, "cmd-s");
@@ -343,7 +343,7 @@ pub(super) async fn run(
     key(cx, "cmd-k");
     key(cx, "c");
     wait_until!(view, cx, |app: &Workbench, _: &App| matches!(
-        app.tabs.get(app.active), Some(Tab::Diff(diff, _)) if diff.title.contains("Clipboard ↔ Working")
+        app.front_tab(), Some(Tab::Diff(diff, _)) if diff.title.contains("Clipboard ↔ Working")
     ));
     draw(cx, "saving-clipboard");
     command(cx, "close");

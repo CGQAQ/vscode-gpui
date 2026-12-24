@@ -34,7 +34,7 @@ const fileEditor = 'workbench.editors.files.textFileEditor', textEditor = 'workb
 function tabKeys(tab, resource) {
   const text = ['text', 'virtual', 'diff'].includes(tab.kind);
   const diff = tab.kind === 'diff';
-  const readonly = diff || (tab.kind === 'virtual' && !tab.writable);
+  const readonly = diff && !tab.view || (tab.kind === 'virtual' && !tab.writable);
   const editorId = text ? 'default' : tab.viewType ?? '';
   return {
     editorTitleContextEditorId: editorId,

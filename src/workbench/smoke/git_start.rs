@@ -133,7 +133,7 @@ pub(super) async fn exercise(
     show(cx, &one);
     command(cx, "git.openChange");
     wait_for!(|app: &Workbench, _: &App| {
-        matches!(app.tabs.get(app.active), Some(Tab::Diff(editor, _)) if editor.git.is_some())
+        matches!(app.front_tab(), Some(Tab::Diff(editor, _)) if editor.git.is_some())
     });
     command(cx, "git.openHEADFile");
     wait_for!(|app: &Workbench, _: &App| {

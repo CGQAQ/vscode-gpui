@@ -164,7 +164,7 @@ impl Workbench {
         cx: &App,
     ) -> Option<&'static str> {
         let tab = self.tabs.get(self.active);
-        let diff = matches!(tab, Some(Tab::Diff(..)));
+        let diff = self.active_comparison().is_some();
         let hidden = (search_editor::in_editor(id) && !matches!(tab, Some(Tab::Search(_))))
             || (id == replacement::REVIEW
                 && (!self.search.replacing || self.search.matches.is_empty()))

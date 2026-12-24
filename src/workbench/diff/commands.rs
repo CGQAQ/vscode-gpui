@@ -116,7 +116,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn active_comparison(&self) -> Option<&DiffEditor> {
-        match self.tabs.get(self.active)? {
+        match self.front_tab()? {
             Tab::Diff(diff, _) => Some(diff),
             _ => None,
         }
@@ -356,6 +356,9 @@ impl Workbench {
         }
         match id {
             NEXT | PREVIOUS => {
+                if let Some(diff) = self.comparison(version) {
+                    diff.aim(id == NEXT, cx);
+                }
                 state.navigate(id == NEXT);
                 let model = state.model();
                 if let Some(change) = model.changes.get(state.current.get()) {
@@ -364,6 +367,11 @@ impl Workbench {
                 }
                 if let Some(diff) = self.comparison(version) {
                     diff.follow_change(cx);
+                    // Readers know the text of an editor, but not its changes.
+                    let words = diff.is_live().then(|| diff.spoken_line(cx));
+                    if let Some(words) = words.flatten() {
+                        self.announce(words, cx);
+                    }
                 }
             }
             COLLAPSE_ALL | SHOW_ALL => {
@@ -383,12 +391,12 @@ impl Workbench {
             SWAP => self.swap_comparison(version),
             _ => {}
         }
-        if matches!(id, PRIMARY | SECONDARY | OTHER)
+        if matches!(id, SWITCH | PRIMARY | SECONDARY | OTHER)
             && let Some(ix) = self
                 .tabs
                 .iter()
                 .position(|tab| matches!(tab, Tab::Diff(diff, _) if diff.version == version))
-            && ix != self.active
+            && self.entrance(ix, w, cx) != self.active
         {
             self.activate(ix, w, cx);
         }

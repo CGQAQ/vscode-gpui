@@ -2,6 +2,7 @@
 //! Append with sync(), and call removed() once after every Vec::remove.
 mod above;
 mod activation;
+mod inner;
 mod movement;
 mod sizing;
 mod splitting;
@@ -224,6 +225,8 @@ pub(super) struct Groups {
     recent: Vec<usize>,
     // The last pane is shown above the others and has no place in the layout.
     above: bool,
+    /// Editors inside of other tabs, with the tab around them.
+    inner: Vec<[usize; 2]>,
 }
 
 impl Default for Groups {
@@ -246,6 +249,7 @@ impl Default for Groups {
             focused: 0,
             recent: Vec::new(),
             above: false,
+            inner: Vec::new(),
         }
     }
 }
@@ -313,6 +317,7 @@ impl Groups {
     }
 
     fn locate(&self, ix: usize) -> Option<(usize, usize)> {
+        let ix = self.outer(ix);
         self.panes.iter().enumerate().find_map(|(group, pane)| {
             pane.indices
                 .iter()
@@ -354,10 +359,12 @@ impl Groups {
     }
 
     pub(super) fn is_preview(&self, ix: usize) -> bool {
+        let ix = self.outer(ix);
         self.panes.iter().any(|pane| pane.preview == Some(ix))
     }
 
     pub(super) fn keep(&mut self, ix: usize) {
+        let ix = self.outer(ix);
         if let Some(pane) = self.panes.iter_mut().find(|pane| pane.preview == Some(ix)) {
             pane.preview = None;
         }
@@ -427,6 +434,7 @@ impl Groups {
     }
 
     pub(super) fn visible(&self, ix: usize) -> bool {
+        let ix = self.outer(ix);
         (0..self.len()).any(|column| self.selected(column) == Some(ix))
     }
 
@@ -439,6 +447,7 @@ impl Groups {
         let Some((g, pos)) = self.locate(ix) else {
             return;
         };
+        let ix = self.outer(ix);
         let pane = &mut self.panes[g];
         if (pos < pane.pinned) == pinned {
             return;
@@ -458,6 +467,7 @@ impl Groups {
     }
 
     pub(super) fn split_tab(&mut self, ix: usize, stacked: bool) -> bool {
+        let ix = self.outer(ix);
         let Some((from, pos)) = self.locate(ix) else {
             return false;
         };
@@ -503,9 +513,7 @@ impl Groups {
     // A fresh foreground editor has the next global index. Session restore,
     // background loads and explicit drops supply their own ordering.
     pub(super) fn position_new(&mut self, ix: usize, len: usize) {
-        if len.checked_sub(1) != Some(ix)
-            || self.panes.iter().map(|p| p.indices.len()).sum::<usize>() != ix
-        {
+        if len.checked_sub(1) != Some(ix) || self.known() != ix {
             return;
         }
         let slot = self.open_slot(self.focused);
@@ -518,11 +526,7 @@ impl Groups {
     }
 
     fn append_missing(&mut self, len: usize, background: bool) {
-        let mut known = self
-            .panes
-            .iter()
-            .map(|pane| pane.indices.len())
-            .sum::<usize>();
+        let mut known = self.known();
         if len < known {
             // A reset without individual remove notifications loses tab identity.
             *self = Self {
@@ -658,6 +662,7 @@ impl Groups {
     // Keep visit order independent from pinning, drag-and-drop and layout.
     // Only a foreground activation counts. Syncing a hidden model does not.
     pub(super) fn visited(&mut self, ix: usize) {
+        let ix = self.outer(ix);
         if self.recent.first() != Some(&ix) && self.locate(ix).is_some() {
             self.recent.retain(|entry| *entry != ix);
             self.recent.insert(0, ix);
@@ -675,7 +680,7 @@ impl Groups {
                 .collect()
         };
         if order != Order::Appearance {
-            let mut rank = vec![usize::MAX; self.panes.iter().map(|p| p.indices.len()).sum()];
+            let mut rank = vec![usize::MAX; self.known()];
             for (position, ix) in self.recent.iter().enumerate() {
                 rank[*ix] = position;
             }
@@ -688,29 +693,12 @@ impl Groups {
         let focused = &self.panes[self.focused];
         let preserve_empty_focus =
             !self.close_empty_groups || (focused.reserved && focused.indices.is_empty());
-        if let Some((group, pos)) = self.locate(ix) {
+        if self.removed_inner(ix) {
+            self.renumber(ix);
+        } else if let Some((group, pos)) = self.locate(ix) {
             self.take_tab(group, pos);
-            self.recent.retain_mut(|entry| {
-                if *entry == ix {
-                    return false;
-                }
-                if *entry > ix {
-                    *entry -= 1;
-                }
-                true
-            });
-            for pane in &mut self.panes {
-                if let Some(preview) = &mut pane.preview
-                    && *preview > ix
-                {
-                    *preview -= 1;
-                }
-                for i in pane.indices.iter_mut().chain(&mut pane.mru) {
-                    if *i > ix {
-                        *i -= 1;
-                    }
-                }
-            }
+            self.recent.retain(|entry| *entry != ix);
+            self.renumber(ix);
             self.close_after_departure(group, preserve_empty_focus);
         }
         self.selected(self.focused).unwrap_or_else(|| {
@@ -736,6 +724,7 @@ impl Groups {
     }
 
     pub(super) fn place_column(&mut self, ix: usize, column: i32, down: bool) {
+        let ix = self.outer(ix);
         if self.locate(ix).is_none() {
             return;
         }
@@ -865,6 +854,7 @@ impl Groups {
 
     // Slots are gaps in the strip before the source tab is removed.
     pub(super) fn insert_at(&mut self, ix: usize, group: usize, slot: usize) -> bool {
+        let ix = self.outer(ix);
         let Some((from, pos)) = self.locate(ix) else {
             return false;
         };
@@ -973,14 +963,15 @@ impl Groups {
         Value::Array(
             (0..self.len())
                 .map(|group| {
+                    let own = self.indices(group).iter();
                     let mut entry = json!({
                         "id": group + 1,
-                        "active": self.selected(group).map_or(-1, |ix| ix as i64),
-                        "indices": self.indices(group),
+                        "active": self.selected(group).map_or(-1, |ix| self.public(ix) as i64),
+                        "indices": own.map(|ix| self.public(*ix)).collect::<Vec<_>>(),
                         "pinned": self.panes[group].pinned,
                     });
                     if let Some(ix) = self.preview(group) {
-                        entry["preview"] = ix.into();
+                        entry["preview"] = self.public(ix).into();
                     }
                     entry
                 })

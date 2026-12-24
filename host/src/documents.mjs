@@ -291,7 +291,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const fileViews = new Map();
   const virtualTabs = new Map();
   let diffViews = new Map();
+  /** The comparisons whose modified text is in an editor, by that editor. */
+  const editable = new Map();
   const editorTabId = id => fileViews.get(id)?.tabId ?? virtualTabs.get(id) ?? diffViews.get(id)?.id;
+  const comparisonOf = id => diffViews.get(id) ?? diffViews.get(editable.get(id));
   const viewports = new Map();
   const pendingViewports = new WeakMap();
   let layout;
@@ -471,6 +474,15 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     const paths = new Map();
     const comparisons = new Map();
     virtualTabs.clear();
+    editable.clear();
+    const editorOf = (path, tabId) => {
+      const other = paths.get(path);
+      const id = fileView(path, tabId);
+      if (other) other.shared = true;
+      else paths.set(path, { id });
+      retained.add(id);
+      return id;
+    };
     const editors = tabs.map(tab => {
       if (tab.kind === 'virtual') {
         const id = 'virtual:' + tab.uri;
@@ -483,20 +495,19 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         const id = diffId(tab.id, tab.modified);
         const previous = diffViews.get(id);
         const diffVersion = Number.isSafeInteger(tab.diffVersion) && tab.diffVersion >= 0 ? tab.diffVersion : undefined;
-        comparisons.set(id, previous && previous.diffVersion === diffVersion && previous.original === tab.original
-          ? previous : { id: tab.id, original: tab.original, modified: tab.modified, uri: tabResource(tab), diffVersion });
-        return id;
+        const view = previous && previous.diffVersion === diffVersion && previous.original === tab.original
+          ? previous : { id: tab.id, original: tab.original, modified: tab.modified, uri: tabResource(tab), diffVersion };
+        view.editable = !!groups && !!tab.view;
+        comparisons.set(id, view);
+        if (!view.editable) return id;
+        const editor = editorOf(tab.path, tab.view);
+        editable.set(editor, id);
+        return editor;
       }
       // The cell with the cursor is the text editor of a notebook.
       const path = tab.kind === 'notebook' ? tab.cell : tab.kind === 'text' && tab.path;
       if (!path) return null;
-      if (!groups) return path;
-      const other = paths.get(path);
-      const id = fileView(path, tab.id);
-      if (other) other.shared = true;
-      else paths.set(path, { id });
-      retained.add(id);
-      return id;
+      return groups ? editorOf(path, tab.id) : path;
     });
     diffViews = comparisons;
     const delta = {};
@@ -528,7 +539,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     }
     await focus(selected, delta);
     // Languages start for the texts of the comparisons on the screen.
-    const compared = (groups ?? []).map(group => diffViews.get(editors[group.active])).filter(Boolean);
+    const compared = (groups ?? []).map(group => comparisonOf(editors[group.active])).filter(Boolean);
     for (const id of new Set(compared.flatMap(diffDocuments.languages))) await known(id);
   }
 
@@ -1073,7 +1084,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     virtual, quiet, show, showTextDocument, text: path => docs.get(path)?.text,
     encodingAt,
     openFiles: () => new Map([...docs].filter(([id]) => isFile(id)).map(([path, doc]) => [path, doc.text])),
-    editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), diffDocument: diffDocuments.get,
+    editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), comparisonOf, diffDocument: diffDocuments.get,
     editorTabId: id => editorTabId(id) ?? (legacyTextTab?.path === id ? legacyTextTab.id : undefined),
     syncEditors, saves,
     async prepareExplorer(event) {
@@ -1185,7 +1196,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         },
         async $tryHideEditor(id) {
           if (!visible.has(id)) return;
-          const tabId = editorTabId(id) ?? (legacyTextTab?.path === id ? legacyTextTab.id : undefined);
+          const tabId = comparisonOf(id)?.id ?? editorTabId(id) ?? (legacyTextTab?.path === id ? legacyTextTab.id : undefined);
           if (tabId) await closeTab(tabId);
         },
         $tryRevealRange(id, range, kind) {

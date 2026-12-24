@@ -72,6 +72,20 @@ impl Style {
             }
         }
     }
+
+    /// Something on top of all rows: at the line between the sides, and in the
+    /// modified one.
+    pub fn over(&self, line: Div, new: Div) -> Div {
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .child(self.share(Side::Old, div()))
+            .child(line.flex_shrink_0().w(px(1.)).h_full())
+            .child(self.share(Side::New, new))
+    }
 }
 
 impl Workbench {
@@ -109,18 +123,7 @@ impl Workbench {
             .bottom_0()
             .left(px((1. - self.sash_size()) / 2.))
             .on_mouse_down(MouseButton::Left, press);
-        let line = div().relative().flex_shrink_0().w(px(1.)).h_full();
-        Some(
-            div()
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .flex()
-                .child(style.share(Side::Old, div()))
-                .child(line.child(sash))
-                .child(style.share(Side::New, div())),
-        )
+        Some(style.over(div().relative().child(sash), div()))
     }
 
     pub(in crate::workbench) fn drag_comparison(&mut self, drag: Drag, x: Pixels) {

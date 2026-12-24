@@ -133,7 +133,8 @@ impl Workbench {
     /// Call this before an editor of a file goes away.
     pub(super) fn keep_view(&mut self, ix: usize, cx: &gpui::App) {
         // Quick Open closes what it only showed.
-        if self.quick.preview.active() {
+        // An editor in a comparison never had a place of its own.
+        if self.quick.preview.active() || self.groups.is_inner(ix) {
             return;
         }
         let tab = &self.tabs[ix];

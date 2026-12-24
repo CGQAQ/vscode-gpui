@@ -865,6 +865,13 @@ pub(super) async fn diff_document(
         assert_eq!(state["sample"], "snapshot 146 😀");
     };
     hide_sidebar(view, cx);
+    // Then the comparison has no editor and keeps its texts.
+    view.update(cx, |app, cx| {
+        for (name, value) in [("enabled", json!(true)), ("minimumLineCount", json!(1000))] {
+            let name = format!("diffEditor.hideUnchangedRegions.{name}");
+            app.write_preference(false, &name, value, cx).unwrap();
+        }
+    });
     let opened = run_test(view, cx, INSPECT, json!(["open"])).await;
     check_snapshot(&opened);
     let diff_id = view.read_with(cx, |a, _| {

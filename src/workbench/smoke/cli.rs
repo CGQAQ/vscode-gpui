@@ -65,9 +65,9 @@ pub(super) async fn exercise(view: &Entity<Workbench>, root: &Path, cx: &mut gpu
         .is_some());
     comparison.read_with(cx, |app, _| {
         assert!(app.host.is_none() && !app.trust.trusted && app.disable_extensions);
-        assert_eq!(app.tabs.len(), 1);
+        assert_eq!(app.groups.indices(0).len(), 1);
         assert!(!app.groups.is_preview(app.active) && !app.tabs[app.active].dirty());
-        let Tab::Diff(editor, _) = &app.tabs[app.active] else {
+        let Some(Tab::Diff(editor, _)) = app.front_tab() else {
             panic!("Expected a native comparison");
         };
         assert_eq!(
@@ -79,7 +79,8 @@ pub(super) async fn exercise(view: &Entity<Workbench>, root: &Path, cx: &mut gpu
             url::Url::from_file_path(&right).unwrap().as_str()
         );
         assert!(editor.encoding.bom);
-        assert_eq!(editor.local_document(), Some("after λ\n"));
+        let text = editor.local_document().unwrap();
+        assert_eq!(text.replace("\r\n", "\n"), "after λ\n");
         app.finish_session(true).unwrap();
     });
     assert_eq!(fs::read(left).unwrap(), before);

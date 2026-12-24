@@ -6,6 +6,22 @@ use gpui::{
     AsyncApp, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, point,
 };
+use gpui_kit::component::input::RopeExt;
+
+/// The middle of a letter of the modified text, also in its editor.
+fn modified_letter(
+    diff: &diff::DiffEditor,
+    line: usize,
+    byte: usize,
+    cx: &App,
+) -> Option<Point<Pixels>> {
+    let Some(editor) = diff.right_editor() else {
+        return diff.letter(false, line, byte);
+    };
+    let editor = editor.read(cx);
+    let at = editor.text().line_start_offset(line) + byte;
+    Some(editor.range_to_bounds(&(at..at + 1))?.center())
+}
 
 fn folder(root: &Path) -> PathBuf {
     root.with_file_name("diff-split")
@@ -104,8 +120,20 @@ pub(super) async fn exercise(
     let rows =
         |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.compared().unwrap().shown().rows);
     let letter = |cx: &mut AsyncApp, old, line, byte| {
-        view.read_with(cx, |app, _| app.compared().unwrap().letter(old, line, byte))
-            .expect("in sight")
+        view.read_with(cx, |app, cx| {
+            let diff = app.compared().unwrap();
+            match old {
+                true => diff.letter(true, line, byte),
+                false => modified_letter(diff, line, byte, cx),
+            }
+        })
+        .expect("in sight")
+    };
+    // The same line is at one height in both sides.
+    let level = |cx: &mut AsyncApp, line| {
+        let [old, new] = [true, false].map(|old| letter(cx, old, line, 0).y);
+        let distance = f32::from(old - new).abs();
+        assert!(distance < 1., "line {line} is {distance} apart");
     };
     let cursor = |cx: &mut AsyncApp| {
         view.read_with(cx, |app, cx| {
@@ -132,9 +160,22 @@ pub(super) async fn exercise(
     let whole = halves(cx);
     assert!(even(whole), "{whole:?}");
 
-    // The texts go along, and a click still finds the side below it.
+    // The modified side is an editor. Its text follows in the same frame.
+    let is_live =
+        |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.compared().unwrap().is_live());
+    assert!(is_live(cx));
     let at = line(cx);
     let first = letter(cx, false, 0, 6);
+    level(cx, 4);
+    down(cx, at, 1);
+    drag_to(cx, at + point(px(-90.), px(20.)));
+    let next = letter(cx, false, 0, 6);
+    assert!((f32::from(first.x - next.x) - 90.).abs() < 2., "{next:?}");
+    drag_to(cx, at);
+    up(cx, at, 1);
+    assert_eq!(letter(cx, false, 0, 6), first);
+
+    // The texts go along, and a click still finds the side below it.
     drag(cx, at, -160.);
     let [old, new] = halves(cx);
     assert!((whole[0] - old - 160.).abs() < 1., "{old}");
@@ -173,10 +214,14 @@ pub(super) async fn exercise(
     drag(cx, at, 260.);
     let more = rows(cx);
     assert!(more > usual, "{more} rows after {usual}");
+    level(cx, 4);
+    level(cx, 9);
     draw(cx, "diff-split-wrap");
     let at = line(cx);
     drag(cx, at, -520.);
     assert!(rows(cx) < more);
+    level(cx, 4);
+    level(cx, 9);
     set(cx, "diffEditor.wordWrap", json!("off"));
     let chosen = halves(cx);
 
@@ -185,6 +230,22 @@ pub(super) async fn exercise(
     draw(cx, "diff-split-column");
     run(cx, diff::commands::SIDE_BY_SIDE);
     assert_eq!(halves(cx), chosen);
+
+    // It is the same without an editor.
+    let hide = "diffEditor.hideUnchangedRegions";
+    set(cx, &format!("{hide}.minimumLineCount"), json!(99));
+    set(cx, &format!("{hide}.enabled"), json!(true));
+    assert!(!is_live(cx));
+    assert_eq!(halves(cx), chosen);
+    let at = line(cx);
+    let first = letter(cx, false, 0, 6);
+    drag(cx, at, 60.);
+    let next = letter(cx, false, 0, 6);
+    assert!((f32::from(next.x - first.x) - 60.).abs() < 2., "{next:?}");
+    level(cx, 4);
+    set(cx, &format!("{hide}.enabled"), json!(false));
+    assert!(is_live(cx));
+    let chosen = halves(cx);
 
     // The next comparison in this group has it at the same place, but not the
     // one in another group.
@@ -271,6 +332,6 @@ pub(super) async fn exercise(
     assert!(listed(cx).iter().all(|(_, halves)| even(*halves)));
 
     println!(
-        "Verified the line between the sides of a comparison: dragging it, its limits, the double click, wrapped lines, the next comparisons of a group, and lists of files."
+        "Verified the line between the sides of a comparison: dragging it, with and without an editor, its limits, the double click, wrapped lines, the next comparisons of a group, and lists of files."
     );
 }

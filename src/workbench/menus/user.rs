@@ -378,7 +378,7 @@ impl Keys {
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),
             diff: wb.diff_uri().is_some(),
-            diff_side: wb.compared_side(window),
+            diff_side: wb.compared_side(window, cx),
             pair: matches!(tab, Some(Tab::Images(_))),
             custom: tab.and_then(Tab::custom_editor).map(normalized),
             conflict: wb.active_conflict().is_some(),
@@ -450,7 +450,7 @@ impl Keys {
             interactive_open: wb.has_interactive_window(),
             has_variables: wb.variables.is_known,
             recent_repl: wb.recent_repl_address(),
-            editor: match tab {
+            editor: match wb.front_tab() {
                 Some(Tab::Doc(_)) => "workbench_dot_editors_dot_files_dot_textFileEditor",
                 Some(Tab::Virtual(_)) => "workbench_dot_editors_dot_textResourceEditor",
                 Some(Tab::Diff(diff, _)) if diff.cells.is_some() => {

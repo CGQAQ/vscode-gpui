@@ -69,14 +69,14 @@ impl Workbench {
         };
         let shown = (0..self.groups.len())
             .filter(|&group| !self.groups.hides(group))
-            .filter_map(|group| self.groups.selected(group));
+            .filter_map(|group| self.groups.showing(group));
         let halves = shown.filter_map(|ix| self.mirrored(ix)).filter_map(peer);
         (0..self.groups.len())
             .filter_map(|group| {
                 if self.groups.hides(group) {
                     return None;
                 }
-                let ix = self.groups.selected(group)?;
+                let ix = self.groups.showing(group)?;
                 if ix == self.active {
                     return None;
                 }

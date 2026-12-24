@@ -346,7 +346,7 @@ pub(super) async fn exercise(
     select(cx, "java/com/acme/Util.java");
     command(cx, file_commands::COMPARE);
     wait_until!(view, cx, |app: &Workbench, _: &App| {
-        matches!(app.tabs.get(app.active), Some(Tab::Diff(editor, _))
+        matches!(app.front_tab(), Some(Tab::Diff(editor, _))
             if editor.title == "App.java ↔ Util.java")
     });
     // For a comparison, the active file is the changed one.

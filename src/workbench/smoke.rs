@@ -419,6 +419,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = comparison_texts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COMPARISON_EDITING_PROBE").is_some() {
+        let launch = comparison_editing_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_MULTI_DIFF_PROBE").is_some() {
         let launch = multi_diff_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2000,6 +2004,8 @@ mod color_themes_probe;
 mod colors_probe;
 #[path = "smoke/comments_view.rs"]
 mod comments_view_probe;
+#[path = "smoke/comparison_editing.rs"]
+mod comparison_editing_probe;
 #[path = "smoke/comparison_texts.rs"]
 mod comparison_texts_probe;
 #[path = "smoke/comparisons.rs"]
@@ -3047,6 +3053,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISON_TEXTS_PROBE").is_some() {
         comparison_texts_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COMPARISON_EDITING_PROBE").is_some() {
+        comparison_editing_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WINDOW_TEXTS_PROBE").is_some() {
@@ -4133,10 +4143,15 @@ async fn exercise(
             json!({"operation":"diff", "paths":[money, japan], "checkRejection":true}),
         );
         wait_for!(
-            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(d, _)) if d.title == "Encoded files")
+            |app: &Workbench, _: &App| matches!(app.front_tab(), Some(Tab::Diff(d, _)) if d.title == "Encoded files")
         );
         view.read_with(cx, |app, _| {
-            assert!(app.index(&money).is_none() && app.index(&japan).is_none());
+            assert!(app.index(&money).is_none());
+            // The editor inside has the encoding of the comparison.
+            let own = app.index(&japan).unwrap();
+            let doc = app.tabs[own].doc().unwrap();
+            assert!(app.groups.is_inner(own) && doc.text.as_ref() == "東京 x\n");
+            assert_eq!(doc.format().id(), "shiftjis");
         });
         draw(cx, "encoded-diff");
         key(cx, "cmd-w");
@@ -4622,7 +4637,7 @@ async fn exercise(
         let list = view.read_with(cx, |app, _| app.timeline.bounds[1]);
         click(cx, list.center().x.into(), f32::from(list.bottom()) - 33.);
         wait_for!(
-            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(editor,_))
+            |app: &Workbench, _: &App| matches!(app.front_tab(), Some(Tab::Diff(editor,_))
             if editor.timeline_path.as_ref() == Some(&file)
             && editor.original.contains("/before.txt?")
             && editor.modified.contains("/notes.txt?"))
@@ -11039,7 +11054,7 @@ async fn exercise(
             key(cx, "enter");
         }
         wait_for!(
-            |app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(d, _))
+            |app: &Workbench, _: &App| matches!(app.front_tab(), Some(Tab::Diff(d, _))
             if d.original == "history-test:/notes.txt?old" && d.modified == "history-test:/notes.txt?new")
         );
         draw(cx, "scm-history-diff");
@@ -11101,7 +11116,7 @@ async fn exercise(
                 .update(cx, |_, w, cx| w.dispatch_action(Box::new(action), cx))
                 .unwrap();
             wait_for!(
-                |a: &Workbench, _: &App| matches!(a.tabs.get(a.active), Some(Tab::Diff(d, _))
+                |a: &Workbench, _: &App| matches!(a.front_tab(), Some(Tab::Diff(d, _))
                 if d.title == format!("notes.txt ({name})") && d.original.starts_with("fixture-base:")
                     && d.modified.ends_with("/notes.txt"))
             );
@@ -11391,7 +11406,7 @@ async fn exercise(
         .update_in(cx, |app, w, cx| app.command(&Cmd("compareSaved"), w, cx))
         .unwrap();
     wait_for!(
-        |a: &Workbench, _: &App| matches!(a.tabs.get(a.active), Some(Tab::Diff(editor,_)) if editor.original.starts_with("code-gpui-saved:"))
+        |a: &Workbench, _: &App| matches!(a.front_tab(), Some(Tab::Diff(editor,_)) if editor.original.starts_with("code-gpui-saved:"))
     );
     draw(cx, "compare-saved");
     key(cx, "alt-f5");

@@ -2,7 +2,7 @@
 //! they move its cursor, select, copy and scroll.
 use super::*;
 use crate::workbench::{clipboard, cursor_motion, editor_commands, finder, menus};
-use gpui::{KeyDownEvent, Window};
+use gpui::{Focusable, KeyDownEvent, Window};
 use serde_json::Value;
 
 pub(in crate::workbench) const COPY: &str = "editor.action.clipboardCopyAction";
@@ -188,9 +188,11 @@ impl Workbench {
     }
 
     /// Whether the keyboard is in the original side, or in the modified one.
-    pub(in crate::workbench) fn compared_side(&self, w: &Window) -> Option<bool> {
+    pub(in crate::workbench) fn compared_side(&self, w: &Window, cx: &App) -> Option<bool> {
         let diff = self.front_comparison()?;
-        let is_there = self.reads_comparison(w) && !diff.state.viewer.is_open();
+        let right = diff.right.as_ref();
+        let types = right.is_some_and(|right| right.editor.focus_handle(cx).is_focused(w));
+        let is_there = (types || self.reads_comparison(w)) && !diff.state.viewer.is_open();
         is_there.then(|| diff.state.side.get() == Side::Old)
     }
 

@@ -108,7 +108,7 @@ impl Workbench {
         } else if self.active_merge().is_some() {
             return Topic::Merge;
         }
-        match self.tabs.get(self.active) {
+        match self.front_tab() {
             Some(Tab::Diff(..)) => Topic::Diff,
             Some(Tab::Notebook(book)) if book.is_interactive() => Topic::Repl,
             Some(Tab::Notebook(_)) => Topic::Notebook,

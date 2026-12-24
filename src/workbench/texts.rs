@@ -229,7 +229,7 @@ impl Workbench {
 
     /// The texts on the screen, one of each group or several of a notebook.
     pub(super) fn shown_texts(&self) -> impl Iterator<Item = &Document> {
-        let tabs = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
+        let tabs = (0..self.groups.len()).filter_map(|group| self.groups.showing(group));
         let tabs = tabs.filter_map(|ix| self.tabs.get(ix));
         tabs.flat_map(|tab| {
             let cells = match tab {

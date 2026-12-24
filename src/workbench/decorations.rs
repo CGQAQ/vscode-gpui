@@ -612,7 +612,7 @@ impl Workbench {
                     return;
                 }
                 let Some(tab) = (0..self.groups.len())
-                    .filter_map(|group| self.groups.selected(group))
+                    .filter_map(|group| self.groups.showing(group))
                     .filter_map(|ix| self.tabs.get(ix))
                     .find(|tab| {
                         tab.view_key() == Some(path.as_path())

@@ -29,6 +29,9 @@ pub(super) async fn exercise(
     view.update(cx, |app, cx| {
         // With two columns, one row has both sides of a replaced line.
         app.sidebar_visible = false;
+        // Then no side is an editor.
+        let name = "diffEditor.hideUnchangedRegions.enabled";
+        app.write_preference(false, name, true.into(), cx).unwrap();
         app.refresh_git(cx);
     });
     wait_until!(view, cx, |app: &Workbench, _: &App| app
@@ -46,7 +49,7 @@ pub(super) async fn exercise(
         key(cx, "enter");
     };
     let index = || run(root, &["show", ":notes.txt"]);
-    let version = |app: &Workbench| match app.tabs.get(app.active) {
+    let version = |app: &Workbench| match app.front_tab() {
         Some(Tab::Diff(editor, _)) if editor.partial.is_some() => editor.version,
         _ => 0,
     };

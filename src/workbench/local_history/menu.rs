@@ -360,7 +360,7 @@ impl Workbench {
 
     /// The file of the active editor.
     fn history_file(&self) -> Option<PathBuf> {
-        let tab = self.tabs.get(self.active)?;
+        let tab = self.front_tab()?;
         match tab {
             Tab::Diff(diff, _) => diff.timeline_path.clone().or_else(|| diff.modified_path()),
             Tab::Images(pair) => pair.origin.timeline.clone().or_else(|| pair.file()),

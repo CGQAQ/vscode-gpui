@@ -350,6 +350,10 @@ impl DiffEditor {
         if let Some(state) = Rc::get_mut(&mut self.state) {
             state.viewer = last.state.viewer.next();
         }
+        if last.is_live() {
+            // The keyboard stays in its side, too.
+            self.state.side.set(last.state.side.get());
+        }
     }
 }
 

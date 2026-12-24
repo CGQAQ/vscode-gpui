@@ -296,7 +296,7 @@ impl Workbench {
         let mut tabs = row().gap(px(4.));
         for &ix in self.groups.indices(group) {
             let active = shown == Some(ix);
-            let dirty = self.tabs[ix].dirty();
+            let dirty = self.has_changes(ix);
             let (name, glyph) = match dirty {
                 true => ("circle-filled", '\u{ea71}'),
                 false => ("close", '\u{ea76}'),

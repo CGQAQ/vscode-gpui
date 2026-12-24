@@ -78,7 +78,7 @@ impl Editors {
             };
             let tab = &app.tabs[ix];
             let mut detail = format!("Group {}", group + 1);
-            if ix == app.active {
+            if ix == app.front_index() {
                 detail.push_str(" · Active");
             }
             if app.groups.is_pinned(ix) {
@@ -87,7 +87,7 @@ impl Editors {
             if app.groups.is_preview(ix) {
                 detail.push_str(" · Preview");
             }
-            if tab.dirty() {
+            if app.has_changes(ix) {
                 detail.push_str(" · Modified");
             }
             let resource = match tab {

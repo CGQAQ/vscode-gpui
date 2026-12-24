@@ -242,19 +242,15 @@ pub(super) async fn exercise(
     // A click compares a file and leaves the keys in the list. Enter goes to
     // the comparison.
     hit(cx, "main.rs");
-    wait_for!(
-        |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
-        Some(Tab::Diff(editor, _)) if editor.title.contains("Index"))
-    );
+    wait_for!(|app: &Workbench, _: &App| matches!(app.front_tab(),
+        Some(Tab::Diff(editor, _)) if editor.title.contains("Index")));
     press(cx, "down");
     press(cx, "down");
     assert_eq!(current(cx).as_deref(), Some("notes.txt"));
     press(cx, "down");
     press(cx, "enter");
-    wait_for!(
-        |app: &Workbench, _: &App| matches!(app.tabs.get(app.active),
-        Some(Tab::Diff(editor, _)) if editor.title.contains("readme.md"))
-    );
+    wait_for!(|app: &Workbench, _: &App| matches!(app.front_tab(),
+        Some(Tab::Diff(editor, _)) if editor.title.contains("readme.md")));
 
     let in_list = handle
         .update(cx, |_, w, cx| view.read(cx).changes.focus.is_focused(w))

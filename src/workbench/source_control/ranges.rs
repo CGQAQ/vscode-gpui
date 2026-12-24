@@ -112,6 +112,20 @@ fn rows(selections: &[(Spot, Spot)]) -> Vec<Range<usize>> {
     result
 }
 
+/// Without the lines where a selection ends before their first letter.
+fn whole_lines(selections: &[(Spot, Spot)], text: &str) -> Vec<(Spot, Spot)> {
+    let text = lines(text);
+    let ends_before = |(start, end): &(Spot, Spot)| end.1 == 0 && end.0 > start.0;
+    let whole = selections.iter().map(|selection| {
+        let (start, (row, _)) = *selection;
+        match ends_before(selection) {
+            true => (start, (row - 1, text[row - 1].len())),
+            false => *selection,
+        }
+    });
+    whole.collect()
+}
+
 /// The old text with some of the changes.
 fn apply(old: &str, new: &str, changes: &[Lines]) -> String {
     let (old, new) = (lines(old), lines(new));
@@ -240,9 +254,11 @@ impl Workbench {
         ))
     }
 
-    /// Whether the active editor can stage or revert its lines.
+    /// Whether the active editor can stage or revert its lines. The viewer of
+    /// a comparison has a line of its own for this.
     pub(in crate::workbench) fn lines_available(&self, id: &str) -> bool {
         let path = match self.tabs.get(self.active) {
+            _ if self.diff_viewer_focus().is_some() => None,
             Some(Tab::Doc(_) | Tab::Linked(_)) => self.active_path(),
             _ => None,
         };
@@ -260,9 +276,25 @@ impl Workbench {
         if !path.is_some_and(|path| self.enter_around(&path, w, cx)) {
             return;
         }
-        if let Some((_, shown)) = self.shown_text(cx) {
-            self.git_flow(w, cx, async move |flow| flow.act_on_lines(act, shown).await);
-        }
+        let Some((_, mut shown)) = self.shown_text(cx) else {
+            return;
+        };
+        let compared = match self.front_tab() {
+            Some(Tab::Diff(diff, _)) => {
+                // The comparison shows which lines are chosen.
+                shown.selections = whole_lines(&shown.selections, &shown.text);
+                (act != Act::Revert).then_some(diff.version)
+            }
+            _ => None,
+        };
+        self.git_flow(w, cx, async move |flow| {
+            flow.act_on_lines(act, shown).await?;
+            if let Some(version) = compared {
+                flow.reload().await?;
+                flow.app(|app, w, cx| app.compare_again(version, w, cx))?;
+            }
+            Ok(())
+        });
     }
 
     fn replace_and_save(
@@ -350,6 +382,13 @@ mod tests {
         assert_eq!(lines(&[at(4)]), Err(NOTHING));
         assert_eq!(lines(&[((0, 1), (6, 0))]).unwrap(), NEW);
         assert_eq!(rows(&[at(3), at(1), at(2), at(6)]), [1..4, 6..7]);
+    }
+
+    #[test]
+    fn a_comparison_leaves_out_a_line_without_selected_text() {
+        let chosen = [((0, 0), (2, 0)), ((3, 1), (3, 1)), ((4, 0), (5, 1))];
+        let whole = [((0, 0), (1, 1)), ((3, 1), (3, 1)), ((4, 0), (5, 1))];
+        assert_eq!(whole_lines(&chosen, NEW), whole);
     }
 
     #[test]

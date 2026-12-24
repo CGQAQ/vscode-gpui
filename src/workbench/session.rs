@@ -651,8 +651,8 @@ impl Workbench {
     #[cfg(feature = "smoke")]
     pub(super) fn restart_editors(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let saved: Snapshot = serde_json::from_value(self.saved_session()).unwrap();
-        for ix in (0..self.tabs.len()).rev() {
-            self.remove(ix, w, cx);
+        while let Some(last) = self.tabs.len().checked_sub(1) {
+            self.remove(last, w, cx);
         }
         self.restore_editors(saved.editors(), vec![], w, cx);
     }
@@ -663,7 +663,7 @@ impl Workbench {
         // Unsaved files above the others come back beside them.
         let above = self.groups.above().map(|group| self.groups.indices(group));
         let unsaved = (above.into_iter().flatten())
-            .filter(|&&ix| self.tabs[ix].dirty() && self.tabs[ix].doc().is_some())
+            .filter(|&&ix| self.unsaved_document(ix))
             .collect::<Vec<_>>();
         let (panes, recent_editors) = (0..self.groups.grid_len())
             .map(|group| {
@@ -674,7 +674,10 @@ impl Workbench {
                     .chain(unsaved.copied())
                     .enumerate()
                     .filter_map(|(slot, &ix)| {
-                        let tab = self.tabs.get(ix)?;
+                        // The changed file of a comparison comes back alone.
+                        let own = self.groups.text_tab(ix);
+                        let inner = own != ix && !discard && self.unsaved_inside(own);
+                        let tab = self.tabs.get(if inner { own } else { ix })?;
                         // Only an explicitly saved search's path is persisted.
                         // Never store query text or matching source lines here.
                         // The unsaved text of a notebook is not kept either.
@@ -736,7 +739,8 @@ impl Workbench {
                                 ..Default::default()
                             });
                         }
-                        let model = self.model_index(ix).unwrap_or(ix);
+                        let shown = if inner { own } else { ix };
+                        let model = self.model_index(shown).unwrap_or(shown);
                         let doc = self.tabs.get(model)?.doc()?;
                         if discard && doc.path.is_none() {
                             return None;
@@ -1388,6 +1392,10 @@ impl Workbench {
             }
         }
         Ok(())
+    }
+
+    fn unsaved_document(&self, ix: usize) -> bool {
+        self.has_changes(ix) && self.tabs[self.groups.text_tab(ix)].doc().is_some()
     }
 
     fn dirty_models(&self) -> impl Iterator<Item = &Tab> {

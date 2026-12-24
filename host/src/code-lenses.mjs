@@ -2,7 +2,7 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { URI } from 'vs/base/common/uri.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
-import { isSide, resourceOf } from './texts.mjs';
+import { resourceOf } from './texts.mjs';
 
 const maxLenses = 500;
 const resolveConcurrency = 8;
@@ -26,9 +26,9 @@ export function createCodeLenses({ ext, docs, activate, providers, send, configu
   const events = new Map();
   const sessions = new Map();
 
-  function enabled(doc) {
+  function enabled(doc, compared) {
     // Comparisons have a setting of their own, and ask only if it is on.
-    return isSide(doc.path) || documentSettings(configuration, doc).getValue('editor.codeLens') !== false;
+    return compared || documentSettings(configuration, doc).getValue('editor.codeLens') !== false;
   }
 
   function fresh(doc) {
@@ -113,12 +113,12 @@ export function createCodeLenses({ ext, docs, activate, providers, send, configu
     return selected.filter(entry => registry.has(entry.handle)).map(entry => entry.lens);
   }
 
-  async function request({ session, path, version }) {
+  async function request({ session, path, version, compared }) {
     const doc = docs.get(path);
     const reply = { type: 'codeLenses', session, path, version, items: [] };
     if (!doc || doc.version !== version) return send(reply);
     stop(path);
-    if (!enabled(doc)) return send(reply);
+    if (!enabled(doc, compared)) return send(reply);
     const state = { session, doc, source: new CancellationTokenSource(), lists: [], commands: [], running: 0 };
     sessions.set(path, state);
     try {

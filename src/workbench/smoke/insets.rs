@@ -66,8 +66,18 @@ pub(super) async fn exercise(
     wait_until!(view, cx, |app: &Workbench, _: &App| app.insets.counts().0
         == 0
         && output(app, "disposed"));
-    // A refreshed comparison reuses the tab ID but replaces its immutable
-    // model. The old inset must be disposed before the new one can be used.
+    // A comparison without an editor in it keeps its tab ID when it comes
+    // again, but has other texts. The old inset must be disposed before the
+    // new one can be used.
+    let hide = |cx: &mut AsyncApp, value: bool| {
+        view.update(cx, |app, cx| {
+            let name = "diffEditor.hideUnchangedRegions.enabled";
+            app.write_preference(false, name, value.into(), cx).unwrap();
+        });
+        draw(cx, "");
+        draw(cx, "");
+    };
+    hide(cx, true);
     let modified = url::Url::from_file_path(&path).unwrap().to_string();
     let after = fs::read_to_string(path).unwrap();
     let compare = |cx: &mut AsyncApp| {
@@ -96,7 +106,7 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| assert_eq!(app.insets.counts(), (1, 1)));
     for (line, visible) in [(90, 0), (0, 1)] {
         view.update(cx, |app, cx| {
-            let Tab::Diff(diff, _) = &app.tabs[app.active] else {
+            let Some(Tab::Diff(diff, _)) = app.front_tab() else {
                 panic!("expected comparison")
             };
             let position = crate::document::Pos { line, character: 0 };
@@ -112,6 +122,29 @@ pub(super) async fn exercise(
         == 0
         && count(app, "disposed") == 2);
     println!("Verified modified-side comparison inset scrolling, messaging and snapshot disposal.");
+    // With an editor in it, the inset belongs to that and stays.
+    hide(cx, false);
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .groups
+        .is_inner(app.active));
+    view.read_with(cx, |app, _| app.execute("test.inset.create"));
+    wait_until!(view, cx, |app: &Workbench, _: &App| count(
+        app,
+        "layout and asset ready"
+    ) == 3);
+    assert_eq!(compare(cx), tab);
+    draw(cx, "");
+    draw(cx, "comparison-live-inset");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.insets.counts(), (1, 1));
+        assert_eq!(count(app, "disposed"), 2);
+    });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.close(app.active, w, cx))
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.insets.counts().0
+        == 0
+        && count(app, "disposed") == 3);
     println!(
         "Verified inline webview geometry, native messaging, scroll visibility and editor disposal."
     );

@@ -513,7 +513,7 @@ pub(super) async fn exercise(
     // The changes of a comparison, which goes along.
     said(cx);
     view.read_with(cx, |app, _| app.execute("reading.compare"));
-    wait_for!(|app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(..))));
+    wait_for!(|app: &Workbench, _: &App| matches!(app.front_tab(), Some(Tab::Diff(..))));
     command(cx, "workbench.action.focusActiveEditorGroup");
     let hints = said(cx);
     assert!(

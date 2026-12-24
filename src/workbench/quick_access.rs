@@ -623,7 +623,7 @@ impl Workbench {
         if self.quick.preview.active() {
             return;
         }
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(tab) = self.front_tab() else {
             return;
         };
         let visit = match tab.reopens() {

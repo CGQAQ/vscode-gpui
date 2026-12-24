@@ -434,7 +434,7 @@ pub(super) async fn exercise(
             .all(|hit| hit.replacement.is_some()));
     go(cx, "2:14");
     key(cx, "space");
-    let proposed = |app: &Workbench| match app.tabs.get(app.active) {
+    let proposed = |app: &Workbench| match app.front_tab() {
         Some(Tab::Diff(diff, _)) => Some((diff.title.clone(), diff.new_text().to_owned())),
         _ => None,
     };

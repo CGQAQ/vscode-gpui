@@ -272,9 +272,9 @@ pub(super) async fn exercise(
     view.downgrade()
         .update_in(cx, |app, w, cx| app.compare_files(old, new, w, cx))
         .unwrap();
-    wait_for!(|app: &Workbench, _: &App| matches!(app.tabs.get(app.active), Some(Tab::Diff(..))));
+    wait_for!(|app: &Workbench, _: &App| matches!(app.front_tab(), Some(Tab::Diff(..))));
     wait_for!(|app: &Workbench, _: &App| {
-        matches!(&app.tabs[app.active], Tab::Diff(diff, _) if diff.modified_text().is_some())
+        matches!(app.front_tab(), Some(Tab::Diff(diff, _)) if diff.is_live() && diff.known()[0])
     });
     let found = show(cx, "reader-comparison");
     found.find("Tab", "main.steps ↔ other.steps");
@@ -283,8 +283,14 @@ pub(super) async fn exercise(
     found.find("ListItem", line);
     let list = "Comparison, main.steps ↔ other.steps";
     assert_eq!(found.find("List", list)["size_of_set"], 4);
-    let said = view.update(cx, |app, _| app.signals.said());
-    assert!(said.iter().any(|text| text == line), "{said:?}");
+    // The other side is an editor, which has its text for readers.
+    let said = |cx: &mut AsyncApp| view.update(cx, |app, _| app.signals.said());
+    assert!(said(cx).iter().all(|text| text != line));
+    command(cx, "diffEditor.switchSide");
+    let old = "start, line 1, removed";
+    let words = said(cx);
+    assert!(words.iter().any(|text| text == old), "{words:?}");
+    command(cx, "diffEditor.switchSide");
     let at = Pos {
         line: 0,
         character: 7,

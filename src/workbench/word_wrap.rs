@@ -32,7 +32,7 @@ impl Workbench {
 
     /// Whether the text in front wraps, if there is one.
     pub(super) fn active_wraps(&self) -> Option<bool> {
-        self.wraps_at(self.active)
+        self.wraps_at(self.front_index())
     }
 
     fn wraps_at(&self, ix: usize) -> Option<bool> {
@@ -46,6 +46,8 @@ impl Workbench {
     }
 
     pub(super) fn toggle_wrap(&mut self, ix: usize, cx: &mut Context<Self>) {
+        // Both sides of a comparison wrap.
+        let ix = self.groups.outer(ix);
         let Some(wraps) = self.wraps_at(ix) else {
             if matches!(self.tabs.get(ix), Some(Tab::Diff(..) | Tab::Changes(_))) {
                 self.wrap = !self.wrap;

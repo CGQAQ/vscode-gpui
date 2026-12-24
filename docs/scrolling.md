@@ -48,7 +48,7 @@ All `editor` settings can differ by language.
 
 ## Scroll editors together
 
-**View: Toggle Locked Scrolling Across Editors** ties the editors that you see. Scroll one of them, and the others move by the same distance. This helps to compare two files, or two places in one file. An editor that reaches its end waits there until you come back.
+**View: Toggle Locked Scrolling Across Editors** ties the editors that you see. Scroll one of them, and the others move by the same distance. This helps to compare two files, or two places in one file. An editor that reaches its end waits there until you come back. A comparison moves along if you can edit its modified side.
 
 The status bar shows **Scrolling Locked** in the meantime. Click it to turn this off.
 

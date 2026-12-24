@@ -55,6 +55,17 @@ impl Bars {
         }
     }
 
+    /// No bars, and no ruler either.
+    pub(super) fn hidden(self) -> Self {
+        Self {
+            vertical: Show::Never,
+            horizontal: Show::Never,
+            border: false,
+            cursor: false,
+            ..self
+        }
+    }
+
     /// The height to keep free for a horizontal bar.
     pub(super) fn reserved(self) -> f32 {
         if self.ignored || self.horizontal == Show::Never {

@@ -209,7 +209,7 @@ pub(super) async fn exercise(
                 .all(|(c, &flag)| c.path == file && c.status == "M" && c.staged == flag)
     };
     let comparison = |a: &Workbench, label: &str| {
-        matches!(a.tabs.get(a.active), Some(Tab::Diff(editor, _))
+        matches!(a.front_tab(), Some(Tab::Diff(editor, _))
             if editor.title.contains("server.toml") && editor.title.contains(label))
     };
     key(cx, "ctrl-shift-g");
@@ -228,7 +228,7 @@ pub(super) async fn exercise(
     click_row(cx, 1, false);
     wait!(|a: &Workbench| comparison(a, "Index"));
     click_row(cx, 3, false);
-    wait!(|a: &Workbench| a.tabs.len() == 4 && comparison(a, "Working Tree"));
+    wait!(|a: &Workbench| a.groups.indices(0).len() == 4 && comparison(a, "Working Tree"));
     handle
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);

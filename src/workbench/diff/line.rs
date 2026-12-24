@@ -23,7 +23,7 @@ pub(super) const SIGN: f32 = 20.;
 /// A part of a wrapped line and how far it is indented.
 type Part = (Range<usize>, usize);
 
-fn sides(layout: Layout, item: &Row) -> [Option<usize>; 2] {
+pub(super) fn sides(layout: Layout, item: &Row) -> [Option<usize>; 2] {
     match layout {
         Layout::Split => [item.old, item.new],
         Layout::Unified if item.changed && !item.insertion => [item.old, None],
@@ -121,6 +121,8 @@ pub(super) struct Paint {
     pub tones: Tones,
     /// The color of the cursor while the comparison has the focus.
     pub cursor: Option<Hsla>,
+    /// An editor shows the modified text.
+    pub live: bool,
 }
 
 /// The colors behind parts of the texts.
@@ -320,7 +322,7 @@ impl Style {
         // Both sides go together, so the one with less space decides.
         let [old, new] = [(&model.old, spaces[0]), (&model.new, spaces[1])]
             .map(|(text, space)| px(8. * (text.columns + lost) as f32 + 40.) - space);
-        old.max(new).max(px(0.))
+        old.max(new).max(px(0.)).max(state.reach.get())
     }
 
     fn lost_columns(&self, model: &Model) -> usize {
@@ -355,7 +357,14 @@ impl Style {
     }
 
     /// Rows of the list that a wrapped line takes.
-    pub fn height(&self, model: &Model, index: usize, wrapper: &mut Wrapper) -> usize {
+    /// The lines of the modified text can have their own heights.
+    pub fn height(
+        &self,
+        model: &Model,
+        index: usize,
+        heights: Option<&[usize]>,
+        wrapper: &mut Wrapper,
+    ) -> usize {
         let item = model.row(index, self.layout);
         let [old, new] = self.sides(&item);
         let lost = new.map_or_else(Lost::default, |line| self.lost(model, line));
@@ -371,7 +380,11 @@ impl Style {
                 wrapper.parts(side, &text).len()
             })
         };
-        count(Side::Old, old, &Lost::default()).max(count(Side::New, new, &lost))
+        let new = match heights {
+            Some(heights) => new.and_then(|i| heights.get(i)).map_or(1, |rows| *rows),
+            None => count(Side::New, new, &lost),
+        };
+        count(Side::Old, old, &Lost::default()).max(new)
     }
 
     fn lost(&self, model: &Model, line: usize) -> Lost {
@@ -399,6 +412,23 @@ impl Style {
                 &model.new
             };
             line.map(|i| {
+                let live = side == Side::New && paint.is_some_and(|paint| paint.live);
+                if live {
+                    return Shown {
+                        side,
+                        line: i,
+                        part: (0..0, 0),
+                        look: Look::default(),
+                        text: String::new(),
+                        marks: Vec::new(),
+                        lost: Lost::default(),
+                        struck: Vec::new(),
+                        change: item
+                            .changed
+                            .then_some(("+", self.colors.added, self.inks.added)),
+                        first: part == 0,
+                    };
+                }
                 let text = source.display(i, item.changed && self.notes);
                 let mut marks = model.marks(&item, side, &text);
                 if !self.empty_marks || is_inline {
@@ -494,6 +524,26 @@ impl Style {
         })
     }
 
+    /// The empty line after both texts. Only an editor has a place there.
+    pub fn tail(&self, model: &Model, first: bool) -> Div {
+        let number = |source: &Source| (first && source.ends_line()).then(|| source.len());
+        let (old, new) = (number(&model.old), number(&model.new));
+        let line = row().w_full().h(px(LINE));
+        if self.layout == Layout::Unified {
+            return line
+                .child(self.number(None, self.old_gutter))
+                .child(self.number(new, self.gutter));
+        }
+        let half = |side, number| {
+            let pane = row().h_full().overflow_hidden();
+            self.share(side, pane.child(self.number(number, self.gutter)))
+        };
+        let divider = div().w(px(1.)).flex_shrink_0().h_full();
+        line.child(half(Side::Old, old))
+            .child(divider.bg(rgba(self.inks.middle)))
+            .child(half(Side::New, new))
+    }
+
     fn number(&self, number: Option<usize>, gutter: Pixels) -> Div {
         if gutter == px(0.) {
             return div();
@@ -547,7 +597,9 @@ impl Style {
                     .children(code),
             ),
         );
-        let Some(paint) = paint else { return pane };
+        let Some(paint) = paint.filter(|paint| !paint.live || shown.side == Side::Old) else {
+            return pane;
+        };
         let state = paint.state.clone();
         let (side, line, x) = (shown.side, shown.line, self.x);
         let ((part, indent), lost) = (shown.part, shown.lost);

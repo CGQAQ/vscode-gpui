@@ -17,6 +17,7 @@ impl State {
     pub(super) fn next_rows(
         &self,
         insets: Vec<(u64, usize, usize)>,
+        right: Option<&Right>,
         style: &Style,
         family: &SharedString,
         cx: &App,
@@ -36,15 +37,21 @@ impl State {
                 .collect(),
             insets,
             lenses: self.lenses.borrow().lines(),
+            ..Default::default()
+        };
+        let extra = match right {
+            Some(right) => right.extra(&model, extra),
+            None => extra,
         };
         if self.rows.borrow().current(&model, layout, &extra) {
             return None;
         }
         let mut wrapper = style.wrap.then(|| Wrapper::new(family.clone(), widths, cx));
+        let heights = extra.heights.clone();
         Some(Rows::new(model.clone(), layout, extra, |row| {
-            wrapper
-                .as_mut()
-                .map_or(1, |wrapper| style.height(&model, row, wrapper))
+            wrapper.as_mut().map_or(1, |wrapper| {
+                style.height(&model, row, heights.as_deref(), wrapper)
+            })
         }))
     }
 
@@ -52,16 +59,22 @@ impl State {
     fn update_rows(
         &self,
         insets: Vec<(u64, usize, usize)>,
+        right: Option<&Right>,
         style: &Style,
         family: &SharedString,
         cx: &App,
     ) -> Rc<Rows> {
         let goal = self.goal.take();
-        let next = self.next_rows(insets, style, family, cx);
+        let next = self.next_rows(insets, right, style, family, cx);
         let mut current = self.rows.borrow_mut();
         let Some(next) = next else {
             return current.clone();
         };
+        // The editor keeps its place, and the list follows it.
+        if right.is_some_and(Right::leads) {
+            *current = Rc::new(next);
+            return current.clone();
+        }
         // Preserve the top source line when the number of rows above changes.
         let scroll = self.scroll.0.borrow();
         let top = -scroll.base_handle.offset().y / px(LINE);
@@ -107,7 +120,8 @@ impl DiffEditor {
             .flat_map(|place| place.insets.comparison(place.tab, self.version))
             .collect::<Vec<_>>();
         insets.sort_unstable_by_key(|&(handle, line, _)| (line, handle));
-        let rows = state.update_rows(insets, &style, family, cx);
+        let right = self.right.as_deref().filter(|_| place.is_some());
+        let rows = state.update_rows(insets, right, &style, family, cx);
         let scroll = state.scroll.clone();
         let overlay = place.and_then(|place| {
             place

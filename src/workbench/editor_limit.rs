@@ -57,7 +57,7 @@ impl Workbench {
                         matches!(tab, Tab::Terminal(page) if self.terminal_running(page, cx));
                     Open {
                         ix,
-                        dirty: tab.dirty(),
+                        dirty: self.has_changes(ix),
                         stays: self.groups.is_pinned(ix) || running || tab.tab_id() == opened,
                     }
                 })

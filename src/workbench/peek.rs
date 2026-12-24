@@ -299,10 +299,9 @@ impl Workbench {
         let ix = self.tabs.iter().position(|tab| tab.tab_id() == peek.tab);
         let shown = ix.is_some_and(|ix| {
             let doc = self.text_of(ix);
-            let group = self.groups.group_of(ix);
             doc.is_some_and(|doc| {
                 doc.key() == peek.path.as_deref() && doc.language() == peek.language
-            }) && group.is_some_and(|group| self.groups.selected(group) == Some(ix))
+            }) && self.groups.visible(ix)
                 && !self.detached_tab(ix)
         });
         if !shown {

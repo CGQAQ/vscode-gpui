@@ -136,6 +136,7 @@ impl Workbench {
     fn can_halve(&self, ix: usize) -> bool {
         matches!(self.tabs.get(ix), Some(Tab::Doc(_) | Tab::Linked(_)))
             && !self.detached_tab(ix)
+            && !self.groups.is_inner(ix)
             && self.half(ix).is_none()
             && (self.text_of(ix)).is_some_and(|doc| self.merge_for(doc).is_none())
     }

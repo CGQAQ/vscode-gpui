@@ -38,7 +38,7 @@ pub(in crate::workbench) struct Lines {
     least: usize,
     ending: Ending,
     /// Whether to mark the line of the cursor in the text and beside it.
-    text: bool,
+    pub(super) text: bool,
     gutter: bool,
     only_focused: bool,
     pub(in crate::workbench) folding: bool,

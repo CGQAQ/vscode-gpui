@@ -262,7 +262,7 @@ impl Workbench {
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let pinned = self.groups.is_pinned(ix);
-        let dirty = self.tabs[ix].dirty();
+        let dirty = self.has_changes(ix);
         let close = self.product_icons.get("close", icons::CLOSE);
         let circle = self
             .product_icons

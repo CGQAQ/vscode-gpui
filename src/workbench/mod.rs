@@ -6524,6 +6524,7 @@ pub struct Workbench {
     browsers: browsers::State,
     gutters: scm_gutter::Gutters,
     quick_diff: Option<quick_diff::QuickDiff>,
+    rights: diff::right::Rights,
     decorations: decorations::Decorations,
     file_decorations: file_decorations::Files,
     #[cfg(feature = "smoke")]
@@ -6817,6 +6818,7 @@ impl Workbench {
             browsers: Default::default(),
             gutters: Default::default(),
             quick_diff: None,
+            rights: Default::default(),
             decorations: Default::default(),
             file_decorations: Default::default(),
             #[cfg(feature = "smoke")]
