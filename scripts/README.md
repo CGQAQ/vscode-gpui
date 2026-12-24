@@ -27,6 +27,18 @@ This writes `code-gpui.ico` for Windows, `code-gpui.icns` for macOS and `code-gp
 
 On Windows, the build puts the icon into both programs. This needs the MSVC toolchain.
 
+## The pictures in the docs
+
+The pictures in `docs` come from the workflow `DOCS_PICTURES`, which opens a small project and searches a registry that exists only in the workflow. To make them again after the look of the app has changed, run
+
+```sh
+npm run build --prefix host
+cargo build --locked --features smoke
+node scripts/docs-pictures.mjs
+```
+
+A window opens for a moment. Look at the six pictures before you commit them.
+
 ## Windows
 
 Use a native x64 or ARM64 MSVC Rust toolchain, Visual Studio C++ Build Tools, the Windows SDK, WebView2 Runtime and a matching official Node.js 24 zip distribution. Keep npm and its `LICENSE` beside `node.exe`. From the checkout in PowerShell, run

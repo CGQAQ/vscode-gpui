@@ -662,6 +662,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = window_parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DOCS_PICTURES_PROBE").is_some() {
+        let launch = docs_pictures_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SYSTEM_LOOK_PROBE").is_some() {
         let launch = system_look_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2207,6 +2211,8 @@ mod sites_probe;
 pub(super) use menu_key_probe::keeps as keeps_menu;
 #[path = "smoke/detection.rs"]
 mod detection_probe;
+#[path = "smoke/docs_pictures.rs"]
+mod docs_pictures_probe;
 #[path = "smoke/editor_kind.rs"]
 mod editor_kind_probe;
 #[path = "smoke/halves.rs"]
@@ -3343,6 +3349,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PASTE_CHOICES_PROBE").is_some() {
         paste_choices_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DOCS_PICTURES_PROBE").is_some() {
+        docs_pictures_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SYSTEM_LOOK_PROBE").is_some() {

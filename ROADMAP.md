@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.548.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.549.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.549** · [New pictures in the guide](README.md), which one command makes again.
 - [x] **0.548** · [One Undo takes back everything that a change did](docs/refactoring.md), also in files, cells and other windows.
 - [x] **0.547** · [Pages of extensions get no camera, microphone or location](docs/extensions.md) on Windows either, and many repairs for macOS and Linux.
 - [x] **0.546** · What waits for a file, a question or an extension goes on [in the window where it began](docs/editor-windows.md).

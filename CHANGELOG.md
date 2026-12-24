@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.549.0
+
+The pictures in the README show the present look of the app, with the new icon in the title bar.
+
+`node scripts/docs-pictures.mjs` makes them again after the look has changed.
+
 ## 0.548.0
 
 **Undo takes back files too**: if a refactoring or an extension creates, renames or deletes files along with its edits, **Undo in … Files** takes back all of it. New files go, renamed ones get their old names, and deleted ones return with their contents. Redo does it again.

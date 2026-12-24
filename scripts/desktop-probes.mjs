@@ -343,6 +343,8 @@ export const probes = [
     'Verified bundled color themes and file icons without a host, their lists, previews and settings, and themes that follow the system.'],
   ['settings', 'WINDOW_COLORS', 'smoke/window_colors.rs',
     'Verified colors of the window by their names.'],
+  ['settings', 'DOCS_PICTURES', 'smoke/docs_pictures.rs',
+    'Verified the pictures in the docs.'],
   ['settings', 'SYSTEM_LOOK', 'smoke/system_look.rs',
     'Verified dots on the edges that hide while the mouse rests, letters with grey edges, and dark menus of the system.'],
   ['settings', 'CONTRIBUTED_ICONS', 'smoke.rs',

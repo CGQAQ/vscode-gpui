@@ -70,7 +70,7 @@ async function setiFixture(dir) {
 // No inherited probe flags, credentials, Git overrides or Node startup hooks.
 // Keep only platform launch requirements and use a private root even for
 // the app's own temporary workspaces, browser caches and target/smoke images.
-async function environment(dir, flag) {
+export async function environment(dir, flag) {
   const env = {};
   for (const key of ['SystemRoot', 'WINDIR', 'ComSpec', 'PATHEXT', 'ProgramData', 'ProgramFiles',
     'ProgramFiles(x86)', 'SystemDrive', 'PROCESSOR_ARCHITECTURE', 'LANG', 'LC_ALL', 'TZ']) {
