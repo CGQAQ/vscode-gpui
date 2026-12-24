@@ -439,7 +439,7 @@ pub(super) async fn exercise(
 
     // Other prefixes, and what the question mark tells about them.
     typed(cx, "?");
-    assert_eq!(read(cx).len(), 17);
+    assert_eq!(read(cx).len(), 18);
     draw(cx, "quick-help");
     typed(cx, "?category");
     choose(cx, "@:");

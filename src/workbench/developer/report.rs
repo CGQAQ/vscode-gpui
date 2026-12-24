@@ -728,7 +728,11 @@ impl Workbench {
         list
     }
 
-    fn set_report_target(&mut self, id: Option<&str>, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn set_report_target(
+        &mut self,
+        id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
         // Built-in extensions belong to the app.
         let found = id.filter(|id| !self.is_builtin(id));
         let found = found.and_then(|id| self.local_info(id));

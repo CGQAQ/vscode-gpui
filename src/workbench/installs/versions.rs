@@ -81,6 +81,10 @@ impl VersionMenu {
         if self.saves {
             return app.save_package(&item.id, move || Ok(choice), w, cx);
         }
+        if let Some(reason) = choice.refusal(&item.id) {
+            let text = format!("{} cannot be installed because {reason}.", item.id);
+            return app.message("warn", text, cx);
+        }
         item.version = choice.version.to_string();
         app.install_package(
             item.id.clone(),

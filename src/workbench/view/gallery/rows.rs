@@ -49,6 +49,8 @@ impl Workbench {
             "Checking…"
         } else if update {
             ""
+        } else if self.refusal(id).is_some() {
+            "Not Allowed"
         } else if installed && self.disabled_reason(id).is_some() {
             "Disabled"
         } else if installed {
@@ -94,8 +96,13 @@ impl Workbench {
             format!("{publisher}  Disabled")
         } else if off {
             let limits = self.restricted_limits(id);
-            let trust = limits.is_some_and(|limits| limits.off.is_some());
-            let state = if trust { "Restricted" } else { "Blocked" };
+            let state = if self.refusal(id).is_some() {
+                "Not Allowed"
+            } else if limits.is_some_and(|limits| limits.off.is_some()) {
+                "Restricted"
+            } else {
+                "Blocked"
+            };
             format!("{publisher}  {state}")
         } else {
             match info {

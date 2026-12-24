@@ -2,7 +2,10 @@
 use crate::installed::details;
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
-use std::path::{Path, PathBuf};
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
 
 /// The packs of VS Code have about two megabytes.
 const TEXTS: u64 = 16 * 1024 * 1024;
@@ -80,6 +83,27 @@ fn read(package: &Path) -> Result<Vec<Pack>> {
         })
     });
     Ok(packs.collect())
+}
+
+/// The packages that somebody asked about last, and what they have. An open
+/// page asks each time that it draws.
+static LAST: Mutex<(Vec<PathBuf>, Vec<Pack>)> = Mutex::new((vec![], vec![]));
+
+/// The language that one of these extensions brings.
+pub fn language<'a>(
+    id: &str,
+    packages: impl Iterator<Item = &'a PathBuf> + Clone,
+) -> Option<String> {
+    let mut last = LAST.lock().unwrap_or_else(|error| error.into_inner());
+    if !packages.clone().eq(&last.0) {
+        last.1 = (packages.clone())
+            .flat_map(|package| read(package).unwrap_or_default())
+            .collect();
+        last.0 = packages.cloned().collect();
+    }
+    let mut packs = last.1.iter();
+    let pack = packs.find(|pack| pack.id.eq_ignore_ascii_case(id))?;
+    Some(pack.locale.clone())
 }
 
 /// The packs among extensions. The first one of a language counts.

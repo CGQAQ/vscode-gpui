@@ -3896,6 +3896,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::reading::preferences())
         .chain(crate::workbench::updates::preferences())
         .chain(crate::workbench::developer::report::preferences())
+        .chain(crate::workbench::gallery::rules::preferences())
         .0
         .into_iter()
 }
@@ -3911,6 +3912,16 @@ fn native_settings_keep_exclusion_maps_and_editor_choices_in_their_scopes() {
     // Nor can it decide what runs before it is trusted.
     let support = get(crate::host::restricted::SUPPORT);
     assert_eq!(support.scope, "application");
+    // Nor which ones can be installed, and how.
+    for (key, default) in [
+        ("allowed", json!("*")),
+        ("verifySignature", json!(true)),
+        ("requestTimeout", json!(60_000)),
+    ] {
+        let row = get(&format!("extensions.{key}"));
+        assert_eq!((&*row.scope, &row.default), ("application", &default));
+    }
+    assert_eq!(get("extensions.autoRestart").scope, "window");
     for key in ["files.exclude", "search.exclude"] {
         assert_eq!(get(key).kind, "object");
         assert_eq!(

@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.600.0
+
+`extensions.allowed` says which extensions can be installed and run, by publisher, by extension, by version and platform, or only without pre-releases. Installed extensions that aren't allowed stop, and the Extensions view says why.
+
+`extensions.verifySignature` turns the check of signatures off, and `extensions.requestTimeout` says how long Open VSX may take.
+
+With `extensions.autoRestart`, updates that are ready start when you go to another window.
+
+Type `issue ` in Quick Open to report a problem of Code GPUI or of one of your extensions. `extensions.experimental.issueQuickAccess` turns this off.
+
+The page and the menu of a language pack have **Set Display Language** and **Clear Display Language**.
+
+The views that a search in the Extensions view shows have commands that focus them, while they are there.
+
 ## 0.599.0
 
 Editors of extensions can be split and copied to other groups, as texts can. All pages show the same document.

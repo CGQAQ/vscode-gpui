@@ -11,7 +11,10 @@ pub mod versions;
 #[cfg(feature = "smoke")]
 pub(crate) use http::mock_requests;
 
-use crate::{installed, vsix};
+use crate::{
+    installed::{self, allowed::Candidate, policy},
+    vsix,
+};
 use anyhow::{Context as _, Result, bail, ensure};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -41,6 +44,22 @@ pub struct Listing {
     pub pre_release: bool,
     /// Whether the registry named its files, but no signature.
     pub unsigned: bool,
+}
+
+impl Listing {
+    fn label(&self) -> installed::allowed::Label {
+        installed::allowed::Label {
+            platform: None,
+            pre_release: self.pre_release,
+        }
+    }
+
+    /// Why this version can't be installed.
+    pub fn version_refusal(&self) -> Option<String> {
+        let label = self.label();
+        let own = Candidate::new(&self.id, &self.version, &label);
+        policy::current().allowed.refusal(own)
+    }
 }
 
 pub struct Page {
@@ -319,6 +338,17 @@ fn receive(mut body: impl Read, expected: &[u8], dir: &Path) -> Result<NamedTemp
     Ok(file)
 }
 
+/// This version, or the newest one that `extensions.allowed` has.
+pub fn download_allowed(item: &Listing, dir: &Path) -> Result<(installed::Staged, String)> {
+    let Some(reason) = item.version_refusal() else {
+        return download(item, dir);
+    };
+    let found = versions::latest(&item.id, false)?;
+    let found =
+        found.with_context(|| format!("{} cannot be installed because {reason}.", item.id))?;
+    found.fetch(&item.id, dir)
+}
+
 pub fn download(item: &Listing, dir: &Path) -> Result<(installed::Staged, String)> {
     let release = resolve(item, |url| http::bytes(url, METADATA_LIMIT))?;
     download_release(item, dir, release)
@@ -335,6 +365,11 @@ fn download_release(
         http::get(&files.download, vsix::MAX_ARCHIVE)?.context("Extension download unavailable")?;
     let file = receive(body, &digest, dir)?;
     let (verification, proof) = match (files.signature, files.public_key) {
+        // The user's own decision. The package counts as one without a signature.
+        (Some(_), Some(_)) if !policy::current().verify => (
+            "The signature was not checked, because extensions.verifySignature is off. Only the SHA-256 checksum was verified.",
+            None,
+        ),
         (Some(signature), Some(key)) => {
             ensure!(
                 key.starts_with("https://open-vsx.org/api/-/public-key/"),
@@ -355,6 +390,7 @@ fn download_release(
     };
     let mut package = inspect_download(item, file)?;
     package.origin = installed::plan::offline::Origin::OpenVsx(proof);
+    package.listed(&release.target_platform, release.entry.pre_release);
     let channel = if release.entry.pre_release
         || semver::Version::parse(&item.version).is_ok_and(|v| !v.pre.is_empty())
     {

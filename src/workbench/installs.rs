@@ -92,7 +92,8 @@ impl Workbench {
         if (self.is_installed(&item.id) || self.is_loaded(&item.id)) && !self.can_update(&item) {
             return;
         }
-        let wish = match item.pre_release {
+        // Another version comes if this one isn't allowed.
+        let wish = match item.pre_release && item.version_refusal().is_none() {
             true => Wish::PreReleases,
             false => Wish::Next,
         };
@@ -100,7 +101,7 @@ impl Workbench {
             item.id.clone(),
             None,
             wish,
-            move |dir| crate::registry::download(&item, dir),
+            move |dir| crate::registry::download_allowed(&item, dir),
             window,
             cx,
         );
@@ -288,12 +289,26 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let detail = format!(
+        // Open VSX doesn't need to hear about those that nobody may install.
+        let allowed = &installed::policy::current().allowed;
+        let refusal = |id: &str| {
+            let reason = allowed.refusal(installed::allowed::Candidate::any(id))?;
+            Some(format!("{id} cannot be installed because {reason}."))
+        };
+        let refused: Vec<_> = ids.iter().filter_map(|id| refusal(id)).collect();
+        let ids: Vec<_> = ids.into_iter().filter(|id| refusal(id).is_none()).collect();
+        if ids.is_empty() && !refused.is_empty() {
+            return self.message("warn", refused.join(" "), cx);
+        }
+        let mut detail = format!(
             "Code GPUI will send these extension IDs to Open VSX and download the newest \
              stable versions for review. Nothing is installed until you approve the complete \
              list.\n\n{rest}{}",
             ids.join("\n")
         );
+        for reason in refused {
+            detail += &format!("\n\n{reason}");
+        }
         let question = Question {
             ask: Some((title, detail)),
             nothing: "Open VSX has no version of these extensions for this editor.".to_owned(),

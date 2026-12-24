@@ -15,6 +15,7 @@ pub(super) mod query;
 pub(super) mod recommend;
 mod recommendations;
 pub(super) mod releases;
+pub(super) mod rules;
 pub(super) mod shelves;
 pub(super) mod suggest;
 mod suited;
@@ -57,6 +58,7 @@ pub(super) struct Gallery {
     pub pending_install: Option<installs::PendingInstall>,
     pub next: Option<usize>,
     limits: limits::Limits,
+    pub rules: rules::Rules,
     recommend: recommend::State,
     /// Whether the view was open in this window.
     visited: bool,
@@ -116,6 +118,7 @@ impl Gallery {
             pending_install: None,
             next: None,
             limits: Default::default(),
+            rules: rules::Rules::new(),
             recommend: Default::default(),
             visited: false,
             recommendations: vec![],
@@ -284,6 +287,9 @@ impl Workbench {
                 |name| format!("Disabled in {name}"),
             ));
         }
+        if let Some(reason) = self.refusal(id).filter(|_| self.is_installed(id)) {
+            return Some(reason);
+        }
         if let Some(reason) = self.restricted_limits(id).and_then(|it| it.reason()) {
             return Some(reason);
         }
@@ -312,6 +318,7 @@ impl Workbench {
 
     pub(super) fn can_update(&self, listing: &Listing) -> bool {
         self.is_installed(&listing.id)
+            && listing.version_refusal().is_none()
             && self
                 .local_info(&listing.id)
                 .is_none_or(|ext| crate::installed::plan::newer(&listing.version, &ext.version))

@@ -259,6 +259,12 @@ mod tests {
             let id = id.replace("quitEdit", "");
             // This one only searches in the settings.
             let id = id.replace("filterUntrusted", "");
+            // These two only show a list in the Extensions view.
+            if ["Unsupported", "PartiallySupported"].iter().any(|kind| {
+                id == format!("workbench.views.extensions.untrusted{kind}Extensions.focus")
+            }) {
+                continue;
+            }
             assert!(!id.contains("trust") && !id.contains("quit") && !id.contains("Port"));
             assert!(!id.starts_with("codeGPUI."));
         }

@@ -13,20 +13,27 @@ pub(in crate::workbench) const KEYS: &str = "workbench.extensions.action.configu
 pub(in crate::workbench) const PREVIEW: &str = "workbench.extensions.action.showPreReleaseVersion";
 pub(in crate::workbench) const RELEASE: &str = "workbench.extensions.action.showReleasedVersion";
 
+pub(in crate::workbench) const LANGUAGE: &str = "workbench.extensions.action.setDisplayLanguage";
+pub(in crate::workbench) const NO_LANGUAGE: &str = "workbench.extensions.action.clearLanguage";
+
 /// They have buttons on the page.
-pub(in crate::workbench) const THEMES: [(&str, &str); 3] = [
+pub(in crate::workbench) const BUTTONS: [(&str, &str); 5] = [
     (COLORS, "Set Color Theme"),
     (ICONS, "Set File Icon Theme"),
     (PRODUCT_ICONS, "Set Product Icon Theme"),
+    (LANGUAGE, "Set Display Language"),
+    (NO_LANGUAGE, "Clear Display Language"),
 ];
 
 /// The entries in the menu of an extension.
-pub(in crate::workbench) const MENU: [(&str, &str); 7] = [
+pub(in crate::workbench) const MENU: [(&str, &str); 9] = [
     (PREVIEW, "Show Pre-Release Version"),
     (RELEASE, "Show Release Version"),
-    THEMES[0],
-    THEMES[1],
-    THEMES[2],
+    BUTTONS[0],
+    BUTTONS[1],
+    BUTTONS[2],
+    BUTTONS[3],
+    BUTTONS[4],
     (SETTINGS, "Settings"),
     (KEYS, "Keyboard Shortcuts"),
 ];
@@ -64,6 +71,10 @@ impl Workbench {
             }
             ICONS => has("iconThemes"),
             PRODUCT_ICONS => has("productIconThemes"),
+            LANGUAGE | NO_LANGUAGE => {
+                let pack = self.language_of_pack(id);
+                pack.is_some_and(|(_, spoken)| spoken == (command == NO_LANGUAGE))
+            }
             SETTINGS => has("configuration"),
             KEYS => has("keybindings"),
             PREVIEW => {
@@ -90,6 +101,10 @@ impl Workbench {
             COLORS => self.pick_theme_of(id, w, cx),
             ICONS => self.pick_icon_theme_of(Kind::File, id, w, cx),
             PRODUCT_ICONS => self.pick_icon_theme_of(Kind::Product, id, w, cx),
+            LANGUAGE | NO_LANGUAGE => {
+                let pack = self.language_of_pack(id).filter(|(_, spoken)| !spoken);
+                self.switch_language(pack.map(|(locale, _)| locale), w, cx);
+            }
             SETTINGS => self.show_settings(Some(&format!("@ext:{id}")), w, cx),
             KEYS => self.show_shortcuts_of(id, w, cx),
             _ => self.show_channel(id, command == PREVIEW, w, cx),

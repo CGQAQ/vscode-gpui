@@ -230,6 +230,11 @@ impl Workbench {
                     icons.get("search", icons::SEARCH),
                     "Open in Search View",
                 ),
+                Button::Page => (
+                    "choice-page",
+                    icons.get("info", icons::drawn('\u{ea74}')),
+                    "Open Extension Page",
+                ),
                 Button::Zero => (
                     "choice-zero",
                     icons.get("index-zero", icons::JSON),

@@ -1,6 +1,7 @@
 //! The language of the app: the list, the question, texts of the app and of
 //! an extension from a language pack, and English again.
 use super::*;
+use crate::workbench::gallery::page;
 use gpui::AsyncApp;
 
 pub(super) fn launch(root: &Path) -> Launch {
@@ -128,6 +129,19 @@ pub(super) async fn exercise(
     key(cx, "escape");
     key(cx, "escape");
 
+    // The page of a pack takes its language back, or uses it.
+    let id = "gpui.language-pack";
+    let offered = |app: &Workbench| {
+        let ids = [page::LANGUAGE, page::NO_LANGUAGE];
+        ids.map(|command| app.release_available(command, id))
+    };
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.preview_local(id, w, cx))
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| offered(app) == [false, true]);
+    draw(cx, "language-page");
+    run(cx, "close");
+
     // The palette finds commands by both names.
     let titles = |app: &Workbench| {
         let rows = app.choices.iter();
@@ -175,13 +189,22 @@ pub(super) async fn exercise(
     });
 
     // Without a choice the app has the language of the system.
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.preview_local(id, w, cx))
+        .unwrap();
     expect(
         cx,
         "Change the display language to English?",
         "Change Language",
     );
-    run(cx, locale::CLEAR);
+    run(cx, page::NO_LANGUAGE);
     wait_for!(|app: &Workbench, _: &App| title(app).as_deref() == Some("Demo: Inspect"));
+    assert_eq!(view.read_with(cx, |app, _| offered(app)), [true, false]);
+    let question = "Change the display language to français?";
+    expect(cx, question, "Cancel");
+    run(cx, page::LANGUAGE);
+    wait_for!(|_: &Workbench, cx: &App| answers::done(cx));
+    run(cx, locale::CLEAR);
     assert!(!fs::read_to_string(&choices).unwrap().contains("locale\":"));
     assert_eq!(say("Save"), "Save");
     println!(

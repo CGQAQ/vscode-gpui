@@ -481,10 +481,12 @@ test('settings of the Extensions view are quiet by default', async t => {
       'autoUpdate', 'autoUpdateDelay', 'confirmedUriHandlerExtensionIds',
       'supportNodeGlobalNavigator', 'experimental.deferredStartupFinishedActivation', 'webWorker', 'experimental.affinity',
       'supportVirtualWorkspaces', 'supportUntrustedWorkspaces',
+      'allowed', 'verifySignature', 'requestTimeout', 'autoRestart', 'experimental.issueQuickAccess',
     ];
     await v.window.showInformationMessage(JSON.stringify(names.map(name => config.inspect(name).defaultValue)));
   });
-  assert.deepEqual(await h.message(), [false, false, false, false, 'off', 12, [], false, false, 'auto', {}, {}, {}]);
+  assert.deepEqual(await h.message(), [false, false, false, false, 'off', 12, [], false, false, 'auto', {}, {}, {},
+    '*', true, 60000, false, true]);
 });
 
 test('the app only looks for a new version when somebody asks it to', async t => {

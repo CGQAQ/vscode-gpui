@@ -572,6 +572,12 @@ impl Workbench {
         Some(pane)
     }
 
+    /// Whether a terminal ends together with the extensions.
+    pub(super) fn has_extension_terminals(&self) -> bool {
+        let mut ids = self.terminals.panes.keys();
+        ids.any(|id| !matches!(id, Id::Shell(_)))
+    }
+
     pub(super) fn drop_extension_terminals(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.terminals.reviews.clear();
         let ids: Vec<_> = self

@@ -142,7 +142,30 @@ impl Workbench {
         if self.disable_extensions {
             return vec![];
         }
-        packs::find(self.extension_paths.iter().chain(&self.installed))
+        let allowed = &crate::installed::policy::current().allowed;
+        let installed = self.installed.iter();
+        let installed = installed.filter(|package| allowed.refusal_of(package).is_none());
+        packs::find(self.extension_paths.iter().chain(installed))
+    }
+
+    /// The language of a pack, and whether the app speaks it.
+    pub(super) fn language_of_pack(&self, id: &str) -> Option<(String, bool)> {
+        let info = self.local_info(id)?;
+        let has = info.contributes.iter().any(|name| name == "localizations");
+        if !has
+            || self.disable_extensions
+            || self
+                .gallery
+                .rules
+                .refused
+                .contains_key(&info.id.to_ascii_lowercase())
+        {
+            return None;
+        }
+        let packages = self.extension_paths.iter().chain(&self.installed);
+        let locale = packs::language(id, packages)?;
+        let spoken = locale == current();
+        Some((locale, spoken))
     }
 
     /// Before the first window appears, and before its extensions start.

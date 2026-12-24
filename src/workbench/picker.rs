@@ -75,6 +75,7 @@ pub(super) enum Picker {
     Views(Vec<quick_access::views::View>),
     Terminals(Vec<quick_access::views::View>),
     Extensions,
+    Issues,
     Help,
     WorkspaceSymbols {
         session: u64,
@@ -194,6 +195,7 @@ impl Picker {
             Self::Views(_) => "Type the name of a view, output channel or terminal to open",
             Self::Terminals(_) => "Type the name of a terminal to open",
             Self::Extensions => "Type the name of an extension to install or search",
+            Self::Issues => "Type the name of an extension to report on.",
             Self::Help => "Type '?' to get help on the actions you can take from here",
             Self::CompareFile(_) => "Select a file to compare with",
             Self::Editors(editors) => editors.prompt(),
@@ -1231,6 +1233,7 @@ impl Workbench {
             | Picker::Views(_)
             | Picker::Terminals(_)
             | Picker::Extensions
+            | Picker::Issues
             | Picker::Layout(_)
             | Picker::Help => {}
             Picker::Repositories(repos) => {

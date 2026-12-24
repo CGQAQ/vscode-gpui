@@ -8,6 +8,7 @@ pub(super) mod commands;
 pub(super) mod files;
 pub(super) mod fuzzy;
 pub(super) mod history;
+pub(super) mod issues;
 pub(super) mod keys;
 mod lines;
 mod preview;
@@ -29,6 +30,7 @@ pub(super) enum Mode {
     Tasks,
     Debug,
     Extensions,
+    Issues,
     Help,
 }
 
@@ -55,7 +57,7 @@ const fn prefix(
 }
 
 /// In the order of the help.
-const PREFIXES: [Prefix; 18] = [
+const PREFIXES: [Prefix; 19] = [
     prefix(Mode::Files, "", "Go to File", "quick"),
     prefix(Mode::Text, "%", "Search for Text", text::SHOW),
     prefix(Mode::Line, ":", "Go to Line/Column", "line"),
@@ -105,6 +107,12 @@ const PREFIXES: [Prefix; 18] = [
         "Install or Search Extensions",
         "",
     ),
+    prefix(
+        Mode::Issues,
+        issues::PREFIX,
+        "Open Issue Reporter",
+        crate::workbench::developer::report::OPEN,
+    ),
     prefix(Mode::Tasks, "task ", "Run Task", "runTask"),
     prefix(
         Mode::Terminals,
@@ -116,10 +124,10 @@ const PREFIXES: [Prefix; 18] = [
     prefix(Mode::Help, "?", "Show All Quick Access Providers", ""),
 ];
 
-/// The longest prefix decides.
-pub(super) fn find(text: &str) -> &'static Prefix {
+/// The longest prefix decides. The user can turn off the one for reports.
+fn find(text: &str, issues: bool) -> &'static Prefix {
     (PREFIXES.iter())
-        .filter(|prefix| text.starts_with(prefix.text))
+        .filter(|prefix| text.starts_with(prefix.text) && (issues || prefix.mode != Mode::Issues))
         .max_by_key(|prefix| prefix.text.len())
         .unwrap()
 }
@@ -139,6 +147,8 @@ pub(super) enum Row {
     View(views::Target),
     Prefix(&'static str),
     Extensions(String),
+    /// A report about this extension, or about the app.
+    Issue(Option<String>),
     Note,
 }
 
@@ -267,6 +277,7 @@ impl Picker {
             Self::Views(_) => Mode::Views,
             Self::Terminals(_) => Mode::Terminals,
             Self::Extensions => Mode::Extensions,
+            Self::Issues => Mode::Issues,
             Self::Help => Mode::Help,
             _ => return None,
         })
@@ -278,9 +289,13 @@ impl Workbench {
         self.picker.as_ref()?.quick_mode()
     }
 
+    fn prefix(&self, text: &str) -> &'static Prefix {
+        find(text, self.takes_issues())
+    }
+
     /// Open the list for a prefix. What was typed for another one stays.
     pub(super) fn show_quick(&mut self, text: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let prefix = find(text);
+        let prefix = self.prefix(text);
         let mode = self.quick_mode();
         let typed = self.query.read(cx).value().to_string();
         if mode == Some(prefix.mode) && text == prefix.text {
@@ -288,7 +303,7 @@ impl Workbench {
             return;
         }
         let mut text = text.to_owned();
-        let rest = |typed: &str| typed[find(typed).text.len()..].to_owned();
+        let rest = |typed: &str| typed[self.prefix(typed).text.len()..].to_owned();
         let typed = mode.map(|_| rest(&typed)).filter(|text| !text.is_empty());
         if text != prefix.text {
             // The caller knows what to look for.
@@ -335,7 +350,7 @@ impl Workbench {
             }
         }
         self.quick.base.clear();
-        match find(text).mode {
+        match self.prefix(text).mode {
             Mode::Files => self.quick_open(text, w, cx),
             Mode::Commands => self.pick_with_query(Picker::Commands, text, w, cx),
             Mode::Symbols => self.document_symbols(text, w, cx),
@@ -358,13 +373,14 @@ impl Workbench {
                 self.pick_with_query(picker, text, w, cx);
             }
             Mode::Extensions => self.pick_with_query(Picker::Extensions, text, w, cx),
+            Mode::Issues => self.pick_with_query(Picker::Issues, text, w, cx),
             Mode::Help => self.pick_with_query(Picker::Help, text, w, cx),
             Mode::Tasks => {
                 self.dismiss(w, cx);
                 self.command(&Cmd("runTask"), w, cx);
             }
             Mode::Debug => {
-                let term = text.strip_prefix(find(text).text);
+                let term = text.strip_prefix(self.prefix(text).text);
                 self.dismiss(w, cx);
                 self.browse_launches(term, w, cx);
             }
@@ -381,7 +397,7 @@ impl Workbench {
         let base = &self.quick.base;
         if !base.is_empty() && text.starts_with(base.as_str()) {
             self.filter(cx);
-        } else if !base.is_empty() || find(&text).mode != mode {
+        } else if !base.is_empty() || self.prefix(&text).mode != mode {
             self.open_quick(&text, w, cx);
         } else if self.symbols_of_file(&text, w, cx) {
             // `file@` lists what is inside the file.
@@ -403,7 +419,7 @@ impl Workbench {
         {
             return rest;
         }
-        &text[find(text).text.len()..]
+        &text[self.prefix(text).text.len()..]
     }
 
     /// Accept the selected row once this update is over.
@@ -432,6 +448,7 @@ impl Workbench {
             Mode::Text => self.list_text(&text, cx),
             Mode::Views | Mode::Terminals => self.list_views(&text, cx),
             Mode::Extensions => self.list_extensions(&text, cx),
+            Mode::Issues => self.list_issues(&text, cx),
             Mode::Help => self.list_help(&text, cx),
             _ => {
                 self.quick.shown = None;
@@ -474,7 +491,9 @@ impl Workbench {
     }
 
     fn help_rows(&self, term: &str, list: &mut List, cx: &App) {
-        for prefix in PREFIXES.iter().filter(|prefix| prefix.mode != Mode::Help) {
+        let issues = self.takes_issues();
+        let hidden = |mode| mode == Mode::Help || mode == Mode::Issues && !issues;
+        for prefix in PREFIXES.iter().filter(|prefix| !hidden(prefix.mode)) {
             let label = match prefix.text {
                 "" => "…",
                 text => text,
@@ -495,7 +514,7 @@ impl Workbench {
 
     fn list_extensions(&mut self, text: &str, cx: &mut Context<Self>) {
         let term = self.quick_term(text).trim().to_owned();
-        let title = match find(text).text {
+        let title = match self.prefix(text).text {
             "ext " => "Press Enter to manage extensions.".to_owned(),
             _ if term.is_empty() => "Type an extension name to install or search.".to_owned(),
             _ => format!("Press Enter to search for '{term}'."),
@@ -519,7 +538,7 @@ impl Workbench {
         };
         let text = self.query.read(cx).value().to_string();
         if self.quick.base.is_empty() && !how.background {
-            self.quick.last.insert(find(&text).text, text);
+            self.quick.last.insert(self.prefix(&text).text, text);
         }
         if (mode == Mode::Files && self.wait_for_files(how))
             || (mode == Mode::Text && self.quick.text.wait(how))
@@ -586,6 +605,7 @@ impl Workbench {
                     query.update(cx, |query, cx| query.replace_all(term, w, cx));
                 }
             }
+            Row::Issue(id) => self.report_issue_of(id.as_deref(), w, cx),
             Row::Prefix(_) | Row::Note => {}
         }
     }
@@ -667,6 +687,7 @@ impl Workbench {
             Some(Row::Tab(_)) => vec![Button::Forget],
             Some(Row::Symbol(_)) => vec![Button::Side],
             Some(Row::Hit(_)) => vec![Button::Panel],
+            Some(Row::Issue(Some(_))) => vec![Button::Page],
             _ if mode == Mode::Line && self.query_is_offset(choice) => vec![Button::Zero],
             _ => vec![],
         }
@@ -725,6 +746,10 @@ impl Workbench {
                     ..Default::default()
                 };
                 self.choose_with(ix, how, w, cx);
+            }
+            (Button::Page, Some(Row::Issue(Some(id)))) => {
+                self.dismiss(w, cx);
+                self.preview_local(&id, w, cx);
             }
             (Button::Panel, Some(Row::Hit(hit))) => {
                 self.dismiss(w, cx);
@@ -966,6 +991,8 @@ pub(super) enum Button {
     Reset,
     Keys,
     Panel,
+    /// The page of an extension.
+    Page,
     Zero,
 }
 
@@ -995,7 +1022,10 @@ mod tests {
 
     #[test]
     fn the_longest_prefix_chooses_the_list() {
+        let find = |text| super::find(text, true);
         let mode = |text| find(text).mode;
+        assert_eq!(mode("issue py"), Mode::Issues);
+        assert_eq!(super::find("issue py", false).mode, Mode::Files);
         assert_eq!(mode("main.rs"), Mode::Files);
         assert_eq!(mode(">close"), Mode::Commands);
         assert_eq!(mode("::12"), Mode::Line);

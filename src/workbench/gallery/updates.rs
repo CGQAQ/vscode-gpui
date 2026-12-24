@@ -25,6 +25,7 @@ pub(in crate::workbench) struct Updates {
     /// Whether the list of updates means anything yet.
     pub checked: bool,
     pub checking: bool,
+    again: bool,
     task: Option<Task<()>>,
     watch: Option<Task<()>>,
 }
@@ -133,7 +134,8 @@ impl Workbench {
                     if std::mem::take(&mut metered) {
                         app.update_by_itself(w, cx);
                     }
-                    if app.settings.user[AUTO] != true {
+                    let again = std::mem::take(&mut app.gallery.updates.again);
+                    if again || app.settings.user[AUTO] != true {
                         last = None;
                     } else if last.is_none_or(|at| at.elapsed() >= INTERVAL)
                         && app.trust.trusted
@@ -151,6 +153,11 @@ impl Workbench {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
             }
         }));
+    }
+
+    /// The next check that nobody has to ask for comes now.
+    pub(super) fn check_updates_again(&mut self) {
+        self.gallery.updates.again = true;
     }
 
     /// Ask Open VSX for newer versions. Nothing is downloaded.

@@ -89,6 +89,11 @@ impl Workbench {
 
     /// What Restricted Mode takes away from an extension.
     pub(super) fn restricted_limits(&self, id: &str) -> Option<&Limits> {
+        // Trust doesn't bring back one that may not run at all.
+        let refused = &self.gallery.rules.refused;
+        if refused.contains_key(&id.to_ascii_lowercase()) {
+            return None;
+        }
         self.local_info(id)?.restricted.as_ref()
     }
 
@@ -97,7 +102,7 @@ impl Workbench {
         let known = self.gallery.inactive.iter().chain(&self.gallery.builtins);
         let off = |ext: &&host::Extension| {
             !self.explicitly_disabled(&ext.id)
-                && ext.restricted.as_ref().is_some_and(|it| it.off.is_some())
+                && (self.restricted_limits(&ext.id)).is_some_and(|it| it.off.is_some())
         };
         known.filter(off).count()
     }

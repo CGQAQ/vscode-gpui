@@ -1330,6 +1330,10 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_EXTENSION_SECTIONS_PROBE").is_some() {
         extension_sections_probe::launch(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_ALLOWED_EXTENSIONS_PROBE").is_some() {
+        answers::install(cx);
+        allowed_extensions_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_NEEDS_PROBE").is_some() {
         answers::install(cx);
         extension_needs_probe::launch(&root, &mut launch);
@@ -2160,6 +2164,8 @@ mod browser_probe;
 #[path = "smoke/browser_site.rs"]
 mod browser_site_probe;
 // It looks into its pages as only WebView2 can.
+#[path = "smoke/allowed_extensions.rs"]
+mod allowed_extensions_probe;
 #[cfg(windows)]
 #[path = "smoke/browser_tab.rs"]
 mod browser_tab_probe;
@@ -3105,6 +3111,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_SECTIONS_PROBE").is_some() {
         extension_sections_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_ALLOWED_EXTENSIONS_PROBE").is_some() {
+        allowed_extensions_probe::exercise(&view, &root, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_NEEDS_PROBE").is_some() {

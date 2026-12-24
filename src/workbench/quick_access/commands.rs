@@ -206,6 +206,7 @@ impl Workbench {
             || file_commands::hidden(id)
             || id.starts_with("extensions.sort.")
             || gallery::shelves::keys::unlisted(id)
+            || self.shelf_missing(id)
             || (id == gallery::commands::CLEAR && self.gallery.blank)
             || (matches!(
                 id,

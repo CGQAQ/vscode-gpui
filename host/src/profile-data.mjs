@@ -112,7 +112,7 @@ const toggles = new Set([
   'workbench.commandPalette.experimental.suggestCommands',
   'extensions.closeExtensionDetailsOnViewChange', 'extensions.ignoreRecommendations',
   'extensions.allowOpenInModalEditor',
-  'extensions.showRecommendationsOnlyOnDemand',
+  'extensions.showRecommendationsOnlyOnDemand', 'extensions.autoRestart', 'extensions.experimental.issueQuickAccess',
   'search.decorations.colors', 'search.decorations.badges', 'search.seedWithNearestWord', 'search.seedOnFocus',
   'search.globalFindClipboard', 'search.experimental.useIgnoreFilesInFindFiles',
   'search.searchEditor.focusResultsOnSearch', 'search.searchEditor.reusePriorSearchConfiguration',

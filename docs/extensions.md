@@ -81,7 +81,7 @@ The Command Palette has these under **Extensions**:
 
 - **Show Installed**, **Enabled**, **Disabled**, **Built-in**, **Popular**, **Recently Published** and **Recommended Extensions**, **Show Extension Updates** and **Show Extensions Unsupported By Workspace** fill in the filter.
 - **Focus on Extensions View** opens the view with an empty search field. **Clear Extensions Search Results** empties it. **Install Extensions** opens the view as it is.
-- **Focus on Installed View** and the same for **Popular**, **Recommended**, **Enabled** and **Disabled View** show a view and give it the keyboard. The one for **Popular** also sends its search.
+- **Focus on Installed View** and the same for **Popular**, **Recommended**, **Enabled** and **Disabled View** show a view and give it the keyboard. The one for **Popular** also sends its search. Views that only a search shows have such a command while they are there, for example **Focus on Available Updates View** after a search for `@outdated`.
 - **Refresh** searches again and reads the workspace suggestions again.
 
 **Preferences: Keymaps** and **Preferences: Language Extensions** search Open VSX for such extensions.
@@ -114,7 +114,7 @@ Click an extension to open its page. It has these tabs:
 
 **Features** of an extension that isn't installed come from Open VSX when you open the tab. Some texts may only show their names there, such as `%command.title%`.
 
-If the extension runs and has themes, the page has buttons for them: **Set Color Theme**, **Set File Icon Theme** and **Set Product Icon Theme**. Each opens a list with the themes of this extension only. Move through the list to see them, press **Enter** to keep one or **Escape** to go back.
+If the extension runs and has themes, the page has buttons for them: **Set Color Theme**, **Set File Icon Theme** and **Set Product Icon Theme**. Each opens a list with the themes of this extension only. Move through the list to see them, press **Enter** to keep one or **Escape** to go back. The page of a language pack has **Set Display Language**, or **Clear Display Language** while [its language is in use](display-language.md).
 
 The button with the gear has the same menu as a right click in the view. **Settings** and **Keyboard Shortcuts** are there if the extension has some. They open those lists with a filter such as `@ext:publisher.name`, which you can also type yourself. **Show Pre-Release Version** and **Show Release Version** open the page of the other kind of version. They install nothing. The Command Palette has the same commands for the extension whose page is open.
 
@@ -178,6 +178,7 @@ Some updates still need your click on **Update**, and Output says why:
 - It needs another extension that isn't installed.
 - Open VSX has no signature for it.
 - It is a deprecated extension.
+- Your list of [allowed extensions](#allow-only-some-extensions) doesn't have the new version, or `extensions.verifySignature` is off.
 
 A new version has to be on Open VSX for 12 hours first. The card under the pointer says how long it still takes.
 
@@ -185,8 +186,11 @@ A new version has to be on Open VSX for 12 hours first. The card under the point
 | --- | --- |
 | `extensions.autoUpdate` | `on` lets all enabled extensions update themselves. It is `off` at first |
 | `extensions.autoUpdateDelay` | How many hours a version has to be on Open VSX. The default is 12 |
+| `extensions.autoRestart` | Turn on to restart the extensions for updates that are ready, a second after you go to another window |
 
-Only your user settings count for both.
+Only your user settings count for the first two.
+
+With `extensions.autoRestart`, no message asks you to restart. The restart waits for another time while a notebook or an unsaved custom editor is open, while an extension has a terminal, and while a task, a test or the debugger runs. Panels of extensions close without a question, so leave it off if you work with those.
 
 ## Choose a version
 
@@ -203,6 +207,44 @@ The question before an installation starts with **Trust and install** if you ins
 This only works for packages that Open VSX signed. For others, and for VSIX files, nothing confirms who made them, so the question always says so. If Open VSX says that an extension has no signature, **Install** in its menu asks **Are you sure you want to install?** before the download. A package with a wrong signature is not installed.
 
 Run **Extensions: Manage Trusted Extension Publishers** to stop trusting one. Its installed extensions stay.
+
+With `"extensions.verifySignature": false` in your user settings, nobody looks at signatures. The checksum of a download still has to be right, and it comes from Open VSX like the package itself. The question before each installation then treats every package as one without a signature. Leave this on unless a signature keeps you from a package that you trust.
+
+## Allow only some extensions
+
+`extensions.allowed` in your user settings says which extensions can be installed and run. Without it you can install all of them. As soon as there is a list, everything that isn't in it is off.
+
+```json
+"extensions.allowed": {
+  "publisher": true,
+  "publisher.other": false,
+  "another": "stable",
+  "third.tool": ["1.2.3", "2.0.0@win32-x64"]
+}
+```
+
+| Entry | Allows |
+| --- | --- |
+| `"publisher": true` | All extensions of this publisher |
+| `"publisher.name": true` or `false` | This extension, or not. It counts more than its publisher |
+| `"stable"` | All versions except pre-releases, of an extension or a publisher |
+| A list of versions | Only these versions of one extension. With `@win32-x64` or another platform, a package that is only for other platforms doesn't count |
+| `"*": true` | Everything that has no entry of its own |
+
+Capital letters make no difference. An entry that Code GPUI can't read allows nothing.
+
+- An extension that you have and that isn't allowed stops, and the Extensions view calls it **Not Allowed**. Its page says why. It stays on your computer, so it runs again once the list allows it.
+- When you install or update an extension, you get the newest version that is allowed. Members of a pack that aren't allowed are left out. If an extension needs one that isn't allowed, it can't be installed.
+- The list also counts for VSIX files, for extensions that others ask for and for [the command line](../README.md#load-or-install-an-extension).
+- It doesn't count for the extensions of Code GPUI itself, nor for those that you load from a folder for this session or with `--extension`.
+
+A folder can't change the list, and neither can a profile: only the user settings of the default profile count. If that file has a mistake, the list from before the mistake stays. The list helps you to keep order. It doesn't stop an extension that runs already from changing your settings.
+
+VS Code also knows names of publishers that stand for several, such as `microsoft`. Here each entry means exactly the publisher or the ID that it names.
+
+## When Open VSX is slow
+
+`extensions.requestTimeout` in your user settings says how many milliseconds Open VSX may take to answer. The default is 60000, one minute, and `0` waits for as long as it takes. For large downloads the time counts from one part to the next. The whole download has three minutes, or three times this setting if that is more.
 
 ## Extensions that need each other
 

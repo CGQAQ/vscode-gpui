@@ -13,7 +13,8 @@ pub(in crate::workbench) enum Op {
     Toggle,
 }
 
-/// VS Code has these two commands for each view.
+/// VS Code has these two commands for each view. A view that a search shows
+/// can't be hidden.
 pub(in crate::workbench) fn command(id: &str) -> Option<(Shelf, Op)> {
     let (view, op) = id.rsplit_once('.')?;
     let op = match op {
@@ -21,8 +22,9 @@ pub(in crate::workbench) fn command(id: &str) -> Option<(Shelf, Op)> {
         "toggleVisibility" => Op::Toggle,
         _ => return None,
     };
-    let shelf = Shelf::named(view).filter(|shelf| Shelf::OWN.contains(shelf))?;
-    Some((shelf, op))
+    let shelf = Shelf::named(view)?;
+    let fits = Shelf::OWN.contains(&shelf) || (op == Op::Focus && shelf != Session);
+    fits.then_some((shelf, op))
 }
 
 /// Shortcuts and extensions can use these. The menus have them for the user.
@@ -219,6 +221,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !Shelf::OWN.contains(&shelf) {
+            return self.focus_searched(shelf, w, cx);
+        }
         let hidden = self.gallery.shelves.hidden(shelf);
         if op == Op::Toggle {
             self.hide_shelf(shelf, !hidden, cx);
@@ -241,6 +246,24 @@ impl Workbench {
             self.focus_shelf(shelf, w, cx);
         }
         cx.notify();
+    }
+
+    /// A view for the results of a search. Without such a search there is none.
+    fn focus_searched(&mut self, shelf: Shelf, w: &mut Window, cx: &mut Context<Self>) {
+        if self.disable_extensions || !self.extension_shelves().contains(&shelf) {
+            return;
+        }
+        self.show_side(Sidebar::Extensions, w, cx);
+        self.gallery.shelves.memory.collapse(shelf, false);
+        self.focus_shelf(shelf, w, cx);
+    }
+
+    /// Whether the palette has nothing to focus for this command.
+    pub(in crate::workbench) fn shelf_missing(&self, id: &str) -> bool {
+        command(id).is_some_and(|(shelf, _)| {
+            !Shelf::OWN.contains(&shelf)
+                && (self.disable_extensions || !self.extension_shelves().contains(&shelf))
+        })
     }
 
     fn shelf_choices(&self, menu: NativeMenu) -> NativeMenu {
@@ -381,9 +404,15 @@ mod tests {
             assert!(unlisted(&toggle) && !unlisted(&focus));
         }
         assert_eq!(
-            command("workbench.views.extensions.marketplace.focus"),
+            command("workbench.views.extensions.marketplace.toggleVisibility"),
             None
         );
+        for shelf in Shelf::ALL {
+            let focus = format!("{}.focus", shelf.id());
+            let listed = COMMANDS.iter().any(|row| row.0 == focus);
+            assert_eq!(listed, shelf != Session, "{focus}");
+            assert_eq!(command(&focus).is_some(), listed, "{focus}");
+        }
         assert_eq!(command("workbench.views.extensions.installed.open"), None);
     }
 }

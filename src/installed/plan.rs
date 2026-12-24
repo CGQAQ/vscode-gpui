@@ -315,10 +315,20 @@ impl Plan {
             let new = &found.0;
             let lacks =
                 (new.dependencies.iter()).any(|id| !present.contains(&id.to_ascii_lowercase()));
-            let reason = if new.runs && !old.runs() {
+            let policy = policy::current();
+            let refused = policy.allowed.refusal(new.candidate());
+            let reason = if let Some(reason) = &refused {
+                left.push((
+                    id.to_owned(),
+                    format!("It cannot be installed because {reason}."),
+                ));
+                return Ok(None);
+            } else if new.runs && !old.runs() {
                 "It has code now, which the installed version does not have."
             } else if lacks {
                 "It needs another extension that is not installed."
+            } else if !policy.verify {
+                "Signatures are not checked."
             } else if !new.origin.is_signed() {
                 "Open VSX has no signature for it."
             } else {
@@ -448,11 +458,13 @@ impl Plan {
                     .all(|(path, old)| stamp(path).ok() == Some(*old)),
             "Installed extensions changed. Reopen the workspace and try again."
         );
+        let allowed = &policy::current().allowed;
         for package in &self.packages {
             ensure!(
                 package.stamp == stamp(package.staged.file.path())?,
                 "Pending package changed"
             );
+            allowed.check(package.staged.candidate())?;
         }
         Ok(())
     }
@@ -467,6 +479,7 @@ impl Plan {
             package.version.len() <= 128 && Version::parse(&package.version).is_ok(),
             "Invalid version for {id}"
         );
+        policy::current().allowed.check(package.candidate())?;
         ensure!(
             package.file.path().parent() == Some(&self.dir)
                 && !self.graph.contains_key(&id)
@@ -553,6 +566,7 @@ impl Plan {
     /// The same without a limit, for somebody who installs one after another.
     pub fn members(&self) -> Result<Vec<String>> {
         let mut ids = BTreeSet::new();
+        let allowed = &policy::current().allowed;
         for package in &self.packages {
             // Invalid optional metadata belongs in the skippable review.
             // It must not invalidate the manifest of an installed dependency.
@@ -579,6 +593,7 @@ impl Plan {
                     && !self.originals.contains_key(&self.path(&id))
                     && !self.session.contains(&id)
                     && built_in::version(&id).is_none()
+                    && allowed.refusal(allowed::Candidate::any(&id)).is_none()
                 {
                     ids.insert(id);
                 }
@@ -653,7 +668,7 @@ impl Plan {
                 item.id.eq_ignore_ascii_case(id),
                 "Open VSX returned a different extension"
             );
-            crate::registry::download(&item, dir)
+            crate::registry::download_allowed(&item, dir)
         })
     }
 
@@ -681,7 +696,7 @@ impl Plan {
         }
         let absent = (!self.absent.is_empty()).then(|| {
             let ids = self.absent.join(", ");
-            format!("Open VSX has no version for this editor of: {ids}")
+            format!("Open VSX has no version that you can use of: {ids}")
         });
         self.packages
             .iter()
@@ -729,6 +744,7 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod allowed;
     mod updates;
     use zip::{ZipWriter, write::SimpleFileOptions};
     fn stage(dir: &Path, name: &str, version: &str, deps: &[&str]) -> Result<Staged> {
@@ -845,7 +861,7 @@ mod tests {
         let mut found = plan(&ids)?.unwrap();
         assert_eq!((found.roots(), found.missing()?.len()), (2, 0));
         let summary = found.summary();
-        assert!(summary.ends_with("this editor of: local.gone"), "{summary}");
+        assert!(summary.ends_with("you can use of: local.gone"), "{summary}");
         assert!(plan(&ids[1..2])?.is_none());
         assert!(list(dir)?.is_empty());
         Ok(())

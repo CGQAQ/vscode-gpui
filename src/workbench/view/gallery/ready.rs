@@ -24,7 +24,8 @@ fn text(updates: &[(String, String, String)]) -> String {
 impl Workbench {
     pub(in crate::workbench) fn ready_notice(&self) -> Option<String> {
         let updates = self.ready_updates();
-        (!updates.is_empty() && !self.gallery.auto.closed).then(|| text(&updates))
+        let quiet = self.gallery.auto.closed || self.restarts_itself();
+        (!updates.is_empty() && !quiet).then(|| text(&updates))
     }
 }
 

@@ -10,6 +10,8 @@ Code GPUI is in English. With a language pack, an extension with translations fo
 
 The list marks the language that is in use. **English** needs no pack.
 
+The page of a language pack also has a button for this: **Set Display Language**. While its language is in use, the button is **Clear Display Language**.
+
 **Clear Display Language Preference** forgets your choice. Code GPUI then uses the language of the system if there is a pack for it, and English otherwise. The same happens before you choose a language.
 
 The choice is the value `locale` in the file `argv.json` in the data folder. All windows and profiles share it. To try a language once, start the app with `code-gpui --locale fr`, or set `CODE_GPUI_LOCALE` before. This wins over the choice.

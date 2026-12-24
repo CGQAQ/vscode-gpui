@@ -9,7 +9,10 @@ use std::collections::{BTreeMap, HashMap};
 mod choices;
 
 pub(in crate::workbench) const AUTO_UPDATE: &str = "extensions.autoUpdate";
+pub(in crate::workbench) const RESTART: &str = "extensions.autoRestart";
 const DELAY: &str = "extensions.autoUpdateDelay";
+/// Another window of the app may only get the focus after this one lost it.
+const UNSEEN: Duration = Duration::from_secs(1);
 pub(in crate::workbench) const ENABLE: &str = "workbench.extensions.action.enableAutoUpdate";
 pub(in crate::workbench) const DISABLE: &str = "workbench.extensions.action.disableAutoUpdate";
 pub(in crate::workbench) const TOGGLE: &str =
@@ -31,6 +34,8 @@ pub(in crate::workbench) struct Auto {
     /// The installation that runs is one of these updates.
     applying: bool,
     task: Option<Task<()>>,
+    /// Waits until the window is out of sight.
+    unseen: Option<Task<()>>,
 }
 
 impl Auto {
@@ -44,6 +49,14 @@ impl Auto {
 
     pub fn is_ready(&self) -> bool {
         self.ready.is_some()
+    }
+
+    /// Other versions may be allowed now.
+    pub fn recheck(&mut self) {
+        self.refused.clear();
+        if self.ready.as_ref().is_some_and(|plan| !plan.is_current()) {
+            self.ready = None;
+        }
     }
 }
 
@@ -183,7 +196,7 @@ impl Workbench {
         });
         self.gallery.auto.task = Some(cx.spawn_in(w, async move |this, cx| {
             let result = fetch.await;
-            let _ = this.update_here(cx, |app, _, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.gallery.auto.task = None;
                 match result {
                     Ok((plan, left)) => {
@@ -197,6 +210,8 @@ impl Workbench {
                         if let Some(plan) = plan.filter(Plan::is_current) {
                             app.gallery.auto.ready = Some(plan);
                             app.gallery.auto.closed = false;
+                            let seen = w.is_window_active() || app.detached.active();
+                            app.restart_unseen(seen, w, cx);
                         }
                     }
                     Err(error) => app.log(format!("Extensions did not update. {error:#}")),
@@ -219,6 +234,44 @@ impl Workbench {
             self.gallery.auto.applying = false;
             let text = format!("Could not update the extensions. {error:#}");
             self.message("error", text, cx);
+        }
+    }
+
+    /// Whether updates start by themselves as soon as the user looks elsewhere.
+    pub(in crate::workbench) fn restarts_itself(&self) -> bool {
+        self.settings.get(RESTART, "") == true
+            && self.trust.trusted
+            && self.gallery.installing.is_none()
+            && self.hindrance().is_none()
+            && !self.has_extension_terminals()
+    }
+
+    /// Use what is ready when nobody looks at the window.
+    pub(in crate::workbench) fn watch_for_restart(w: &mut Window, cx: &mut Context<Self>) {
+        cx.observe_window_activation(w, |app, w, cx| {
+            if w.is_window_active() || !app.gallery.auto.is_ready() {
+                app.gallery.auto.unseen = None;
+                return;
+            }
+            app.gallery.auto.unseen = Some(cx.spawn_in(w, async move |this, cx| {
+                cx.background_executor().timer(UNSEEN).await;
+                let _ = this.update_here(cx, |app, w, cx| {
+                    let seen = w.is_window_active() || app.detached.active();
+                    app.restart_unseen(seen, w, cx);
+                });
+            }));
+        })
+        .detach();
+    }
+
+    pub(in crate::workbench) fn restart_unseen(
+        &mut self,
+        seen: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !seen && self.gallery.auto.is_ready() && self.restarts_itself() {
+            self.apply_updates(w, cx);
         }
     }
 

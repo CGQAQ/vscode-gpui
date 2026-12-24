@@ -88,6 +88,18 @@ pub(super) fn manifest(path: &Path) -> Result<super::Manifest> {
     Ok(serde_json::from_str(raw.trim_start_matches('\u{feff}'))?)
 }
 
+/// What a package says about itself for a registry. Few files that somebody
+/// made by hand have it, and an unpacked extension never does.
+pub(super) fn label(package: &Path) -> Result<Option<String>> {
+    const LABEL: &str = "extension.vsixmanifest";
+    match package_archive(package)? {
+        Some(mut zip) if zip.index_for_name(LABEL).is_some() => {
+            archived(&mut zip, LABEL, MANIFEST_LIMIT).map(Some)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// One text file of a package, which can be unpacked.
 pub(crate) fn text(package: &Path, name: &str, limit: u64) -> Result<String> {
     match package_archive(package)? {

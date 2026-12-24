@@ -208,6 +208,7 @@ impl Workbench {
 
     pub(super) fn apply_settings(&mut self, cx: &mut Context<Self>) {
         self.saves.settings += 1;
+        self.follow_allowed(cx);
         if self.developer.is_plain() {
             self.settings.user = json!({});
         }

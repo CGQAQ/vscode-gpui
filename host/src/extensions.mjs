@@ -507,6 +507,11 @@ export async function setup(workspace, roots, report, mode) {
   defaults['extensions.experimental.affinity'] = {};
   defaults['extensions.supportVirtualWorkspaces'] = {};
   defaults['extensions.supportUntrustedWorkspaces'] = {};
+  defaults['extensions.allowed'] = '*';
+  defaults['extensions.verifySignature'] = true;
+  defaults['extensions.requestTimeout'] = 60000;
+  defaults['extensions.autoRestart'] = false;
+  defaults['extensions.experimental.issueQuickAccess'] = true;
   defaults['extensions.experimental.deferredStartupFinishedActivation'] = false;
   defaults['extensions.showRecommendationsOnlyOnDemand'] = false;
   defaults['workbench.list.defaultFindMode'] = 'highlight';

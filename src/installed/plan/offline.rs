@@ -23,7 +23,9 @@ impl Origin {
     fn description(&self) -> &'static str {
         match self {
             Self::Local => "Local VSIX · No verified signature",
-            Self::OpenVsx(None) => "Open VSX · Unsigned · Registry checksum verified on download",
+            Self::OpenVsx(None) => {
+                "Open VSX · No verified signature · Registry checksum verified on download"
+            }
             Self::OpenVsx(Some(_)) => "Open VSX · Ed25519 signature checked with saved public key",
             Self::Unrecorded => "Previously installed VSIX · Original source and signature unknown",
         }

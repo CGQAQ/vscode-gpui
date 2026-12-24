@@ -3,7 +3,7 @@ use super::*;
 use crate::registry::details::Details;
 use crate::workbench::browsers::web_link;
 use crate::workbench::details::{Changelog, ExtensionPage, Images, PageState, Section};
-use crate::workbench::gallery::page::THEMES;
+use crate::workbench::gallery::page::BUTTONS;
 use gpui_kit::component::text::{TextView, TextViewState};
 
 mod features;
@@ -199,6 +199,12 @@ impl Workbench {
                 .child("Installing…")
                 .into_any_element();
         }
+        if self.refusal(&listing.id).is_some() {
+            return div()
+                .text_color(rgb(colors.dim))
+                .child("Not Allowed")
+                .into_any_element();
+        }
         action("Install", cx)
             .when(self.gallery.installing.is_some(), |s| {
                 s.opacity(0.5).cursor_default()
@@ -272,7 +278,7 @@ impl Workbench {
                 ));
         }
         controls = controls.child(self.extension_action(page, cx));
-        for (command, title) in THEMES {
+        for (command, title) in BUTTONS {
             if self.release_available(command, &item.id) {
                 let id = item.id.clone();
                 let button = row();
@@ -367,7 +373,7 @@ impl Workbench {
                     .truncate()
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim))
-                    .child(self.disabled_reason(&item.id).unwrap_or_else(|| {
+                    .child(self.short_reason(&item.id).unwrap_or_else(|| {
                         if self.is_everywhere(&item.id) {
                             return "Installed for all profiles".into();
                         }
@@ -417,7 +423,8 @@ impl Workbench {
                         )
                     })
                     .child(controls)
-                    .children(self.restriction_note(&item.id, cx)),
+                    .children(self.restriction_note(&item.id, cx))
+                    .children(self.refusal_note(&item.id, cx)),
             );
         let mut tabs = row()
             .id("extension-navigation")

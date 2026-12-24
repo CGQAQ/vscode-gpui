@@ -111,7 +111,7 @@ Only the extension host restarts for this, so your editors stay open. Nothing ch
 
 ## Report a problem
 
-**Help: Report Issue…** opens a form. Say if it is a bug, a performance issue or a feature request, and if it is about Code GPUI or about one of your extensions. Then write a title and a description. **Help: Report Performance Issue…** opens the same form for a slow Code GPUI. The context menu of a row in Running Extensions and the end of a bisect also lead there.
+**Help: Report Issue…** opens a form. Say if it is a bug, a performance issue or a feature request, and if it is about Code GPUI or about one of your extensions. Then write a title and a description. **Help: Report Performance Issue…** opens the same form for a slow Code GPUI. The context menu of a row in Running Extensions and the end of a bisect also lead there. So does `issue ` in [Quick Open](quick-open.md): choose Code GPUI or an extension, or open the page of an extension with the button in its row. Turn off `extensions.experimental.issueQuickAccess` if you don't want this list.
 
 The form collects what helps to find the cause:
 

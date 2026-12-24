@@ -39,6 +39,21 @@ impl Workbench {
         Some(panel)
     }
 
+    /// Why nobody can install or use an extension.
+    pub(super) fn refusal_note(&self, id: &str, cx: &gpui::App) -> Option<Div> {
+        let reason = self.refusal(id)?;
+        Some(remark("warn", reason, cx).max_w(px(640.)))
+    }
+
+    /// Why an extension is off, next to its buttons. A sentence below them
+    /// says more about the first one.
+    pub(super) fn short_reason(&self, id: &str) -> Option<String> {
+        match self.refusal(id) {
+            Some(_) => Some("Not Allowed".to_owned()),
+            None => self.disabled_reason(id),
+        }
+    }
+
     /// Why an extension is off here, or what it can't do.
     pub(super) fn restriction_note(&self, id: &str, cx: &gpui::App) -> Option<Div> {
         let limits = self.restricted_limits(id)?;

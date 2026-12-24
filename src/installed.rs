@@ -1,5 +1,6 @@
 //! Only explicitly installed VSIX copies in Code GPUI's own profile persist.
 //! A project cannot opt itself in by supplying a .vscode directory.
+pub mod allowed;
 pub mod built_in;
 pub mod changelog;
 pub mod channels;
@@ -8,6 +9,7 @@ pub mod enablement;
 pub mod everywhere;
 pub mod features;
 pub mod plan;
+pub mod policy;
 pub mod profiles;
 pub mod support;
 
@@ -32,6 +34,7 @@ pub struct Staged {
     members: serde_json::Value,
     /// Whether it has code of its own.
     runs: bool,
+    label: allowed::Label,
     pub(crate) origin: plan::offline::Origin,
 }
 
@@ -192,8 +195,10 @@ pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
         "Invalid VSIX identity"
     );
     let id = format!("{}.{}", manifest.publisher, manifest.name).to_ascii_lowercase();
+    let label = allowed::Label::read(file.path())?;
     Ok(Staged {
         origin: plan::offline::Origin::Local,
+        label,
         file,
         id,
         runs: manifest.runs(),
@@ -205,6 +210,11 @@ pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
 }
 
 impl Staged {
+    /// What the registry says about it.
+    pub fn listed(&mut self, platform: &str, pre_release: bool) {
+        self.label.listed(platform, pre_release);
+    }
+
     /// Keep the package as a file that somebody asked for.
     pub fn save(self, path: &Path) -> Result<()> {
         crate::long_path::persist_new(self.file, path)

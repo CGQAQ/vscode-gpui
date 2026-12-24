@@ -4819,6 +4819,96 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.views.extensions.searchInstalled.focus",
+        "Extensions: Focus on Search Installed View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.searchOutdated.focus",
+        "Extensions: Focus on Available Updates View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.searchRecentlyUpdated.focus",
+        "Extensions: Focus on Recently Updated View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.searchEnabled.focus",
+        "Extensions: Focus on Search Enabled View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.searchDisabled.focus",
+        "Extensions: Focus on Search Disabled View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.searchBuiltin.focus",
+        "Extensions: Focus on Built-in View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.marketplace.focus",
+        "Extensions: Focus on Open VSX View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.workspaceRecommendations.focus",
+        "Extensions: Focus on Workspace Recommendations View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.otherRecommendations.focus",
+        "Extensions: Focus on Other Recommendations View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.builtinFeatureExtensions.focus",
+        "Extensions: Focus on Built-in Features View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.builtinThemeExtensions.focus",
+        "Extensions: Focus on Built-in Themes View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.builtinProgrammingLanguageExtensions.focus",
+        "Extensions: Focus on Built-in Programming Languages View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.untrustedUnsupportedExtensions.focus",
+        "Extensions: Focus on Disabled in Restricted Mode View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.untrustedPartiallySupportedExtensions.focus",
+        "Extensions: Focus on Limited in Restricted Mode View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.virtualUnsupportedExtensions.focus",
+        "Extensions: Focus on Disabled in Virtual Workspaces View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.virtualPartiallySupportedExtensions.focus",
+        "Extensions: Focus on Limited in Virtual Workspaces View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.deprecatedExtensions.focus",
+        "Extensions: Focus on Deprecated View",
+        "",
+    ),
+    (
+        "workbench.views.extensions.restartRequired.focus",
+        "Extensions: Focus on Restart Required View",
+        "",
+    ),
+    (
         "workbench.views.extensions.installed.toggleVisibility",
         "Extensions: Toggle Installed View",
         "",
@@ -4923,6 +5013,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         gallery::page::PRODUCT_ICONS,
         "Extensions: Set Product Icon Theme",
+        "",
+    ),
+    (
+        gallery::page::LANGUAGE,
+        "Extensions: Set Display Language",
+        "",
+    ),
+    (
+        gallery::page::NO_LANGUAGE,
+        "Extensions: Clear Display Language",
         "",
     ),
     (
@@ -7336,6 +7436,7 @@ impl Workbench {
             toast: None,
         };
         this.watch_window(window, cx);
+        Self::watch_for_restart(window, cx);
         this.watch_placement(window, cx);
         this.watch_appearance(window, cx);
         this.init_trust(window, cx);

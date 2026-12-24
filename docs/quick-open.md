@@ -18,6 +18,7 @@ Press **Ctrl+P** to go to a file and **Ctrl+Shift+P** to run a command. Both ope
 | `view ` | Open a view |
 | `debug `, `task ` | Start debugging or run a task |
 | `ext `, `ext install ` | Manage or find extensions |
+| `issue ` | [Report an issue](developer-tools.md#report-a-problem) about Code GPUI or one of your extensions |
 
 ## Go to a file
 

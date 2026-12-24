@@ -21,59 +21,55 @@ impl Workbench {
     }
 
     pub(super) fn host_is_idle(&mut self, cx: &mut Context<Self>) -> bool {
+        let hindrance = self.hindrance();
+        if let Some((level, text)) = hindrance {
+            self.message(level, text, cx);
+        }
+        hindrance.is_none()
+    }
+
+    /// What would get lost if the extensions restarted now.
+    pub(super) fn hindrance(&self) -> Option<(&'static str, &'static str)> {
         if self.gallery.pending_install.is_some() {
-            self.message(
-                "info",
-                "Wait for the pending extension install to finish.",
-                cx,
-            );
-            return false;
+            return Some(("info", "Wait for the pending extension install to finish."));
         }
         if self.tasks.busy()
             || self.testing.running
             || self.testing.watching
             || self.debug.status != host::debug::Status::Idle
         {
-            self.message(
+            return Some((
                 "warn",
                 "Stop active tasks, tests and debugging before changing loaded extensions.",
-                cx,
-            );
-            return false;
+            ));
         }
         if self.tabs.iter().any(|tab| {
             tab.binary()
                 .is_some_and(|editor| editor.dirty && !editor.backed_up)
         }) {
-            self.message(
+            return Some((
                 "error",
                 "Wait for a custom editor backup or save your binary files before restarting extensions.",
-                cx,
-            );
-            return false;
+            ));
         }
         if self
             .tabs
             .iter()
             .any(|tab| matches!(tab, Tab::Virtual(doc) if doc.dirty() || doc.saving()))
         {
-            self.message(
+            return Some((
                 "warn",
                 "Save or close edited provider files before restarting extensions.",
-                cx,
-            );
-            return false;
+            ));
         }
         // Interactive windows open again with what the host has kept.
         if (self.tabs.iter()).any(|tab| matches!(tab, Tab::Notebook(_)) && !tab.is_kept()) {
-            self.message(
+            return Some((
                 "warn",
                 "Close the open notebooks before restarting the extension host.",
-                cx,
-            );
-            return false;
+            ));
         }
-        true
+        None
     }
 
     /// The languages and other parts of the editor that work here.
@@ -303,6 +299,8 @@ impl Workbench {
         let mut off = disabled.clone();
         off.extend(self.developer.hidden().iter().cloned());
         off.extend(crate::cli::session().without.iter().cloned());
+        let refused = self.refused_packages();
+        off.extend(refused.keys().cloned());
         let metered = self.metered_for_host();
         let mut builtins = self.wanted_builtins();
         // Notebooks stay text in Restricted Mode.
@@ -333,6 +331,7 @@ impl Workbench {
         self.host_task = None;
         self.clear_host(window, cx);
         self.gallery.disabled = disabled;
+        self.gallery.rules.refused = refused;
         self.host = Some(host);
         self.drop_owned(notices::model::Owner::Profile, cx);
         // Before anything that makes the host answer with its own list.

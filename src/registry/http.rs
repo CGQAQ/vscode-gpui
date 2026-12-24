@@ -1,5 +1,6 @@
 //! Registry requests use HTTPS, explicit redirect checks and bounded readers.
 //! Called only by background tasks. A shared connection pool keeps typing cheap.
+use crate::installed::policy;
 use anyhow::{Context, Result, bail, ensure};
 use std::{
     io::{ErrorKind, Read},
@@ -8,6 +9,9 @@ use std::{
 };
 use ureq::{Body, Error, http::Response};
 use url::Url;
+
+const FIRST: Duration = Duration::from_secs(10);
+const WHOLE: Duration = Duration::from_secs(180);
 
 fn allowed(url: &Url) -> bool {
     url.scheme() == "https"
@@ -26,11 +30,32 @@ fn new_client() -> ureq::Agent {
         .https_only(true)
         .http_status_as_error(false)
         .max_redirects(0)
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_per_read(Some(Duration::from_secs(20)))
-        .timeout_global(Some(Duration::from_secs(180)))
         .build()
         .into()
+}
+
+/// How long a request may take: for a connection, for each part of the
+/// answer, and as a whole. A new connection often helps, so the first one has
+/// less time. The user can wait for ever.
+fn times(wanted: Option<Duration>, attempt: u8) -> [Option<Duration>; 3] {
+    let connect = match attempt {
+        0 => Some(wanted.map_or(FIRST, |time| time.min(FIRST))),
+        _ => wanted,
+    };
+    [
+        connect,
+        wanted,
+        wanted.map(|time| WHOLE.max(time.saturating_mul(3))),
+    ]
+}
+
+fn ask(client: &ureq::Agent, url: &Url, attempt: u8) -> Result<Response<Body>, Error> {
+    let [connect, read, whole] = times(policy::current().timeout, attempt);
+    let request = client.get(url.as_str()).config();
+    let request = (request.timeout_connect(connect))
+        .timeout_per_read(read)
+        .timeout_global(whole);
+    request.build().call()
 }
 
 fn dropped(error: &Error) -> bool {
@@ -61,14 +86,14 @@ pub(super) fn get(url: &str, max: u64) -> Result<Option<impl Read>> {
             return Ok(Response::new(Body::builder().data(mock(url))));
         }
         if attempt == 0 {
-            return CLIENT.get_or_init(new_client).get(url.as_str()).call();
+            return ask(CLIENT.get_or_init(new_client), url, attempt);
         }
         // Do not pick another stale socket from the same pool. Back off
         // briefly after two consecutive failures on this background thread.
         if attempt == 2 {
             std::thread::sleep(Duration::from_millis(300));
         }
-        new_client().get(url.as_str()).call()
+        ask(&new_client(), url, attempt)
     })
 }
 
@@ -257,6 +282,18 @@ mod tests {
         assert_eq!(bytes, b"abc");
         assert_eq!(calls, 3);
         Ok(())
+    }
+
+    #[test]
+    fn the_user_decides_how_long_a_request_may_take() {
+        let seconds = |time| Some(Duration::from_secs(time));
+        let minute = seconds(60);
+        assert_eq!(times(minute, 0), [seconds(10), minute, seconds(180)]);
+        assert_eq!(times(minute, 1), [minute, minute, seconds(180)]);
+        assert_eq!(times(seconds(2), 0), [seconds(2), seconds(2), seconds(180)]);
+        assert_eq!(times(seconds(300), 1)[2], seconds(900));
+        assert_eq!(times(None, 0), [seconds(10), None, None]);
+        assert_eq!(times(None, 1), [None; 3]);
     }
 
     #[test]

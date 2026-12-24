@@ -66,6 +66,15 @@ impl Choice {
 }
 
 impl Choice {
+    /// Why `extensions.allowed` keeps this version out.
+    pub fn refusal(&self, id: &str) -> Option<String> {
+        let version = self.version.to_string();
+        let mut label = installed::allowed::Label::default();
+        label.listed(self.target, self.pre_release);
+        let own = installed::allowed::Candidate::new(id, &version, &label);
+        policy::current().allowed.refusal(own)
+    }
+
     pub fn is_preview(&self) -> bool {
         self.pre_release || !self.version.pre.is_empty()
     }
@@ -106,6 +115,8 @@ pub fn update(
 /// The newest version for this editor, whatever is installed.
 pub fn latest(id: &str, previews: bool) -> Result<Option<Choice>> {
     let fetch = |url: &str| http::bytes(url, METADATA_LIMIT);
+    let allowed = &policy::current().allowed;
+    allowed.check(installed::allowed::Candidate::any(id))?;
     // Every other version is newer than the lowest one.
     let lowest = Version::parse("0.0.0-0")?;
     Ok(look(id, &lowest, previews, fetch)?.0)
@@ -113,7 +124,11 @@ pub fn latest(id: &str, previews: bool) -> Result<Option<Choice>> {
 
 /// One version, if this editor can use it.
 pub fn exact(id: &str, version: &Version) -> Result<Option<Choice>> {
-    exact_with(id, version, |url| http::bytes(url, METADATA_LIMIT))
+    let found = exact_with(id, version, |url| http::bytes(url, METADATA_LIMIT))?;
+    if let Some(reason) = found.as_ref().and_then(|choice| choice.refusal(id)) {
+        bail!("{id} cannot be installed because {reason}.");
+    }
+    Ok(found)
 }
 
 fn exact_with(
@@ -163,6 +178,9 @@ fn look(
     // a newer stable native build behind an old universal package.
     let mut best: Option<Choice> = None;
     let mut news = News::default();
+    let allowed = &policy::current().allowed;
+    // Then nobody has to look at the older ones.
+    let none = (allowed.refusal(installed::allowed::Candidate::any(id))).is_some();
     for (target, offset) in Catalog::new().next {
         let mut releases = Catalog {
             items: Vec::new(),
@@ -176,7 +194,12 @@ fn look(
             news.known |= releases.known;
             news.previews |= releases.items.iter().any(Choice::is_preview);
             let mut fits = releases.items.iter();
-            if let Some(choice) = fits.find(|choice| previews || !choice.is_preview()) {
+            if none {
+                break;
+            }
+            let fits = fits
+                .find(|choice| (previews || !choice.is_preview()) && choice.refusal(id).is_none());
+            if let Some(choice) = fits {
                 if choice.version.cmp_precedence(current).is_gt()
                     && best
                         .as_ref()
@@ -435,6 +458,18 @@ mod tests {
         let (update, news) = look("pub.tool", &old, true, fetch)?;
         assert_eq!(update.unwrap().version.to_string(), "6.0.0");
         assert!(news.previews && !news.deprecated);
+        // The newest one that the user's list has.
+        policy::tests::choose(json!({"extensions.allowed": {"pub.tool": ["6.0.0", "2.0.0"]}}));
+        assert!(look("pub.tool", &old, false, fetch)?.0.is_none());
+        let update = look("pub.tool", &old, true, fetch)?.0.unwrap();
+        assert_eq!(update.version.to_string(), "6.0.0");
+        policy::tests::choose(json!({"extensions.allowed": {"pub": "stable"}}));
+        let (update, news) = look("pub.tool", &old, true, fetch)?;
+        assert_eq!(update.unwrap().version.to_string(), "3.0.0");
+        assert!(news.previews);
+        policy::tests::choose(json!({"extensions.allowed": {"other": true}}));
+        assert!(look("pub.tool", &old, true, fetch)?.0.is_none());
+        policy::tests::choose(json!({}));
         let dated = look("pub.tool", &old, false, |url| {
             let mut entry = entry("2.0.0", "universal");
             entry["timestamp"] = json!("2026-01-02T03:04:05.678Z");
