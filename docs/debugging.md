@@ -126,6 +126,35 @@ Right-click a row in **Call Stack** and choose **Copy Call Stack** to copy all i
 
 **Run and Debug: Focus on Variables View**, **Focus on Watch View**, **Focus on Call Stack View** and **Focus on Breakpoints View** open the list and move the keyboard to it. They have no shortcut at first.
 
+## See the instructions and the memory
+
+These need a debugger that offers them, as most debuggers for C, C++ and Rust do.
+
+### Disassembly
+
+While the program is paused, run **Open Disassembly View**. You also find it in the menu of a row in **Call Stack** and in the menu of the text. The view shows the instructions of the program around the frame that you chose, with the lines of code above their instructions. Double-click a line of code to open it in an editor.
+
+- While you look at the view, the commands for steps go from one instruction to the next.
+- Click beside an instruction to set a breakpoint, or press F9 for the selected one. **Breakpoints** lists it with its address. These breakpoints are gone when you close the window.
+- Right-click an instruction for **Copy Address**.
+- **Toggle Source Code in Disassembly View** leaves out the lines of code. You can also set `debug.disassemblyView.showSourceCode` to `false`.
+
+When such a breakpoint stops the program, the view opens by itself.
+
+### Bytes of a value
+
+Point at a value in **Variables** or **Watch** and click **View Binary Data**, or find it in the menu of the value. A tab shows the bytes from its address on, as numbers and as text. Scroll for more. Below them are the numbers that the selected bytes stand for, with the lowest byte first.
+
+| Key in the bytes | Action |
+| --- | --- |
+| Arrow keys, Home, End, Page Up, Page Down | Go to another byte. With Shift they select more than one |
+| Two hexadecimal digits | Change the byte, if the debugger can write memory |
+| A letter, after a click in the text on the right | Change the byte to this letter |
+| Escape | Forget the first digit |
+| Ctrl+C, or ⌘C on macOS | Copy the selected bytes |
+
+**Go to Address…** shows another part of the memory. The bytes are read again when the program stops and when a value changes.
+
 ## Start, restart and leave a program
 
 **Debug: Open 'launch.json'** opens the file with your configurations at the one that ran last. If the folder has none, it writes one with the suggestions of a debugger.

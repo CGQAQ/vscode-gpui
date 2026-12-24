@@ -236,7 +236,9 @@ impl Workbench {
             && (writable
                 || !self
                     .debug
-                    .accepts_source(owner, debug_context.as_deref(), &uri))
+                    .accepts_source(owner, debug_context.as_deref(), &uri)
+                // Instructions stay on the screen instead of their source.
+                || debug_context.is_some() && self.in_disassembly())
         {
             if let Some(id) = request_id {
                 self.reply(id, false, Value::Null);

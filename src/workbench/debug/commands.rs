@@ -38,11 +38,13 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
         || value_commands::handles(id)
         || selection::handles(id)
         || stack::handles(id)
+        || disassembly::handles(id)
 }
 
 /// Commands that work for a chosen row or have no name in Code - OSS.
 pub(in crate::workbench) fn hidden(id: &str) -> bool {
     matches!(id, SWITCH_LINE | exception_box::CLOSE)
+        || disassembly::needs_row(id)
         || list::handles(id)
         || value_commands::handles(id)
         || (stack::handles(id) && !stack::is_part(id))
@@ -340,6 +342,7 @@ impl Workbench {
             _ if value_commands::handles(id) => self.value_command(id, window, cx),
             _ if selection::handles(id) => self.selection_command(id, window, cx),
             _ if stack::handles(id) => self.stack_command(id, window, cx),
+            _ if disassembly::handles(id) => self.disassembly_command(id, window, cx),
             _ => self.point_list_command(id, window, cx),
         }
     }

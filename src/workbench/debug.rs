@@ -2,6 +2,7 @@ mod change;
 mod commands;
 mod cursor;
 mod data;
+pub(crate) mod disassembly;
 mod edit;
 pub(crate) mod exception_box;
 mod exceptions;
@@ -9,6 +10,7 @@ mod functions;
 mod inline;
 pub(crate) mod links;
 pub(crate) mod list;
+pub(crate) mod memory;
 pub(crate) mod memory_range;
 mod modes;
 mod points;
@@ -113,6 +115,14 @@ pub(super) struct Debugger {
     pub supports_data: bool,
     /// Breakpoints can be for any part of the memory.
     pub supports_bytes: bool,
+    pub instructions: Vec<host::debug::InstructionBreakpoint>,
+    pub disassembly: disassembly::Disassembly,
+    pub supports_disassembly: bool,
+    pub memory: memory::Memory,
+    pub supports_memory: bool,
+    pub supports_writes: bool,
+    /// The program stopped, and the bytes on the screen are from before that.
+    has_old_memory: bool,
     pub exceptions: Vec<host::debug::ExceptionFilter>,
     pub exception_settings: Vec<host::debug::ExceptionSetting>,
     /// The program that has these filters. It can be over.
@@ -316,6 +326,9 @@ impl Debugger {
         self.supports_restart = false;
         self.supports_targets = false;
         self.supports_jump = false;
+        self.supports_disassembly = false;
+        self.supports_memory = false;
+        self.supports_writes = false;
         self.clear_values();
         self.selected = None;
     }
@@ -338,6 +351,12 @@ impl Debugger {
         self.supports_data = false;
         self.supports_bytes = false;
         self.exceptions.clear();
+        self.disassembly.forget();
+        self.memory.forget();
+        for point in &mut self.instructions {
+            point.verified = None;
+            point.message = None;
+        }
         self.data.retain(|bp| bp.can_persist);
         for point in &mut self.data {
             point.verified = None;
@@ -436,6 +455,11 @@ impl Workbench {
                     self.debug.supports_data = false;
                     self.debug.supports_bytes = false;
                     self.debug.exceptions.clear();
+                    // The end of a program leaves them there to read.
+                    if selected.is_some() {
+                        self.debug.disassembly.clear();
+                        self.debug.memory.close();
+                    }
                 }
                 self.debug.session_id = selected;
                 if changed {
@@ -518,9 +542,11 @@ impl Workbench {
                 generated,
                 functions,
                 data,
+                instructions,
                 activated,
             } => {
                 self.debug.data = data;
+                self.debug.instructions = instructions;
                 self.debug.is_inactive = !activated;
                 self.debug.receive_points(points);
                 self.debug.generated = generated;
@@ -572,19 +598,57 @@ impl Workbench {
                 restart,
                 targets,
                 jump,
+                disassembly,
+                memory,
+                writes,
             } => {
                 if self.debug.context.as_ref() == Some(&context) {
+                    self.debug.supports_disassembly = disassembly;
+                    self.debug.supports_memory = memory;
+                    self.debug.supports_writes = memory && writes;
+                    self.follow_frame(false, window, cx);
+                    if std::mem::take(&mut self.debug.has_old_memory) {
+                        self.refresh_memory();
+                    }
                     self.debug.supports_restart = restart;
                     self.debug.supports_targets = targets;
                     self.debug.supports_jump = jump;
                 }
                 return;
             }
+            Update::Instructions {
+                id,
+                reference,
+                base,
+                items,
+                message,
+            } => {
+                let place = (id, reference.as_str(), base.as_deref());
+                return self.receive_instructions(place, items, message, window, cx);
+            }
+            Update::Memory {
+                id,
+                offset,
+                address,
+                data,
+                unreadable,
+                message,
+            } => {
+                let place = (id, offset, address.as_deref());
+                return self.receive_memory(place, &data, unreadable, message, cx);
+            }
+            Update::MemoryChanged {
+                reference,
+                offset,
+                count,
+            } => return self.memory_changed(&reference, offset, count),
             Update::Stack {
                 frames,
                 more,
                 reveal,
                 stopped,
+                quiet,
+                by_instruction,
                 selected,
                 context,
             } => {
@@ -593,7 +657,15 @@ impl Workbench {
                 if stopped {
                     self.raise_at_stop(window);
                 }
-                if let Some(frame) = frames.iter().find(|frame| frame.id == selected)
+                self.debug.has_old_memory |= stopped;
+                let frame = frames.iter().find(|frame| frame.id == selected);
+                let has_instruction = frame.is_some_and(|frame| frame.instruction.is_some());
+                let stays = has_instruction && self.in_disassembly();
+                if has_instruction && by_instruction && !stays && self.stop_takes_focus() {
+                    self.show_tool(developer::tool::Kind::Disassembly, window, cx);
+                } else if let Some(frame) = frame
+                    && !quiet
+                    && !stays
                     && frame.uri.is_none()
                     && let Some(path) = &frame.path
                     && path.is_absolute()
@@ -747,6 +819,7 @@ impl Workbench {
             "console" | "toggleConsole" => self.show_bottom(Bottom::Debug, window, cx),
             "evaluate" | "clearConsole" | "copyConsole" | "selectConsole" | "nextConsole"
             | "prevConsole" => self.debug_console_command(action, window, cx),
+            "toggle" if self.toggle_selected_instruction(cx) => {}
             "toggle" | "condition" | "hitCondition" | "logMessage" => {
                 if !self.editor_point(action, window, cx) {
                     self.message(
@@ -796,7 +869,8 @@ impl Workbench {
                 if self.debug.can_reverse() {
                     self.send(
                         json!({"type":"debug","action":action,"sessionId":self.debug.session_id,
-                        "threadId":self.debug.thread_id,"revision":self.debug.thread_revision}),
+                        "threadId":self.debug.thread_id,"revision":self.debug.thread_revision,
+                        "granularity":self.granularity(action)}),
                     );
                 } else {
                     self.message(
@@ -855,7 +929,7 @@ impl Workbench {
                 } else {
                     self.debug.session_id.as_ref()
                 };
-                self.send(json!({"type":"debug","action":action,"sessionId":session_id,"threadId":self.debug.thread_id,"file":self.active_path(),"name":self.debug.last_launch}));
+                self.send(json!({"type":"debug","action":action,"sessionId":session_id,"threadId":self.debug.thread_id,"file":self.active_path(),"name":self.debug.last_launch,"granularity":self.granularity(action)}));
             }
         }
     }

@@ -13,7 +13,7 @@ struct Span {
     bytes: u64,
 }
 
-fn number(text: &str) -> Option<u64> {
+pub(in crate::workbench) fn number(text: &str) -> Option<u64> {
     let hex = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));
     match hex {
         Some(digits) if digits.starts_with('+') => None,
@@ -91,14 +91,36 @@ impl Workbench {
             let address = point.address.as_ref()?;
             Some(format!("{address} + {}", point.bytes.unwrap_or(1)))
         });
+        let texts = [
+            "Enter a memory range in which to break",
+            "Absolute range (0x1234 - 0x1300) or range of bytes after an address (0x1234 + 0xff)",
+        ];
+        let done = move |app: &mut Self, text: &str, cx: &mut Context<Self>| match parse(text) {
+            Ok(span) => app.send(json!({"type":"debug","action":"memoryPoint","id":id,
+                "address":span.address,"bytes":span.bytes})),
+            Err(text) => app.message("error", text, cx),
+        };
+        self.ask_line(texts, value, |text| parse(text).err(), done, window, cx);
+    }
+
+    /// Ask for a text. Mistakes are named while the user types.
+    pub(super) fn ask_line(
+        &mut self,
+        [prompt, placeholder]: [&str; 2],
+        value: Option<String>,
+        check: fn(&str) -> Option<String>,
+        done: impl FnOnce(&mut Self, &str, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut state = quick_input::State::new(host::PickOptions {
-            prompt: Some("Enter a memory range in which to break".into()),
+            prompt: Some(prompt.into()),
             ignore_focus_out: true,
             ..Default::default()
         });
-        state.check = Some(Box::new(|text| {
+        state.check = Some(Box::new(move |text| {
             // Nothing typed yet is no mistake.
-            let message = parse(text).err().filter(|_| !text.is_empty())?;
+            let message = check(text).filter(|_| !text.is_empty())?;
             Some(host::InputValidation {
                 message,
                 severity: 3,
@@ -109,10 +131,7 @@ impl Workbench {
         let picker = Picker::Extension {
             request_id: 0,
             title: None,
-            placeholder: Some(
-                "Absolute range (0x1234 - 0x1300) or range of bytes after an address (0x1234 + 0xff)"
-                    .into(),
-            ),
+            placeholder: Some(placeholder.into()),
             items: None,
             checked: None,
             input: Box::new(state),
@@ -123,12 +142,8 @@ impl Workbench {
             let Ok(answer) = receiver.recv().await else {
                 return;
             };
-            let span = parse(answer.as_str().unwrap_or_default());
-            let _ = app.update(cx, |app, cx| match span {
-                Ok(span) => app.send(json!({"type":"debug","action":"memoryPoint","id":id,
-                    "address":span.address,"bytes":span.bytes})),
-                Err(text) => app.message("error", text, cx),
-            });
+            let text = answer.as_str().unwrap_or_default();
+            let _ = app.update(cx, |app, cx| done(app, text, cx));
         })
         .detach();
     }

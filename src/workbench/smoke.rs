@@ -632,6 +632,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DISASSEMBLY_PROBE").is_some() {
+        let launch = disassembly_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_MACHINE_PROBE").is_some() {
         let launch = machine_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1780,6 +1784,8 @@ mod debug_terminal_probe;
 mod debug_values_probe;
 #[path = "smoke/developer.rs"]
 mod developer_probe;
+#[path = "smoke/disassembly.rs"]
+mod disassembly_probe;
 #[path = "smoke/drag_containers.rs"]
 mod drag_containers_probe;
 #[path = "smoke/edit_sequence.rs"]
@@ -2904,6 +2910,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         peek_probe::exercise(&view, cx, draw, key, drag, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DISASSEMBLY_PROBE").is_some() {
+        disassembly_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_MACHINE_PROBE").is_some() {

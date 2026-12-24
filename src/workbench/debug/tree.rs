@@ -74,32 +74,40 @@ impl Workbench {
 
     /// What a line with a breakpoint says.
     pub(in crate::workbench) fn point_text(&self, point: &Breakpoint, cx: &App) -> String {
-        let at = point.line.saturating_sub(1);
-        let found = match self.index(&point.path).and_then(|ix| self.tabs[ix].doc()) {
+        match self.line_text(&point.path, point.line.saturating_sub(1), cx) {
+            Err(problem) => problem.into(),
+            Ok(text) if text.trim().is_empty() => "(empty line)".into(),
+            Ok(text) => text.trim().to_owned(),
+        }
+    }
+
+    /// A line of a file, or why there is none.
+    pub(in crate::workbench) fn line_text(
+        &self,
+        path: &Path,
+        at: usize,
+        cx: &App,
+    ) -> Result<String, &'static str> {
+        let found = match self.index(path).and_then(|ix| self.tabs[ix].doc()) {
             Some(doc) => {
                 let text = doc.editor.read(cx).text();
                 (at < text.lines_len()).then(|| text.slice_line(at).to_string())
             }
             None => {
                 let mut texts = self.debug.texts.borrow_mut();
-                let lines = texts.entry(point.path.clone()).or_insert_with(|| {
-                    let small =
-                        std::fs::metadata(&point.path).is_ok_and(|file| file.len() < 1 << 20);
-                    let text = small.then(|| std::fs::read(&point.path).ok()).flatten();
+                let lines = texts.entry(path.to_owned()).or_insert_with(|| {
+                    let small = std::fs::metadata(path).is_ok_and(|file| file.len() < 1 << 20);
+                    let text = small.then(|| std::fs::read(path).ok()).flatten();
                     let text = String::from_utf8_lossy(text.as_deref().unwrap_or_default());
                     Rc::new(text.lines().map(str::to_owned).collect())
                 });
                 if lines.is_empty() {
-                    return "(cannot load line)".into();
+                    return Err("(cannot load line)");
                 }
                 lines.get(at).cloned()
             }
         };
-        match found.as_deref().map(str::trim) {
-            None => "(line not found)".into(),
-            Some("") => "(empty line)".into(),
-            Some(text) => text.to_owned(),
-        }
+        found.ok_or("(line not found)")
     }
 }
 

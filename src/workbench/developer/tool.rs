@@ -7,6 +7,8 @@ use std::sync::LazyLock;
 pub(in crate::workbench) enum Kind {
     Running,
     Processes,
+    Disassembly,
+    Memory,
     Report,
 }
 
@@ -15,6 +17,8 @@ impl Kind {
         match self {
             Self::Running => "Running Extensions",
             Self::Processes => "Process Explorer",
+            Self::Disassembly => "Disassembly",
+            Self::Memory => "Memory",
             Self::Report => "Issue Reporter",
         }
     }
@@ -23,11 +27,17 @@ impl Kind {
     pub fn icon(self) -> (&'static str, &'static [u8]) {
         static PROCESSES: LazyLock<Vec<u8>> =
             LazyLock::new(|| icons::codicon('\u{eba2}').unwrap_or_default());
+        static CODE: LazyLock<Vec<u8>> =
+            LazyLock::new(|| icons::codicon('\u{ead8}').unwrap_or_default());
+        static BYTES: LazyLock<Vec<u8>> =
+            LazyLock::new(|| icons::codicon('\u{eae8}').unwrap_or_default());
         static REPORT: LazyLock<Vec<u8>> =
             LazyLock::new(|| icons::codicon('\u{eb42}').unwrap_or_default());
         match self {
             Self::Running => ("extensions", icons::EXTENSIONS),
             Self::Processes => ("server-process", &PROCESSES),
+            Self::Disassembly => ("debug", &CODE),
+            Self::Memory => ("file-binary", &BYTES),
             Self::Report => ("report", &REPORT),
         }
     }
@@ -36,6 +46,8 @@ impl Kind {
         match self {
             Self::Running => running::OPEN,
             Self::Processes => processes::OPEN,
+            Self::Disassembly => debug::disassembly::OPEN,
+            Self::Memory => debug::memory::VIEW,
             Self::Report => report::OPEN,
         }
     }
@@ -69,7 +81,12 @@ fn step(key: &str, at: Option<usize>, count: usize) -> Option<usize> {
 }
 
 impl Workbench {
-    pub(super) fn show_tool(&mut self, kind: Kind, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn show_tool(
+        &mut self,
+        kind: Kind,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let found = |tab: &Tab| matches!(tab, Tab::Tool(page) if page.kind == kind);
         let ix = self.tabs.iter().position(found).unwrap_or_else(|| {
             self.tabs.push(Tab::Tool(Box::new(Tool {
@@ -123,6 +140,9 @@ impl Workbench {
                 let list = &self.developer.running.list;
                 list.iter().map(|ext| ext.id.clone()).collect()
             }
+            Kind::Disassembly => self.instruction_rows(),
+            // It has bytes instead of rows.
+            Kind::Memory => vec![],
         }
     }
 
@@ -133,7 +153,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let at = self.tool_rows(kind, cx).iter().position(|row| row == key);
+        let at = match kind {
+            // Lines of code are between the rows.
+            Kind::Disassembly => self.instruction_line(key),
+            _ => self.tool_rows(kind, cx).iter().position(|row| row == key),
+        };
         for tab in &mut self.tabs {
             if let Tab::Tool(page) = tab
                 && page.kind == kind
@@ -161,6 +185,8 @@ impl Workbench {
         match kind {
             Kind::Running => self.running_menu(row, position, w, cx),
             Kind::Processes => self.process_menu(row, position, w, cx),
+            Kind::Disassembly => self.instruction_menu(position, w, cx),
+            Kind::Memory => {}
             Kind::Report => {}
         }
     }
@@ -182,6 +208,9 @@ impl Workbench {
             return false;
         }
         let (kind, selected) = (page.kind, page.selected.clone());
+        if kind == Kind::Memory {
+            return self.memory_key(key, w, cx);
+        }
         let rows = self.tool_rows(kind, cx);
         let at = rows.iter().position(|row| *row == selected);
         let name = key.key.as_str();
@@ -222,6 +251,7 @@ impl Workbench {
                 true
             }
             Kind::Processes => self.process_key(row, key, w, cx),
+            Kind::Disassembly | Kind::Memory => false,
             Kind::Report => false,
         }
     }

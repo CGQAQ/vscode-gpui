@@ -1,9 +1,13 @@
 //! The rows of Variables and Watch.
 use super::*;
-use crate::workbench::debug::values::{Pane, Trail, ValueRow};
+use crate::workbench::debug::{
+    memory as bytes,
+    values::{Pane, Trail, ValueRow},
+};
 use gpui::ClickEvent;
 
 static EYE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea70}').unwrap());
+static BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eae8}').unwrap());
 
 impl Workbench {
     pub(super) fn value_list(&self, pane: Pane, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -205,6 +209,11 @@ impl Workbench {
             let title = "Show Original Variable";
             let button = button("reset-visualization", title, icons::ARROW_LEFT, cx);
             buttons.push(act(button, "resetVisualization", handle, cx));
+        }
+        if self.debug.memory_of(item).is_some() {
+            let glyph = self.product_icons.get("debug-inspect-memory", &BYTES);
+            let button = button("view-memory", "View Binary Data", glyph, cx);
+            buttons.push(run(button, bytes::VIEW, cx));
         }
         if let Some(target) = self.debug.data_target(row.parent, item) {
             let button = button("add-data", "Add Data Breakpoint…", &DATA, cx);

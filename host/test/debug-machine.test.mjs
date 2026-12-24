@@ -148,3 +148,77 @@ test('a debugger without breakpoints for bytes says so', async t => {
   await stop();
   await h.stop();
 });
+
+test('instructions come with their source, and breakpoints stop at them', async t => {
+  const { h, program, action, until, start, stop, requests } = await setup(t, { text: 'set a 5\nadd a 2\nprint a\nnop\n' });
+  const { frames } = await start();
+  assert.deepEqual(frames.map(frame => frame.instruction), ['0x1000', '0x0f08']);
+  assert.equal((await until('frameSupport')).disassembly, true);
+  action('disassemble', { id: 1, reference: '0x1000', first: -2, count: 6 });
+  const { id, base, items } = await until('instructions');
+  assert.deepEqual([id, base, items.length], [1, '0x1000', 6]);
+  assert.deepEqual(items[1], { step: -1, address: '0x0ffc', bytes: 'e1 00 00 fc', text: 'nop' });
+  assert.deepEqual(items[2], { step: 0, address: '0x1000', bytes: 'e1 00 00 00', text: 'mov r0, #5', path: program, line: 1 });
+  assert.deepEqual(items.slice(3).map(item => [item.step, item.line]), [[1, 1], [2, 2], [3, 2]]);
+
+  action('toggleInstruction', { reference: '0x1000', offset: 12, address: '0x100c' });
+  const [point] = (await until('points', u => u.instructions[0]?.verified)).instructions;
+  assert.equal(point.address, '0x100c');
+  action('mode', { id: point.id });
+  h.result(await h.next('pick'), 1);
+  await until('points', u => u.instructions[0]?.mode && u.instructions[0].verified);
+  action('points', { disable: [point.id] });
+  await until('points', u => !u.instructions[0].enabled);
+  action('points', { enable: [point.id] });
+  await until('points', u => u.instructions[0].enabled && u.instructions[0].verified);
+  const sent = await requests('setInstructionBreakpoints');
+  assert.deepEqual(sent[0].breakpoints, [{ instructionReference: '0x1000', offset: 12 }]);
+  assert.deepEqual(sent.at(-2).breakpoints, []);
+  assert.deepEqual(sent.at(-1).breakpoints, [{ instructionReference: '0x1000', offset: 12, mode: 'hardware' }]);
+  action('continue');
+  await until('state', u => u.reason === 'instruction breakpoint');
+  const hit = await until('stack');
+  assert.deepEqual([hit.byInstruction, hit.frames[0].line, hit.frames[0].instruction], [true, 2, '0x100c']);
+
+  // The same place with another reference is the same breakpoint.
+  action('toggleInstruction', { reference: '0x100c', offset: 0, address: '0x100c' });
+  await until('points', u => !u.instructions.length);
+  action('next', { granularity: 'instruction' });
+  const step = await until('stack');
+  assert.deepEqual([step.byInstruction, step.frames[0].instruction], [true, '0x1010']);
+  action('next');
+  const line = await until('stack');
+  assert.deepEqual([line.byInstruction, line.frames[0].line], [false, 3]);
+  assert.deepEqual(await requests('next'), [{ threadId: 1, granularity: 'instruction' }, { threadId: 1 }]);
+  await stop();
+  await h.stop();
+});
+
+test('memory can be read and written, and values change with it', async t => {
+  const { h, action, until, start, stop, requests, seen } = await setup(t);
+  await start();
+  const { items } = await until('variables', u => u.parent === 1);
+  assert.deepEqual(items.map(item => item.memory), ['0x2000']);
+  const { memory, writes } = seen.find(update => update.kind === 'frameSupport');
+  assert.deepEqual([memory, writes], [true, true]);
+  const read = async (reference, offset, count) => {
+    action('readMemory', { id: 7, reference, offset, count });
+    return until('memory');
+  };
+  assert.deepEqual(await read('0x2020', 0, 5), { kind: 'memory', id: 7, reference: '0x2020', offset: 0,
+    address: '0x2020', data: Buffer.from('Hello').toString('base64'), unreadable: 0 });
+  assert.equal((await read('0x2000', 0x3f0, 32)).unreadable, 16);
+  assert.deepEqual(await read('0x2000', -16, 16), { kind: 'memory', id: 7, reference: '0x2000', offset: -16,
+    address: '0x1ff0', data: '', unreadable: 16 });
+  action('writeMemory', { reference: '0x2000', offset: 0, data: 'KgAAAA==' });
+  assert.deepEqual(await until('memoryChanged'), { kind: 'memoryChanged', reference: '0x2000', offset: 0, count: 4 });
+  const stack = await until('stack');
+  assert.deepEqual([stack.quiet, stack.stopped], [true, false]);
+  assert.equal((await until('variables', u => u.parent === 1)).items[0].value, '42');
+  assert.deepEqual((await requests('writeMemory'))[0], { memoryReference: '0x2000', offset: 0, data: 'KgAAAA==' });
+  // The debugger tells about changes of its own.
+  action('setValue', { context: stack.context, parent: 1, name: 'a', value: '7' });
+  assert.deepEqual(await until('memoryChanged'), { kind: 'memoryChanged', reference: '0x2000', offset: 0, count: 4 });
+  await stop();
+  await h.stop();
+});

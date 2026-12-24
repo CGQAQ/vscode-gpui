@@ -6,6 +6,12 @@ import { URI } from 'vs/base/common/uri.js';
 import { loadedSources } from './loaded-sources.mjs';
 import { detectMode } from '../modes.mjs';
 
+/** The upstream bridge turns paths in some answers into URIs. */
+export function sourcePath(path) {
+  if (typeof path === 'string') return path;
+  return path?.scheme === 'file' ? URI.revive(path).fsPath : undefined;
+}
+
 export function sourceInfo(source, session) {
   const ref = source?.sourceReference;
   if (!(ref > 0)) return;

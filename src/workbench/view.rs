@@ -2693,6 +2693,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::point_action))
             .on_action(cx.listener(Self::edit_function))
             .on_action(cx.listener(Self::edit_data))
+            .on_action(cx.listener(Self::memory_action))
             .on_action(cx.listener(Self::add_data))
             .on_action(cx.listener(Self::search_category))
             .on_action(cx.listener(Self::extension_row_action))

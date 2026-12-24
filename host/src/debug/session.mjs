@@ -3,24 +3,21 @@
 import { randomUUID } from 'node:crypto';
 import { raceCancellation, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
-import { URI } from 'vs/base/common/uri.js';
 import { exceptionInfo } from './exception-info.mjs';
+import { disassemble, readMemory } from './instructions.mjs';
 import { completionArgs, consoleItems, consoleTriggers } from './console.mjs';
 import { Threads } from './threads.mjs';
 import { inlineScopes } from './inline-values.mjs';
 import { hoverMarkdown } from './hover.mjs';
 import { describe, isReadOnly, resolveLazy, visibleValues } from './values.mjs';
-import { sourceInfo } from './source.mjs';
+import { sourceInfo, sourcePath } from './source.mjs';
 import { cursorLocation, RunToCursor } from './cursor.mjs';
 import { pickDebugTarget } from './step-target.mjs';
 
 const PAGE_SIZE = 50;
 const MAX_FRAMES = 1000;
-
-function sourcePath(path) {
-  if (typeof path === 'string') return path;
-  return path?.scheme === 'file' ? URI.revive(path).fsPath : undefined;
-}
+/** After these a frame shows even if the debugger says that it does not matter. */
+const PLANNED = ['breakpoint', 'step', 'function breakpoint'];
 
 export class Session {
   #seq = 0;
@@ -60,6 +57,7 @@ export class Session {
   #scopes = new Set();
   #watches = new Map();
   #memoryIds = new Map();
+  #granularities = new Map();
 
   // Adapter references and frame IDs can be reused at the very next stop.
   // An editor opened before stepping must never write into a later frame.
@@ -79,6 +77,7 @@ export class Session {
   get suspends() { return this.detaches && this.#capabilities.supportSuspendDebuggee === true; }
   get supportsData() { return !!this.#capabilities.supportsDataBreakpoints; }
   get supportsDataBytes() { return this.supportsData && this.#capabilities.supportsDataBreakpointBytes === true; }
+  get supportsInstructions() { return this.#capabilities.supportsInstructionBreakpoints === true; }
   get supportsFunctions() { return !!this.#capabilities.supportsFunctionBreakpoints; }
   get supportsLocations() { return this.configured && !!this.#capabilities.supportsBreakpointLocationsRequest; }
 
@@ -87,6 +86,7 @@ export class Session {
       if (!this.supportsData) return 'data breakpoints';
       if (point.logMessage || point.mode) return 'data breakpoint modes or logpoints';
     }
+    if (point.type === 'instruction' && !this.supportsInstructions) return 'instruction breakpoints';
     if (point.type === 'function') {
       if (!this.supportsFunctions) return 'function breakpoints';
       // DAP FunctionBreakpoint has no logMessage or mode. Never turn such
@@ -251,6 +251,7 @@ export class Session {
       clientID: 'code-gpui', clientName: 'Code GPUI', adapterID: this.dto.type, locale: 'en',
       linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true,
       supportsRunInTerminalRequest: true, supportsArgsCanBeInterpretedByShell: false, supportsStartDebuggingRequest: true,
+      supportsMemoryReferences: true, supportsMemoryEvent: true,
     });
     this.#capabilities = capabilities ?? {};
     this.registerModes(this.#capabilities.breakpointModes);
@@ -346,10 +347,13 @@ export class Session {
       }
       case 'process':
       case 'module': break;
+      case 'memory':
+        this.publish({ kind: 'memoryChanged', reference: String(body.memoryReference), offset: body.offset || 0, count: body.count || 0 });
+        break;
       case 'breakpoint': return this.exceptions.breakpoint(body) || this.breakpointEvent(body);
       case 'capabilities': {
         const changed = ['supportsDataBreakpoints', 'supportsDataBreakpointBytes', 'supportsFunctionBreakpoints',
-          'supportsConditionalBreakpoints', 'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
+          'supportsInstructionBreakpoints', 'supportsConditionalBreakpoints', 'supportsHitConditionalBreakpoints', 'supportsLogPoints'].some(key =>
           body.capabilities?.[key] !== undefined && this.#capabilities[key] !== body.capabilities[key]);
         const hadInfo = this.#capabilities.supportsExceptionInfoRequest === true;
         if (body.capabilities?.supportsEvaluateForHovers !== undefined &&
@@ -361,7 +365,8 @@ export class Session {
         this.registerModes(body.capabilities?.breakpointModes);
         if (body.capabilities?.supportsCompletionsRequest !== undefined ||
             body.capabilities?.completionTriggerCharacters !== undefined) this.#publishConsole();
-        if (['supportsRestartFrame', 'supportsStepInTargetsRequest', 'supportsGotoTargetsRequest']
+        if (['supportsRestartFrame', 'supportsStepInTargetsRequest', 'supportsGotoTargetsRequest', 'supportsDisassembleRequest',
+          'supportsReadMemoryRequest', 'supportsWriteMemoryRequest']
           .some(key => body.capabilities?.[key] !== undefined)) {
           if (this.#pendingTarget && !this.#capabilities[this.#pendingTarget.capability]) this.#pendingTarget.source.cancel();
           this.#publishFrameSupport();
@@ -454,6 +459,8 @@ export class Session {
     }
     const event = { text, description };
     const stop = { reason: typeof reason === 'string' ? reason.slice(0, 256) : 'Paused' };
+    stop.byInstruction = reason === 'instruction breakpoint' ||
+      (reason === 'step' && this.#granularities.get(threadId) === 'instruction');
     if (reason === 'exception') {
       stop.exception = { id: transition, event, info: exceptionInfo(event), generation: 0 };
     }
@@ -493,8 +500,14 @@ export class Session {
     await this.#focusThread();
     if (epoch !== this.#epoch) return;
     if (!await this.#loadFrames(stop.levels ?? PAGE_SIZE) || epoch !== this.#epoch) return;
-    const frame = this.#frames.find(frame => frame.id === stop.frame) ?? this.#frames[0];
-    if (frame) await this.selectFrame(frame.id, undefined, false, stopped);
+    const frame = this.#frames.find(frame => frame.id === stop.frame) ?? this.#topFrame(stop);
+    if (frame) await this.selectFrame(frame.id, undefined, { stopped });
+  }
+
+  /** The first frame with something to show. */
+  #topFrame({ reason, byInstruction }) {
+    return this.#frames.find(frame => (byInstruction && frame.instruction) ||
+      ((frame.path || frame.uri) && (PLANNED.includes(reason) || !frame.skip))) ?? this.#frames[0];
   }
 
   // A different frame, thread, or a newer page can retire a pending
@@ -530,6 +543,7 @@ export class Session {
         uri: source?.uri.toString(), sourceName: source?.title,
         line: Math.max(1, frame.line || 1), column: Math.max(1, frame.column || 1),
         endLine: frame.endLine || undefined, endColumn: frame.endColumn || undefined,
+        instruction: frame.instructionPointerReference || undefined,
       });
     }
     this.#more = paged && this.#frames.length < MAX_FRAMES && this.#frames.length >= startFrame + levels &&
@@ -557,7 +571,7 @@ export class Session {
     else if (up) target = frames.slice(0, index).findLast(f => !f.skip);
     else if (down) target = frames.slice(index + 1).find(f => !f.skip);
     if (!more) target ??= frames.find(f => !f.skip);
-    await this.selectFrame(target?.id ?? this.#frame, context, true);
+    await this.selectFrame(target?.id ?? this.#frame, context, { reveal: true });
   }
 
   // A loadedSource event can retire an outstanding stack-frame source
@@ -584,8 +598,11 @@ export class Session {
     return [...this.#sources.values()].find(source => source.uri.toString() === uri);
   }
 
-  /** The window takes the focus only for a program that just stopped. */
-  async selectFrame(id, context, reveal = false, stopped = false) {
+  /**
+   * The window takes the focus only for a program that just stopped, and stays
+   * where it is if only the values are new.
+   */
+  async selectFrame(id, context, { reveal = false, stopped = false, quiet = false } = {}) {
     if (context != null && context !== this.context) return;
     const frame = this.#frames.find(frame => frame.id === id);
     if (!this.#pauseId || !frame) return;
@@ -596,7 +613,8 @@ export class Session {
     stop.levels = Math.max(PAGE_SIZE, this.#frames.length);
     this.#variables.clear();
     this.#watches.clear();
-    this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context, more: this.#more, reveal, stopped });
+    this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context, more: this.#more, reveal, stopped, quiet,
+      byInstruction: stopped && stop.byInstruction });
     this.#publishFrameSupport();
     this.#publishConsole();
     if (this.focused()) await this.api.$acceptStackFrameFocus({
@@ -608,7 +626,7 @@ export class Session {
     this.#scopeLoad = this.#loadScopes(id, epoch);
     this.#showInlineFrame();
     await Promise.all([
-      source && this.revealSource(this, source, frame, () => this.#sources.get(id) === source, stopped),
+      source && !quiet && !(stopped && stop.byInstruction && frame.instruction) && this.revealSource(this, source, frame, () => this.#sources.get(id) === source, stopped),
       this.#scopeLoad,
     ]);
   }
@@ -795,7 +813,7 @@ export class Session {
     await this.request(command, { ...args, value });
     // Assignment may invalidate every variablesReference, including those
     // attached to watch results. Rebuild the scoped tree and evaluate again.
-    if (context === this.context) await this.selectFrame(this.#frame);
+    if (context === this.context) await this.selectFrame(this.#frame, context, { quiet: true });
   }
 
   // Keep a console even for an adapter with no stack frames, or one
@@ -924,6 +942,9 @@ export class Session {
     if (this.context) this.publish({
       kind: 'frameSupport', context: this.context, restart: this.#capabilities.supportsRestartFrame === true,
       targets: this.#capabilities.supportsStepInTargetsRequest === true,
+      disassembly: this.#capabilities.supportsDisassembleRequest === true,
+      memory: this.#capabilities.supportsReadMemoryRequest === true,
+      writes: this.#capabilities.supportsWriteMemoryRequest === true,
       jump: this.#capabilities.supportsGotoTargetsRequest === true,
     });
   }
@@ -1013,14 +1034,34 @@ export class Session {
   }
 
   continueFromContext(threadId) {
-    if (threadId == null) return this.control('continue');
+    if (threadId == null) return this.control('continue', {});
     // The upstream call stack menu sends the model ID, not a DAP thread ID.
     for (const id of this.#threads.stops.keys()) {
       if (threadId === 'thread:' + this.id + ':' + id) return this.#resume('continue', id, false);
     }
   }
 
-  async control(action, target, revision) {
+  async disassemble(event) {
+    this.publish(await disassemble(this, event));
+  }
+
+  async readMemory(event) {
+    this.publish(await readMemory(this, event));
+  }
+
+  async writeMemory({ reference, offset, data }) {
+    const { context } = this;
+    try {
+      await this.request('writeMemory', { memoryReference: reference, offset, data });
+    } finally {
+      // After a failure the window has to forget what it shows already.
+      this.publish({ kind: 'memoryChanged', reference, offset, count: Buffer.from(data, 'base64').length });
+    }
+    // The bytes can belong to a variable.
+    if (context && context === this.context) await this.selectFrame(this.#frame, context, { quiet: true });
+  }
+
+  async control(action, { threadId: target, revision, granularity }) {
     if (action === 'pause') {
       if (this.#threads.firstRunning == null) await this.#refreshThreads();
       const threadId = this.#threads.firstRunning;
@@ -1029,7 +1070,9 @@ export class Session {
         ['continue', 'reverseContinue', 'next', 'stepIn', 'stepOut', 'stepBack'].includes(action)) {
       if (target != null && target !== this.#thread) return;
       const step = action !== 'continue' && action !== 'reverseContinue';
-      await this.#resume(action, this.#thread, step && this.#singleThread && this.#threads.multiple, {}, revision);
+      if (step) this.#granularities.set(this.#thread, granularity);
+      const extra = step && granularity ? { granularity } : {};
+      await this.#resume(action, this.#thread, step && this.#singleThread && this.#threads.multiple, extra, revision);
     }
   }
 

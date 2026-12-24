@@ -53,6 +53,7 @@ impl Debugger {
         match id {
             "debug.disconnect" => session.is_some_and(|s| s.detaches),
             "debug.disconnectAndSuspend" => session.is_some_and(|s| s.suspends),
+            disassembly::OPEN => self.offers_disassembly(),
             "debug.terminateThread" => self.ends_threads && self.ending_thread().is_some(),
             _ => true,
         }

@@ -1,11 +1,14 @@
+mod disassembly;
 mod exception;
 mod exception_box;
+mod memory;
 mod points;
 mod values;
 use super::*;
 use crate::workbench::debug::{
-    DataEdit, DataField, FunctionEdit, FunctionField, Toolbar, data_menu, function_menu,
-    session_menu, stack::StackRow, values::Pane,
+    DataEdit, DataField, FunctionEdit, FunctionField, Toolbar, data_menu,
+    disassembly::OPEN as OPEN_DISASSEMBLY, function_menu, session_menu, stack::StackRow,
+    values::Pane,
 };
 use gpui::{ScrollHandle, canvas};
 use gpui_kit::component::native_menu::NativeMenu;
@@ -294,6 +297,13 @@ impl Workbench {
                             let mut menu = NativeMenu::new();
                             if let Some(target) = &restart {
                                 menu = menu.menu("Restart Frame", Box::new(target.clone()));
+                            }
+                            let mut frames = app.debug.frames.iter();
+                            if (frames.find(|f| f.id == id))
+                                .is_some_and(|frame| app.debug.frame_disassembles(frame))
+                            {
+                                let open = Box::new(Cmd(OPEN_DISASSEMBLY));
+                                menu = menu.menu("Open Disassembly View", open);
                             }
                             menu.menu("Copy Call Stack", Box::new(Cmd("debug.copyStackTrace")))
                                 .show(event.position, w, cx);

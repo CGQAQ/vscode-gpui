@@ -3077,6 +3077,12 @@ const SETTINGS: &[Setting] = &[
         values: &["list", "tree"],
     },
     Setting {
+        key: "debug.disassemblyView.showSourceCode",
+        title: "Debug · Disassembly View · Show Source Code",
+        help: "Show lines of code above their instructions in the Disassembly view.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "debug.showBreakpointsInOverviewRuler",
         title: "Debug · Show Breakpoints in Overview Ruler",
         help: "Mark the lines with breakpoints beside the scroll bar.",

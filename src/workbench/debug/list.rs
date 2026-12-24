@@ -40,6 +40,7 @@ pub(in crate::workbench) enum Row {
     Exception(String),
     Function(String),
     Data(String),
+    Instruction(String),
     /// In a source that a program made.
     Generated(String),
     /// All breakpoints of a file.
@@ -98,6 +99,7 @@ impl Debugger {
             Some(Row::Source(_) | Row::Generated(_)) => "breakpoint",
             Some(Row::Function(_)) => "functionBreakpoint",
             Some(Row::Data(_)) => "dataBreakpoint",
+            Some(Row::Instruction(_)) => "instructionBreakpoint",
             Some(Row::Exception(_)) => "exceptionBreakpoint",
             Some(Row::File(_)) | None => "",
         }
@@ -107,11 +109,13 @@ impl Debugger {
         let exceptions = self.exceptions.iter();
         let functions = self.functions.iter();
         let data = self.data.iter();
+        let instructions = self.instructions.iter();
         let generated = self.generated.iter();
         exceptions
             .map(|point| Row::Exception(point.filter.clone()))
             .chain(functions.map(|point| Row::Function(point.id.clone())))
             .chain(data.map(|point| Row::Data(point.id.clone())))
+            .chain(instructions.map(|point| Row::Instruction(point.id.clone())))
             .chain(generated.map(|point| Row::Generated(point.id.clone())))
             .chain(self.file_rows())
             .collect()
@@ -203,6 +207,7 @@ impl Workbench {
                 self.debug.fold_file(path, None);
                 cx.notify();
             }
+            Row::Instruction(id) => self.open_instruction_point(id, window, cx),
             Row::Generated(id) if self.require_trust(cx) => {
                 self.send(json!({"type":"debug","action":"revealGenerated","id":id,
                     "sessionId":self.debug.session_id}));
@@ -236,7 +241,14 @@ impl Workbench {
                     self.edit_exception(index, false, window, cx);
                 }
             }
-            (SWITCH, Row::Function(id) | Row::Data(id) | Row::Generated(id) | Row::Source(id)) => {
+            (
+                SWITCH,
+                Row::Function(id)
+                | Row::Data(id)
+                | Row::Instruction(id)
+                | Row::Generated(id)
+                | Row::Source(id),
+            ) => {
                 let on = self.debug.is_on(id);
                 if let Some(on) = on {
                     let change = self.debug.switch(std::slice::from_ref(id), !on);
@@ -257,7 +269,14 @@ impl Workbench {
             }
             (MODE, row) => self.edit_mode(row, cx),
             (memory_range::EDIT, row @ Row::Data(_)) => self.ask_memory(Some(row), window, cx),
-            (REMOVE, Row::Function(id) | Row::Data(id) | Row::Generated(id) | Row::Source(id)) => {
+            (
+                REMOVE,
+                Row::Function(id)
+                | Row::Data(id)
+                | Row::Instruction(id)
+                | Row::Generated(id)
+                | Row::Source(id),
+            ) => {
                 let is_chosen = self.debug.list.chosen.as_ref() == Some(row);
                 let at = self.debug.rows().iter().position(|other| other == row);
                 self.change_points(&Change::remove(vec![id.clone()]), cx);

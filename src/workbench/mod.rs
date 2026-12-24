@@ -5216,6 +5216,22 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "debug.action.openDisassemblyView",
+        "Open Disassembly View",
+        "",
+    ),
+    (
+        "debug.action.toggleDisassemblyViewSourceCode",
+        "Toggle Source Code in Disassembly View",
+        "",
+    ),
+    ("editor.debug.action.copyAddress", "Copy Address", ""),
+    (
+        "workbench.debug.viewlet.action.viewMemory",
+        "View Binary Data",
+        "",
+    ),
+    (
         "debug.toggleExceptionBreakpoints",
         "Debug: Toggle Exception Breakpoints",
         "",

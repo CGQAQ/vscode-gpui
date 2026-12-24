@@ -33,6 +33,7 @@ pub(super) fn handles(id: &str) -> bool {
             | ON_READ
             | ON_CHANGE
             | ON_ACCESS
+            | memory::VIEW
             | CLOSE_VARIABLES
             | CLOSE_WATCHED
     )
@@ -100,6 +101,12 @@ impl Debugger {
             for (title, id) in group {
                 menu = menu.menu(title, Box::new(Cmd(id)));
             }
+        }
+        if self.memory_of(row.item).is_some() {
+            if !menu.is_empty() {
+                menu = menu.separator();
+            }
+            menu = menu.menu("View Binary Data", Box::new(Cmd(memory::VIEW)));
         }
         if self.data_target(row.parent, row.item).is_some() {
             menu = menu
@@ -194,6 +201,10 @@ impl Workbench {
             return;
         }
         match id {
+            memory::VIEW => {
+                self.debug.last_pane = pane;
+                self.view_memory(window, cx);
+            }
             COPY => self.copy_value(pane, cx),
             COPY_EXPRESSION => {
                 if let Some(expression) = expression {

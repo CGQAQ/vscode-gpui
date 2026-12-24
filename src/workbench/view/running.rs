@@ -42,11 +42,16 @@ fn milliseconds(micros: u64) -> String {
 
 impl Workbench {
     pub(super) fn tool_view(&self, page: &Tool, cx: &mut Context<Self>) -> Div {
-        match page.kind {
+        let view = match page.kind {
             Kind::Running => self.running_view(page, cx),
             Kind::Processes => self.processes_view(page, cx),
-            Kind::Report => self.report_view(cx),
-        }
+            Kind::Disassembly => self.disassembly_view(page, cx),
+            Kind::Memory => self.memory_view(page, cx),
+            // The form gives the keyboard to its own fields.
+            Kind::Report => return self.report_view(cx),
+        };
+        // Without it the keys of the window would not work here.
+        view.track_focus(&page.focus)
     }
 
     fn running_view(&self, page: &Tool, cx: &mut Context<Self>) -> Div {

@@ -105,6 +105,7 @@ impl Debugger {
             .chain(generated.map(|p| (p.id.as_str(), p.binding.enabled)))
             .chain(functions.map(|p| (p.id.as_str(), p.enabled)))
             .chain(self.data.iter().map(|p| (p.id.as_str(), p.enabled)))
+            .chain(self.instructions.iter().map(|p| (p.id.as_str(), p.enabled)))
     }
 
     pub(in crate::workbench) fn point(&self, id: &str) -> Option<&Breakpoint> {
@@ -208,6 +209,7 @@ impl Debugger {
         self.generated.retain(|point| !gone(&point.id));
         self.functions.retain(|point| !gone(&point.id));
         self.data.retain(|point| !gone(&point.id));
+        self.instructions.retain(|point| !gone(&point.id));
         for point in &change.changed {
             if let Some(old) = self.points.iter_mut().find(|old| old.id == point.id) {
                 *old = point.clone();
@@ -233,6 +235,9 @@ impl Debugger {
                 point.enabled = enabled;
             }
             for point in self.data.iter_mut().filter(|p| has(&p.id)) {
+                point.enabled = enabled;
+            }
+            for point in self.instructions.iter_mut().filter(|p| has(&p.id)) {
                 point.enabled = enabled;
             }
         }

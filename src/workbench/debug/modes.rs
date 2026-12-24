@@ -9,6 +9,7 @@ fn target(row: &Row) -> Option<&'static str> {
     match row {
         Row::Source(_) | Row::Generated(_) => Some("source"),
         Row::Exception(_) => Some("exception"),
+        Row::Instruction(_) => Some("instruction"),
         _ => None,
     }
 }
@@ -37,7 +38,7 @@ impl Workbench {
             return;
         }
         match row {
-            Row::Source(id) | Row::Generated(id) => {
+            Row::Source(id) | Row::Generated(id) | Row::Instruction(id) => {
                 self.send(json!({"type":"debug","action":"mode","id":id}));
             }
             Row::Exception(filter) => self.send(json!({

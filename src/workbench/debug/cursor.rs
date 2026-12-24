@@ -80,6 +80,9 @@ impl Workbench {
                 menu = menu.menu("Step Into Target", Box::new(Cmd("debug.stepIntoTarget")));
             }
         }
+        if self.debug.can_disassemble() {
+            menu = menu.menu("Open Disassembly View", Box::new(Cmd(disassembly::OPEN)));
+        }
         if self.debug.status != Status::Idle {
             menu = menu.separator();
         }

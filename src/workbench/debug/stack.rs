@@ -232,6 +232,7 @@ mod tests {
             path: path.map(Into::into),
             line: 4,
             column: 1,
+            instruction: None,
         }
     }
 

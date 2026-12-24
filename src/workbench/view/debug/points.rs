@@ -32,7 +32,7 @@ fn row_menu(row: &Row, has_modes: bool, has_address: bool) -> NativeMenu {
             ("Edit Hit Count…", "debug.editFunctionBreakpointHitCount"),
         ],
         Row::Source(_) | Row::Exception(_) => &[("Edit Condition…", "debug.editBreakpoint")],
-        Row::Generated(_) | Row::File(_) => &[],
+        Row::Generated(_) | Row::Instruction(_) | Row::File(_) => &[],
     };
     let mut menu = NativeMenu::new();
     let removes;
@@ -157,6 +157,10 @@ impl Workbench {
             let row = Row::Data(point.id.clone());
             let inner = Self::data_row(i, point, self.debug.is_inactive, cx);
             list = add(list, row, inner, cx);
+        }
+        for point in &self.debug.instructions {
+            let row = Row::Instruction(point.id.clone());
+            list = add(list, row, self.instruction_point(point, cx), cx);
         }
         for point in &self.debug.generated {
             let row = Row::Generated(point.id.clone());
@@ -350,7 +354,7 @@ impl Workbench {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn source_row(
+    pub(super) fn source_row(
         &self,
         target: &Row,
         (glyph, works, enabled): (&'static [u8], bool, bool),

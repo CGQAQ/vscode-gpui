@@ -1,6 +1,7 @@
 //! Reopen reads the current file from disk. Closed entries must never retain
 //! an editor entity, an extension handle, or the contents of a discarded draft.
 use super::*;
+use developer::tool::Kind;
 use serde::{Deserialize, Serialize};
 
 const LIMIT: usize = 20;
@@ -60,7 +61,7 @@ enum Editor {
     Shortcuts,
     Profiles,
     #[serde(skip)]
-    Tool(developer::tool::Kind),
+    Tool(Kind),
     // Re-run the query against current buffers and roots. Search text and
     // results are never persisted in session history.
     #[serde(skip)]
@@ -386,7 +387,11 @@ impl Workbench {
                 if self.tool_page(kind).is_some() {
                     return false;
                 }
-                self.developer_command(kind.command(), w, cx);
+                match kind {
+                    // Their contents are still there.
+                    Kind::Disassembly | Kind::Memory => self.show_tool(kind, w, cx),
+                    _ => self.developer_command(kind.command(), w, cx),
+                }
             }
             Editor::Settings => {
                 if self.tabs.iter().any(|tab| matches!(tab, Tab::Settings(_))) {

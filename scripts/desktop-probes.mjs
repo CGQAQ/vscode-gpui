@@ -248,6 +248,8 @@ export const probes = [
     'Verified breakpoints beside and inside of lines, in commands and in their list, one that waits for another, and all of them off.'],
   ['debug', 'MACHINE', 'smoke/machine.rs',
     'Verified a box for an exception, filters after the program, modes, breakpoints as a tree, and breakpoints for values and memory.'],
+  ['debug', 'DISASSEMBLY', 'smoke/disassembly.rs',
+    'Verified instructions with their code, steps and breakpoints at them, and bytes of values that can be changed.'],
   ['debug', 'DEBUG_VALUES', 'smoke/debug_values.rs',
     'Verified Variables, Watch and Call Stack with keys, values that stay open after a step, copies, and text from the editor.'],
   ['debug', 'DEBUG_SESSION', 'smoke/debug_session.rs',

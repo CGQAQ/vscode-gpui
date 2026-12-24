@@ -202,6 +202,35 @@ pub struct Frame {
     pub path: Option<PathBuf>,
     pub line: usize,
     pub column: usize,
+    /// Where the program is in the memory, in the words of the debugger.
+    #[serde(default)]
+    pub instruction: Option<String>,
+}
+
+/// An instruction of the program. The address is what the debugger wrote.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Instruction {
+    /// How many instructions it is away from the one that was asked for.
+    pub step: i64,
+    pub address: String,
+    pub bytes: Option<String>,
+    pub text: String,
+    pub path: Option<PathBuf>,
+    pub uri: Option<String>,
+    pub line: Option<usize>,
+    pub end_line: Option<usize>,
+}
+
+/// A breakpoint at one instruction. It is gone with the window.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct InstructionBreakpoint {
+    pub id: String,
+    pub address: String,
+    pub enabled: bool,
+    pub mode: Option<String>,
+    pub verified: Option<bool>,
+    pub message: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -227,6 +256,8 @@ pub struct Variable {
     /// The debugger finds the value only when the user asks for it.
     #[serde(default)]
     pub lazy: bool,
+    /// Where its bytes are, in the words of the debugger.
+    pub memory: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
@@ -384,6 +415,8 @@ pub enum Update {
         functions: Vec<FunctionBreakpoint>,
         #[serde(default)]
         data: Vec<DataBreakpoint>,
+        #[serde(default)]
+        instructions: Vec<InstructionBreakpoint>,
         /// Whether any breakpoint stops the program.
         #[serde(default = "yes")]
         activated: bool,
@@ -433,6 +466,38 @@ pub enum Update {
         targets: bool,
         #[serde(default)]
         jump: bool,
+        #[serde(default)]
+        disassembly: bool,
+        /// The debugger can read memory.
+        #[serde(default)]
+        memory: bool,
+        /// The debugger can write memory.
+        #[serde(default)]
+        writes: bool,
+    },
+    Instructions {
+        id: u64,
+        reference: String,
+        /// The address of the reference.
+        base: Option<String>,
+        items: Vec<Instruction>,
+        message: Option<String>,
+    },
+    Memory {
+        id: u64,
+        offset: i64,
+        address: Option<String>,
+        /// Bytes as Base64.
+        #[serde(default)]
+        data: String,
+        #[serde(default)]
+        unreadable: i64,
+        message: Option<String>,
+    },
+    MemoryChanged {
+        reference: String,
+        offset: i64,
+        count: i64,
     },
     Stack {
         frames: Vec<Frame>,
@@ -443,6 +508,12 @@ pub enum Update {
         /// The program just stopped. The user did not choose this frame.
         #[serde(default)]
         stopped: bool,
+        /// Only the values are new.
+        #[serde(default)]
+        quiet: bool,
+        /// The user looks at instructions, not at lines.
+        #[serde(default, rename = "byInstruction")]
+        by_instruction: bool,
         selected: i64,
         context: String,
     },

@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.477.0
+
+Adds the **Disassembly** view for debuggers that support it, from the call stack, the menu of the text and `Open Disassembly View`: instructions with their lines of code, the running line and the frame that you chose, and more instructions as you scroll.
+
+Steps go from one instruction to the next while you look at that view.
+
+Adds breakpoints on instructions, with a click or F9 in the view. **Breakpoints** lists them, and the view opens when one stops the program.
+
+Adds **View Binary Data** for values in Variables and Watch: a tab with the bytes of the memory, as numbers and as text, that you can select, copy and change if the debugger can write memory.
+
+Keys of the window, such as F5 and F10, now also work in the tabs Running Extensions and Process Explorer.
+
+Changing a value no longer moves the editor back to the line where the program stopped.
+
+After a stop the call stack selects the first frame that has something to show, by the rules of VS Code.
+
 ## 0.476.0
 
 The activity bar has an **Accounts** button above the gear. Its menu lists the accounts of the sign-in providers that extensions bring. If the activity bar is at the top or bottom, the button is in the title bar.

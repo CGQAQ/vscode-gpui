@@ -16,6 +16,7 @@ export function describe(value) {
     type: typeof value.type === 'string' && value.type ? value.type : undefined,
     evaluateName: typeof value.evaluateName === 'string' && value.evaluateName ? value.evaluateName : undefined,
     lazy: lazy || undefined,
+    memory: typeof value.memoryReference === 'string' && value.memoryReference ? value.memoryReference : undefined,
   };
 }
 

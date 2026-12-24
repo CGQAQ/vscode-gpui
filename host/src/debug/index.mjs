@@ -59,13 +59,13 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   });
   const launchFile = launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting });
 
-  // Each DAP request replaces its own set. Data and function breakpoints
+  // Each DAP request replaces its own set. Data, instruction and function breakpoints
   // have no source path, but must never be sent or invalidated together.
-  const DATA = Symbol('data');
-  const pointGroup = bp => bp.type === 'data' ? DATA : bp.generated ?? bp.path;
+  const DATA = Symbol('data'), INSTRUCTIONS = Symbol('instructions');
+  const pointGroup = bp => ({ data: DATA, instruction: INSTRUCTIONS })[bp.type] ?? bp.generated ?? bp.path;
 
   function notifyPoints() {
-    const points = [], functions = [], data = [], virtual = [];
+    const points = [], functions = [], data = [], instructions = [], virtual = [];
     for (const bp of breakpoints.values()) {
       const { id, path, line, character, triggeredBy, functionName, mode, enabled, condition, hitCondition, logMessage } = bp;
       if (bp.owner && bp.owner !== active?.id) continue;
@@ -75,13 +75,14 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       else if (bp.type === 'data') {
         const { debugType, label, dataId, address, bytes, accessType, canPersist } = bp;
         data.push({ id, debugType, label, dataId, address, bytes, accessType, canPersist, ...common });
-      } else if (bp.generated) {
+      } else if (bp.type === 'instruction') instructions.push({ id, address: bp.address, ...common });
+      else if (bp.generated) {
         virtual.push({ id, uri: bp.generated.uri, session: bp.owner, title: bp.generated.info.title,
           line: generated.resolvedLine(bp, result), requested: line + 1, ...common });
       } else points.push({ id, path, line: line + 1, column: character > 0 ? character + 1 : undefined, triggeredBy,
         pending: active && !result && files.waits(active, bp) || undefined, ...common });
     }
-    publish({ kind: 'points', points, functions, data, generated: virtual, activated: files.activated });
+    publish({ kind: 'points', points, functions, data, instructions, generated: virtual, activated: files.activated });
   }
 
   /** Send every breakpoint to every program again. */
@@ -135,10 +136,13 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
           if (cursorIndex != null) throw error;
           return;
         }
-      } else if (path === DATA ? session.supportsData : session.supportsFunctions) {
-        const data = path === DATA;
+      } else if (path === DATA ? session.supportsData : path ? session.supportsInstructions : session.supportsFunctions) {
+        const kind = path === DATA ? 'Data' : path ? 'Instruction' : 'Function';
         let rows = enabled.map(({ functionName: name, condition, hitCondition }) => ({ name, condition, hitCondition }));
-        if (data) {
+        if (path === INSTRUCTIONS) {
+          rows = enabled.map(({ instructionReference, offset, condition, hitCondition, mode }) =>
+            ({ instructionReference, offset, condition, hitCondition, mode }));
+        } else if (path === DATA) {
           const all = await dataRows(session, enabled);
           if (session.stopping || syncing.get(path) !== token) return;
           for (const { point, row, message } of all) if (!row) results.set(point.id, { verified: false, message });
@@ -146,13 +150,13 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
           enabled = all.filter(({ row }) => row).map(({ point }) => point);
         }
         try {
-          result = await session.request(data ? 'setDataBreakpoints' : 'setFunctionBreakpoints', { breakpoints: rows });
+          result = await session.request('set' + kind + 'Breakpoints', { breakpoints: rows });
         } catch (error) {
           if (session.stopping || syncing.get(path) !== token) return;
           // A rejected breakpoint must not tear down an otherwise valid
           // launch. Some adapters reject the whole list instead of one row.
           for (const point of enabled) results.set(point.id, { verified: false, message: error.message });
-          session.publish({ kind: 'output', text: (data ? 'Data' : 'Function') + ' breakpoints rejected: ' + error.message });
+          session.publish({ kind: 'output', text: kind + ' breakpoints rejected: ' + error.message });
           notifyPoints();
           return;
         }
@@ -222,7 +226,9 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       for (const bp of changed) session.results.delete(bp.id);
     }
     notifyPoints();
-    await api.$acceptBreakpointsDelta({ added, removed, changed });
+    // Extensions do not know breakpoints on instructions.
+    const known = rows => rows.filter(row => row.type !== 'instruction');
+    await api.$acceptBreakpointsDelta({ added: known(added), removed, changed: known(changed) });
     await Promise.all([...sessions.values()].flatMap(session => affected(session).map(path => sync(session, path))));
   }
 
@@ -576,9 +582,20 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       }
       case 'toggleExceptionBreakpoints': return exceptions.current(active)?.choose(request);
       case 'mode': {
-        const mode = await modes.pick('source', request);
+        const target = breakpoints.get(event.id)?.type;
+        const mode = await modes.pick(target, request);
         const bp = mode && breakpoints.get(event.id);
-        return bp?.type === 'source' ? change([], [], [{ ...plain(bp), mode }]) : undefined;
+        return bp && ['source', 'instruction'].includes(target) ? change([], [], [{ ...plain(bp), mode }]) : undefined;
+      }
+      case 'toggleInstruction': {
+        const { reference, offset, address } = event;
+        // A debugger can have a new reference for the same place.
+        const old = [...breakpoints.values()].find(bp => bp.type === 'instruction' && bp.address === address);
+        if (old) return change([], [old.id]);
+        const isWoken = files.wake();
+        await change([{ id: randomUUID(), type: 'instruction', instructionReference: reference, offset: offset || undefined,
+          address, enabled: true }], []);
+        return isWoken ? resend() : undefined;
       }
       case 'restoreFunctions': {
         const added = event.functions.filter(bp => !breakpoints.has(bp.id) && bp.functionName.trim())
@@ -697,6 +714,9 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       case 'setValue': return active?.setValue(event);
       case 'lazy': return active?.showLazy(event);
       case 'copyValue': return active?.copyValue(event);
+      case 'disassemble': return active?.disassemble(event);
+      case 'readMemory': return active?.readMemory(event);
+      case 'writeMemory': return active?.writeMemory(event);
       case 'loadedSources':
         if (active && !active.stopping && ['paused', 'running'].includes(active.status)) return active.loaded.pick();
         return send({ type: 'message', level: 'info', text: 'Start a debug session to browse loaded sources.' });
@@ -711,7 +731,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         if (answer.ok && session === active) await session.evaluate(answer.value, context);
         return;
       }
-      default: return active?.control(event.action, event.threadId, event.revision);
+      default: return active?.control(event.action, event);
     }
   }
 
