@@ -585,6 +585,8 @@ export const probes = [
     'Verified pictures of programs in the terminal, and keys that a program can tell apart.'],
   ['terminals', 'TERMINAL_TOOLS', 'smoke/terminal_tools.rs',
     'Verified terminals with a fixed size and as wide as their content, copies with colors, a recording, and commands for several terminals of the list.'],
+  ['terminals', 'TERMINAL_WINDOWS', 'smoke/terminal_windows.rs',
+    'Verified terminals in windows of their own, their tabs, groups, keys and questions, dragging between windows, and closing.'],
   ['terminals', 'TERMINAL_KEYS', 'smoke/terminal_keys.rs',
     'Verified keys that go to the shell or skip it, Alt and function keys, selecting with the mouse, its other buttons, and pasting several lines.'],
   ['terminals', 'TERMINAL_LINKS', 'smoke/terminal_links.rs',

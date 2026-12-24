@@ -39,7 +39,7 @@ exports.activate = context => context.subscriptions.push(
     launch
 }
 
-fn picture(cx: &mut AsyncApp, window: AnyWindowHandle, name: &str) {
+pub(super) fn picture(cx: &mut AsyncApp, window: AnyWindowHandle, name: &str) {
     window
         .update(cx, |_, w, cx| {
             w.draw(cx).clear(cx);
@@ -52,7 +52,7 @@ fn picture(cx: &mut AsyncApp, window: AnyWindowHandle, name: &str) {
 }
 
 /// Click in a separate window. Negative positions count from its right edge.
-fn press(cx: &mut AsyncApp, window: AnyWindowHandle, x: f32, y: f32) {
+pub(super) fn press(cx: &mut AsyncApp, window: AnyWindowHandle, x: f32, y: f32) {
     press_with(cx, window, x, y, Default::default());
 }
 
@@ -106,7 +106,7 @@ fn press_with(
     picture(cx, window, "");
 }
 
-fn strike(cx: &mut AsyncApp, window: AnyWindowHandle, key: &'static str) {
+pub(super) fn strike(cx: &mut AsyncApp, window: AnyWindowHandle, key: &'static str) {
     picture(cx, window, "");
     window
         .update(cx, |_, w, cx| {

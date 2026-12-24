@@ -26,7 +26,8 @@ impl groups::Layout {
 
 impl Workbench {
     pub(super) fn centered_widths(&self, available: f32) -> Option<Widths> {
-        if !self.centered.enabled {
+        // Other windows are never centered.
+        if !self.centered.enabled || self.groups.front_window() != groups::MAIN {
             return None;
         }
         if self
@@ -34,7 +35,7 @@ impl Workbench {
             .get("workbench.editor.centeredLayoutAutoResize", "")
             != false
             && ((!self.groups.maximized() && self.groups.layout.has_columns())
-                || (0..self.groups.grid_len())
+                || (self.groups.grid())
                     .filter(|&g| !self.groups.hides(g))
                     .any(|group| {
                         matches!(

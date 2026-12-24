@@ -307,7 +307,23 @@ The text is in a file of your user data until the window opens again, also what 
 | `terminal.integrated.persistentSessionReviveProcess` | `onExit` | `onExitAndWindowClose` also brings back the terminals of a window that you closed while others were open. `never` brings back none after their shells ended |
 | `terminal.integrated.persistentSessionScrollback` | `100` | How many lines above the screen come back |
 
-### Take a shell to another window
+## Give a terminal its own window
+
+**New Terminal Window** (Ctrl+Shift+Alt+`) in the **Terminal** menu opens a window with nothing but a new shell. Move the mouse to its upper right corner for two pale buttons: one brings the tabs, the other keeps the window above all others on Windows.
+
+**Move Terminal into New Window** does this for a terminal that you have, with everything that runs in it. It is also in the menu of the list of terminals. Or drag the tab of a terminal in the editor area out of the window.
+
+Such a window can have several terminals:
+
+- Split the terminal, or drag another one onto the window. At an edge it goes beside the others, and on the tabs it becomes one of them.
+- The commands for tabs and editor groups work there as in the main window.
+- Drag a tab back into the main window to have it there again as an editor. **Move Terminal into Panel** puts it into the panel.
+
+Closing the window stops its shells. A terminal in which a program still runs goes to the main window instead. After a restart, the window is there again with its groups, and [each terminal has its text](#terminals-that-come-back).
+
+Links to files, the Command Palette and the views open in the main window.
+
+### Take a shell to a window of another folder
 
 **Terminal: Detach Session** takes the terminal out of its window. The shell goes on, with the program in it. **Terminal: Attach to Session** shows a list of such shells in any window and puts the chosen one there. Shells that nobody takes back end with the app.
 

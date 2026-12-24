@@ -275,7 +275,12 @@ impl Workbench {
             return;
         }
         let ids = self.terminals_with(id);
-        if ids.len() > 1 && matches!(name, "split" | "editor" | "unsplit" | "sizeToContentWidth") {
+        if ids.len() > 1
+            && matches!(
+                name,
+                "split" | "editor" | "window" | "unsplit" | "sizeToContentWidth"
+            )
+        {
             self.terminals.list.chosen.only(id);
             for id in ids {
                 self.terminal_tab_action(&ListAction(id, name), w, cx);
@@ -295,6 +300,7 @@ impl Workbench {
                 self.terminals.layout.selected = Some(id);
                 self.terminal_to_editor(w, cx);
             }
+            "window" => self.terminal_to_new_window(id, false, w, cx),
             "kill" => self.kill_terminals(ids, w, cx),
             "join" => self.gather_terminals(&ids, w, cx),
             "sizeToContentWidth" => {
@@ -331,6 +337,7 @@ impl Workbench {
         let menu = NativeMenu::new()
             .menu("Split Terminal", run("split"))
             .menu_with_disabled("Move Terminal into Editor Area", fixed, run("editor"))
+            .menu_with_disabled("Move Terminal into New Window", fixed, run("window"))
             .separator()
             .menu_with_disabled("Rename...", several, run("rename"))
             .menu("Change Icon...", run("changeIcon"))

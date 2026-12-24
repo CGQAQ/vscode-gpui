@@ -352,7 +352,7 @@ impl Keys {
             chosen_repositories: wb.choice_context(),
             repository_rows: wb.changes.together.folds(),
             graph: wb.graph_facts(),
-            last_group: wb.groups.focused() + 1 == wb.groups.grid_len(),
+            last_group: wb.groups.focused() + 1 == wb.groups.grid().end,
             navigation: (wb.find_context(window, cx))
                 .chain(wb.navigation_context())
                 .chain(wb.part_context(window, cx))

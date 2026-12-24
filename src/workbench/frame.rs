@@ -263,7 +263,7 @@ impl Workbench {
 
     pub(super) fn sync_title(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.frame.edge.sync(self.frame.border, w, cx);
-        let title = self.window_title(self.active, w, cx);
+        let title = self.seen_from(groups::MAIN, |app| app.window_title(app.active, w, cx));
         if self.frame.title != title {
             w.set_window_title(&title);
             self.frame.title = title;

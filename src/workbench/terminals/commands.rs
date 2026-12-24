@@ -308,6 +308,7 @@ impl Workbench {
                 .current_terminal()
                 .is_some_and(|term| term.read(cx).has_selection()),
             "pasteSelection" => !cfg!(any(target_os = "linux", target_os = "freebsd")),
+            "moveIntoNewWindow" => self.current_terminal_id().is_none(),
             name => bound_only(name) || self.terminal_tool_hidden(name, cx),
         }
     }
@@ -441,6 +442,12 @@ impl Workbench {
                 _ if self.tabs.get(self.active).is_none() => {}
                 _ => self.message("warn", "Only files on disk can be run in the terminal", cx),
             },
+            "newInNewWindow" => self.new_shell_at(Destination::Window, w, cx),
+            "moveIntoNewWindow" => {
+                if let Some(id) = self.current_terminal_id() {
+                    self.terminal_to_new_window(id, false, w, cx);
+                }
+            }
             "runRecentCommand" => self.pick_recent_command(w, cx),
             "goToRecentDirectory" => self.pick_recent_folder(w, cx),
             "clearPreviousSessionHistory" => {

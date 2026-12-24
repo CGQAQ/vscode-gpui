@@ -143,7 +143,7 @@ impl Workbench {
     fn check_folder_edit(&self, cx: &gpui::App) -> Result<()> {
         self.check_folder_change()?;
         ensure!(
-            !self.detached.busy(),
+            !self.detached.busy() && !self.auxiliary.busy(),
             "Close the other editor windows before changing workspace folders."
         );
         ensure!(

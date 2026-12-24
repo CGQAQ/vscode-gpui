@@ -60,6 +60,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // The main window owns all shells, wherever they appear.
+        let from = start.map(Path::to_owned);
+        let panel = matches!(place, Destination::Panel(_));
+        let there = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            app.start_shell(index, place, from.as_deref(), w, cx);
+        };
+        if self.in_main(panel, w, cx, there) {
+            return;
+        }
         if let Err(e) = self.launch_shell(index, place, None, start, w, cx) {
             self.message("error", format!("Could not start terminal. {e}"), cx);
         }

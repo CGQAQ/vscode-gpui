@@ -23,7 +23,8 @@ impl Slot {
             group,
             index: tabs.iter().position(|&i| i == ix)?,
             pinned: groups.is_pinned(ix),
-            layout: (groups.split() && tabs.len() == 1).then(|| groups.layout.clone()),
+            layout: (groups.split() && tabs.len() == 1 && groups.grid().contains(&group))
+                .then(|| groups.layout.clone()),
         })
     }
 
@@ -31,7 +32,7 @@ impl Slot {
         if let Some(layout) = self.layout {
             groups.restore_split(ix, self.group, layout);
         }
-        let group = self.group.min(groups.grid_len() - 1);
+        let group = self.group.min(groups.groups_in(groups::MAIN).end - 1);
         groups.set_pinned(ix, self.pinned);
         // insert_at takes a gap before removing the source tab.
         let strip = groups.indices(group);

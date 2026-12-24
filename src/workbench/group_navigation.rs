@@ -79,12 +79,7 @@ impl Workbench {
         }
         let focused = self.groups.focused();
         let extent = self.group_extent(w);
-        let recent = self.groups.recent_groups();
-        let neighbor = |dir, wrap| {
-            self.groups
-                .layout
-                .directional_neighbor(focused, extent, dir, wrap, &recent)
-        };
+        let neighbor = |dir, wrap| self.groups.toward(focused, extent, dir, wrap);
         match directional(id) {
             Some(Navigation::Focus(dir, wrap)) => {
                 self.focus_group_at(neighbor(dir, wrap).unwrap_or(focused), w, cx);

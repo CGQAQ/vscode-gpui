@@ -19,6 +19,7 @@ pub(super) mod shell;
 mod window;
 use super::placement::Placement;
 pub(super) use commands::*;
+pub(super) use dragging::{DRAG_OPENS, opens_window};
 pub(super) use placement::{Part, Saved};
 use shell::Shell;
 
@@ -105,6 +106,10 @@ impl State {
 
     pub(super) fn active(&self) -> bool {
         self.focused().is_some()
+    }
+
+    pub(super) fn placements(&self) -> impl Iterator<Item = &Placement> {
+        self.windows.iter().map(|peer| &peer.placement)
     }
 
     /// The window that has the keyboard.
@@ -555,8 +560,13 @@ impl Workbench {
         last.is_none_or(|id| self.reattach(id, focus, w, cx))
     }
 
-    fn report_focus(&self, w: &Window) {
-        let focused = w.is_window_active() || self.detached.active();
+    /// Whether any window of this workbench has the keyboard.
+    pub(super) fn is_in_use(&self, w: &Window) -> bool {
+        w.is_window_active() || self.detached.active() || self.auxiliary.active()
+    }
+
+    pub(super) fn report_focus(&self, w: &Window) {
+        let focused = self.is_in_use(w);
         self.send(json!({"type":"windowState","focused":focused}));
     }
 }

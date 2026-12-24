@@ -807,7 +807,9 @@ pub(crate) fn run(cx: &mut App) {
         let launch = terminal_pictures_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
-    if std::env::var_os("CODE_GPUI_TERMINAL_TOOLS_PROBE").is_some() {
+    if std::env::var_os("CODE_GPUI_TERMINAL_TOOLS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_TERMINAL_WINDOWS_PROBE").is_some()
+    {
         let launch = terminal_tools_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
@@ -2518,6 +2520,8 @@ mod terminal_start_probe;
 pub(super) mod terminal_suggest_probe;
 #[path = "smoke/terminal_tools.rs"]
 mod terminal_tools_probe;
+#[path = "smoke/terminal_windows.rs"]
+mod terminal_windows_probe;
 #[path = "smoke/test_commands.rs"]
 mod test_commands_probe;
 #[path = "smoke/test_results.rs"]
@@ -3664,6 +3668,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_TOOLS_PROBE").is_some() {
         terminal_tools_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TERMINAL_WINDOWS_PROBE").is_some() {
+        terminal_windows_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_LINKS_PROBE").is_some() {
@@ -13306,9 +13314,12 @@ async fn exercise(
     };
     view.read_with(cx, |a, _| a.execute("uiTest.pick"));
     wait_for!(|a: &Workbench, cx: &App| selected_picks(a, cx) == [0, 3]);
+    // No row is active before a key goes there.
+    key(cx, "down");
     key(cx, "space");
     key(cx, "b");
     wait_for!(|a: &Workbench, _: &App| a.choices.len() == 1 && a.choices[0].title == "Beta");
+    key(cx, "down");
     key(cx, "space");
     wait_for!(|a: &Workbench, cx: &App| selected_picks(a, cx) == [2, 3]);
     draw(cx, "quick-pick-many");

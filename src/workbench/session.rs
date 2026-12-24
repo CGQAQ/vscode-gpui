@@ -11,6 +11,7 @@ use std::{
 };
 
 mod migration;
+mod others;
 mod working_sets;
 pub(super) use migration::SessionMove;
 pub(super) use working_sets::WorkingSets;
@@ -194,6 +195,13 @@ struct Snapshot {
     empty_groups: Vec<usize>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     locked_groups: Vec<usize>,
+    /// Editors in other windows.
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "others::read"
+    )]
+    windows: Vec<others::Saved>,
     #[serde(default)]
     maximized: bool,
     #[serde(default)]
@@ -666,11 +674,12 @@ impl Workbench {
         let unsaved = (above.into_iter().flatten())
             .filter(|&&ix| self.unsaved_document(ix))
             .collect::<Vec<_>>();
-        let (panes, recent_editors) = (0..self.groups.grid_len())
+        let main = self.groups.main_plan();
+        let (panes, recent_editors) = (main.groups.clone())
             .map(|group| {
                 let mut next = 0;
                 let own = self.groups.indices(group).iter();
-                let unsaved = unsaved.iter().filter(|_| group == self.groups.main());
+                let unsaved = unsaved.iter().filter(|_| group == main.focused);
                 let pane = own
                     .chain(unsaved.copied())
                     .enumerate()
@@ -729,16 +738,11 @@ impl Workbench {
                                 ..Default::default()
                             });
                         }
-                        if let Tab::Terminal(page) = tab {
-                            let shell = page.shell()?;
+                        if let Tab::Terminal(_) = tab {
+                            let entry = self.saved_terminal(group, slot, ix)?;
                             slots[ix] = Some(next);
                             next += 1;
-                            return Some(Entry {
-                                terminal: Some(shell),
-                                selected: self.groups.selected(group) == Some(ix),
-                                pinned: slot < self.groups.pinned_count(group),
-                                ..Default::default()
-                            });
+                            return Some(entry);
                         }
                         let shown = if inner { own } else { ix };
                         let model = self.model_index(shown).unwrap_or(shown);
@@ -803,14 +807,15 @@ impl Workbench {
             webviews: self.webview_drafts(),
             panes,
             recent_editors,
-            recent_groups: self.groups.recent_groups(),
-            empty_groups: self.groups.reserved_empty_groups(),
-            locked_groups: self.groups.locked_groups(),
-            maximized: self.groups.maximized(),
-            layout: Some(self.groups.layout.clone()),
-            focused: self.groups.main(),
-            split: self.groups.layout.root().1,
-            stacked: self.groups.root_stacked(),
+            recent_groups: main.recent,
+            empty_groups: main.empty,
+            locked_groups: main.locked,
+            windows: self.saved_windows(),
+            maximized: main.maximized,
+            focused: main.focused,
+            split: main.layout.root().1,
+            layout: Some(main.layout),
+            stacked: main.stacked,
             closed_editors: self.closed_editors.snapshot(),
             recent_files: self.quick.opened.files(),
             suggestions: self.completion.memory.clone(),
@@ -1004,6 +1009,9 @@ impl Workbench {
         // Another folder may have moved some of these since.
         self.rearrange_views(w, cx);
         self.restore_editors(editors, vec![], w, cx);
+        if self.settings.get("workbench.editor.restoreEditors", "") != false {
+            self.restore_windows(state.windows, w, cx);
+        }
         self.panel_placement.maximized = maximized;
         if self.panel_maximized() {
             self.focus_editor(w, cx);
@@ -2175,6 +2183,7 @@ mod tests {
 
     pub(super) fn dirty_snapshot() -> Snapshot {
         Snapshot {
+            windows: vec![],
             named_layout: Default::default(),
             webviews: vec![WebviewDraft {
                 id: "panel".into(),

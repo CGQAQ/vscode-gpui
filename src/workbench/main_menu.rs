@@ -579,6 +579,7 @@ fn run() -> Menu {
 fn terminal() -> Menu {
     Menu::new(locale::menu("Terminal")).items([
         item("New Terminal", "terminalNew"),
+        item("New Terminal Window", auxiliary::NEW_TERMINAL),
         item("Split Terminal", "workbench.action.terminal.split"),
         item("New Terminal with Profile…", "terminalProfile"),
         item("New Terminal in Editor Area", terminals::editor::NEW),

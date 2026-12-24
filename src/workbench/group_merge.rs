@@ -20,15 +20,9 @@ impl Workbench {
             LOCK | UNLOCK => self.lock_group(group, id == LOCK, cx),
             TOGGLE => self.lock_group(group, !self.groups.locked(group), cx),
             JOIN => {
-                let target = [Right, Down, Left, Up].into_iter().find_map(|side| {
-                    self.groups.layout.directional_neighbor(
-                        group,
-                        self.group_extent(w),
-                        side,
-                        false,
-                        &self.groups.recent_groups(),
-                    )
-                });
+                let target = [Right, Down, Left, Up]
+                    .into_iter()
+                    .find_map(|side| self.groups.toward(group, self.group_extent(w), side, false));
                 if let Some(target) = target {
                     self.merge_group(group, target, w, cx);
                 }

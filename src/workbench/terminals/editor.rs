@@ -48,13 +48,18 @@ impl Workbench {
         Some(&self.terminals.panes.get(&page.id)?.terminal)
     }
 
-    pub(super) fn editor_index_for_terminal(&self, id: Id) -> Option<usize> {
+    /// Those of the panel and of editors.
+    pub(in crate::workbench) fn all_terminals(&self) -> Vec<Id> {
+        self.terminals.panes.keys().copied().collect()
+    }
+
+    pub(in crate::workbench) fn editor_index_for_terminal(&self, id: Id) -> Option<usize> {
         self.tabs
             .iter()
             .position(|tab| matches!(tab, Tab::Terminal(page) if page.id == id))
     }
 
-    fn active_terminal_editor(&self) -> Option<Id> {
+    pub(super) fn active_terminal_editor(&self) -> Option<Id> {
         let Tab::Terminal(page) = self.tabs.get(self.active)? else {
             return None;
         };
@@ -71,36 +76,66 @@ impl Workbench {
         let told = cx.observe(term, |app, term, cx| app.keep_history(&term, cx));
         let focus = term.focus_handle(cx);
         let focused = cx.on_focus(&focus.clone(), w, move |app, w, cx| {
-            // A command may select a different view before this callback runs.
-            if !focus.is_focused(w) {
-                return;
-            }
-            if let Some(ix) = app.editor_index_for_terminal(id) {
-                if !app.groups.visible(ix) {
-                    return;
-                }
-                if app.active != ix {
-                    app.activate(ix, w, cx);
-                }
-                app.terminals.panel_focused = false;
-            } else if app.tab_open(Bottom::Terminal)
-                && app
-                    .terminals
-                    .layout
-                    .visible()
-                    .iter()
-                    .any(|slot| slot.id == id)
-            {
-                app.terminals.layout.selected = Some(id);
-                app.terminals.panel_focused = true;
-            } else {
-                return;
-            }
-            app.sync_terminal_selection();
-            cx.notify();
+            app.terminal_focused(id, &focus, w, cx);
         });
-        let served = self.serve_terminal(id, term, w, cx);
+        let served = self.serve_terminal(id, term, cx);
         gpui::Subscription::join(served, gpui::Subscription::join(focused, told))
+    }
+
+    fn terminal_focused(
+        &mut self,
+        id: Id,
+        focus: &gpui::FocusHandle,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A command may select a different view before this runs.
+        if !focus.is_focused(w) {
+            return;
+        }
+        if let Some(ix) = self.editor_index_for_terminal(id) {
+            if !self.groups.visible(ix) {
+                return;
+            }
+            if self.active != ix {
+                self.activate(ix, w, cx);
+            }
+            self.terminals.panel_focused = false;
+        } else if self.tab_open(Bottom::Terminal)
+            && self
+                .terminals
+                .layout
+                .visible()
+                .iter()
+                .any(|slot| slot.id == id)
+        {
+            self.terminals.layout.selected = Some(id);
+            self.terminals.panel_focused = true;
+        } else {
+            return;
+        }
+        self.sync_terminal_selection();
+        cx.notify();
+    }
+
+    /// A terminal appears in another window, or in the main one again. None if
+    /// that window is busy.
+    pub(in crate::workbench) fn enter_terminal(
+        &self,
+        id: Id,
+        window: gpui::AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Subscription> {
+        let term = self.terminals.panes.get(&id)?.terminal.clone();
+        let app = cx.weak_entity();
+        let entered = window.update(cx, |_, w, cx| {
+            term.update(cx, |term, cx| term.move_in(w, cx));
+            let focus = term.focus_handle(cx);
+            w.on_focus_in(&focus.clone(), cx, move |w, cx| {
+                let _ = app.update(cx, |app, cx| app.terminal_focused(id, &focus, w, cx));
+            })
+        });
+        entered.ok()
     }
 
     // Both presentations may be visible while the picker temporarily owns
@@ -199,10 +234,7 @@ impl Workbench {
             self.message("info", "Task and debug terminals stay in the panel.", cx);
             return;
         }
-        self.terminals.layout.remove(id);
-        if self.terminals.layout.selected.is_none() && self.hides_empty_panel() {
-            self.lower_tab(Bottom::Terminal);
-        }
+        self.leave_panel(id);
         self.open_terminal_editor(
             id,
             host::Placement {
@@ -214,6 +246,27 @@ impl Workbench {
         );
     }
 
+    fn leave_panel(&mut self, id: Id) {
+        self.terminals.layout.remove(id);
+        if self.terminals.layout.selected.is_none() && self.hides_empty_panel() {
+            self.lower_tab(Bottom::Terminal);
+        }
+    }
+
+    /// The new tab of a terminal, which leaves the panel. Some have to stay.
+    pub(in crate::workbench) fn take_from_panel(
+        &mut self,
+        id: Id,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        if self.terminals.panes.get(&id)?.panel_only {
+            self.message("info", "Task and debug terminals stay in the panel.", cx);
+            return None;
+        }
+        self.leave_panel(id);
+        self.add_terminal_editor(id)
+    }
+
     pub(in crate::workbench) fn terminal_to_panel(
         &mut self,
         ix: usize,
@@ -223,11 +276,19 @@ impl Workbench {
         let Some(Tab::Terminal(page)) = self.tabs.get(ix) else {
             return;
         };
+        let id = page.id;
+        let there = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            if let Some(ix) = app.editor_index_for_terminal(id) {
+                app.terminal_to_panel(ix, w, cx);
+            }
+        };
+        if self.in_main(true, w, cx, there) {
+            return;
+        }
         if self.tab_open(Bottom::Tasks) && self.tasks.reviewing().is_some() {
             self.message("info", "Finish reviewing the task first.", cx);
             return;
         }
-        let id = page.id;
         // Attach before dropping the tab, so discard_terminal_editor can
         // distinguish a move from a close without a second ownership flag.
         self.terminals.layout.open(id, None);

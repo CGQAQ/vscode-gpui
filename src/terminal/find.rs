@@ -68,6 +68,21 @@ impl Find {
 }
 
 impl Terminal {
+    /// The field belongs to the window where it was made, so another one needs
+    /// another field.
+    pub(super) fn renew_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(old) = self.find.take() else {
+            return;
+        };
+        let text = old.query.read(cx).value();
+        let new = Find::new(window, cx);
+        (new.query).update(cx, |query, cx| query.set_value(text, window, cx));
+        self.find = Some(Find {
+            query: new.query,
+            ..old
+        });
+    }
+
     pub fn owns_focus(&self, window: &Window, cx: &App) -> bool {
         self.focus.is_focused(window)
             || self

@@ -169,6 +169,12 @@ impl Terminal {
         cx.on_blur(focus, window, |this, _, cx| this.dismiss_suggestions(cx))
             .detach();
     }
+
+    /// It moves to another window. The field to find text stays open.
+    pub fn move_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.enter(window, cx);
+        self.renew_find(window, cx);
+    }
 }
 
 #[cfg(test)]

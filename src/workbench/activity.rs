@@ -84,10 +84,11 @@ impl Workbench {
         cx.observe_window_activation(window, |app, w, cx| {
             if w.is_window_active() {
                 app.sync_blame(true, cx);
+                app.main_window_activated(w, cx);
             } else {
                 app.selection_input.clear();
             }
-            app.send(json!({"type":"windowState","focused":w.is_window_active() || app.detached.active()}));
+            app.send(json!({"type":"windowState","focused":app.is_in_use(w)}));
         })
         .detach();
         self.note_activity(cx);

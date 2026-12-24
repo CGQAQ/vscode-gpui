@@ -107,13 +107,13 @@ impl Workbench {
         value.as_str().and_then(theme::rgba).unwrap_or(0xff0000ff)
     }
 
-    pub(super) fn toggle_screencast(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn toggle_screencast(&mut self, cx: &mut Context<Self>) {
         let on = !self.developer.cast.on;
         self.developer.cast = Cast {
             on,
             ..Default::default()
         };
-        self.watch_keys(w, cx);
+        self.watch_keys(cx);
         cx.notify();
     }
 

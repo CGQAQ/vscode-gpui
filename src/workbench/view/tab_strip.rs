@@ -213,7 +213,7 @@ impl Workbench {
                 self.other_tools(tools, group, width, cx)
             };
         }
-        bar = bar.child(tools);
+        bar = bar.child(tools.children(self.window_tools(group, cx)));
         col()
             .flex_shrink_0()
             .bg(rgb(back))

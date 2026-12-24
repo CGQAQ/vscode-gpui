@@ -32,12 +32,15 @@ fn stays(count: usize) -> String {
     } else {
         format!("{count} editors stay")
     };
-    format!("{what} here. Only text files can open in another window.")
+    format!("{what} here. Only text files and terminals can open in another window.")
 }
 
 impl Workbench {
     pub(in crate::workbench) fn window_command_hidden(&self, id: &str) -> bool {
-        needs_window(id) && self.detached.windows.is_empty()
+        match id {
+            FOCUS | RETURN => self.detached.windows.is_empty(),
+            _ => needs_window(id) && self.detached.windows.is_empty() && !self.auxiliary.busy(),
+        }
     }
 
     pub(in crate::workbench) fn window_editor(
@@ -47,6 +50,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.roaming_command(id, ix, w, cx) {
+            return;
+        }
         match id {
             FOCUS => self.focus_editor_window(ix, cx),
             MOVE if self.detached_tab(ix) => self.focus_editor_window(ix, cx),
@@ -115,7 +121,7 @@ impl Workbench {
             .filter(|&ix| copy || !self.detaching_tab(ix))
             .collect();
         let mut wanted = Vec::new();
-        let mut reason = "Only text files can open in another window.";
+        let mut reason = "Only text files and terminals can open in another window.";
         for &ix in &tabs {
             match self.wanted(ix, copy, cx) {
                 Ok(one) => wanted.push(Wanted {

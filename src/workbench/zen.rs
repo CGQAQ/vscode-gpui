@@ -54,6 +54,9 @@ impl Workbench {
     }
 
     pub(super) fn tab_mode(&self) -> &'static str {
+        if self.groups.is_compact(self.groups.front_window()) {
+            return "none";
+        }
         let mode = self.settings.get(
             if self.zen_active() {
                 "zenMode.showTabs"

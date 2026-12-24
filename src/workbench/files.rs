@@ -34,6 +34,9 @@ impl Workbench {
         }
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focus_elsewhere(window, cx) {
+            return;
+        }
         if self.panel_maximized() && !self.groups.above_focused() {
             return self.focus_maximized(window, cx);
         }
@@ -112,6 +115,13 @@ impl Workbench {
         }
     }
     pub(super) fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        debug_assert!(
+            !self.groups.looking(),
+            "an editor opens while a window is drawn"
+        );
+        if self.activate_elsewhere(ix, window, cx) {
+            return;
+        }
         self.walk = None;
         if !self.stays_above(ix) {
             self.reveal_editors();

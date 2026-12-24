@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.578.0
+
+**New Terminal Window** (Ctrl+Shift+Alt+`) opens a window with nothing but a new terminal. **Move Terminal into New Window** does
+  it for one that you have, with everything that runs in it.
+
+Drag the tab of a terminal out of the window for a window of its own, and from there into any other window.
+
+A window with terminals can have several tabs and editor groups. Tabs, splits, sizes, focus and the list of Ctrl+Tab work as in
+  the main window.
+
+Closing such a window stops its idle shells. A terminal in which a program runs goes to the main window.
+
+These windows come back after a reload and a restart, with their groups and with the text of their terminals.
+
 ## 0.577.0
 
 **One key can run several commands.** Use `runCommands` in `keybindings.json` with a list of commands and their arguments. Each one starts when the one before it is done, also for commands of extensions. If one fails, the rest doesn't run and a message says why. Extensions can run `runCommands` too.

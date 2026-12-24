@@ -20,7 +20,7 @@ exports.activate = context => {
     commands.registerCommand('test.completionStats', () => message(JSON.stringify({ resolved, accepted }))),
     commands.registerCommand('test.completionAccepted', async ({ name }) => {
       accepted++;
-      await message('Completion accepted ' + name);
+      message('Completion accepted ' + name);
       await suggest();
     }),
     languages.registerCompletionItemProvider('javascript', {

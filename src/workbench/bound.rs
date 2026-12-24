@@ -40,7 +40,7 @@ fn places<W: Copy + PartialEq>(started: Option<W>, main: Option<W>) -> impl Iter
     started.into_iter().chain(main)
 }
 
-fn enter<T: 'static, C: AppContext, R>(
+pub(super) fn enter<T: 'static, C: AppContext, R>(
     entity: &Entity<T>,
     started: Option<AnyWindowHandle>,
     cx: &mut C,

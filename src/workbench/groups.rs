@@ -6,9 +6,11 @@ mod inner;
 mod movement;
 mod sizing;
 mod splitting;
+mod windows;
 
 use super::NO_EDITOR;
 use serde_json::{Value, json};
+pub(super) use windows::{MAIN, Sight};
 
 /// Groups change their numbers as others open and close. This one stays.
 #[derive(Clone, Copy, PartialEq)]
@@ -225,8 +227,16 @@ pub(super) struct Groups {
     recent: Vec<usize>,
     // The last pane is shown above the others and has no place in the layout.
     above: bool,
+    grids: windows::Grids,
     /// Editors inside of other tabs, with the tab around them.
     inner: Vec<[usize; 2]>,
+}
+
+fn root_stacked(layout: &Layout, single: bool, wrapped: bool) -> bool {
+    match layout {
+        Layout::Leaf => single,
+        Layout::Split { stacked, .. } => *stacked ^ wrapped,
+    }
 }
 
 impl Default for Groups {
@@ -249,6 +259,7 @@ impl Default for Groups {
             focused: 0,
             recent: Vec::new(),
             above: false,
+            grids: Default::default(),
             inner: Vec::new(),
         }
     }
@@ -284,12 +295,10 @@ impl Groups {
     }
 
     pub(super) fn root_stacked(&self) -> bool {
-        match &self.layout {
-            Layout::Leaf => self.single_stacked,
-            Layout::Split { stacked, .. } => *stacked ^ self.wrapped_root,
-        }
+        root_stacked(&self.layout, self.single_stacked, self.wrapped_root)
     }
 
+    #[cfg(any(test, feature = "smoke"))]
     pub(super) fn reserved_empty_groups(&self) -> Vec<usize> {
         self.panes
             .iter()
@@ -310,6 +319,7 @@ impl Groups {
     // The new index has never belonged to a group. Insert it directly so
     // no temporary source pane entry can affect focus or close history.
     pub(super) fn insert_copy(&mut self, ix: usize, group: usize, slot: usize, pinned: bool) {
+        self.changes();
         let pane = &mut self.panes[group];
         pane.reserved = false;
         let slot = pane.insert(ix, slot, pinned);
@@ -387,7 +397,7 @@ impl Groups {
 
     /// A single group is never locked, or nothing could open.
     pub(super) fn locked(&self, group: usize) -> bool {
-        self.split() && self.panes.get(group).is_some_and(|pane| pane.locked)
+        self.beside(group) > 1 && self.panes.get(group).is_some_and(|pane| pane.locked)
     }
 
     pub(super) fn locked_focus(&self) -> bool {
@@ -395,13 +405,14 @@ impl Groups {
     }
 
     pub(super) fn set_locked(&mut self, group: usize, locked: bool) {
+        self.changes();
         if let Some(pane) = self.panes.get_mut(group) {
             pane.locked = locked;
         }
     }
 
     pub(super) fn locked_groups(&self) -> Vec<usize> {
-        (0..self.grid_len())
+        (0..self.columns())
             .filter(|&group| self.panes[group].locked)
             .collect()
     }
@@ -409,6 +420,11 @@ impl Groups {
     /// Add an empty group without focusing it. It disappears again if no
     /// editor opens there.
     pub(super) fn add_placeholder(&mut self, after: usize, down: bool) -> usize {
+        self.changes();
+        if self.shares() {
+            self.alone(after, false, |g, after| g.add_placeholder(after, down));
+            return after + 1;
+        }
         let above = self.above_focused();
         self.insert_pane(after, down, Pane::default());
         if self.focused > after && !above {
@@ -444,6 +460,7 @@ impl Groups {
     }
 
     pub(super) fn set_pinned(&mut self, ix: usize, pinned: bool) {
+        self.changes();
         let Some((g, pos)) = self.locate(ix) else {
             return;
         };
@@ -459,6 +476,10 @@ impl Groups {
     }
 
     fn insert_pane(&mut self, after: usize, stacked: bool, pane: Pane) {
+        self.changes();
+        if self.shares() {
+            return self.alone(after, false, |g, after| g.insert_pane(after, stacked, pane));
+        }
         self.reset_sizing();
         self.layout.insert_group(after, stacked, true, self.sizing);
         let above = self.above_focused();
@@ -467,10 +488,14 @@ impl Groups {
     }
 
     pub(super) fn split_tab(&mut self, ix: usize, stacked: bool) -> bool {
+        self.changes();
         let ix = self.outer(ix);
         let Some((from, pos)) = self.locate(ix) else {
             return false;
         };
+        if self.shares() {
+            return self.alone(from, true, |g, _| g.split_tab(ix, stacked));
+        }
         if self.is_above(from) || self.close_empty_groups && self.indices(from).len() < 2 {
             return false;
         }
@@ -516,8 +541,9 @@ impl Groups {
         if len.checked_sub(1) != Some(ix) || self.known() != ix {
             return;
         }
-        let slot = self.open_slot(self.focused);
-        let pane = &mut self.panes[self.focused];
+        let group = self.landing();
+        let slot = self.open_slot(group);
+        let pane = &mut self.panes[group];
         let inserted = pane.insert(ix, slot, false);
         pane.add_inactive(ix);
         if pane.indices.len() > 1 && inserted <= pane.selected {
@@ -526,6 +552,7 @@ impl Groups {
     }
 
     fn append_missing(&mut self, len: usize, background: bool) {
+        self.changes();
         let mut known = self.known();
         if len < known {
             // A reset without individual remove notifications loses tab identity.
@@ -543,6 +570,8 @@ impl Groups {
         }
         let target = if self.above_focused() {
             self.main()
+        } else if self.landing() != self.focused {
+            self.landing()
         } else if background && self.selected(self.focused).is_none() {
             let recent = self.recent_groups();
             recent
@@ -582,8 +611,16 @@ impl Groups {
     }
 
     fn collapse_empty(&mut self, group: usize) {
+        self.changes();
         if self.is_above(group) {
             self.drop_above();
+        } else if self.shares() && self.beside(group) == 1 {
+            // A window goes with its last group.
+            if self.indices(group).is_empty() {
+                self.remove_window(self.window_of(group));
+            }
+        } else if self.shares() {
+            self.alone(group, false, |g, group| g.collapse_empty(group));
         } else if self.split() && self.indices(group).is_empty() {
             self.reset_sizing();
             self.single_stacked = self.root_stacked();
@@ -612,6 +649,7 @@ impl Groups {
     }
 
     fn take_tab(&mut self, group: usize, pos: usize) {
+        self.changes();
         let pane = &mut self.panes[group];
         pane.depart(pos, self.focus_recent);
         if !self.close_empty_groups && pane.indices.is_empty() {
@@ -627,8 +665,16 @@ impl Groups {
             self.drop_above();
             return;
         }
-        if !self.close_empty_groups {
+        if !self.close_empty_groups && !self.is_compact(self.window_of(group)) {
             return;
+        }
+        if self.shares() && self.beside(group) == 1 {
+            return self.collapse_empty(group);
+        }
+        if self.shares() {
+            return self.alone(group, false, |g, group| {
+                g.close_after_departure(group, preserve_empty_focus);
+            });
         }
         self.collapse_empty(group);
         while self.split()
@@ -652,6 +698,13 @@ impl Groups {
     }
 
     pub(super) fn close_empty(&mut self, group: usize) -> bool {
+        self.changes();
+        if self.shares() && group < self.columns() {
+            if self.beside(group) == 1 && self.indices(group).is_empty() {
+                return self.remove_window(self.window_of(group));
+            }
+            return self.alone(group, false, |g, group| g.close_empty(group));
+        }
         if group >= self.grid_len() || !self.split() || !self.indices(group).is_empty() {
             return false;
         }
@@ -662,6 +715,7 @@ impl Groups {
     // Keep visit order independent from pinning, drag-and-drop and layout.
     // Only a foreground activation counts. Syncing a hidden model does not.
     pub(super) fn visited(&mut self, ix: usize) {
+        self.changes();
         let ix = self.outer(ix);
         if self.recent.first() != Some(&ix) && self.locate(ix).is_some() {
             self.recent.retain(|entry| *entry != ix);
@@ -690,6 +744,7 @@ impl Groups {
     }
 
     pub(super) fn removed(&mut self, ix: usize) -> usize {
+        self.changes();
         let focused = &self.panes[self.focused];
         let preserve_empty_focus =
             !self.close_empty_groups || (focused.reserved && focused.indices.is_empty());
@@ -718,7 +773,11 @@ impl Groups {
         match column {
             0.. if (column as usize) < self.len() => Some(column as usize),
             0..=8 => None,
-            -2 | 0.. => self.layout.neighbor(self.main(), down),
+            -2 | 0.. => {
+                let first = self.grid().start;
+                let next = self.layout.neighbor(self.main() - first, down);
+                next.map(|group| group + first)
+            }
             _ => Some(self.focused),
         }
     }
@@ -734,8 +793,8 @@ impl Groups {
         let target = self.existing_column(column, down).unwrap_or_else(|| {
             if (0..=8).contains(&column) {
                 let target = column as usize;
-                while self.grid_len() <= target {
-                    self.insert_pane(self.grid_len() - 1, down, Pane::default());
+                while self.columns() <= target {
+                    self.insert_pane(self.columns() - 1, down, Pane::default());
                 }
                 target
             } else {
@@ -765,7 +824,8 @@ impl Groups {
         let Some((from, pos)) = self.locate(ix) else {
             return false;
         };
-        if group == self.grid_len() && (!self.close_empty_groups || self.indices(from).len() > 1) {
+        let end = self.grid().end;
+        if group == end && (!self.close_empty_groups || self.indices(from).len() > 1) {
             self.insert_pane(group - 1, false, Pane::default());
         }
         if from == group {
@@ -779,6 +839,7 @@ impl Groups {
     // Commands name the final tab index. Moving within a strip adopts the
     // destination's sticky state, while crossing groups preserves the pin.
     pub(super) fn move_active_to_group(&mut self, target: usize, slot: usize) -> bool {
+        self.changes();
         let Some(ix) = self.selected(self.focused) else {
             return false;
         };
@@ -797,13 +858,16 @@ impl Groups {
             -1 => return Some(self.focused),
             0.. if (column as usize) < self.len() => return Some(column as usize),
             0..=8 => (column as usize, down),
-            _ => (self.grid_len(), column == -2 && down),
+            _ => (self.grid().end, column == -2 && down),
         };
         if target >= 64 {
             return None;
         }
-        while self.grid_len() <= target {
-            self.insert_pane(self.grid_len() - 1, stacked, Pane::default());
+        if column == -2 || column > 8 {
+            self.insert_pane(target - 1, stacked, Pane::default());
+        }
+        while self.columns() <= target {
+            self.insert_pane(self.columns() - 1, stacked, Pane::default());
         }
         Some(target)
     }
@@ -854,6 +918,7 @@ impl Groups {
 
     // Slots are gaps in the strip before the source tab is removed.
     pub(super) fn insert_at(&mut self, ix: usize, group: usize, slot: usize) -> bool {
+        self.changes();
         let ix = self.outer(ix);
         let Some((from, pos)) = self.locate(ix) else {
             return false;
@@ -879,6 +944,15 @@ impl Groups {
     // Recreate a collapsed pane only when the surviving split tree is unchanged.
     // Never undo a layout edit made after the editor closed.
     pub(super) fn restore_split(&mut self, ix: usize, group: usize, layout: Layout) {
+        self.changes();
+        if self.shares() {
+            let first = self.grid().start;
+            return self.alone(self.main(), true, |g, _| {
+                if group >= first {
+                    g.restore_split(ix, group - first, layout);
+                }
+            });
+        }
         if group > self.grid_len() || layout.count() != self.grid_len() + 1 {
             return;
         }
@@ -911,6 +985,12 @@ impl Groups {
     // Reuse groups in grid order. Only surplus groups move their editors,
     // and only into the last surviving pane. A move promotes its previews.
     pub(super) fn apply_layout(&mut self, layout: Layout, root_stacked: bool) {
+        self.changes();
+        if self.shares() {
+            return self.alone(self.main(), true, |g, _| {
+                g.apply_layout(layout, root_stacked)
+            });
+        }
         let above = self.lift_above();
         self.reset_sizing();
         let count = layout.count();
@@ -954,9 +1034,20 @@ impl Groups {
     }
 
     /// Take every tab out of its group, to place all of them anew.
+    /// Other windows have to be opened again.
     pub(super) fn clear(&mut self) -> Vec<usize> {
+        self.changes();
+        let mut others = vec![];
+        for window in self.windows().skip(1).collect::<Vec<_>>() {
+            for group in self.groups_in(window) {
+                others.append(&mut std::mem::take(&mut self.panes[group]).indices);
+            }
+            self.remove_window(window);
+        }
         self.merge();
-        std::mem::take(&mut self.panes[0]).indices
+        let mut all = std::mem::take(&mut self.panes[0]).indices;
+        all.append(&mut others);
+        all
     }
 
     pub(super) fn snapshot(&self) -> Value {

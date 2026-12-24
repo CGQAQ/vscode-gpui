@@ -110,6 +110,11 @@ pub(super) struct Layout {
 }
 
 impl Layout {
+    /// Editors that have a window for themselves.
+    pub fn whole(size: [f32; 2]) -> Self {
+        Self::fit(Position::Bottom, false, [0.; 2], size, [0.; 2], [0.; 2])
+    }
+
     pub fn fit(
         position: Position,
         visible: bool,

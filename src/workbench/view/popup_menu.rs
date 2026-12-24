@@ -50,11 +50,13 @@ pub(in crate::workbench) fn sync(on: bool, w: &Window, cx: &mut App) -> Option<g
     )
 }
 
-/// The workbench that fills a window.
-pub(super) fn workbench_of(w: &Window, cx: &App) -> Option<WeakEntity<Workbench>> {
+/// The workbench of which a window shows the whole or a part.
+pub(in crate::workbench) fn workbench_of(w: &Window, cx: &App) -> Option<WeakEntity<Workbench>> {
     let root = w.root::<gpui_kit::base::Root>().flatten()?;
-    let view = root.read(cx).view().clone().downcast::<Workbench>().ok()?;
-    Some(view.downgrade())
+    match root.read(cx).view().clone().downcast::<Workbench>() {
+        Ok(view) => Some(view.downgrade()),
+        Err(view) => auxiliary::owner(view, cx),
+    }
 }
 
 /// What the open menu shows, line by line.

@@ -234,6 +234,7 @@ pub(super) async fn exercise(
     assert_eq!(part(cx), Some(Part::Primary));
 
     // The mouse moves and sizes the box.
+    run(cx, "notifications.clearAll");
     run(cx, "settings");
     let usual = frame(cx);
     let header = [usual.at[0] + 200., usual.at[1] + 12.];

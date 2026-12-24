@@ -254,6 +254,8 @@ impl Workbench {
                 "Move Terminal into Panel",
                 Box::new(TabAction::MoveTerminalToPanel(id.clone())),
             );
+            let action = TabAction::Window(id.clone(), detached::MOVE);
+            menu = menu.menu("Move into New Window", Box::new(action));
         }
         if self.detachable_file(ix) {
             let (title, command) = if self.detached_tab(ix) {
@@ -372,6 +374,22 @@ impl Workbench {
 
     pub(super) fn place_tab(
         &mut self,
+        ix: usize,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let quiet = placement.background || placement.preserve_focus;
+        let away = self.turn_to_main(ix);
+        let ix = self.place_tab_in_front(ix, placement, w, cx);
+        if let Some(tab) = away.filter(|_| quiet) {
+            self.turn_back(&tab);
+        }
+        ix
+    }
+
+    fn place_tab_in_front(
+        &mut self,
         mut ix: usize,
         mut placement: host::Placement,
         w: &mut Window,
@@ -412,7 +430,11 @@ impl Workbench {
                 .settings
                 .at(None, "workbench.editor.openSideBySideDirection", "")
                 == "down";
-            self.groups.place_column(ix, column, down);
+            if self.roams(ix) {
+                self.groups.place_column(ix, column, down);
+            } else {
+                (self.groups).in_main(|groups| groups.place_column(ix, column, down));
+            }
         }
         if self.detached_tab(ix) || placement.preview == Some(false) {
             self.groups.keep(ix);
@@ -525,6 +547,15 @@ impl Workbench {
     }
 
     pub(super) fn new_in_group(&mut self, group: usize, w: &mut Window, cx: &mut Context<Self>) {
+        if self.in_main(true, w, cx, move |app, w, cx| {
+            app.new_in_group(group, w, cx)
+        }) {
+            return;
+        }
+        let group = match self.groups.window_of(group) {
+            groups::MAIN => group,
+            _ => self.groups.chosen_in(groups::MAIN),
+        };
         self.untitled += 1;
         let ix = self.add_doc(None, Default::default(), w, cx);
         self.place_tab(
@@ -562,9 +593,12 @@ impl Workbench {
             return;
         }
         let focused = self.groups.focused();
-        let count = self.groups.grid_len();
+        let grid = self.groups.grid();
+        let count = grid.len();
+        // The first, last, next and previous one are in the same window. The
+        // numbers go through all windows.
         let target = match command {
-            "group.first" => Some(0),
+            "group.first" => Some(grid.start),
             "group.second" => Some(1),
             "group.third" => Some(2),
             "group.fourth" => Some(3),
@@ -573,18 +607,25 @@ impl Workbench {
             "group.seventh" => Some(6),
             "group.eighth" => Some(7),
             "group.ninth" => Some(8),
-            "group.last" => Some(count - 1),
-            "group.next" => Some((focused + 1) % count),
-            "group.previous" => Some((focused + count - 1) % count),
+            "group.last" => Some(grid.end - 1),
+            "group.next" => Some(match focused + 1 {
+                next if next < grid.end => next,
+                _ => grid.start,
+            }),
+            "group.previous" => match focused > grid.start {
+                true => Some(focused - 1),
+                false => Some(grid.end - 1),
+            },
             _ => None,
         };
         if let Some(group) = target {
-            if group == count {
+            if group == self.groups.columns() {
                 let stacked = self
                     .settings
                     .get("workbench.editor.openSideBySideDirection", "")
                     == "down";
-                self.groups.add_empty_after(count - 1, stacked);
+                self.groups.add_empty_after(grid.end - 1, stacked);
+                return self.focus_group_at(self.groups.focused(), w, cx);
             }
             self.focus_group_at(group, w, cx);
             return;
@@ -600,10 +641,11 @@ impl Workbench {
             }
             "group.join" => {
                 self.groups.merge();
-                self.focus_group_at(0, w, cx);
+                self.focus_group_at(self.groups.main(), w, cx);
             }
             "group.move" if self.groups.split() => {
-                self.groups.move_to(self.active, (focused + 1) % count);
+                let next = grid.start + (focused + 1 - grid.start) % count;
+                self.groups.move_to(self.active, next);
                 self.activate(self.active, w, cx);
             }
             "group.move" | "group.toggleLayout" => {

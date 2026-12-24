@@ -4,7 +4,7 @@ use super::opening::Look;
 use super::*;
 use gpui::{Modifiers, Pixels, Point};
 
-const OPENS: &str = "workbench.editor.dragToOpenWindow";
+pub(in crate::workbench) const DRAG_OPENS: &str = "workbench.editor.dragToOpenWindow";
 
 /// The top left corner of a new window, so that the pointer is on its title.
 const GRIP: [f32; 2] = [120., 17.];
@@ -24,7 +24,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !opens_window(self.settings.get(OPENS, ""), w.modifiers()) {
+        if !opens_window(self.settings.get(DRAG_OPENS, ""), w.modifiers()) {
             return;
         }
         // A tab that stands for an editor in another window stays.

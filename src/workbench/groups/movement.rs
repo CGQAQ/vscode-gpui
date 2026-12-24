@@ -14,7 +14,8 @@ impl Groups {
         self.panes[self.focused].last_focus = last + 1;
     }
 
-    pub(super) fn select_group(&mut self, group: usize) {
+    pub(in crate::workbench) fn select_group(&mut self, group: usize) {
+        self.changes();
         if group != self.focused {
             self.focus_group(group);
             self.record_group_focus();
@@ -22,14 +23,15 @@ impl Groups {
     }
 
     pub(in crate::workbench) fn recent_groups(&self) -> Vec<usize> {
-        let mut order: Vec<_> = (0..self.grid_len()).collect();
+        let mut order: Vec<_> = self.grid().collect();
         // A stable sort leaves never-focused groups in grid order.
         order.sort_by_key(|&group| Reverse(self.panes[group].last_focus));
         order
     }
 
     pub(in crate::workbench) fn focus_empty(&mut self, group: usize) -> bool {
-        if group >= self.grid_len() || !self.indices(group).is_empty() {
+        self.changes();
+        if group >= self.columns() || !self.indices(group).is_empty() {
             return false;
         }
         self.panes[group].reserved = true;
@@ -49,8 +51,12 @@ impl Groups {
     }
 
     pub(in crate::workbench) fn add_empty(&mut self, group: usize, direction: Direction) -> bool {
-        if group >= self.grid_len() || self.len() >= 64 {
+        self.changes();
+        if group >= self.columns() || self.len() >= 64 {
             return false;
+        }
+        if self.shares() {
+            return self.alone(group, true, |g, group| g.add_empty(group, direction));
         }
         self.reset_sizing();
         if self.indices(group).is_empty() {
@@ -77,6 +83,12 @@ impl Groups {
         direction: Direction,
     ) -> bool {
         let source = self.focused;
+        if self.shares() {
+            return self.grid().contains(&target)
+                && self.alone(target, true, |g, target| {
+                    g.move_focused_group(target, direction)
+                });
+        }
         if target >= self.grid_len() || source >= self.grid_len() || target == source {
             return false;
         }

@@ -102,7 +102,7 @@ impl Workbench {
         } else {
             self.log("[KeybindingService]: Keyboard shortcuts troubleshooting is off.".into());
         }
-        self.watch_keys(w, cx);
+        self.watch_keys(cx);
         cx.notify();
     }
 

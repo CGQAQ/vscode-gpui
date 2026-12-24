@@ -469,6 +469,7 @@ impl Workbench {
                 window,
                 cx,
             ),
+            Destination::Window => self.terminal_to_new_window(id, true, window, cx),
         }
     }
 

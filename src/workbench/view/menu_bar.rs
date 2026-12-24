@@ -440,7 +440,8 @@ impl Workbench {
             alt: true,
             ..Default::default()
         };
-        if self.menu_bar.menus.is_empty() {
+        // Only the main window has a menu bar.
+        if self.menu_bar.menus.is_empty() || self.auxiliary.has(w) {
             return;
         }
         if modifiers == only {
@@ -498,6 +499,7 @@ impl Workbench {
         };
         if stroke.modifiers != only
             || self.menu_bar.mode == Mode::Hidden
+            || self.auxiliary.has(w)
             || self.settings.get("window.enableMenuBarMnemonics", "") == false
             || (in_terminal(self, w, cx)
                 && self.settings.get("terminal.integrated.allowMnemonics", "") != true)

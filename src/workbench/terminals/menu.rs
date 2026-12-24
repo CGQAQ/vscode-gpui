@@ -8,10 +8,9 @@ impl Workbench {
         &self,
         id: Id,
         term: &Entity<Terminal>,
-        w: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::Subscription {
-        cx.subscribe_here(term, w, move |app, _, wish: &Wish, w, cx| match wish {
+        self.hear_terminal(id, term, cx, move |app, wish, w, cx| match wish {
             Wish::Menu(at) => menu_key::show("terminal", app.terminal_menu(id, cx), *at, w, cx),
             Wish::NoWarning => {
                 let key = "terminal.integrated.enableMultiLinePasteWarning";
@@ -70,6 +69,7 @@ impl Workbench {
         if !self.terminals.layout.contains(id) {
             menu = menu
                 .menu("New Terminal", run("terminalNew"))
+                .menu("New Terminal Window", run(auxiliary::NEW_TERMINAL))
                 .menu("Split Terminal", run("workbench.action.terminal.split"))
                 .separator();
         }

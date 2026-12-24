@@ -446,11 +446,7 @@ impl Workbench {
         };
         let focused = self.groups.focused();
         let extent = self.group_extent(w);
-        let recent = self.groups.recent_groups();
-        let group = |side| {
-            let layout = &self.groups.layout;
-            layout.directional_neighbor(focused, extent, side, false, &recent)
-        };
+        let group = |side| self.groups.toward(focused, extent, side, false);
         if from == Part::Editor
             && let Some(group) = group(side)
         {

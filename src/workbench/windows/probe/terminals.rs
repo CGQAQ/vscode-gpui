@@ -15,6 +15,7 @@ process.stdin.once('data', () => process.exit());";
 const RESTORED: &str = "History restored";
 const SPLIT: &str = "workbench.action.terminal.split";
 const TO_EDITOR: &str = "workbench.action.terminal.moveToEditor";
+const TO_WINDOW: &str = "workbench.action.terminal.moveIntoNewWindow";
 const DETACH: &str = "workbench.action.terminal.detachSession";
 const ATTACH: &str = "workbench.action.terminal.attachToSession";
 
@@ -377,6 +378,33 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
         let text = cx.update(|cx| text(&term, cx));
         assert_eq!(text.matches(RESTORED).count(), times, "{name}: {text}");
     }
+
+    // A window with a terminal comes back after a reload and a start.
+    let there = |cx: &mut AsyncApp, item: &Item| {
+        item.1.read_with(cx, |app, _| {
+            let windows = app.auxiliary_windows().into_iter();
+            windows.map(|found| found.groups).collect::<Vec<_>>()
+        })
+    };
+    let four = vec![vec![vec!["Four".to_owned()]]];
+    command(cx, &item, TO_WINDOW);
+    assert_eq!(there(cx, &item), four);
+    let term = named(cx, &item, "Four").1;
+    let old = pid(cx, &term);
+    let item = swap(cx, item, |cx, item| command(cx, item, RELOAD)).await;
+    assert_eq!(there(cx, &item), four);
+    assert_eq!(pid(cx, &term), old);
+    run(cx, &item, &term, "echo apart", "apart").await;
+    drop(term);
+    let item = again(cx, item).await;
+    assert_eq!(there(cx, &item), four);
+    let term = named(cx, &item, "Four").1;
+    assert_ne!(pid(cx, &term), old);
+    run(cx, &item, &term, "echo afresh", "afresh").await;
+    drop(term);
+    command(cx, &item, crate::workbench::detached::RESTORE);
+    assert!(there(cx, &item).is_empty());
+    check_editors(cx, &item);
 
     // More folders in the same window leave the shells alone.
     let one = named(cx, &item, "One").1;

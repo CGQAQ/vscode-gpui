@@ -321,6 +321,7 @@ impl Workbench {
             q.focus(window, cx);
         });
         self.picker = Some(picker);
+        self.auxiliary.asked = self.number_of(window).unwrap_or(groups::MAIN);
         self.input_changed(cx);
         self.filter(cx);
     }

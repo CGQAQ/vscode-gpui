@@ -71,7 +71,7 @@ impl Workbench {
             TOKENS => self.toggle_token_inspector(cx),
             KEYS => self.pick_context(cx),
             KEY_LOG => self.toggle_key_log(w, cx),
-            SCREENCAST => self.toggle_screencast(w, cx),
+            SCREENCAST => self.toggle_screencast(cx),
             STORAGE => self.log_storage(w, cx),
             COPIES => self.log_working_copies(w, cx),
             processes::OPEN => self.show_processes(w, cx),
@@ -131,7 +131,7 @@ impl Workbench {
 
     /// Follows the keys only while a tool needs them. This runs after the
     /// rules of the app, which take what they use.
-    fn watch_keys(&mut self, w: &Window, cx: &mut Context<Self>) {
+    fn watch_keys(&mut self, cx: &mut Context<Self>) {
         self.developer.press = None;
         if !self.developer.keys.on && !self.developer.cast.on {
             self.developer.after = None;
@@ -141,9 +141,8 @@ impl Workbench {
             return;
         }
         let owner = cx.weak_entity();
-        let handle = w.window_handle();
         self.developer.after = Some(cx.intercept_keystrokes(move |event, w, cx| {
-            if w.window_handle() != handle {
+            if view::popup_menu::workbench_of(w, cx).as_ref() != Some(&owner) {
                 return;
             }
             let taken = w.default_prevented();

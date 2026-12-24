@@ -364,7 +364,7 @@ impl Workbench {
             return;
         };
         self.modal.previous = None;
-        let target = self.groups.recent_groups()[0];
+        let target = self.groups.home();
         self.merge_group(group, target, w, cx);
     }
 

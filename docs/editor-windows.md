@@ -54,13 +54,17 @@ Windows with moved editors come back with their files, size and position, and st
 
 If the text changes in two windows at the same moment, the changes of the other window go into an untitled document, so nothing is lost.
 
+## Terminals
+
+Terminals have [windows of their own](terminal.md#give-a-terminal-its-own-window). They leave no tab in the main window, and their windows can have several groups. Files and terminals can't share a window yet.
+
 ## Differences from VS Code
 
-- Only text files can open in another window. Terminals, notebooks, comparisons and editors of extensions stay.
+- Only text files and terminals can open in another window. Notebooks, comparisons and editors of extensions stay.
 - A moved editor keeps a tab in the main window. Closing it in the other window returns it instead of closing the file.
 - Closing a file in the main window also closes its copies.
 - The other windows have no suggestions, quick fixes, code lenses, color boxes, comments or test coverage. A click on a changed line doesn't compare it.
 - Commands in hovers don't run there. Links to web pages work.
-- The other windows have no groups, Quick Open or Command Palette, and you can't drag tabs into them.
+- Windows with files have no groups, and you can't drag tabs into them. Quick Open and the Command Palette are only in the main window.
 - Compact mode hides the tabs, but not the title bar of the system.
 - Close the other windows before you add or remove workspace folders.

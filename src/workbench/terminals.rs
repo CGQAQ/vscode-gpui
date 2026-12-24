@@ -42,6 +42,8 @@ use layout::Layout;
 pub(super) enum Destination {
     Panel(Option<Id>),
     Editor(Option<i32>),
+    /// A new window, which shows nothing but the terminal.
+    Window,
 }
 
 struct Pane {

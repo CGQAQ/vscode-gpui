@@ -7,6 +7,8 @@ pub(in crate::workbench) struct TabDrag {
     owner: gpui::EntityId,
     id: String,
     title: String,
+    /// The window that has the pointer.
+    window: Option<gpui::WindowId>,
 }
 
 // Like VS Code's tab strip, always move single-instance editors and
@@ -25,11 +27,14 @@ fn is_inside(at: gpui::Point<gpui::Pixels>, w: &Window) -> bool {
 }
 
 impl TabDrag {
+    pub(super) fn index(&self, app: &Workbench, owner: gpui::EntityId) -> Option<usize> {
+        let mut tabs = app.tabs.iter();
+        tabs.position(|tab| owner == self.owner && tab.tab_id() == self.id)
+    }
+
     /// The group that the tab is in now.
     pub(super) fn source(&self, app: &Workbench, owner: gpui::EntityId) -> Option<usize> {
-        let mut tabs = app.tabs.iter();
-        let ix = tabs.position(|tab| owner == self.owner && tab.tab_id() == self.id)?;
-        app.groups.group_of(ix)
+        app.groups.group_of(self.index(app, owner)?)
     }
 
     pub(super) fn copies(&self, app: &Workbench, modifiers: gpui::Modifiers) -> bool {
@@ -45,8 +50,12 @@ impl TabDrag {
 }
 
 impl Render for TabDrag {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
+        // Other windows don't know where the pointer is.
+        if self.window != Some(w.window_handle().window_id()) {
+            return div();
+        }
         div()
             .max_w(px(240.))
             .truncate()
@@ -75,6 +84,13 @@ impl Workbench {
             cx.listener(|app, event: &gpui::DragMoveEvent<TabDrag>, w, cx| {
                 let inside = is_inside(event.event.position, w);
                 app.tab_outside = (!inside).then(|| event.drag(cx).clone());
+                let ix = event.drag(cx).index(app, cx.entity_id());
+                if let Some(ix) = ix.filter(|_| !inside) {
+                    let mouse = &event.event;
+                    app.drag_over_windows(ix, mouse.position, mouse.modifiers, w, cx);
+                } else if app.marks_elsewhere(w) {
+                    app.mark_drop(None, cx);
+                }
             }),
         )
         .on_mouse_up_out(
@@ -90,6 +106,9 @@ impl Workbench {
                 if drag.owner == cx.entity_id()
                     && let Some(ix) = tabs.position(|tab| tab.tab_id() == drag.id)
                 {
+                    if app.drop_between_windows(ix, event.position, w, cx) {
+                        return;
+                    }
                     let copy = drag.copies(app, event.modifiers);
                     app.drop_tab_outside(ix, copy, event.position, w, cx);
                 }
@@ -107,8 +126,15 @@ impl Workbench {
             owner: cx.entity_id(),
             id: self.tabs[ix].tab_id(),
             title: self.tab_name(ix),
+            window: None,
         };
-        row.on_drag(drag, |item, _, _, cx| cx.new(|_| item.clone()))
+        row.on_drag(drag, |item, _, w, cx| {
+            let window = Some(w.window_handle().window_id());
+            cx.new(|_| TabDrag {
+                window,
+                ..item.clone()
+            })
+        })
     }
 
     /// A row of Open Editors takes tabs before or after its own. A group
@@ -199,6 +225,9 @@ impl Workbench {
         let Some(source) = self.groups.group_of(ix) else {
             return;
         };
+        if !self.may_go(ix, group) {
+            return self.message("info", "Only terminals can go to this window.", cx);
+        }
         // Read the modifier on release so it can change during the drag.
         let can_copy = matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_));
         if copies_tab(w.modifiers(), source, group, can_copy) {

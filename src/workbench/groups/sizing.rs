@@ -8,6 +8,7 @@ impl Groups {
     }
 
     pub(in crate::workbench) fn set_maximized(&mut self, maximize: bool) {
+        self.changes();
         self.maximized = maximize && self.split();
     }
 
@@ -16,9 +17,10 @@ impl Groups {
     }
 
     pub(in crate::workbench) fn expand(&mut self) {
+        self.changes();
         self.maximized = false;
         self.expanded = self.split();
-        self.layout.expand_at(self.main());
+        self.layout.expand_at(self.main() - self.grid().start);
     }
 
     pub(in crate::workbench) fn cancel_expansion(&mut self) {
@@ -26,6 +28,7 @@ impl Groups {
     }
 
     pub(in crate::workbench) fn even(&mut self) {
+        self.changes();
         self.reset_sizing();
         self.layout.distribute();
     }
@@ -36,9 +39,11 @@ impl Groups {
     }
 
     pub(super) fn focus_group(&mut self, group: usize) {
+        self.changes();
         if self.focused == group {
             return;
         }
+        self.face_group(group);
         let main = self.main();
         self.focused = group;
         if group == main || self.is_above(group) {
@@ -46,7 +51,8 @@ impl Groups {
         }
         self.maximized = false;
         if self.expanded {
-            self.layout.expand_at(group);
+            let first = self.grid().start;
+            self.layout.expand_at(group - first);
         }
     }
 }

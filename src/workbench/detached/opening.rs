@@ -40,7 +40,7 @@ impl Workbench {
     pub(super) fn wanted(&self, ix: usize, copy: bool, cx: &App) -> Result<Wanted, &'static str> {
         let model = (self.model_index(ix)).filter(|_| self.detachable_file(ix));
         let Some(model) = model else {
-            return Err("Only text files can open in another window.");
+            return Err("Only text files and terminals can open in another window.");
         };
         if !self.can_detach(model, cx) {
             return Err(BUSY);

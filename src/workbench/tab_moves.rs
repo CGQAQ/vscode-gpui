@@ -100,7 +100,11 @@ impl Workbench {
             .settings
             .get("workbench.editor.openSideBySideDirection", "")
             == "down";
-        let Some(target) = self.groups.tab_destination(column, down) else {
+        let target = match self.roams(ix) {
+            true => self.groups.tab_destination(column, down),
+            false => (self.groups).in_main(|groups| groups.tab_destination(column, down)),
+        };
+        let Some(target) = target else {
             return false;
         };
         let slot = usize::try_from(index).unwrap_or(usize::MAX);
@@ -151,20 +155,19 @@ impl Workbench {
     // source can renumber both panes, but never changes the global tab index.
     fn move_destination(&mut self, to: &str, value: i32, w: &Window) -> Option<usize> {
         let source = self.groups.focused();
-        let count = self.groups.grid_len();
+        let grid = self.groups.grid();
+        let count = grid.len();
         let dir = match to {
-            "first" => return Some(0),
-            "last" => return Some(count - 1),
+            "first" => return Some(grid.start),
+            "last" => return Some(grid.end - 1),
             // Code - OSS indexes the lower middle group at count / 2 - 1.
-            "center" => return count.is_multiple_of(2).then(|| count / 2 - 1),
+            "center" => return (count.is_multiple_of(2)).then(|| grid.start + count / 2 - 1),
             "position" => {
-                return usize::try_from(value)
-                    .ok()?
-                    .checked_sub(1)
-                    .filter(|&i| i < count);
+                let place = usize::try_from(value).ok()?.checked_sub(1)?;
+                return grid.clone().nth(place);
             }
-            "previous" if source > 0 => return Some(source - 1),
-            "next" if source + 1 < count => return Some(source + 1),
+            "previous" if source > grid.start => return Some(source - 1),
+            "next" if source + 1 < grid.end => return Some(source + 1),
             "previous" | "next" => {
                 let side = if self
                     .settings
@@ -184,14 +187,9 @@ impl Workbench {
                     "up" => Up,
                     _ => Down,
                 };
-                if let Some(target) = self.groups.layout.directional_neighbor(
-                    source,
-                    self.group_extent(w),
-                    dir,
-                    false,
-                    &self.groups.recent_groups(),
-                ) {
-                    return Some(target);
+                let target = (self.groups).toward(source, self.group_extent(w), dir, false);
+                if target.is_some() {
+                    return target;
                 }
                 dir
             }

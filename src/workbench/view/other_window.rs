@@ -1,0 +1,151 @@
+//! What another window shows: the groups that are in it, and its buttons.
+use super::*;
+use crate::workbench::{
+    auxiliary::Seen,
+    frame::on_top,
+    groups::{self, MAIN},
+    panel_position::Layout,
+};
+use gpui::AnyElement;
+
+/// The group at the top right.
+fn corner(layout: &groups::Layout) -> usize {
+    match layout {
+        groups::Layout::Leaf => 0,
+        groups::Layout::Split {
+            stacked, children, ..
+        } => match stacked {
+            true => corner(&children[0]),
+            false => children[0].count() + corner(&children[1]),
+        },
+    }
+}
+
+impl Workbench {
+    /// Draw a part of a window with what is active there.
+    pub(super) fn drawn_from(&self, window: u64, child: Div, cx: &mut Context<Self>) -> Div {
+        if !self.auxiliary.busy() {
+            return child;
+        }
+        let owner = cx.weak_entity();
+        div()
+            .flex()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .child(Seen::new(owner, window, child))
+    }
+
+    pub(in crate::workbench) fn window_view(
+        &mut self,
+        id: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let size = w.viewport_size();
+        let peer = self.auxiliary.peer_mut(id)?;
+        peer.size = [size.width.into(), size.height.into()];
+        let size = peer.size;
+        if self.groups.groups_in(id).is_empty() {
+            return None;
+        }
+        self.smooth_letters(w, cx);
+        // These belong to the main window otherwise.
+        let focused = std::mem::replace(&mut self.focused, w.focused(cx));
+        let behind = std::mem::replace(&mut self.behind, !w.is_window_active());
+        let view = self.seen_from(id, |app| {
+            app.name_window(id, w, cx);
+            let editors = app.editor_view(w, Layout::whole(size), cx);
+            let editors = app.drawn_from(id, editors, cx);
+            let tools = (app.groups.is_compact(id)).then(|| {
+                row()
+                    .absolute()
+                    .top(px(4.))
+                    .right(px(16.))
+                    .gap(px(4.))
+                    .opacity(0.4)
+                    .bg(rgb(theme::palette(cx).editor))
+                    .children(app.frame_buttons(id, cx))
+            });
+            let asked = app.asked_view(id, cx);
+            (app.root(cx).child(editors).children(tools).children(asked))
+                .children(popup_menu::sync(app.frame.menus, w, cx))
+                .into_any_element()
+        });
+        self.focused = focused;
+        self.behind = behind;
+        Some(view)
+    }
+
+    /// The list or question that was opened in a window.
+    pub(super) fn asked_view(&self, window: u64, cx: &mut Context<Self>) -> Option<Div> {
+        let here = self.auxiliary.asked == window;
+        let picker = self.picker.as_ref().filter(|_| here)?;
+        Some(self.overlay(picker, cx))
+    }
+
+    /// The buttons for the window that shows a group, in its last title.
+    pub(super) fn window_tools(&self, group: usize, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let window = self.groups.window_of(group);
+        let grid = self.groups.grid();
+        let last = match self.groups.maximized() {
+            true => self.groups.main(),
+            false => grid.start + corner(&self.groups.layout),
+        };
+        if window == MAIN || group != last {
+            return vec![];
+        }
+        self.frame_buttons(window, cx)
+    }
+
+    fn frame_buttons(&self, window: u64, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let color = theme::palette(cx).icon;
+        let compact = self.groups.is_compact(window);
+        let several = {
+            let groups = self.groups.groups_in(window);
+            groups.len() > 1 || self.groups.indices(groups.start).len() > 1
+        };
+        let mut buttons = vec![];
+        if cfg!(windows) {
+            let peer = self.auxiliary.peer(window);
+            buttons.push(match peer.is_some_and(|peer| peer.placement.on_top) {
+                true => (on_top::OFF, "Turn Off Always on Top", icons::pinned(false)),
+                false => (on_top::ON, "Turn On Always on Top", icons::pin()),
+            });
+        }
+        if compact {
+            let glyph = &*icons::SCREEN_NORMAL;
+            buttons.push((detached::COMPACT_OFF, "Turn Off Compact Mode", glyph));
+        } else if !several {
+            let glyph = &*icons::SCREEN_FULL;
+            buttons.push((detached::COMPACT_ON, "Turn On Compact Mode", glyph));
+        }
+        let buttons = buttons.into_iter().map(|(id, title, glyph)| {
+            tool_button(id, title, cx)
+                .child(icon(glyph, 16., color))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.command(&Cmd(id), w, cx);
+                }))
+        });
+        buttons.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::corner;
+    use crate::workbench::groups::Layout;
+
+    #[test]
+    fn the_buttons_are_at_the_top_right() {
+        let mut layout = Layout::Leaf;
+        assert_eq!(corner(&layout), 0);
+        layout.divide(0, false);
+        assert_eq!(corner(&layout), 1);
+        layout.divide(1, true);
+        assert_eq!(corner(&layout), 1);
+        layout.divide(0, true);
+        assert_eq!(corner(&layout), 2);
+    }
+}

@@ -208,13 +208,13 @@ impl Contributions {
         window: &Window,
         cx: &mut Context<Workbench>,
     ) -> Self {
-        // A per-window interceptor lets us unload bindings on a host restart
-        // without leaving app-wide shortcuts in other windows' keymaps.
+        // An interceptor of its own lets us unload bindings on a host restart
+        // without leaving app-wide shortcuts in the keymaps of others.
         let owner = cx.weak_entity();
-        let handle = window.window_handle();
         let subscription = cx.intercept_keystrokes(move |event, window, cx| {
+            let shown = view::popup_menu::workbench_of(window, cx);
             // What the app draws over the window has all keys.
-            if window.window_handle() != handle
+            if shown.as_ref() != Some(&owner)
                 || window.has_active_prompt()
                 || view::popup_menu::is_open(window, cx)
             {
@@ -649,6 +649,10 @@ impl Workbench {
                     .menu(
                         "Move Terminal into Panel",
                         Box::new(Cmd(terminals::editor::TO_PANEL)),
+                    )
+                    .menu(
+                        "Move Terminal into New Window",
+                        Box::new(Cmd(auxiliary::MOVE_TERMINAL)),
                     )
                     .menu("Kill Terminal", Box::new(Cmd(terminals::editor::KILL)));
             } else if self.diff_uri().is_some() {

@@ -100,8 +100,11 @@ impl Workbench {
         if let Some(widths) = self.centered_widths(extent[0]) {
             extent[0] = widths.editor;
         }
-        let group = self.groups.focused();
+        let group = self.groups.focused() - self.groups.grid().start;
         let [x, y] = self.groups.layout.resize_group(group, extent, delta);
+        if self.groups.front_window() != groups::MAIN {
+            return;
+        }
         // Try the surrounding workbench only on axes the group couldn't resize.
         if !x && delta[0] != 0. {
             let mut remaining = delta[0];

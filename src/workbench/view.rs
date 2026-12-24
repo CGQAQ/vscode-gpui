@@ -46,6 +46,7 @@ pub(super) mod menu_bar;
 mod modal_view;
 mod notice_view;
 mod open_editors_view;
+mod other_window;
 mod outline_view;
 mod output_view;
 mod panel;
@@ -1281,6 +1282,9 @@ impl Workbench {
     }
 
     pub(super) fn editor_area(&self, window: &Window) -> (f32, [f32; 2]) {
+        if let Some(extent) = self.other_extent() {
+            return (0., extent);
+        }
         let layout = self.panel_layout(window);
         (layout.origin[0], layout.editor)
     }
@@ -1296,12 +1300,19 @@ impl Workbench {
         let extent = layout.editor;
         let content = |x, width, cx: &mut Context<Self>| {
             if self.groups.maximized() || !self.groups.split() {
-                let group = self.group_view(self.groups.main(), width, focus, cx);
+                let group = self.groups.main();
+                // With other windows a click makes this one the active one.
+                if self.auxiliary.busy() {
+                    let extent = [width, extent[1]];
+                    let one = groups::Layout::Leaf;
+                    return self.layout_view(&one, group, [x, top], extent, focus, cx);
+                }
+                let group = self.group_view(group, width, focus, cx);
                 col().flex_1().min_h_0().min_w_0().child(group)
             } else {
                 self.layout_view(
                     &self.groups.layout,
-                    0,
+                    self.groups.grid().start,
                     [x, top],
                     [width, extent[1]],
                     focus,
@@ -1472,7 +1483,7 @@ impl Workbench {
                         cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
                             this.groups.cancel_expansion();
                             if event.click_count == 2 {
-                                this.groups.layout.resize(gap, 0.5);
+                                this.groups.resize_at(gap, 0.5);
                                 this.resizing = None;
                             } else {
                                 this.resizing = Some(Resize::Divider {
@@ -1507,7 +1518,7 @@ impl Workbench {
             .bg(rgb(colors.editor));
         let shown = (self.groups.selected(group)).filter(|ix| !self.passing(*ix));
         let Some(tab) = shown.and_then(|ix| self.tabs.get(ix)) else {
-            if !self.groups.split() {
+            if !self.groups.split() && self.groups.front_window() == groups::MAIN {
                 return area.child(self.welcome(false, width, cx));
             }
             // A sparse extension placement reserves real, empty editor
@@ -1553,7 +1564,8 @@ impl Workbench {
                                         .on_click(cx.listener(move |app, _, w, cx| {
                                             app.close_empty_group(group, w, cx)
                                         })),
-                                ),
+                                )
+                                .children(self.window_tools(group, cx)),
                         )
                     }),
             );
@@ -2623,7 +2635,6 @@ impl Workbench {
 
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = theme::palette(cx);
         self.smooth_letters(window, cx);
         self.sync_zoom(window, cx);
         self.sync_page_zoom(window);
@@ -2697,11 +2708,16 @@ impl Render for Workbench {
         self.sync_choices(cx);
         self.sync_detection(cx);
         self.sync_reading(window, cx);
-        let panel = self.panel_layout(window);
-        let activity_width = self.activity_width();
-        let status_height = self.status_height();
-        let title = self.titlebar(window, cx);
-        let top = self.frame.top;
+        // The editors, the title and the status bar show what is active in this
+        // window, and the side bars what is active in any window.
+        let root = self.seen_from(groups::MAIN, |app| app.root(cx));
+        self.main_view(root, window, cx)
+    }
+}
+
+impl Workbench {
+    /// What the keys and the pointer do anywhere in a window.
+    fn root(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         col()
             .id("workbench")
             .size_full()
@@ -2758,11 +2774,8 @@ impl Render for Workbench {
                 context
             })
             .map(|s| self.watch_dragged_tab(s, cx))
-            .child(self.selection_input.end_gestures())
-            .child(self.motion.start(self.settings.list_wheel()))
-            .bg(rgb(colors.chrome))
             .text_size(px(13.))
-            .text_color(rgb(colors.text))
+            .text_color(rgb(theme::palette(cx).text))
             .line_height(px(19.))
             .on_action(cx.listener(Self::command))
             .on_key_down(cx.listener(Self::comparison_key))
@@ -2963,9 +2976,8 @@ impl Render for Workbench {
                             length,
                         } => {
                             let position = if stacked { e.position.y } else { e.position.x };
-                            this.groups
-                                .layout
-                                .resize(gap, (f32::from(position) - offset) / length);
+                            let place = (f32::from(position) - offset) / length;
+                            this.groups.resize_at(gap, place);
                         }
                         Resize::Secondary => {
                             this.drag_side_bar(Side::Secondary, f32::from(e.position.x), window);
@@ -2982,6 +2994,30 @@ impl Render for Workbench {
                     _ => {}
                 }),
             )
+    }
+
+    fn main_view(
+        &mut self,
+        root: Stateful<Div>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let main = groups::MAIN;
+        let size = window.viewport_size();
+        let panel = self.seen_from(main, |app| app.panel_layout(window));
+        let activity_width = self.activity_width();
+        let status_height = self.status_height();
+        let title = self.seen_from(main, |app| app.titlebar(window, cx));
+        let top = self.frame.top;
+        let status =
+            (status_height > 0.).then(|| self.seen_from(main, |app| app.status_bar(window, cx)));
+        let editors = (!panel.maximized)
+            .then(|| self.seen_from(main, |app| app.editor_view(window, panel, cx)));
+        let editors = editors.map(|editors| self.drawn_from(main, editors, cx));
+        let modal = self.seen_from(main, |app| app.modal_view(top, window, cx));
+        root.bg(rgb(theme::palette(cx).chrome))
+            .child(self.selection_input.end_gestures())
+            .child(self.motion.start(self.settings.list_wheel()))
             .children(title)
             .children(self.window_banner(window, cx))
             .child({
@@ -3017,10 +3053,9 @@ impl Render for Workbench {
                             .flex_1()
                             .min_w_0()
                             .min_h_0()
-                            .when(!panel.maximized, |s| {
-                                let editors = self.editor_view(window, panel, cx);
-                                s.child(layout_controls::beside(inner, editors))
-                            })
+                            .children(
+                                editors.map(|editors| layout_controls::beside(inner, editors)),
+                            )
                             .on_children_prepainted(cx.processor(
                                 |app, _: Vec<gpui::Bounds<gpui::Pixels>>, window, cx| {
                                     app.observe_sticky(window, cx);
@@ -3034,8 +3069,8 @@ impl Render for Workbench {
                     .children(right)
                     .children(rail)
             })
-            .when(status_height > 0., |s| s.child(self.status_bar(window, cx)))
-            .children(self.modal_view(top, window, cx))
+            .children(status)
+            .children(modal)
             .when(self.debug_toolbar_location() == Toolbar::Floating, |s| {
                 s.child(self.debug_toolbar(
                     Toolbar::Floating,
@@ -3057,7 +3092,7 @@ impl Render for Workbench {
             })
             .children(self.accessible_panel(window, cx))
             .child(self.grips_watch(cx))
-            .when_some(self.picker.as_ref(), |s, p| s.child(self.overlay(p, cx)))
+            .children(self.asked_view(main, cx))
             .children(self.menu_backdrop(cx))
             .when(
                 self.completion.menu().is_some() || self.signatures.visible.is_some(),

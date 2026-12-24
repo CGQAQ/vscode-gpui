@@ -5,6 +5,10 @@ use super::*;
 use gpui::AsyncApp;
 use std::fs;
 
+pub(in crate::workbench) fn terminal(app: &Workbench, id: Id) -> Entity<Terminal> {
+    app.terminals.panes[&id].terminal.clone()
+}
+
 pub(in crate::workbench) fn launch(root: &Path, file: &Path) -> Launch {
     let profile = root.with_file_name("terminal-editor-profile");
     fs::create_dir(&profile).unwrap();

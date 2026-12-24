@@ -3,6 +3,7 @@
 use super::file_drop::FileDrag;
 use super::tab_drag::TabDrag;
 use super::*;
+use crate::workbench::panel_position::Layout;
 use editor_layout::Direction::{self, Down, Left, Right, Up};
 use gpui::{DragMoveEvent, ExternalPaths};
 
@@ -36,9 +37,46 @@ fn side(at: [f32; 2], size: [f32; 2], beside: bool) -> Option<Direction> {
 }
 
 /// Where a drag is right now.
+#[derive(PartialEq)]
 pub(in crate::workbench) struct Target {
     group: usize,
     side: Option<Direction>,
+}
+
+impl Target {
+    pub fn group(&self) -> usize {
+        self.group
+    }
+
+    pub fn side(&self) -> Option<Direction> {
+        self.side
+    }
+}
+
+/// The group at a point of a grid, where that is inside of the group, and how
+/// large the group is.
+fn group_at(
+    layout: &groups::Layout,
+    mut at: [f32; 2],
+    extent: [f32; 2],
+) -> (usize, [f32; 2], [f32; 2]) {
+    let groups::Layout::Split {
+        stacked, children, ..
+    } = layout
+    else {
+        return (0, at, extent);
+    };
+    let axis = usize::from(*stacked);
+    let first = extent[axis] * layout.split_fraction(extent[axis].max(1.));
+    let mut rest = extent;
+    if at[axis] < first {
+        rest[axis] = first;
+        return group_at(&children[0], at, rest);
+    }
+    rest[axis] -= first;
+    at[axis] -= first;
+    let (group, at, size) = group_at(&children[1], at, rest);
+    (children[0].count() + group, at, size)
 }
 
 impl Workbench {
@@ -86,7 +124,10 @@ impl Workbench {
                     // A copy leaves the editor here as well.
                     let copies = drag.copies(app, event.event.modifiers);
                     let own = drag.source(app, cx.entity_id()).filter(|_| !copies);
-                    app.track_drop(group, event, own, cx);
+                    let ix = drag.index(app, cx.entity_id());
+                    if ix.is_some_and(|ix| app.may_go(ix, group)) {
+                        app.track_drop(group, event, own, cx);
+                    }
                 }),
             )
             .on_drag_move(
@@ -117,28 +158,17 @@ impl Workbench {
         let point = event.event.position;
         let files = std::any::TypeId::of::<T>() != std::any::TypeId::of::<TabDrag>();
         let modifiers = event.event.modifiers;
-        let next = event.bounds.contains(&point).then(|| {
+        // So far files only open in the main window.
+        let takes = !files || self.groups.window_of(group) == groups::MAIN;
+        let next = (takes && event.bounds.contains(&point)).then(|| {
             let offset = point - event.bounds.origin;
             let size = event.bounds.size;
-            let flip = if cfg!(target_os = "macos") {
-                modifiers.shift
-            } else {
-                modifiers.alt
-            };
-            let splits = self.settings.get("workbench.editor.splitOnDragAndDrop", "") != false;
-            let beside = self
-                .settings
-                .get("workbench.editor.openSideBySideDirection", "")
-                != "down";
-            // Shift inserts dropped files into the text instead.
-            let inserts = files && modifiers.shift && self.drops_into_text();
-            let splits = splits != flip && !inserts;
-            let side = side(
+            let side = self.drop_side(
                 [offset.x.into(), offset.y.into()],
                 [size.width.into(), size.height.into()],
-                beside,
-            )
-            .filter(|_| splits);
+                modifiers,
+                files,
+            );
             Target { group, side }
         });
         // The only editor of a group has nowhere to go inside it.
@@ -146,13 +176,89 @@ impl Workbench {
             !(files && target.side.is_none() && self.shows_text(group))
                 && (own != Some(group) || self.groups.indices(group).len() > 1)
         });
-        let known = self.drop_target.as_ref().map(|to| (to.group, to.side));
-        let found = next.as_ref().map(|to| (to.group, to.side));
         // Another group may have claimed the pointer already.
-        if known != found && (next.is_some() || known.is_some_and(|(at, _)| at == group)) {
+        let mine = (self.drop_target.as_ref()).is_some_and(|known| known.group == group);
+        if next.is_some() || mine {
+            self.mark_drop(next, cx);
+        }
+    }
+
+    pub(in crate::workbench) fn mark_drop(&mut self, next: Option<Target>, cx: &mut Context<Self>) {
+        if self.drop_target != next {
             self.drop_target = next;
             cx.notify();
         }
+    }
+
+    /// The side of a group that a drop splits off.
+    fn drop_side(
+        &self,
+        at: [f32; 2],
+        size: [f32; 2],
+        modifiers: gpui::Modifiers,
+        files: bool,
+    ) -> Option<Direction> {
+        let flip = if cfg!(target_os = "macos") {
+            modifiers.shift
+        } else {
+            modifiers.alt
+        };
+        let splits = self.settings.get("workbench.editor.splitOnDragAndDrop", "") != false;
+        let beside = self
+            .settings
+            .get("workbench.editor.openSideBySideDirection", "")
+            != "down";
+        // Shift inserts dropped files into the text instead.
+        let inserts = files && modifiers.shift && self.drops_into_text();
+        let splits = splits != flip && !inserts;
+        side(at, size, beside).filter(|_| splits)
+    }
+
+    /// Where a tab goes at a point of the window that is looked at. That one
+    /// gets no events while the pointer belongs to another window.
+    pub(in crate::workbench) fn drop_target_at(
+        &self,
+        ix: usize,
+        at: gpui::Point<gpui::Pixels>,
+        modifiers: gpui::Modifiers,
+        w: &Window,
+    ) -> Option<Target> {
+        let area = match self.other_extent() {
+            Some(extent) => Layout::whole(extent),
+            None => self.panel_layout(w),
+        };
+        let at = [
+            f32::from(at.x) - area.origin[0],
+            f32::from(at.y) - area.origin[1],
+        ];
+        let inside = |axis: usize| (0.0..area.editor[axis]).contains(&at[axis]);
+        if !(inside(0) && inside(1)) {
+            return None;
+        }
+        let (group, at, size) = if self.groups.maximized() {
+            (self.groups.main(), at, area.editor)
+        } else {
+            let (group, at, size) = group_at(&self.groups.layout, at, area.editor);
+            (self.groups.grid().start + group, at, size)
+        };
+        if !self.may_go(ix, group) {
+            return None;
+        }
+        let tabs = match self.tab_mode() {
+            "none" => 0.,
+            _ => self.tab_style().height,
+        };
+        let side = (at[1] >= tabs)
+            .then(|| {
+                self.drop_side(
+                    [at[0], at[1] - tabs],
+                    [size[0], size[1] - tabs],
+                    modifiers,
+                    false,
+                )
+            })
+            .flatten();
+        Some(Target { group, side })
     }
 
     /// A text editor takes files itself, so that Shift can insert them.
@@ -183,6 +289,10 @@ impl Workbench {
     }
 
     fn drop_files(&mut self, paths: &[PathBuf], w: &mut Window, cx: &mut Context<Self>) {
+        let files = paths.to_vec();
+        if self.in_main(true, w, cx, move |app, w, cx| app.drop_files(&files, w, cx)) {
+            return;
+        }
         let Some(Target { mut group, side }) = self.drop_target.take() else {
             return;
         };
@@ -217,6 +327,17 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_point_is_in_the_group_that_is_drawn_there() {
+        let mut layout = groups::Layout::Leaf;
+        layout.divide(0, false);
+        layout.divide(1, true);
+        let at = |x, y| group_at(&layout, [x, y], [800., 600.]);
+        assert_eq!(at(10., 590.), (0, [10., 590.], [400., 600.]));
+        assert_eq!(at(410., 20.), (1, [10., 20.], [400., 300.]));
+        assert_eq!(at(790., 310.), (2, [390., 10.], [400., 300.]));
+    }
 
     #[test]
     fn only_the_edges_split_and_the_preferred_direction_gets_more_room() {

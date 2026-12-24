@@ -387,6 +387,7 @@ export const nativeCommands = new Set([
   'workbench.action.terminal.relaunch', 'workbench.action.terminal.showEnvironmentContributions',
   'workbench.action.terminal.newWithCwd',
   'workbench.action.terminal.newInActiveWorkspace', 'workbench.action.terminal.splitInActiveWorkspace',
+  'workbench.action.terminal.newInNewWindow', 'workbench.action.terminal.moveIntoNewWindow',
   'workbench.action.terminal.join', 'workbench.action.terminal.rename', 'workbench.action.terminal.focusTabs',
   'workbench.action.terminal.changeIcon', 'workbench.action.terminal.changeColor', 'workbench.action.terminal.renameWithArg',
   'workbench.action.terminal.openSettings', 'workbench.action.terminal.sendSequence',

@@ -29,6 +29,7 @@ const SKIP: &[&str] = &[
     "workbench.action.terminal.moveToTerminalPanel",
     "workbench.action.terminal.new",
     "workbench.action.terminal.newInActiveWorkspace",
+    "workbench.action.terminal.newInNewWindow",
     "workbench.action.terminal.paste",
     "workbench.action.terminal.pasteSelection",
     "workbench.action.terminal.resizePaneDown",
@@ -234,8 +235,17 @@ impl Workbench {
             Bound::Removed => true,
             Bound::Chord => get("allowChords") == false || key.key == "escape",
             Bound::Command(id) => {
+                // The key that closes an editor has a command of its own for
+                // the terminals there.
+                let editor = self.active_terminal_editor();
+                let editor = editor.and_then(|id| self.terminals.panes.get(&id));
+                let is_editor = editor.is_some_and(|pane| pane.terminal == term);
+                let id = match native(&id) {
+                    "close" if is_editor => super::editor::KILL,
+                    id => id,
+                };
                 get("sendKeybindingsToShell") == true
-                    || !skips(&id, get("commandsToSkipShell")) && !key.modifiers.platform
+                    || !skips(id, get("commandsToSkipShell")) && !key.modifiers.platform
             }
         };
         // A key that no shell knows runs its command.

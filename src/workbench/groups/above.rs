@@ -3,9 +3,9 @@
 use super::{Groups, Pane};
 
 impl Groups {
-    /// The groups beside each other, without the one above them.
+    /// The groups beside each other in the window in front.
     pub(in crate::workbench) fn grid_len(&self) -> usize {
-        self.panes.len() - usize::from(self.above)
+        self.grid().len()
     }
 
     pub(in crate::workbench) fn above(&self) -> Option<usize> {
@@ -22,16 +22,12 @@ impl Groups {
 
     /// The focused group of the grid, or the one that had the focus last.
     pub(in crate::workbench) fn main(&self) -> usize {
-        if self.above_focused() {
-            self.recent_groups()[0]
-        } else {
+        let grid = self.grid();
+        if grid.contains(&self.focused) {
             self.focused
+        } else {
+            self.latest(grid.clone()).unwrap_or(grid.start)
         }
-    }
-
-    /// A maximized group covers the rest of the grid.
-    pub(in crate::workbench) fn hides(&self, group: usize) -> bool {
-        self.maximized() && group != self.main() && !self.is_above(group)
     }
 
     /// New editors go into the group above from now on.

@@ -4,6 +4,7 @@ mod action_list;
 mod activity;
 mod arrangement;
 mod auto_indent;
+mod auxiliary;
 mod bound;
 mod brackets;
 mod bridge;
@@ -3144,6 +3145,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         terminals::editor::KILL,
         "Terminal: Kill the Active Terminal Editor",
+        "",
+    ),
+    (
+        auxiliary::NEW_TERMINAL,
+        "Terminal: New Terminal Window",
+        "ctrl-alt-shift-\u{60}",
+    ),
+    (
+        auxiliary::MOVE_TERMINAL,
+        "Terminal: Move Terminal into New Window",
         "",
     ),
     (
@@ -6725,6 +6736,7 @@ pub struct Workbench {
     column_selections: BTreeMap<String, cursor_motion::column_select::Memory>,
     focus: FocusHandle,
     detached: detached::State,
+    auxiliary: auxiliary::State,
     parts: parts::Parts,
     metered: metered::State,
     arrangement: arrangement::Arrangement,
@@ -6994,10 +7006,12 @@ impl Workbench {
         let id = cx.entity_id().as_u64();
         cx.on_release(move |app, cx| {
             app.detached.release(cx);
+            app.auxiliary.release(cx);
             document::languages::forget(id);
             cx.defer(profiles::tidy);
         })
         .detach();
+        cx.observe_self(|app, cx| app.settle_windows(cx)).detach();
         window.on_window_should_close(cx, move |window, cx| {
             let Some(view) = weak.upgrade() else {
                 return true;
@@ -7033,6 +7047,7 @@ impl Workbench {
             column_selections: Default::default(),
             focus,
             detached: Default::default(),
+            auxiliary: Default::default(),
             parts: parts::Parts::new(cx),
             metered: Default::default(),
             arrangement: arrangement::Arrangement::load(),
@@ -7315,7 +7330,9 @@ impl Workbench {
 
     fn title(&mut self, window: &mut Window) {
         self.sync_tabs();
-        window.set_window_edited(self.tabs.iter().any(Tab::dirty));
+        if !self.auxiliary.has(window) {
+            window.set_window_edited(self.tabs.iter().any(Tab::dirty));
+        }
     }
 
     fn log(&mut self, text: String) {
@@ -7427,6 +7444,13 @@ impl Workbench {
     }
 
     fn command(&mut self, cmd: &Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        debug_assert!(
+            !self.groups.looking(),
+            "a command runs while a window is drawn"
+        );
+        if self.runs_elsewhere(cmd, window, cx) {
+            return;
+        }
         self.terminals.note_command(cmd.0);
         if self.search.review.is_some() {
             if cmd.0 == "close" {

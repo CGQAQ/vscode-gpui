@@ -11,6 +11,13 @@ pub(super) const PREVIOUS_GROUP: &str =
     "workbench.action.quickOpenPreviousRecentlyUsedEditorInGroup";
 pub(super) const LAST_GROUP: &str = "workbench.action.quickOpenLeastRecentlyUsedEditorInGroup";
 
+pub(super) fn handles(id: &str) -> bool {
+    matches!(
+        id,
+        SHOW | SHOW_MRU | SHOW_GROUP | PREVIOUS | LAST | PREVIOUS_GROUP | LAST_GROUP
+    )
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum Order {
     Appearance,
