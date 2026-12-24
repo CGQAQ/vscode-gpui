@@ -22,6 +22,7 @@ mod rows;
 pub(super) mod sides;
 mod strips;
 mod toolbar;
+pub(super) mod viewer;
 pub(super) use advanced::{Hunk, Mark, Spot};
 pub(super) use model::Rules;
 pub(super) use partial::Selection;
@@ -151,6 +152,7 @@ struct State {
     colors: [RefCell<colors::Colors>; 2],
     /// The texts on the screen, from the last frame.
     strips: RefCell<Vec<strips::Strip>>,
+    viewer: viewer::Viewer,
 }
 
 #[derive(Default)]
@@ -282,6 +284,7 @@ impl DiffEditor {
                 cursors: Default::default(),
                 colors: Default::default(),
                 strips: Default::default(),
+                viewer: Default::default(),
             }),
         }
     }
@@ -423,6 +426,11 @@ impl DiffEditor {
             area = area.child(self.partial_bar(colors, key, cx));
         }
         area = area.children(self.notice(&model, colors, key, cx));
+        if let Some(place) = &place
+            && let Some(viewer) = self.viewer_in_tab(key, place.focused, cx)
+        {
+            return area.child(viewer);
+        }
         if model.rows(layout) == 0 {
             return area;
         }

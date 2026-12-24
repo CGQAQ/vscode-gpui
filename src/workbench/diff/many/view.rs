@@ -135,6 +135,11 @@ impl Workbench {
         state.width.set(px(width));
         diff.compare_again(cx);
         state.sync_regions();
+        if let Some(height) = state.viewer_height() {
+            file.height.set(Some(height));
+            list.track.resize(ix, look.height(file));
+            return None;
+        }
         let model = state.model();
         if model.changes.is_empty() {
             file.height.set(Some(NOTICE + 6.));
@@ -212,6 +217,10 @@ impl Workbench {
             return;
         }
         list.goal.set(None);
+        let viewer = file.text().and_then(|diff| diff.state.viewer_place());
+        if let Some((line, _)) = viewer {
+            return self.reveal_row(list, ix, line as f32 * LINE, LINE, look);
+        }
         let Some(Drawn { lines, before }) = drawn else {
             return self.reveal_row(list, ix, 0., file.body_height(), look);
         };
@@ -557,6 +566,12 @@ impl Workbench {
                 Body::Unknown => body.child(note("Loading...".into())),
                 Body::Failed(why) => body.child(note(why.clone())),
                 Body::Binary => body.child(self.binary_change(page, file, cx)),
+                Body::Text(diff) if diff.state.viewer_height().is_some() => {
+                    // The header of the file covers the first lines.
+                    let view = (top + look.head - start).max(0.)..(end - start).max(0.);
+                    let here = page.list.active.get() == Some(file.id);
+                    body.children(diff.viewer_in_list(file.id as usize, here, view, cx))
+                }
                 Body::Text(diff) => {
                     let model = diff.state.model();
                     let version = diff.version;
@@ -908,6 +923,11 @@ impl List {
         // The next frame keeps it between the ends of the longest line.
         let x = diff.state.horizontal.get() - delta.x;
         diff.state.horizontal.set(x.max(px(0.)));
+    }
+
+    pub fn file_of(&self, version: u64) -> Option<&File> {
+        let shows = |file: &&File| file.text().is_some_and(|diff| diff.version == version);
+        self.files.iter().find(shows)
     }
 
     /// The comparison for commands that need one.

@@ -165,6 +165,14 @@ impl DiffEditor {
         }
     }
 
+    /// Put the cursor at the start of a line, or at the end of the text.
+    pub(super) fn go_to_line(&self, side: Side, line: usize, cx: &mut App) {
+        if let Some(doc) = self.text(side) {
+            let start = line_start(doc.editor.read(cx).text(), line);
+            self.set_cursor(side, start.unwrap_or(usize::MAX), cx);
+        }
+    }
+
     /// A corner of the side while the cursor is out of sight.
     fn below_cursor(&self, cx: &App) -> Point<Pixels> {
         let side = self.state.side.get();
@@ -239,10 +247,7 @@ impl DiffEditor {
         };
         let (old, new) = change.ranges();
         for (side, lines) in Side::BOTH.into_iter().zip([old, new]) {
-            if let Some(doc) = self.text(side) {
-                let start = line_start(doc.editor.read(cx).text(), lines.start);
-                self.set_cursor(side, start.unwrap_or(usize::MAX), cx);
-            }
+            self.go_to_line(side, lines.start, cx);
         }
     }
 }
@@ -484,6 +489,24 @@ impl Workbench {
         marks
     }
 
+    /// The keyboard goes to the tab with a comparison.
+    pub(super) fn focus_comparison(
+        &mut self,
+        version: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_mine = |tab: &Tab| match tab {
+            Tab::Diff(diff, _) => diff.version == version,
+            Tab::Changes(page) => page.list.comparison(version).is_some(),
+            _ => false,
+        };
+        match self.tabs.iter().position(is_mine) {
+            Some(ix) if ix != self.active => self.activate(ix, w, cx),
+            _ => self.focus_editor(w, cx),
+        }
+    }
+
     /// The mouse goes down in a comparison.
     pub(super) fn comparison_pressed(
         &mut self,
@@ -503,11 +526,7 @@ impl Workbench {
             cx.notify();
         }
         // The rest is about the editor in front.
-        let is_mine = |tab: &Tab| matches!(tab, Tab::Diff(diff, _) if diff.version == version);
-        match self.tabs.iter().position(is_mine) {
-            Some(ix) if ix != self.active => self.activate(ix, w, cx),
-            _ => self.focus_editor(w, cx),
-        }
+        self.focus_comparison(version, w, cx);
         let Some(hit) = hit else { return };
         let Some(diff) = self.comparison(version) else {
             return;

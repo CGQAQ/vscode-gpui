@@ -54,6 +54,8 @@ This editor compares two texts. The original is on the left side, and the change
 
 - Next change: {workbench.action.compareEditor.nextChange}
 - Previous change: {workbench.action.compareEditor.previousChange}
+- Read the changes line by line in the Accessible Diff Viewer, also the next one: {editor.action.accessibleDiffViewer.next}
+- Read the previous one there: {editor.action.accessibleDiffViewer.prev}
 - Read the change as a text, with a minus before removed lines and a plus before added ones: {editor.action.accessibleView}
 - Go to the other side: {workbench.action.compareEditor.focusOtherSide}
 - One column or two: {toggle.diff.renderSideBySide}

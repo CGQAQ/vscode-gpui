@@ -897,6 +897,8 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "editor.action.smartSelect.expand" | "editor.action.smartSelect.grow" => "expandSelection",
         "editor.action.smartSelect.shrink" => "shrinkSelection",
         "editor.action.wordHighlight.next" => "navigate.next",
+        "editor.action.diffReview.next" => diff::viewer::NEXT,
+        "editor.action.diffReview.prev" => diff::viewer::PREVIOUS,
         "editor.action.wordHighlight.prev" => "navigate.prev",
         "editor.action.wordHighlight.trigger" => "highlight.trigger",
         "editor.action.triggerSuggest" => "complete",

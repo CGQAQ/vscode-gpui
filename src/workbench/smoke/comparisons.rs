@@ -164,7 +164,7 @@ pub(super) async fn exercise(
     key(cx, "alt-shift-f5");
     key(cx, "alt-shift-f5");
     assert_eq!(shown(cx).current, 3);
-    key(cx, "f7");
+    key(cx, "alt-f5");
     assert_eq!(shown(cx).current, 0);
 
     // Whitespace at the ends of lines counts when the user wants it.
@@ -247,7 +247,7 @@ pub(super) async fn exercise(
         })
     };
     while shown(cx).current != 0 {
-        key(cx, "f7");
+        key(cx, "alt-f5");
         draw(cx, "");
     }
     draw(cx, "");
@@ -268,7 +268,7 @@ pub(super) async fn exercise(
     assert!(!shown(cx).original_side);
     run(cx, ids::SWITCH);
     assert!(shown(cx).original_side);
-    key(cx, "f7");
+    key(cx, "alt-f5");
     draw(cx, "");
     press(cx, Spot::Line(1, false));
     assert!(!shown(cx).original_side);

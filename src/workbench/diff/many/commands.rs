@@ -28,6 +28,15 @@ enum Step {
 }
 
 impl File {
+    /// The line of the modified text where the cursor would be.
+    fn line(&self) -> Option<usize> {
+        let diff = self.text()?;
+        let model = diff.state.model();
+        let (row, layout) = self.row.get()?;
+        let range = model.modified_range(row..model.rows(layout), layout);
+        Some(range.map_or(model.new.len().saturating_sub(1), |range| range.start.line))
+    }
+
     /// The change after or before the line of the cursor.
     fn step(&self, next: bool) -> Option<usize> {
         let diff = self.text().filter(|_| !self.collapsed.get())?;
@@ -73,6 +82,9 @@ impl List {
     fn choose(&self, ix: usize, goal: Goal) {
         let file = &self.files[ix];
         file.row.set(None);
+        if let Some(diff) = file.text() {
+            diff.state.close_viewer();
+        }
         if goal != Goal::Header {
             file.collapsed.set(false);
         }
@@ -108,7 +120,34 @@ impl List {
     }
 }
 
+impl Page {
+    /// The line of the modified text where the cursor of a file is.
+    pub(in crate::workbench::diff) fn cursor_line(&self, version: u64) -> Option<usize> {
+        self.list.file_of(version)?.line()
+    }
+}
+
 impl Workbench {
+    /// The cursor of a file goes to a row, if the comparison is in a list, and
+    /// the list goes along.
+    pub(in crate::workbench::diff) fn list_follows(
+        &self,
+        version: u64,
+        row: (usize, Layout),
+        goal: Goal,
+    ) -> bool {
+        let found = self.tabs.iter().find_map(|tab| match tab {
+            Tab::Changes(page) => Some((&page.list, page.list.file_of(version)?)),
+            _ => None,
+        });
+        if let Some((list, file)) = found {
+            file.row.set(Some(row));
+            list.active.set(Some(file.id));
+            list.goal.set(Some((file.id, goal)));
+        }
+        found.is_some()
+    }
+
     pub(in crate::workbench) fn multi_diff_available(&self, id: &str) -> bool {
         if !handles(id) {
             return true;
@@ -159,6 +198,13 @@ impl Workbench {
             None => self.active_multi_diff(),
         };
         let Some(page) = page else { return };
+        if matches!(id, NEXT | PREVIOUS)
+            && let Some(diff) = page.list.active().and_then(File::text)
+            && diff.state.viewer.is_open()
+        {
+            self.turn_diff_viewer(diff.version, id == NEXT, cx);
+            return;
+        }
         let (page_id, list) = (page.id, &page.list);
         match id {
             NEXT | PREVIOUS => match list.step(id == NEXT) {
@@ -204,13 +250,7 @@ impl Workbench {
         let Some(file) = page.list.position(id).map(|ix| &page.list.files[ix]) else {
             return;
         };
-        let line = file.text().and_then(|diff| {
-            let model = diff.state.model();
-            let (row, layout) = file.row.get()?;
-            let range = model.modified_range(row..model.rows(layout), layout);
-            Some(range.map_or(model.new.len().saturating_sub(1), |range| range.start.line))
-        });
-        let position = line.map(|line| Pos { line, character: 0 });
+        let position = file.line().map(|line| Pos { line, character: 0 });
         if let Some(path) = file.entry.opens() {
             self.open_file(&path, position, w, cx);
             return;
@@ -272,8 +312,13 @@ impl Workbench {
         let list = &page.list;
         let Some(ix) = list.position(id) else { return };
         list.active.set(Some(id));
-        w.focus(&page.focus, cx);
         cx.notify();
+        let viewer = list.files[ix].text();
+        if let Some(focus) = viewer.and_then(|diff| diff.state.viewer.focus()) {
+            w.focus(&focus, cx);
+            return;
+        }
+        w.focus(&page.focus, cx);
         if w.default_prevented() {
             return;
         }

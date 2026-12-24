@@ -188,6 +188,9 @@ impl DiffEditor {
                 let version = self.version;
                 right = right.child(button((label, key), label, glyph, 22., colors).on_click(
                     cx.listener(move |app, _, _, cx| {
+                        if app.turn_diff_viewer(version, next, cx) {
+                            return;
+                        }
                         nav.navigate(next);
                         if let Some(diff) = app.comparison(version) {
                             diff.follow_change(cx);

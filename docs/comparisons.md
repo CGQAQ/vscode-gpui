@@ -19,9 +19,26 @@ A comparison has two columns when its editor is wider than 900 pixels. In narrow
 
 ## Move through the changes
 
-Press **Alt+F5** and **Shift+Alt+F5**, or use the arrows in the header. **F7** and **Shift+F7** do the same.
+Press **Alt+F5** and **Shift+Alt+F5**, or use the arrows in the header. **F7** and **Shift+F7** open the changes [as a list of lines](#read-the-changes-line-by-line).
 
 A click chooses the side that commands work with. Its name in the header stands out. **Diff Editor: Switch Side** goes to the other one, and **Open Active Diff Side** (Ctrl+K Shift+O) opens its file. When both sides are files, **Compare: Swap Left and Right Editor Side** exchanges them.
+
+## Read the changes line by line
+
+The Accessible Diff Viewer shows one change after the other as plain lines, for work with a screen reader or only the keyboard. Press **F7** in a comparison, or choose **Open Accessible Diff Viewer** in the **…** menu. It opens at the change after the cursor and covers the comparison.
+
+The first line says which change this is and where: `2/5: @@ -20,1 +20,2 @@` is the second of five, with one line from line 20 of the original text and two lines from line 20 of the modified one. Below it are the removed and the added lines with their numbers, and three unchanged lines on each side. Changes that are close together are shown as one.
+
+| Key | What it does |
+| --- | --- |
+| **F7**, **Shift+F7** | Next or previous change. After the last one comes the first. |
+| **Up**, **Down** | Previous or next line |
+| **Escape** | Back to the comparison, with the cursor at the change |
+| **Enter**, **Space** | The same, but a removed line puts the cursor in the original text |
+
+A click chooses a line, too. Commands work with the change at that line, such as **Diff Editor: Revert** or **Git: Stage Selected Ranges**. In a tab with several files the viewer shows the changes of one file. Go to another file after you close it.
+
+A screen reader reads each line with its numbers, and a [sound](accessibility.md#sounds-and-announcements) can tell added from removed lines.
 
 ## Ask about the code
 

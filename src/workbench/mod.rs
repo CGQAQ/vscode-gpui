@@ -1334,6 +1334,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (diff::commands::NEXT, "Go to Next Change", "alt-f5"),
     (
+        diff::viewer::NEXT,
+        "Accessible Diff Viewer: Go to Next Difference",
+        "f7",
+    ),
+    (
+        diff::viewer::PREVIOUS,
+        "Accessible Diff Viewer: Go to Previous Difference",
+        "shift-f7",
+    ),
+    (
         diff::commands::PREVIOUS,
         "Go to Previous Change",
         "alt-shift-f5",
@@ -7133,6 +7143,7 @@ impl Workbench {
                 self.readonly_command(cmd.0, cx)
             }
             id if diff::commands::handles(id) => self.comparison_command(id, None, window, cx),
+            id if diff::viewer::handles(id) => self.diff_viewer_command(id, window, cx),
             id if diff::many::commands::handles(id) => {
                 self.multi_diff_command(id, None, window, cx)
             }

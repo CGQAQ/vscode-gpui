@@ -78,6 +78,10 @@ impl Workbench {
             window.focus(&focus, cx);
             return;
         }
+        if let Some(focus) = self.diff_viewer_focus() {
+            window.focus(&focus, cx);
+            return;
+        }
         if let Some(page) = self.active_multi_diff() {
             window.focus(&page.focus, cx);
             return;

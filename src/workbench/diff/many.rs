@@ -186,7 +186,7 @@ impl File {
 
 /// Where to go in a file as soon as it is read.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Goal {
+pub(super) enum Goal {
     First,
     Last,
     Change(usize),
@@ -194,6 +194,8 @@ enum Goal {
     Line(usize),
     /// Only its header.
     Header,
+    /// The line that the open viewer has.
+    Viewer,
 }
 
 pub(in crate::workbench) struct List {

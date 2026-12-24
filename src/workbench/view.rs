@@ -2723,6 +2723,7 @@ impl Render for Workbench {
         self.sync_commit_box(window, cx);
         self.sync_folding(window, cx);
         self.sync_compared_texts(window, cx);
+        self.sync_diff_viewer(window, cx);
         self.sync_sticky(cx);
         self.sync_lenses(cx);
         self.sync_symbols(cx);
@@ -2796,6 +2797,9 @@ impl Render for Workbench {
                         Some(_) => "NotebookComparison",
                         None => "Comparison",
                     });
+                }
+                if self.compares_in_front() {
+                    context.add("DiffEditor");
                 }
                 if self.results.peek.is_some() {
                     context.add("TestPeek");

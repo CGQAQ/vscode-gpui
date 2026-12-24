@@ -61,7 +61,7 @@ pub(super) async fn exercise(
         }};
     }
     refreshed!("git.openChange");
-    key(cx, "f7");
+    key(cx, "alt-f5");
     // A selected line is not the same one in the other layout.
     for _ in 0..2 {
         key(cx, "down");

@@ -30,6 +30,8 @@ pub(in crate::workbench) enum Spot {
     Row(usize),
     /// The button that takes a change back.
     Revert(usize),
+    /// A line of the Accessible Diff Viewer.
+    Viewer(usize),
 }
 
 impl Page {
@@ -120,6 +122,7 @@ impl Page {
             Spot::Act(at) => (right - 20. - 28. * (at + 1) as f32, header),
             Spot::Header => (right - 90., header),
             Spot::Row(at) => (middle + 90., row(at)?),
+            Spot::Viewer(at) => (middle, y + look.head + (at as f32 + 0.5) * LINE),
             Spot::Revert(change) => {
                 let model = self.list.files[ix].text()?.state.model();
                 let start = model.changes.get(change)?.start(Layout::Split);

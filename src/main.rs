@@ -168,6 +168,9 @@ fn main() -> Result<()> {
                     } else if id.starts_with("workbench.action.editor.") && id.ends_with("Change") {
                         // A comparison has its own commands with these keys.
                         Some("!Comparison && !MultiDiff")
+                    } else if matches!(id, "navigate.next" | "navigate.prev") {
+                        // They open the Accessible Diff Viewer in a comparison.
+                        Some("!DiffEditor")
                     } else if matches!(
                         id,
                         "editor.action.marker.next" | "editor.action.marker.prev"

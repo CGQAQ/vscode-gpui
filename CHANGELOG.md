@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.528.0
+
+**F7** and **Shift+F7** open the Accessible Diff Viewer in a comparison. It shows one change after the other as plain lines with the line numbers of both texts, and three unchanged lines around them. **Up** and **Down** go from line to line, **Escape** goes back to the comparison with the cursor at the change, and **Enter** or **Space** goes to the chosen line.
+
+The viewer also works in a tab with the changes of several files, and in comparisons of Git, where commands stage or revert the change or line at its cursor.
+
+A screen reader reads each line with its numbers, and sounds tell added from removed lines.
+
+**Open Accessible Diff Viewer** is in the **…** menu of a comparison.
+
+F7 and Shift+F7 no longer go to the next and the previous change in a comparison. Use **Alt+F5** and **Shift+Alt+F5**, as in VS Code. While the viewer is open, they turn its pages.
+
 ## 0.527.0
 
 **Extensions without a signature**: if Open VSX says that an extension has no signature, **Install** in its menu first asks "Are you sure you want to install?". Nothing is downloaded before you choose **Install Anyway**, and the usual question with the packages still follows.

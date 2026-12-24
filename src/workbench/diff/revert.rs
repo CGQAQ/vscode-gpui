@@ -76,6 +76,7 @@ impl DiffEditor {
             cursors: state.cursors.clone(),
             colors: Default::default(),
             strips: Default::default(),
+            viewer: state.viewer.next(),
         };
         next.replace(model);
         Self {

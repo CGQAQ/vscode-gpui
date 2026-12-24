@@ -47,7 +47,7 @@ A signal tells about something that is easy to miss without looking. It can play
 | A command in a terminal ends, or the bell rings | `terminalCommandSucceeded`, `terminalCommandFailed`, `terminalBell` |
 | A terminal has a quick fix | `terminalQuickFix` |
 | A notebook cell ends | `notebookCellCompleted`, `notebookCellFailed` |
-| You go to the next or previous change | `diffLineInserted`, `diffLineDeleted`, `diffLineModified` |
+| You go to the next or previous change, or read a changed line in the Accessible Diff Viewer | `diffLineInserted`, `diffLineDeleted`, `diffLineModified` |
 | A code action starts or is done | `codeActionTriggered`, `codeActionApplied` |
 | Something takes longer than three seconds | `progress` |
 | You empty a terminal, the output, the debug console or the search results | `clear` |
@@ -124,6 +124,10 @@ While the window serves a screen reader, Ctrl+Up in a terminal opens its output 
 | `accessibility.hideAccessibleView` | `false` | Keeps the view and the help out of sight. A screen reader still reads them |
 | `terminal.integrated.accessibleViewPreserveCursorPosition` | `false` | `true` comes back to the line where you were until there is new output, and `always` in any case |
 | `terminal.integrated.accessibleViewFocusOnCommandExecution` | `false` | Goes to the output when a command runs. The shell needs [shell integration](terminal.md) |
+
+## Read the changes of a comparison
+
+**F7** and **Shift+F7** open the Accessible Diff Viewer in a comparison. It has the changes as a list of lines with the numbers of both texts. [Comparisons](comparisons.md#read-the-changes-line-by-line) describes its keys.
 
 ## Hints for a screen reader
 

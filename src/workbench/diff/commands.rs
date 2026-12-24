@@ -64,6 +64,9 @@ pub(crate) fn key_context(id: &str) -> Option<&'static str> {
     if notebook::compare::handles(id) {
         return Some("NotebookComparison");
     }
+    if viewer::handles(id) {
+        return Some("DiffEditor");
+    }
     handles(id).then_some("Comparison")
 }
 
@@ -142,6 +145,7 @@ impl Workbench {
                 _ => None,
             };
             if let Some(shown) = shown {
+                next.keep_viewer(shown);
                 let last = std::mem::replace(shown, next);
                 self.keep_cells(self.version, last);
                 return;
@@ -151,7 +155,7 @@ impl Workbench {
 
     /// The comparison for commands in the tab in front. In a list of files
     /// it is the one with the cursor.
-    fn front_comparison(&self) -> Option<&DiffEditor> {
+    pub(super) fn front_comparison(&self) -> Option<&DiffEditor> {
         match self.active_multi_diff() {
             Some(page) => page.list.chosen(),
             None => self.active_comparison(),
@@ -222,7 +226,11 @@ impl Workbench {
             ("diffEditorOriginalWritable", false),
             ("diffEditorTemporaryInlineMode", false),
             ("comparingMovedCode", false),
-            ("accessibleDiffViewerVisible", false),
+            ("isInDiffEditor", self.compares_in_front()),
+            (
+                "accessibleDiffViewerVisible",
+                self.diff_viewer_focus().is_some(),
+            ),
         ]
         .into_iter()
     }
@@ -238,7 +246,11 @@ impl Workbench {
         }
         let options = diff.state.options.get();
         let view = toolbar::menu(NativeMenu::new(), options, diff.narrow());
-        let mut menu = menu.submenu("Diff View", view).menu_with_check(
+        let mut menu = menu.submenu("Diff View", view);
+        if self.diff_viewer_focus().is_none() {
+            menu = menu.menu("Open Accessible Diff Viewer", Box::new(Cmd(viewer::NEXT)));
+        }
+        menu = menu.menu_with_check(
             "Show Leading/Trailing Whitespace Differences",
             !options.rules.ignore_trim_whitespace,
             Box::new(Cmd(WHITESPACE)),
@@ -260,6 +272,9 @@ impl Workbench {
     /// Whether the command palette offers a command.
     pub(in crate::workbench) fn comparison_available(&self, id: &str) -> bool {
         let shows_text = |diff: &&DiffEditor| diff.cells.is_none();
+        if viewer::handles(id) {
+            return self.front_comparison().filter(shows_text).is_some();
+        }
         let active = self.active_comparison().filter(shows_text);
         let visible = self.visible_comparison().filter(shows_text);
         match ALL.iter().find(|(own, _)| *own == id) {
@@ -300,6 +315,9 @@ impl Workbench {
             return;
         }
         let state = diff.state.clone();
+        if matches!(id, NEXT | PREVIOUS) && self.turn_diff_viewer(version, id == NEXT, cx) {
+            return;
+        }
         let options = state.options.get();
         let mut set = |key: &str, value: Value| self.set_comparison_option(version, key, value, cx);
         let done = match id {

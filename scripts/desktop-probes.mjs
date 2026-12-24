@@ -460,6 +460,8 @@ export const probes = [
     'Verified that cursors, folds, decorations and visible lines stay with their text when extensions, formatters and other programs change it.'],
   ['editor', 'COMPARISONS', 'smoke/comparisons.rs',
     'Verified comparisons with one or two columns, whitespace, hidden and moved lines, wrapping, taking changes back, swapped sides, algorithms, limits, commands, keys and mouse.'],
+  ['editor', 'DIFF_VIEWER', 'smoke/diff_viewer.rs',
+    'Verified the Accessible Diff Viewer: its groups, lines, keys and buttons, signals and names for a screen reader, the way back to both sides, and lists of files and changes of Git.'],
   ['editor', 'MULTI_DIFF', 'smoke/multi_diff.rs',
     'Verified the changes of several files in one tab: reading what is in sight, headers, keys, edits from elsewhere, saving, the settings, thousands of files, its return, and lists and groups of extensions.'],
   ['editor', 'COPYING', 'smoke/copying.rs',

@@ -176,6 +176,7 @@ impl Workbench {
                 }
                 None
             }) {
+            editor.keep_viewer(current);
             last = Some(std::mem::replace(&mut **current, editor));
             ix
         } else {
