@@ -639,6 +639,7 @@ impl Workbench {
             default_cursor_style: cursor_style,
             wraps: None,
             output_encoding: None,
+            unwritten: false,
             crlf: saved.crlf,
             eol_history: Default::default(),
             saved,
@@ -1116,6 +1117,7 @@ impl Workbench {
             doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));
         }
         doc.saved = saved;
+        doc.unwritten = false;
         doc.output_encoding = None;
         doc.disk_warning = false;
         let editor = doc.editor.entity_id().as_u64();

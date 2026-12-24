@@ -285,6 +285,15 @@ impl Report<'_> {
 fn count_files(files: &[PathBuf], most: usize) -> String {
     let more = if files.len() > most { "more than " } else { "" };
     let files = &files[..files.len().min(most)];
+    format!(
+        "Files: {more}{}\nFile types: {}",
+        files.len(),
+        file_types(files)
+    )
+}
+
+/// The most frequent endings, such as `rs(12)`.
+pub(super) fn file_types(files: &[PathBuf]) -> String {
     let mut kinds = BTreeMap::<String, usize>::new();
     for file in files {
         if let Some(kind) = file.extension() {
@@ -299,11 +308,7 @@ fn count_files(files: &[PathBuf], most: usize) -> String {
     let kinds: Vec<_> = kinds
         .map(|(kind, count)| format!("{kind}({count})"))
         .collect();
-    format!(
-        "Files: {more}{}\nFile types: {}",
-        files.len(),
-        kinds.join(" ")
-    )
+    kinds.join(" ")
 }
 
 /// A title for a report without one: how the description begins.

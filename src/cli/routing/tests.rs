@@ -68,8 +68,14 @@ fn flags_separate_forwardable_file_opens_from_startup_operations() -> Result<()>
     let error = parse(&["--extension", "missing-extension-name", "-r"])
         .err()
         .unwrap();
-    assert!(error.to_string().contains("local file opens only"));
-    assert!(Launch::parse_window(["-r".into(), ".".into()]).is_err());
+    assert!(
+        error
+            .to_string()
+            .contains("opens files and folders, without")
+    );
+    // The window that was used last takes a folder, without these pipes.
+    let (folder, _, mode) = Launch::parse_window(["-r".into(), ".".into()]).unwrap();
+    assert!(folder.files.is_empty() && mode == WindowMode::Default);
     Ok(())
 }
 

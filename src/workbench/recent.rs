@@ -125,6 +125,37 @@ fn update(dir: &Path, entry: Option<&Entry>) -> Result<Vec<Entry>> {
 pub(super) struct List(pub Vec<Entry>);
 impl gpui::Global for List {}
 
+/// Keeps the list as it is while a window opens what somebody named with
+/// `--skip-add-to-recently-opened`.
+#[derive(Default)]
+pub(super) struct Quiet {
+    now: bool,
+    /// What the window will have that opens so.
+    next: Option<Option<Entry>>,
+}
+impl gpui::Global for Quiet {}
+
+impl Quiet {
+    pub fn expect(project: &workspace::Project, cx: &mut gpui::App) {
+        cx.default_global::<Self>().next = Some(Entry::project(project));
+    }
+
+    /// A new window begins to open its files.
+    pub fn begin(project: &workspace::Project, cx: &mut gpui::App) {
+        if cx.has_global::<Self>() {
+            let quiet = cx.global_mut::<Self>();
+            let entry = Entry::project(project);
+            quiet.now = quiet.next.take_if(|next| *next == entry).is_some();
+        }
+    }
+
+    pub fn set(now: bool, cx: &mut gpui::App) {
+        if now || cx.has_global::<Self>() {
+            cx.default_global::<Self>().now = now;
+        }
+    }
+}
+
 #[cfg(feature = "smoke")]
 pub(super) struct SmokeProfile(pub PathBuf);
 #[cfg(feature = "smoke")]
@@ -140,6 +171,9 @@ pub(super) fn profile(_cx: &gpui::App) -> Result<PathBuf> {
 
 impl Workbench {
     pub(super) fn record_recent(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        if cx.try_global::<Quiet>().is_some_and(|quiet| quiet.now) {
+            return;
+        }
         // The message of a commit is not something to come back to.
         if let Entry::File(path) = &entry
             && path.components().any(|part| part.as_os_str() == ".git")

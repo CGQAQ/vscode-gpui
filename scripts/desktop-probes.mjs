@@ -105,6 +105,8 @@ export const probes = [
     'Verified the menu bar by pointer and key, its compact, toggled and hidden forms, window titles, zoom and full screen.'],
   ['layout', 'WINDOWS', 'windows/probe.rs',
     'Verified windows without a folder, opening and closing folders in place, reload, exit with a question, and restored windows with their text and size.'],
+  ['layout', 'START_OPTIONS', 'windows/probe/starting.rs',
+    'Verified a start with options and a file that is not there yet, and further starts that add, remove and replace folders, open standard input, and print a report.'],
   ['layout', 'WINDOW_ON_TOP', 'windows/probe/options.rs',
     'Verified windows that stay on top, their border and icon, saving folders as a workspace before they go, a second start that shows an open window, and questions about PATH.'],
   ['layout', 'FILES', 'windows/probe/files.rs',

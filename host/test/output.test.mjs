@@ -4,9 +4,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
-async function setup(t, logger = false, levels) {
+async function setup(t, logger = false, levels, asked) {
   const p = project(t);
   p.env = { CODE_GPUI_LOGS_DIR: join(p.dir, 'logs') };
+  if (asked) p.env.CODE_GPUI_LOG_LEVELS = JSON.stringify(asked);
   if (levels) {
     mkdirSync(join(p.dir, 'state'));
     writeFileSync(join(p.dir, 'state', 'log-levels.json'), JSON.stringify(levels));
@@ -128,6 +129,18 @@ test('a level for all logs leaves the ones alone that have their own', async t =
   h.send({ type: 'outputLevel', level: 3 });
   assert.equal((await event()).level, 3);
   assert.ok(!h.pendingTypes().includes('outputChannel'));
+  await h.stop();
+});
+
+test('the levels of the command line count more than the saved ones', async t => {
+  const saved = { default: 'error', extensions: { 'test.output': 'debug' } };
+  for (const [asked, level] of [[{ default: 'trace' }, 2], [{ extensions: { 'test.output': 'trace' } }, 1]]) {
+    const { h, diagnostics } = await setup(t, false, saved, asked);
+    assert.equal(diagnostics.level, level);
+    await h.stop();
+  }
+  const { h, diagnostics } = await setup(t, false, undefined, { default: 'warning' });
+  assert.equal(diagnostics.level, 4);
   await h.stop();
 });
 

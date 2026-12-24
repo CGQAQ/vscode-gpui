@@ -276,7 +276,8 @@ impl Workbench {
             self.judge(cx)
         });
         let preferences = windows::preferences(cx);
-        if preferences[settings::ENABLED] == false {
+        // `--disable-workspace-trust` does the same for one start.
+        if preferences[settings::ENABLED] == false || crate::cli::session().trusts_all {
             self.trust.off = true;
             self.trust.trusted = true;
             return;

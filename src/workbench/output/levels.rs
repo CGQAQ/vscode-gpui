@@ -16,7 +16,7 @@ pub(super) struct Defaults {
 }
 
 /// The number of a level, by its name.
-fn number(name: &str) -> Option<usize> {
+pub(super) fn number(name: &str) -> Option<usize> {
     NAMES.iter().position(|other| *other == name)
 }
 

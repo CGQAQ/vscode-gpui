@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.563.0
+
+`code-gpui -` shows what comes in on standard input in an editor, also while more of it comes. In a Windows console, text in its code page becomes UTF-8.
+
+`--add` and `--remove` change the folders of the window that you used last, and `--reuse-window` also takes a folder, or a file that no window has the folder of.
+
+A file that doesn't exist opens as a new editor with its name. The first save makes the file.
+
+For a start that is different from the usual one, there are `--user-data-dir`, `--extensions-dir`, `--transient`, `--locale`, `--disable-extension`, `--disable-workspace-trust`, `--skip-welcome` and `--skip-add-to-recently-opened`. `--file-uri` and `--folder-uri` open addresses.
+
+`--status` prints the version, the processes and the folders of the running app. `--log` sets the level of all logs or of one extension, `--verbose` prints the log in the terminal, and `--inspect-extensions` and `--inspect-brk-extensions` let a debugger connect to the extensions. `--locate-shell-integration-path` prints the script for a shell.
+
+Options work as in VS Code. Values can stand after an equals sign, letters can stand together, an unknown option is a warning, and `--help` shows groups. `--diff` and `--merge` take a folder too, and `--diff` takes the `/dev/null` of Git.
+
+The `code-gpui` command that the app installs in PATH shows its texts in the terminal and waits, also when the app was started from the Start menu.
+
 ## 0.562.0
 
 The gear above a notebook has a menu for its look: line numbers, breadcrumbs, and the side of the buttons of a cell. **Customize Notebook Layout** opens the settings that change how notebooks look.

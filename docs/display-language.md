@@ -12,7 +12,7 @@ The list marks the language that is in use. **English** needs no pack.
 
 **Clear Display Language Preference** forgets your choice. Code GPUI then uses the language of the system if there is a pack for it, and English otherwise. The same happens before you choose a language.
 
-The choice is the value `locale` in the file `argv.json` in the data folder. All windows and profiles share it. To try a language once, set `CODE_GPUI_LOCALE` before you start the app, for example to `fr`. This wins over the choice.
+The choice is the value `locale` in the file `argv.json` in the data folder. All windows and profiles share it. To try a language once, start the app with `code-gpui --locale fr`, or set `CODE_GPUI_LOCALE` before. This wins over the choice.
 
 If a pack only has the language and not your country, for example `de` and not `de-AT`, it is used too.
 

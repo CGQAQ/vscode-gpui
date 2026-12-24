@@ -202,6 +202,9 @@ pub(crate) fn start(
         })
         .collect();
     let asked = !bare || restored.is_empty();
+    if asked && crate::cli::session().forgets {
+        recent::Quiet::expect(&launch.project, cx);
+    }
     for (launch, ask, placement) in restored {
         show(launch, ask, placement, None, None, cx);
     }
@@ -234,6 +237,13 @@ pub(super) fn others(
         .filter(|open| open.view.entity_id() != this)
         .map(|open| (open.handle, open.view.clone()))
         .collect()
+}
+
+/// All windows, the one that was used last at the end.
+pub(super) fn views(cx: &App) -> Vec<(AnyWindowHandle, WeakEntity<Workbench>)> {
+    let windows = cx.try_global::<Windows>().map(|windows| &windows.open);
+    let all = windows.into_iter().flatten();
+    all.map(|open| (open.handle, open.view.clone())).collect()
 }
 
 fn placement(settings: &Value, cx: &mut App) -> Option<Placement> {
@@ -979,7 +989,7 @@ impl Workbench {
             .unwrap_or_default()
     }
 
-    fn window_name(&self) -> String {
+    pub(super) fn window_name(&self) -> String {
         let name = self.workspace.project.name();
         let tab = self
             .tabs

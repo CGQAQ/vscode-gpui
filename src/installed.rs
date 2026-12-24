@@ -91,7 +91,7 @@ fn identity(root: &Path) -> Result<String> {
 }
 
 fn directory(root: &Path, profile: &Path) -> Result<PathBuf> {
-    Ok(profile.join("installed").join(identity(root)?))
+    Ok(packages(profile).join(identity(root)?))
 }
 
 /// The place of a folder next to that of another one.
@@ -99,9 +99,14 @@ pub fn beside(known: &Path, root: &Path) -> Result<PathBuf> {
     Ok(known.with_file_name(identity(root)?))
 }
 
+/// `--extensions-dir` takes the packages elsewhere.
+fn packages(profile: &Path) -> PathBuf {
+    std::env::var_os(crate::cli::EXTENSIONS).map_or_else(|| profile.join("installed"), Into::into)
+}
+
 /// The one profile that every window without a folder uses.
 pub fn without_folder() -> Result<PathBuf> {
-    Ok(data()?.join("installed").join("empty-window"))
+    Ok(packages(&data()?).join("empty-window"))
 }
 
 fn data() -> Result<PathBuf> {

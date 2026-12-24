@@ -187,6 +187,11 @@ enum Step {
 #[action(no_json)]
 pub(in crate::workbench) struct ProcessAction(Step, u32);
 
+/// The whole tree for a terminal.
+pub(super) fn text(list: &[Process], names: &BTreeMap<u32, String>) -> String {
+    summary(&rows(list, &BTreeSet::new(), names), list)
+}
+
 impl Workbench {
     pub(super) fn show_processes(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.show_tool(tool::Kind::Processes, w, cx);
@@ -234,10 +239,10 @@ impl Workbench {
     }
 
     pub(super) fn process_summary(&self, list: &[Process], cx: &App) -> String {
-        summary(&rows(list, &BTreeSet::new(), &self.process_names(cx)), list)
+        text(list, &self.process_names(cx))
     }
 
-    fn process_names(&self, cx: &App) -> BTreeMap<u32, String> {
+    pub(super) fn process_names(&self, cx: &App) -> BTreeMap<u32, String> {
         let names = self.terminals.processes(cx).into_iter();
         let host = self.host.as_ref().and_then(|host| host.process_id());
         let names = names

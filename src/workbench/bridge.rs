@@ -282,6 +282,7 @@ impl Workbench {
         self.developer.marks.set(developer::startup::HOST);
         let mut off = disabled.clone();
         off.extend(self.developer.hidden().iter().cloned());
+        off.extend(crate::cli::session().without.iter().cloned());
         let metered = self.metered_for_host();
         let (host, events) = match Host::start(
             &self.workspace,

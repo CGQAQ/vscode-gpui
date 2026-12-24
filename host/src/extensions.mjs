@@ -245,13 +245,14 @@ function artwork(value, root) {
   return codicon(value) ?? (file && root >= 0 ? { root, path: value } : undefined);
 }
 
-// The levels that logs start with. The app writes this file.
-function logLevels(dataDir) {
+// The levels that logs start with. The app writes this file, and `--log` counts more.
+export function logLevels(dataDir, asked = process.env.CODE_GPUI_LOG_LEVELS) {
   let saved;
   try { saved = read(join(dataDir, 'log-levels.json')); } catch { /* All logs have the usual level. */ }
+  const now = asked ? JSON.parse(asked) : {};
   const number = name => ['off', 'trace', 'debug', 'info', 'warning', 'error'].indexOf(name);
-  const base = number(saved?.default);
-  const own = Object.entries(saved?.extensions ?? {}).map(([id, name]) => [id, number(name)]);
+  const base = number(now.default ?? saved?.default);
+  const own = Object.entries({ ...saved?.extensions, ...now.extensions }).map(([id, name]) => [id, number(name)]);
   return { base: base < 0 ? 3 : base, extensions: own.filter(([, level]) => level >= 0) };
 }
 

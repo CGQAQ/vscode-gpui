@@ -322,6 +322,10 @@ impl Workbench {
     /// The Auto Save mode of one file, which can depend on where the file is.
     fn auto_mode_of(&self, doc: &Document) -> &str {
         let path = doc.path.as_deref();
+        // Only the user makes new files.
+        if doc.unwritten {
+            return "off";
+        }
         let elsewhere = path.is_none_or(|p| self.workspace.project.folder(p).is_none());
         if elsewhere && self.auto_save_skips_other_files(path, doc.language()) {
             return "off";

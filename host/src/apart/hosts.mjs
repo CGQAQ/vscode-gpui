@@ -23,6 +23,8 @@ const processName = ({ web, affinity }) => 'extension-host' + (web ? '-web' : ''
 function startHost(number, place, { log, answer, ended }) {
   const child = fork(process.argv[1], ['--apart', String(number), processName(place)], {
     serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    // The first host has the port of the debugger.
+    execArgv: process.execArgv.filter(option => !option.startsWith('--inspect')),
   });
   const name = hostName(place), received = new Emitter(), gone = Promise.withResolvers();
   let stopping = false, alive = true, heard = false, still = Promise.withResolvers(), patience;

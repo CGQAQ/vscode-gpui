@@ -84,6 +84,8 @@ pub struct Document {
     pub version: u64,
     pub saved: FileContents,
     pub output_encoding: Option<TextEncoding>,
+    /// The path is only a name so far. The first save makes the file.
+    pub unwritten: bool,
     /// Working line endings are independent of the disk conflict snapshot.
     pub crlf: bool,
     pub eol_history: EolHistory,
@@ -138,7 +140,8 @@ impl Document {
     }
 
     pub fn dirty(&self) -> bool {
-        self.text != self.saved.text
+        self.unwritten
+            || self.text != self.saved.text
             || self.crlf != self.saved.crlf
             || self.format() != self.saved.format()
     }

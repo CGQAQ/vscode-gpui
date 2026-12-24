@@ -11,7 +11,7 @@ use gpui_kit::component::input::{TextDecoration, TextDecorationCollection};
 use host::OutputChannel;
 use levels::Defaults;
 pub(super) use logs::*;
-use std::ops::Range;
+use std::{io::Write as _, ops::Range};
 
 pub(super) type Memory = entries::Filter;
 
@@ -151,7 +151,8 @@ impl Channels {
         let profile = settings::profile().ok().filter(|_| own);
         let files = profile.as_deref().map(files::Files::new);
         let defaults = profile.as_deref().map(Defaults::read).unwrap_or_default();
-        let base = defaults.level(None);
+        let asked = crate::cli::session().log.default.and_then(levels::number);
+        let base = asked.unwrap_or(defaults.level(None));
         Self {
             items: Default::default(),
             own: Channel {
@@ -315,6 +316,10 @@ impl Channels {
             return;
         }
         let line = entries::line(level, text);
+        if crate::cli::session().verbose {
+            // Nobody may read this any more.
+            let _ = writeln!(std::io::stderr(), "{}", line.trim_end());
+        }
         channel.append(0, line.clone());
         let path = channel.file.clone();
         if let (Some(files), Some(path)) = (&self.files, path) {

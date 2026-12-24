@@ -107,6 +107,7 @@ mod navigation;
 #[cfg(target_os = "macos")]
 mod negotiate;
 mod new_file;
+mod new_path;
 mod notebook;
 mod notices;
 mod offers;
@@ -173,6 +174,10 @@ mod selection_input;
 mod services;
 mod session;
 mod settings;
+/// Where everything of the user is.
+pub(crate) fn data_folder() -> anyhow::Result<PathBuf> {
+    settings::profile()
+}
 mod shell_command;
 pub(crate) mod shifted;
 mod signals;
@@ -7110,6 +7115,7 @@ impl Workbench {
         Self::observe_zen(window, cx);
         Self::watch_named_layouts(window, cx);
         this.start_session(window, cx);
+        recent::Quiet::begin(&this.workspace.project, cx);
         if let Some(entry) = recent::Entry::project(&this.workspace.project)
             && !projects::untitled::is_untitled(&this.workspace.project)
         {
@@ -7136,7 +7142,7 @@ impl Workbench {
         for editor in files {
             match editor {
                 crate::cli::StartupEditor::File(path, position) => {
-                    if !this.open_file(&path, position, window, cx) {
+                    if !this.open_named(&path, position, window, cx) {
                         this.cli_wait = None;
                     }
                 }
@@ -7148,6 +7154,7 @@ impl Workbench {
                 }
             }
         }
+        recent::Quiet::set(false, cx);
         this.await_cli_providers(cx);
         this.developer.marks.set(developer::startup::MADE);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]

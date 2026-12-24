@@ -14,6 +14,7 @@ pub(super) mod report;
 pub(super) mod running;
 pub(super) mod screencast;
 pub(crate) mod startup;
+pub(super) mod status;
 mod tokens;
 pub(super) mod tool;
 

@@ -7,6 +7,7 @@ use std::{
     env,
     ffi::OsString,
     io::{self, IsTerminal, Read, Write},
+    path::PathBuf,
     process::{Child, Command, Stdio},
 };
 
@@ -19,8 +20,10 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn spawn(args: &[OsString]) -> Result<Self> {
+    /// The `input` is a file that this process fills.
+    pub fn spawn(args: &[OsString], input: Option<&PathBuf>) -> Result<Self> {
         let mut command = Command::new(env::current_exe()?);
+        super::stdin::announce(input, &mut command);
         command.stderr(Stdio::null());
         Self::start(command, args)
     }

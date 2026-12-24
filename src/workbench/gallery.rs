@@ -265,6 +265,9 @@ impl Workbench {
         if let Some(search) = self.developer.hides(id) {
             return Some(format!("Off during {search}"));
         }
+        if crate::cli::session().is_without(id) {
+            return Some("Off until the app closes, by --disable-extension".into());
+        }
         if self.explicitly_disabled(id) {
             return Some(self.gallery.profile.name().map_or_else(
                 || "Disabled for workspace".into(),

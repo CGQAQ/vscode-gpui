@@ -1,78 +1,19 @@
 //! Takes the arguments of a start apart, by the rules of VS Code: a value
 //! stands behind its option or after an equals sign, and flags with one
 //! letter can stand together.
+use super::options::{Opt, Takes};
 use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
+    path::PathBuf,
 };
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Takes {
-    Nothing,
-    Text,
-    Texts,
-}
-
-struct Opt {
-    name: &'static str,
-    short: &'static str,
-    takes: Takes,
-    /// Whether it means something without a value.
-    empty: bool,
-}
-
-const fn opt(name: &'static str, short: &'static str, takes: Takes) -> Opt {
-    Opt {
-        name,
-        short,
-        takes,
-        empty: false,
-    }
-}
-
-const OPTIONS: &[Opt] = &[
-    opt("category", "", Takes::Text).or_empty(),
-    opt("diff", "d", Takes::Nothing),
-    opt("disable-extensions", "", Takes::Nothing),
-    opt("extension", "", Takes::Texts),
-    opt("force", "", Takes::Nothing),
-    opt("goto", "g", Takes::Nothing),
-    opt("help", "h", Takes::Nothing),
-    opt("install-extension", "", Takes::Texts),
-    opt("list-extensions", "", Takes::Nothing),
-    opt("locate-extension", "", Takes::Texts),
-    opt("merge", "m", Takes::Nothing),
-    opt("new-window", "n", Takes::Nothing),
-    opt("pre-release", "", Takes::Nothing),
-    opt("profile", "", Takes::Text),
-    opt("profile-temp", "", Takes::Nothing),
-    opt("reuse-window", "r", Takes::Nothing),
-    opt("show-versions", "", Takes::Nothing),
-    opt("uninstall-extension", "", Takes::Texts),
-    opt("update-extensions", "", Takes::Nothing),
-    opt("version", "vV", Takes::Nothing),
-    opt("wait", "w", Takes::Nothing),
-];
-
-impl Opt {
-    const fn or_empty(mut self) -> Self {
-        self.empty = true;
-        self
-    }
-
-    fn named(name: &str) -> Option<&'static Self> {
-        OPTIONS.iter().find(|opt| opt.name == name)
-    }
-
-    fn letter(letter: char) -> Option<&'static Self> {
-        OPTIONS.iter().find(|opt| opt.short.contains(letter))
-    }
-}
 
 #[derive(Debug, Default)]
 pub(crate) struct Args {
     found: BTreeMap<&'static str, Vec<OsString>>,
     pub paths: Vec<OsString>,
+    /// The one among them that has the text of standard input.
+    pub input: Option<PathBuf>,
     /// What is wrong without being a reason to stop.
     pub warnings: Vec<String>,
 }
@@ -107,7 +48,14 @@ impl Args {
                 Some((name, value)) => (name, Some(OsString::from(value))),
                 None => (name, None),
             };
-            let Some(opt) = Opt::named(name) else {
+            let old = Opt::once_named(name);
+            if let Some(opt) = old {
+                this.warnings.push(format!(
+                    "Option '{name}' is deprecated: Use {} instead.",
+                    opt.name
+                ));
+            }
+            let Some(opt) = old.or_else(|| Opt::named(name)) else {
                 match name.strip_prefix("no-").and_then(Opt::named) {
                     Some(opt) if opt.takes == Takes::Nothing => {
                         this.found.remove(opt.name);
@@ -157,6 +105,10 @@ impl Args {
         let mut useless = vec![];
         for (name, values) in &mut self.found {
             let opt = Opt::named(name).expect("a known option");
+            if !opt.idle.is_empty() {
+                let text = format!("Warning: '{name}' does nothing here. {}", opt.idle);
+                self.warnings.push(text);
+            }
             if opt.takes == Takes::Nothing {
                 continue;
             }

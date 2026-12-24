@@ -42,6 +42,17 @@ fn batch(program: &Path, home: Option<&Path>) -> Result<String> {
     Ok(format!("@echo off\r\n\"{home}{path}\" %*\r\n"))
 }
 
+/// The Start menu has a program without a console. A terminal would neither see
+/// what it prints nor wait for it, so the command starts the one beside it.
+fn for_terminals(program: PathBuf) -> PathBuf {
+    let quiet = Path::new("code-gpui-window.exe");
+    let other = program.with_file_name("code-gpui.exe");
+    if program.file_name() == Some(quiet.as_os_str()) && other.is_file() {
+        return other;
+    }
+    program
+}
+
 struct Command {
     folder: PathBuf,
     program: PathBuf,
@@ -51,7 +62,7 @@ impl Command {
     fn new(data: &Path) -> Result<Self> {
         Ok(Self {
             folder: data.join("bin"),
-            program: std::env::current_exe()?,
+            program: for_terminals(std::env::current_exe()?),
         })
     }
 
@@ -285,6 +296,18 @@ mod tests {
             "@echo off\r\n\"D:\\bin\\code-gpui.exe\" %*\r\n"
         );
         assert!(script(&program).contains("exec 'C:/Users/Jörg/Apps/100% mine/code-gpui.exe'"));
+        Ok(())
+    }
+
+    #[test]
+    fn terminals_get_the_program_with_a_console() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let quiet = tmp.path().join("code-gpui-window.exe");
+        assert_eq!(for_terminals(quiet.clone()), quiet);
+        let program = tmp.path().join("code-gpui.exe");
+        fs::write(&program, "")?;
+        assert_eq!(for_terminals(quiet), program);
+        assert_eq!(for_terminals(program.clone()), program);
         Ok(())
     }
 

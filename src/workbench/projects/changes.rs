@@ -76,6 +76,22 @@ impl Workbench {
         self.review_folders(operation, None, w, cx);
     }
 
+    /// Leave out several folders with one question.
+    pub(in crate::workbench) fn remove_folders(
+        &mut self,
+        paths: &[PathBuf],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = &self.workspace.project;
+        let rest = current.folders.iter().filter(|f| !paths.contains(&f.path));
+        let rest = rest
+            .map(|f| (f.path.clone(), Some(f.name.clone())))
+            .collect();
+        let plan = FolderChange::plan(current, 0, current.folders.len(), rest);
+        self.review_folders(plan, None, w, cx);
+    }
+
     pub(in crate::workbench) fn move_folder(
         &mut self,
         path: &Path,

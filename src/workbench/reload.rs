@@ -12,6 +12,7 @@ struct Probe {
     output_encoding: Option<document::TextEncoding>,
     warning: bool,
     dirty: bool,
+    unwritten: bool,
 }
 
 impl Probe {
@@ -23,6 +24,7 @@ impl Probe {
             output_encoding: doc.output_encoding,
             warning: doc.disk_warning,
             dirty: doc.dirty(),
+            unwritten: doc.unwritten,
         })
     }
 
@@ -36,6 +38,9 @@ impl Probe {
 
     fn changed(&self) -> bool {
         let stamp = Stamp::read(&self.path);
+        if self.unwritten && stamp.is_none() {
+            return false;
+        }
         self.warning || stamp.is_none() || self.saved.stamp != stamp
     }
 }
@@ -246,6 +251,8 @@ impl Workbench {
                 return;
             }
         };
+        // Somebody else made the file.
+        doc.unwritten = false;
         if !saved.text.contains('\n') {
             saved.crlf = if doc.saved.same_bytes(&saved) {
                 doc.saved.crlf

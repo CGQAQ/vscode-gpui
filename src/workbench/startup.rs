@@ -62,11 +62,15 @@ impl Workbench {
     }
 
     pub(super) fn start_page(&self) -> Start {
-        Start::new(
+        let start = Start::new(
             self.settings.get(EDITOR, "").as_str(),
             self.settings.get(TIPS, "") != false,
             !self.workspace.project.is_empty(),
-        )
+        );
+        Start {
+            page: start.page && !crate::cli::session().skips_welcome,
+            ..start
+        }
     }
 
     /// Call this once for a new window, after its last session is back.
@@ -78,7 +82,8 @@ impl Workbench {
         let folders = &self.workspace.project.folders;
         match self.settings.get(EDITOR, "").as_str() {
             Some("newUntitledFile") if self.workspace.project.is_empty() => self.new_file(w, cx),
-            Some("readme") => {
+            // `--skip-welcome` is about pages.
+            Some("readme") if !crate::cli::session().skips_welcome => {
                 let files: Vec<_> = (folders.iter())
                     .filter_map(|folder| readme(&folder.path))
                     .collect();

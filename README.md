@@ -25,14 +25,14 @@ When the trust prompt appears, choose **Trust Workspace** if you trust this chec
 
 ## Open files from the command line
 
-Use `--goto` (`-g`) to open one or more existing files at a specific line and optional column. Lines and columns start at 1. Columns count UTF-16 code units. Quote paths that contain spaces. Use `--diff` (`-d`) with exactly two existing files to open a read-only comparison.
+Use `--goto` (`-g`) to open one or more files at a specific line and optional column. Lines and columns start at 1. Columns count UTF-16 code units. Quote paths that contain spaces. Use `--diff` (`-d`) with exactly two existing files to open a read-only comparison.
 
 ```sh
 code-gpui --goto src/main.rs:42:5 "src/other file.rs:9"
 code-gpui --diff before.txt after.txt
 ```
 
-Without a folder, a file opens in its parent directory. Without any arguments, the [windows of the last session](docs/window.md#open-and-close-windows) return. Use `code-gpui .` for the current directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags. The command can also [install, update and remove extensions](docs/command-line.md) without a window.
+Without a folder, a file opens in its parent directory. Without any arguments, the [windows of the last session](docs/window.md#open-and-close-windows) return. Use `code-gpui .` for the current directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for the options. The guide to [the command line](docs/command-line.md) explains all of them, such as `--add` for another folder in an open window, `-` for standard input, and how to install extensions without a window.
 
 ### Choose a window from the shell
 
@@ -42,7 +42,7 @@ Reuse accepts 1–16 existing local text files of up to 16 MiB each and 32 MiB t
 
 On Windows the launcher uses a local named pipe. The logon session and integrity level must match. Network shares, mapped network drives, device paths, alternate data streams and reparse points are excluded. With no matching window, Windows checks for UTF-8 or a supported byte order mark before starting a new one.
 
-If no matching window exists, Code GPUI starts a new one. If a recipient rejects an operation or the connection fails after sending it, the command reports an error without repeating the request.
+If no matching window exists, the file opens in the window that you used last. Without any window, and with `--wait`, Code GPUI starts a new one. If a recipient rejects an operation or the connection fails after sending it, the command reports an error without repeating the request.
 
 ### Merge files from the shell
 

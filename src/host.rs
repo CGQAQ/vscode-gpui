@@ -2856,6 +2856,19 @@ impl Host {
                 command.env("CODE_GPUI_WORKSPACE_FILE", file);
             }
         }
+        let session = crate::cli::session();
+        if session.log == Default::default() {
+            command.env_remove("CODE_GPUI_LOG_LEVELS");
+        } else {
+            let levels = serde_json::to_string(&session.log)?;
+            command.env("CODE_GPUI_LOG_LEVELS", levels);
+        }
+        let mut said = None;
+        if let Some(inspect) = session.inspect {
+            let (option, text) = inspect.option();
+            command.arg(option);
+            said = text;
+        }
         match logs {
             Some(folder) => command.env("CODE_GPUI_LOGS_DIR", folder),
             None => command.env_remove("CODE_GPUI_LOGS_DIR"),
@@ -2930,6 +2943,9 @@ impl Host {
         let stderr = child.stderr.take().unwrap();
         let child = Arc::new(Mutex::new(child));
         let (tx, events) = async_channel::bounded(512);
+        if let Some(text) = said {
+            let _ = tx.try_send(Event::Output { text });
+        }
         let stalled = child.clone();
         let warning = tx.clone();
         let (sender, input) = queue::channel(move || {

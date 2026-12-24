@@ -59,9 +59,6 @@ fn main() -> Result<()> {
     if let Some(code) = workbench::smoke::command_line() {
         std::process::exit(code);
     }
-    if let Some(code) = cli::extensions::run(&env::args_os().skip(1).collect::<Vec<_>>()) {
-        std::process::exit(code);
-    }
     // The shortcuts of the installer have the same name. A window that is pinned
     // to the taskbar then starts as they do, without a console.
     // SAFETY: The text is a constant, and no window exists yet.
@@ -96,25 +93,32 @@ fn main() -> Result<()> {
         return workbench::smoke::wait_probe::client();
     }
 
-    let (asked, ask) = cli::profile::take(args.clone())?;
-    // Nothing to open means the windows of the last time.
-    let bare = asked.iter().all(|arg| arg == "--disable-extensions");
-    let (launch, startup, reply) = if smoke {
-        (
-            None,
-            None,
-            worker.then(cli::wait::Reply::connect).transpose()?,
-        )
+    let begun = if smoke {
+        None
     } else {
-        let (launch, wait, mode) = Launch::parse_window(asked)?;
-        anyhow::ensure!(!worker || wait, "Invalid --wait launch");
-        if bare && windows::wake::forward() {
+        match cli::begin(&args, worker)? {
+            cli::Begin::Done(code) => std::process::exit(code),
+            cli::Begin::Open(options, input) => Some((options, input)),
+        }
+    };
+    let mut ask = workbench::profiles::Ask::Usual;
+    // Nothing to open means the windows of the last time.
+    let mut bare = false;
+    let (launch, startup, reply) = if let Some((options, mut input)) = begun {
+        ask = cli::profile::read(&options)?;
+        bare = cli::is_bare(&options);
+        let asked = cli::Asked::read(&options)?;
+        anyhow::ensure!(!worker || asked.wait, "Invalid --wait launch");
+        if !worker
+            && (bare && windows::wake::forward() || asked.hand_over(&options, input.as_mut()))
+        {
             return Ok(());
         }
+        let (wait, mode) = (asked.wait, asked.mode);
         let reply = worker.then(cli::wait::Reply::connect).transpose()?;
         let startup = if let cli::WindowMode::Reuse { explicit } = mode {
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
-            match cli::routing::forward(&launch, explicit, wait)? {
+            match cli::routing::forward(&asked.launch, explicit, wait)? {
                 cli::routing::Forward::Handled => {
                     if let Some(reply) = reply {
                         reply.complete();
@@ -127,6 +131,9 @@ fn main() -> Result<()> {
                         env::var_os("CODE_GPUI_ROUTING_PROBE").is_none(),
                         "No routing fixture is listening"
                     );
+                    if asked.last_window() {
+                        return Ok(());
+                    }
                     Some(lock)
                 }
             }
@@ -143,11 +150,20 @@ fn main() -> Result<()> {
         if wait && !worker {
             // The --wait worker repeats discovery while holding its own lock.
             drop(startup);
-            let mut client = cli::wait::Client::spawn(&args)?;
+            let file = input.as_ref().map(|input| &input.path);
+            let mut client = cli::wait::Client::spawn(&args, file)?;
             drop(client.child.stdin.take());
-            return client.receive();
+            let done = client.receive();
+            if let Some(file) = file {
+                // Nobody needs the text any more.
+                let _ = std::fs::remove_file(file);
+            }
+            return done;
         }
-        (Some(launch), startup, reply)
+        (Some(asked.launch), startup, reply)
+    } else {
+        let reply = worker.then(cli::wait::Reply::connect).transpose()?;
+        (None, None, reply)
     };
     // The app would run without a window and say nothing.
     #[cfg(target_os = "linux")]
