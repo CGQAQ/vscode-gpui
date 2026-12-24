@@ -273,7 +273,7 @@ pub(super) async fn exercise(
             app.repositories.at = Some(repos[1].id);
             w.focus(&app.repositories.focus, cx);
             cx.notify();
-            app.repositories.scroll.bounds()
+            app.repositories.scroll.0.borrow().base_handle.bounds()
         })
         .unwrap();
     let (about, at) = menu!("menu");

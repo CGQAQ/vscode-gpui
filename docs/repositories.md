@@ -44,6 +44,25 @@ Right-click a repository and choose **Close Repository** or **Close Other Reposi
 
 The menu of a worktree can also open it as a folder, or delete it.
 
+## Branches, stashes, tags and worktrees
+
+Turn on `scm.repositories.explorer` to open each repository in the list. Below it stand its **Branches**, **Stashes**, **Tags** and **Worktrees**. A ring marks the branch that is checked out. Names with slashes, such as `work/one`, are in folders.
+
+Click the arrow beside a name to open it, or double-click the name. With the keyboard, use Left and Right, or Enter. The window remembers which rows are open.
+
+Rest the mouse on a row to see its button:
+
+| Row | Button | Also in the menu |
+| --- | --- | --- |
+| **Branches**, **Tags**, **Worktrees** | Makes a new one | |
+| **Stashes** | Puts changes aside | |
+| A branch | Checks it out | Merge, rebase, create a branch from it, delete, copy its name or commit |
+| A tag | Checks it out | Delete, copy its name or commit |
+| A stash | Applies it | View, pop, drop, copy its name or branch |
+| A worktree | Opens it in a new window | Open, delete, copy its path, branch or commit |
+
+Click a stash to look into it.
+
 ## The active repository
 
 Source Control and the status bar show the repository of the file in the editor. Open a file of another repository, and it takes over. A click in the list shows another one until you go to another file. A repository of an extension stays until you choose another one.
@@ -64,6 +83,7 @@ Right-click a repository to open a terminal in its folder.
 | --- | --- | --- |
 | `scm.repositories.sortOrder` | `discovery time` | Order until you choose one in the menu: `discovery time`, `name` or `path` |
 | `scm.repositories.visible` | `10` | Rows before the list scrolls. `0` shows all of them. |
+| `scm.repositories.explorer` | `false` | Shows branches, stashes, tags and worktrees below each repository |
 | `scm.alwaysShowRepositories` | `false` | Shows the list even if there is only one repository |
 | `scm.providerCountBadge` | `hidden` | Shows the number of changes beside each repository: `auto` if there are any, `visible` always |
 | `terminal.sourceControlRepositoriesKind` | `integrated` | Which terminal the menu of a repository offers: `integrated`, `external` or `both` |

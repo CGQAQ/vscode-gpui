@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.509.0
+
+With `scm.repositories.explorer`, each repository in the list of Source Control opens like a folder. Below it stand its branches, stashes, tags and worktrees.
+
+Slashes in the names of branches and tags make folders. A ring marks what is checked out, and each row shows its commit and its age.
+
+Buttons and menus check out, merge, rebase, create and delete branches and tags, apply, pop and drop stashes, and open and delete worktrees.
+
+The list notices branches that change outside of the editor. The window remembers which rows are open.
+
+Long lists of repositories only draw the rows on screen.
+
 ## 0.508.0
 
 **Colors of the window** follow the names of VS Code. Themes, extensions and `workbench.colorCustomizations` can now set about 170 more of them: tabs with and without the keyboard, breadcrumbs, side bars, the headers of views in every bar, the panel, the status bar, lists, the Command Palette, messages and their list, options of a search, hints below a field, Settings, Keyboard Shortcuts, Sticky Scroll, underlines of problems and more.

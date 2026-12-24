@@ -97,7 +97,11 @@ pub(super) async fn exercise(
         let all = view.read_with(cx, |app, _| listed(app)).into_iter();
         all.map(|(name, _)| name).collect::<Vec<_>>()
     };
-    let bounds = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.repositories.scroll.bounds());
+    let bounds = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, _| {
+            app.repositories.scroll.0.borrow().base_handle.bounds()
+        })
+    };
     macro_rules! shows {
         ($folder:expr) => {
             wait_for!(

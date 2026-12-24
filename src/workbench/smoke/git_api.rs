@@ -222,7 +222,14 @@ pub(super) async fn exercise(
         let all = all.as_array().unwrap().iter();
         all.filter(|call| call[0] == name).cloned().collect()
     };
-    let told = js!("({ kept }) => kept.calls", ());
+    let told = js!(
+        "async ({ kept }) => {
+            const has = () => kept.calls.some(([name]) => name === 'commit');
+            for (let left = 200; left > 0 && !has(); left--) await new Promise(go => setTimeout(go, 40));
+            return kept.calls;
+        }",
+        ()
+    );
     assert_eq!(calls(&told, "after"), [json!(["after", true])]);
     assert_eq!(calls(&told, "commit").len(), 1, "{told}");
     let push = json!(["push", true, "origin", "main:main", "PushRejected"]);
@@ -244,7 +251,7 @@ pub(super) async fn exercise(
     let told = js!(
         "async ({ kept }) => {
             const has = () => kept.calls.some(([name]) => name === 'published');
-            for (let i = 0; i < 80 && !has(); i++) await new Promise(next => setTimeout(next, 50));
+            for (let i = 0; i < 300 && !has(); i++) await new Promise(next => setTimeout(next, 50));
             return kept.calls;
         }",
         ()

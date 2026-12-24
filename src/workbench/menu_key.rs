@@ -24,7 +24,6 @@ pub(super) fn opens(key: &Keystroke) -> bool {
 pub(super) enum Rows {
     /// All are as high as each other.
     Even(UniformListScrollHandle, usize),
-    Own(ScrollHandle),
     Lines(ListState),
     /// The selected row notes its place when it is drawn, and scrolls into
     /// view if it is asked to.
@@ -90,10 +89,6 @@ impl Rows {
                 let row = Bounds::new(point(view.left(), top), size(view.size.width, height));
                 Some((view, row))
             }
-            Self::Own(scroll) => {
-                let row = scroll.bounds_for_item(row)?;
-                Some((scroll.bounds(), row + point(px(0.), scroll.offset().y)))
-            }
             Self::Lines(list) => Some((list.viewport_bounds(), list.bounds_for_item(row)?)),
             Self::Noted { scroll, place, .. } => Some((scroll.bounds(), place.get()?)),
         }
@@ -102,7 +97,6 @@ impl Rows {
     fn reveal(&self, row: usize) {
         match self {
             Self::Even(scroll, _) => scroll.scroll_to_item(row, ScrollStrategy::Nearest),
-            Self::Own(scroll) => scroll.scroll_to_item(row),
             Self::Lines(list) => list.scroll_to_reveal_item(row),
             Self::Noted { reveal, .. } => reveal.set(true),
         }
@@ -259,10 +253,8 @@ impl Workbench {
             return Some((rows, changes.position()));
         }
         if repositories.focus.is_focused(w) {
-            let shown = repositories.at.or(self.shown_repository());
-            let all = self.all_repositories();
-            let at = all.iter().position(|repo| Some(repo.id) == shown);
-            return Some((Rows::Own(repositories.scroll.clone()), at));
+            let (count, at) = self.repository_place();
+            return Some((Rows::Even(repositories.scroll.clone(), count), at));
         }
         let selected = self.selected_line(w);
         selected

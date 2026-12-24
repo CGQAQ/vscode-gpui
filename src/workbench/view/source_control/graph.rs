@@ -442,7 +442,8 @@ impl Workbench {
         let buttons = actions.map(|(id, title, (name, glyph), enabled)| {
             let glyph = self.product_icons.get(name, icons::drawn(glyph));
             let color = theme::palette(cx).text;
-            tool_button(id, title, cx)
+            // The button to publish is also below the message of a commit.
+            tool_button(SharedString::from(format!("graph.{id}")), title, cx)
                 .child(icon(glyph, 16., color))
                 .when(!enabled, |s| s.opacity(0.4))
                 .when(enabled, |s| {

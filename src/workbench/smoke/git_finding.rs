@@ -147,7 +147,9 @@ pub(super) async fn exercise(
     };
     let message = |app: &Workbench, cx: &App| app.git_commit.input.read(cx).value().to_string();
     type_message(cx, "for api");
-    let area = view.read_with(cx, |app, _| app.repositories.scroll.bounds());
+    let area = view.read_with(cx, |app, _| {
+        app.repositories.scroll.0.borrow().base_handle.bounds()
+    });
     assert_eq!(f32::from(area.size.height), 66.);
     let (right, top) = (f32::from(area.right()), f32::from(area.top()));
     click(cx, right - 20., top + 55.);

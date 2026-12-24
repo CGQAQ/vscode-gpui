@@ -44,6 +44,9 @@ pub(in crate::workbench) struct Memory {
     closed: BTreeSet<PathBuf>,
     /// Somebody opened these, although they are in no folder of the window.
     opened: BTreeSet<PathBuf>,
+    /// The rows that somebody has opened in the list, once there are any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) open: Option<artifacts::Open>,
 }
 
 impl Memory {
@@ -539,7 +542,7 @@ impl Workbench {
         }
         let all = &mut self.repositories.all;
         all.retain(|known| !roots.contains(&known.place.root));
-        self.repositories.at = None;
+        (self.repositories.at, self.repositories.part) = (None, None);
     }
 
     /// Close repositories until somebody opens them again.
@@ -663,7 +666,13 @@ impl Workbench {
         }
     }
 
-    fn worktree_row(&mut self, id: &str, root: PathBuf, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn worktree_row(
+        &mut self,
+        id: &str,
+        root: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let id = id.trim_end_matches("?row");
         if id == "git.deleteWorktree" {
             // No worktree can delete itself.

@@ -150,6 +150,12 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             )
         },
         row(
+            "repositories.explorer",
+            "Repositories: Explorer",
+            "Show the branches, stashes, tags and worktrees below each repository in the list.",
+            json!(false),
+        ),
+        row(
             "graph.pageOnScroll",
             "Graph: Page on Scroll",
             "Load more commits when you scroll to the end of the graph. Otherwise its last row loads them.",
@@ -222,7 +228,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 21);
+    assert_eq!(rows.len(), 22);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

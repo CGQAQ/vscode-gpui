@@ -399,6 +399,7 @@ impl Workbench {
 
     /// See whether branches or tags have moved.
     pub(in crate::workbench) fn look_at_graph(&mut self, cx: &mut Context<Self>) {
+        self.look_at_artifacts();
         let Some(root) = self.graph.root.clone() else {
             return;
         };

@@ -110,11 +110,7 @@ fn follower<'a>(item: &Ref, refs: &'a [Ref]) -> Option<&'a Ref> {
 
 impl Flow {
     pub(super) fn look(&mut self) -> Step<Look> {
-        self.app(|app, _, _| Look {
-            details: app.git_setting_on("showReferenceDetails"),
-            length: app.git_number("commitShortHashLength").clamp(7, 64),
-            now: jiff::Timestamp::now().as_second(),
-        })
+        self.app(|app, _, _| app.reference_look())
     }
 
     pub(super) async fn refs(&mut self) -> Step<Vec<Ref>> {
@@ -225,7 +221,7 @@ impl Flow {
         }
     }
 
-    async fn switch(&mut self, target: String, how: &[&'static str]) -> Step {
+    pub(super) async fn switch(&mut self, target: String, how: &[&'static str]) -> Step {
         self.did = Some("checkout");
         let how = how.to_vec();
         self.git_as(Busy::Checkout, move |git| git.checkout(&target, &how))
@@ -310,7 +306,7 @@ impl Flow {
         }
     }
 
-    async fn delete_branch(&mut self, name: Option<String>) -> Step {
+    pub(super) async fn delete_branch(&mut self, name: Option<String>) -> Step {
         let name = match name {
             Some(name) => name,
             None => {
@@ -364,9 +360,13 @@ impl Flow {
     async fn merge(&mut self) -> Step {
         let placeholder = "Select a branch or tag to merge from";
         let item = self.choose_other(placeholder, &ALL).await?;
+        self.merge_from(item.name).await
+    }
+
+    pub(super) async fn merge_from(&mut self, name: String) -> Step {
         let sign = self.is_on("enableCommitSigning")?;
         self.wrote_files = true;
-        self.git(move |git| git.merge(&item.name, sign)).await
+        self.git(move |git| git.merge(&name, sign)).await
     }
 
     async fn rebase(&mut self) -> Step {
@@ -386,7 +386,10 @@ impl Flow {
         }));
         let placeholder = "Select a branch to rebase onto";
         let (row, _) = self.choose(placeholder, rows).await?;
-        let onto = refs[row].name.clone();
+        self.rebase_onto(refs[row].name.clone()).await
+    }
+
+    pub(super) async fn rebase_onto(&mut self, onto: String) -> Step {
         self.wrote_files = true;
         self.git(move |git| git.rebase(&onto)).await
     }
@@ -490,6 +493,14 @@ impl Flow {
 }
 
 impl Workbench {
+    pub(in crate::workbench) fn reference_look(&self) -> Look {
+        Look {
+            details: self.git_setting_on("showReferenceDetails"),
+            length: self.git_number("commitShortHashLength").clamp(7, 64),
+            now: jiff::Timestamp::now().as_second(),
+        }
+    }
+
     /// Some extensions name a branch or a commit.
     pub(super) fn branch_command(
         &mut self,

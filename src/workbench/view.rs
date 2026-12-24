@@ -2707,6 +2707,7 @@ impl Render for Workbench {
         self.sync_open_editors();
         self.sync_outline(cx);
         self.sync_repositories(window, cx);
+        self.sync_artifacts(cx);
         self.sync_changes(cx);
         self.sync_graph(cx);
         self.sync_working_sets(window, cx);

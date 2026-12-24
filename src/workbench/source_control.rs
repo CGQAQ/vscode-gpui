@@ -1,6 +1,7 @@
 //! Git status, comparisons, and the commands that change files, the index and
 //! commits.
 pub(crate) mod api;
+pub(super) mod artifacts;
 mod branch_names;
 mod branch_settings;
 mod branches;
@@ -32,7 +33,7 @@ pub(super) use repository::partial::PartialReview;
 mod providers;
 mod quick;
 mod ranges;
-mod ref_rows;
+pub(super) mod ref_rows;
 mod remote;
 pub(super) mod repositories;
 mod repository;
@@ -273,6 +274,9 @@ impl Workbench {
         if commits::handles(command) {
             return self.commit_command(command, w, cx);
         }
+        if artifacts::handles(command) {
+            return self.artifact_command(command, w, cx);
+        }
         if command == elsewhere::COMPARE {
             return self.compare_with_main(w, cx);
         }
@@ -337,7 +341,7 @@ impl Workbench {
             | "git.fetchRef"
             | "git.pullRef"
             | "git.pushRef" => false,
-            id if id.starts_with("git.timeline.") => false,
+            id if id.starts_with("git.timeline.") || artifacts::handles(id) => false,
             elsewhere::COMPARE => self.change_of_worktree().is_some(),
             "git.stageSelectedRanges" | "git.revertSelectedRanges" => {
                 self.partial_available(id) || self.lines_available(id)

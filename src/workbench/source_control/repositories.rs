@@ -165,11 +165,13 @@ pub(in crate::workbench) struct Repositories {
     pub shown: Option<usize>,
     pub finding: finding::Finding,
     followed: Option<PathBuf>,
-    /// The row that the keys act on.
+    /// The row that the keys act on, and what it is below the repository.
     pub at: Option<Id>,
+    pub part: Option<artifacts::Part>,
+    pub artifacts: artifacts::Artifacts,
     pub focus: FocusHandle,
     pub focused: bool,
-    pub scroll: gpui::ScrollHandle,
+    pub scroll: UniformListScrollHandle,
 }
 
 impl Repositories {
@@ -182,9 +184,11 @@ impl Repositories {
             finding: Default::default(),
             followed: None,
             at: None,
+            part: None,
+            artifacts: Default::default(),
             focus: cx.focus_handle().tab_stop(true),
             focused: false,
-            scroll: gpui::ScrollHandle::new(),
+            scroll: UniformListScrollHandle::new(),
         }
     }
 
@@ -368,7 +372,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.repositories.at = Some(id);
+        (self.repositories.at, self.repositories.part) = (Some(id), None);
         match id {
             Id::Provider(handle) => self.select_provider(Some(handle), cx),
             Id::Git(id) => {
@@ -400,6 +404,24 @@ impl Workbench {
         cx.notify();
     }
 
+    /// The row that the keys act on.
+    fn repository_line(&self, repos: &[Repo], lines: &[artifacts::Line]) -> Option<usize> {
+        let at = self.repositories.at.or(self.shown_repository());
+        let find = |part: &Option<artifacts::Part>| {
+            let mut all = lines.iter();
+            all.position(|line| Some(repos[line.repo].id) == at && line.part == *part)
+        };
+        // A branch can be gone by now.
+        find(&self.repositories.part).or_else(|| find(&None))
+    }
+
+    /// The number of rows, and the one that the keys act on.
+    pub(in crate::workbench) fn repository_place(&self) -> (usize, Option<usize>) {
+        let repos = self.all_repositories();
+        let lines = self.repository_lines(&repos);
+        (lines.len(), self.repository_line(&repos, &lines))
+    }
+
     pub(in crate::workbench) fn repositories_key(
         &mut self,
         event: &KeyDownEvent,
@@ -413,22 +435,39 @@ impl Workbench {
             return false;
         }
         let repos = self.all_repositories();
-        let at = self.repositories.at.or(self.shown_repository());
-        let current = repos.iter().position(|repo| Some(repo.id) == at);
-        match event.keystroke.key.as_str() {
-            "enter" | "space" => {
-                if let Some(ix) = current {
-                    self.show_repository(repos[ix].id, w, cx);
-                    w.focus(&self.repositories.focus, cx);
-                }
+        let lines = self.repository_lines(&repos);
+        let current = self.repository_line(&repos, &lines);
+        let depth = current.map_or(0, |ix| lines[ix].depth);
+        let open = current.and_then(|ix| lines[ix].open);
+        let next = match (event.keystroke.key.as_str(), current) {
+            ("enter" | "space", Some(ix)) => {
+                self.open_repository_line(repos[lines[ix].repo].id, &lines[ix], w, cx);
+                None
             }
-            key @ ("up" | "down" | "home" | "end") => {
-                if let Some(ix) = tree_find::step(vec![], repos.len(), current, key) {
-                    self.repositories.at = Some(repos[ix].id);
-                    self.repositories.scroll.scroll_to_item(ix);
-                }
+            ("left", Some(ix)) if open == Some(true) => {
+                self.turn_line(repos[lines[ix].repo].id, &lines[ix], cx);
+                None
+            }
+            ("right", Some(ix)) if open == Some(false) => {
+                self.turn_line(repos[lines[ix].repo].id, &lines[ix], cx);
+                None
+            }
+            ("left", Some(ix)) => (0..ix).rev().find(|ix| lines[*ix].depth < depth),
+            ("right", Some(ix)) => {
+                let below = lines.get(ix + 1).filter(|line| line.depth > depth);
+                below.filter(|_| open.is_some()).map(|_| ix + 1)
+            }
+            ("enter" | "space" | "left" | "right", None) => None,
+            (key @ ("up" | "down" | "pageup" | "pagedown" | "home" | "end"), _) => {
+                tree_find::step(vec![], lines.len(), current, key)
             }
             _ => return false,
+        };
+        if let Some(ix) = next {
+            self.repositories.at = Some(repos[lines[ix].repo].id);
+            self.repositories.part = lines[ix].part.clone();
+            let scroll = &self.repositories.scroll;
+            scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
         }
         cx.notify();
         true

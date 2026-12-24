@@ -414,6 +414,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = git_details_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_GIT_ARTIFACTS_PROBE").is_some() {
+        let launch = git_artifacts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_SYNC_PROBE").is_some() {
         let launch = git_sync_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1997,6 +2001,8 @@ mod frame_probe;
 mod git_actions_probe;
 #[path = "smoke/git_api.rs"]
 mod git_api_probe;
+#[path = "smoke/git_artifacts.rs"]
+mod git_artifacts_probe;
 #[path = "smoke/git_asking.rs"]
 mod git_asking_probe;
 #[path = "smoke/git_commits.rs"]
@@ -2905,6 +2911,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_GIT_DETAILS_PROBE").is_some() {
         git_details_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GIT_ARTIFACTS_PROBE").is_some() {
+        git_artifacts_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_SYNC_PROBE").is_some() {

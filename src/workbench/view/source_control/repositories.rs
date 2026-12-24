@@ -2,6 +2,7 @@
 use super::*;
 use crate::workbench::locale::NativeMenu;
 use crate::workbench::source_control::{
+    artifacts::Line,
     finding,
     repositories::{self, Id, Kind, Repo},
 };
@@ -11,9 +12,10 @@ const ROW: f32 = 22.;
 
 impl Workbench {
     /// With one repository, its changes need no list above them.
-    pub(super) fn listed_repositories(&self) -> Vec<Repo> {
+    pub(in crate::workbench) fn listed_repositories(&self) -> Vec<Repo> {
         let repos = self.all_repositories();
         let always = self.settings.get("scm.alwaysShowRepositories", "") == true;
+        let always = always || self.shows_artifacts();
         if repos.len() > 1 || always || !self.scm.entries.is_empty() {
             repos
         } else {
@@ -24,27 +26,26 @@ impl Workbench {
     pub(super) fn repository_list(&self, repos: Vec<Repo>, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let number = |key| self.settings.get(key, "").as_f64();
+        let count = self.repository_lines(&repos).len();
         let most = match number("scm.repositories.visible") {
-            Some(0.) => repos.len(),
+            Some(0.) => count,
             most => most.map_or(10, |most| most as usize),
         };
-        let badge = self.settings.get("scm.providerCountBadge", "");
-        let least = match badge.as_str() {
-            Some("visible") => 0,
-            Some("auto") => 1,
-            _ => u64::MAX,
-        };
-        let mut list = col()
+        let list = uniform_list(
+            "repository-rows",
+            count,
+            cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                app.repository_rows(range, cx)
+            }),
+        );
+        let list = div()
             .id("repositories")
             .rows("Repositories", repos.len())
             .key_context("ScmRepositories")
             .track_focus(&self.repositories.focus)
-            .track_scroll(&self.repositories.scroll)
-            .max_h(px(ROW * most as f32))
-            .overflow_y_scroll();
-        for (ix, repo) in repos.into_iter().enumerate() {
-            list = list.child(self.repository_row(ix, repo, least, cx));
-        }
+            .h(px(ROW * count.min(most) as f32))
+            .min_h(px(ROW))
+            .child(list.size_full().track_scroll(&self.repositories.scroll));
         col()
             .min_h_0()
             .mb(px(6.))
@@ -54,16 +55,43 @@ impl Workbench {
             .child(list)
     }
 
+    fn repository_rows(
+        &self,
+        range: std::ops::Range<usize>,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let repos = self.listed_repositories();
+        let lines = self.repository_lines(&repos);
+        let badge = self.settings.get("scm.providerCountBadge", "");
+        let least = match badge.as_str() {
+            Some("visible") => 0,
+            Some("auto") => 1,
+            _ => u64::MAX,
+        };
+        let look = self.reference_look();
+        let row = |ix: usize| {
+            let line = lines.get(ix)?;
+            let repo = &repos[line.repo];
+            match line.part {
+                None => Some(self.repository_row(ix, line, repo.clone(), least, cx)),
+                Some(_) => self.artifact_row(ix, line, repo, &look, cx),
+            }
+        };
+        range.filter_map(row).collect()
+    }
+
     fn repository_row(
         &self,
         ix: usize,
+        line: &Line,
         repo: Repo,
         least: u64,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let shown = self.shown_repository() == Some(repo.id);
-        let at = self.repositories.focused && self.repositories.at == Some(repo.id);
+        let own = self.repositories.part.is_none() && self.repositories.at == Some(repo.id);
+        let at = self.repositories.focused && own;
         let picture = |(name, ch)| self.product_icons.get(name, icons::drawn(ch));
         let glyph = match repo.kind {
             _ if shown && self.repositories.pinned => {
@@ -88,11 +116,27 @@ impl Workbench {
         let items = known.and_then(|known| self.repository_items(known));
         let (id, tip) = (repo.id, repo.title());
         let count = roles::counted(repo.count as usize, "change");
+        let (open, turned) = (line.open, id);
         list_row(ix, shown, colors)
             .says(roles::words([&*repo.name, &repo.note, &count]))
+            .branch(line.depth, open)
             .follows(at, self)
             .flex_shrink_0()
-            .pl(px(if repo.inside { 28. } else { 12. }))
+            .map(|s| match open {
+                None => s.pl(px(if repo.inside { 28. } else { 12. })),
+                Some(_) => s.pl(px(4. + 12. * line.depth as f32)).child(
+                    div()
+                        .id(("repository-twistie", ix))
+                        .flex_shrink_0()
+                        .child(self.chevron(open, cx))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            cx.stop_propagation();
+                            if let Id::Git(id) = turned {
+                                app.turn_artifact(id, None, cx);
+                            }
+                        })),
+                ),
+            })
             .text_size(px(13.))
             .border_1()
             .border_color(gpui::transparent_black())
@@ -131,15 +175,18 @@ impl Workbench {
             .when(repo.count >= least, |s| {
                 s.child(count_badge(repo.count, colors))
             })
-            .on_click(cx.listener(move |app, _, w, cx| {
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 app.show_repository(id, w, cx);
                 w.focus(&app.repositories.focus, cx);
+                if let (Id::Git(id), 2, Some(_)) = (id, event.click_count(), open) {
+                    app.turn_artifact(id, None, cx);
+                }
             }))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    app.repositories.at = Some(id);
+                    (app.repositories.at, app.repositories.part) = (Some(id), None);
                     let menu = app.repository_menu(&repo, provider);
                     #[cfg(feature = "smoke")]
                     if smoke::keeps_menu(&repo.name, event.position) {

@@ -176,12 +176,15 @@ fn stopped(error: Failure) -> Failure {
 
 impl Tool {
     pub fn refs(&self, alphabetical: bool) -> Done<Vec<Ref>> {
-        let mut args = vec!["for-each-ref"];
-        if !alphabetical {
-            args.push("--sort=-committerdate");
-        }
-        args.extend([FORMAT, "refs/heads", "refs/remotes", "refs/tags"]);
-        let text = self.run(&args)?;
+        let sort = match alphabetical {
+            true => "--sort=refname",
+            false => "--sort=-committerdate",
+        };
+        self.refs_in(sort, &["refs/heads", "refs/remotes", "refs/tags"])
+    }
+
+    pub fn refs_in(&self, sort: &str, places: &[&str]) -> Done<Vec<Ref>> {
+        let text = self.run(&[&["for-each-ref", sort, FORMAT], places].concat())?;
         Ok(text.lines().filter_map(parse_ref).collect())
     }
 

@@ -11,7 +11,7 @@ const TAG: char = '\u{ea66}';
 
 /// How the rows look, which settings decide.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Look {
+pub(in crate::workbench) struct Look {
     /// Who made the last commit, when, and what it says.
     pub details: bool,
     /// How much of the ID of a commit is shown.

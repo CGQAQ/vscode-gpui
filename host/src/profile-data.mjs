@@ -113,7 +113,7 @@ const toggles = new Set([
   'explorer.enableUndo', 'explorer.decorations.colors', 'explorer.decorations.badges', 'files.restoreUndoStack',
   'scm.graph.pageOnScroll', 'scm.graph.showIncomingChanges', 'scm.graph.showOutgoingChanges', 'scm.workingSets.enabled',
   'imageCarousel.explorerContextMenu.enabled', 'mediaPreview.video.autoPlay', 'mediaPreview.video.loop',
-  'scm.compactFolders', 'scm.autoReveal', 'scm.alwaysShowActions', 'scm.alwaysShowRepositories', 'scm.showActionButton',
+  'scm.compactFolders', 'scm.autoReveal', 'scm.alwaysShowActions', 'scm.alwaysShowRepositories', 'scm.repositories.explorer', 'scm.showActionButton',
   'files.simpleDialog.enable',
   'git.openDiffOnClick', 'git.showInlineOpenFileAction', 'git.alwaysShowStagedChangesResourceGroup', 'git.showCommitInput',
   'git.closeDiffOnOperation', 'git.enableSmartCommit', 'git.suggestSmartCommit', 'git.rememberPostCommitCommand', 'git.confirmSync',

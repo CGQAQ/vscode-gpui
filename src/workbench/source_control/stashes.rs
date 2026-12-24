@@ -75,7 +75,7 @@ impl Flow {
         Ok((row, stashes.swap_remove(row)))
     }
 
-    async fn unstash(&mut self, stash: Stash, pops: bool) -> Step {
+    pub(super) async fn unstash(&mut self, stash: Stash, pops: bool) -> Step {
         self.wrote_files = true;
         self.git(move |git| git.unstash(&stash, pops)).await
     }
@@ -93,8 +93,11 @@ impl Flow {
         self.unstash(latest, pops).await
     }
 
-    async fn drop_stash(&mut self) -> Step {
-        let stash = self.pick_stash("Pick a stash to drop").await?;
+    pub(super) async fn drop_stash(&mut self, stash: Option<Stash>) -> Step {
+        let stash = match stash {
+            Some(stash) => stash,
+            None => self.pick_stash("Pick a stash to drop").await?,
+        };
         let text = format!("Are you sure you want to drop the stash: {}?", stash.text);
         self.ask(&text, &["Yes"]).await?;
         self.git(move |git| git.drop_stash(&stash)).await
@@ -107,8 +110,15 @@ impl Flow {
     }
 
     /// Compare the files of a stash with the commit below it.
-    async fn view_stash(&mut self) -> Step {
-        let (number, stash) = self.pick_numbered_stash("Pick a stash to view").await?;
+    pub(super) async fn view_stash(&mut self, stash: Option<Stash>) -> Step {
+        let (number, stash) = match stash {
+            Some(stash) => {
+                let all = self.git(|git| git.stashes()).await?;
+                let number = all.iter().position(|other| other.commit == stash.commit);
+                (number.unwrap_or_default(), stash)
+            }
+            None => self.pick_numbered_stash("Pick a stash to view").await?,
+        };
         let span = several::Span {
             root: self.root.clone(),
             title: format!("Git Stash #{number}: {}", stash.text),
@@ -134,9 +144,9 @@ impl Flow {
             }
             "stashPopLatest" => self.unstash_latest(true).await,
             "stashApplyLatest" => self.unstash_latest(false).await,
-            "stashDrop" => self.drop_stash().await,
+            "stashDrop" => self.drop_stash(None).await,
             "stashDropAll" => self.drop_all_stashes().await,
-            _ => self.view_stash().await,
+            _ => self.view_stash(None).await,
         }
     }
 }

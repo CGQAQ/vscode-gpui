@@ -33,7 +33,7 @@ test('settings of the Source Control view have the defaults of VS Code', async t
     defaultViewMode: 'list', defaultViewSortKey: 'path', compactFolders: true, autoReveal: true,
     alwaysShowActions: false, alwaysShowRepositories: false, countBadge: 'all', providerCountBadge: 'hidden',
     showActionButton: true, inputMinLineCount: 1, inputMaxLineCount: 10, inputFontFamily: 'default', inputFontSize: 13,
-    'repositories.sortOrder': 'discovery time', 'repositories.visible': 10,
+    'repositories.sortOrder': 'discovery time', 'repositories.visible': 10, 'repositories.explorer': false,
     'graph.pageOnScroll': true, 'graph.pageSize': 50, 'graph.badges': 'filter',
     'graph.showIncomingChanges': true, 'graph.showOutgoingChanges': true,
     'workingSets.enabled': false, 'workingSets.default': 'current',
