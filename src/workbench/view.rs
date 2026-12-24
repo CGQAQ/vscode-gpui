@@ -717,12 +717,8 @@ impl Workbench {
                         "Refresh Tests",
                         cx,
                     ))
-                    .children(tool(
-                        "testing.runAll",
-                        testing::RUN,
-                        "Run All Tests",
-                        cx,
-                    ))
+                    .children(tool("testing.runAll", testing::RUN, "Run All Tests", cx))
+                    .children(self.run_choices(cx))
                 }
             })
             .when(side == Sidebar::Explorer && has_folder, |s| {
@@ -2885,6 +2881,7 @@ impl Workbench {
             .on_action(cx.listener(Self::run_bar_command))
             .on_action(cx.listener(Self::run_notebook_toolbar))
             .on_action(cx.listener(Self::run_scm_menu))
+            .on_action(cx.listener(Self::run_spot_command))
             .on_action(cx.listener(Self::commit_then))
             .on_action(cx.listener(Self::run_tree_menu))
             .on_action(

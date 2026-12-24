@@ -801,6 +801,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = conditions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MENU_PLACES_PROBE").is_some() {
+        let launch = menu_places_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_HALVES_PROBE").is_some() {
         let launch = halves_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2481,7 +2485,7 @@ mod sites_probe;
 mod toolbars_probe;
 #[path = "smoke/wrap_column.rs"]
 mod wrap_column_probe;
-pub(super) use menu_key_probe::{keeps as keeps_menu, opened as opened_menus};
+pub(super) use menu_key_probe::{keep_items, keeps as keeps_menu, opened as opened_menus};
 #[path = "smoke/closed_cells.rs"]
 mod closed_cells;
 #[path = "smoke/conditions.rs"]
@@ -2506,6 +2510,8 @@ mod interactive_probe;
 mod key_commands_probe;
 #[path = "smoke/leftovers.rs"]
 mod leftovers_probe;
+#[path = "smoke/menu_places.rs"]
+mod menu_places_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/modal_editor.rs"]
@@ -3834,6 +3840,10 @@ async fn exercise(
     if std::env::var_os("CODE_GPUI_CONDITIONS_PROBE").is_some() {
         let click = |cx: &mut gpui::AsyncApp, x, y, held| modified_click(cx, x, y, 1, held);
         conditions_probe::exercise(handle, &view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MENU_PLACES_PROBE").is_some() {
+        menu_places_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_HALVES_PROBE").is_some() {
@@ -11800,6 +11810,7 @@ async fn exercise(
                 .update(cx, |_, w, cx| {
                     w.dispatch_action(
                         Box::new(menus::ScmCommand {
+                            folder: None,
                             target,
                             id: command.into(),
                         }),

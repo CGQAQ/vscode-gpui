@@ -694,6 +694,8 @@ export const probes = [
     'Verified commands that change all extensions, install several VSIX files, choose a version, copy details and restart the extension host.'],
   ['extensions', 'CONDITIONS', 'smoke/conditions.rs',
     'Verified conditions that need the window or the extension host in shortcuts and menus, shortcuts that an extension takes away, and buttons with a second command.'],
+  ['extensions', 'MENU_PLACES', 'smoke/menu_places.rs',
+    'Verified what extensions add to rows of Git, of a source control, of tests with results and messages, and of the debugger with its toolbar.'],
   ['extensions', 'EXTENSION_FILTERS', 'smoke/extension_filters.rs',
     'Verified filters of the Extensions view, their suggestions and commands, built-in extensions, sorted searches and a check for updates.'],
   ['extensions', 'EXTENSION_FIND', 'smoke/extension_find.rs',

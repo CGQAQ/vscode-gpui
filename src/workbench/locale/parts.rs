@@ -128,6 +128,21 @@ impl NativeMenu {
         self.0.is_empty()
     }
 
+    /// What can be chosen, for the checks of the desktop.
+    #[cfg(feature = "smoke")]
+    pub fn choices(&self) -> Vec<(String, Box<dyn Action>)> {
+        let items = self.0.iter().filter_map(|item| match item {
+            OwnedMenuItem::Action {
+                name,
+                action,
+                disabled: false,
+                ..
+            } => Some((name.to_string(), action.boxed_clone())),
+            _ => None,
+        });
+        items.collect()
+    }
+
     pub fn show(self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
         match popup_menu::draws(window, cx) {
             true => popup_menu::open(self.0, position, window, cx),

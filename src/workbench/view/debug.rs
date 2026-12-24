@@ -20,6 +20,7 @@ use crate::workbench::debug::{
     welcome,
 };
 use crate::workbench::locale::NativeMenu;
+use crate::workbench::menus::{MenuSpot, between};
 use gpui::{ScrollHandle, canvas};
 use std::{rc::Rc, sync::LazyLock};
 static GRIP: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb04}').unwrap());
@@ -44,6 +45,8 @@ const INTO: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 
 const OUT: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M8 10V2M4 6l4-4 4 4" fill="none" stroke="black" stroke-width="1.5"/><circle cx="8" cy="13" r="2"/></svg>"#;
 
 const EDIT:&[u8]=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-linejoin="round" d="M2 11L11.5 1.5 14.5 4.5 5 14H2Z M10 3L13 6"/></svg>"#;
+
+const STACK: &str = "debug/callstack/context";
 
 fn section(
     index: usize,
@@ -175,6 +178,23 @@ fn control(
         .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
 }
 
+/// Where a button of the toolbar is among those of extensions. The numbers are
+/// those of Code - OSS.
+fn toolbar_order(id: &str) -> f64 {
+    match id {
+        "debug.start" | "debug.pause" => 10.,
+        "debug.next" => 20.,
+        "debug.stepIn" => 30.,
+        "debug.stepOut" => 40.,
+        "debug.stepBack" => 50.,
+        "debug.reverseContinue" => 55.,
+        "debug.stepIntoTarget" => 57.,
+        "debug.restart" => 60.,
+        "debug.stop" | "debug.disconnect" => 70.,
+        _ => 100.,
+    }
+}
+
 impl Workbench {
     fn thread_row(
         &self,
@@ -194,6 +214,8 @@ impl Workbench {
             id,
             thread.reason.as_deref().unwrap_or("Running")
         );
+        let spot = MenuSpot::new(STACK, thread.menu, json!({"session":session, "thread":id}));
+        let has_menu = self.debug.ends_threads || !self.spot_entries(&spot).is_empty();
         let bar = self.row_buttons(
             "thread",
             self.debug.stack.focus.as_ref().filter(|_| is_chosen),
@@ -201,6 +223,7 @@ impl Workbench {
         );
         let line = row()
             .id(("debug-thread", index))
+            .group("debug-thread")
             .role(Role::TreeItem)
             .says(roles::words([
                 &*thread.name,
@@ -251,16 +274,22 @@ impl Workbench {
                     self.debug_scroll(Inner::CallStack),
                 ))
             })
-            .when(self.debug.ends_threads, |s| {
+            .when(has_menu, |s| {
+                let spot = spot.clone();
                 s.on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                         cx.stop_propagation();
                         app.choose_stack_row(StackRow::Thread(id), w, cx);
-                        let menu = NativeMenu::new();
-                        let menu =
-                            menu.menu("Terminate Thread", Box::new(Cmd("debug.terminateThread")));
-                        menu_key::show("thread", menu, event.position, w, cx);
+                        let mut menu = NativeMenu::new();
+                        if app.debug.ends_threads {
+                            let end = Box::new(Cmd("debug.terminateThread"));
+                            menu = menu.menu("Terminate Thread", end);
+                        }
+                        let menu = app.spot_menu(menu, &spot);
+                        if !menu.is_empty() {
+                            menu_key::show("thread", menu, event.position, w, cx);
+                        }
                     }),
                 )
             })
@@ -339,7 +368,8 @@ impl Workbench {
                         cx,
                     ),
                 )
-            });
+            })
+            .children(self.spot_buttons(&spot, "debug-thread", is_chosen, cx));
         bar.close(line, cx)
     }
 
@@ -356,6 +386,8 @@ impl Workbench {
             let is_selected = Some(id) == self.debug.selected;
             let restart = self.debug.restart_target(frame);
             let context = self.debug.context.clone();
+            let target = json!({"session":self.debug.session_id, "frame":id});
+            let spot = MenuSpot::new(STACK, frame.menu, target);
             let location = frame
                 .path
                 .as_deref()
@@ -407,6 +439,7 @@ impl Workbench {
                         }
                         let menu =
                             menu.menu("Copy Call Stack", Box::new(Cmd("debug.copyStackTrace")));
+                        let menu = app.spot_menu(menu, &spot);
                         menu_key::show("frame", menu, event.position, w, cx);
                     })
                 })
@@ -589,14 +622,27 @@ impl Workbench {
         let switch = location != Toolbar::Docked && count > 1;
         let own = self.toolbar(toolbars::DEBUG, cx);
         let shown = toolbar.into_iter().filter(|item| item.0);
-        let mut controls = shown
+        let controls = shown
             .filter_map(|(_, id, glyph, title, color)| {
                 let button = control(id, icon(glyph, 16., color), title, cx)
                     .px(px(5.))
                     .flex_shrink_0();
-                self.on_bar(&own, id, toolbars::plain(title), button, cx)
+                let button = self.on_bar(&own, id, toolbars::plain(title), button, cx)?;
+                Some((toolbar_order(id), button))
             })
             .collect::<Vec<_>>();
+        let spot = MenuSpot::new("debug/toolBar", Some(0), json!({}));
+        let added = self.spot_entries(&spot).iter().enumerate();
+        let added = added.filter(|(_, item)| item.id.is_some() && item.visible & 1 != 0);
+        let added = added.filter_map(|(index, item)| {
+            let button = self.spot_button(("debug-place", index), &spot, item, cx);
+            let button = button.w(px(26.)).h(px(25.)).flex_shrink_0();
+            let order = (item.group == "navigation").then_some(item.order);
+            let name = menus::entry_name(item);
+            let button = self.on_bar_as(&own, name, item.title.clone(), None, button, cx)?;
+            Some((order, button))
+        });
+        let mut controls = between(controls, added.collect::<Vec<_>>());
         controls.extend(self.hidden_button(&own, "debug-hidden", cx));
         let mut bar = row()
             .flex_shrink_0()
@@ -824,9 +870,12 @@ impl Workbench {
                     );
                 }
                 let spoken = roles::words([&*session.name, state]);
+                let spot = MenuSpot::new(STACK, session.menu, json!({"session":session.id}));
+                let buttons = self.spot_buttons(&spot, "debug-session", selected.is_some(), cx);
                 body = body.child(
                     row()
                         .id(("debug-session", index))
+                        .group("debug-session")
                         .named(Role::Button, spoken)
                         .w_full()
                         .h(px(23.))
@@ -845,11 +894,13 @@ impl Workbench {
                                 .truncate()
                                 .child(state_label(state, paused, cx)),
                         )
+                        .children(buttons)
                         .on_mouse_down(
                             MouseButton::Right,
-                            cx.listener(move |_, event: &gpui::MouseDownEvent, w, cx| {
+                            cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                                 cx.stop_propagation();
-                                session_menu(&clicked).show(event.position, w, cx);
+                                let menu = app.spot_menu(session_menu(&clicked), &spot);
+                                menu_key::show("session", menu, event.position, w, cx);
                             }),
                         )
                         .on_click(cx.listener(move |this, _, _, _| this.focus_debug_session(&id))),

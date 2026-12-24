@@ -651,7 +651,12 @@ impl Workbench {
                 ranges,
                 label,
                 original,
-            } => self.receive_scm_gutter(session, ranges, label, original, cx),
+                resource,
+                menu,
+            } => {
+                let origin = (resource, menu);
+                self.receive_scm_gutter(session, ranges, label, original, origin, cx);
+            }
             Event::NavigateScmChange { previous } => self.navigate_scm_change(previous, cx),
             Event::Decorations { update } => self.decorate(update, cx),
             Event::FileDecorationProviders { enabled } => {
@@ -731,6 +736,7 @@ impl Workbench {
                     entry.model.input.validation = validation;
                 }
             }
+            Event::RowMenus { place, menus } => self.contributions.spots.set(place, menus),
             Event::ScmMenus { handle, actions } => {
                 if let Some(entry) = self.scm.entries.get_mut(&handle) {
                     entry.model.actions = actions;

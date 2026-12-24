@@ -2,10 +2,11 @@
 //! chosen one says, and the tree of them beside it.
 use super::*;
 use crate::workbench::test_results::{
-    Act, Body, CODE, FRAME, HEADER, Kind, RowAction, Snippet, Spot, Viewer, worst,
+    Act, Body, CODE, FRAME, HEADER, Kind, RowAction, Snippet, Spot, Viewer, spots_of, worst,
 };
 use gpui::{AnyElement, AvailableSpace, ScrollHandle, canvas, point, size};
 use host::testing::State;
+use menus::MenuSpot;
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -133,10 +134,12 @@ impl Workbench {
                 ));
         }
         let content = div()
+            .relative()
             .min_w_0()
             .h_full()
             .overflow_hidden()
-            .child(self.result_content(spot, viewer, cx));
+            .child(self.result_content(spot, viewer, cx))
+            .children(self.message_action(viewer, cx));
         let area = self.results.area.clone();
         let whole = row().size_full().relative().items_start().child(
             canvas(move |bounds, _, _| area.set(bounds), |_, _: (), _, _| {})
@@ -267,6 +270,15 @@ impl Workbench {
             .child(body.flex_shrink_0())
             .children(frames)
             .into_any_element()
+    }
+
+    /// What an extension offers for the message, over its last lines.
+    fn message_action(&self, viewer: &Viewer, cx: &mut Context<Self>) -> Option<Div> {
+        let subject = viewer.subject.as_ref()?;
+        let failure = self.results.runs.failure(subject)?;
+        let target = json!({"run":subject.run, "message":failure.handle?});
+        let spot = MenuSpot::new("testing/message/content", failure.content, target);
+        self.spot_label(&spot, cx)
     }
 
     /// The line above a message that has a call stack.
@@ -539,6 +551,12 @@ impl Workbench {
         let busy = self.testing.running;
         let menu = acts.clone();
         let menu_key = key.clone();
+        let spots = spots_of(&results.runs, row.kind);
+        let added = |cx: &mut Context<Self>| {
+            let buttons = spots.iter();
+            let buttons = buttons.map(|at| self.spot_buttons(at, "result-row", selected, cx));
+            buttons.flatten().collect::<Vec<_>>()
+        };
         let focus = match &results.peek {
             Some(peek) if spot == Spot::Peek => &peek.focus,
             _ => &results.focus,
@@ -616,23 +634,28 @@ impl Workbench {
                         }
                     }));
                 self.in_row(at, button, cx)
-            }));
+            }))
+            .children(added(cx));
         Some(
             bar.close(line, cx)
-                .on_mouse_down(MouseButton::Right, move |_, w, cx| {
-                    if menu.is_empty() {
-                        return;
-                    }
-                    let mut native = NativeMenu::new();
-                    for act in &menu {
-                        let action = RowAction {
-                            act: *act,
-                            spot,
-                            key: menu_key.clone(),
-                        };
-                        native = native.menu(act.title(past), Box::new(action));
-                    }
-                    menu_key::show("result", native, w.mouse_position(), w, cx);
+                .on_mouse_down(MouseButton::Right, {
+                    cx.listener(move |app, _, w, cx| {
+                        let mut native = NativeMenu::new();
+                        for act in &menu {
+                            let action = RowAction {
+                                act: *act,
+                                spot,
+                                key: menu_key.clone(),
+                            };
+                            native = native.menu(act.title(past), Box::new(action));
+                        }
+                        for spot in &spots {
+                            native = app.spot_menu(native, spot);
+                        }
+                        if !native.is_empty() {
+                            menu_key::show("result", native, w.mouse_position(), w, cx);
+                        }
+                    })
                 })
                 .on_click(cx.listener({
                     let key = row.key.clone();

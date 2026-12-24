@@ -13,6 +13,7 @@ import { chooseDataPoint, dataRows, findDataPoint, memoryDataPoint, validDataPoi
 import { exceptionFilters } from './exceptions.mjs';
 import { cursorLocation } from './cursor.mjs';
 import { breakpointModes } from './modes.mjs';
+import { debugMenus } from './menus.mjs';
 import { plain, sourcePoint, windowPoints } from './points.mjs';
 import { debugTerminals } from './terminals.mjs';
 import { Session } from './session.mjs';
@@ -20,12 +21,13 @@ import { GeneratedSource, generatedSources } from './generated.mjs';
 import { debugSources } from './source.mjs';
 import { debugVisualizers } from './visualizers.mjs';
 
-export function createDebug({ ext, init, configuration, docs, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, saveAll, saveDraft }) {
+export function createDebug({ ext, init, configuration, docs, request, resolveInputs, resolveVariables, send, report, workspace, activate, dispatch, runDebugTask, menus, places, saveAll, saveDraft }) {
   const api = ext.ExtHostDebugService;
   const terminals = debugTerminals({ send, request, workspace });
   const providers = new Map();
   const breakpoints = new Map();
   const sessions = new Map();
+  const rowMenus = debugMenus(places, sessions);
   const exceptions = exceptionFilters(sessions, update => publish(update));
   const generated = generatedSources({ sessions, docs, breakpoints, change, dispatch, sync, notifyPoints });
   const sources = debugSources({ docs, send, request, init, sessions, setting });
@@ -45,7 +47,10 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       throw new Error('No debug adapter is registered for ' + type);
     }
   }
-  const publish = update => send({ type: 'debug', update });
+  const publish = update => {
+    rowMenus.flush();
+    send({ type: 'debug', update });
+  };
   const launchFile = launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting,
     written: () => showLaunch() });
   const choices = launchChoices({ workspace, contributions, extensions, providers, activate, api, request,
@@ -286,7 +291,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         const status = sessions.has(id) ? session.status : 'starting';
         const group = groups.get(session);
         return { id, name: label, status, reason, loadedSources: loaded.available(), console: consoleOwner(session),
-          attached, detaches, suspends,
+          attached, detaches, suspends, menu: sessions.has(id) ? rowMenus.session(session) : undefined,
           group: group.id, groupName: group.name, stopAll: group.stopAll,
           parent: sessions.has(group.parent) ? group.parent : undefined, managed: group.managed,
           ...group.presentation, noDebug: session.dto.configuration.noDebug === true };
@@ -328,7 +333,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     if (update.kind === 'sourceSupport' || update.kind === 'state') scripts.look(session);
     if (update.kind === 'sourceSupport' || update.kind === 'sessionSupport') return notifySessions();
     if (update.kind === 'sourceRemoved') return publish(update);
-    if (update.kind === 'state') notifySessions();
+    if (update.kind === 'state' || rowMenus.changes(session)) notifySessions();
     if (update.kind === 'threads' && session === active) updateContext();
     if (update.kind === 'output') {
       if (sessions.has(session.id)) publish({ ...update, session: session.id, console: consoleOwner(session) });
@@ -538,7 +543,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   async function begin(event, group, launches, { destination, replaces } = {}) {
     const members = launches.map(launch => {
       const session = new Session({
-        api, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
+        api, menus: rowMenus, visualizers, terminals, generated, handle: ++counter, ...sources, ...launch, createExceptions: exceptions.create,
         focused: () => active === session,
         setInlineFrame: frame => {
           if (active === session) docs.inlayHints.setInlineFrame(frame);

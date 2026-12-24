@@ -1,4 +1,5 @@
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { variableKeys } from './menus.mjs';
 import { DebugTreeItemCollapsibleState, DebugVisualizationType } from 'vs/workbench/contrib/debug/common/debug.js';
 
 const key = (extensionId, id) => extensionId + '\0' + id;
@@ -67,13 +68,7 @@ export function debugVisualizers({ api, extensions, menus, request, activate, di
     if (!session.context || threadId == null) return;
     const group = { session, parent, items };
     variables.forEach((variable, index) => {
-      const values = {
-        variableName: variable.name, variableType: variable.type, variableValue: variable.value,
-        debugType: session.dto.type, debugProtocolVariableMenuContext: variable.variableMenuContext || '',
-        variableEvaluateNamePresent: !!variable.evaluateName,
-        variableIsReadonly: !!variable.presentationHint?.attributes?.includes('readOnly') || !!variable.presentationHint?.lazy,
-        canViewMemory: !!canReadMemory && variable.memoryReference !== undefined,
-      };
+      const values = variableKeys(session, variable, canReadMemory);
       const matches = contributions.filter(c => menus.debugVisualizerEnabled(c.when, values));
       if (!matches.length) return;
       const original = items[index];

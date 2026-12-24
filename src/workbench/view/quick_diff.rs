@@ -296,6 +296,16 @@ impl Workbench {
             glyph("arrow-down", &GLYPHS[1]),
             glyph("arrow-up", &GLYPHS[2]),
         );
+        let spot = (self.gutters.of(quick.file())).map(|session| session.spot(quick.index));
+        let mut added = Vec::new();
+        if let Some(spot) = &spot {
+            let entries = self.spot_entries(spot).iter().enumerate().rev();
+            let entries = entries.filter(|(_, item)| item.id.is_some() && item.visible & 1 != 0);
+            added.extend(entries.map(|(index, item)| {
+                let button = self.spot_button(("quick-diff-place", index), spot, item, cx);
+                button.size(px(height.min(22.)))
+            }));
+        }
         let reverts = self.can_revert_change();
         let stages = reverts && self.can_stage_change();
         row()
@@ -337,6 +347,7 @@ impl Workbench {
                         .on_click(cx.listener(|app, _, w, cx| app.revert_change(w, cx))),
                 )
             })
+            .children(added)
             .child(
                 button("quick-diff-next", "Show Next Change", down, cx)
                     .on_click(cx.listener(|app, _, w, cx| app.step_quick_diff(false, w, cx))),

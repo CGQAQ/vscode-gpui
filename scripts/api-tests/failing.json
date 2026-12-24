@@ -19,13 +19,6 @@
     ]
   },
   {
-    "why": "The app has no addresses of its own for an extension without a handler for them.",
-    "tests": [
-      "env.test.ts > vscode API - env > env.uiKind",
-      "env.test.ts > vscode API - env > env.asExternalUri - with env.uriScheme"
-    ]
-  },
-  {
     "why": "Notebooks can only be files on the disk, and only an extension can make an untitled one.",
     "tests": [
       "interactiveWindow.test.ts > Notebook API tests > notebook open",
@@ -64,45 +57,6 @@
       "notebook.kernel.test.ts > Notebook Kernel API tests > replaceOutput to different cell",
       "notebook.kernel.test.ts > Notebook Kernel API tests > (after all)",
       "window.test.ts > vscode API - window > Tabs - Ensure tabs getter is correct"
-    ]
-  },
-  {
-    "why": "Items that an extension selects or that the keyboard moves to don't send all events.",
-    "tests": [
-      "quickInput.test.ts > vscode API - quick input > createQuickPick, focus second",
-      "quickInput.test.ts > vscode API - quick input > createQuickPick, select first and second",
-      "quickInput.test.ts > vscode API - quick input > createQuickPick, selection events",
-      "quickInput.test.ts > vscode API - quick input > createQuickPick, continue after first accept",
-      "window.test.ts > vscode API - window > showQuickPick, select first two"
-    ]
-  },
-  {
-    "why": "An item takes no label and no description from resourceUri.",
-    "tests": [
-      "quickInput.test.ts > vscode API - quick input > createQuickPick, match item by label derived from resourceUri",
-      "quickInput.test.ts > vscode API - quick input > createQuickPick, match item by description derived from resourceUri"
-    ]
-  },
-  {
-    "why": "A list that still loads, or that is behind another one, does not close with it.",
-    "tests": [
-      "window.test.ts > vscode API - window > showQuickPick, canceled by input",
-      "window.test.ts > vscode API - window > showQuickPick, never resolve promise and cancel - #22453"
-    ]
-  },
-  {
-    "why": "Terminals don't tell what the user typed or selected.",
-    "tests": [
-      "terminal.test.ts > vscode API - terminal > Terminal > onDidChangeTerminalState should fire with isInteractedWith after writing to a terminal",
-      "terminal.test.ts > vscode API - terminal > Terminal > selection > should be defined after selecting all content",
-      "terminal.test.ts > vscode API - terminal > Terminal > selection > should be undefined after clearing a selection"
-    ]
-  },
-  {
-    "why": "The status bar ignores entries of package.json.",
-    "tests": [
-      "window.test.ts > vscode API - window > createStatusBar - static",
-      "window.test.ts > vscode API - window > createStatusBar - static, CANNOT change some props"
     ]
   },
   {

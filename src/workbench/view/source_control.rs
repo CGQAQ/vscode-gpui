@@ -1,4 +1,5 @@
 mod actions;
+mod added;
 mod artifacts;
 mod commit;
 pub(in crate::workbench) mod commit_card;
@@ -128,6 +129,7 @@ impl Workbench {
                     .submenu("Commit", app.commit_menu())
                     .submenu("Changes", app.all_changes_menu());
                 let menu = app.add_last_items(app.add_branch_menus(menu));
+                let menu = app.add_to_repository(menu, "scm/title", app.git_root());
                 app.open_menu("git", menu, w, cx);
             }));
         self.in_header(more, cx)
@@ -323,6 +325,7 @@ impl Workbench {
                 true => s.child(self.rename_button(ix, change, shown, cx)),
                 false => self.act_buttons(s, ix, key, shown, cx),
             })
+            .children(self.added_buttons(key, shown, cx))
             .child(
                 label(status)
                     .flex_shrink_0()

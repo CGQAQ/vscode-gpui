@@ -1,0 +1,50 @@
+{
+  "name": "row-menus",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "enabledApiProposals": ["scmProviderOptions"],
+  "activationEvents": ["*"],
+  "main": "./extension.cjs",
+  "contributes": {
+    "commands": [
+      { "command": "rows.tell", "title": "Tell", "icon": "$(comment)" },
+      { "command": "rows.other", "title": "Other", "enablement": "rows.on" },
+      { "command": "rows.on", "title": "On" }
+    ],
+    "menus": {
+      "debug/toolBar": [{ "command": "rows.tell", "group": "navigation@45", "when": "debugType == counter" }],
+      "debug/callstack/context": [
+        { "command": "rows.tell", "group": "inline", "when": "callStackItemType == stackFrame && callStackItemStopped != true" },
+        { "command": "rows.tell", "when": "callStackItemType == thread && callStackItemStopped" },
+        { "command": "rows.tell", "when": "callStackItemType == session && !callStackSessionIsAttach" },
+        { "command": "rows.other", "when": "callStackItemType == session" }
+      ],
+      "debug/variables/context": [
+        { "command": "rows.tell", "when": "variableType == number && variableEvaluateNamePresent" },
+        { "command": "rows.other", "when": "variableName == nothing" }
+      ],
+      "debug/watch/context": [{ "command": "rows.tell", "when": "watchItemType == expression" }],
+      "testing/item/context": [
+        { "command": "rows.tell", "group": "inline", "when": "testId == adds && testing.testItemHasUri" },
+        { "command": "rows.tell", "when": "testResultState == failed" },
+        { "command": "rows.other", "when": "controllerId == rows && !testId" }
+      ],
+      "testing/profiles/context": [{ "command": "rows.tell", "when": "testing.profile.context.group == debug" }],
+      "testing/item/result": [{ "command": "rows.tell", "when": "peekItemType != test || testResultState == failed" }],
+      "testing/message/context": [{ "command": "rows.tell", "when": "testMessage == snapshot && peekItemType == message" }],
+      "testing/message/content": [{ "command": "rows.tell", "when": "testMessage == snapshot" }],
+      "scm/title": [{ "command": "rows.tell", "when": "scmProvider == git" }],
+      "scm/resourceState/context": [
+        { "command": "rows.tell", "when": "scmProvider == git && scmResourceGroup == workingTree" }
+      ],
+      "scm/sourceControl": [{ "command": "rows.tell", "when": "scmProvider == rows" }],
+      "scm/repository": [{ "command": "rows.tell", "group": "inline", "when": "scmProviderContext == ready" }],
+      "scm/resourceFolder/context": [
+        { "command": "rows.tell", "group": "inline", "when": "scmProvider == git && scmResourceGroup == index" },
+        { "command": "rows.tell", "group": "inline", "when": "scmResourceGroup == changed" }
+      ],
+      "scm/change/title": [{ "command": "rows.tell", "when": "originalResourceScheme == rows" }]
+    }
+  }
+}

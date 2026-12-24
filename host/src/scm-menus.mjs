@@ -13,8 +13,11 @@ function scope(provider, group, state) {
   };
 }
 
+// The menus of a repository itself have the first places in the table.
+const own = ['scm/title', 'scm/sourceControl', 'scm/repository'];
+
 export function createScmMenus(provider, menus) {
-  const contexts = [['scm/title', scope(provider)]];
+  const contexts = own.map(name => [name, scope(provider)]);
   function group(g) {
     const menu = contexts.push(['scm/resourceGroup/context', scope(provider, g)]) - 1;
     const states = new Map();
@@ -25,9 +28,10 @@ export function createScmMenus(provider, menus) {
       }
       return { ...row, menu: states.get(contextValue) };
     });
-    return { handle: g.handle, label: g.label, menu, resources };
+    const folders = contexts.push(['scm/resourceFolder/context', scope(provider, g)]) - 1;
+    return { handle: g.handle, label: g.label, menu, folders, resources };
   }
-  const build = () => contexts.map(([name, values]) => menus.scm(name, values));
+  const build = () => contexts.map(([name, values]) => menus.place(name, values));
   return { group, build };
 }
 
@@ -38,19 +42,25 @@ function enabled(entries, command) {
 
 // Resolve the current handles and re-evaluate conditions when a native menu
 // closes. Never run an arbitrary command ID or a stale/disabled action.
-export function scmArgument(provider, { handle, group, resource, command }, menus) {
+export function scmArguments(provider, { handle, group, resource, resources, command }, menus) {
   const g = provider.groups.get(group);
   if (group != null && (!g || (g.hideWhenEmpty && !g.items.length))) return;
+  const row = resource => ({ $mid: MarshalledId.ScmResource, sourceControlHandle: handle, groupHandle: group, handle: resource });
   if (resource != null) {
     const item = g?.items.find(entry => entry.row.handle === resource);
-    if (item && enabled(menus.scm('scm/resourceState/context', scope(provider, g, item.contextValue)), command)) {
-      return { $mid: MarshalledId.ScmResource, sourceControlHandle: handle, groupHandle: group, handle: resource };
+    if (item && enabled(menus.place('scm/resourceState/context', scope(provider, g, item.contextValue)), command)) return [row(resource)];
+  } else if (resources) {
+    // A folder of the tree stands for the files in it.
+    const files = new Set(resources);
+    const found = g?.items.filter(entry => files.has(entry.row.handle)) ?? [];
+    if (found.length && enabled(menus.place('scm/resourceFolder/context', scope(provider, g)), command)) {
+      return found.map(entry => row(entry.row.handle));
     }
   } else if (g) {
-    if (enabled(menus.scm('scm/resourceGroup/context', scope(provider, g)), command)) {
-      return { $mid: MarshalledId.ScmResourceGroup, sourceControlHandle: handle, groupHandle: group };
+    if (enabled(menus.place('scm/resourceGroup/context', scope(provider, g)), command)) {
+      return [{ $mid: MarshalledId.ScmResourceGroup, sourceControlHandle: handle, groupHandle: group }];
     }
-  } else if (enabled(menus.scm('scm/title', scope(provider)), command)) {
-    return { $mid: MarshalledId.ScmProvider, handle };
+  } else if (own.some(name => enabled(menus.place(name, scope(provider)), command))) {
+    return [{ $mid: MarshalledId.ScmProvider, handle }];
   }
 }

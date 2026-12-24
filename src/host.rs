@@ -1964,6 +1964,9 @@ pub enum Event {
         ranges: Option<Vec<[usize; 4]>>,
         label: Option<String>,
         original: Option<String>,
+        /// The address of the original, and the menu above a change.
+        resource: Option<String>,
+        menu: Option<usize>,
     },
     NavigateScmChange {
         previous: bool,
@@ -1993,6 +1996,12 @@ pub enum Event {
         text: String,
         cursor: Option<usize>,
         validation: Option<InputValidation>,
+    },
+    /// What extensions add to rows that aren't files. A row has the number of
+    /// its menu.
+    RowMenus {
+        place: String,
+        menus: Vec<Vec<MenuEntry>>,
     },
     ScmMenus {
         handle: usize,

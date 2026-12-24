@@ -188,7 +188,7 @@ impl Workbench {
             handle,
             group: None,
             resource: None,
-            menu: 0,
+            menu: ScmTarget::TITLE,
         })
     }
 
@@ -215,7 +215,10 @@ impl Workbench {
             Id::Provider(_) => None,
         };
         let items = known.and_then(|known| self.repository_items(known));
-        line.child(icon(glyph, 14., colors.sidebar_text))
+        let root = repo.root.as_ref().filter(|_| matches!(id, Id::Git(_)));
+        let added = root.map(|root| self.repository_added(root, cx));
+        line.group("repository")
+            .child(icon(glyph, 14., colors.sidebar_text))
             .child(div().min_w_0().truncate().child(repo.name.clone()))
             .child(
                 div()
@@ -227,6 +230,8 @@ impl Workbench {
                     .child(repo.note.clone()),
             )
             .when_some(provider, |s, target| {
+                let menu = ScmTarget::INLINE;
+                let s = self.scm_row_actions(s, ScmTarget { menu, ..target }, false, cx);
                 self.scm_row_actions(s, target, true, cx)
             })
             .when_some(items, |s, ((sign, branch), sync)| {
@@ -244,6 +249,7 @@ impl Workbench {
                     })
                 }))
             })
+            .children(added.into_iter().flatten())
             .when(repo.count >= least, |s| {
                 s.child(count_badge(repo.count, colors))
             })
@@ -259,12 +265,8 @@ impl Workbench {
         cx.stop_propagation();
         (self.repositories.at, self.repositories.part) = (Some(repo.id), None);
         let menu = self.repository_menu(repo, self.title_of(repo.id));
-        #[cfg(feature = "smoke")]
-        if smoke::keeps_menu(&repo.name, event.position) {
-            return;
-        }
         if !menu.is_empty() {
-            menu.show(event.position, w, cx);
+            menu_key::show(&repo.name, menu, event.position, w, cx);
         }
     }
 
@@ -316,7 +318,15 @@ impl Workbench {
     }
 
     fn repository_menu(&self, repo: &Repo, provider: Option<ScmTarget>) -> NativeMenu {
-        let mut menu = provider.map_or_else(NativeMenu::new, |target| self.scm_menu(target));
+        let mut menu = NativeMenu::new();
+        if let Some(target) = provider {
+            menu = self.scm_menu(target);
+            let own = ScmTarget {
+                menu: ScmTarget::CONTEXT,
+                ..target
+            };
+            menu = self.add_scm_menu(menu, own, None);
+        }
         let Some(root) = &repo.root else {
             return menu;
         };
@@ -356,6 +366,9 @@ impl Workbench {
         if kind != "external" {
             let command = Cmd(repositories::SHELL);
             menu = menu.menu("Open in Integrated Terminal", Box::new(command));
+        }
+        if matches!(repo.id, Id::Git(_)) {
+            menu = self.add_to_repository(menu, "scm/sourceControl", root);
         }
         menu
     }

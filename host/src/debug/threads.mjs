@@ -24,7 +24,7 @@ export class Threads {
     const rows = [];
     for (const [id, name] of this.#names) {
       const stop = this.stops.get(id);
-      rows.push({ id, name, paused: !!stop, reason: stop?.reason });
+      rows.push({ id, name, paused: !!stop, reason: stop?.reason, menu: this.#session.menus.thread(!!stop) });
     }
     this.#session.publish({
       kind: 'threads', session: this.#session.id, revision: ++this.#revision, selected, singleThread,
@@ -36,6 +36,7 @@ export class Threads {
     return this.#revision === revision && this.#names.has(id);
   }
 
+  get size() { return this.#names.size; }
   ids() { return this.#names.keys(); }
   get first() { return this.#names.keys().next().value; }
   get firstPaused() { return this.stops.keys().next().value; }

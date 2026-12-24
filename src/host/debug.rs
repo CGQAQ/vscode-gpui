@@ -190,6 +190,7 @@ pub struct ExceptionDetail {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Frame {
+    pub menu: Option<usize>,
     #[serde(default)]
     pub can_restart: bool,
     /// The debugger says that it does not matter.
@@ -235,6 +236,10 @@ pub struct InstructionBreakpoint {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct Variable {
+    /// The numbers of its menus in Variables and in Watch.
+    pub menu: Option<usize>,
+    #[serde(rename = "watchMenu")]
+    pub watch_menu: Option<usize>,
     pub name: String,
     pub value: String,
     pub reference: i64,
@@ -272,6 +277,8 @@ pub enum Status {
 
 #[derive(Debug, Deserialize)]
 pub struct Thread {
+    /// The number of its menu in `debug/callstack/context`.
+    pub menu: Option<usize>,
     pub id: i64,
     pub name: String,
     pub paused: bool,
@@ -280,6 +287,7 @@ pub struct Thread {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Session {
+    pub menu: Option<usize>,
     #[serde(default)]
     pub compact: bool,
     #[serde(default, rename = "noDebug")]

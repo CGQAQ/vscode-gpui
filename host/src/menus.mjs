@@ -76,7 +76,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, mode = { trusted: true }, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged }) {
+export function createMenus({ contributedCommands, init, mode = { trusted: true }, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged, placesChanged }) {
   const custom = new Map();
   let taskContext, workbenchContext;
   let terminalProcessSupported = false;
@@ -328,6 +328,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     timelineChanged?.();
     commentsChanged?.();
     guidesChanged?.();
+    placesChanged?.();
     const serialized = JSON.stringify([secondary, primary, panel]);
     if (publishedViews !== serialized) {
       publishedViews = serialized;
@@ -476,10 +477,11 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     reviewActions(controller, uri, thread, comment) {
       return refresh(undefined, reviewScope(controller, uri, thread, comment));
     },
+    /** The names that the entries of a place ask for, or nothing if it has no entries. */
+    placeKeys: name => cellDependencies(menus, enablement, expression, name),
+    place: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     hasTimeline: menus.has('timeline/title') || menus.has('timeline/item/context'),
     page: (values, own) => [...own, ...(menus.has('webview/context') ? refresh(undefined, { name: 'webview/context', values }) : [])].sort(compare),
-    timeline: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
-    scm: (name, values) => menus.has(name) ? refresh(undefined, { name, values }) : [],
     changed() {
       if (changed(active())) refresh();
     },

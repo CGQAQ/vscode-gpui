@@ -46,6 +46,9 @@ pub struct Input {
 #[derive(Debug, Deserialize)]
 pub struct Group {
     pub menu: usize,
+    /// The menu of the folders in the tree.
+    #[serde(default)]
+    pub folders: Option<usize>,
     pub handle: usize,
     pub label: String,
     pub resources: Vec<Resource>,

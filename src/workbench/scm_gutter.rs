@@ -53,6 +53,8 @@ pub(super) struct Session {
     pub original: Option<Arc<str>>,
     /// Who knows it.
     pub label: SharedString,
+    /// The address of the original, and the menu that extensions add.
+    origin: (Option<String>, Option<usize>),
     /// Counts the comparisons.
     pub serial: u64,
     /// The marks are about an older text, and have moved with the edits.
@@ -75,6 +77,18 @@ impl Session {
     /// Whether the local repository has the original.
     pub fn is_git(&self) -> bool {
         self.git
+    }
+
+    /// What extensions add above the comparison of a change.
+    pub fn spot(&self, index: usize) -> menus::MenuSpot {
+        let ranges: Vec<_> = self.marks.iter().map(Mark::lines).collect();
+        let (resource, menu) = match &self.origin {
+            // The host knows only what it has compared.
+            _ if self.git => (None, Some(0)),
+            (resource, menu) => (resource.as_ref(), *menu),
+        };
+        let target = json!({"path":self.path, "resource":resource, "ranges":ranges, "index":index});
+        menus::MenuSpot::new("scm/change/title", menu, target)
     }
 
     fn dispose(&mut self, cx: &mut App) {
@@ -297,6 +311,7 @@ impl Workbench {
                     marks: Rc::default(),
                     original: None,
                     label: SharedString::default(),
+                    origin: Default::default(),
                     serial: 0,
                     stale: true,
                     attached,
@@ -366,6 +381,7 @@ impl Workbench {
         ranges: Option<Vec<[usize; 4]>>,
         label: Option<String>,
         original: Option<String>,
+        origin: (Option<String>, Option<usize>),
         cx: &mut Context<Self>,
     ) {
         let Some(s) = self.gutters.visible.iter_mut().find(|s| s.id == id) else {
@@ -380,6 +396,7 @@ impl Workbench {
                 s.original = Some(text.into());
             }
             s.label = label.unwrap_or_default().into();
+            s.origin = origin;
             s.git = false;
             s.replace(ranges, cx);
             cx.notify();

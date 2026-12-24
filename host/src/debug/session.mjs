@@ -53,7 +53,7 @@ export class Session {
   #localSources = new Map();
   #capabilities = {};
   #variables = new Map();
-  #scopes = new Set();
+  #scopes = new Map();
   #watches = new Map();
   #memoryIds = new Map();
   #granularities = new Map();
@@ -99,8 +99,9 @@ export class Session {
     if (point.logMessage && !this.#capabilities.supportsLogPoints) return 'logpoints';
   }
 
-  constructor({ api, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
+  constructor({ api, menus, visualizers, terminals, generated, handle, config, folderUri, scope, publish, focused, setInlineFrame, startChild, showsLazy, configure, syncSource, changing, breakpointEvent, pointHit, revealSource, registerModes, createLoadedSources, createExceptions, ended }) {
     this.api = api;
+    this.menus = menus;
     this.terminals = terminals;
     this.generated = generated;
     this.visualizers = visualizers;
@@ -624,7 +625,8 @@ export class Session {
     stop.levels = Math.max(PAGE_SIZE, this.#frames.length);
     this.#variables.clear();
     this.#watches.clear();
-    this.publish({ kind: 'stack', frames: this.#frames, selected: id, context: this.context, more: this.#more, reveal, stopped, quiet,
+    this.menus.begin();
+    this.publish({ kind: 'stack', frames: this.#frames.map(frame => ({ ...frame, menu: this.menus.frame(frame) })), selected: id, context: this.context, more: this.#more, reveal, stopped, quiet,
       byInstruction: stopped && stop.byInstruction });
     this.#publishFrameSupport();
     this.#publishConsole();
@@ -645,7 +647,7 @@ export class Session {
   async #loadScopes(id, epoch) {
     const { scopes = [] } = await this.request('scopes', { frameId: id });
     if (epoch !== this.#epoch) return;
-    for (const scope of scopes) this.#scopes.add(scope.variablesReference);
+    for (const { name, variablesReference, expensive } of scopes) this.#scopes.set(variablesReference, { name, variablesReference, expensive });
     this.publish({ kind: 'variables', parent: 0, items: scopes.map(scope => ({
       name: scope.name, value: '', reference: scope.variablesReference,
     })) });
@@ -740,12 +742,44 @@ export class Session {
 
   #publishValues(reference, visible) {
     this.#variables.set(reference, visible);
+    const readsMemory = this.#capabilities.supportsReadMemoryRequest;
     const items = visible.map(v => ({
       name: v.name, ...describe(v), editable: !!this.#variableRequest(reference, v),
+      menu: this.menus.variable(this, v, readsMemory), watchMenu: this.menus.watched(this, v, 'variable', readsMemory),
     }));
     if (this.focused()) this.visualizers.decorate(this, reference, items, visible, this.#thread,
-      this.#scopes.has(reference), this.#capabilities.supportsReadMemoryRequest);
+      this.#scopes.has(reference), readsMemory);
     this.publish({ kind: 'variables', parent: reference, items });
+  }
+
+  get threadCount() { return this.#threads.size; }
+  get frameCount() { return this.#frames.length; }
+
+  /** Whether a thread waits, if there is such a thread. */
+  threadStopped(id) {
+    return [...this.#threads.ids()].includes(id) ? this.#threads.stops.has(id) : undefined;
+  }
+
+  frameRow(id) {
+    const index = this.#frames.findIndex(frame => frame.id === id), frame = this.#frames[index];
+    return frame && { frame, index, thread: this.#thread,
+      source: this.#sources.get(id)?.source ?? this.#localSources.get(frame.path) };
+  }
+
+  /** A value and what it belongs to. A watched expression stands alone, and its values name it. */
+  valueRow(parent, index, expression) {
+    const readsMemory = this.#capabilities.supportsReadMemoryRequest;
+    const watched = expression != null ? this.#watches.get(expression)?.value : undefined;
+    if (parent == null) return watched && { value: watched, readsMemory };
+    const value = this.#variables.get(parent)?.[index];
+    if (!value) return;
+    if (watched?.variablesReference === parent) return { value, container: { expression }, readsMemory };
+    let container = this.#scopes.get(parent);
+    for (const values of container ? [] : this.#variables.values()) {
+      const { name, value, type, evaluateName, memoryReference } = values.find(v => v.variablesReference === parent) ?? {};
+      if (name != null) container = { name, variablesReference: parent, memoryReference, value, type, evaluateName };
+    }
+    return { value, container, readsMemory };
   }
 
   #variableRequest(parent, variable) {
@@ -769,7 +803,9 @@ export class Session {
       item = {
         name: expression, ...describe({ ...response, evaluateName: undefined }), evaluated: true,
         editable: !!this.#capabilities.supportsSetExpression && !isReadOnly(response.presentationHint),
+        watchMenu: this.menus.watched(this, response, 'expression', this.#capabilities.supportsReadMemoryRequest),
       };
+      token.value = { ...response, name: expression, value: response.result, evaluateName: expression };
     } catch (error) {
       item = { name: expression, value: error.message, reference: 0, failed: true };
     }

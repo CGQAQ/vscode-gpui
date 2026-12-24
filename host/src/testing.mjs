@@ -2,6 +2,7 @@ import { editorCoverage } from './testing-coverage.mjs';
 import { testHistory, deserializeTest, deserializeMessage } from './testing-history.mjs';
 import { resultFeed } from './testing-results.mjs';
 import { testFilter } from './testing-filter.mjs';
+import { testMenus } from './testing-menus.mjs';
 import { continuousTesting } from './continuous-testing.mjs';
 import { testingProfiles, byDefault } from './testing-profiles.mjs';
 import { testCommands, targetsOf, testsIn } from './test-commands.mjs';
@@ -21,7 +22,7 @@ import { TestResultState as State, TestDiffOpType as Op, TestItemExpandState as 
 const text = value => typeof value === 'string' ? value : value?.value ?? '';
 const under = (root, id) => root === id || TestId.isChild(root, id);
 
-export function createTesting({ ext, activate, send, dispatch, request, menus, storage, execute, choose }) {
+export function createTesting({ ext, activate, send, dispatch, request, menus, places, storage, execute, choose }) {
   const api = ext.ExtHostTesting;
   const controllers = new Map();
   const nodes = new Map();
@@ -40,7 +41,10 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
   const continuous = continuousTesting({ api, controllers, nodes, request, changed, dispatch,
     tell(text) { report(text, 'error'); } });
   const filter = testFilter();
-  const feed = resultFeed({ send, runnable: id => ({ run: !!defaultProfiles(id).length, debug: !!defaultProfiles(id, Group.Debug).length }) });
+  let shownStates = new Map();
+  const rowMenus = testMenus({ places, controllers, watch: id => history.selected ? undefined : continuous.state(id),
+    tree: () => ({ nodes: history.selected?.nodes ?? nodes, states: shownStates }) });
+  const feed = resultFeed({ send, menus: rowMenus, runnable: id => ({ run: !!defaultProfiles(id).length, debug: !!defaultProfiles(id, Group.Debug).length }) });
   const runProfiles = testingProfiles({ api, controllers, storage, dispatch, request, menus,
     changed() { continuous.reconcile(); editor.reconcile(); changed(); } });
   const profilesOf = id => [...controllers.get(id)?.profiles.values() ?? []].sort(byDefault);
@@ -103,6 +107,8 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
     }
     const shown = filter.active ? filter.visible({ nodes: tree, children, states }) : undefined;
     hidden = shown && [...tree.keys()].filter(id => !shown.has(id) && shown.has(TestId.parentId(id)));
+    shownStates = states;
+    rowMenus.begin();
     const items = [];
     function visit(parent, depth) {
       const group = children.get(parent);
@@ -113,13 +119,13 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
         if (shown && !shown.has(id)) continue;
         const uri = URI.revive(item.uri);
         const expandable = children.has(id) || (!past && nodes.get(id).expand !== Expand.NotExpandable);
-        const result = visible.get(id);
-        items.push({ id, watch: past ? undefined : continuous.state(id), label: item.label, description: item.description, depth, expandable,
+        const result = visible.get(id), state = testResultStateToContextValues[states.get(id) ?? State.Unset];
+        items.push({ id, menu: rowMenus.item(id, item, state), watch: past ? undefined : continuous.state(id), label: item.label, description: item.description, depth, expandable,
           expanded: open.has(id), runnable: !past && defaultProfiles(id).length > 0,
           debugs: !past && defaultProfiles(id, Group.Debug).length > 0, covers: !past && defaultProfiles(id, Group.Coverage).length > 0, error: text(item.error),
           path: uri?.scheme === 'file' ? uri.fsPath : undefined,
           line: (item.range?.startLineNumber ?? 1) - 1, column: (item.range?.startColumn ?? 1) - 1,
-          state: testResultStateToContextValues[states.get(id) ?? State.Unset], duration: result?.duration });
+          state, duration: result?.duration });
         if (open.has(id)) visit(id, depth + 1);
       }
     }
@@ -130,6 +136,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
     if (canWatch !== lastAvailable) menus.setContext('testing.supportsContinuousRun', canWatch);
     lastContinuous = watching;
     lastAvailable = canWatch;
+    rowMenus.flush();
     send({ type: 'testing', snapshot: { items, running: runs.size > 0, watching, canWatch,
       historySize: history.size, historical: past && { id: past.id, title: past.title, time: past.time, summary: past.summary } } });
   }
@@ -326,13 +333,13 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
 
   const service = {
     ...runProfiles.service,
-    $registerTestController(id, label) {
-      controllers.set(id, { label, profiles: new Map() });
+    $registerTestController(id, label, capabilities) {
+      controllers.set(id, { label, capabilities, profiles: new Map() });
       expanded.add(id);
       if (opened) dispatch(api.$expandTest(id, 0));
     },
     $updateController(id, patch) {
-      if (patch.label && controllers.has(id)) controllers.get(id).label = patch.label;
+      if (controllers.has(id)) Object.assign(controllers.get(id), patch);
       if (patch.label && nodes.has(id)) nodes.get(id).item.label = patch.label;
       changed();
     },

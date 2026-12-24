@@ -1,5 +1,5 @@
 use super::*;
-use crate::workbench::list_commands::List;
+use crate::workbench::{list_commands::List, menus::MenuSpot, test_tree::spot_of};
 use host::testing::Watch;
 
 pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M8 2h8m-6 0v7l-7 11q-1 2 2 2h14q3 0 2-2L14 9V2M7 14h10"/></svg>"#;
@@ -15,7 +15,52 @@ fn run_color(cx: &gpui::App) -> u32 {
     theme::named(cx, "testing.runAction", theme::palette(cx).sidebar)
 }
 
+/// The commands for all tests, with what extensions add to each kind of run.
+const ALL: [(&str, &str); 3] = [
+    ("testing.runAll", "Run All Tests"),
+    ("testing.debugAll", "Debug All Tests"),
+    ("testing.coverageAll", "Run All Tests with Coverage"),
+];
+
+fn run_spots() -> impl Iterator<Item = MenuSpot> {
+    let groups = ["run", "debug", "coverage"].into_iter().enumerate();
+    groups.map(|(number, group)| {
+        let target = json!({"group":group});
+        MenuSpot::new("testing/profiles/context", Some(number), target)
+    })
+}
+
 impl Workbench {
+    /// Below it are the ways to run all tests that extensions add.
+    pub(super) fn run_choices(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        let mut spots = run_spots();
+        spots.find(|spot| !self.spot_entries(spot).is_empty())?;
+        let button = tool_button("testing-run-choices", "Select Configuration…", cx)
+            .w(px(16.))
+            .child(icon(
+                self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
+                14.,
+                theme::palette(cx).icon,
+            ))
+            .on_click(cx.listener(|app, _, w, cx| {
+                cx.stop_propagation();
+                app.open_menu("run-all", app.run_all_menu(), w, cx);
+            }));
+        Some(self.in_header(button, cx))
+    }
+
+    pub(in crate::workbench) fn run_all_menu(&self) -> NativeMenu {
+        let menu = NativeMenu::new();
+        let menu = ALL.into_iter().fold(menu, |menu, (id, title)| {
+            menu.menu(title, Box::new(Cmd(id)))
+        });
+        let menu = menu.separator().menu(
+            "Select Default Test Profiles…",
+            Box::new(Cmd("testing.selectDefaultTestProfiles")),
+        );
+        run_spots().fold(menu, |menu, spot| self.spot_menu(menu, &spot))
+    }
+
     pub(super) fn continuous_control(
         &self,
         bar: &Bar,
@@ -317,6 +362,7 @@ impl Workbench {
                     _ => self.in_row("watch", button, cx),
                 })
             })
+            .children(self.spot_buttons(&spot_of(item), "test-row", selected, cx))
             .when(item.runnable && !self.testing.running, |s| {
                 let id = item.id.clone();
                 let button = row()

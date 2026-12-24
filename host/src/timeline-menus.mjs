@@ -28,7 +28,7 @@ export function timelineMenus(scope, menus, workspaceProviders) {
     return entry => {
       // VS Code applies selection keys only to items inside the selection.
       const member = !entry || selected.has(entry.data.key);
-      return menus.timeline(entry ? 'timeline/item/context' : 'timeline/title', {
+      return menus.place(entry ? 'timeline/item/context' : 'timeline/title', {
         ...base, timelineItem: entry?.contextValue,
         listMultiSelection: member && multi, listDoubleSelection: member && double,
         timelineCanCompareSelection: member && comparable,

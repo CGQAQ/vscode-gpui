@@ -10,6 +10,7 @@ mod places;
 pub(super) mod pressed;
 mod run_button;
 mod scm;
+mod spots;
 mod title;
 mod tree;
 pub(super) mod user;
@@ -27,6 +28,7 @@ pub(super) use page::{PageCommand, Shown};
 use parts::toolbar::Pressed;
 pub(super) use places::PlaceButton;
 pub(super) use scm::{ScmCommand, ScmTarget};
+pub(super) use spots::{MenuSpot, between};
 use std::time::Instant;
 use terminals::skip::Bound;
 pub(super) use title::{TitleArt, name as entry_name};
@@ -189,6 +191,7 @@ pub(super) struct Contributions {
     /// What extensions ask for in conditions, and the last answer.
     pub(super) asked: user::Asked,
     alt_held: bool,
+    pub(super) spots: spots::Spots,
     pending: Option<Pending>,
     explorer: Option<ExplorerRequest>,
     tab: Option<TabRequest>,
@@ -418,6 +421,7 @@ impl Contributions {
             answers: Default::default(),
             asked: Default::default(),
             alt_held: false,
+            spots: Default::default(),
             pending: None,
             explorer: None,
             tab: None,
@@ -450,6 +454,7 @@ impl Contributions {
             self.tab = None;
             self.line = None;
             self.asked = Default::default();
+            self.spots = Default::default();
         }
         if let Some(state) = &mut menus {
             let os = cx.platform_info().os;

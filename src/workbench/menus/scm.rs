@@ -14,7 +14,16 @@ pub(in crate::workbench) struct ScmTarget {
 #[action(no_json)]
 pub(in crate::workbench) struct ScmCommand {
     pub target: ScmTarget,
+    /// The command is for the files in this folder of the group.
+    pub folder: Option<PathBuf>,
     pub id: String,
+}
+
+impl ScmTarget {
+    /// The menus of a repository itself have the first places in the table.
+    pub const TITLE: usize = 0;
+    pub const CONTEXT: usize = 1;
+    pub const INLINE: usize = 2;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, gpui::Action)]
@@ -82,11 +91,26 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn scm_menu(&self, target: ScmTarget) -> NativeMenu {
-        let mut menu = Contributions::build_menu(self.scm_actions(target), 1, &|item, id| {
+        self.add_scm_menu(NativeMenu::new(), target, None)
+    }
+
+    pub(in crate::workbench) fn add_scm_menu(
+        &self,
+        menu: NativeMenu,
+        target: ScmTarget,
+        folder: Option<&Path>,
+    ) -> NativeMenu {
+        let entries = self.scm_actions(target);
+        let menu = match menu.is_empty() || !entries.iter().any(|item| title::visible(item, 1)) {
+            true => menu,
+            false => menu.separator(),
+        };
+        let mut menu = Contributions::add_to_menu(menu, entries, 1, &|item, id| {
             (
                 item.title.clone(),
                 Box::new(ScmCommand {
                     target,
+                    folder: folder.map(Path::to_owned),
                     id: id.into(),
                 }),
             )
@@ -112,10 +136,20 @@ impl Workbench {
             resource,
             ..
         } = action.target;
-        if self.scm.entries.contains_key(&handle) && self.require_trust(cx) {
+        let Some(entry) = self.scm.entries.get(&handle) else {
+            return;
+        };
+        let files = action.folder.as_ref().map(|folder| {
+            let groups = entry.model.groups.iter();
+            let groups = groups.filter(|other| Some(other.handle) == group);
+            let all = groups.flat_map(|group| &group.resources);
+            let inside = all.filter(|resource| resource.path.starts_with(folder));
+            inside.map(|resource| resource.handle).collect::<Vec<_>>()
+        });
+        if self.require_trust(cx) {
             self.send(
                 json!({"type":"scm", "op":"menu", "handle":handle, "group":group,
-                "resource":resource, "command":action.id}),
+                "resource":resource, "resources":files, "command":action.id}),
             );
         }
     }

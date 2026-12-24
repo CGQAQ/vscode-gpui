@@ -8,8 +8,8 @@ import { extUriBiasedIgnorePathCase } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { score } from 'vs/editor/common/languageSelector.js';
 
-export function createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch }) {
-  const info = createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, request, send });
+export function createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch, places }) {
+  const info = createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, request, send, places });
   const standalone = new Map();
   let current;
   const notice = text => send({ type: 'message', level: 'info', text });

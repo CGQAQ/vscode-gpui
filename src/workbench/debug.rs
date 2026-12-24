@@ -1113,6 +1113,7 @@ mod tests {
                 name: "Main".into(),
                 paused: true,
                 reason: None,
+                menu: None,
             }],
             thread_id: Some(0),
             ..Debugger::default()

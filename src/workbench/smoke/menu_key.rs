@@ -7,6 +7,20 @@ use std::sync::Mutex;
 
 static OPENED: Mutex<Vec<(String, Point<Pixels>)>> = Mutex::new(Vec::new());
 
+thread_local! {
+    /// What can be chosen in the menu that came last.
+    static ITEMS: std::cell::RefCell<Vec<(String, Box<dyn gpui::Action>)>> = Default::default();
+}
+
+pub(in crate::workbench) fn keep_items(menu: &NativeMenu) {
+    ITEMS.set(menu.choices());
+}
+
+/// The items of the menu that came last. They are gone afterwards.
+pub(in crate::workbench) fn items() -> Vec<(String, Box<dyn gpui::Action>)> {
+    ITEMS.take()
+}
+
 /// Whether a menu must not open, because this check asks for it.
 pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
     let probes = [
@@ -15,6 +29,7 @@ pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
         "HIDDEN_BUTTONS",
         "KEY_MENUS",
         "MENU_KEY",
+        "MENU_PLACES",
         "SETTINGS_PAGE",
         "SHORTCUTS_PAGE",
         "TOOLBARS",

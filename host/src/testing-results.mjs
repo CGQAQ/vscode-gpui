@@ -29,7 +29,7 @@ function content(message) {
   };
 }
 
-export function resultFeed({ send, runnable }) {
+export function resultFeed({ send, runnable, menus }) {
   const runs = new Map();
   const finished = [];
   let removed = [];
@@ -48,7 +48,7 @@ export function resultFeed({ send, runnable }) {
   }
 
   function message(id, task, testId, value) {
-    test(id, testId)?.push({ task, ...content(value) });
+    test(id, testId)?.push({ task, source: menus.keepsMessages ? value : undefined, ...content(value) });
   }
 
   // Tests remember which part of the output of their task they wrote.
@@ -66,7 +66,7 @@ export function resultFeed({ send, runnable }) {
 
   function patch(id, { result, options, order, tests, output, covered }) {
     const index = id => result.tasks.findIndex(task => task.id === id);
-    return {
+    return menus.run(id, result, {
       id, order, name: result.name, running: result.completedAt === undefined,
       continuous: !!options.continuous, quiet: options.preserveFocus === true,
       tasks: result.tasks.map(({ id, name, ctrlId, running }) =>
@@ -85,7 +85,7 @@ export function resultFeed({ send, runnable }) {
           messages: messages.map(m => ({ ...m, task: index(m.task) })).filter(m => m.task >= 0) };
       }),
       output: output.map(o => ({ ...o, task: index(o.task) })).filter(o => o.task >= 0),
-    };
+    });
   }
 
   function flush() {
@@ -96,6 +96,8 @@ export function resultFeed({ send, runnable }) {
       Object.assign(run, { tests: new Map(), output: [], changed: false });
       if (run.result.completedAt !== undefined) runs.delete(id);
     }
+    menus.forget(removed);
+    menus.flush();
     if (list.length || removed.length) send({ type: 'testResults', runs: list, removed });
     removed = [];
   }

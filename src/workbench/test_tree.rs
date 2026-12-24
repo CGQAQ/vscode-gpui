@@ -22,6 +22,11 @@ pub(super) struct Choice {
 const GO: &str = "go";
 pub(super) const GO_TO: &str = "testing.editFocusedTest";
 
+/// What extensions add to a test.
+pub(super) fn spot_of(item: &Item) -> menus::MenuSpot {
+    menus::MenuSpot::new("testing/item/context", item.menu, json!({"id":item.id}))
+}
+
 /// What the menu of a test has, with a line between the two groups.
 fn choices(test: &Item, running: bool) -> Vec<(&'static str, &'static str)> {
     let can_watch = test.watch == Some(Watch::Available);
@@ -229,9 +234,6 @@ impl Workbench {
             return;
         };
         let entries = choices(item, self.testing.running);
-        if entries.is_empty() {
-            return;
-        }
         let menu = entries.into_iter().fold(NativeMenu::new(), |menu, entry| {
             let (title, act) = entry;
             let test = item.id.clone();
@@ -240,7 +242,10 @@ impl Workbench {
                 _ => menu.menu(title, Box::new(Choice { act, test })),
             }
         });
-        menu_key::show("test", menu, at, w, cx);
+        let menu = self.spot_menu(menu, &spot_of(item));
+        if !menu.is_empty() {
+            menu_key::show("test", menu, at, w, cx);
+        }
     }
 
     pub(super) fn run_test_choice(

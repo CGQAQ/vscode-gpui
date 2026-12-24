@@ -10,6 +10,20 @@ use gpui::ClickEvent;
 static EYE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea70}').unwrap());
 static BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eae8}').unwrap());
 
+/// What extensions add to this row.
+fn spot_of(pane: Pane, row: &ValueRow, context: Option<&String>) -> MenuSpot {
+    let mut target = json!({"context":context, "parent":row.parent, "index":row.index});
+    match pane {
+        Pane::Variables => MenuSpot::new("debug/variables/context", row.item.menu, target),
+        Pane::Watch => {
+            if row.parent.is_none() {
+                target["expression"] = json!(row.item.name);
+            }
+            MenuSpot::new("debug/watch/context", row.item.watch_menu, target)
+        }
+    }
+}
+
 impl Workbench {
     pub(in crate::workbench::view) fn value_list(
         &self,
@@ -158,7 +172,8 @@ impl Workbench {
                     app.choose_value(pane, menu.clone(), w, cx);
                     let rows = app.debug.value_rows(pane);
                     if let Some(row) = rows.iter().find(|row| row.trail == menu) {
-                        let menu = app.debug.value_menu(pane, row);
+                        let spot = spot_of(pane, row, app.debug.context.as_ref());
+                        let menu = app.spot_menu(app.debug.value_menu(pane, row), &spot);
                         if !menu.is_empty() {
                             menu_key::show("value", menu, w.mouse_position(), w, cx);
                         }
@@ -265,8 +280,11 @@ impl Workbench {
             let remove = button("remove-watch", "Remove Expression", icons::CLOSE, cx);
             buttons.push(run(remove, "debug.removeWatchExpression", cx));
         }
+        let spot = spot_of(pane, row, self.debug.context.as_ref());
         let reach = |(ix, button)| self.in_row(ix, button, cx);
-        buttons.into_iter().enumerate().map(reach).collect()
+        let mut buttons: Vec<_> = buttons.into_iter().enumerate().map(reach).collect();
+        buttons.extend(self.spot_buttons(&spot, "debug-value", true, cx));
+        buttons
     }
 
     /// One click opens or closes the value, two clicks change it.

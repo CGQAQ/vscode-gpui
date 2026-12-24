@@ -29,12 +29,18 @@ function changes(before, after, ignoreTrimWhitespace = false) {
     [a.startLineNumber, a.endLineNumberExclusive, b.startLineNumber, b.endLineNumberExclusive]);
 }
 
-export function createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, request, send }) {
+export function createDiffInformation({ ext, docs, diff, choices, watchEditors, dispatch, request, send, places }) {
   const observers = new Map();
   const jobs = new Map();
   const gutters = new Map();
   // The original that the native side already has for each of these files.
   const originals = new Map();
+  // The buttons above the small comparison below a changed line. The window
+  // compares files of a local repository itself, and they come first.
+  const changeKeys = resource => ({ originalResource: resource, originalResourceScheme: resource ? URI.parse(resource).scheme : 'git' });
+  const titles = places.add('scm/change/title', ({ path, resource, ranges, index }) =>
+    ({ values: changeKeys(resource), args: [resourceOf(path), ranges.map(legacy), index] }));
+  titles.fix([changeKeys()]);
   let generation = 0;
 
   // An editor can show a comparison alongside a normal view of the same
@@ -179,7 +185,9 @@ export function createDiffInformation({ ext, docs, diff, choices, watchEditors, 
     }
     const original = originals.get(path) === entry.before ? undefined : entry.before;
     originals.set(path, entry.before);
-    send({ type: 'scmGutter', session, ranges, label: entry.label, original });
+    const resource = entry.info.original.toString(), menu = titles.number(changeKeys(resource));
+    titles.flush();
+    send({ type: 'scmGutter', session, ranges, label: entry.label, original, resource, menu });
   }
 
   // Line ranges that differ from source control. Null means that it has no

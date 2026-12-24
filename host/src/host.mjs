@@ -49,6 +49,7 @@ import { movementCommands, moveCursor } from './cursor-move.mjs';
 import { foldingCommands } from './folding.mjs';
 import { hierarchyCommands } from './hierarchies.mjs';
 import { createMenus } from './menus.mjs';
+import { createPlaceMenus } from './place-menus.mjs';
 import { createSchemas } from './schemas.mjs';
 import { createScriptDebugger, needsScriptDebugger } from './script-debugger.mjs';
 import { createThemes } from './themes.mjs';
@@ -101,6 +102,7 @@ import { createLanguageLookup } from './language-lookup.mjs';
 import { createReviewComments } from './review-comments.mjs';
 import { RUN, runCommands } from './run-commands.mjs';
 import { createGitExtension } from './git-extension.mjs';
+import { gitRows } from './git-rows.mjs';
 import { createInputResolver, lastAnswers } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
 import { createScm } from './scm.mjs';
@@ -260,7 +262,7 @@ const notebooks = createNotebooks({
   features: docs.forCells,
   execute, saveAsPrompt: ui.saveAsPrompt,
   menusChanged: () => menus.changed(), putCell: docs.putCell, syncCells: docs.syncCells,
-  variableMenu: values => menus.scm('notebook/variables/context', values), isDebugging: () => debug.isActive(),
+  variableMenu: values => menus.place('notebook/variables/context', values), isDebugging: () => debug.isActive(),
   problems: ui.services.MainThreadDiagnostics,
   ext, activate, send, request, report, dispatch, extensions: starters, configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args),
@@ -317,7 +319,10 @@ const menus = createMenus({
     languageModelTools.refresh(context, policy);
   },
   commentsChanged: () => reviews.refresh(), guidesChanged: () => walkthroughs.refresh(),
+  placesChanged: () => rowPlaces.refresh(),
 });
+const rowPlaces = createPlaceMenus({ menus, send, execute: (...args) => execute(...args) });
+gitRows(rowPlaces);
 const schemas = createSchemas({
   ...schemaSources, menuKeys: menus.contextKeys, commandIds: () => services.MainThreadCommands.$getCommands(),
   async parts(keys) {
@@ -366,10 +371,10 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
   openFile: path => docs.showTextDocument(URI.file(path)), showProblems: () => execute('workbench.actions.view.problems') });
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
-const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, multiDiff, request, watchEditors });
-const testing = createTesting({ ext, activate, send, dispatch, request, menus, storage, execute, choose: ui.choose });
+const scm = createScm({ ext, activate, execute, send, dispatch, menus, places: rowPlaces, docs, diff, multiDiff, request, watchEditors });
+const testing = createTesting({ ext, activate, send, dispatch, request, menus, places: rowPlaces, storage, execute, choose: ui.choose });
 const debug = createDebug({
-  ext, init: { ...init, extensions: { ...init.extensions, allExtensions: starters } }, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
+  ext, init: { ...init, extensions: { ...init.extensions, allExtensions: starters } }, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus, places: rowPlaces,
   resolveInputs: inputs.resolve, resolveVariables: tasks.resolveVariables, runDebugTask: tasks.runDebugTask,
   saveAll: () => saves.$saveAll(false),
   async saveDraft() {
@@ -1190,6 +1195,7 @@ const events = {
   inspectTokens(event) { dispatch(docs.inspectTokens(event)); },
   grammarLog({ path }) { docs.logGrammars(path); },
   conditions({ values }) { menus.setGiven(values); },
+  rowCommand(event) { dispatch(rowPlaces.run(event)); },
   userConditions({ rules }) { menus.setRules(rules); },
   contextKeys() { send({ type: 'contextKeys', values: menus.contexts() }); },
   storedKeys() { send({ type: 'storedKeys', items: profileStorage.list() }); },

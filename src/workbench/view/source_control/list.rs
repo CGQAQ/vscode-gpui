@@ -84,6 +84,13 @@ impl Workbench {
                     let shown = self.shows_actions(Some(&key));
                     let line = line.group("change").child(spacer());
                     self.act_buttons(line, ix, &key, shown, cx)
+                        .children(self.added_buttons(&key, shown, cx))
+                } else if let (Some(target), Some(menu)) =
+                    (&mut target, provided.and_then(|group| group.folders))
+                {
+                    target.menu = menu;
+                    let shown = self.shows_actions(Some(&key));
+                    self.scm_actions_in(line.child(spacer()), *target, Some(path), shown, cx)
                 } else {
                     line
                 }
@@ -136,8 +143,11 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let mut menu = match target {
-            Some(target) => self.scm_menu(target),
-            None => self.git_row_menu(key),
+            Some(target) => match key {
+                Key::Folder(_, path) => self.add_scm_menu(NativeMenu::new(), target, Some(path)),
+                _ => self.scm_menu(target),
+            },
+            None => self.add_to_row(self.git_row_menu(key), key),
         };
         if matches!(key, Key::Group(_)) && self.changes.is_tree() {
             if !menu.is_empty() {
@@ -145,12 +155,8 @@ impl Workbench {
             }
             menu = menu.menu("Collapse All", Box::new(Cmd(changes::COLLAPSE)));
         }
-        #[cfg(feature = "smoke")]
-        if smoke::keeps_menu(&format!("{key:?}"), position) {
-            return;
-        }
         if !menu.is_empty() {
-            menu.show(position, w, cx);
+            menu_key::show(&format!("{key:?}"), menu, position, w, cx);
         }
     }
 

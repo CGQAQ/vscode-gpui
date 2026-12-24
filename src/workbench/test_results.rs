@@ -11,12 +11,13 @@ use host::testing::{Failure, Message, Place, RunPatch, State, Task};
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-pub(super) use commands::{Act, RowAction, handles, needs_peek};
+pub(super) use commands::{Act, RowAction, handles, needs_peek, spots_of};
 pub(super) use peek::{CODE, FRAME, HEADER, Peek};
 pub(super) use tree::{Kind, Tree, worst};
 pub(super) use viewer::{Body, Snippet, Viewer};
 
 pub(super) struct Test {
+    pub menu: Option<usize>,
     pub id: String,
     pub label: String,
     pub parents: Vec<String>,
@@ -67,6 +68,7 @@ impl Test {
 }
 
 pub(super) struct Run {
+    pub menu: Option<usize>,
     pub id: String,
     order: u64,
     pub name: String,
@@ -89,6 +91,7 @@ impl Run {
     }
 
     fn apply(&mut self, patch: RunPatch) -> Vec<Subject> {
+        self.menu = patch.menu;
         self.order = patch.order;
         self.name = patch.name;
         self.running = patch.running;
@@ -105,6 +108,7 @@ impl Run {
         for test in patch.tests {
             let ix = *self.index.entry(test.id.clone()).or_insert_with(|| {
                 self.tests.push(Test {
+                    menu: None,
                     id: test.id.clone(),
                     label: String::new(),
                     parents: Vec::new(),
@@ -118,6 +122,7 @@ impl Run {
                 self.tests.len() - 1
             });
             let own = &mut self.tests[ix];
+            own.menu = test.menu;
             let before = own.failed();
             own.label = test.label;
             own.parents = test.parents;
@@ -311,6 +316,7 @@ impl Runs {
                 Some(ix) => ix,
                 None => {
                     self.0.push(Run {
+                        menu: None,
                         id: patch.id.clone(),
                         order: 0,
                         name: String::new(),

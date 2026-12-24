@@ -79,6 +79,12 @@ pub(in crate::workbench) struct Mark {
 }
 
 impl Mark {
+    /// The opposite of `from_lines`.
+    pub(super) fn lines(&self) -> [usize; 4] {
+        let Self { old, new, .. } = self;
+        [old.start, old.end, new.start, new.end].map(|line| line + 1)
+    }
+
     // Code - OSS supplies one-based, half-open line ranges. An empty range
     // is a boundary at the deletion, including at the end of the text.
     pub(in crate::workbench) fn from_lines([a, b, c, d]: [usize; 4], text: &Rope) -> Option<Self> {
@@ -297,10 +303,15 @@ mod tests {
         assert!(added.covers(0) && added.covers(1) && !added.covers(2));
         let middle = Mark::from_lines([1, 2, 2, 3], &text).unwrap();
         assert_eq!(middle.kind, Kind::Modified);
+        assert_eq!(
+            (added.lines(), middle.lines()),
+            ([1, 1, 1, 3], [1, 2, 2, 3])
+        );
         assert_eq!((middle.bytes, middle.line, middle.old), (5..6, 1, 0..1));
         for (row, offset, line) in [(1, 0, 0), (3, 6, 1), (4, 9, 2)] {
             let removed = Mark::from_lines([1, 2, row, row], &text).unwrap();
             assert_eq!(removed.kind, Kind::Deleted);
+            assert_eq!(removed.lines(), [1, 2, row, row]);
             assert_eq!(
                 (removed.bytes.clone(), removed.line),
                 (offset..offset, line)

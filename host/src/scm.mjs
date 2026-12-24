@@ -4,7 +4,7 @@ import { createScmHistory } from './scm-history.mjs';
 import { createScmValidation } from './scm-validation.mjs';
 import { createScmDiff } from './scm-diff.mjs';
 import { statusLabel } from './item-icons.mjs';
-import { createScmMenus, scmArgument } from './scm-menus.mjs';
+import { createScmMenus, scmArguments } from './scm-menus.mjs';
 import { createScmLists, isCompared } from './scm-lists.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { basename, dirname, relative } from 'node:path';
@@ -50,13 +50,13 @@ function splice(provider, splices) {
   }
 }
 
-export function createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, multiDiff, request, watchEditors }) {
+export function createScm({ ext, activate, execute, send, dispatch, menus, places, docs, diff, multiDiff, request, watchEditors }) {
   const providers = new Map();
   const api = ext.ExtHostSCM;
   const history = createScmHistory({ api, providers, request, execute });
   const validation = createScmValidation({ providers, api, send });
   const lists = createScmLists({ providers, open: multiDiff.open, send });
-  const quick = createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch });
+  const quick = createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch, places });
   function update(handle, change) {
     const p = providers.get(handle);
     if (!p) return;
@@ -172,8 +172,8 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
     if (op === 'select') return api.$setSelectedSourceControl(handle);
     if (op === 'history' || op === 'artifacts') return history.open(p, op);
     if (op === 'menu') {
-      const arg = scmArgument(p, event, menus);
-      if (arg) return execute(event.command, [arg]);
+      const args = scmArguments(p, event, menus);
+      if (args) return execute(event.command, args);
       return;
     }
     if (op === 'status') {

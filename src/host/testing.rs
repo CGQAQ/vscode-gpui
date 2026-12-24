@@ -15,6 +15,8 @@ pub struct Snapshot {
 /// What a run wrote and found since the last message about it.
 #[derive(Debug, Default, Deserialize)]
 pub struct RunPatch {
+    /// The number of its menu in `testing/item/result`.
+    pub menu: Option<usize>,
     pub id: String,
     pub order: u64,
     pub name: String,
@@ -28,6 +30,7 @@ pub struct RunPatch {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct Task {
+    pub menu: Option<usize>,
     pub name: String,
     pub running: bool,
     #[serde(default)]
@@ -50,6 +53,7 @@ pub struct Place {
 
 #[derive(Debug, Default, Deserialize)]
 pub struct Test {
+    pub menu: Option<usize>,
     pub id: String,
     pub label: String,
     /// The nearest one first.
@@ -89,6 +93,11 @@ pub enum Message {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 pub struct Failure {
+    /// What the host calls it.
+    pub handle: Option<u64>,
+    /// The numbers of its menus in the tree and above its text.
+    pub menu: Option<usize>,
+    pub content: Option<usize>,
     pub task: usize,
     pub text: String,
     #[serde(default)]
@@ -127,6 +136,8 @@ pub enum Watch {
 
 #[derive(Debug, Deserialize)]
 pub struct Item {
+    /// The number of its menu in `testing/item/context`.
+    pub menu: Option<usize>,
     pub watch: Option<Watch>,
     pub id: String,
     pub label: String,

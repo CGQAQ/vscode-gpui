@@ -4,8 +4,19 @@ use menus::{Choice, ScmCommand, ScmTarget};
 impl Workbench {
     pub(super) fn scm_row_actions(
         &self,
+        row: Stateful<Div>,
+        target: ScmTarget,
+        shown: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.scm_actions_in(row, target, None, shown, cx)
+    }
+
+    pub(super) fn scm_actions_in(
+        &self,
         mut row: Stateful<Div>,
         target: ScmTarget,
+        folder: Option<&Path>,
         shown: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
@@ -14,8 +25,15 @@ impl Workbench {
         if actions.is_empty() && comparison.is_none() {
             return row;
         }
-        let title = target.group.is_none();
+        // The row with the keyboard shows all of them.
+        let shown = shown || self.parts.links.bars.row().is_some();
+        let title = target.group.is_none() && target.menu == ScmTarget::TITLE;
         let primary = if title { "navigation" } else { "inline" };
+        // Every place has buttons of its own.
+        let name = match target.menu {
+            ScmTarget::INLINE if target.group.is_none() => "scm-repository",
+            _ => "scm-action",
+        };
         let colors = theme::palette(cx);
         row = row.group("scm-actions");
         if let Some((label, action)) = comparison {
@@ -46,11 +64,12 @@ impl Workbench {
             };
             let commands = Choice::new(item, 1, |id| ScmCommand {
                 target,
+                folder: folder.map(Path::to_owned),
                 id: id.into(),
             });
             let enabled = commands.enabled(self.alt_held());
             visible += 1;
-            let button = tool_button(("scm-action", index), item.hint(1, None), cx)
+            let button = tool_button((name, index), item.hint(1, None), cx)
                 .size(px(18.))
                 .child(icon(
                     self.product_icons
@@ -69,7 +88,7 @@ impl Workbench {
                     }
                 }));
             row = row.child(match enabled {
-                true => self.in_row(index, button, cx),
+                true => self.in_row(format!("{name}-{index}"), button, cx),
                 false => button,
             });
         }

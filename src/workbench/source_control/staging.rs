@@ -450,12 +450,20 @@ impl Workbench {
         group: usize,
         path: &Path,
     ) -> Vec<(PathBuf, bool)> {
+        self.changes_in(group, path)
+            .map(|change| (change.path.clone(), change.staged))
+            .collect()
+    }
+
+    pub(in crate::workbench) fn changes_in(
+        &self,
+        group: usize,
+        path: &Path,
+    ) -> impl Iterator<Item = &Change> {
         let grouping = self.grouping();
         let changes = self.git.changes.iter();
         changes
-            .filter(|change| grouping(change) == Some(group) && change.path.starts_with(path))
-            .map(|change| (change.path.clone(), change.staged))
-            .collect()
+            .filter(move |change| grouping(change) == Some(group) && change.path.starts_with(path))
     }
 
     /// A command from the menu of the selected row.

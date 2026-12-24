@@ -463,6 +463,19 @@ The host decides all conditions that it can: settings, `setContext` values and w
 
 A shortcut in `contributes.keybindings` whose command starts with `-` takes the key away from default shortcuts and from other extensions if its own condition is true whenever theirs is. It never changes the user's shortcuts. When several extensions use a key, the one that loads later wins, and extensions win over the ones that come with the app.
 
+[Rows that only the window draws](src/place-menus.mjs) have menus as well. The host sends a table for each place, and every row has the number of its menu. The conditions can use the same names as in VS Code, and the commands get the same arguments:
+
+| Place in `contributes.menus` | Where |
+| --- | --- |
+| `debug/callstack/context`, `debug/variables/context`, `debug/watch/context`, `debug/toolBar` | The views of the debugger and its toolbar. The numbers after `@` in `navigation` put a button between the usual ones |
+| `testing/item/context`, `testing/profiles/context` | The rows of Testing, and the arrow beside **Run All Tests** |
+| `testing/item/result`, `testing/message/context`, `testing/message/content` | The rows of Test Results, and a button over a message |
+| `scm/title`, `scm/sourceControl`, `scm/repository` | A repository: its title, its context menu and the buttons in its row |
+| `scm/resourceGroup/context`, `scm/resourceFolder/context`, `scm/resourceState/context` | The rows in Source Control. A command on a folder gets each file in it |
+| `scm/change/title` | The comparison below a changed line |
+
+The rows of Git come from the window too. For them `scmProvider` is `git`, and a file has `resourceUri`, `type`, `letter` and `resourceGroupType` as in the Git extension of VS Code.
+
 An entry with `alt` has a second command. In the buttons of editor titles, views, rows and Source Control, a click with Alt (⌥ on macOS) or Shift runs it. The tooltip names both, and the button shows the icon of the second one while Alt is held. Context menus only have the first command, as in VS Code.
 
 Extensions can run [file commands](../docs/explorer.md#commands-for-a-file) such as `revealFileInOS`, `copyFilePath` and `openInIntegratedTerminal` with a `vscode.Uri`. A command that cannot run for that file rejects.
@@ -516,6 +529,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `editorTitleCommand` | `command, groupId, mask, resource?, resourceUri?` runs a visible and enabled editor title command for the active resource. The mask identifies the current focus, selection and dirty state. |
 | `conditions` | `values` has the names that the host asked for with `conditionNames` and that only the window knows |
 | `userConditions` | `rules` lists the conditions in the user's shortcuts. The next `menus` has the answers in `rules` |
+| `rowCommand` | `place, command, target` runs a command of an extension on a row. The host finds the row again and checks the conditions |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `debug` | `action` is `start` or `selectSession` with an optional active `file`, `focus` with `id`, `stopAll`, `stopGroup`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `stepBack` or `reverseContinue` with `sessionId, threadId, revision`, `thread`, `pauseThread`, `continueThread` or `reverseContinueThread` with `sessionId, id, revision`, `evaluate`, `repl` with `context, expression`, `completions` with `context, id, text, offset` (UTF-16), `cancelCompletions` with `id`, `frame`, `restartFrame` or `variables` with `id, context`, `stepIntoTarget` or `callStackTop/Bottom/Up/Down/More` with `context`, `runToCursor` or `jumpToCursor` with `context, line, column` and `path` or `uri`, `toggle` with `path, line`, `edit` with `path, line, field, value`, or `sync` with `points` |
 | `format` | `path, part?` requests formatting. `part` is `true` for the primary selection, `"modified"` for the lines that differ from source control and absent for the document. An empty selection expands to the current line |
@@ -556,6 +570,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `secret` | `requestId, extension, operation` reads or writes an extension-specific dictionary. Windows encrypts files in the profile’s `secrets` directory for the current Windows user. Never log the payload or result |
 | `ready` | `extensions` lists `id, name, version, commands`. Each command has `id, title` |
 | `menus` | `path?, palette, editor, title, explorer, bindings` replaces the active document’s command visibility, native menu entries and shortcut rules |
+| `rowMenus` | `place, menus` has the menus of the rows in a place. A row has the number of its menu in `menu` |
 | `explorerMenu` | `id, items` returns the Explorer context menu for that request |
 | `conditionNames` | `names` that conditions of menus and views use and that only the window knows. It answers with `conditions` whenever a value changes |
 | `themes` | `items, selected?` provides contributed theme IDs, names, source extensions, kinds, colors and token mappings |

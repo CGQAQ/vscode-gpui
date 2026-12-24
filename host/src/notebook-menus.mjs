@@ -14,7 +14,7 @@ export function cellDependencies(menus, enablement, expression, title = cellTitl
     if (parents.includes(name) || parents.length >= 8) return;
     for (const item of menus.get(name) ?? []) {
       if (!item) continue;
-      for (const raw of [item.when, enablement.get(item.command)]) {
+      for (const raw of [item.when, enablement.get(item.command), enablement.get(item.alt)]) {
         for (const key of expression(raw)?.keys() ?? []) keys.add(key);
       }
       if (item.submenu) visit(item.submenu, [...parents, name]);

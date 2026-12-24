@@ -1,6 +1,7 @@
 //! Commands of the Test Results view and of the peek, and what the buttons in
 //! the rows of results do.
 use super::*;
+use menus::MenuSpot;
 
 const NEXT: &str = "testing.goToNextMessage";
 const PREVIOUS: &str = "testing.goToPreviousMessage";
@@ -42,6 +43,50 @@ pub(in crate::workbench) enum Act {
     Run,
     Debug,
     GoToMessage,
+}
+
+/// What extensions add to a row. A test with one message has the menu of the
+/// message as well.
+pub(in crate::workbench) fn spots_of(runs: &Runs, kind: Kind) -> Vec<MenuSpot> {
+    const ROW: &str = "testing/item/result";
+    let in_message = |run: &Run, test: &Test, message: usize| {
+        let failure = test.failures.get(message)?;
+        let target = json!({"run":run.id, "message":failure.handle?});
+        Some(MenuSpot::new(
+            "testing/message/context",
+            failure.menu,
+            target,
+        ))
+    };
+    match kind {
+        Kind::Older(_) | Kind::Coverage => vec![],
+        Kind::Run(run) => {
+            let run = &runs[run];
+            vec![MenuSpot::new(ROW, run.menu, json!({"run":run.id}))]
+        }
+        Kind::Task(run, task) => {
+            let run = &runs[run];
+            let target = json!({"run":run.id, "task":task});
+            vec![MenuSpot::new(ROW, run.tasks[task].menu, target)]
+        }
+        Kind::Test {
+            run,
+            task,
+            test,
+            message,
+        } => {
+            let (run, test) = (&runs[run], &runs[run].tests[test]);
+            let target = json!({"run":run.id, "task":task, "test":test.id});
+            let message = message.and_then(|message| in_message(run, test, message));
+            (std::iter::once(MenuSpot::new(ROW, test.menu, target)).chain(message)).collect()
+        }
+        Kind::Message {
+            run, test, message, ..
+        } => {
+            let run = &runs[run];
+            Vec::from_iter(in_message(run, &run.tests[test], message))
+        }
+    }
 }
 
 /// The menu of a row.

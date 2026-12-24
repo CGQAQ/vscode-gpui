@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.619.0
+
+**Menus of extensions in Source Control**: `scm/title`, `scm/sourceControl`, `scm/repository`, `scm/resourceGroup/context`, `scm/resourceFolder/context`, `scm/resourceState/context` and `scm/change/title`. They also work for the rows of Git, which come from the window.
+
+**Menus of extensions in the debugger**: the rows of Call Stack, Variables and Watch, and buttons in the debug toolbar.
+
+**Menus of extensions in Testing**: tests, an arrow beside **Run All Tests**, results and messages, with a button over a message.
+
 ## 0.618.0
 
 **Tasks can ask for a password**: an input with `"password": true` hides what you type. The review, the log and the terminal show its name instead, and nobody keeps it. Other inputs begin with your last answer.

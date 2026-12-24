@@ -323,6 +323,7 @@ mod tests {
             line: 4,
             column: 1,
             instruction: None,
+            menu: None,
         }
     }
 
@@ -332,6 +333,7 @@ mod tests {
             name: format!("Thread {id}"),
             paused: true,
             reason: None,
+            menu: None,
         }
     }
 

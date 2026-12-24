@@ -355,6 +355,7 @@ impl Workbench {
                 }));
                 self.in_row(id, button, cx)
             }))
+            .children(self.added_buttons(&Key::Group(group), shown, cx))
     }
 
     pub(super) fn git_row_menu(&self, key: &Key) -> NativeMenu {
