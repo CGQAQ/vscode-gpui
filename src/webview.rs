@@ -47,8 +47,15 @@ pub enum PageEvent {
 #[path = "webview/panel.rs"]
 mod panel;
 #[cfg(windows)]
+#[path = "webview/pdf.rs"]
+#[allow(dead_code)] // The standalone example does not look for text.
+mod pdf;
+#[cfg(windows)]
 #[path = "webview/windows.rs"]
 mod windows;
+#[cfg(windows)]
+#[allow(unused_imports)]
+pub use pdf::Finder;
 #[cfg(windows)]
 #[allow(unused_imports)]
 pub use windows::{cleanup_profiles, display_scale, handle, zoom};
@@ -144,6 +151,18 @@ impl Panel {
         _: Vec<PathBuf>,
         _: Option<gpui::SharedString>,
         _: impl Fn(Value, Vec<String>) + 'static,
+    ) -> Result<Self> {
+        anyhow::bail!("Native webview panels require macOS or Windows")
+    }
+
+    pub fn offline(
+        _: &mut Window,
+        _: &mut App,
+        _: &str,
+        _: bool,
+        _: Vec<PathBuf>,
+        _: async_channel::Sender<String>,
+        _: impl Fn(Value) + 'static,
     ) -> Result<Self> {
         anyhow::bail!("Native webview panels require macOS or Windows")
     }

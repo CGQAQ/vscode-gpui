@@ -226,6 +226,7 @@ impl Workbench {
             || self.hides_project_command(id)
             || !self.task_command_listed(id)
             || !self.image_command_listed(id, cx)
+            || !self.pdf_command_listed(id, cx)
             || !self.sizing_available(id)
             || !self.layout_available(id)
             || (arrangement::named::handles(id) && !self.named_layout_available(id))

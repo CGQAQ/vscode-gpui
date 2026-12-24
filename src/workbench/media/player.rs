@@ -1,9 +1,13 @@
-//! Sound and videos. A web page plays them, which gets nothing but the file.
+//! Sound, videos and PDF files. A web page shows them, which gets nothing but
+//! the file.
 use super::{
+    Kind,
     codecs::{self, Info},
-    has_extension,
+    decode, has_extension,
     viewer::message_page,
 };
+#[cfg(windows)]
+use crate::webview::Finder;
 use crate::{
     document::Stamp,
     theme,
@@ -11,23 +15,26 @@ use crate::{
 };
 use gpui::{
     App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div, rgb,
+    IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div,
+    prelude::FluentBuilder as _, rgb,
 };
 use serde_json::{Value, json};
 use std::{
     fs::File,
-    io::Read,
+    io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     time::Duration,
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum Event {
     OpenAsText,
     /// Open the file with the program that the system has for it.
     OpenOutside,
     /// Show the video large, or in its tab again.
     Large,
+    /// Someone followed a link of a PDF file.
+    Link(String),
     /// Someone clicked or typed in the page.
     Active,
     /// The page got the focus.
@@ -36,7 +43,7 @@ pub enum Event {
 
 #[derive(Clone, Copy, Default)]
 pub struct Options {
-    pub video: bool,
+    pub kind: Kind,
     pub starts: bool,
     pub repeats: bool,
     /// The video takes all of the room.
@@ -63,16 +70,32 @@ struct Found {
     bytes: Option<u64>,
     /// A list of other addresses is no sound or video.
     list: bool,
+    /// Whether it begins like a PDF file, and whether it also ends like one.
+    pdf: (bool, bool),
+}
+
+/// Look for a mark in so many bytes at the start or at the end of a file.
+fn has(file: &mut File, end: bool, length: u64, mark: &[u8]) -> io::Result<bool> {
+    let size = file.seek(SeekFrom::End(0))?;
+    let start = if end { size.saturating_sub(length) } else { 0 };
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = vec![];
+    file.take(length).read_to_end(&mut bytes)?;
+    Ok(bytes.windows(mark.len()).any(|part| part == mark))
 }
 
 impl Found {
     fn read(path: &Path) -> Self {
-        let mut start = [0; 7];
-        let list = File::open(path).and_then(|mut file| file.read_exact(&mut start));
+        let mut file = File::open(path).ok();
+        let mut has = |end, length, mark: &[u8]| {
+            let file = file.as_mut();
+            file.is_some_and(|file| has(file, end, length, mark).unwrap_or(false))
+        };
         Self {
+            list: has(false, 7, b"#EXTM3U"),
+            pdf: (has(false, 1029, b"%PDF-"), has(true, 1024, b"%%EOF")),
             stamp: Stamp::read(path),
             bytes: std::fs::metadata(path).ok().map(|meta| meta.len()),
-            list: list.is_ok() && start == *b"#EXTM3U",
         }
     }
 }
@@ -83,6 +106,12 @@ pub struct Player {
     files: Vec<PathBuf>,
     options: Options,
     panel: Option<Panel>,
+    #[cfg(windows)]
+    finder: Option<Finder>,
+    /// The number of the current match, and how many there are.
+    found: Option<(i32, i32)>,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    finds: bool,
     /// Why there is no page.
     trouble: Option<SharedString>,
     /// Nothing plays or is read before someone looks at the tab.
@@ -117,6 +146,10 @@ impl Player {
             path,
             options,
             panel: None,
+            #[cfg(windows)]
+            finder: None,
+            found: None,
+            finds: false,
             trouble: None,
             asked: false,
             bytes: None,
@@ -153,6 +186,11 @@ impl Player {
     }
 
     #[cfg(feature = "smoke")]
+    pub fn trouble(&self) -> Option<&str> {
+        self.trouble.as_deref()
+    }
+
+    #[cfg(feature = "smoke")]
     pub fn panel(&self) -> Option<&Panel> {
         self.panel.as_ref()
     }
@@ -163,15 +201,82 @@ impl Player {
         self
     }
 
-    pub fn go_to(&mut self, path: PathBuf, video: bool, cx: &mut Context<Self>) {
+    pub fn go_to(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.trouble.is_some() || !self.files.contains(&path) {
             self.files = vec![path.clone()];
-            self.panel = None;
+            self.close();
         }
-        (self.path, self.options.video) = (path, video);
+        self.path = path;
         (self.trouble, self.asked) = (None, false);
         (self.load, self.watch) = (None, None);
         cx.notify();
+    }
+
+    pub fn found(&self) -> Option<(i32, i32)> {
+        self.found
+    }
+
+    /// Look for text in a PDF file, or go to its next match, or back.
+    #[cfg(windows)]
+    pub fn find(
+        &mut self,
+        text: &str,
+        back: Option<bool>,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        let Some(panel) = &self.panel else {
+            self.found = Some((0, 0));
+            return Ok(());
+        };
+        if self.finder.is_none() {
+            let (tell, found) = async_channel::unbounded();
+            self.finder = Some(panel.pdf_finder(tell)?);
+            cx.spawn(async move |this, cx| {
+                while let Ok(found) = found.recv().await {
+                    let set = |player: &mut Self, cx: &mut Context<Self>| {
+                        // The page can answer after the end of a search.
+                        if player.found != Some(found) && player.finds {
+                            player.found = Some(found);
+                            cx.notify();
+                        }
+                    };
+                    if this.update(cx, set).is_err() {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
+        self.finds = !text.is_empty();
+        if back.is_none() {
+            self.found = None;
+        }
+        self.finder.as_ref().unwrap().find(text, back)
+    }
+
+    #[cfg(not(windows))]
+    pub fn find(&mut self, _: &str, _: Option<bool>, _: &mut Context<Self>) -> anyhow::Result<()> {
+        Ok(())
+    }
+
+    pub fn stop_find(&mut self, cx: &mut Context<Self>) {
+        self.end_find();
+        cx.notify();
+    }
+
+    fn end_find(&mut self) {
+        #[cfg(windows)]
+        if let Some(finder) = &self.finder {
+            let _ = finder.stop();
+        }
+        (self.found, self.finds) = (None, false);
+    }
+
+    fn close(&mut self) {
+        self.panel = None;
+        #[cfg(windows)]
+        self.finder.take();
+        (self.found, self.finds) = (None, false);
     }
 
     fn load(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -218,24 +323,46 @@ impl Player {
     }
 
     fn show(&mut self, found: Found, w: &mut Window, cx: &mut Context<Self>) {
-        (self.stamp, self.bytes) = (found.stamp, found.bytes);
+        self.stamp = found.stamp;
+        let pdf = self.options.kind == Kind::Pdf;
+        if pdf && self.panel.is_some() && found.pdf != (true, true) {
+            // Another program is still writing it.
+            return;
+        }
+        (self.bytes, self.trouble) = (found.bytes, None);
+        let most = decode::MAX_FILE;
+        if pdf && (!found.pdf.0 || found.bytes.is_some_and(|bytes| bytes > most)) {
+            let large = format!("The PDF file is larger than {} MB.", most / 1024 / 1024);
+            let text = if found.pdf.0 {
+                large
+            } else {
+                failure(Kind::Pdf).into()
+            };
+            self.trouble = Some(text.into());
+            self.close();
+            return;
+        }
         self.version += 1;
+        self.end_find();
         let page = page(&self.path, self.options, self.version, found.list);
         let shown = match (page, &mut self.panel) {
             (Some(html), Some(panel)) => panel.set_html(&html),
             (Some(html), None) => self.open(&html, w, cx),
-            (None, _) => Err(anyhow::anyhow!(FAILED[usize::from(self.options.video)])),
+            (None, _) => Err(anyhow::anyhow!(failure(self.options.kind))),
         };
         if let Err(error) = shown {
             self.trouble = Some(error.to_string().into());
-            self.panel = None;
+            self.close();
         }
     }
 
     fn open(&mut self, html: &str, w: &mut Window, cx: &mut Context<Self>) -> anyhow::Result<()> {
         let (send, messages) = async_channel::unbounded();
+        let (follow, links) = async_channel::unbounded();
         let files = self.files.clone();
-        let panel = Panel::new(w, cx, html, true, files, move |message| {
+        // The viewer for PDF files needs no scripts.
+        let scripts = self.options.kind != Kind::Pdf;
+        let panel = Panel::offline(w, cx, html, scripts, files, follow, move |message| {
             let _ = send.try_send(message);
         })?;
         let (used, active) = async_channel::bounded(1);
@@ -259,6 +386,19 @@ impl Player {
             }
         })
         .detach();
+        cx.spawn(async move |this, cx| {
+            while let Ok(link) = links.recv().await {
+                let emit = |_: &mut Self, cx: &mut Context<Self>| cx.emit(Event::Link(link));
+                if this.update(cx, emit).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        #[cfg(windows)]
+        if self.options.kind == Kind::Pdf {
+            panel.reserve_pdf_find();
+        }
         let waits = self.focus.is_focused(w);
         self.panel = Some(panel);
         let focus = self.focus_handle(cx);
@@ -285,7 +425,7 @@ impl Player {
                     };
                     let _ = this.update(cx, |player, _| {
                         let outside = opens_outside(&player.path);
-                        let message = message_about(&info, player.options.video, outside);
+                        let message = message_about(&info, player.options.kind, outside);
                         if let Some(panel) = &player.panel
                             && player.version == version
                         {
@@ -300,13 +440,17 @@ impl Player {
     }
 }
 
-const FAILED: [&str; 2] = [
-    "An error occurred while loading the audio file.",
-    "An error occurred while loading the video file.",
-];
+fn failure(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Pdf => "The file is not a valid PDF document.",
+        Kind::Video => "An error occurred while loading the video file.",
+        _ => "An error occurred while loading the audio file.",
+    }
+}
 
 /// Tell the page about the codecs, with a warning for each kind of them.
-fn message_about(info: &Info, video: bool, outside: bool) -> Value {
+fn message_about(info: &Info, kind: Kind, outside: bool) -> Value {
+    let video = kind == Kind::Video;
     let about = |pictures: bool| {
         let tracks = || info.tracks.iter().filter(|track| track.video == pictures);
         let first = tracks().next()?;
@@ -341,12 +485,12 @@ fn message_about(info: &Info, video: bool, outside: bool) -> Value {
 fn page(path: &Path, options: Options, version: u64, list: bool) -> Option<String> {
     let (origin, address) = file_address(path)?;
     // The address of a file has no quotes or angle brackets.
-    let source = match list {
+    let source = match list && options.kind != Kind::Pdf {
         true => "data:,".to_owned(),
         false => format!("{address}?version={version}").replace('&', "&amp;"),
     };
     let when = |on: bool, text: &'static str| if on { text } else { "" };
-    let media = if options.video {
+    let media = if options.kind == Kind::Video {
         // Save As makes copies.
         format!(
             r#"<video src="{source}" controls controlslist="{}nodownload" playsinline{}{}></video>"#,
@@ -359,10 +503,17 @@ fn page(path: &Path, options: Options, version: u64, list: bool) -> Option<Strin
     };
     let nonce = ring::rand::generate::<[u8; 16]>(&ring::rand::SystemRandom::new()).ok()?;
     let nonce = format!("{:032x}", u128::from_be_bytes(nonce.expose()));
+    if options.kind == Kind::Pdf {
+        let html = include_str!("pdf.html")
+            .replace("NONCE", &nonce)
+            .replace("ORIGIN", origin)
+            .replace("SOURCE", &source);
+        return Some(html);
+    }
     let html = include_str!("player.html")
         .replace("NONCE", &nonce)
         .replace("ORIGIN", origin)
-        .replace("FAILURE", FAILED[usize::from(options.video)])
+        .replace("FAILURE", failure(options.kind))
         .replace("<body>", when_whole(options.whole))
         .replace("MEDIA", &media);
     Some(html)
@@ -385,7 +536,10 @@ impl Render for Player {
         let root = div()
             .size_full()
             .bg(rgb(theme::palette(cx).editor))
-            .track_focus(&self.focus);
+            .track_focus(&self.focus)
+            .when(self.options.kind == Kind::Pdf, |s| {
+                s.key_context("PdfPreview")
+            });
         if let Some(text) = &self.trouble {
             let open = cx.listener(|_, _, _, cx| cx.emit(Event::OpenAsText));
             return root.child(message_page(text.clone(), open, cx));
@@ -399,6 +553,44 @@ mod tests {
     use super::{super::codecs::Track, *};
 
     #[test]
+    fn a_pdf_file_has_a_mark_at_both_ends() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("a.pdf");
+        for (text, marks) in [
+            ("%PDF-1.4\n1 0 obj\n%%EOF\n".to_owned(), (true, true)),
+            ("%PDF-1.4\n1 0 obj".to_owned(), (true, false)),
+            (format!("{}%PDF-1.4 %%EOF", " ".repeat(1024)), (true, true)),
+            (format!("{}%PDF-1.4 %%EOF", " ".repeat(1025)), (false, true)),
+            (format!("%PDF-1.4 %%EOF{}", " ".repeat(1020)), (true, false)),
+            (String::new(), (false, false)),
+        ] {
+            std::fs::write(&path, &text).unwrap();
+            assert_eq!(Found::read(&path).pdf, marks, "{text}");
+        }
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(Found::read(&path).pdf, (false, false));
+    }
+
+    #[test]
+    fn a_pdf_page_has_no_scripts() {
+        let path = if cfg!(windows) {
+            "C:/a/b.pdf"
+        } else {
+            "/a/b.pdf"
+        };
+        let options = Options {
+            kind: Kind::Pdf,
+            ..Default::default()
+        };
+        let html = page(Path::new(path), options, 3, true).unwrap();
+        assert!(html.contains("/a/b.pdf?version=3\"></iframe>"), "{html}");
+        assert!(!html.contains("script"));
+        for left in ["NONCE", "ORIGIN", "SOURCE"] {
+            assert!(!html.contains(left), "{left}");
+        }
+    }
+
+    #[test]
     fn pages_only_get_their_file() {
         let path = if cfg!(windows) {
             r##"C:\a & b\my "clip"#1<x>.mp4"##
@@ -406,7 +598,7 @@ mod tests {
             r##"/a & b/my "clip"#1<x>.mp4"##
         };
         let options = Options {
-            video: true,
+            kind: Kind::Video,
             starts: true,
             ..Default::default()
         };
@@ -430,7 +622,11 @@ mod tests {
         for left in ["NONCE", "ORIGIN", "MEDIA", "FAILURE"] {
             assert!(!html.contains(left), "{left}");
         }
-        let sound = page(Path::new(path), Options::default(), 1, true).unwrap();
+        let sound = Options {
+            kind: Kind::Audio,
+            ..Default::default()
+        };
+        let sound = page(Path::new(path), sound, 1, true).unwrap();
         assert!(sound.contains(r#"<audio src="data:," controls"#));
         assert!(page(Path::new("a.mp3"), options, 1, false).is_none());
     }
@@ -459,7 +655,7 @@ mod tests {
             tracks: vec![track(true, "vp9", Some("VP9")), track(false, "x", None)],
         };
         assert_eq!(
-            message_about(&info, true, true),
+            message_about(&info, Kind::Video, true),
             json!({
                 "pictures":{
                     "types":["video/webm; codecs=\"vp9\""],
@@ -473,7 +669,7 @@ mod tests {
                 },
             })
         );
-        let sound = message_about(&info, false, false);
+        let sound = message_about(&info, Kind::Audio, false);
         assert!(sound["pictures"].is_null());
         assert_eq!(
             sound["sound"]["actions"],

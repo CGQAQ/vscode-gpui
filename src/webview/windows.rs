@@ -7,7 +7,7 @@ use ::windows::{
         Graphics::Gdi::{CombineRgn, CreateRectRgn, RGN_DIFF, RGN_ERROR, SetWindowRgn},
         UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*},
     },
-    core::Owned,
+    core::{Interface, Owned},
 };
 use gpui::{Bounds, FocusHandle, Keystroke, Modifiers, Pixels, canvas, div, prelude::*};
 use std::{
@@ -18,6 +18,9 @@ use webview2_com::{
     AcceleratorKeyPressedEventHandler, FocusChangedEventHandler,
     Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
+        COREWEBVIEW2_PDF_TOOLBAR_ITEMS_FULL_SCREEN, COREWEBVIEW2_PDF_TOOLBAR_ITEMS_MORE_SETTINGS,
+        COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT, COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE,
+        COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS, ICoreWebView2Settings7,
     },
 };
 use wry::{
@@ -49,6 +52,31 @@ pub fn zoom(window: &Window) -> f64 {
     } else {
         zoom.into()
     }
+}
+
+/// Every address goes to a proxy that does not exist. Wry's own arguments have
+/// to be repeated.
+pub(super) const OFFLINE: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+    --autoplay-policy=no-user-gesture-required --host-resolver-rules=\"MAP * ~NOTFOUND\" \
+    --proxy-server=127.0.0.1:1 --proxy-bypass-list=<-loopback>";
+
+/// Leave out what the workbench does itself, or what a file must not start.
+pub(super) fn simplify(browser: &WebView) -> Result<()> {
+    // SAFETY: Called on the UI thread with a live browser.
+    unsafe {
+        let settings = browser.webview().Settings()?;
+        // Older browsers show all of the toolbar.
+        if let Ok(settings) = settings.cast::<ICoreWebView2Settings7>() {
+            settings.SetHiddenPdfToolbarItems(
+                COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE
+                    | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS
+                    | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT
+                    | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_FULL_SCREEN
+                    | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_MORE_SETTINGS,
+            )?;
+        }
+    }
+    Ok(())
 }
 
 // InPrivate views can share storage when backed by the same data folder.
@@ -107,6 +135,10 @@ struct Surface {
     focus: FocusHandle,
     focused: Cell<bool>,
     history: Cell<bool>,
+    /// Whether it shows a PDF file, which has other keys to find text.
+    pdf: Cell<bool>,
+    /// Whether the window had the focus in the page when it was last drawn.
+    wanted: Cell<bool>,
     navigation: Cell<bool>,
     // Whether the page can be searched, and whether its find widget shows.
     find: Cell<Option<bool>>,
@@ -240,7 +272,8 @@ impl Surface {
             }
             mounted.bounds.set(Some(rect));
         }
-        if self.focus.is_focused(window) && !self.focused.get() && window.is_window_active() {
+        self.wanted.set(self.focus.is_focused(window));
+        if self.wanted.get() && !self.focused.get() && window.is_window_active() {
             browser.focus()?;
         }
         Ok(())
@@ -286,6 +319,8 @@ impl Child {
             focus: cx.focus_handle(),
             focused: Cell::new(false),
             history: Cell::new(false),
+            pdf: Cell::new(false),
+            wanted: Cell::new(false),
             navigation: Cell::new(false),
             find: Cell::new(None),
             overlays: RefCell::default(),
@@ -310,6 +345,12 @@ impl Child {
                     let surface = surface.clone();
                     move |_, _| {
                         surface.focused.set(true);
+                        // Each new search moves the focus into the page. The
+                        // input for its text would lose what someone types.
+                        if surface.pdf.get() && !surface.wanted.get() && !clicks() {
+                            surface.blur();
+                            return Ok(());
+                        }
                         let _ = tx.try_send(None);
                         Ok(())
                     }
@@ -356,6 +397,7 @@ impl Child {
                                     .then(|| browser_shortcut(key, modifiers))
                                     .flatten()
                             })
+                            .or_else(|| pdf_shortcut(key, modifiers).filter(|_| target.pdf.get()))
                             && tx.try_send(Some(key)).is_ok()
                         {
                             args.SetHandled(true)?;
@@ -402,6 +444,10 @@ impl Child {
 
     pub fn reserve_history(&self) {
         self.surface.history.set(true);
+    }
+
+    pub fn reserve_pdf_find(&self) {
+        self.surface.pdf.set(true);
     }
 
     pub fn reserve_browser_navigation(&self) {
@@ -519,9 +565,38 @@ fn shortcut(key: VIRTUAL_KEY, modifiers: Modifiers, history: bool) -> Option<Key
     })
 }
 
+/// Whether a button of the mouse is down, also over a page.
+fn clicks() -> bool {
+    // SAFETY: Reads the state of the keys.
+    let down = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(key.0.into()) } < 0;
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(down)
+}
+
+fn pdf_shortcut(key: VIRTUAL_KEY, modifiers: Modifiers) -> Option<Keystroke> {
+    let key = match (modifiers.control, modifiers.alt, modifiers.shift, key) {
+        (true, false, false, VK_F) => "f",
+        (false, false, _, VK_F3) => "f3",
+        _ => return None,
+    };
+    Some(Keystroke {
+        key: key.into(),
+        modifiers,
+        key_char: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys_that_find_text_in_a_pdf_file_are_known() {
+        for (key, chord) in [(VK_F, "ctrl-f"), (VK_F3, "f3"), (VK_F3, "shift-f3")] {
+            let expected = Keystroke::parse(chord).unwrap();
+            assert_eq!(pdf_shortcut(key, expected.modifiers), Some(expected));
+        }
+        assert_eq!(pdf_shortcut(VK_F, Modifiers::default()), None);
+    }
 
     #[test]
     fn address_and_history_shortcuts_are_limited_to_integrated_browsers() {

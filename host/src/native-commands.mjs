@@ -427,6 +427,7 @@ export const nativeCommands = new Set([
   'timeline.compareSelected',
   'imagePreview.zoomIn', 'imagePreview.zoomOut', 'imagePreview.selectZoomLevel', 'imagePreview.copyImage',
   'imagePreview.reopenAsText', 'imagePreview.reopenAsPreview',
+  'pdfPreview.find', 'pdfPreview.findNext', 'pdfPreview.findPrevious', 'pdfPreview.saveAs',
   'workbench.action.localHistory.create', 'workbench.action.localHistory.restoreViaPicker',
   'workbench.action.localHistory.restoreViaEditor', 'workbench.action.localHistory.compareWithFile',
   'workbench.action.localHistory.compareWithPrevious', 'workbench.action.localHistory.compareWithSelected',

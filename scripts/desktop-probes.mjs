@@ -374,6 +374,8 @@ export const probes = [
     'Verified the pictures of a folder one at a time: their order, keys, arrows and small pictures, broken files, a copy, text, the menu and its setting.'],
   ['editor', 'PLAYERS', 'smoke/players.rs',
     'Verified sound and videos: their controls, positions, settings, changes on disk, codecs that are missing, broken files, text and another window.'],
+  ['editor', 'PDF', 'smoke/pdf.rs',
+    'Verified PDF files: keys, links that ask, matches of a text, changes on disk, files that are no PDF, a script that does nothing, and pages without a network.'],
   ['editor', 'UNOPENED', 'smoke/unopened.rs',
     'Verified pages for missing, large and binary files, folders and other encodings, their buttons and settings, and undo steps of a file that was closed.'],
   ['editor', 'FILE_DIALOGS', 'smoke/file_dialogs.rs',

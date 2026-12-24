@@ -2497,6 +2497,7 @@ impl Workbench {
                 Picker::DocumentSymbols {
                     items: Some(items), ..
                 } if items.is_empty() => "No symbols found in this editor",
+                Picker::Pdf(menu) => menu.message(cx),
                 Picker::Text if self.quick.text.searching => "Searching…",
                 Picker::Text if self.quick.text.asked.is_empty() => {
                     "Type text to search for in all files"

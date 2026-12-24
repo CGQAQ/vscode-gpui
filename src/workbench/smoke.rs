@@ -430,6 +430,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = image_diffs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PDF_PROBE").is_some() {
+        let launch = pdf_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PLAYERS_PROBE").is_some() {
         let launch = players_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1999,6 +2003,8 @@ mod panel_containers_probe;
 mod panel_icon_probe;
 #[path = "smoke/parts.rs"]
 mod parts_probe;
+#[path = "smoke/pdf.rs"]
+mod pdf_probe;
 #[path = "smoke/peek.rs"]
 mod peek_probe;
 #[path = "smoke/php.rs"]
@@ -2768,6 +2774,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_JUPYTER_PROBE").is_some() {
         jupyter_probe::exercise(&view, cx, &root, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PDF_PROBE").is_some() {
+        pdf_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PLAYERS_PROBE").is_some() {

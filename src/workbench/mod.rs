@@ -1359,6 +1359,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Switch Between Text and Comparison of Changed Lines",
         "",
     ),
+    (media::search::FIND, "PDF: Find", ""),
+    (media::search::NEXT, "PDF: Find Next", ""),
+    (media::search::PREVIOUS, "PDF: Find Previous", ""),
+    (media::search::SAVE_AS, "PDF: Save As...", ""),
     (media::ZOOM_IN, "Image Preview: Zoom In", ""),
     (media::ZOOM_OUT, "Image Preview: Zoom Out", ""),
     (media::ZOOM_LEVEL, "Image Preview: Select Zoom Level", ""),
@@ -6642,6 +6646,7 @@ impl Workbench {
             id if list_commands::handles(id) => self.run_list_command(id, window, cx),
             id if crumbs::handles(id) => self.crumb_command(id, window, cx),
             id if media::handles(id) => self.image_command(id, window, cx),
+            id if media::search::handles(id) => self.pdf_command(id, window, cx),
             open_editors::FOCUS => self.focus_open_editors(window, cx),
             id if explorer::sections::toggled(id).is_some() => {
                 self.toggle_section(explorer::sections::toggled(id).unwrap(), window, cx)

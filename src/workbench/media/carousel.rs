@@ -1,6 +1,6 @@
 //! The pictures of a folder, one at a time, with small ones in a row below.
 use super::{
-    decode,
+    Kind, decode,
     player::{self, Options, Player},
     viewer::{self, Source, Viewer},
 };
@@ -182,14 +182,14 @@ impl Carousel {
             return;
         }
         if let Some((player, _)) = &self.player {
-            return player.update(cx, |player, cx| player.go_to(path, true, cx));
+            return player.update(cx, |player, cx| player.go_to(path, cx));
         }
         self.viewer.update(cx, |viewer, _| viewer.clear());
         let near = self.current.saturating_sub(SPARE)..self.files.len();
         let near = self.files[near].iter().take(2 * SPARE);
         let videos = near.filter(|path| is_video(path)).cloned().collect();
         let options = Options {
-            video: true,
+            kind: Kind::Video,
             whole: true,
             ..Default::default()
         };
@@ -197,7 +197,7 @@ impl Carousel {
         let follow = cx.subscribe(&player, |carousel, _, event, cx| {
             cx.emit(match event {
                 player::Event::OpenAsText => Event::AsText(carousel.file().to_owned()),
-                event => Event::Played(*event),
+                event => Event::Played(event.clone()),
             });
         });
         self.player = Some((player, follow));

@@ -39,6 +39,7 @@ pub(super) enum Picker {
     Snooze(inline::snooze::Menu),
     Zoom(media::Menu),
     ReportTarget(developer::report::Menu),
+    Pdf(media::search::Menu),
     TerminalFolder(terminals::Destination),
     /// Which folder leaves the workspace.
     RemoveFolder,
@@ -150,6 +151,7 @@ impl Picker {
             Self::Lookalikes(_) => lookalikes::Menu::TITLE,
             Self::Snooze(menu) => menu.prompt(),
             Self::Zoom(_) => "Select zoom level",
+            Self::Pdf(_) => media::search::Menu::TITLE,
             Self::ReportTarget(_) => developer::report::Menu::TITLE,
             Self::Modes(menu) => menu.prompt(),
             Self::TerminalProfile(menu) => menu.prompt(),
@@ -329,6 +331,7 @@ impl Workbench {
                 return;
             }
             Some(Picker::Encoding(menu)) => menu.reply(self, false),
+            Some(Picker::Pdf(menu)) => menu.stop(cx),
             Some(Picker::Eol(menu)) => menu.reply(self, false),
             Some(Picker::Extension {
                 request_id, input, ..
@@ -410,7 +413,11 @@ impl Workbench {
             Picker::Browser(_) => return self.list_pages(cx),
             _ => {}
         }
-        if self.filter_match(cx) || self.filter_quick(cx) || self.filter_layout(cx) {
+        if self.filter_match(cx)
+            || self.filter_quick(cx)
+            || self.filter_layout(cx)
+            || self.filter_pdf(cx)
+        {
             return;
         }
         let Some(picker) = &self.picker else { return };
@@ -901,7 +908,10 @@ impl Workbench {
         if self.accept_live_input(ix, cx) || self.path_chosen(ix, window, cx) {
             return;
         }
-        if self.choose_quick(ix, how, window, cx) || self.choose_layout(ix, window, cx) {
+        if self.choose_quick(ix, how, window, cx)
+            || self.choose_layout(ix, window, cx)
+            || self.choose_pdf_match(ix, cx)
+        {
             return;
         }
         if how.background && matches!(self.picker, Some(Picker::LocalHistory(_))) {
@@ -1081,6 +1091,8 @@ impl Workbench {
             }
             Picker::Snooze(menu) => menu.submit(item, &query, self, window, cx),
             Picker::Zoom(menu) => menu.submit(item, cx),
+            // Its rows keep the list open.
+            Picker::Pdf(_) => {}
             Picker::ReportTarget(menu) => {
                 if let Some(item) = item {
                     menu.submit(item, self, cx);

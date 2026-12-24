@@ -15,6 +15,7 @@ pub(super) mod compare;
 pub(super) mod decode;
 pub(super) mod pair;
 pub(super) mod player;
+pub(super) mod search;
 #[cfg(windows)]
 mod system;
 mod tiles;
@@ -27,6 +28,7 @@ pub(super) const IMAGE: &str = "imagePreview.previewEditor";
 pub(super) const SHOWN: &str = "The file is shown as a picture.";
 const VIDEO: &str = "vscode.videoPreview";
 const AUDIO: &str = "vscode.audioPreview";
+const PDF: &str = "vscode.pdfPreview";
 const ASSOCIATIONS: &str = "workbench.editorAssociations";
 const EXTENSIONS: [&str; 10] = [
     "jpg", "jpe", "jpeg", "png", "bmp", "gif", "ico", "webp", "avif", "svg",
@@ -59,6 +61,7 @@ pub(super) enum Kind {
     Picture,
     Audio,
     Video,
+    Pdf,
 }
 
 impl Kind {
@@ -67,11 +70,12 @@ impl Kind {
             Self::Picture => IMAGE,
             Self::Audio => AUDIO,
             Self::Video => VIDEO,
+            Self::Pdf => PDF,
         }
     }
 
     pub fn named(id: &str) -> Option<Self> {
-        let mut all = [Self::Picture, Self::Audio, Self::Video].into_iter();
+        let mut all = [Self::Picture, Self::Audio, Self::Video, Self::Pdf].into_iter();
         all.find(|kind| kind.id() == id)
     }
 
@@ -80,6 +84,7 @@ impl Kind {
             _ if is_image(path) => Some(Self::Picture),
             _ if has_extension(path, &["mp4", "webm"]) => Some(Self::Video),
             _ if has_extension(path, &["mp3", "wav", "ogg", "oga"]) => Some(Self::Audio),
+            _ if has_extension(path, &["pdf"]) => Some(Self::Pdf),
             _ => None,
         }
     }
@@ -153,8 +158,7 @@ impl Page {
         match &self.shown {
             Shown::Picture(viewer, _) => viewer.update(cx, |viewer, _| viewer.moved(path)),
             Shown::Player(player) => {
-                let video = self.kind == Kind::Video;
-                player.update(cx, |player, cx| player.go_to(path, video, cx));
+                player.update(cx, |player, cx| player.go_to(path, cx));
             }
         }
     }
@@ -162,6 +166,10 @@ impl Page {
 
 #[derive(Default)]
 pub(super) struct State {
+    /// Whether a link waits for an answer.
+    asks: bool,
+    /// The text that was last looked for in a PDF file.
+    query: String,
     last: u64,
 }
 
@@ -187,6 +195,15 @@ impl Menu {
 }
 
 impl Tab {
+    /// The name that settings and extensions have for the editor of a file.
+    pub(super) fn custom_editor(&self) -> Option<&str> {
+        match self {
+            Self::Image(page) => Some(page.kind.id()),
+            Self::Custom(editor) => editor.pane.view_type.as_deref(),
+            _ => None,
+        }
+    }
+
     pub(super) fn player<'a>(&'a self, cx: &'a gpui::App) -> Option<&'a Entity<Player>> {
         match self {
             Self::Image(page) => match &page.shown {
@@ -224,7 +241,7 @@ impl Workbench {
     /// The size of the file that the active tab plays.
     pub(super) fn played_bytes(&self, cx: &gpui::App) -> Option<u64> {
         let tab = self.tabs.get(self.active);
-        let tab = tab.filter(|tab| matches!(tab, Tab::Image(_)))?;
+        let tab = tab.filter(|tab| matches!(tab, Tab::Image(page) if page.kind != Kind::Pdf))?;
         tab.player(cx)?.read(cx).bytes()
     }
 
@@ -257,7 +274,7 @@ impl Workbench {
         let id = self.media.last;
         let on = |key: &str| self.settings.at(Some(&path), key, "") == true;
         let options = player::Options {
-            video: kind == Kind::Video,
+            kind,
             starts: on("mediaPreview.video.autoPlay"),
             repeats: on("mediaPreview.video.loop"),
             whole: false,
@@ -265,11 +282,14 @@ impl Workbench {
         };
         let player = cx.new(|cx| Player::new(path.clone(), options, cx));
         let follow = [
-            cx.observe(&player, |_, _, cx| cx.notify()),
+            cx.observe(&player, |app, _, cx| {
+                app.filter_pdf(cx);
+                cx.notify();
+            }),
             cx.subscribe_in(&player, w, move |app, _, event, w, cx| {
                 let shows = |tab: &Tab| matches!(tab, Tab::Image(page) if page.id == id);
                 if let Some(ix) = app.tabs.iter().position(shows) {
-                    app.player_event(ix, *event, w, cx);
+                    app.player_event(ix, event, w, cx);
                 }
             }),
         ];
@@ -287,7 +307,7 @@ impl Workbench {
     fn player_event(
         &mut self,
         ix: usize,
-        event: player::Event,
+        event: &player::Event,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -307,6 +327,7 @@ impl Workbench {
                     cx.open_with_system(&path);
                 }
             }
+            player::Event::Link(link) => self.ask_about_link(link, w, cx),
             player::Event::Used => {
                 if self.picker.is_some() {
                     let focus = w.focused(cx);
@@ -320,6 +341,39 @@ impl Workbench {
                 }
             }
         }
+    }
+
+    /// Anyone can write a PDF file, so a link in it opens nothing by itself.
+    fn ask_about_link(&mut self, link: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let url = url::Url::parse(link).ok();
+        let url = url.filter(|url| matches!(url.scheme(), "http" | "https" | "mailto"));
+        let Some(url) = url.map(String::from).filter(|_| !self.media.asks) else {
+            return;
+        };
+        #[cfg(feature = "smoke")]
+        if services::smoke_test() {
+            return self.explorer.shown.push(url.into());
+        }
+        self.media.asks = true;
+        let answer = w.prompt(
+            PromptLevel::Info,
+            "Do you want Code GPUI to open the external website?",
+            Some(&url),
+            &["Open", "Copy", "Cancel"],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            let answer = answer.await;
+            let _ = this.update(cx, |app, cx| {
+                app.media.asks = false;
+                match answer {
+                    Ok(0) => crate::external::open(&url, cx),
+                    Ok(1) => cx.write_to_clipboard(gpui::ClipboardItem::new_string(url)),
+                    _ => {}
+                }
+            });
+        })
+        .detach();
     }
 
     fn add_image(
@@ -673,6 +727,7 @@ mod tests {
             ("a.oga", Some(Kind::Audio)),
             ("a.mp3", Some(Kind::Audio)),
             ("a.flac", None),
+            ("a.PDF", Some(Kind::Pdf)),
         ] {
             assert_eq!(Kind::of(Path::new(name)), kind, "{name}");
         }

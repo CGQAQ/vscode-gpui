@@ -443,6 +443,16 @@ fn main() -> Result<()> {
                 KeyBinding::new(copy, input::Copy, Some("ImagePreview")),
                 KeyBinding::new("ctrl-insert", input::Copy, Some("ImagePreview")),
             ]);
+            #[cfg(windows)]
+            cx.bind_keys([
+                KeyBinding::new("ctrl-f", Cmd("pdfPreview.find"), Some("PdfPreview")),
+                KeyBinding::new("f3", Cmd("pdfPreview.findNext"), Some("PdfPreview")),
+                KeyBinding::new(
+                    "shift-f3",
+                    Cmd("pdfPreview.findPrevious"),
+                    Some("PdfPreview"),
+                ),
+            ]);
             cx.set_menus(workbench::main_menu::menus(cfg!(target_os = "macos")));
             cx.on_window_closed(|cx, _| {
                 windows::closed(cx);

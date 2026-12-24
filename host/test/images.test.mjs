@@ -54,6 +54,7 @@ test('native code shows pictures, unless the user or an extension wants another 
   // The same for sound and videos.
   for (const [name, title, id] of [
     ['clip.WebM', 'Video Preview', 'vscode.videoPreview'], ['song.oga', 'Audio Preview', 'vscode.audioPreview'],
+    ['book.PDF', 'PDF Preview', 'vscode.pdfPreview'],
   ]) {
     const media = file(name);
     h.send({ ...media, auto: true, wanted: id });

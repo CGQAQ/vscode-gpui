@@ -52,7 +52,7 @@ impl Workbench {
             Event::Played(event) => {
                 let shows = |tab: &Tab| matches!(tab, Tab::Carousel(_));
                 if let Some(ix) = app.tabs.iter().position(shows) {
-                    app.player_event(ix, *event, w, cx);
+                    app.player_event(ix, event, w, cx);
                 }
             }
         });

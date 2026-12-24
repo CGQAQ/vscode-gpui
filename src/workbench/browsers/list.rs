@@ -135,7 +135,8 @@ impl Workbench {
     fn history_rows(&self) -> Vec<Row> {
         let now = jiff::Zoned::now();
         let visits = self.browsers.store.visits(store::GLOBAL);
-        let mut visits: Vec<_> = visits.iter().collect();
+        // Several can have the same second. The last one of them comes first.
+        let mut visits: Vec<_> = visits.iter().rev().collect();
         visits.sort_by_key(|visit| std::cmp::Reverse(visit.time));
         let rows = visits.into_iter().map(|visit| Row {
             target: Target::Visit(visit.id, visit.url.clone()),

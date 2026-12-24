@@ -179,6 +179,8 @@ pub(in crate::workbench) struct Keys {
     diff: bool,
     /// A comparison of pictures.
     pair: bool,
+    /// The editor for the file, if it is not the one for text.
+    custom: Option<String>,
     conflict: bool,
     snippet: bool,
     suggest: completions::keys::Context,
@@ -235,7 +237,7 @@ pub(in crate::workbench) struct Keys {
     notebook: Option<notebook::State>,
     /// What the editor is made of: its kind, and the type of a page.
     editor: &'static str,
-    page: Option<(bool, String)>,
+    page: Option<String>,
     page_find: [bool; 3],
 }
 
@@ -353,6 +355,7 @@ impl Keys {
             read: wb.accessible_provider(),
             diff: wb.diff_uri().is_some(),
             pair: matches!(tab, Some(Tab::Images(_))),
+            custom: tab.and_then(Tab::custom_editor).map(normalized),
             conflict: wb.active_conflict().is_some(),
             snippet: doc.is_some_and(|d| d.snippet.is_some()),
             suggest: wb.suggest_context(cx),
@@ -430,10 +433,9 @@ impl Keys {
                 Some(Tab::Carousel(_)) => "workbench_dot_editor_dot_imageCarousel",
                 _ => "",
             },
-            page: tab.and_then(Tab::pane).map(|pane| {
-                let kind = pane.view_type.as_deref().unwrap_or("");
-                (matches!(tab, Some(Tab::Custom(_))), normalized(kind))
-            }),
+            page: (tab.filter(|tab| !matches!(tab, Tab::Custom(_))))
+                .and_then(Tab::pane)
+                .map(|pane| normalized(pane.view_type.as_deref().unwrap_or(""))),
             page_find: wb.page_find_state(window, cx),
         }
     }
@@ -478,11 +480,8 @@ impl Keys {
                 return Some("workbench_dot_editor_dot_notebook");
             }
             "activeEditor" if !self.editor.is_empty() => return Some(self.editor),
-            "activeWebviewPanelId" | "activeCustomEditorId" => {
-                let page = (self.page.as_ref())
-                    .filter(|(custom, _)| *custom == (key == "activeCustomEditorId"));
-                return Some(page.map_or("", |(_, kind)| kind));
-            }
+            "activeCustomEditorId" => return Some(self.custom.as_deref().unwrap_or("")),
+            "activeWebviewPanelId" => return Some(self.page.as_deref().unwrap_or("")),
             "webviewFindWidgetEnabled" => self.page_find[0],
             "webviewFindWidgetVisible" => self.page_find[1],
             "webviewFindWidgetFocused" => self.page_find[2],

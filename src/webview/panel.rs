@@ -148,6 +148,14 @@ fn theme_script(cx: &App) -> Option<String> {
     Some(format!("window.__gpuiColorTheme?.(JSON.parse({payload}))"))
 }
 
+struct Options {
+    enable_scripts: bool,
+    roots: Vec<PathBuf>,
+    state: Option<gpui::SharedString>,
+    /// Gets the addresses that someone follows in an offline page.
+    offline: Option<async_channel::Sender<String>>,
+}
+
 impl Panel {
     #[allow(dead_code)] // Convenience API for JSON-only panels.
     pub fn new(
@@ -218,6 +226,52 @@ impl Panel {
         state: Option<gpui::SharedString>,
         on_message: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
+        let options = Options {
+            enable_scripts,
+            roots,
+            state,
+            offline: None,
+        };
+        Self::open(window, cx, html, options, on_message)
+    }
+
+    /// A page of the workbench for a file that can come from anywhere. It gets
+    /// nothing but the files. On Windows the whole browser has no network.
+    /// Without scripts, those in a PDF file don't run either.
+    #[allow(dead_code)] // The standalone example has no such pages.
+    pub fn offline(
+        window: &mut Window,
+        cx: &mut App,
+        html: &str,
+        enable_scripts: bool,
+        roots: Vec<PathBuf>,
+        links: async_channel::Sender<String>,
+        on_message: impl Fn(Value) + 'static,
+    ) -> Result<Self> {
+        let options = Options {
+            enable_scripts,
+            roots,
+            state: None,
+            offline: Some(links),
+        };
+        Self::open(window, cx, html, options, move |message, _| {
+            on_message(message);
+        })
+    }
+
+    fn open(
+        window: &mut Window,
+        cx: &mut App,
+        html: &str,
+        options: Options,
+        on_message: impl Fn(Value, Vec<String>) + 'static,
+    ) -> Result<Self> {
+        let Options {
+            enable_scripts,
+            roots,
+            state,
+            offline,
+        } = options;
         let roots: Arc<[PathBuf]> = roots
             .iter()
             .filter_map(|root| root.canonicalize().ok())
@@ -237,6 +291,16 @@ impl Panel {
             .with_browser_accelerator_keys(false)
             .with_focused(false)
             .with_visible(false);
+        #[cfg(windows)]
+        let builder = if offline.is_some() {
+            builder.with_additional_browser_args(windows::OFFLINE)
+        } else {
+            builder
+        };
+        #[cfg(windows)]
+        let is_offline = offline.is_some();
+        // WebKit also asks about the frames of a page.
+        let frames = cfg!(target_os = "macos") && offline.is_some();
         #[cfg(target_os = "macos")]
         let builder = WebViewBuilder::new();
         let mut builder = builder
@@ -247,10 +311,15 @@ impl Panel {
                 include_str!("theme.js"),
                 theme_script(cx).unwrap_or_default()
             ))
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_new_window_req_handler(move |url, _| {
+                if let Some(links) = &offline {
+                    let _ = links.try_send(url);
+                }
+                NewWindowResponse::Deny
+            })
             .with_navigation_handler({
                 let page = page.clone();
-                move |url| page.borrow().url == url
+                move |url| page.borrow().url == url || frames && url.starts_with(RESOURCE_ORIGIN)
             })
             .with_asynchronous_custom_protocol("vscode-resource".into(), {
                 let page = page.clone();
@@ -356,6 +425,10 @@ impl Panel {
             "Cannot start WebView2. Check that the Microsoft Edge WebView2 Runtime is installed. {error}"
         ));
         let browser = Rc::new(browser?);
+        #[cfg(windows)]
+        if is_offline {
+            windows::simplify(&browser)?;
+        }
         weak_browser.set(Rc::downgrade(&browser)).unwrap();
         let native = mount(&browser, window, cx)?;
         // Update already open pages without navigation, including their JS
@@ -426,6 +499,19 @@ impl Panel {
     #[allow(dead_code)]
     pub fn reserve_find(&self, open: bool) {
         self.native.reserve_find(open);
+    }
+
+    /// Leave the keys that find text in a PDF file to the workbench.
+    #[cfg(windows)]
+    #[allow(dead_code)]
+    pub fn reserve_pdf_find(&self) {
+        self.native.reserve_pdf_find();
+    }
+
+    #[cfg(windows)]
+    #[allow(dead_code)]
+    pub fn pdf_finder(&self, found: async_channel::Sender<pdf::Found>) -> Result<pdf::Finder> {
+        pdf::Finder::new(&self.browser, found)
     }
 
     #[cfg(windows)]

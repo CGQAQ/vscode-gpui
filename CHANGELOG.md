@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.486.0
+
+**PDF files** now open in the viewer of the system, with its bar for the zoom, the pages, the outline and the rotation. It asks for the password of a protected file. When another program has written the file anew, the viewer shows the new one.
+
+**PDF: Find** (`Ctrl+F`) looks for text in the whole document and shows the number of matches. `F3` and `Shift+F3` go on without the input. **PDF: Save As...** makes a copy. Finding text works on Windows only.
+
+PDF files from others can't do much: **scripts in them don't run**, and the viewer has **no network** and reads no other file. A link opens with `Ctrl+Click`, after a question that shows its address.
+
+The player for sound and videos now has no network either, not just a policy for its page.
+
+`activeCustomEditorId` now works in conditions for keyboard shortcuts and menus.
+
 ## 0.485.0
 
 Files whose path is longer than 260 letters work on Windows. Before, they could not be saved, and the Explorer could not create, rename or move them.
