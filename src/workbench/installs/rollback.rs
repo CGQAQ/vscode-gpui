@@ -109,7 +109,7 @@ impl Workbench {
         });
         let task = cx.spawn_in(w, async move |this, cx| {
             let result = scan.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let Some(Picker::Rollback(menu)) = &mut app.picker else {
                     return;
                 };

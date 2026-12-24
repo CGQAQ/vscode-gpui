@@ -42,7 +42,7 @@ impl Filter {
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let query =
             cx.new(|cx| InputState::new(w, cx).placeholder("Filter (e.g. text, !exclude, @tag)"));
-        cx.subscribe_in(&query, w, |app, field, event: &InputEvent, _, cx| {
+        cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if !matches!(event, InputEvent::Change) {
                 return;
             }

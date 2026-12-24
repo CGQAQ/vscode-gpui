@@ -76,7 +76,7 @@ impl Shell {
             .detach();
         cx.observe_window_activation(w, |view, w, cx| {
             let (id, active) = (view.id, w.is_window_active());
-            let _ = view.owner.update_in(cx, |app, main, cx| {
+            let _ = view.owner.update_here(cx, |app, main, cx| {
                 let windows = &mut app.detached.windows;
                 let Some(index) = windows.iter().position(|peer| peer.id == id) else {
                     return;
@@ -96,7 +96,7 @@ impl Shell {
         })
         .detach();
         if let Some(entity) = owner.upgrade() {
-            cx.observe_in(&entity, w, |view, entity, w, cx| {
+            cx.observe_here(&entity, w, |view, entity, w, cx| {
                 entity.update(cx, |app, cx| view.sync(app, w, cx));
             })
             .detach();
@@ -107,7 +107,7 @@ impl Shell {
         cx.on_release(|view, cx| {
             let (owner, id) = (view.owner.clone(), view.id);
             cx.defer(move |cx| {
-                let _ = owner.update_in(cx, |app, w, cx| {
+                let _ = owner.update_here(cx, |app, w, cx| {
                     if app.detached.peer(id).is_some()
                         && !app.close_editor_window(id, false, false, w, cx)
                     {
@@ -222,7 +222,7 @@ impl Shell {
 
     fn close(&self, cx: &mut Context<Self>) -> bool {
         self.owner
-            .update_in(cx, |app, w, cx| {
+            .update_here(cx, |app, w, cx| {
                 app.close_editor_window(self.id, true, false, w, cx)
             })
             .unwrap_or_else(|_| self.owner.upgrade().is_none())
@@ -233,7 +233,7 @@ impl Shell {
         let focus = self.tabs.len() == 1;
         let _ = self
             .owner
-            .update_in(cx, |app, w, cx| app.reattach(link, focus, w, cx));
+            .update_here(cx, |app, w, cx| app.reattach(link, focus, w, cx));
     }
 
     pub fn show(&self, link: u64, cx: &mut Context<Self>) {
@@ -267,7 +267,7 @@ impl Shell {
         let (owner, id) = (self.owner.clone(), self.id);
         // The main window reaches into this one, which is busy right now.
         cx.defer(move |cx| {
-            let _ = owner.update_in(cx, |app, w, cx| app.add_to_window(id, &source, w, cx));
+            let _ = owner.update_here(cx, |app, w, cx| app.add_to_window(id, &source, w, cx));
         });
     }
 
@@ -290,23 +290,23 @@ impl Shell {
             id if frame::handles(id) => {
                 let _ = self
                     .owner
-                    .update_in(cx, |app, main, cx| app.frame_command(id, main, cx));
+                    .update_here(cx, |app, main, cx| app.frame_command(id, main, cx));
                 cx.notify();
             }
             window_focus::FOCUS => w.activate_window(),
             window_focus::MAIN => {
-                let _ = (self.owner).update_in(cx, |_, main, _| main.activate_window());
+                let _ = (self.owner).update_here(cx, |_, main, _| main.activate_window());
             }
             window_focus::BLUR => w.focus(&self.focus, cx),
             id if windows::handles(id) => {
                 let _ = self
                     .owner
-                    .update_in(cx, |app, main, cx| app.windows_command(id, main, cx));
+                    .update_here(cx, |app, main, cx| app.windows_command(id, main, cx));
             }
             id if handles(id) || matches!(id, "new" | "open" | "next" | "previous") => {
                 let (owner, peer) = (self.owner.clone(), self.id);
                 cx.defer(move |cx| {
-                    let _ = owner.update_in(cx, |app, w, cx| app.peer_command(peer, id, w, cx));
+                    let _ = owner.update_here(cx, |app, w, cx| app.peer_command(peer, id, w, cx));
                 });
             }
             _ => cx.propagate(),

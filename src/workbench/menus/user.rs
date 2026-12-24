@@ -688,7 +688,7 @@ impl Bindings {
         let os = cx.platform_info().os;
         let mut stamp = document::Stamp::read(&path);
         let initial = Self::load(&path, os).unwrap_or_else(|e| {
-            cx.defer_in(window, move |wb, _, cx| {
+            cx.defer_here(window, move |wb, _, cx| {
                 wb.message("warn", format!("Keyboard shortcuts ignored. {e:#}"), cx)
             });
             Self::default()

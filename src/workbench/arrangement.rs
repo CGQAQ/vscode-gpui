@@ -371,7 +371,7 @@ impl Workbench {
             }
         }
         if self.panel_maximized() && self.focused_part(w, cx) == Some(Part::Editor) {
-            cx.defer_in(w, |app, w, cx| {
+            cx.defer_here(w, |app, w, cx| {
                 if app.panel_maximized() {
                     app.focus_maximized(w, cx);
                 }

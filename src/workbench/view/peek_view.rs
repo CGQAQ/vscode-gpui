@@ -370,7 +370,7 @@ impl Workbench {
                 .capture_any_mouse_up(cx.listener(|_, event: &gpui::MouseUpEvent, w, cx| {
                     if event.button == MouseButton::Left && event.click_count == 2 {
                         let side = event.modifiers.alt || event.modifiers.secondary(cx);
-                        cx.defer_in(w, move |app, w, cx| app.open_peek_preview(side, w, cx));
+                        cx.defer_here(w, move |app, w, cx| app.open_peek_preview(side, w, cx));
                     }
                 }))
                 .child(self.source_editor_content(&preview.editor, path, language, None, true, cx)),

@@ -354,7 +354,7 @@ impl Workbench {
                         (next, found)
                     })
                     .await;
-                let updated = this.update_in(cx, |app, w, cx| {
+                let updated = this.update_here(cx, |app, w, cx| {
                     // This window has a newer list by now. Look again.
                     if app.profiles.edits != edits {
                         return false;

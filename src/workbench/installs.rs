@@ -122,7 +122,7 @@ impl Workbench {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = pending.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.gallery.installing = None;
                 cx.notify();
                 if !app.previewing(&id, true) || !app.is_installed(&id) {
@@ -482,7 +482,7 @@ impl Workbench {
                 Ok(matches!(prompt.await, Ok(1)).then_some(plan))
             }
             .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.gallery.installing = None;
                 cx.notify();
                 match result {
@@ -541,7 +541,7 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_secs(30))
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.finish_install(None, w, cx);
             });
         });
@@ -709,7 +709,7 @@ impl Workbench {
             if !matches!(prompt.await, Ok(1)) {
                 return;
             }
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.folder_changes.revision != revision || app.gallery.profile != profile {
                     return;
                 }

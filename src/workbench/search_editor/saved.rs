@@ -167,7 +167,7 @@ impl Workbench {
             let Some(path) = prompt.await else {
                 return;
             };
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let Some(ix) = app.pending_search(id, generation) else {
                     app.message("warn", "The search changed. Choose Save As again.", cx);
                     return;
@@ -205,7 +205,7 @@ impl Workbench {
             {
                 return;
             }
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let Some(ix) = app.pending_search(id, generation) else {
                     return;
                 };

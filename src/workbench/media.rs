@@ -298,7 +298,7 @@ impl Workbench {
                 app.filter_pdf(cx);
                 cx.notify();
             }),
-            cx.subscribe_in(&player, w, move |app, _, event, w, cx| {
+            cx.subscribe_here(&player, w, move |app, _, event, w, cx| {
                 let shows = |tab: &Tab| matches!(tab, Tab::Image(page) if page.id == id);
                 if let Some(ix) = app.tabs.iter().position(shows) {
                     app.player_event(ix, event, w, cx);
@@ -409,7 +409,7 @@ impl Workbench {
         let id = self.media.last;
         let follow = [
             cx.observe(&viewer, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&viewer, w, move |app, _, event, w, cx| {
+            cx.subscribe_here(&viewer, w, move |app, _, event, w, cx| {
                 if matches!(event, viewer::Event::Used) {
                     return;
                 }
@@ -697,7 +697,7 @@ impl Workbench {
         let prompt = cx.prompt_for_new_path(folder, name);
         cx.spawn_in(w, async move |this, cx| {
             if let Ok(Ok(Some(target))) = prompt.await {
-                let _ = this.update_in(cx, |app, w, cx| app.copy_image(source, target, w, cx));
+                let _ = this.update_here(cx, |app, w, cx| app.copy_image(source, target, w, cx));
             }
         })
         .detach();
@@ -719,7 +719,7 @@ impl Workbench {
         };
         cx.spawn_in(w, async move |this, cx| {
             let done = copy.await;
-            let _ = this.update_in(cx, |app, w, cx| match done {
+            let _ = this.update_here(cx, |app, w, cx| match done {
                 Ok(_) => {
                     app.workspace.refresh();
                     app.open_file(&target, None, w, cx);

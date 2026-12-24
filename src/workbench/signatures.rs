@@ -90,7 +90,7 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_millis(60))
                 .await;
-            let _ = this.update_in(cx, |app, window, cx| {
+            let _ = this.update_here(cx, |app, window, cx| {
                 app.request_signature(true, window, cx)
             });
         }));

@@ -464,7 +464,7 @@ impl Workbench {
                 old: old_range,
             });
         }
-        cx.defer_in(w, move |app, w, cx| app.copy_name(&editor, w, cx));
+        cx.defer_here(w, move |app, w, cx| app.copy_name(&editor, w, cx));
     }
 
     /// Give the other names what was typed. Call this again after an input

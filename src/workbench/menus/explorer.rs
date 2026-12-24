@@ -115,7 +115,7 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_millis(400))
                 .await;
-            let _ = this.update_in(cx, |wb, window, cx| wb.explorer_reply(id, &[], window, cx));
+            let _ = this.update_here(cx, |wb, window, cx| wb.explorer_reply(id, &[], window, cx));
         });
         if contributed {
             let language = (!folder).then(|| document::language(&path));

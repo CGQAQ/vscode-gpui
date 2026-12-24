@@ -25,7 +25,7 @@ impl Workbench {
     /// uses tab indices, so this waits until it is done.
     pub(super) fn after_open(&self, opened: usize, w: &mut Window, cx: &mut Context<Self>) {
         let id = self.tabs[opened].tab_id();
-        cx.defer_in(w, move |app, w, cx| {
+        cx.defer_here(w, move |app, w, cx| {
             if let Some(ix) = app.tabs.iter().position(|tab| tab.tab_id() == id) {
                 app.auto_lock(ix);
                 app.show_defaults_beside(ix, w, cx);

@@ -107,7 +107,7 @@ impl Workbench {
         let pick = self.ask_paths(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {
             let Some(paths) = pick.await else { return };
-            let _ = this.update_in(cx, |app, w, cx| app.open_paths(paths, place, w, cx));
+            let _ = this.update_here(cx, |app, w, cx| app.open_paths(paths, place, w, cx));
         })
         .detach();
     }

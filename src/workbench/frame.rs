@@ -241,7 +241,7 @@ impl Workbench {
         let edited = self.tabs.iter().any(Tab::dirty);
         if self.frame.edited != edited {
             self.frame.edited = edited;
-            cx.defer_in(w, |app, w, cx| app.sync_window(w, cx));
+            cx.defer_here(w, |app, w, cx| app.sync_window(w, cx));
         }
     }
 

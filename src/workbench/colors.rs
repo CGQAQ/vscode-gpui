@@ -647,7 +647,7 @@ impl Workbench {
             event["text"] = json!(state.value());
         }
         let at = state.cursor();
-        let changes = cx.subscribe_in(&editor, w, |app, _, event: &InputEvent, w, cx| {
+        let changes = cx.subscribe_here(&editor, w, |app, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::Change) {
                 app.hide_color_picker(w, cx);
             }

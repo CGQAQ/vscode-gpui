@@ -130,7 +130,7 @@ impl Workbench {
         cx.spawn_in(w, async move |this, cx| {
             let answer = prompt.await;
             let again = question.optional && matches!(answer, Ok(1));
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !again && !matches!(answer, Ok(0)) {
                     return app.explorer.history.put_back(origin);
                 }
@@ -371,7 +371,7 @@ impl Workbench {
                     (items, kept, error)
                 })
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.explorer.trashing = None;
                 let mut items = items;
                 let left = items.split_off(kept.len());
@@ -479,7 +479,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             let yes = matches!(prompt.await, Ok(0));
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !yes {
                     return app.explorer.history.put_back(origin);
                 }

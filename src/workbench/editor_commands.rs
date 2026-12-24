@@ -606,7 +606,7 @@ impl Workbench {
                 Some(Action::Key(Key::Undo | Key::Redo))
             )
         {
-            cx.defer_in(w, move |app, _, _| app.reply(request_id, true, Value::Null));
+            cx.defer_here(w, move |app, _, _| app.reply(request_id, true, Value::Null));
         } else {
             self.reply(request_id, ok, Value::Null);
         }

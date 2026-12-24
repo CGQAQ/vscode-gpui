@@ -72,7 +72,7 @@ impl Workbench {
             });
             field.check = Some(Box::new(check));
             let (picker, choice) = ask(None, None, field);
-            app.update_in(cx, |app, w, cx| {
+            app.update_here(cx, |app, w, cx| {
                 app.open_extension_input(picker, Some(String::new()), w, cx);
             })
             .ok()?;

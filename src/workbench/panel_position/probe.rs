@@ -1,4 +1,5 @@
 //! Disposable GPUI layout and focus checks. The pseudoterminal has no process.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use gpui::AsyncApp;
 

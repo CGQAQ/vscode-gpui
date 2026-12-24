@@ -40,7 +40,7 @@ impl Workbench {
         let arg = if is_new { arg.clone() } else { Value::Null };
         cx.spawn_in(w, async move |this, cx| {
             let started = loop {
-                let step = this.update_in(cx, |app, w, cx| {
+                let step = this.update_here(cx, |app, w, cx| {
                     if app.git_is_busy(cx) && !is_new {
                         return None;
                     }

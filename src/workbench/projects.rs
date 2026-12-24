@@ -85,7 +85,7 @@ impl Workbench {
             let Some(path) = dialog.await else {
                 return;
             };
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if let Some(file) = &project.file
                     && app.index(file).is_some_and(|i| app.tabs[i].dirty())
                 {

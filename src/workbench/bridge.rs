@@ -357,7 +357,7 @@ impl Workbench {
         self.host_task = Some(cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 if this
-                    .update_in(cx, |this, window, cx| {
+                    .update_here(cx, |this, window, cx| {
                         if let Err(e) = this.handle(event, window, cx) {
                             this.message("error", e.to_string(), cx);
                         }

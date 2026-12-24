@@ -49,7 +49,7 @@ impl Workbench {
         };
         match self.working_sets.0.get(self.git_root()) {
             Some(known) if known.current == branch => {}
-            Some(_) => cx.defer_in(w, Self::switch_working_set),
+            Some(_) => cx.defer_here(w, Self::switch_working_set),
             None => {
                 let first = Branches {
                     current: branch,

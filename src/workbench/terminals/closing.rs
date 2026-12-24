@@ -49,7 +49,7 @@ impl Workbench {
         let answer = ask(busy.len(), w, cx);
         cx.spawn_in(w, async move |this, cx| {
             if answer.await {
-                let _ = this.update_in(cx, |app, w, cx| {
+                let _ = this.update_here(cx, |app, w, cx| {
                     for id in busy {
                         app.end_terminal(id, w, cx);
                     }
@@ -112,7 +112,7 @@ impl Workbench {
         let next = next.clone();
         cx.spawn_in(w, async move |this, cx| {
             let leave = answer.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
                 {
                     app.routes.closing = false;

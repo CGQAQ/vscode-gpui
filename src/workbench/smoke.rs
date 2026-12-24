@@ -1,5 +1,6 @@
 //! A native window, real extension host, and a disposable project.
 //! Run via cargo run --features smoke -- --smoke-test from the project root.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use futures_util::FutureExt as _;
 #[path = "smoke/answers.rs"]

@@ -646,7 +646,7 @@ impl Workbench {
             return;
         }
         // The same command may open another editor in its place.
-        cx.defer_in(w, |app, w, cx| {
+        cx.defer_here(w, |app, w, cx| {
             if app.tabs.is_empty() {
                 app.leave(Next::Close, w, cx);
             }
@@ -670,7 +670,7 @@ impl Workbench {
         let answer = w.ask(PromptLevel::Warning, question, None, &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             let goes = answer.await == Ok(0);
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if goes {
                     app.leave_programs(next, w, cx);
                 } else {
@@ -686,7 +686,7 @@ impl Workbench {
             let answer = ask_to_close(ends(w, cx), w, cx);
             cx.spawn_in(w, async move |this, cx| {
                 if answer.await {
-                    let _ = this.update_in(cx, |app, w, cx| app.leave_workspace(next, w, cx));
+                    let _ = this.update_here(cx, |app, w, cx| app.leave_workspace(next, w, cx));
                 }
             })
             .detach();
@@ -898,7 +898,7 @@ impl Workbench {
             let Some(paths) = pick.await else {
                 return;
             };
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.open_project(workspace::Project::open(paths), place, w, cx);
             });
         })

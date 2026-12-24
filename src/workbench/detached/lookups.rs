@@ -101,7 +101,7 @@ impl EditorWindow {
         };
         let (id, replays) = (self.id, self.pointer.is_replaying());
         let owner = self.owner.clone();
-        let opened = owner.update_in(cx, |app, main, cx| {
+        let opened = owner.update_here(cx, |app, main, cx| {
             let link = app.detached.get(id)?;
             let (doc, source) = (app.window_text(input.entity_id(), cx)?, &link.source);
             let (path, language) = (doc.path.as_deref(), doc.language());
@@ -121,7 +121,7 @@ impl EditorWindow {
             }
             Some(false) if !held.alt => {
                 // The click also moves the cursor.
-                cx.defer_in(w, move |_, _, cx| {
+                cx.defer_here(w, move |_, _, cx| {
                     input.update(cx, |state, cx| state.set_selected_range(at..at, cx));
                     let _ = owner.update(cx, |app, cx| app.go_from_window(id, at, cx));
                 });
@@ -143,7 +143,7 @@ impl EditorWindow {
             return;
         }
         let (id, at) = (self.id, input.read(cx).selected_range().start);
-        let _ = self.owner.update_in(cx, |app, main, cx| {
+        let _ = self.owner.update_here(cx, |app, main, cx| {
             if command != LINK {
                 return app.window_places(id, command, cx);
             }

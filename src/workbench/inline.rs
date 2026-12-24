@@ -212,7 +212,7 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_millis(50))
                 .await;
-            let _ = owner.update_in(cx, |wb, window, cx| {
+            let _ = owner.update_here(cx, |wb, window, cx| {
                 wb.inline.timer = None;
                 if wb
                     .inline_editor(window, cx)

@@ -28,7 +28,7 @@ fn count(hits: Hits) -> String {
 impl Finder {
     fn new(id: String, w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let query = cx.new(|cx| InputState::new(w, cx).placeholder("Find"));
-        let _changes = cx.subscribe_in(&query, w, move |app, _, event: &InputEvent, w, cx| {
+        let _changes = cx.subscribe_here(&query, w, move |app, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::Change) {
                 app.search_page(&id, Search::Text, w, cx);
             }
@@ -127,7 +127,7 @@ impl Workbench {
                 Some(selected) => selected.await.unwrap_or_default(),
                 None => String::new(),
             };
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let text = text.trim();
                 let text = (!text.is_empty() && !text.contains(['\r', '\n'])).then_some(text);
                 app.open_page_finder(&id, text, w, cx);

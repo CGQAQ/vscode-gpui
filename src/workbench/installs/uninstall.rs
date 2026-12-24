@@ -101,7 +101,7 @@ impl Workbench {
                 Ok(2) => &files[..1],
                 _ => return,
             };
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.gallery.installing.is_some()
                     || app.folder_changes.revision != revision
                     || app.gallery.profile != profile

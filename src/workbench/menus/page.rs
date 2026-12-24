@@ -84,7 +84,7 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_millis(400))
                 .await;
-            let _ = this.update_in(cx, |wb, window, cx| {
+            let _ = this.update_here(cx, |wb, window, cx| {
                 if let Some(request) = &wb.contributions.page {
                     let items = own_entries(&request.context);
                     wb.page_menu_reply(id, &items, window, cx);

@@ -162,7 +162,7 @@ impl Browser {
         let receive = cx.spawn_in(window, async move |this, cx| {
             let mut messaging = std::collections::HashSet::new();
             while let Ok(data) = events.recv().await {
-                let next = this.update_in(cx, |app, w, cx| {
+                let next = this.update_here(cx, |app, w, cx| {
                     app.page_message(&book, &info, &data, &mut messaging, w, cx)
                 });
                 match next {
@@ -351,7 +351,7 @@ impl Workbench {
         // task do they leave the workbench alone.
         cx.spawn_in(w, async move |this, cx| {
             for (token, opens) in changes {
-                let changed = this.update_in(cx, |app, w, cx| {
+                let changed = this.update_here(cx, |app, w, cx| {
                     app.change_page(&id, &token, opens, &look, w, cx);
                     cx.notify();
                 });

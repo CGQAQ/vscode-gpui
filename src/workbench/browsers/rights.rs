@@ -193,7 +193,7 @@ impl Workbench {
                     }
                     Question::Download(_) => {}
                 }
-                let _ = this.update_in(cx, |app, w, cx| app.next_question(&id, w, cx));
+                let _ = this.update_here(cx, |app, w, cx| app.next_question(&id, w, cx));
             }
         });
         if let Some(page) = self.browser_page_mut(id) {

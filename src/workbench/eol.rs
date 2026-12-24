@@ -172,7 +172,7 @@ impl Workbench {
         } else if history.pending() {
             // When the native undo stack is exhausted there won't be a
             // Change event. Avoid treating the next normal edit as replay.
-            cx.defer_in(w, move |app, w, cx| {
+            cx.defer_here(w, move |app, w, cx| {
                 if let Some(tab) = app.tabs.get_mut(ix)
                     && tab.editor() == Some(&editor)
                 {

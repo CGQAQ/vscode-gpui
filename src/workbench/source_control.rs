@@ -476,7 +476,7 @@ impl Workbench {
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !app.require_trust(cx) || refresh.is_some_and(|v| !matches!(app.front_tab(), Some(Tab::Diff(editor, _)) if editor.version == v)) {
                     return;
                 }
@@ -520,7 +520,7 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(50))
                     .await;
-                let done = this.update_in(cx, |app, w, cx| {
+                let done = this.update_here(cx, |app, w, cx| {
                     if app.git.foreseen {
                         return false;
                     }
@@ -547,7 +547,7 @@ impl Workbench {
         let read = cx.background_spawn(async move { source.pictures() });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let sources = read.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !app.require_trust(cx) {
                     return;
                 }

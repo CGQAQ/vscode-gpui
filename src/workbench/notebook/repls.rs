@@ -115,7 +115,7 @@ impl Workbench {
         };
         let id = book.id.clone();
         // The cell is about to be drawn and to run.
-        cx.defer_in(w, move |app, w, cx| {
+        cx.defer_here(w, move |app, w, cx| {
             if let Some(ix) = app.notebook_by_id(&id) {
                 app.go_to_repl(ix, goes == Goes::Last, w, cx);
             }

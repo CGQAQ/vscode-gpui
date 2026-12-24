@@ -172,7 +172,7 @@ impl Workbench {
         }
         if self.zen.requested != self.zen_option("fullScreen") {
             cx.spawn(async move |this, cx| {
-                let _ = this.update_in(cx, |wb, w, _| {
+                let _ = this.update_here(cx, |wb, w, _| {
                     wb.zen.requested = wb.zen_option("fullScreen");
                     wb.zen.fullscreen.set(wb.zen.requested, w);
                 });

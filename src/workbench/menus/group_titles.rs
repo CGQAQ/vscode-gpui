@@ -146,7 +146,7 @@ impl Workbench {
         let id = self.groups.id(group);
         cx.spawn_in(w, async move |app, cx| {
             for _ in 0..15 {
-                let ready = app.update_in(cx, |app, w, cx| {
+                let ready = app.update_here(cx, |app, w, cx| {
                     let focus = app.binding_focus(w, cx);
                     app.host.is_none() || app.menu_mask(focus, cx) != 0
                 });
@@ -156,7 +156,7 @@ impl Workbench {
                 let wait = Duration::from_millis(20);
                 cx.background_executor().timer(wait).await;
             }
-            let _ = app.update_in(cx, |app, w, cx| {
+            let _ = app.update_here(cx, |app, w, cx| {
                 if app.groups.with_id(id) == Some(app.groups.focused()) {
                     let focus = app.binding_focus(w, cx);
                     app.editor_menu_at(true, width, focus, cx).show(at, w, cx);

@@ -699,7 +699,7 @@ impl Workbench {
         })
         .detach();
         if first {
-            cx.defer_in(w, |app, w, cx| app.show_update_result(w, cx));
+            cx.defer_here(w, |app, w, cx| app.show_update_result(w, cx));
         }
     }
 
@@ -991,7 +991,7 @@ impl Workbench {
         let id = id.to_owned();
         cx.spawn_in(w, async move |app, cx| {
             if answer.await == Ok(1) {
-                let _ = app.update_in(cx, |app, w, cx| {
+                let _ = app.update_here(cx, |app, w, cx| {
                     app.update_command(&id, &Value::Null, w, cx);
                 });
             }

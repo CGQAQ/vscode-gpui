@@ -79,7 +79,7 @@ impl Workbench {
         });
         self.gallery.icons.task = Some(cx.spawn_in(w, async move |this, cx| {
             let found = load.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let icons = &mut app.gallery.icons;
                 icons.task = None;
                 for (id, version, image) in found {

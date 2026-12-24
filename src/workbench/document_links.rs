@@ -355,7 +355,7 @@ impl Workbench {
             // GPUI follows a name only after it has been underlined. A quick
             // click comes before that.
             let (at, side) = (event.position, event.modifiers.alt);
-            cx.defer_in(window, move |app, _, cx| app.go_to_click(at, side, cx));
+            cx.defer_here(window, move |app, _, cx| app.go_to_click(at, side, cx));
         }
         self.gutter_down(event, window, cx);
     }

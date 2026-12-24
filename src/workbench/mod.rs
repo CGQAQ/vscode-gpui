@@ -4,6 +4,7 @@ mod action_list;
 mod activity;
 mod arrangement;
 mod auto_indent;
+mod bound;
 mod brackets;
 mod bridge;
 mod browsers;
@@ -227,6 +228,7 @@ use crate::{
     webview::Panel,
     workspace::{self, Workspace},
 };
+use bound::{Here as _, UpdateHere as _};
 use gpui::{
     Context, Entity, FocusHandle, Focusable, KeyDownEvent, PathPromptOptions, PromptLevel,
     ScrollStrategy, SharedString, Task, UniformListScrollHandle, Window, prelude::*,
@@ -6637,10 +6639,11 @@ impl Workbench {
         let profiles = profiles::Current::start(&launch.project, ask, cx);
         let keys = profiles.file(profiles::Part::Keys);
         let developer = developer::Developer::new();
+        bound::settle(window, cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let query = cx.new(|cx| InputState::new(window, cx));
-        cx.subscribe_in(&query, window, |this, _, event: &InputEvent, window, cx| {
+        cx.subscribe_here(&query, window, |this, _, event: &InputEvent, window, cx| {
             if matches!(event, InputEvent::Change) {
                 this.query_changed(window, cx);
             }

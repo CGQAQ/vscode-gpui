@@ -92,7 +92,7 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(50))
                     .await;
-                let waits = this.update_in(cx, |app, w, cx| {
+                let waits = this.update_here(cx, |app, w, cx| {
                     let same = app.gallery.term(cx) == format!("@id:{id}");
                     if !same || app.gallery.searching {
                         return same;
@@ -155,7 +155,7 @@ impl Workbench {
                 Ok::<_, anyhow::Error>(go.then_some(choice))
             }
             .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.gallery.installing = None;
                 cx.notify();
                 match answer {

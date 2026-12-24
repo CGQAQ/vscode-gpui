@@ -68,7 +68,7 @@ impl Workbench {
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
             let review = cx.background_spawn(async move { Pair::open(&root, group) }).await;
-            let Ok(Some((review, prompt))) = this.update_in(cx, |app, w, cx| {
+            let Ok(Some((review, prompt))) = this.update_here(cx, |app, w, cx| {
                 let review = match review {
                     Ok(review) => review,
                     Err(e) => {
@@ -111,7 +111,7 @@ impl Workbench {
                 }
             };
             if let Some((path, _)) = review.removed(keep) {
-                let Ok(Some(prompt)) = this.update_in(cx, |app, w, cx| {
+                let Ok(Some(prompt)) = this.update_here(cx, |app, w, cx| {
                     if !app.pair_ready(&review, cx) {
                         return None;
                     }
@@ -138,7 +138,7 @@ impl Workbench {
             }
             let worker = review.clone();
             let update = cx.background_spawn(async move { worker.prepare(keep) }).await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !app.pair_ready(&review, cx) {
                     return;
                 }

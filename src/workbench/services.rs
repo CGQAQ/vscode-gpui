@@ -93,7 +93,7 @@ impl Workbench {
             self.extension_paste.bypass = true;
             window.dispatch_action(Box::new(gpui_kit::component::input::Paste), cx);
             // dispatch_action queues its callback before this one.
-            cx.defer_in(window, |this, _, _| this.extension_paste.bypass = false);
+            cx.defer_here(window, |this, _, _| this.extension_paste.bypass = false);
             return;
         }
         if self.host.is_some() || self.start_host(window, cx) {

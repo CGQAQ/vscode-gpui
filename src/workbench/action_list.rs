@@ -324,7 +324,7 @@ impl Workbench {
             return self.reply(list.request_id, false, Value::Null);
         };
         let query = cx.new(|cx| InputState::new(w, cx).placeholder(say("Search...")));
-        let typed = cx.subscribe_in(&query, w, |app, _, event: &InputEvent, w, cx| {
+        let typed = cx.subscribe_here(&query, w, |app, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::Change) {
                 app.actions_typed(w, cx);
             }

@@ -93,7 +93,7 @@ impl Workbench {
         });
         cx.spawn(async move |owner, cx| {
             let outcome = open.await;
-            let attached = owner.update_in(cx, |app, w, cx| {
+            let attached = owner.update_here(cx, |app, w, cx| {
                 let orders = &mut app.detached.opening;
                 let Some(index) = orders.iter().position(|order| order.id == id) else {
                     return false;
@@ -211,7 +211,7 @@ impl Workbench {
         let (typing, edits) = auto_indent::Follower::attach(&input, cx);
         let typed = typing.clone();
         let changes =
-            cx.subscribe_in(
+            cx.subscribe_here(
                 &input,
                 w,
                 move |app, input, event: &InputEvent, w, cx| match event {
@@ -226,7 +226,7 @@ impl Workbench {
         // Unmarking or cancelling an IME can finish without an
         // additional text change. No string allocation on cursor blink.
         let mut composing = false;
-        let composition = cx.observe_in(&input, w, move |app, input, w, cx| {
+        let composition = cx.observe_here(&input, w, move |app, input, w, cx| {
             let current = input.read(cx).is_composing();
             if std::mem::replace(&mut composing, current) && !current {
                 app.pull_input(id, w, cx);
@@ -238,7 +238,7 @@ impl Workbench {
         // The owner can now be composing in a regular split while
         // the detached input changes. Resume on either IME ending.
         let mut source_composing = false;
-        let source_composition = cx.observe_in(&source, w, move |app, editor, w, cx| {
+        let source_composition = cx.observe_here(&source, w, move |app, editor, w, cx| {
             let current = editor.read(cx).is_composing();
             if std::mem::replace(&mut source_composing, current) && !current {
                 app.pull_input(id, w, cx);

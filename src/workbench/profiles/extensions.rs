@@ -196,7 +196,7 @@ impl Workbench {
                 // Two looks have to agree, because this window changes things too.
                 let settled = found.is_some() && found == last;
                 last = found;
-                let updated = this.update_in(cx, |app, w, cx| {
+                let updated = this.update_here(cx, |app, w, cx| {
                     app.load_profile_rows(w, cx);
                     if let Some(all) = all.filter(|all| *all != app.gallery.everywhere) {
                         app.gallery.everywhere = all;

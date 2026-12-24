@@ -166,7 +166,7 @@ impl Workbench {
         let task = cx.background_spawn(async move { load(&store, entry, with, open, rules) });
         self.local_history.opening = Some(cx.spawn_in(w, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.history_store().is_err() || revision != app.folder_changes.revision {
                     return;
                 }
@@ -319,7 +319,7 @@ impl Workbench {
             if !matches!(ask.await, Ok(1)) {
                 return;
             }
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if let Err(err) = app.commit_restore(&review, w, cx) {
                     let text = format!("Unable to restore '{}'. {err}", name(&path));
                     app.message("warn", text, cx);

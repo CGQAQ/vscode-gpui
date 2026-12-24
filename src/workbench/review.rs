@@ -125,7 +125,7 @@ impl Workbench {
         });
         cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_here(cx, |this, window, cx| {
                 let (prepared, encoding) = match result {
                     Ok(value) => value,
                     Err(err) => {
@@ -209,7 +209,7 @@ impl Workbench {
         let model = cx.background_spawn(async move { Prepared::with(before, after, rules) });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = model.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_here(cx, |this, window, cx| {
                 // Extension-host restarts invalidate both URIs and request IDs.
                 if this
                     .host
@@ -295,7 +295,7 @@ impl Workbench {
         });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = model.await;
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_here(cx, |this, window, cx| {
                 let active = this
                     .model_index(this.active)
                     .and_then(|ix| this.tabs[ix].doc());

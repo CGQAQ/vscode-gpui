@@ -202,7 +202,7 @@ impl Workbench {
             if !matches!(prompt.await, Ok(1)) {
                 return;
             }
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.folder_changes.revision != revision || app.gallery.profile != profile {
                     return;
                 }

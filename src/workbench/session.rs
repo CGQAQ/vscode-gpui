@@ -1520,7 +1520,7 @@ impl Workbench {
             let answer = ask.await;
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             let _ = this.update(cx, |app, _| app.routes.closing = false);
-            let left = this.update_in(cx, |app, w, cx| {
+            let left = this.update_here(cx, |app, w, cx| {
                 let Ok(answer) = answer else { return false };
                 let discard = answer == if can_keep { 2 } else { 1 };
                 if !(discard || (can_keep && answer == 0))

@@ -139,7 +139,7 @@ impl Workbench {
             return;
         }
         if self.secondary.first.is_some() && self.first_place(Side::Secondary).is_some() {
-            cx.defer_in(w, Self::open_first_secondary);
+            cx.defer_here(w, Self::open_first_secondary);
         }
         let opened = self.sidebar_visible || self.bottom_visible;
         if self.secondary.before.is_some() && (opened || !self.secondary.visible) {
@@ -154,7 +154,7 @@ impl Workbench {
                 // Its views come with the extensions.
                 self.secondary.forced = false;
             } else {
-                cx.defer_in(w, |app, w, cx| app.maximize_command(MAXIMIZE, w, cx));
+                cx.defer_here(w, |app, w, cx| app.maximize_command(MAXIMIZE, w, cx));
             }
         }
     }

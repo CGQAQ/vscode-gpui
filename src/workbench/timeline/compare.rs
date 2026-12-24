@@ -159,7 +159,7 @@ impl Workbench {
         });
         cx.spawn_in(w, async move |this, cx| {
             let versions = read.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.timeline.id != id || !app.trust.trusted {
                     return;
                 }
@@ -263,7 +263,7 @@ impl Workbench {
         });
         cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.timeline.id != id || !app.trust.trusted {
                     return;
                 }

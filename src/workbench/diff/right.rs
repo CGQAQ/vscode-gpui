@@ -5,7 +5,7 @@
 use super::*;
 use crate::{
     document::{self, Document, Encoding},
-    workbench::{EditorState, Tab},
+    workbench::{EditorState, Tab, bound::Here as _},
 };
 use gpui::{
     AnyElement, App, Entity, HighlightStyle, MouseDownEvent, UnderlineStyle, Window, canvas, rgba,
@@ -718,7 +718,7 @@ impl Workbench {
             && self.groups.inner(front).is_some()
         {
             // The editor came after the tab.
-            cx.defer_in(w, move |app, w, cx| {
+            cx.defer_here(w, move |app, w, cx| {
                 if app.active == front && app.groups.inner(front).is_some() {
                     app.activate(front, w, cx);
                 }
@@ -832,7 +832,7 @@ impl Workbench {
         }
         if was_active {
             self.active = ix;
-            cx.defer_in(w, move |app, w, cx| {
+            cx.defer_here(w, move |app, w, cx| {
                 if let Some(ix) = app.diff_index(id).filter(|ix| *ix == app.active) {
                     app.activate(ix, w, cx);
                 }
@@ -1041,7 +1041,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let editor = editor.clone();
-        cx.defer_in(w, move |app, w, cx| {
+        cx.defer_here(w, move |app, w, cx| {
             let ix = app
                 .tabs
                 .iter()

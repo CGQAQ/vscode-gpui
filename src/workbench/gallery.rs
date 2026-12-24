@@ -70,7 +70,7 @@ impl Gallery {
         let query = cx.new(|cx| {
             InputState::new(window, cx).placeholder("Search by name, ID, link or @filter")
         });
-        cx.subscribe_in(
+        cx.subscribe_here(
             &query,
             window,
             |app, _, event: &InputEvent, w, cx| match event {

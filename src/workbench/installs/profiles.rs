@@ -108,7 +108,7 @@ impl Workbench {
                 Ok(matches!(prompt.await, Ok(1)).then_some((root, review, previous)))
             }
             .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.gallery.installing = None;
                 let applied = result.and_then(|choice| {
                     if let Some((root, review, previous)) = choice

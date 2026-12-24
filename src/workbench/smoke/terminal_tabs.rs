@@ -1,5 +1,6 @@
 //! The list of terminals: its rows, names and icons, the mouse and the keys.
 //! Every shell here waits for input and is closed at the end.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use crate::workbench::smoke::answers;
 use gpui::{

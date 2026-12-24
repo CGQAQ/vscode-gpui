@@ -580,7 +580,7 @@ impl Workbench {
         let place = finding.unsure.remove(0);
         finding.asking = true;
         let around = place.root.clone();
-        cx.defer_in(w, move |app, w, cx| {
+        cx.defer_here(w, move |app, w, cx| {
             app.free_flow(w, cx, async move |flow| {
                 let text = format!(
                     "You are opening a repository from a location that is not trusted. Do you trust the authors of the files in the repository you are opening?\n\n{}",

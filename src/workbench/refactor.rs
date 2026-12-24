@@ -224,7 +224,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             let go = answer.await == Ok(0);
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !go {
                     return app.reply(request, false, Value::Null);
                 }

@@ -447,7 +447,7 @@ impl Workbench {
                 }
             }
         });
-        let _input = cx.subscribe_in(&address, w, {
+        let _input = cx.subscribe_here(&address, w, {
             let id = id.clone();
             move |app, field, event: &InputEvent, w, cx| match event {
                 InputEvent::PressEnter { .. } => app.accept_address(&id, w, cx),
@@ -469,7 +469,7 @@ impl Workbench {
             async move |this, cx| {
                 while woken.recv().await.is_ok() {
                     let (news, asks) = reporter.take();
-                    let heard = this.update_in(cx, |app, w, cx| {
+                    let heard = this.update_here(cx, |app, w, cx| {
                         app.hear_browser(&id, news, w, cx);
                         for ask in asks {
                             app.answer_page(&id, ask, w, cx);
@@ -908,7 +908,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             let accepted = matches!(prompt.await, Ok(1));
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !app
                     .host
                     .as_ref()

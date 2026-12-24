@@ -824,7 +824,7 @@ impl Workbench {
         };
         if matches!(action, Action::Edit(_)) {
             // A list that opens now would take the same key.
-            cx.defer_in(w, |app, w, cx| app.preference_action(action, w, cx));
+            cx.defer_here(w, |app, w, cx| app.preference_action(action, w, cx));
         } else {
             self.preference_action(action, w, cx);
         }

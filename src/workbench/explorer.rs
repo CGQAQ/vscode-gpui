@@ -176,7 +176,7 @@ impl Explorer {
             cx.spawn_in(w, async move |this, cx| {
                 let settled = Duration::from_millis(150);
                 cx.background_executor().timer(settled).await;
-                let _ = this.update_in(cx, |app, w, cx| {
+                let _ = this.update_here(cx, |app, w, cx| {
                     let focus = app.explorer.input.focus_handle(cx);
                     if w.is_window_active() && !focus.is_focused(w) {
                         app.leave_entry(w, cx);

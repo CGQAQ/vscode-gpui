@@ -324,7 +324,7 @@ impl Workbench {
                     (plan, staged)
                 })
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if cancel.load(Ordering::Relaxed) {
                     return;
                 }

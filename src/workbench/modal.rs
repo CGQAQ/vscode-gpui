@@ -264,7 +264,7 @@ impl Workbench {
         {
             // Someone opened an editor behind it. The caller still knows the
             // tabs by their numbers.
-            cx.defer_in(w, |app, w, cx| {
+            cx.defer_here(w, |app, w, cx| {
                 if !app.groups.above_focused() {
                     app.close_modal(w, cx);
                 }

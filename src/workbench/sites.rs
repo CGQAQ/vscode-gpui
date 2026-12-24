@@ -221,7 +221,7 @@ async fn trust(app: &WeakEntity<Workbench>, url: &Url, cx: &mut gpui::AsyncApp) 
         checked: None,
         input: Box::new(input),
     };
-    let shown = app.update_in(cx, |app, w, cx| {
+    let shown = app.update_here(cx, |app, w, cx| {
         w.activate_window();
         app.open_extension_input(picker, Some(String::new()), w, cx);
     });
@@ -232,7 +232,7 @@ async fn trust(app: &WeakEntity<Workbench>, url: &Url, cx: &mut gpui::AsyncApp) 
     let row = choice.recv().await.ok().and_then(|value| value[0].as_u64());
     let Some(row) = row else { return false };
     let Some((_, rule)) = offers.get(row as usize) else {
-        let _ = app.update_in(cx, |app, w, cx| app.manage_sites(w, cx));
+        let _ = app.update_here(cx, |app, w, cx| app.manage_sites(w, cx));
         return false;
     };
     if let Err(error) = list::add(rule) {

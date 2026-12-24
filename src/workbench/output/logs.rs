@@ -628,7 +628,7 @@ impl Workbench {
             let Ok(Ok(Some(paths))) = prompt.await else {
                 return;
             };
-            let _ = this.update_in(cx, |app, w, cx| app.import_logs(&paths, w, cx));
+            let _ = this.update_here(cx, |app, w, cx| app.import_logs(&paths, w, cx));
         })
         .detach();
     }

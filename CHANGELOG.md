@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.546.0
+
+What waits for a file, a question or an extension now goes on in the window where it began.
+
 ## 0.545.0
 
 **Code GPUI: Check for Updates…** looks for a new version among the releases on GitHub. The app goes online for this only when you ask it to, or when you set `update.mode` to `start` or `default`.

@@ -212,7 +212,7 @@ impl Workbench {
         let path = self.ask_path(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {
             let Some(path) = path.await else { return };
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if let Err(error) = std::fs::write(&path, "") {
                     let text = format!("Could not create {}: {error}", path.display());
                     return app.message("error", text, cx);

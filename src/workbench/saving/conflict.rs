@@ -343,7 +343,7 @@ impl Workbench {
         });
         cx.spawn_in(w, async move |this, cx| {
             let written = written.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let Some(ix) = app.failed_tab(editor) else {
                     return;
                 };

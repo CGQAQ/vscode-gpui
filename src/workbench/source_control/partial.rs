@@ -171,7 +171,7 @@ impl Workbench {
             let review = request.review.clone();
             let selection = request.selection.clone();
             let result = cx.background_spawn(async move { review.prepare(&selection, operation) }).await;
-            let published = this.update_in(cx, |app, w, cx| {
+            let published = this.update_here(cx, |app, w, cx| {
                 cx.notify();
                 if !app.partial_ready(&request, cx) {
                     return false;
@@ -200,7 +200,7 @@ impl Workbench {
             let root = request.review.root.clone();
             let reading = this.read_with(cx, |app, _| app.reading(&root)).unwrap_or_default();
             let git = cx.background_spawn(async move { Repository::load_as(&root, reading) }).await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.git_update = None;
                 cx.notify();
                 if request.review.root != app.git_root() || !app.require_trust(cx) { return; }

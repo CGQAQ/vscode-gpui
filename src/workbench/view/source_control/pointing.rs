@@ -47,7 +47,7 @@ impl Workbench {
         let place = spot.clone();
         let show = cx.spawn_in(w, async move |this, cx| {
             cx.background_executor().timer(wait).await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let card = find(app).map(|subject| CommitCard::new(subject, app, cx));
                 app.git_api.cards.pointing = Pointing {
                     card: card.map(|card| (place, card)),

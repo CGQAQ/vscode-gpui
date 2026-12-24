@@ -93,7 +93,7 @@ impl Workbench {
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(75))
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.refactor_focused(w) {
                     app.open_refactored(Opening::default(), w, cx);
                 }

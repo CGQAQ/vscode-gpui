@@ -100,7 +100,7 @@ impl Search {
         let exclude = field("files to exclude", settings.exclude);
         let id = query.entity_id().as_u64();
         for input in [&query, &replacement, &include, &exclude] {
-            cx.subscribe_in(
+            cx.subscribe_here(
                 input,
                 window,
                 move |this, field, event: &InputEvent, w, cx| {
@@ -427,7 +427,7 @@ impl Workbench {
         });
         cx.spawn_in(window, async move |this, cx| {
             let prepared = pending.await;
-            let current = this.update_in(cx, |this, window, cx| {
+            let current = this.update_here(cx, |this, window, cx| {
                 if this.search.generation != generation {
                     return false;
                 }
@@ -445,7 +445,7 @@ impl Workbench {
                 Ok((changes, stamps)) => Self::replace_files(&this, changes, stamps, cx).await,
                 Err(error) => (vec![], Some(error.to_string())),
             };
-            let _ = this.update_in(cx, |this, window, cx| {
+            let _ = this.update_here(cx, |this, window, cx| {
                 this.search.applying = false;
                 this.found.writing = false;
                 this.end_joined();
@@ -487,7 +487,7 @@ impl Workbench {
                 return (done, None);
             }
             let paths: Vec<_> = some.iter().map(|change| change.path.clone()).collect();
-            let saves = this.update_in(cx, |app, w, cx| {
+            let saves = this.update_here(cx, |app, w, cx| {
                 if count > TOGETHER {
                     let text = format!("Replacing… {} of {count} files", done.len());
                     app.found.notice = Some(text);
@@ -502,7 +502,7 @@ impl Workbench {
             for save in saves.into_iter().flatten() {
                 let _ = save.recv().await;
             }
-            let _ = this.update_in(cx, |app, w, cx| app.finish_replacements(w, cx));
+            let _ = this.update_here(cx, |app, w, cx| app.finish_replacements(w, cx));
             if fresh {
                 done.extend(paths);
             }

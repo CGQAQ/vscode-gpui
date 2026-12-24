@@ -183,7 +183,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             let answer = prompt.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if answer == Ok(1)
                     && let Err(error) = app.write_preference(false, CONFIRM, json!("never"), cx)
                 {

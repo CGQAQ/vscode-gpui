@@ -396,7 +396,7 @@ impl Workbench {
         let id = Id::Shell(terminal.entity_id().as_u64());
         // All of them end when another window takes the shell.
         let bonds = [
-            cx.subscribe_in(
+            cx.subscribe_here(
                 &terminal,
                 window,
                 move |app, _, _: &crate::terminal::Restart, w, cx| {

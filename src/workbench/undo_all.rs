@@ -249,7 +249,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             let answer = answer.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.linked_undo.asking = false;
                 match answer {
                     // A file can have changed while the question was open.

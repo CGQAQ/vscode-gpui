@@ -129,7 +129,7 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             let mut value = None;
             for (target, source) in sources {
-                let picker = this.update_in(cx, |app, w, cx| {
+                let picker = this.update_here(cx, |app, w, cx| {
                     if !same_host(app, &sender)
                         || !app.tabs.iter().any(|t| source.current(&target, t))
                     {
@@ -146,7 +146,7 @@ impl Workbench {
                     break;
                 };
                 let saved = this
-                    .update_in(cx, |app, w, cx| {
+                    .update_here(cx, |app, w, cx| {
                         if !same_host(app, &sender) {
                             return None;
                         }

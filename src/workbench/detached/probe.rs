@@ -1,4 +1,5 @@
 //! The two windows share a single disposable workspace and recovery store.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use gpui::{AsyncApp, EntityInputHandler, WindowOptions};
 

@@ -127,7 +127,7 @@ impl Workbench {
         if self.simple_dialogs() {
             let (answer, reply) = async_channel::bounded(1);
             // Callers are often in the middle of closing another list.
-            cx.defer_in(w, move |app, w, cx| {
+            cx.defer_here(w, move |app, w, cx| {
                 app.show_path_dialog(ask, answer, w, cx);
             });
             return Box::pin(async move { Some(vec![reply.recv().await.ok()?]) });

@@ -216,7 +216,7 @@ impl Workbench {
             if !matches!(prompt.await, Ok(1)) {
                 return;
             }
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 allowed.push(scheme.into());
                 if let Err(error) = app.write_preference(false, SCHEMES, allowed.into(), cx) {
                     app.message("warn", format!("Could not save the choice. {error:#}"), cx);
@@ -280,7 +280,7 @@ impl Workbench {
         });
         cx.spawn_in(w, async move |this, cx| {
             let found = look.await;
-            let _ = this.update_in(cx, |app, w, cx| match found {
+            let _ = this.update_here(cx, |app, w, cx| match found {
                 Some(Target::File(path, _)) => app.open_printed(&path, place, w, cx),
                 Some(target) => app.open_link_target(id, target, w, cx),
                 None => app.quick_open(&text, w, cx),
@@ -309,7 +309,7 @@ impl Workbench {
         };
         cx.spawn_in(w, async move |this, cx| {
             let links = links.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !app.terminals.panes.contains_key(&id) {
                     return;
                 }

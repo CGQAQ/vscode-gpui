@@ -233,7 +233,7 @@ impl Workbench {
                 let probe = ticket.clone();
                 let challenge = worker(move || transport::challenge(&probe)).await?;
                 let prompt = this
-                    .update_in(cx, |app, w, cx| {
+                    .update_here(cx, |app, w, cx| {
                         (ticket.current(app) && challenge.fresh()).then(|| {
                             w.ask(
                                 PromptLevel::Warning,

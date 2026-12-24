@@ -529,7 +529,7 @@ impl Workbench {
                 };
                 doc.delay = Some(cx.spawn_in(w, async move |this,cx| {
                     cx.background_executor().timer(Duration::from_millis(delay)).await;
-                    let _ = this.update_in(cx,|app,w,cx| {
+                    let _ = this.update_here(cx,|app,w,cx| {
                         if let Some(i) = app.tabs.iter().position(|tab| matches!(tab,Tab::Virtual(d)
                             if d.editor == editor && d.version == version && d.dirty() && !d.saving()
                             && !d.editor.read(cx).is_composing() && app.auto_mode(None,&d.language) == "afterDelay")) {
@@ -590,7 +590,7 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_secs(25))
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if let Some(i) = app.tabs.iter().position(
                     |tab| matches!(tab,Tab::Virtual(d) if d.pending_write(session,version)),
                 ) {
@@ -672,7 +672,7 @@ impl Workbench {
             if let Some(prompt) = ask && !matches!(prompt.await, Ok(1)) {
                 return;
             }
-            let _ = this.update_in(cx, |app, window, cx| {
+            let _ = this.update_here(cx, |app, window, cx| {
                 if let Some(ix) = app.tabs.iter().position(|t| matches!(t, Tab::Virtual(d) if d.editor == editor && d.version == version && !d.saving())) {
                     if draft {
                         app.remove(ix, window, cx);
@@ -698,7 +698,7 @@ impl Workbench {
         let prompt = self.ask_path(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {
             if let Some(path) = prompt.await {
-                let _ = this.update_in(cx, |app, w, cx| {
+                let _ = this.update_here(cx, |app, w, cx| {
                     let Some(Tab::Virtual(doc)) =
                         app.tabs.iter().find(|t| t.editor() == Some(&editor))
                     else {

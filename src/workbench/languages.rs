@@ -154,7 +154,7 @@ impl Menu {
                 if let Some(path) = app.active_path().map(Path::to_owned) {
                     // The next list opens after this one has closed.
                     cx.spawn_in(w, async move |this, cx| {
-                        let _ = this.update_in(cx, |app, w, cx| {
+                        let _ = this.update_here(cx, |app, w, cx| {
                             let menu = Self::associate(&path);
                             app.pick(Picker::Modes(Box::new(menu)), w, cx);
                         });

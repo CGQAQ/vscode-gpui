@@ -422,7 +422,7 @@ impl Workbench {
         paths.into_iter().for_each(|path| self.found.note(path));
         self.found.replacing = Some(cx.spawn_in(w, async move |this, cx| {
             Self::search_changed_files(&this, cx).await;
-            let _ = this.update_in(cx, |app, w, cx| app.go_to_next_result(w, cx));
+            let _ = this.update_here(cx, |app, w, cx| app.go_to_next_result(w, cx));
         }));
     }
 
@@ -583,7 +583,7 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_millis(75))
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.found.focus.is_focused(w)
                     && let Some(ix) = app.match_at_cursor()
                 {
@@ -614,7 +614,7 @@ impl Workbench {
                     anyhow::Ok((Self::prepare_replacement(&group, &sources, rules)?, line))
                 })
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.search.generation != generation {
                     return;
                 }
@@ -695,7 +695,7 @@ impl Workbench {
                     ready
                 })
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.search.generation != generation {
                     return;
                 }

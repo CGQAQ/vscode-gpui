@@ -428,7 +428,7 @@ impl Workbench {
         let (id, arg) = (id.to_owned(), arg.clone());
         cx.spawn_in(w, async move |this, cx| {
             if matches!(prompt.await, Ok(1)) {
-                let _ = this.update_in(cx, |app, w, cx| {
+                let _ = this.update_here(cx, |app, w, cx| {
                     app.developer.report = None;
                     app.fill_report(&id, &arg, w, cx);
                 });

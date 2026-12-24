@@ -69,7 +69,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             let answer = answer.await;
-            let left = this.update_in(cx, |app, w, cx| {
+            let left = this.update_here(cx, |app, w, cx| {
                 match answer {
                     Ok(0) => app.save_and_leave(next, w, cx),
                     Ok(1) => app.leave_now(next, w, cx),
@@ -95,7 +95,7 @@ impl Workbench {
         let path = self.ask_path(self.workspace_ask(&project), w, cx);
         cx.spawn_in(w, async move |this, cx| {
             let path = path.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let Some(path) = path else {
                     return stay(cx);
                 };

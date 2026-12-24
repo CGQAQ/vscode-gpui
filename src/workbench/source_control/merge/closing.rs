@@ -153,7 +153,7 @@ impl Workbench {
     ) {
         cx.spawn_in(w, async move |this, cx| {
             for id in ids {
-                let write = this.update_in(cx, |app, w, cx| {
+                let write = this.update_here(cx, |app, w, cx| {
                     let ix = app.tabs.iter().position(|tab| tab.tab_id() == id)?;
                     app.activate(ix, w, cx);
                     let (merge, doc) = app.merge_of(ix)?;

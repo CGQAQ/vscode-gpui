@@ -278,7 +278,7 @@ impl Workbench {
         let load = cx.background_spawn(async move { change.head_text(encoding) });
         cx.spawn_in(w, async move |this, cx| {
             let text = load.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let title = name(&path);
                 let uri = url::Url::from_file_path(&path);
                 let (Ok(Some(text)), Ok(uri)) = (text, uri) else {

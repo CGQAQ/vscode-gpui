@@ -250,7 +250,7 @@ impl Workbench {
             state.create_line_decorations_collection(points, cx)
         });
         let (selection, secondary) = document::selections(editor.read(cx));
-        let subscription = cx.observe_in(&editor, w, |app, editor, _, cx| {
+        let subscription = cx.observe_here(&editor, w, |app, editor, _, cx| {
             let Some(Tab::Linked(view)) = app
                 .tabs
                 .iter_mut()

@@ -537,7 +537,7 @@ impl Workbench {
         }
         self.crumbs.at = self.crumbs.at.filter(|at| focused && *at < parts);
         if focused && self.crumbs.at.is_none() {
-            return cx.defer_in(w, |app, w, cx| app.focus_editor(w, cx));
+            return cx.defer_here(w, |app, w, cx| app.focus_editor(w, cx));
         }
         self.show_crumb_row(cx);
     }

@@ -12,6 +12,7 @@ use crate::{
     document::Stamp,
     theme,
     webview::{Panel, file_address},
+    workbench::bound::{Here as _, UpdateHere as _},
 };
 use gpui::{
     App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
@@ -284,7 +285,7 @@ impl Player {
         let look = cx.background_spawn(async move { Found::read(&path) });
         self.load = Some(cx.spawn_in(w, async move |this, cx| {
             let found = look.await;
-            let _ = this.update_in(cx, |player, w, cx| {
+            let _ = this.update_here(cx, |player, w, cx| {
                 player.load = None;
                 player.show(found, w, cx);
                 cx.notify();
@@ -310,7 +311,7 @@ impl Player {
                 // and again.
                 let still = now.is_some() && now == before;
                 before = now;
-                let update = this.update_in(cx, |player, w, cx| {
+                let update = this.update_here(cx, |player, w, cx| {
                     if still && now != player.stamp && player.load.is_none() {
                         player.load(w, cx);
                     }
@@ -531,7 +532,7 @@ impl Render for Player {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if !std::mem::replace(&mut self.asked, true) {
             // A browser can't start while the window is drawn.
-            cx.defer_in(w, Self::load);
+            cx.defer_here(w, Self::load);
         }
         let name = self.path.file_name().unwrap_or_default();
         let root = div()

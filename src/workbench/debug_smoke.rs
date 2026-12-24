@@ -1,4 +1,5 @@
 //! Drives the actual Run and Debug controls through GPUI's keyboard dispatch.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::debug::{DataEdit, DataField};
 use super::*;
 use gpui::{App, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};

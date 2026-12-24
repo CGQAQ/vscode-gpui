@@ -207,7 +207,7 @@ impl Workbench {
         let load = cx.background_spawn(async move { Repository::load_as(&from, reading) });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let git = load.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.git_root() != root || !app.require_trust(cx) {
                     return;
                 }
@@ -274,7 +274,7 @@ impl Workbench {
         let load = cx.background_spawn(async move { (span.files(), span) });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let (files, span) = load.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let files = match files {
                     Ok(files) => files,
                     Err(error) => {
@@ -316,7 +316,7 @@ impl Workbench {
         // this one in `git_diff`.
         cx.spawn_in(w, async move |this, cx| {
             let about = load.await;
-            let _ = this.update_in(cx, |app, w, cx| match about {
+            let _ = this.update_here(cx, |app, w, cx| match about {
                 Ok((parent, subject)) => {
                     let span = Span {
                         root,
@@ -484,7 +484,7 @@ impl Workbench {
         let load = cx.background_spawn(async move { version.read(&root, &from, fallback) });
         cx.spawn_in(w, async move |this, cx| {
             let content = load.await;
-            let _ = this.update_in(cx, |app, w, cx| match content {
+            let _ = this.update_here(cx, |app, w, cx| match content {
                 Ok(Content::Text(text, _)) => {
                     app.show_version(&path, uri, title, text, line, w, cx);
                 }
@@ -532,7 +532,7 @@ impl Workbench {
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let sources = load.await;
-            let _ = this.update_in(cx, |app, w, cx| match sources {
+            let _ = this.update_here(cx, |app, w, cx| match sources {
                 Ok(sources) => {
                     let versions = Versions {
                         title,

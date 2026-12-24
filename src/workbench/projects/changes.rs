@@ -256,7 +256,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             let accept = matches!(prompt.await, Ok(1));
-            let _ = this.update_in(cx, |app, w, cx| finish(app, accept, w, cx));
+            let _ = this.update_here(cx, |app, w, cx| finish(app, accept, w, cx));
         })
         .detach();
     }

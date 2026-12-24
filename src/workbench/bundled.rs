@@ -60,7 +60,7 @@ impl Workbench {
         }
         cx.spawn_in(w, async move |owner, cx| {
             cx.background_executor().timer(DELAY).await;
-            let _ = owner.update_in(cx, |app, w, cx| {
+            let _ = owner.update_here(cx, |app, w, cx| {
                 if app.host.is_none() && !app.bundled_extensions().is_empty() {
                     app.start_host(w, cx);
                 }

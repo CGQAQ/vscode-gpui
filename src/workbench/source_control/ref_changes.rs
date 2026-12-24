@@ -52,7 +52,7 @@ impl Workbench {
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let (files, root, ends) = load.await;
             let [one, other] = ends.each_ref().map(|end| &end.name);
-            let _ = this.update_in(cx, |app, w, cx| match files {
+            let _ = this.update_here(cx, |app, w, cx| match files {
                 Ok(files) if files.is_empty() => {
                     let text = format!("There are no changes between \"{one}\" and \"{other}\".");
                     app.message("info", text, cx);

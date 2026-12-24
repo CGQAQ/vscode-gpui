@@ -78,7 +78,7 @@ impl Workbench {
         let sides = cx.new(|cx| Sides::new(sources, cx));
         let follow = [
             cx.observe(&sides, |_, _, cx| cx.notify()),
-            cx.subscribe_in(&sides, w, move |app, _, event: &AsText, w, cx| {
+            cx.subscribe_here(&sides, w, move |app, _, event: &AsText, w, cx| {
                 app.side_as_text(id, event.0, w, cx);
             }),
         ];
@@ -113,7 +113,7 @@ impl Workbench {
         let (title, addresses) = (request.title, [request.original, request.modified]);
         cx.spawn_in(w, async move |this, cx| {
             let sources = sources.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 // Another host does not know this request.
                 if !(app.host.as_ref()).is_some_and(|host| host.sender.same_channel(&sender)) {
                     return;

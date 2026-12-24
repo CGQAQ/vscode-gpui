@@ -222,7 +222,7 @@ impl Workbench {
         };
         let enabled = self.settings.at(book.path.as_deref(), ENABLED, "") == true;
         if (enabled || !book.sticky.rows.is_empty()) && book.move_headings(enabled) {
-            cx.defer_in(w, |_, _, cx| cx.notify());
+            cx.defer_here(w, |_, _, cx| cx.notify());
         }
     }
 }

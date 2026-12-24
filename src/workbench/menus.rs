@@ -838,7 +838,7 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_millis(400))
                 .await;
-            let _ = this.update_in(cx, |wb, window, cx| wb.tab_reply(id, &[], window, cx));
+            let _ = this.update_here(cx, |wb, window, cx| wb.tab_reply(id, &[], window, cx));
         });
         self.send(json!({"type":"tabMenu","id":id,"tab":context,"list":list}));
         self.contributions.tab = Some(TabRequest {

@@ -209,7 +209,7 @@ impl Workbench {
         let sort = cx.spawn_in(w, async move |this, cx| {
             while let Ok(call) = calls.recv().await {
                 if let Question::Edit { path } = &call.question {
-                    let done = this.update_in(cx, |app, w, cx| {
+                    let done = this.update_here(cx, |app, w, cx| {
                         app.open_message(path, call.answer, w, cx);
                     });
                     if done.is_err() {
@@ -236,7 +236,7 @@ impl Workbench {
                     Some(Err(_)) => {}
                     // Nobody needs the answer, so the question goes too.
                     None => {
-                        let _ = this.update_in(cx, |app, w, cx| app.drop_question(w, cx));
+                        let _ = this.update_here(cx, |app, w, cx| app.drop_question(w, cx));
                     }
                 }
             }

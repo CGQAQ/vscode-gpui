@@ -123,7 +123,7 @@ impl Repl {
                 .auto_grow(1, 4)
                 .placeholder("Evaluate expression")
         });
-        cx.subscribe_in(
+        cx.subscribe_here(
             &input,
             window,
             |app, input, event: &InputEvent, window, cx| {
@@ -154,7 +154,7 @@ impl Repl {
             },
         )
         .detach();
-        cx.observe_in(&input, window, |app, input, _, cx| {
+        cx.observe_here(&input, window, |app, input, _, cx| {
             if input == app.repl.input
                 && app
                     .repl
@@ -508,7 +508,7 @@ impl Workbench {
                     .timer(Duration::from_millis(90))
                     .await;
             }
-            let _ = app.update_in(cx, |app, window, cx| {
+            let _ = app.update_here(cx, |app, window, cx| {
                 if !app.console_focused(window, cx) {
                     return;
                 }

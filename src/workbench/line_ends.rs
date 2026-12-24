@@ -69,7 +69,7 @@ impl Workbench {
             let (path, id) = (doc.path.as_deref(), doc.view_id);
             let rule = Rule::read(self.settings.at(path, KEY, doc.language()));
             if self.line_ends.seen.insert(id, rule) != Some(rule) && has_unusual(&doc.text) {
-                cx.defer_in(w, move |app, w, cx| app.check_line_ends(id, w, cx));
+                cx.defer_here(w, move |app, w, cx| app.check_line_ends(id, w, cx));
             }
         }
     }
@@ -89,7 +89,7 @@ impl Workbench {
         let id = doc.view_id;
         let is_seen = self.line_ends.seen.contains_key(&id);
         if is_seen && !is_replayed && has_unusual(&doc.text) {
-            cx.defer_in(w, move |app, w, cx| app.check_line_ends(id, w, cx));
+            cx.defer_here(w, move |app, w, cx| app.check_line_ends(id, w, cx));
         }
     }
 
@@ -127,7 +127,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             let answer = answer.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.line_ends.asking.remove(&id);
                 match app.line_ends_of(id) {
                     Some((index, _)) if answer == Ok(0) => app.remove_line_ends(index, w, cx),

@@ -104,7 +104,7 @@ impl Workbench {
         );
         let limit = cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(PATIENCE).await;
-            let _ = this.update_in(cx, |app, window, cx| {
+            let _ = this.update_here(cx, |app, window, cx| {
                 app.completion_dropped(session, window, cx);
             });
         });
@@ -324,7 +324,7 @@ impl Workbench {
         }
         // Track only subsequent edits, after GPUI has delivered the insertion.
         if let Some(snippet) = snippet.filter(|s| !s.is_final()) {
-            cx.defer_in(window, move |app, window, cx| {
+            cx.defer_here(window, move |app, window, cx| {
                 if let Some(ix) = app.text_editor_index(&editor)
                     && let Some(doc) = app.tabs[ix].text_mut()
                     && snippet.contains(&editor.read(cx).selections())

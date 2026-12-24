@@ -180,7 +180,7 @@ impl Workbench {
         });
         let load = cx.spawn_in(w, async move |this, cx| {
             let result = fetch.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let Some(Picker::Versions(menu)) = &mut app.picker else {
                     return;
                 };

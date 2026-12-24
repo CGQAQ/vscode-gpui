@@ -33,7 +33,7 @@ const PAUSE: Duration = Duration::from_millis(80);
 impl Find {
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let input = cx.new(|cx| InputState::new(w, cx).placeholder("Type to search"));
-        cx.subscribe_in(&input, w, |app, _, event: &InputEvent, w, cx| match event {
+        cx.subscribe_here(&input, w, |app, _, event: &InputEvent, w, cx| match event {
             InputEvent::Change if app.explorer.find.open => app.search_names(PAUSE, cx),
             InputEvent::PressEnter { .. } => w.focus(&app.explorer.focus, cx),
             _ => {}

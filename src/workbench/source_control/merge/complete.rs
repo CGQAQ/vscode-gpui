@@ -277,7 +277,7 @@ impl Workbench {
         self.git_task = None;
         cx.spawn_in(w, async move |this, cx| {
             let approved = matches!(prompt.await, Ok(1));
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.git_update = None;
                 cx.notify();
                 if !approved || !app.same_result(&review, choice, version, cx) {
@@ -321,7 +321,7 @@ impl Workbench {
             let result = cx
                 .background_spawn(async move { worker.prepare(&text, choice, goal) })
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.git_update = None;
                 cx.notify();
                 if !app.same_result(&review, choice, version, cx) || !app.merge_target_ready(&review, cx) {

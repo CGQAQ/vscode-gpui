@@ -1,4 +1,5 @@
 //! Real extension settings in a disposable two-folder workspace.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use gpui::AsyncApp;
 

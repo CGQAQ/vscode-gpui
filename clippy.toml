@@ -1,0 +1,6 @@
+disallowed-methods = [
+    { path = "gpui::WeakEntity::update_in", reason = "it runs in the window that drew last; use update_here" },
+    { path = "gpui::Context::defer_in", reason = "it runs in the window that drew last; use defer_here" },
+    { path = "gpui::Context::observe_in", reason = "it runs in the window that drew last; use observe_here" },
+    { path = "gpui::Context::subscribe_in", reason = "it runs in the window that drew last; use subscribe_here" },
+]

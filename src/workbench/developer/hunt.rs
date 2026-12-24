@@ -240,7 +240,7 @@ impl Workbench {
             if !matches!(prompt.await, Ok(1)) {
                 return;
             }
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let hunt = match trouble {
                     false => Hunt::Bisect(Bisect::new(ids)),
                     // Without extensions only the settings are left.
@@ -268,7 +268,7 @@ impl Workbench {
         let prompt = w.ask(PromptLevel::Info, hunt.name(), Some(&text), &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             let answer = prompt.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.developer.hunt.as_ref() != Some(&hunt) {
                     return;
                 }
@@ -353,7 +353,7 @@ impl Workbench {
             let answer = prompt.await.ok();
             let report = answer.is_some() && answer == last;
             let keep = answer == Some(1) && !report;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if app.developer.hunt.as_ref() != Some(&hunt) {
                     return;
                 }

@@ -53,7 +53,7 @@ pub(super) enum Action {
 impl State {
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let query = cx.new(|cx| InputState::new(w, cx).placeholder("Filter (e.g. text, author)"));
-        cx.subscribe_in(&query, w, |app, field, event: &InputEvent, _, cx| {
+        cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
                 app.comments.memory.filter = field.read(cx).value().to_string();
                 app.refresh_comment_list();
@@ -579,7 +579,7 @@ impl Workbench {
                 && index < choices.len()
             {
                 let (_, event) = choices.swap_remove(index);
-                let _ = this.update_in(cx, |app, _, _| {
+                let _ = this.update_here(cx, |app, _, _| {
                     if app
                         .host
                         .as_ref()

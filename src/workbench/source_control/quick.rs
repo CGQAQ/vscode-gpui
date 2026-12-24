@@ -103,7 +103,7 @@ impl Workbench {
         cx.spawn_in(w, async move |this, cx| {
             let work = request.clone();
             let update = cx.background_spawn(async move { work.prepare() }).await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let doc = app.index(&request.path).and_then(|ix| app.tabs[ix].doc());
                 let same = doc.is_some_and(|doc| !doc.dirty() && doc.text == request.text);
                 let done = update

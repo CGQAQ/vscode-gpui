@@ -124,7 +124,7 @@ impl Workbench {
             let mut last: Option<Instant> = None;
             let mut metered = false;
             loop {
-                let open = this.update_in(cx, |app, w, cx| {
+                let open = this.update_here(cx, |app, w, cx| {
                     if app.is_metered() {
                         metered = true;
                         return;
@@ -221,7 +221,7 @@ impl Workbench {
         });
         self.gallery.updates.task = Some(cx.spawn_in(window, async move |this, cx| {
             let (found, failed) = check.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let updates = &mut app.gallery.updates;
                 updates.found = merged(std::mem::take(&mut updates.found), found, &failed);
                 updates.checking = false;

@@ -179,7 +179,7 @@ impl Workbench {
         });
         self.gallery.auto.task = Some(cx.spawn_in(w, async move |this, cx| {
             let result = fetch.await;
-            let _ = this.update_in(cx, |app, _, cx| {
+            let _ = this.update_here(cx, |app, _, cx| {
                 app.gallery.auto.task = None;
                 match result {
                     Ok((plan, left)) => {
@@ -365,7 +365,7 @@ impl Workbench {
             if !matches!(prompt.await, Ok(1)) {
                 return;
             }
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let value = json!(if on { "on" } else { "off" });
                 if let Err(error) = app.write_preference(false, AUTO_UPDATE, value, cx) {
                     let text = format!("Could not update preferences. {error:#}");

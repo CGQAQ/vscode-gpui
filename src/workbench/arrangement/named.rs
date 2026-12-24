@@ -399,7 +399,7 @@ impl Workbench {
             if !matches!(answer.await, Ok(0)) {
                 return;
             }
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if let Err(error) = app.delete_layout(&id, &name, w, cx) {
                     app.message("error", format!("{error:#}"), cx);
                 }

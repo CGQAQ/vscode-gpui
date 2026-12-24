@@ -73,7 +73,7 @@ impl Workbench {
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = read.await;
-            let _ = this.update_in(cx, |app, w, cx| match result {
+            let _ = this.update_here(cx, |app, w, cx| match result {
                 Ok(Ok((prepared, encoding))) => {
                     let mut editor = DiffEditor::new(title, original, modified, prepared);
                     editor.encoding = encoding;

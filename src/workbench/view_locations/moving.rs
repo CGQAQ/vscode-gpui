@@ -188,7 +188,7 @@ impl Workbench {
             if next.is_none() && !waits {
                 self.close_side(side);
                 if keyboard {
-                    cx.defer_in(w, |app, w, cx| app.focus_editor(w, cx));
+                    cx.defer_here(w, |app, w, cx| app.focus_editor(w, cx));
                 }
             }
         }

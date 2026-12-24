@@ -184,7 +184,7 @@ impl Emulated {
         let (width, height, ratio) = (field(), field(), field());
         let mut watch = |field: &Entity<InputState>| {
             let id = id.to_owned();
-            cx.subscribe_in(field, w, move |app, _, event: &InputEvent, w, cx| {
+            cx.subscribe_here(field, w, move |app, _, event: &InputEvent, w, cx| {
                 if matches!(event, InputEvent::PressEnter { .. } | InputEvent::Blur) {
                     app.read_device(&id, w, cx);
                 }

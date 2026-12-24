@@ -214,7 +214,7 @@ impl Workbench {
             // Escape closes the channel.
             let row = choice.recv().await.ok().and_then(|value| value[0].as_u64());
             let Some(row) = row else { return };
-            let _ = app.update_in(cx, |app, w, cx| match names.get(row as usize) {
+            let _ = app.update_here(cx, |app, w, cx| match names.get(row as usize) {
                 Some((_, locale)) => app.switch_language(Some(locale.clone()), w, cx),
                 None => app.search_for_extensions("@category:\"language packs\"", w, cx),
             });
@@ -300,7 +300,7 @@ impl Workbench {
 
 /// Shows a window in the new language.
 fn greet(app: &WeakEntity<Workbench>, cx: &mut App) {
-    let _ = app.update_in(cx, |app, w, cx| {
+    let _ = app.update_here(cx, |app, w, cx| {
         app.reload_menus();
         if app.host.is_some() {
             app.start_host(w, cx);

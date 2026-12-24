@@ -62,7 +62,7 @@ impl Workbench {
             let Ok(answer @ (0 | 1)) = prompt.await else {
                 return;
             };
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if answer == 1 {
                     app.remember_answer("explorer.confirmPasteNative", cx);
                 }
@@ -100,7 +100,7 @@ impl Workbench {
         let prompt = w.ask(PromptLevel::Info, title, None, &buttons, cx);
         cx.spawn_in(w, async move |this, cx| {
             let Ok(answer) = prompt.await else { return };
-            let _ = this.update_in(cx, |app, w, cx| match answer {
+            let _ = this.update_here(cx, |app, w, cx| match answer {
                 0 => app.copy_outside(&paths, &folder, w, cx),
                 1 => {
                     let folders = paths.into_iter().filter(|path| path.is_dir()).collect();

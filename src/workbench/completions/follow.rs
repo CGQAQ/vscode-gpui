@@ -70,7 +70,7 @@ impl Workbench {
         self.completion.cause = self.completion.cause.max(Some(cause));
         self.completion.typed = typed.or(self.completion.typed);
         if first {
-            cx.defer_in(window, |app, window, cx| app.follow_input(window, cx));
+            cx.defer_here(window, |app, window, cx| app.follow_input(window, cx));
         }
     }
 
@@ -183,7 +183,7 @@ impl Workbench {
                 .timer(Duration::from_millis(delay))
                 .await;
             let Ok(Some((seen, token))) =
-                this.update_in(cx, |app, window, cx| app.quick_token(options, window, cx))
+                this.update_here(cx, |app, window, cx| app.quick_token(options, window, cx))
             else {
                 return;
             };
@@ -191,7 +191,7 @@ impl Workbench {
                 Some(token) => options.at(token.await),
                 None => options.everywhere().unwrap_or(Quick::On),
             };
-            let _ = this.update_in(cx, |app, window, cx| {
+            let _ = this.update_here(cx, |app, window, cx| {
                 app.quick_ready(quick, seen, window, cx);
             });
         }));
@@ -249,7 +249,7 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(750))
                     .await;
-                let _ = this.update_in(cx, |app, window, cx| {
+                let _ = this.update_here(cx, |app, window, cx| {
                     app.inline_settled(window, cx);
                     app.cancel_inline(false, cx);
                 });

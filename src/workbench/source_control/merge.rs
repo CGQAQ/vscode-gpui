@@ -263,7 +263,7 @@ impl Workbench {
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = load.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !app.require_trust(cx) {
                     return;
                 }
@@ -296,7 +296,7 @@ impl Workbench {
             let result = cx
                 .background_spawn(async move { local::Local::open(paths, advanced) })
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| match result {
+            let _ = this.update_here(cx, |app, w, cx| match result {
                 Ok((review, start)) => {
                     app.show_merge(Review::Local(Box::new(review)), start, w, cx)
                 }
@@ -737,7 +737,7 @@ impl Workbench {
         let prepare = cx.background_spawn(async move { diff::Prepared::with(base, input, rules) });
         cx.spawn_in(w, async move |this, cx| {
             let prepared = prepare.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let mut editor = diff::DiffEditor::new(name, original, modified, prepared);
                 editor.merge_labels = Some(labels);
                 let ix = app.show_diff(editor, Default::default(), w, cx);

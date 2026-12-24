@@ -160,7 +160,7 @@ impl ExtensionPage {
         *changelog = Changelog::Loading {
             _task: cx.spawn_in(window, async move |this, cx| {
                 let result = load.await;
-                let _ = this.update_in(cx, |app, _, cx| {
+                let _ = this.update_here(cx, |app, _, cx| {
                     let Some(Tab::Extension(page)) = app
                         .tabs
                         .iter_mut()
@@ -335,7 +335,7 @@ impl Workbench {
         });
         let task = cx.spawn_in(window, async move |this, cx| {
             let result = load.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let Some(Tab::Extension(page)) = app
                     .tabs
                     .iter_mut()

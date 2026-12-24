@@ -307,20 +307,21 @@ impl Workbench {
             }
             if !plan.merges.is_empty() {
                 let merges = std::mem::take(&mut plan.merges);
-                let ask = this.update_in(cx, |app, w, cx| app.ask_merges(merges, w, cx));
+                let ask = this.update_here(cx, |app, w, cx| app.ask_merges(merges, w, cx));
                 let Ok(ask) = ask else { return };
                 let Some(merges) = ask.await else { return };
                 plan.merges = merges;
             }
             if !running.is_empty() {
-                let Ok(stop) = this.update_in(cx, |_, w, cx| ask_terminals(&running, w, cx)) else {
+                let Ok(stop) = this.update_here(cx, |_, w, cx| ask_terminals(&running, w, cx))
+                else {
                     return;
                 };
                 if stop.await != Some(0) {
                     return;
                 }
             }
-            let _ = this.update_in(cx, |app, w, cx| app.finish_closing(&plan, w, cx));
+            let _ = this.update_here(cx, |app, w, cx| app.finish_closing(&plan, w, cx));
         })
         .detach();
     }

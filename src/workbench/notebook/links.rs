@@ -221,7 +221,7 @@ pub(super) fn ask_for_tab(url: &str, w: &mut Window, cx: &mut Context<Workbench>
     let answer = w.ask(gpui::PromptLevel::Info, question, Some(&url), &answers, cx);
     cx.spawn_in(w, async move |app, cx| {
         if matches!(answer.await, Ok(1)) {
-            let _ = app.update_in(cx, |app, w, cx| {
+            let _ = app.update_here(cx, |app, w, cx| {
                 app.open_page(&url, sites::From::Workspace, false, w, cx);
             });
         }

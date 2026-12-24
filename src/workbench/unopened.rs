@@ -456,7 +456,7 @@ fn watch(path: PathBuf, w: &mut Window, cx: &mut Context<Workbench>) -> Task<()>
                 break;
             }
         }
-        let _ = this.update_in(cx, |app, w, cx| {
+        let _ = this.update_here(cx, |app, w, cx| {
             let Some(ix) = app.unopened_index(&path) else {
                 return;
             };

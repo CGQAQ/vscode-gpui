@@ -1,5 +1,6 @@
 //! Move a real private PTY and an extension pseudoterminal, using only a
 //! disposable settings directory and synthetic fixture input.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use gpui::AsyncApp;
 use std::fs;

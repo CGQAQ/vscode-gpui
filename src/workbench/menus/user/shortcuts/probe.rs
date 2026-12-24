@@ -1,5 +1,6 @@
 //! A keyboard-only walk through the actual workbench interceptor. Always write
 //! inside this run's disposable directory, independent of the caller's profile.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use gpui::AsyncApp;
 use std::{fs, sync::OnceLock};

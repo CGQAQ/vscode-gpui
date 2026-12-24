@@ -1322,7 +1322,7 @@ impl Workbench {
                             && matches!(this.tabs[ix], Tab::Linked(_))
                             && this.groups.selected(group) != Some(this.active)
                         {
-                            cx.defer_in(w, move |app, w, cx| {
+                            cx.defer_here(w, move |app, w, cx| {
                                 if group < app.groups.len()
                                     && app.groups.showing(group) == Some(ix)
                                     && matches!(app.tabs.get(ix), Some(Tab::Linked(_)))

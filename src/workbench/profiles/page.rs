@@ -213,7 +213,7 @@ pub(in crate::workbench) struct Page {
 impl Page {
     fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let name = cx.new(|cx| InputState::new(w, cx).placeholder("Profile Name"));
-        let changes = cx.subscribe_in(&name, w, |app, _, event: &InputEvent, w, cx| {
+        let changes = cx.subscribe_here(&name, w, |app, _, event: &InputEvent, w, cx| {
             if matches!(event, InputEvent::Change) {
                 app.profile_name_typed(w, cx);
             }
@@ -329,7 +329,7 @@ impl Workbench {
                     cx.background_executor()
                         .timer(Duration::from_millis(500))
                         .await;
-                    let _ = this.update_in(cx, |app, w, cx| app.save_profile_name(w, cx));
+                    let _ = this.update_here(cx, |app, w, cx| app.save_profile_name(w, cx));
                 });
                 if let Some(page) = self.profile_page() {
                     page.save = Some(task);
@@ -403,7 +403,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             if answer.await == Ok(0) {
-                let _ = this.update_in(cx, |app, w, cx| app.start_draft(from, w, cx));
+                let _ = this.update_here(cx, |app, w, cx| app.start_draft(from, w, cx));
             }
         })
         .detach();
@@ -460,7 +460,7 @@ impl Workbench {
         let copied = cx.background_spawn(async move { copies.run() });
         cx.spawn_in(w, async move |this, cx| {
             let copied = copied.await.context("Could not copy the extensions");
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let draft = app.profile_page().and_then(|page| page.draft.as_mut());
                 let mut draft = draft.filter(|draft| draft.copying.as_ref() == Some(&profile.id));
                 if let Some(draft) = &mut draft {
@@ -628,7 +628,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             if answer.await == Ok(0) {
-                let _ = this.update_in(cx, |app, w, cx| {
+                let _ = this.update_here(cx, |app, w, cx| {
                     let result = app.delete_profiles(&[profile.id], w, cx);
                     app.profile_failed(result, cx);
                 });
@@ -648,7 +648,7 @@ impl Workbench {
             let Ok(Ok(Some(paths))) = paths.await else {
                 return;
             };
-            let _ = this.update_in(cx, |app, w, cx| app.add_folders(&id, paths, w, cx));
+            let _ = this.update_here(cx, |app, w, cx| app.add_folders(&id, paths, w, cx));
         })
         .detach();
     }

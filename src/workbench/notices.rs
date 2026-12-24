@@ -316,7 +316,7 @@ impl Workbench {
             loop {
                 cx.background_executor().timer(stays).await;
                 while !this
-                    .update_in(cx, |app, w, _| {
+                    .update_here(cx, |app, w, _| {
                         // The windows of workflows are never in front.
                         cfg!(feature = "smoke") || w.is_window_active() || app.detached.active()
                     })
@@ -325,7 +325,7 @@ impl Workbench {
                     let pause = Duration::from_secs(1);
                     cx.background_executor().timer(pause).await;
                 }
-                let over = this.update_in(cx, |app, w, cx| app.toast_is_over(id, w, cx));
+                let over = this.update_here(cx, |app, w, cx| app.toast_is_over(id, w, cx));
                 if over.unwrap_or(true) {
                     return;
                 }
@@ -1164,7 +1164,7 @@ impl Workbench {
         }
         // The last message has gone while it had the keyboard.
         if notices.focus.is_focused(w) && list.at().is_none() {
-            cx.defer_in(w, |app, w, cx| {
+            cx.defer_here(w, |app, w, cx| {
                 let idle = app.notices.list.at().is_none();
                 if idle && app.notices.focus.is_focused(w) {
                     app.focus_editor(w, cx);

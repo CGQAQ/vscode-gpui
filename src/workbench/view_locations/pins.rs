@@ -148,7 +148,7 @@ impl Workbench {
         let at = id.to_owned();
         let wait = cx.spawn_in(w, async move |app, cx| {
             cx.background_executor().timer(HOVER).await;
-            let _ = app.update_in(cx, |app, w, cx| {
+            let _ = app.update_here(cx, |app, w, cx| {
                 if cx.has_active_drag() {
                     let side = app.view_locations.container_side(&at);
                     app.open_side(side, true);

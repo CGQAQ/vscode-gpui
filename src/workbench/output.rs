@@ -138,7 +138,7 @@ impl Channels {
         let query = cx.new(|cx| {
             InputState::new(w, cx).placeholder("Filter (e.g. text, !excludeText, text1,text2)")
         });
-        cx.subscribe_in(&query, w, |app, field, event: &InputEvent, _, cx| {
+        cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
                 app.channels.filter.text = field.read(cx).value().to_string();
                 app.channels.dirty = true;

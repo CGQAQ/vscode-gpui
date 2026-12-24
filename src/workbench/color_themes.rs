@@ -562,7 +562,7 @@ impl Workbench {
             cx.spawn_in(w, async move |this, cx| {
                 if matches!(prompt.await, Ok(0)) {
                     let _ =
-                        this.update_in(cx, |app, w, cx| app.show_settings(Some(setting), w, cx));
+                        this.update_here(cx, |app, w, cx| app.show_settings(Some(setting), w, cx));
                 }
             })
             .detach();

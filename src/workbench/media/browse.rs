@@ -21,7 +21,7 @@ impl Workbench {
         let find = cx.background_spawn(async move { carousel::gather(&chosen) });
         cx.spawn_in(w, async move |this, cx| {
             let found = find.await;
-            let _ = this.update_in(cx, |app, w, cx| match found {
+            let _ = this.update_here(cx, |app, w, cx| match found {
                 Ok((files, _)) if files.is_empty() => {
                     app.message("info", "No images found in this folder.", cx);
                 }
@@ -40,7 +40,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let carousel = cx.new(|cx| Carousel::new(files, start, cx));
-        let follow = cx.subscribe_in(&carousel, w, |app, _, event, w, cx| match event {
+        let follow = cx.subscribe_here(&carousel, w, |app, _, event, w, cx| match event {
             Event::Save(path) => app.download_image(path.clone(), w, cx),
             Event::AsText(path) => {
                 let placement = host::Placement {

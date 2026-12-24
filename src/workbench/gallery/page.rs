@@ -107,7 +107,7 @@ impl Workbench {
         let find = cx.background_spawn(async move { versions::latest(&own, previews) });
         self.gallery.channel_lookup = Some(cx.spawn_in(w, async move |this, cx| {
             let found = find.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 // Somebody might have gone on to something else.
                 if app.page_with_preview(&item.id) != Some(!previews) {
                     return;

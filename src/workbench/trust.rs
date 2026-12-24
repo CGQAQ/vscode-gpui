@@ -141,7 +141,7 @@ impl Workbench {
             Ok(Some(trusted)) => {
                 self.trust.trusted = trusted;
                 if !trusted && question == "always" && self.workspace.project.window.is_none() {
-                    cx.defer_in(w, |app, w, cx| app.manage_trust(w, cx));
+                    cx.defer_here(w, |app, w, cx| app.manage_trust(w, cx));
                 }
             }
             // There is no code to distrust.
@@ -158,7 +158,7 @@ impl Workbench {
                 self.trust.trusted = true;
             }
             Ok(None) if question == "never" => {}
-            Ok(None) => cx.defer_in(w, |app, w, cx| app.manage_trust(w, cx)),
+            Ok(None) => cx.defer_here(w, |app, w, cx| app.manage_trust(w, cx)),
             Err(err) => self.message(
                 "warn",
                 format!("Restricted Mode. Cannot read workspace trust. {err:#}"),
@@ -220,7 +220,7 @@ impl Workbench {
         self.trust.prompting = true;
         cx.spawn_in(w, async move |this, cx| {
             let choice = prompt.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.trust.prompting = false;
                 let Ok(index) = choice else { return };
                 if app.trust.trusted == trusted && (!trusted || index == 1) {

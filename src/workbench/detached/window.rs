@@ -52,7 +52,7 @@ impl EditorWindow {
         cx: &mut Context<Self>,
     ) -> Self {
         if let Some(entity) = owner.upgrade() {
-            cx.observe_in(&entity, w, |view, entity, w, cx| {
+            cx.observe_here(&entity, w, |view, entity, w, cx| {
                 if view.input.is_some() {
                     entity.update(cx, |app, cx| view.refresh(app, w, cx));
                 }
@@ -343,7 +343,7 @@ impl EditorWindow {
                 }
             }
             "save" => {
-                let _ = self.owner.update_in(cx, |app, main, cx| {
+                let _ = self.owner.update_here(cx, |app, main, cx| {
                     if let Some(ix) = app.pull_input(self.id, main, cx)
                         && !app.detached_unsynced(ix, cx)
                     {

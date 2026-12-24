@@ -254,7 +254,7 @@ impl Workbench {
         );
         cx.spawn_in(w, async move |this, cx| {
             let yes = matches!(prompt.await, Ok(0));
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 let origin = Origin::Undo(entry);
                 if yes {
                     app.go_back(origin, w, cx);
@@ -371,7 +371,7 @@ impl Workbench {
                     (kept, done, None)
                 })
                 .await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 app.explorer.trashing = None;
                 let failure = origin.failure();
                 let mut retry = origin.retry();

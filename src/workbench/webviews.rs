@@ -111,7 +111,7 @@ impl Workbench {
         panel.set_event_sender(tx);
         cx.spawn_in(window, async move |this, cx| {
             while let Ok(event) = rx.recv().await {
-                let done = this.update_in(cx, |app, window, cx| {
+                let done = this.update_here(cx, |app, window, cx| {
                     app.page_event(&id, event, window, cx);
                 });
                 if done.is_err() {

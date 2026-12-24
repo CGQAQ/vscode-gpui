@@ -80,7 +80,7 @@ impl Workbench {
             });
         }
         // InputEditsEvent rebases the following tab stops before moving.
-        cx.defer_in(window, move |app, window, cx| {
+        cx.defer_here(window, move |app, window, cx| {
             if app.text_editor_index(&editor) == Some(app.active) {
                 app.advance_snippet(false, window, cx);
             }
@@ -152,7 +152,7 @@ impl Workbench {
                 session,
                 cx.spawn_in(window, async move |this, cx| {
                     cx.background_executor().timer(Duration::from_secs(2)).await;
-                    let _ = this.update_in(cx, |app, window, cx| {
+                    let _ = this.update_here(cx, |app, window, cx| {
                         app.finish_snippet_transform(
                             session,
                             None,
@@ -245,7 +245,7 @@ impl Workbench {
         self.cancel_completion(cx);
         if show_choices {
             // The selection observer dismisses the previous list.
-            cx.defer_in(window, move |app, window, cx| {
+            cx.defer_here(window, move |app, window, cx| {
                 if app.text_editor_index(&editor) == Some(app.active) {
                     app.show_snippet_choices(window, cx);
                 }

@@ -63,7 +63,7 @@ impl Workbench {
         cx.spawn(async move |this, cx| {
             while let Ok(call) = incoming.recv().await {
                 if this
-                    .update_in(cx, |app, w, cx| {
+                    .update_here(cx, |app, w, cx| {
                         // An old channel can drain after a folder change. The
                         // sender must receive failure, never a different editor.
                         if revision == app.folder_changes.revision && app.routes.endpoint.is_some()

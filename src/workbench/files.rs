@@ -594,7 +594,7 @@ impl Workbench {
         );
         let typing = completions::Typing::attach(&editor, cx);
         let typed = typing.clone();
-        let changes = cx.subscribe_in(
+        let changes = cx.subscribe_here(
             &editor,
             window,
             move |this, editor, event: &InputEvent, window, cx| {
@@ -603,7 +603,7 @@ impl Workbench {
                 });
             },
         );
-        let selection = cx.observe_in(&editor, window, move |this, editor, window, cx| {
+        let selection = cx.observe_here(&editor, window, move |this, editor, window, cx| {
             auto_indent::pairs::check(&editor, cx);
             this.in_text_of(&editor, |this| {
                 this.cursor_event(&editor, &typed, window, cx);
@@ -736,7 +736,7 @@ impl Workbench {
             // The selection observer may run before that edit's range
             // updates. Compare only after the current batch has landed.
             let editor = editor.clone();
-            cx.defer_in(window, move |app, _, cx| {
+            cx.defer_here(window, move |app, _, cx| {
                 app.in_text_of(&editor, |app| {
                     if let Some(doc) = app
                         .text_editor_index(&editor)
@@ -1223,7 +1223,7 @@ impl Workbench {
         let prompt = self.ask_path(ask, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             if let Some(path) = prompt.await {
-                let _ = this.update_in(cx, |this, window, cx| {
+                let _ = this.update_here(cx, |this, window, cx| {
                     if let Some(ix) = this.editor_index(&editor) {
                         match this.save(ix, Some(path), window, cx) {
                             Err(e) => this.message("error", e.to_string(), cx),
@@ -1288,7 +1288,7 @@ impl Workbench {
         cx.spawn_in(window, async move |this, cx| {
             let Some(paths) = pick.await else { return };
             if matches!(kind, "folder" | "openWorkspace" | "addFolder") {
-                let _ = this.update_in(cx, |this,window,cx| {
+                let _ = this.update_here(cx, |this,window,cx| {
                     if kind != "addFolder" {
                         let place = windows::Place::Usual;
                         return this.open_project(workspace::Project::open(paths), place, window, cx);
@@ -1304,7 +1304,7 @@ impl Workbench {
                 return;
             }
             if kind == "install" {
-                let _ = this.update_in(cx, |this,window,cx| this.install_files(paths,window,cx));
+                let _ = this.update_here(cx, |this,window,cx| this.install_files(paths,window,cx));
                 return;
             }
             for path in paths {
@@ -1321,7 +1321,7 @@ impl Workbench {
                     }) else {return};
                     if !matches!(reply.await,Ok(0)){return}
                 }
-                let _=this.update_in(cx,|this,window,cx| match kind {
+                let _=this.update_here(cx,|this,window,cx| match kind {
                     "open"=>{this.open_file(&path,None,window,cx);}
                     "openEncoding"=>this.pick(Picker::Encoding(encoding::Menu::open(path)),window,cx),
                     "openNotebook"=>this.open_notebook(&path,window,cx),

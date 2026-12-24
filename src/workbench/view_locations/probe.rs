@@ -1,4 +1,5 @@
 //! Run in a disposable workspace with a local page and two tree providers.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use gpui::AsyncApp;
 

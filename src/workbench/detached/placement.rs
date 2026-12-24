@@ -54,7 +54,7 @@ impl Workbench {
         // A different startup editor must keep the keyboard.
         let initial = self.tabs.get(self.active).map(Tab::tab_id);
         let revision = self.folder_changes.revision;
-        cx.defer_in(w, move |app, w, cx| {
+        cx.defer_here(w, move |app, w, cx| {
             if app.detached.restoring.is_empty() {
                 return;
             }

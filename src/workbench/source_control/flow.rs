@@ -65,7 +65,7 @@ impl Flow {
     ) -> Step<T> {
         // Without the window nobody waits for the result.
         self.app
-            .update_in(&mut self.cx, run)
+            .update_here(&mut self.cx, run)
             .map_err(|_| Stop::Quiet)
     }
 

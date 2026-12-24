@@ -246,7 +246,7 @@ impl Panes {
         let key = editors[RESULT].entity_id().as_u64();
         let mut events = Vec::new();
         for (ix, editor) in editors.iter().enumerate() {
-            events.push(cx.observe_in(editor, w, move |app, editor, _, cx| {
+            events.push(cx.observe_here(editor, w, move |app, editor, _, cx| {
                 let Some(merge) = app.git_merges.get_mut(&key) else {
                     return;
                 };

@@ -482,7 +482,7 @@ impl Workbench {
         });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let result = model.await;
-            let _ = this.update_in(cx, |app, w, cx| {
+            let _ = this.update_here(cx, |app, w, cx| {
                 if !app.trust.trusted || !current(app) {
                     return;
                 }

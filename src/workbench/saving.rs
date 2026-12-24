@@ -482,7 +482,7 @@ impl Workbench {
                         cx.background_executor()
                             .timer(Duration::from_millis(delay))
                             .await;
-                        let _ = this.update_in(cx, |app, w, cx| {
+                        let _ = this.update_here(cx, |app, w, cx| {
                             if let Some(ix) = app.index(&path)
                                 && let Some(Tab::Doc(doc)) = app.tabs.get(ix)
                                 && doc.version == version
@@ -596,7 +596,7 @@ impl Workbench {
                 let path = path.clone();
                 cx.spawn_in(w, async move |this, cx| {
                     let _ = finished.recv().await;
-                    let _ = this.update_in(cx, |app, w, cx| match app.index(&path) {
+                    let _ = this.update_here(cx, |app, w, cx| match app.index(&path) {
                         Some(ix) if app.tabs[ix].dirty() => app.request_save(ix, reason, w, cx),
                         ix => app.reply(id, ix.is_some(), Value::Null),
                     });

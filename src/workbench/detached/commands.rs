@@ -250,7 +250,7 @@ impl Workbench {
         let paths = self.ask_paths(ask, w, cx);
         cx.spawn_in(w, async move |app, cx| {
             let paths = paths.await.unwrap_or_default();
-            let _ = app.update_in(cx, |app, w, cx| {
+            let _ = app.update_here(cx, |app, w, cx| {
                 for path in paths {
                     app.open_path_in_window(peer, &path, w, cx);
                 }

@@ -37,7 +37,7 @@ impl Workbench {
             let focus = focus.clone();
             move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
                 if focus.is_focused(w) && !app.is_current_half(tab, target) {
-                    cx.defer_in(w, move |app, w, cx| app.take_half(tab, w, cx));
+                    cx.defer_here(w, move |app, w, cx| app.take_half(tab, w, cx));
                 }
             }
         };
@@ -57,7 +57,7 @@ impl Workbench {
             ))
             .capture_any_mouse_down(cx.listener(move |_, event: &MouseDownEvent, w, cx| {
                 if event.button == MouseButton::Right {
-                    cx.defer_in(w, move |app, w, cx| {
+                    cx.defer_here(w, move |app, w, cx| {
                         if !app.is_current_half(tab, target) {
                             app.take_half(tab, w, cx);
                         }

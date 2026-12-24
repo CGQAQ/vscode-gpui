@@ -87,7 +87,7 @@ impl Workbench {
         others.moving = true;
         self.editor_command("undo", &Value::Null, true, window, cx);
         // The host has to know the old text again first.
-        cx.defer_in(window, move |app, window, cx| {
+        cx.defer_here(window, move |app, window, cx| {
             if let Some(others) = app.completion.tab.others.take() {
                 app.insert_item(others.model, index, false, window, cx);
             }

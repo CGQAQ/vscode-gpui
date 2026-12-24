@@ -1,4 +1,5 @@
 //! Launch the real CLI against a disposable, restricted, extension-free window.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use gpui::AsyncApp;
 use std::{

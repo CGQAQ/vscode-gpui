@@ -85,7 +85,7 @@ impl Workbench {
                     continue;
                 }
                 if this
-                    .update_in(cx, |app, window, cx| {
+                    .update_here(cx, |app, window, cx| {
                         for (probe, result) in checks {
                             app.finish_reload(probe, result, false, window, cx);
                         }
@@ -175,7 +175,7 @@ impl Workbench {
             {
                 return;
             }
-            let _ = this.update_in(cx, |app, w, cx| app.read_again(probes, w, cx));
+            let _ = this.update_here(cx, |app, w, cx| app.read_again(probes, w, cx));
         })
         .detach();
     }
@@ -194,7 +194,7 @@ impl Workbench {
                 let result = cx
                     .background_spawn(async move { document::read_as(&path, None, fallback) })
                     .await;
-                let _ = this.update_in(cx, |app, w, cx| {
+                let _ = this.update_here(cx, |app, w, cx| {
                     app.finish_reload(probe, result, true, w, cx)
                 });
             })

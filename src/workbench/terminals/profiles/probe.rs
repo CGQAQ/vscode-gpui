@@ -1,4 +1,5 @@
 //! Exercise private shell launches with disposable user and workspace settings.
+#![allow(clippy::disallowed_methods, reason = "the main window draws last")]
 use super::*;
 use gpui::AsyncApp;
 use std::{fs, sync::OnceLock};
