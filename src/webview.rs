@@ -30,7 +30,7 @@ pub use device::{Device, Screen};
 #[path = "webview/dom.rs"]
 mod dom;
 #[allow(unused_imports)]
-pub use dom::{DomQuery, dom_reply, page_origin};
+pub use dom::{DomQuery, PATIENCE, dom_reply, page_origin};
 
 pub struct WebTheme(pub Value);
 impl gpui::Global for WebTheme {}

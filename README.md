@@ -167,7 +167,7 @@ Each tab uses a private OS webview with no extension scripts, file access bridge
 
 In a trusted workspace, extensions with the browser API can see tab titles and URLs, receive navigation events and close tabs. Avoid putting secrets in URLs. An extension needs approval to open a page and separate approval to start a tab-specific debugging session. An approved session can inspect tab metadata, reload it or bring it forward.
 
-An approved session can also read the page’s HTML on the site named in the prompt, including its elements, attributes, text and comments. It cannot run scripts, change the page or look inside frames and shadow roots. Text typed into a form is left out unless the page writes it into its HTML. If the tab moves to another site, the extension must ask again.
+An approved session can also read the page’s HTML on the site named in the prompt, including its elements, attributes, text and comments. It hears of changes to them and can measure an element. It cannot run scripts, change the page or look inside frames and shadow roots. Text typed into a form is left out unless the page writes it into its HTML. If the tab moves to another site, the extension must ask again.
 
 ## Webview workers
 

@@ -94,6 +94,131 @@ async fn cdp(
     .await
 }
 
+/// Run something in the page itself, as its own scripts do.
+async fn in_page(view: &Entity<Workbench>, cx: &mut AsyncApp, script: &str) {
+    let ran = view.read_with(cx, |app, _| {
+        let Tab::Browser(page) = &app.tabs[app.active] else {
+            panic!("Expected an active browser");
+        };
+        let script = json!({"expression":script});
+        page.browser.devtools("Runtime.evaluate", script)
+    });
+    let ran = ran.await.unwrap();
+    assert!(ran.get("exceptionDetails").is_none(), "{ran}");
+}
+
+/// The next changes of the page that session 1 hears of.
+async fn changes(view: &Entity<Workbench>, cx: &mut AsyncApp, count: usize) -> Vec<Value> {
+    let mut heard = vec![];
+    for _ in 0..100 {
+        let report = extension(view, cx, json!(["snapshot"])).await;
+        let events = report["events"].as_array().unwrap().iter();
+        heard.extend(events.map(|event| event[2].clone()));
+        if heard.len() >= count {
+            break;
+        }
+        let pause = Duration::from_millis(50);
+        cx.background_executor().timer(pause).await;
+    }
+    assert_eq!(heard.len(), count, "{heard:#?}");
+    heard
+}
+
+/// The changes of single nodes, and the size of an element.
+async fn follow(view: &Entity<Workbench>, cx: &mut AsyncApp) {
+    in_page(
+        view,
+        cx,
+        "var top1 = document.getElementById('top');
+         top1.style.cssText = 'width:200px;height:50px;padding:10px;margin:5px;border:0'",
+    )
+    .await;
+    let document = cdp(view, cx, 1, "DOM.getDocument", json!({"depth":-1})).await;
+    let body = &document["reply"]["result"]["root"]["children"][1]["children"][1];
+    let children = body["children"].as_array().unwrap();
+    let (body_id, note) = (&body["nodeId"], &children[0]["nodeId"]);
+    let (heading, form) = (&children[1], &children[2]);
+    let bold = &heading["children"][1]["children"][0]["nodeId"];
+
+    in_page(
+        view,
+        cx,
+        "top1.className = 'big'; top1.removeAttribute('style'); top1.children[0].firstChild.data = 'small'",
+    )
+    .await;
+    let heading_id = &heading["nodeId"];
+    assert_eq!(
+        changes(view, cx, 3).await,
+        [
+            json!({"method":"DOM.attributeModified","params":{"nodeId":heading_id,"name":"class","value":"big"}}),
+            json!({"method":"DOM.attributeRemoved","params":{"nodeId":heading_id,"name":"style"}}),
+            json!({"method":"DOM.characterDataModified","params":{"nodeId":bold,"characterData":"small"}}),
+        ]
+    );
+    // A node that moves leaves its place first, and a new one is described.
+    in_page(
+        view,
+        cx,
+        "document.forms[0].remove(); document.body.prepend(top1);
+         var added = document.createElement('p'); added.textContent = 'new'; top1.after(added)",
+    )
+    .await;
+    let heard = changes(view, cx, 4).await;
+    let gone = |node: &Value| json!({"method":"DOM.childNodeRemoved","params":{"parentNodeId":body_id,"nodeId":node}});
+    assert_eq!(heard[0], gone(&form["nodeId"]));
+    assert_eq!(heard[1], gone(heading_id));
+    assert_eq!(heard[2]["method"], "DOM.childNodeInserted");
+    assert_eq!(heard[2]["params"]["previousNodeId"], 0);
+    assert_eq!(heard[2]["params"]["node"]["nodeId"], *heading_id);
+    assert_eq!(heard[2]["params"]["node"]["childNodeCount"], 3);
+    let new = &heard[3]["params"];
+    assert_eq!(new["previousNodeId"], *heading_id);
+    assert_eq!(new["node"]["children"][0]["nodeValue"], "new");
+    // Its children were not sent this time, so only their number is news.
+    in_page(view, cx, "top1.append('more')").await;
+    assert_eq!(
+        changes(view, cx, 1).await,
+        [
+            json!({"method":"DOM.childNodeCountUpdated","params":{"nodeId":heading_id,"childNodeCount":4}})
+        ]
+    );
+
+    in_page(
+        view,
+        cx,
+        "top1.style.cssText = 'width:200px;height:50px;padding:10px;margin:5px;border:0'",
+    )
+    .await;
+    changes(view, cx, 1).await;
+    let node = json!({"nodeId":heading_id});
+    let measured = cdp(view, cx, 1, "DOM.getBoxModel", node.clone()).await;
+    let model = &measured["reply"]["result"]["model"];
+    assert_eq!(model["width"], 220, "{measured}");
+    assert_eq!(model["height"], 70);
+    let side = |quad: &Value| quad[2].as_f64().unwrap() - quad[0].as_f64().unwrap();
+    assert_eq!(side(&model["content"]), 200.);
+    assert_eq!(side(&model["margin"]), 230.);
+    let areas = cdp(view, cx, 1, "DOM.getContentQuads", node).await;
+    let areas = areas["reply"]["result"]["quads"].as_array().unwrap();
+    assert_eq!((areas.len(), side(&areas[0])), (1, 220.));
+    let nothing = cdp(view, cx, 1, "DOM.getBoxModel", json!({"nodeId":note})).await;
+    assert_eq!(
+        nothing["reply"]["error"]["message"],
+        "Could not compute box model."
+    );
+    let removed = json!({"nodeId":form["nodeId"]});
+    let removed = cdp(view, cx, 1, "DOM.getBoxModel", removed).await;
+    let message = removed["reply"]["error"]["message"].as_str().unwrap();
+    assert!(message.contains("Could not find node"), "{removed}");
+
+    // Nothing more comes after the session stops to listen.
+    cdp(view, cx, 1, "DOM.disable", json!({})).await;
+    in_page(view, cx, "top1.className = 'silent'").await;
+    let pause = Duration::from_millis(300);
+    cx.background_executor().timer(pause).await;
+    changes(view, cx, 0).await;
+}
+
 // The tab shows the hostile page. Session 0 was approved for a blank page.
 async fn inspect(view: &Entity<Workbench>, cx: &mut AsyncApp) {
     let refused = cdp(view, cx, 0, "DOM.getDocument", json!({})).await;
@@ -277,6 +402,7 @@ pub(super) async fn exercise(
         .title()
         == "Hostile page");
     inspect(view, cx).await;
+    follow(view, cx).await;
     let closed = extension(view, cx, json!(["close", 0])).await;
     assert_eq!(closed["tabs"], json!([]), "{closed}");
     assert!(
@@ -329,6 +455,6 @@ pub(super) async fn exercise(
         .title()
         == "Second page");
     println!(
-        "Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection, session events, disposal and links to this computer."
+        "Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection and changes, measured elements, session events, disposal and links to this computer."
     );
 }

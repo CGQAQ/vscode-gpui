@@ -749,7 +749,7 @@ mod native {
         }
         /// The selected text, or some of it.
         pub fn selected(&self) -> Work<String> {
-            let text = self.inspect("String(getSelection()).slice(0, 4096)".into());
+            let text = self.inspect("String(getSelection()).slice(0, 4096)".into(), None);
             Box::pin(async move { text?.await })
         }
         /// The developer tools have a window of their own, which stays open.
@@ -782,11 +782,14 @@ mod native {
             Ok(())
         }
         /// Run one of our own scripts away from the page's scripts. The world
-        /// keeps its state until the tab loads another document.
+        /// keeps its state until the tab loads another document. With
+        /// `measures` the script finds a node, and the answer is its boxes or
+        /// the areas of its content.
         #[cfg(windows)]
         pub fn inspect(
             &self,
             script: String,
+            measures: Option<bool>,
         ) -> Result<impl Future<Output = Result<String>> + use<>> {
             let view = self.view.webview();
             Ok(async move {
@@ -802,19 +805,37 @@ mod native {
                     "Runtime.evaluate",
                     json!({
                         "expression":script,"contextId":world["executionContextId"],
-                        "returnByValue":true,"timeout":3000
+                        "returnByValue":measures.is_none(),"awaitPromise":true,"timeout":3000
                     }),
                 )
                 .await?;
-                let text = reply["result"]["value"].as_str();
-                Ok(text.context("The page could not be inspected")?.to_owned())
+                let result = &reply["result"];
+                let (Some(quads), Some(id)) = (measures, result["objectId"].as_str()) else {
+                    let text = result["value"].as_str();
+                    return Ok(text.context("The page could not be inspected")?.to_owned());
+                };
+                // The script gave the node itself, and the browser knows its size.
+                let object = json!({"objectId":id});
+                let method = match quads {
+                    true => "DOM.getContentQuads",
+                    false => "DOM.getBoxModel",
+                };
+                let measured = edge::ask(&view, method, object.clone()).await;
+                edge::tell(&view, "Runtime.releaseObject", &object)?;
+                Ok(match measured {
+                    Ok(value) => json!({"value":value}),
+                    Err(_) => json!({"error":if quads { "quads" } else { "box" }}),
+                }
+                .to_string())
             })
         }
         #[cfg(target_os = "macos")]
         pub fn inspect(
             &self,
             script: String,
+            measures: Option<bool>,
         ) -> Result<impl Future<Output = Result<String>> + use<>> {
+            ensure!(measures.is_none(), "Measuring a node requires Windows");
             let main = MainThreadMarker::new().context("Expected the UI thread")?;
             let (tx, rx) = async_channel::bounded(1);
             let done = block2::RcBlock::new(move |value: *mut AnyObject, _: *mut NSError| {

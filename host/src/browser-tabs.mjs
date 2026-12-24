@@ -2,7 +2,7 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { match } from 'vs/base/common/glob.js';
 import { URI } from 'vs/base/common/uri.js';
 import { CDPErrorCode } from 'vs/platform/browserView/common/cdp/types.js';
-import { handleDom, isDomMethod } from './browser-dom.mjs';
+import { forgetDom, handleDom, isDomMethod } from './browser-dom.mjs';
 import { targetColumn } from './tabs.mjs';
 
 function browserUrl(value) {
@@ -100,7 +100,7 @@ async function handleMessage(session, { method, params = {}, sessionId }, reques
 export function createBrowserTabs({ ext, request }) {
   const api = ext.ExtHostBrowsers;
   const tabs = new Map(), sessions = new Map(), retired = new Set();
-  let active, sequence = 0, stopped = false;
+  let active, sequence = 0, attached = 0, stopped = false;
 
   function requireTab(id) {
     const tab = tabs.get(id);
@@ -112,6 +112,7 @@ export function createBrowserTabs({ ext, request }) {
     const session = sessions.get(id);
     if (!session) return;
     sessions.delete(id);
+    if (tabs.get(session.tab.dto.id) === session.tab) forgetDom(session, request);
     session.source.dispose(true);
     return api.$onCDPSessionClosed(id);
   }
@@ -225,7 +226,7 @@ export function createBrowserTabs({ ext, request }) {
         }
         // A navigation cancels the approval, so this is the address the user saw.
         sessions.set(sessionId, {
-          tab, origin: new URL(tab.dto.url).origin, pageEvents: false,
+          tab, number: ++attached, origin: new URL(tab.dto.url).origin, pageEvents: false,
           dom: { events: false, whitespace: false }, source: new CancellationTokenSource(),
         });
       },
@@ -234,10 +235,13 @@ export function createBrowserTabs({ ext, request }) {
         const session = sessions.get(sessionId);
         if (!session) throw new Error('Session is closed');
         if (!Number.isSafeInteger(message?.id)) throw new Error('Expected an integer CDP request ID');
-        const { events = [], ...response } = await handleMessage(session, message, request);
+        const { events = [], after, ...response } = await handleMessage(session, message, request);
         if (sessions.get(sessionId) !== session) throw new Error('Session is closed');
         for (const event of events) await api.$onCDPSessionMessage(sessionId, event);
         await api.$onCDPSessionMessage(sessionId, { id: message.id, ...response });
+        after?.(async event => {
+          if (sessions.get(sessionId) === session) await api.$onCDPSessionMessage(sessionId, event);
+        }).catch(() => {});
       },
     },
     async shutdown() {

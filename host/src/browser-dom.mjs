@@ -12,6 +12,8 @@ const METHODS = {
   'DOM.getOuterHTML': ['nodeId', 'backendNodeId'],
   'DOM.querySelector': ['nodeId', 'selector'],
   'DOM.querySelectorAll': ['nodeId', 'selector'],
+  'DOM.getBoxModel': ['nodeId', 'backendNodeId'],
+  'DOM.getContentQuads': ['nodeId', 'backendNodeId'],
 };
 
 const REASONS = {
@@ -21,12 +23,52 @@ const REASONS = {
   kind: 'Node is not an Element',
   selector: 'DOM Error while querying',
   large: 'The page content is too large. Request a smaller depth or a more specific node.',
+  box: 'Could not compute box model.', quads: 'Could not compute content quads.',
 };
 
 const integer = (value, min) => Number.isInteger(value) && value >= min && value < 2 ** 31;
 
 export function isDomMethod(method) {
   return Object.hasOwn(METHODS, method);
+}
+
+const ask = (session, query, request) => request({
+  type: 'browserTab', op: 'inspect', id: session.tab.dto.id, origin: session.origin, query,
+}, session.source.token);
+
+/** The page stops noting changes for this session. */
+export function forgetDom(session, request) {
+  const { document } = session.dom;
+  session.dom.turn = undefined;
+  // The answer to this comes after the session ends, so nobody waits for it.
+  if (document) void request({
+    type: 'browserTab', op: 'inspect', id: session.tab.dto.id, origin: session.origin,
+    query: { op: 'unwatch', document, session: session.number },
+  }).catch(() => {});
+}
+
+// Sends changes as long as the session has this document. The page answers
+// when something changed, and with nothing after a while.
+async function follow(session, request, send) {
+  const { dom } = session, turn = dom.turn = {}, { document } = dom;
+  const goes = () => dom.turn === turn && session.dom === dom && !session.source.token.isCancellationRequested;
+  while (goes()) {
+    const reply = await ask(session, { op: 'changes', document, session: session.number }, request);
+    if (!goes()) return;
+    if (!reply.ok || !reply.value) {
+      // The page is busy, or another one comes.
+      await new Promise(resolve => setTimeout(resolve, 1000).unref());
+      continue;
+    }
+    const { value, error } = reply.value;
+    if (error === 'large') {
+      // Too much changed to tell. The client asks for all of it again.
+      dom.turn = dom.document = undefined;
+      return send({ method: 'DOM.documentUpdated', params: {} });
+    }
+    if (error || !Array.isArray(value)) return;
+    for (const event of value) if (goes()) await send(event);
+  }
 }
 
 export async function handleDom(session, method, params, { request, failure, invalid }) {
@@ -45,24 +87,23 @@ export async function handleDom(session, method, params, { request, failure, inv
   }
   if (method === 'DOM.disable') {
     if (!session.dom.events) return failure(CDPErrorCode.ServerError, "DOM agent hasn't been enabled");
+    forgetDom(session, request);
     session.dom = { events: false, whitespace: false };
     return { result: {} };
   }
 
-  const { whitespace } = session.dom;
+  const { whitespace } = session.dom, own = session.number;
   const query = async fields => {
-    const reply = await request({
-      type: 'browserTab', op: 'inspect', id: session.tab.dto.id, origin: session.origin, query: fields,
-    }, session.source.token);
+    const reply = await ask(session, fields, request);
     return reply.ok && reply.value ? reply.value : { error: 'failed' };
   };
 
   if (method === 'DOM.getDocument') {
-    const { value, error } = await query({ op: 'document', depth: depth ?? 2, whitespace });
+    const { value, error } = await query({ op: 'document', depth: depth ?? 2, whitespace, session: own });
     if (error) return unavailable(error);
     // Chromium also starts sending document updates after this request.
     Object.assign(session.dom, { events: true, document: value.token });
-    return { result: { root: value.root } };
+    return { result: { root: value.root }, after: send => follow(session, request, send) };
   }
 
   const either = METHODS[method].includes('backendNodeId');
@@ -79,18 +120,21 @@ export async function handleDom(session, method, params, { request, failure, inv
   };
   switch (method) {
     case 'DOM.requestChildNodes':
-      return send({ op: 'children', depth: depth ?? 1, whitespace }, nodes => ({
+      return send({ op: 'children', depth: depth ?? 1, whitespace, session: own }, nodes => ({
         events: nodes ? [{ method: 'DOM.setChildNodes', params: { parentId: node, nodes } }] : [], result: {},
       }));
     case 'DOM.describeNode':
-      return send({ op: 'describe', depth: depth ?? 0, whitespace }, value => ({ result: { node: value } }));
+      return send({ op: 'describe', depth: depth ?? 0, whitespace, session: own }, value => ({ result: { node: value } }));
     case 'DOM.getAttributes':
       return send({ op: 'attributes' }, attributes => ({ result: { attributes } }));
     case 'DOM.getOuterHTML':
       return send({ op: 'html' }, outerHTML => ({ result: { outerHTML } }));
+    case 'DOM.getBoxModel':
+    case 'DOM.getContentQuads':
+      return send({ op: 'measure', quads: method === 'DOM.getContentQuads' }, result => ({ result }));
     case 'DOM.querySelector':
-      return send({ op: 'select', selector, all: false }, ([id = 0]) => ({ result: { nodeId: id } }));
+      return send({ op: 'select', selector, all: false, session: own }, ([id = 0]) => ({ result: { nodeId: id } }));
     default:
-      return send({ op: 'select', selector, all: true }, nodeIds => ({ result: { nodeIds } }));
+      return send({ op: 'select', selector, all: true, session: own }, nodeIds => ({ result: { nodeIds } }));
   }
 }

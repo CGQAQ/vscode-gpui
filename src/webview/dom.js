@@ -22,7 +22,7 @@
   const key = Symbol.for('code-gpui.dom');
   const state = window[key] ??= {
     token: Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(36)).join('-'),
-    last: 0, ids: new WeakMap(), nodes: new Map(),
+    last: 0, ids: new WeakMap(), nodes: new Map(), watches: new Map(),
   };
 
   function idOf(node) {
@@ -49,14 +49,150 @@
   const isElement = node => nodeType(node) === Node.ELEMENT_NODE;
   const isParent = node => [Node.ELEMENT_NODE, Node.DOCUMENT_NODE].includes(nodeType(node));
 
-  function* children(node) {
-    for (let child = firstChild(node); child; child = nextSibling(child)) {
-      const blank = nodeType(child) === Node.TEXT_NODE && !/[^\t\n\f\r ]/.test(nodeValue(child));
-      if (request.whitespace || !blank) yield child;
+  // What one session was told about the page. It hears of changes to these
+  // nodes only: their attributes and text, the number of their children, and
+  // the children themselves once it has them.
+  class Watch {
+    known = new WeakSet();
+    pairs = new WeakMap();
+    counts = new WeakMap();
+    children = new WeakMap();
+    parents = new Set();
+    elements = new Set();
+    texts = new Set();
+
+    constructor(whitespace) {
+      this.whitespace = whitespace;
+      this.observer = new MutationObserver(records => this.note(records));
+      this.observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    }
+
+    /** Only which nodes changed. What they are like is read when it is sent. */
+    note(records) {
+      for (const { type, target } of records) {
+        if (type === 'childList') this.parents.add(target);
+        else if (type === 'attributes') this.elements.add(target);
+        else {
+          this.texts.add(target);
+          // Text that is blank is left out, so it can come and go.
+          const parent = parentNode(target);
+          if (parent) this.parents.add(parent);
+        }
+      }
+      if (this.ready) this.timer ??= setTimeout(() => this.ready?.(), 50);
+    }
+
+    get changed() {
+      return this.parents.size + this.elements.size + this.texts.size > 0;
+    }
+
+    learn(node, list) {
+      this.known.add(node);
+      if (isElement(node)) this.pairs.set(node, new Map(pairsOf(node)));
+      if (list) this.children.set(node, list);
+      if (isParent(node)) this.counts.set(node, list?.length ?? [...children(node)].length);
+    }
+
+    forget(node) {
+      const list = this.children.get(node) ?? [];
+      this.known.delete(node);
+      this.children.delete(node);
+      list.forEach(child => this.forget(child));
+    }
+
+    /** The events for everything that changed since the last time. */
+    take() {
+      const events = [], moved = [];
+      const add = (method, params) => events.push({ method: 'DOM.' + method, params });
+      const { parents, elements, texts } = this;
+      Object.assign(this, { parents: new Set(), elements: new Set(), texts: new Set() });
+      // A node that moved has to leave its old place first.
+      for (const parent of parents) {
+        if (!this.known.has(parent) || !isConnected(parent)) continue;
+        const now = [...children(parent)], old = this.children.get(parent);
+        if (!old) {
+          if (this.counts.get(parent) !== now.length) add('childNodeCountUpdated', { nodeId: idOf(parent), childNodeCount: now.length });
+          this.counts.set(parent, now.length);
+          continue;
+        }
+        const stays = new Set(now);
+        const shown = old.filter(child => stays.has(child));
+        for (const child of old) if (!stays.has(child)) this.leave(parent, child, add);
+        moved.push([parent, now, shown]);
+      }
+      for (const element of elements) {
+        const old = this.known.has(element) && isConnected(element) && this.pairs.get(element);
+        if (!old) continue;
+        const now = new Map(pairsOf(element)), nodeId = idOf(element);
+        for (const [name, value] of now) if (old.get(name) !== value) add('attributeModified', { nodeId, name: text(name), value: text(value) });
+        for (const name of old.keys()) if (!now.has(name)) add('attributeRemoved', { nodeId, name: text(name) });
+        this.pairs.set(element, now);
+      }
+      for (const node of texts) {
+        if (this.known.has(node) && isConnected(node)) add('characterDataModified', { nodeId: idOf(node), characterData: text(nodeValue(node)) });
+      }
+      for (const [parent, now, shown] of moved) {
+        const parentNodeId = idOf(parent);
+        for (const [at, child] of now.entries()) {
+          if (shown[at] === child) continue;
+          const before = shown.indexOf(child, at);
+          if (before >= 0) {
+            this.leave(parent, child, add);
+            shown.splice(before, 1);
+          }
+          shown.splice(at, 0, child);
+          const previousNodeId = at ? idOf(now[at - 1]) : 0;
+          add('childNodeInserted', { parentNodeId, previousNodeId, node: describe(child, 0) });
+        }
+        this.children.set(parent, now);
+        this.counts.set(parent, now.length);
+      }
+      if (events.length > MAX_NODES) refuse('large');
+      return events;
+    }
+
+    leave(parent, child, add) {
+      this.forget(child);
+      add('childNodeRemoved', { parentNodeId: idOf(parent), nodeId: idOf(child) });
+    }
+
+    /** Ends with the next change or after a while. Tells whether nobody else waits since then. */
+    wait() {
+      this.ready?.(false);
+      return new Promise(resolve => {
+        const end = setTimeout(() => this.ready?.(), request.patience);
+        this.ready = (last = true) => {
+          clearTimeout(end);
+          clearTimeout(this.timer);
+          this.ready = this.timer = undefined;
+          resolve(last);
+        };
+        if (this.changed) this.timer = setTimeout(() => this.ready?.(), 0);
+      });
+    }
+
+    end() {
+      this.observer.disconnect();
+      this.ready?.();
     }
   }
 
-  const pairs = node => Array.from(attributes(node), ({ name, value }) => [text(name), text(value)]).flat();
+  function unwatch(session) {
+    state.watches.get(session)?.end();
+    state.watches.delete(session);
+  }
+  const watch = () => state.watches.get(request.session);
+
+  function* children(node) {
+    const whitespace = request.whitespace ?? watch()?.whitespace;
+    for (let child = firstChild(node); child; child = nextSibling(child)) {
+      const blank = nodeType(child) === Node.TEXT_NODE && !/[^\t\n\f\r ]/.test(nodeValue(child));
+      if (whitespace || !blank) yield child;
+    }
+  }
+
+  const pairsOf = node => Array.from(attributes(node), ({ name, value }) => [name, value]);
+  const pairs = node => pairsOf(node).flat().map(text);
 
   function describe(node, depth, parentId) {
     if (++nodes > MAX_NODES) refuse('large');
@@ -76,12 +212,17 @@
       });
     }
     if (type === Node.DOCUMENT_TYPE_NODE) Object.assign(result, { publicId: node.publicId, systemId: node.systemId });
-    if (!isParent(node)) return result;
+    if (!isParent(node)) {
+      watch()?.learn(node);
+      return result;
+    }
     const list = [...children(node)];
     result.childNodeCount = list.length;
     // Like Chromium, include a lone text child without counting it as a level.
     const lone = request.op !== 'describe' && list.length === 1 && nodeType(list[0]) === Node.TEXT_NODE;
-    if (depth > 0 || lone) result.children = list.map(child => describe(child, depth - 1, id));
+    const whole = depth > 0 || lone;
+    watch()?.learn(node, whole ? list : undefined);
+    if (whole) result.children = list.map(child => describe(child, depth - 1, id));
     return result;
   }
 
@@ -103,14 +244,22 @@
 
   function run() {
     if (location.origin !== request.origin) refuse('origin');
-    if (request.op === 'document') return { token: state.token, root: describe(document, levels()) };
+    if (request.op === 'document') {
+      unwatch(request.session);
+      if (request.session) state.watches.set(request.session, new Watch(request.whitespace));
+      return { token: state.token, root: describe(document, levels()) };
+    }
     if (request.document !== state.token) refuse('stale');
+    if (request.op === 'unwatch') return unwatch(request.session);
     const node = find(request.node);
     switch (request.op) {
       case 'describe': return describe(node, levels());
-      case 'children':
+      case 'children': {
         if (!isParent(node)) return null;
-        return [...children(node)].map(child => describe(child, levels() - 1, request.node));
+        const list = [...children(node)];
+        watch()?.learn(node, list);
+        return list.map(child => describe(child, levels() - 1, request.node));
+      }
       case 'attributes':
         if (!isElement(node)) refuse('kind');
         return pairs(node);
@@ -120,18 +269,40 @@
         const query = reader(node === document ? Document : Element)('querySelectorAll');
         let found;
         try { found = query(node, request.selector); } catch { refuse('selector'); }
-        if (!request.all) return found.length ? [idOf(found[0])] : [];
+        found = Array.from(request.all ? found : [...found].slice(0, 1));
         if (found.length > MAX_NODES) refuse('large');
-        return Array.from(found, idOf);
+        // What the session knows of a node already stays as it is.
+        for (const one of found) if (!watch()?.known.has(one)) watch()?.learn(one);
+        return found.map(idOf);
       }
+      // The browser itself measures the node.
+      case 'measure': return node;
       default: return refuse('kind');
     }
   }
 
-  try {
-    return JSON.stringify({ value: run() });
-  } catch (error) {
-    // Deeply nested documents can exhaust the stack before the node limit.
-    return JSON.stringify({ error: error.reason ?? (error instanceof RangeError ? 'large' : 'failed') });
-  }
+  const answer = work => {
+    try {
+      const value = work();
+      return value instanceof Node ? value : JSON.stringify({ value: value ?? null });
+    } catch (error) {
+      // Deeply nested documents can exhaust the stack before the node limit.
+      return JSON.stringify({ error: error.reason ?? (error instanceof RangeError ? 'large' : 'failed') });
+    }
+  };
+  if (request.op !== 'changes') return answer(run);
+  const changes = () => {
+    if (location.origin !== request.origin) refuse('origin');
+    if (request.document !== state.token || !watch()) refuse('stale');
+    try {
+      return watch().take();
+    } catch (error) {
+      // Someone who can't follow has to look at all of it again.
+      unwatch(request.session);
+      throw error;
+    }
+  };
+  // Without patience, whoever asks waits instead.
+  const waits = request.patience && request.document === state.token && watch();
+  return waits ? watch().wait().then(last => answer(last ? changes : () => [])) : answer(changes);
 })

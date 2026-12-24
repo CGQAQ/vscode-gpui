@@ -7,25 +7,35 @@ use serde_json::{Value, json};
 const SCRIPT: &str = include_str!("dom.js");
 const MAX_SELECTOR: usize = 16 * 1024;
 const MAX_REPLY: usize = 32 * 1024 * 1024;
+/// How long a page waits for changes before it says that there are none.
+pub const PATIENCE: std::time::Duration = match cfg!(windows) {
+    true => std::time::Duration::from_secs(20),
+    // The answer of WebKit can't wait.
+    false => std::time::Duration::ZERO,
+};
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum DomQuery {
+    /// A `session` that is not zero can ask for changes of what it was told.
     Document {
         depth: i32,
         whitespace: bool,
+        session: u32,
     },
     Describe {
         document: String,
         node: u32,
         depth: i32,
         whitespace: bool,
+        session: u32,
     },
     Children {
         document: String,
         node: u32,
         depth: i32,
         whitespace: bool,
+        session: u32,
     },
     Attributes {
         document: String,
@@ -40,6 +50,22 @@ pub enum DomQuery {
         node: u32,
         selector: String,
         all: bool,
+        session: u32,
+    },
+    /// Waits for the next changes.
+    Changes {
+        document: String,
+        session: u32,
+    },
+    Unwatch {
+        document: String,
+        session: u32,
+    },
+    /// The boxes of a node, or only the areas of its content.
+    Measure {
+        document: String,
+        node: u32,
+        quads: bool,
     },
 }
 
@@ -51,6 +77,9 @@ impl DomQuery {
         }
         let mut request = serde_json::to_value(self)?;
         request["origin"] = origin.into();
+        if matches!(self, Self::Changes { .. }) {
+            request["patience"] = (PATIENCE.as_millis() as u64).into();
+        }
         Ok(format!("{}({request})", SCRIPT.trim_end()))
     }
 }
@@ -80,7 +109,7 @@ mod tests {
     #[test]
     fn selectors_reach_the_fixed_script_as_data() {
         let query: DomQuery = serde_json::from_value(json!({
-            "op":"select","document":"a-1","node":3,"selector":"\"})+alert(1)//\u{2028}</script>","all":true
+            "op":"select","document":"a-1","node":3,"selector":"\"})+alert(1)//\u{2028}</script>","all":true,"session":2
         }))
         .unwrap();
         let script = query.script("https://example.org").unwrap();
@@ -92,7 +121,8 @@ mod tests {
         assert_eq!(
             serde_json::from_str::<Value>(request).unwrap(),
             json!({
-                "op":"select","document":"a-1","node":3,"all":true,"origin":"https://example.org",
+                "op":"select","document":"a-1","node":3,"all":true,"session":2,
+                "origin":"https://example.org",
                 "selector":"\"})+alert(1)//\u{2028}</script>"
             })
         );
@@ -101,6 +131,7 @@ mod tests {
             node: 1,
             selector: "a".repeat(MAX_SELECTOR + 1),
             all: false,
+            session: 0,
         };
         assert!(long.script("null").is_err());
         for unknown in [
@@ -109,6 +140,22 @@ mod tests {
         ] {
             assert!(serde_json::from_value::<DomQuery>(unknown).is_err());
         }
+    }
+
+    #[test]
+    fn only_a_page_that_can_wait_does() {
+        let query = DomQuery::Changes {
+            document: "a".into(),
+            session: 1,
+        };
+        let script = query.script("null").unwrap();
+        let patience = if cfg!(windows) { 20_000 } else { 0 };
+        assert!(script.contains(&format!(r#""patience":{patience}"#)));
+        let query = DomQuery::Unwatch {
+            document: "a".into(),
+            session: 1,
+        };
+        assert!(!query.script("null").unwrap().contains(r#""patience""#));
     }
 
     #[test]

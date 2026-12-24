@@ -2,8 +2,8 @@
 //! metadata but must ask separately before opening a URL or attaching.
 use super::*;
 use crate::webview::{
-    Ask, Browser, DomQuery, Failure, Files, News, Phase, Reporter, Start, Trust, browser_url,
-    dom_reply, now, page_origin,
+    Ask, Browser, DomQuery, Failure, Files, News, PATIENCE, Phase, Reporter, Start, Trust,
+    browser_url, dom_reply, now, page_origin,
 };
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, FutureExt};
@@ -894,7 +894,7 @@ impl Workbench {
                 .filter(|origin| origin != "null")
                 .unwrap_or_else(|| "a blank page".to_owned());
             format!(
-                "{url}\n\nThis session can read the page’s HTML while the tab stays on {site}. Until it closes, it can also read the tab’s title and URL, receive navigation events, reload the tab and bring it to the front."
+                "{url}\n\nThis session can read the page’s HTML, follow its changes and measure its elements while the tab stays on {site}. Until it closes, it can also read the tab’s title and URL, receive navigation events, reload the tab and bring it to the front."
             )
         } else {
             url.clone()
@@ -941,16 +941,31 @@ impl Workbench {
         let reply = self
             .browser_page(id)
             .filter(|page| page.approved.contains(origin))
-            .and_then(|page| page.browser.inspect(query.script(origin).ok()?).ok());
+            .and_then(|page| {
+                let measures = match query {
+                    DomQuery::Measure { quads, .. } => Some(*quads),
+                    _ => None,
+                };
+                let script = query.script(origin).ok()?;
+                page.browser.inspect(script, measures).ok()
+            });
         let Some(reply) = reply else {
             self.reply(request, false, Value::Null);
             return;
         };
         let sender = self.host.as_ref().unwrap().sender.clone();
         let executor = cx.background_executor().clone();
+        let follows = matches!(query, DomQuery::Changes { .. });
+        let mut patience = Duration::from_secs(5);
+        if follows {
+            patience += PATIENCE;
+        }
         cx.spawn(async move |this, cx| {
+            if follows && PATIENCE.is_zero() {
+                executor.timer(Duration::from_millis(500)).await;
+            }
             let reply = reply
-                .with_timeout(Duration::from_secs(5), &executor)
+                .with_timeout(patience, &executor)
                 .await
                 .ok()
                 .and_then(Result::ok)

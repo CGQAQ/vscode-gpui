@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.512.0
+
+An extension that you let inspect a browser tab now hears of changes to single elements, their attributes and text. It can also measure an element, on Windows. The question before that says so.
+
 ## 0.511.0
 
 See a web page as a phone or tablet shows it. Choose **Device Emulation** in the menu of a browser tab, then a device or your own size, scale and number of dots. **Mobile Emulation** turns the mouse into a finger. This works on Windows.

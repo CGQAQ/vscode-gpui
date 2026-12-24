@@ -267,7 +267,9 @@ test('DOM requests become typed queries for the approved site', async t => {
   };
   const query = async (method, params, expected, value, ok = true) => {
     call('send', session, { id: ++id, method, params });
-    const { requestId, ...request } = await action('inspect');
+    let { requestId, ...request } = await action('inspect');
+    // The session also waits for changes, which another test looks at.
+    while (['changes', 'unwatch'].includes(request.query.op)) ({ requestId, ...request } = await action('inspect'));
     assert.deepEqual(request, {
       type: 'browserTab', op: 'inspect', id: first.id, origin: 'https://example.invalid', query: expected,
     });
@@ -280,30 +282,32 @@ test('DOM requests become typed queries for the approved site', async t => {
   assert.deepEqual((await local('DOM.getAttributes', { nodeId: 1 })).error, stale);
   assert.deepEqual((await local('DOM.disable')).error, { code: -32000, message: "DOM agent hasn't been enabled" });
   const root = { nodeId: 1, nodeName: '#document' };
-  const document = { op: 'document', depth: 2, whitespace: false };
+  const document = { op: 'document', depth: 2, whitespace: false, session: 1 };
   assert.deepEqual((await query('DOM.getDocument', undefined, document, { value: { token: 'one', root } })).result, { root });
   const node = { document: 'one', node: 4 };
   const child = { nodeId: 5, parentId: 4 };
   const pushed = await query('DOM.requestChildNodes', { nodeId: 4 },
-    { ...node, op: 'children', depth: 1, whitespace: false }, { value: [child] });
+    { ...node, op: 'children', depth: 1, whitespace: false, session: 1 }, { value: [child] });
   assert.deepEqual(pushed.result, {});
   assert.deepEqual(pushed.events.map(event => event[2]), [
     { method: 'DOM.setChildNodes', params: { parentId: 4, nodes: [child] } }, { id, result: {} },
   ]);
   const text = await query('DOM.requestChildNodes', { nodeId: 4, depth: -1, pierce: false },
-    { ...node, op: 'children', depth: -1, whitespace: false }, { value: null });
+    { ...node, op: 'children', depth: -1, whitespace: false, session: 1 }, { value: null });
   assert.equal(text.events.length, 1);
   for (const [method, params, expected, value, result] of [
-    ['DOM.describeNode', { backendNodeId: 4 }, { op: 'describe', depth: 0, whitespace: false }, child, { node: child }],
+    ['DOM.describeNode', { backendNodeId: 4 }, { op: 'describe', depth: 0, whitespace: false, session: 1 }, child, { node: child }],
     ['DOM.getAttributes', { nodeId: 4 }, { op: 'attributes' }, ['id', 'a'], { attributes: ['id', 'a'] }],
     ['DOM.getOuterHTML', { nodeId: 4 }, { op: 'html' }, '<b></b>', { outerHTML: '<b></b>' }],
-    ['DOM.querySelector', { nodeId: 4, selector: 'b' }, { op: 'select', selector: 'b', all: false }, [7], { nodeId: 7 }],
-    ['DOM.querySelector', { nodeId: 4, selector: 'i' }, { op: 'select', selector: 'i', all: false }, [], { nodeId: 0 }],
-    ['DOM.querySelectorAll', { nodeId: 4, selector: '*' }, { op: 'select', selector: '*', all: true }, [7, 8], { nodeIds: [7, 8] }],
+    ['DOM.querySelector', { nodeId: 4, selector: 'b' }, { op: 'select', selector: 'b', all: false, session: 1 }, [7], { nodeId: 7 }],
+    ['DOM.querySelector', { nodeId: 4, selector: 'i' }, { op: 'select', selector: 'i', all: false, session: 1 }, [], { nodeId: 0 }],
+    ['DOM.getBoxModel', { nodeId: 4 }, { op: 'measure', quads: false }, { model: { width: 9 } }, { model: { width: 9 } }],
+    ['DOM.getContentQuads', { backendNodeId: 4 }, { op: 'measure', quads: true }, { quads: [] }, { quads: [] }],
+    ['DOM.querySelectorAll', { nodeId: 4, selector: '*' }, { op: 'select', selector: '*', all: true, session: 1 }, [7, 8], { nodeIds: [7, 8] }],
   ]) assert.deepEqual((await query(method, params, { ...node, ...expected }, { value })).result, result, method);
   for (const [reason, message] of [
     ['node', /Could not find node/], ['stale', /requested first/], ['origin', /Start a new session/],
-    ['kind', /not an Element/], ['large', /too large/], ['private-credential', /could not be inspected/],
+    ['kind', /not an Element/], ['box', /box model/], ['quads', /content quads/], ['large', /too large/], ['private-credential', /could not be inspected/],
     ['constructor', /could not be inspected/],
   ]) {
     const { error } = await query('DOM.getAttributes', { nodeId: 4 }, { ...node, op: 'attributes' }, { error: reason });
@@ -312,10 +316,54 @@ test('DOM requests become typed queries for the approved site', async t => {
   }
   assert.match((await query('DOM.getOuterHTML', { nodeId: 4 }, { ...node, op: 'html' }, undefined, false)).error.message, /could not/);
   assert.deepEqual((await local('DOM.enable', { includeWhitespace: 'all' })).result, {});
-  await query('DOM.getDocument', { depth: -1 }, { op: 'document', depth: -1, whitespace: true }, { value: { token: 'two', root } });
+  await query('DOM.getDocument', { depth: -1 }, { op: 'document', depth: -1, whitespace: true, session: 1 }, { value: { token: 'two', root } });
   await query('DOM.getAttributes', { nodeId: 4 }, { ...node, document: 'two', op: 'attributes' }, { value: [] });
   assert.deepEqual((await local('DOM.disable')).result, {});
+  assert.deepEqual((await action('inspect')).query, { op: 'unwatch', document: 'two', session: 1 });
   assert.deepEqual((await local('DOM.getOuterHTML', { nodeId: 4 })).error, stale);
+  await stop();
+});
+
+test('a session hears of changes until it stops or the document goes', async t => {
+  const { h, call, run, sync, action, attach, send, stop } = await setup(t);
+  sync([first], first.id);
+  await attach(0, first.id);
+  const session = await attach(0, first.id);
+  const start = async token => {
+    call('send', session, { id: 1, method: 'DOM.getDocument' });
+    const request = await action('inspect');
+    assert.deepEqual(request.query, { op: 'document', depth: 2, whitespace: false, session: 2 });
+    h.result(request, { value: { token, root: { nodeId: 1 } } });
+    assert.deepEqual((await h.message()).reply.result, { root: { nodeId: 1 } });
+  };
+  const changes = async document => {
+    const request = await action('inspect');
+    assert.deepEqual(request.query, { op: 'changes', document, session: 2 });
+    return request;
+  };
+  const events = async () => (await run('snapshot')).events.map(event => event[2]);
+  const event = { method: 'DOM.attributeRemoved', params: { nodeId: 3, name: 'title' } };
+  await start('one');
+  h.result(await changes('one'), { value: [event, event] });
+  // It asks again at once, also if nothing changed for a while.
+  h.result(await changes('one'), { value: [] });
+  let waiting = await changes('one');
+  assert.deepEqual(await events(), [event, event]);
+  // Another request for the document takes the place of the first.
+  await start('two');
+  const second = await changes('two');
+  h.result(waiting, { value: [event] });
+  assert.deepEqual(await events(), []);
+  // Too many changes: the client has to look at all of the page again.
+  h.result(second, { error: 'large' });
+  assert.deepEqual(await events(), [{ method: 'DOM.documentUpdated', params: {} }]);
+  assert.match((await send(session, 'DOM.getAttributes', { nodeId: 1 })).error.message, /requested first/);
+  await start('three');
+  waiting = await changes('three');
+  assert.deepEqual((await send(session, 'DOM.disable')).result, {});
+  assert.deepEqual((await action('inspect')).query, { op: 'unwatch', document: 'three', session: 2 });
+  h.result(waiting, { value: [event] });
+  assert.deepEqual(await events(), []);
   await stop();
 });
 
