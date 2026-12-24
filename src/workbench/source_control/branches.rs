@@ -101,6 +101,16 @@ fn is_current(item: &Ref, refs: &[Ref], current: Option<&str>) -> bool {
         || item.kind == Kind::Remote && own.upstream == format!("refs/remotes/{}", item.name)
 }
 
+/// What to check out for a name, and how. A branch of a remote gets a local
+/// one, unless there is one already.
+fn target(item: &Ref, refs: &[Ref]) -> (String, &'static [&'static str]) {
+    match (item.kind, follower(item, refs)) {
+        (Kind::Remote, Some(branch)) => (branch.name.clone(), &[]),
+        (Kind::Remote, None) => (item.name.clone(), &["--track"]),
+        _ => (item.name.clone(), &[]),
+    }
+}
+
 /// The local branch that follows one of a remote.
 fn follower<'a>(item: &Ref, refs: &'a [Ref]) -> Option<&'a Ref> {
     let full = format!("refs/remotes/{}", item.name);
@@ -184,14 +194,11 @@ impl Flow {
                 break row;
             }
         };
-        let (item, follower) = (&refs[row], follower(&refs[row], &refs));
-        let (target, how): (_, &[&str]) = match (item.kind, follower) {
-            _ if detached => (&item.commit, &["--detach"]),
-            (Kind::Remote, Some(branch)) => (&branch.name, &[]),
-            (Kind::Remote, None) => (&item.name, &["--track"]),
-            _ => (&item.name, &[]),
+        let item = &refs[row];
+        let (target, how) = match detached {
+            true => (item.commit.clone(), &["--detach"][..]),
+            false => target(item, &refs),
         };
-        let target = target.clone();
         if !detached && item.kind == Kind::Branch && self.is_on("pullBeforeCheckout")? {
             self.move_forward(target.clone()).await?;
         }
@@ -219,6 +226,26 @@ impl Flow {
                 Ok(())
             }
         }
+    }
+
+    /// Check out a branch or a tag that a commit has.
+    pub(super) async fn checkout_name(&mut self, name: String, kind: graph::RefKind) -> Step {
+        let kind = match kind {
+            graph::RefKind::Branch => Kind::Branch,
+            graph::RefKind::Remote => Kind::Remote,
+            _ => Kind::Tag,
+        };
+        let refs = self.refs().await?;
+        let mut all = refs.iter();
+        let Some(item) = all.find(|item| item.kind == kind && item.name == name) else {
+            return Ok(());
+        };
+        let (target, how) = target(item, &refs);
+        if how.is_empty() && kind != Kind::Tag && self.is_on("pullBeforeCheckout")? {
+            self.move_forward(target.clone()).await?;
+        }
+        self.wrote_files = true;
+        self.switch(target, how).await
     }
 
     pub(super) async fn switch(&mut self, target: String, how: &[&'static str]) -> Step {
@@ -418,7 +445,7 @@ impl Flow {
         self.git(move |git| git.abort(what)).await
     }
 
-    async fn cherry_pick(&mut self, commit: Option<String>) -> Step {
+    pub(super) async fn cherry_pick(&mut self, commit: Option<String>) -> Step {
         let commit = match commit {
             Some(commit) => commit,
             None => {
@@ -434,7 +461,8 @@ impl Flow {
         self.git(move |git| git.cherry_pick(&commit)).await
     }
 
-    async fn create_tag(&mut self) -> Step {
+    /// Name a commit, or the current one.
+    pub(super) async fn create_tag(&mut self, at: Option<String>) -> Step {
         let prompt = "Please provide a tag name";
         let name = self.input(prompt, "Tag name".into()).await?;
         if name.is_empty() {
@@ -443,7 +471,8 @@ impl Flow {
         let prompt = "Please provide a message to annotate the tag";
         let message = self.input(prompt, "Message".into()).await?;
         let name = sanitize(&name, "-");
-        self.git(move |git| git.create_tag(&name, &message)).await
+        self.git(move |git| git.create_tag(&name, &message, at.as_deref()))
+            .await
     }
 
     async fn delete_tag(&mut self) -> Step {
@@ -484,7 +513,7 @@ impl Flow {
             "rebaseAbort" => self.abort("rebase").await,
             "cherryPick" => self.cherry_pick(text).await,
             "cherryPickAbort" => self.abort("cherry-pick").await,
-            "createTag" => self.create_tag().await,
+            "createTag" => self.create_tag(None).await,
             "deleteTag" => self.delete_tag().await,
             _ if name.starts_with("stash") => self.stash_command(name).await,
             _ => self.remote_command(name).await,
@@ -585,5 +614,10 @@ mod tests {
         assert_eq!(current(None), [false; 4]);
         assert_eq!(follower(&refs[1], &refs), Some(&refs[0]));
         assert_eq!(follower(&refs[2], &refs), None);
+        // A branch of a remote never leaves HEAD without a branch.
+        let targets = refs.each_ref().map(|item| target(item, &refs));
+        let how = targets.each_ref().map(|(name, how)| (&**name, how.len()));
+        let expected = [("main", 0), ("main", 0), ("origin/topic", 1), ("main", 0)];
+        assert_eq!(how, expected);
     }
 }

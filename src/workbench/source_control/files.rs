@@ -7,6 +7,16 @@ use std::collections::BTreeSet;
 pub(in crate::workbench) const ROW_HEAD: &str = "codeGPUI.git.openRowHead";
 pub(in crate::workbench) const ROW_IGNORE: &str = "codeGPUI.git.ignoreRow";
 
+/// Show the selected file in Explorer, or where the system shows files.
+pub(in crate::workbench) const REVEAL: &str = "git.revealInExplorer";
+pub(in crate::workbench) const REVEAL_OUTSIDE: &str = if cfg!(target_os = "macos") {
+    "git.revealFileInOS.mac"
+} else if cfg!(windows) {
+    "git.revealFileInOS.windows"
+} else {
+    "git.revealFileInOS.linux"
+};
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Act {
     OpenChange,
@@ -15,6 +25,10 @@ enum Act {
     Rename,
     Delete,
     Ignore,
+}
+
+pub(super) fn reveals(id: &str) -> bool {
+    id == REVEAL || id.starts_with("git.revealFileInOS.")
 }
 
 fn parse(id: &str) -> Option<Act> {
@@ -64,6 +78,19 @@ fn with_line(list: &str, line: &str) -> String {
         format!("{}{line}\n", &list[..list.len() - last.len()])
     } else {
         format!("{list}\n{line}\n")
+    }
+}
+
+impl Workbench {
+    pub(super) fn reveal_changed_file(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(changes::Key::File(_, path)) = self.changes.selected.clone() else {
+            return self.message("info", "Select a changed file in Source Control first.", cx);
+        };
+        let id = match id {
+            REVEAL => file_commands::SHOW,
+            _ => file_commands::REVEAL,
+        };
+        self.file_command(id, Some(path), w, cx);
     }
 }
 

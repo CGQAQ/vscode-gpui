@@ -7,7 +7,10 @@ use crate::{
     theme::Marks as _,
     workbench::{
         Cmd,
-        source_control::staging::{Act, acts_on},
+        source_control::{
+            staging::{Act, acts_on},
+            stash_tab,
+        },
     },
 };
 use gpui::{AnyElement, ClickEvent, Stateful, point, size};
@@ -398,6 +401,16 @@ impl Workbench {
                 _ => format!("{count} changed files"),
             })
             .child(div().flex_1())
+            .when(page.is_stash(), |bar| {
+                bar.children(stash_tab::BUTTONS.map(|(id, title, glyph)| {
+                    let page = page.id;
+                    toolbar::button((id, page as usize), title, glyph, 22., colors).on_click(
+                        cx.listener(move |app, _, w, cx| {
+                            app.stash_tab_command(id, Some(page), w, cx);
+                        }),
+                    )
+                }))
+            })
             .child(tool(
                 commands::PREVIOUS,
                 "Go to Previous Change",
@@ -914,9 +927,14 @@ impl Page {
         let item = |menu: NativeMenu, title: &'static str, id| menu.menu(title, Box::new(Cmd(id)));
         let menu = item(menu, "Go to Previous Change", commands::PREVIOUS);
         let menu = item(menu, "Go to Next Change", commands::NEXT);
-        match self.list.all_collapsed() {
+        let menu = match self.list.all_collapsed() {
             true => item(menu, "Expand All Diffs", commands::EXPAND_ALL),
             false => item(menu, "Collapse All Diffs", commands::COLLAPSE_ALL),
+        };
+        match self.is_stash() {
+            true => (stash_tab::COMMANDS.into_iter())
+                .fold(menu.separator(), |menu, (id, title)| item(menu, title, id)),
+            false => menu,
         }
     }
 }

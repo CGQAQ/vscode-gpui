@@ -231,6 +231,8 @@ export const probes = [
     'Verified the branches, stashes, tags and worktrees below a repository, folders in their names, the keys and buttons of their rows, and changes from outside.'],
   ['git', 'GIT_DETAILS', 'smoke/git_details.rs',
     'Verified a list with a limit, files with new names, what shows while Git works, a sync that stops, commands for one branch, changes and comparisons in the Timeline, and a worktree beside the main one.'],
+  ['git', 'GIT_COMPARE', 'smoke/git_compare.rs',
+    'Verified comparisons of branches and commits, the commands for a commit of the graph, a commit from the Timeline, the stash in a tab, and changes that move out of a worktree.'],
   ['git', 'GIT_SYNC', 'smoke/git_sync.rs',
     'Verified fetching by itself, the button and the status bar for commits that differ, publishing a branch, and a commit to a protected branch.'],
   ['git', 'REPOSITORIES', 'smoke/repositories.rs',

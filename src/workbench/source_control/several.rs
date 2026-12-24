@@ -76,6 +76,11 @@ pub(in crate::workbench) struct Origin {
 }
 
 impl Origin {
+    /// For a list that shows what two commits have.
+    pub(super) fn fixed(root: PathBuf) -> Self {
+        Self { root, group: None }
+    }
+
     pub fn group(&self) -> Option<usize> {
         self.group.map(Followed::group)
     }
@@ -119,10 +124,7 @@ impl Span {
     }
 }
 
-/// A choice in the menu of the Timeline. The commit is the one of the time
-/// when it opened, not what is in the same place later.
-#[derive(Clone, Debug, PartialEq, gpui::Action)]
-#[action(no_json)]
+/// A commit in the Timeline, and the file that is shown there.
 pub(in crate::workbench) struct OpenCommit {
     root: PathBuf,
     commit: String,
@@ -289,10 +291,7 @@ impl Workbench {
                     label: span.title,
                     files: files.into_iter().map(|(_, entry)| entry).collect(),
                     reveal,
-                    git: Some(Origin {
-                        root: span.root,
-                        group: None,
-                    }),
+                    git: Some(Origin::fixed(span.root)),
                 };
                 app.show_multi_diff(opening, host::Placement::default(), w, cx);
             });
@@ -349,11 +348,11 @@ impl Workbench {
 
     pub(in crate::workbench) fn open_commit(
         &mut self,
-        commit: &OpenCommit,
+        commit: OpenCommit,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let OpenCommit { root, commit, path } = commit.clone();
+        let OpenCommit { root, commit, path } = commit;
         self.view_commit(root, commit, Some((path, None)), w, cx);
     }
 

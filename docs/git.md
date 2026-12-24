@@ -44,10 +44,13 @@ A worktree is another folder with a checkout of the same repository. Use it to w
 | **Create Worktree…** | Checks out a branch, a tag or a new branch in another folder. It suggests one beside the repository. |
 | **Open Worktree in Current Window**, **Open Worktree in New Window** | Opens one of the other worktrees |
 | **Delete Worktree…** | Removes the folder of a worktree. A question comes first if it has changed or new files. |
+| **Migrate Worktree Changes…** | Takes the changes of a worktree to the main folder |
 
 A branch can only be in one worktree. If you choose one that is somewhere else already, a question offers to open that folder.
 
 If Source Control shows a worktree, the menu of a changed file has **Compare with Workspace**. It shows the file of the main folder on the left and the one of the worktree on the right.
+
+**Migrate Worktree Changes…** asks first, because the worktree loses its changes. If you have changed the same files in the main folder and not staged them, nothing happens and a message names them. If the changes don't fit, the main folder has conflicts and the worktree keeps its changes.
 
 ## Files
 

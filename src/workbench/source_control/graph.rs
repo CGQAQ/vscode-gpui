@@ -1,4 +1,5 @@
 //! The graph of commits below the changes in Source Control.
+pub(in crate::workbench) mod acts;
 pub(in crate::workbench) mod lanes;
 pub(in crate::workbench) mod names;
 use super::*;
@@ -34,7 +35,7 @@ pub(in crate::workbench) fn acts_inside(id: &str) -> bool {
     matches!(
         id,
         NAMES | CURRENT | REFRESH | LIST | TREE | VIEW | COPY_ID | COPY_MESSAGE
-    )
+    ) || acts::known(id).is_some()
 }
 
 /// The least height of the rows, and what stays for the changes above them.
@@ -799,10 +800,15 @@ impl Workbench {
                     } else {
                         commit.message.clone()
                     };
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+                    clipboard::put(gpui::ClipboardItem::new_string(text), cx);
                 }
             }
-            _ => {}
+            _ => {
+                // The key of such a command is about the selected commit.
+                if let (Some(id), Some(commit)) = (acts::known(id), self.graph_commit().cloned()) {
+                    self.act_on_commit(id, commit, None, w, cx);
+                }
+            }
         }
         cx.notify();
     }

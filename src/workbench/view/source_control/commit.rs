@@ -377,6 +377,15 @@ impl Workbench {
         if !matches!(group, groups::STAGED | groups::MERGE) {
             menu = menu.menu("Add to .gitignore", Box::new(Cmd(files::ROW_IGNORE)));
         }
+        if group != groups::UNTRACKED && matches!(key, Key::File(..)) {
+            menu = menu
+                .separator()
+                .menu(
+                    file_commands::REVEAL_TITLE,
+                    Box::new(Cmd(files::REVEAL_OUTSIDE)),
+                )
+                .menu("Reveal in Explorer View", Box::new(Cmd(files::REVEAL)));
+        }
         if self.change_of_worktree().is_some() {
             menu = menu
                 .separator()

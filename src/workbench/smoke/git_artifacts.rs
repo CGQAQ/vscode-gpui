@@ -171,6 +171,19 @@ pub(super) async fn exercise(
     assert_eq!(copied(cx).as_deref(), Some("work/one"));
     command(cx, "git.repositories.copyCommitHash");
     assert_eq!(copied(cx), Some(git(&["rev-parse", "work/one"])));
+    // Both are at the same commit.
+    command(cx, "git.repositories.compareRef");
+    wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+    draw(cx, "");
+    key(cx, "enter");
+    wait_for!(
+        |app: &Workbench, _: &App| app.toast.as_ref().is_some_and(|toast| {
+            toast.1.starts_with("There are no changes between")
+                && toast.1.ends_with("and \"work/one\".")
+        })
+    );
+    click(cx, left + 80., top + 11.);
+    go_to(cx, "work/one");
     command(cx, "git.repositories.checkout");
     done!();
     assert_eq!(git(&["branch", "--show-current"]), "work/one");

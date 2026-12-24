@@ -31,6 +31,11 @@ impl NativeMenu {
         Self(self.0.menu(translated(label), action))
     }
 
+    /// A name that somebody gave is the same in every language.
+    pub fn name(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self {
+        Self(self.0.menu(label, action))
+    }
+
     pub fn menu_with_disabled(
         self,
         label: impl Into<SharedString>,

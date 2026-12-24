@@ -24,6 +24,7 @@ const BRANCH: Entries = &[
         ("Create from...", "git.repositories.createFrom"),
         ("Delete", "git.repositories.deleteBranch"),
     ],
+    &[("Compare with...", "git.repositories.compareRef")],
     &[
         ("Copy Branch Name", "git.repositories.copyBranchName"),
         ("Copy Commit Hash", "git.repositories.copyCommitHash"),
@@ -36,6 +37,7 @@ const TAG: Entries = &[
         ("Checkout (Detached)", "git.repositories.checkoutDetached"),
     ],
     &[("Delete", "git.repositories.deleteTag")],
+    &[("Compare with...", "git.repositories.compareRef")],
     &[
         ("Copy Commit Hash", "git.repositories.copyCommitHash"),
         ("Copy Tag Name", "git.repositories.copyTagName"),

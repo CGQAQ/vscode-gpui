@@ -6,7 +6,7 @@ use gpui::ClipboardItem;
 const START: &str = "git.repositories.";
 
 /// The names without the start that all of them have.
-const IDS: [&str; 25] = [
+const IDS: [&str; 26] = [
     "createBranch",
     "createTag",
     "createWorktree",
@@ -17,6 +17,7 @@ const IDS: [&str; 25] = [
     "createFrom",
     "deleteBranch",
     "deleteTag",
+    "compareRef",
     "copyBranchName",
     "copyTagName",
     "copyCommitHash",
@@ -168,6 +169,13 @@ impl Workbench {
                 true => self.worktree_row(&id, tree.path, w, cx),
                 false => self.worktree_command(&id, Some(tree.path), w, cx),
             };
+        }
+        if let ("compareRef", What::Ref(item)) = (name.as_str(), &item.what) {
+            let end = ref_changes::End {
+                commit: item.commit.clone(),
+                name: item.name.clone(),
+            };
+            return self.free_flow(w, cx, async |flow| flow.compare_with_chosen(end).await);
         }
         self.git_flow(w, cx, async move |flow| flow.act_on(&name, item).await);
     }

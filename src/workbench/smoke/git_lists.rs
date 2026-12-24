@@ -487,7 +487,7 @@ pub(super) async fn exercise(
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             let commit = app.timeline_commit(0).unwrap();
-            w.defer(cx, move |w, cx| w.dispatch_action(Box::new(commit), cx));
+            app.open_commit(commit, w, cx);
         })
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| {

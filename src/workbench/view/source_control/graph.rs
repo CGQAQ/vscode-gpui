@@ -533,8 +533,8 @@ impl Workbench {
             }
         };
         let commit = found.place == Place::Commit;
-        let real = node.real() && commit;
         let place = (node.commit.id.clone(), found.place.clone());
+        let node = found.node;
         Some(
             line.on_click(cx.listener(move |app, _, w, cx| app.open_graph_row(ix, true, w, cx)))
                 .on_mouse_down(
@@ -544,17 +544,10 @@ impl Workbench {
                         app.graph.selected = Some(place.clone());
                         cx.notify();
                         if commit {
-                            let menu =
-                                NativeMenu::new().menu("Open Changes", Box::new(Cmd(graph::VIEW)));
-                            let menu = match real {
-                                true => (menu.separator())
-                                    .menu("Copy Commit ID", Box::new(Cmd(graph::COPY_ID)))
-                                    .menu(
-                                        "Copy Commit Message",
-                                        Box::new(Cmd(graph::COPY_MESSAGE)),
-                                    ),
-                                false => menu,
+                            let Some(node) = app.graph.nodes.get(node) else {
+                                return;
                             };
+                            let menu = app.graph_menu(node);
                             menu_key::show("commit", menu, event.position, w, cx);
                         }
                     }),

@@ -59,6 +59,13 @@ impl Page {
         sight.collect()
     }
 
+    /// Every file with what happened to it, also those that are not in sight.
+    pub fn all(&self) -> Vec<String> {
+        let files = self.list.files.iter().enumerate();
+        let files = files.map(|(ix, file)| format!("{:?} {}", file.entry.kind(), self.name(ix)));
+        files.collect()
+    }
+
     /// What a file that was read becomes.
     pub fn after(&self, name: &str) -> Option<&str> {
         let ix = (0..self.list.files.len()).find(|ix| self.name(*ix) == name)?;

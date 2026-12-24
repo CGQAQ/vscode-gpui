@@ -56,8 +56,8 @@ Rest the mouse on a row to see its button:
 | --- | --- | --- |
 | **Branches**, **Tags**, **Worktrees** | Makes a new one | |
 | **Stashes** | Puts changes aside | |
-| A branch | Checks it out | Merge, rebase, create a branch from it, delete, copy its name or commit |
-| A tag | Checks it out | Delete, copy its name or commit |
+| A branch | Checks it out | Merge, rebase, create a branch from it, delete, compare with another branch or tag, copy its name or commit |
+| A tag | Checks it out | Delete, compare with another branch or tag, copy its name or commit |
 | A stash | Applies it | View, pop, drop, copy its name or branch |
 | A worktree | Opens it in a new window | Open, delete, copy its path, branch or commit |
 

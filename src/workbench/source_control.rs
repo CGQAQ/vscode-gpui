@@ -24,6 +24,7 @@ pub(super) mod limits;
 pub(super) mod merge;
 mod message;
 pub(super) mod message_check;
+mod migrating;
 #[cfg(feature = "smoke")]
 pub(super) use repository::partial::merge::fixture as merge_fixture;
 mod partial;
@@ -33,6 +34,7 @@ pub(super) use repository::partial::PartialReview;
 mod providers;
 mod quick;
 mod ranges;
+mod ref_changes;
 pub(super) mod ref_rows;
 mod remote;
 pub(super) mod repositories;
@@ -41,6 +43,7 @@ mod repository_settings;
 pub(super) mod several;
 pub(super) mod staging;
 pub(super) mod start;
+pub(super) mod stash_tab;
 mod stashes;
 pub(super) mod syncing;
 pub(super) mod working;
@@ -61,6 +64,9 @@ pub(super) use repository::FOREIGN;
 pub(super) use repository::fixture as git_fixture;
 pub(super) use repository::{Blame, Change, Repository, Revision, versions};
 use view_locations::Inner;
+
+/// For the worktree on screen, which its main repository has to delete.
+const DELETE_TREE: &str = "git.deleteWorktree2";
 
 /// The title and the addresses of a comparison of a changed file.
 pub(super) fn named(change: &Change) -> Option<(String, [String; 2])> {
@@ -280,6 +286,22 @@ impl Workbench {
         if artifacts::handles(command) {
             return self.artifact_command(command, w, cx);
         }
+        if stash_tab::handles(command) {
+            return self.stash_tab_command(command, None, w, cx);
+        }
+        if files::reveals(command) {
+            return self.reveal_changed_file(command, w, cx);
+        }
+        if command == migrating::MIGRATE {
+            return self.migrate_changes(w, cx);
+        }
+        if command == DELETE_TREE {
+            let root = self.git_root().to_owned();
+            return self.worktree_row("git.deleteWorktree", root, w, cx);
+        }
+        if command == "git.acceptMerge" {
+            return self.merge_command(merge::ACCEPT, w, cx);
+        }
         if command == elsewhere::COMPARE {
             return self.compare_with_main(w, cx);
         }
@@ -342,9 +364,18 @@ impl Workbench {
             | "git.open"
             | "git.openFile2"
             | "git.fetchRef"
+            | "git.acceptMerge"
+            | DELETE_TREE
             | "git.pullRef"
             | "git.pushRef" => false,
-            id if id.starts_with("git.timeline.") || artifacts::handles(id) => false,
+            id if id.starts_with("git.timeline.")
+                || artifacts::handles(id)
+                || stash_tab::handles(id)
+                || files::reveals(id) =>
+            {
+                false
+            }
+            migrating::MIGRATE => !self.git.branch.is_empty(),
             elsewhere::COMPARE => self.change_of_worktree().is_some(),
             "git.stageSelectedRanges" | "git.revertSelectedRanges" => {
                 self.partial_available(id) || self.lines_available(id)

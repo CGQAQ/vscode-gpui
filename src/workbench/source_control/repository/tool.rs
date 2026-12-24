@@ -244,6 +244,16 @@ impl Tool {
         Self { stop, ..self }
     }
 
+    /// The same for another worktree. Nobody can stop it halfway.
+    pub(super) fn elsewhere(&self, root: &Path) -> Done<Self> {
+        let (env, journal) = (self.env.clone(), self.journal.clone());
+        Ok(Self {
+            env,
+            journal,
+            ..Self::new(root)?
+        })
+    }
+
     /// The folder that the repository is in.
     pub fn top(&self) -> &Path {
         &self.top

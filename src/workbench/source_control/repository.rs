@@ -1,4 +1,5 @@
 //! Read snapshots from Git porcelain v2. Index operations always name one literal path.
+pub(super) mod apart;
 mod blame;
 pub(super) mod create;
 pub(in crate::workbench) mod discovery;
@@ -7,6 +8,7 @@ pub(in crate::workbench) mod fixture;
 pub(super) mod foresee;
 pub(in crate::workbench) mod graph;
 pub(super) mod journal;
+mod migrating;
 pub(super) mod partial;
 mod process;
 pub(super) mod program;

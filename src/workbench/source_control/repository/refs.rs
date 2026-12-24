@@ -291,13 +291,15 @@ impl Tool {
         self.run(&[what, "--abort"]).map(|_| ())
     }
 
-    pub fn create_tag(&self, name: &str, message: &str) -> Done {
+    /// Name a commit, or the current one.
+    pub fn create_tag(&self, name: &str, message: &str, at: Option<&str>) -> Done {
         let name = self.named(name)?;
-        let done = if message.is_empty() {
-            self.run(&["tag", name])
-        } else {
-            self.run(&["tag", "-a", name, "-m", message])
+        let mut args = match message {
+            "" => vec!["tag", name],
+            _ => vec!["tag", "-a", name, "-m", message],
         };
+        args.extend(at);
+        let done = self.run(&args);
         done.map(|_| ()).map_err(|error| self.explain(error))
     }
 
@@ -350,6 +352,12 @@ impl Tool {
                     _ => error,
                 }
             })
+    }
+
+    /// Bring all back as it was, with what was staged.
+    pub(super) fn put_back(&self, stash: &Stash) -> Done {
+        let place = self.place_of(stash)?;
+        self.run(&["stash", "pop", "--index", &place]).map(|_| ())
     }
 
     pub fn drop_stash(&self, stash: &Stash) -> Done {
@@ -456,8 +464,8 @@ mod tests {
         git.create_branch("topic", "HEAD").unwrap();
         write(&root, "two");
         run(&root, &["branch", "--set-upstream-to", "origin/main"]);
-        git.create_tag("v1", "With a message").unwrap();
-        git.create_tag("light", "").unwrap();
+        git.create_tag("v1", "With a message", None).unwrap();
+        git.create_tag("light", "", None).unwrap();
         let head = run(&root, &["rev-parse", "HEAD"]);
 
         let refs = git.refs(true).unwrap();

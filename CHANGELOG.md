@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.524.0
+
+The menu of a commit in the graph compares it with the remote branch, with the branch that the current one comes from, or with any other branch or tag. All files that differ stand in one tab.
+
+The same menu checks out a commit or one of its branches and tags, creates and deletes branches and tags, and cherry-picks the commit.
+
+**Compare with...** is also in the menu of a branch or a tag below a repository.
+
+`git.timeline.viewCommit` opens the commit of a row in the Timeline, as **Open Commit** in its menu does.
+
+The tab of a stash has buttons to apply or drop it, and the menu can pop it.
+
+**Git: Migrate Worktree Changes…** moves the changes of a worktree into the current repository. If both have changed the same file, nothing happens and a message names the files.
+
+Changes in Source Control can be shown in the Explorer or in the file manager.
+
+A worktree can delete itself: its main repository does it.
+
 ## 0.523.0
 
 Programs can show pictures in the terminal if you turn on `terminal.integrated.enableImages`: Sixel, the files of iTerm, and those of Kitty. On Windows, the console only lets the form of iTerm through. Terminals of extensions show all three.

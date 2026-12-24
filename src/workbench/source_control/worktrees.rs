@@ -171,7 +171,11 @@ impl Flow {
     }
 
     /// Choose one of all worktrees but the one of this folder.
-    async fn pick_worktree(&mut self, placeholder: &str, with_main: bool) -> Step<Worktree> {
+    pub(super) async fn pick_worktree(
+        &mut self,
+        placeholder: &str,
+        with_main: bool,
+    ) -> Step<Worktree> {
         let look = self.look()?;
         let mut trees = (self.git(move |git| {
             let mut trees = git.worktrees()?;

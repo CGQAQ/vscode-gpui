@@ -256,14 +256,29 @@ pub(in crate::workbench) fn changed(
     commit: &str,
     parent: Option<&str>,
 ) -> Result<Vec<Changed>> {
+    changed_as(root, commit, parent, Some(50))
+}
+
+/// The same with how many percent of a renamed file have to stay. Without
+/// a number, no file is a renamed one.
+pub(super) fn changed_as(
+    root: &Path,
+    commit: &str,
+    parent: Option<&str>,
+    similarity: Option<u8>,
+) -> Result<Vec<Changed>> {
     let repo = worktree(root)?;
+    let renames = match similarity {
+        Some(percent) => format!("--find-renames={percent}%"),
+        None => "--no-renames".into(),
+    };
     let mut command = git(repo);
     command.args([
         "diff-tree",
         "-r",
         "-z",
         "--name-status",
-        "--find-renames=50%",
+        &renames,
         "-l1000",
         "--no-commit-id",
         "--no-ext-diff",

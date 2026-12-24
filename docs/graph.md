@@ -12,7 +12,32 @@ Click a commit to see its files, and a file to compare it with the version befor
 
 Rest the mouse on a commit and click the button at the end of its row to see all of its files in one tab. The rows for incoming and outgoing changes have this button too, and **Open Changes** in the menu does the same. **Open File** in the header of a file shows it as it is in that commit.
 
-The arrow keys work too. Right and Left open and close a commit, Enter opens a comparison, and typing jumps to a message. Right-click a commit to copy its ID or its message.
+The arrow keys work too. Right and Left open and close a commit, Enter opens a comparison, and typing jumps to a message. Right-click a commit for what you can do with it.
+
+## Work with a commit
+
+| In the menu of a commit | What it does |
+| --- | --- |
+| **Checkout** | Lists the branches and tags of the commit and checks out the one that you choose. For a branch of a remote, this is the local branch that follows it, or a new one. |
+| **Checkout (Detached)** | Checks out the commit itself |
+| **Create Branch...** | Asks for a name and starts a branch at this commit |
+| **Delete Branch** | Lists the branches of the commit and deletes one, here or on the remote |
+| **Create Tag...** | Gives the commit a tag |
+| **Delete Tag** | Lists its tags and deletes one |
+| **Cherry Pick** | Applies the commit to the current branch |
+| **Copy Commit ID**, **Copy Commit Message** | Copies it |
+
+**Checkout**, **Delete Branch** and **Delete Tag** are only there if the commit has such a name. The current branch and its remote branch can't be deleted here.
+
+## Compare branches and commits
+
+The same menu compares a commit in one tab with all files that differ:
+
+- **Compare with Remote** takes the remote branch of the current branch.
+- **Compare with Merge Base** takes the branch that the current one comes from, the orange one.
+- **Compare with...** lets you choose a branch or a tag.
+
+The tab lists what the commit has changed since it left the other branch. The left side shows a file as it is in the other branch now. If there are no such changes, a message says so.
 
 Choose **View as List** or **View as Tree** in the **…** menu of the graph to show files with or without their folders.
 

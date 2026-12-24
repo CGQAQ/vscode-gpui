@@ -90,6 +90,8 @@ A stash keeps changes for later and takes them out of your files.
 | **View Stash…** | Shows all files of a stash in one tab, compared with the commit before it. New files are there too. |
 | **Drop Stash…**, **Drop All Stashes…** | Deletes stashes, after a question |
 
+The tab of a stash has buttons that apply or drop the stash. The menu at the end of the tabs can pop it too. The tab closes when the stash is applied or dropped.
+
 You can give each stash a message. If there are conflicts, the stash stays.
 
 ## Settings for branches

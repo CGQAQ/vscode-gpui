@@ -2875,7 +2875,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::run_timeline_menu))
             .on_action(cx.listener(Self::run_git_row))
             .on_action(cx.listener(Self::run_history_menu))
-            .on_action(cx.listener(Self::open_commit))
+            .on_action(cx.listener(Self::run_on_commit))
             .on_action(cx.listener(Self::run_scm_compare))
             .on_action(
                 cx.listener(|app, action: &secondary::ViewAction, _, _| app.execute(&action.0)),

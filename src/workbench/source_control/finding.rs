@@ -677,7 +677,8 @@ impl Workbench {
         if id == "git.deleteWorktree" {
             // No worktree can delete itself.
             let Some(main) = self.main_of(&root) else {
-                return;
+                let text = "You cannot delete the worktree you are currently in. Please switch to the main repository first.";
+                return self.message("error", text, cx);
             };
             self.show_repository(repositories::Id::Git(main), w, cx);
             if self.repositories.shown != Some(main) {

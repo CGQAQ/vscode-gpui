@@ -63,7 +63,7 @@ impl Workbench {
                 cx.stop_propagation();
                 let state = &app.timeline;
                 let comparable = state.comparable_at(index);
-                let own = state.git_menu(index, app.timeline_commit(index));
+                let own = state.git_menu(index, app.timeline_commit(index).is_some());
                 let is_git = own.is_some();
                 let mut menu = own.unwrap_or_else(NativeMenu::new);
                 if is_git && comparable {
@@ -104,7 +104,7 @@ impl Workbench {
             .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
                 if let Some(commit) = app.timeline_commit(index) {
-                    app.open_commit(&commit, w, cx);
+                    app.open_commit(commit, w, cx);
                 }
             }));
         row.group("timeline-row")

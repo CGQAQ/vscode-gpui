@@ -392,9 +392,9 @@ mod tests {
     fn tags_go_to_the_remote_and_replace_older_ones() {
         let (_dir, root, other, _) = base();
         let (git, second) = (Tool::new(&root).unwrap(), Tool::new(&other).unwrap());
-        git.create_tag("v1", "First").unwrap();
+        git.create_tag("v1", "First", None).unwrap();
         write(&root, "two");
-        git.create_tag("light", "").unwrap();
+        git.create_tag("light", "", None).unwrap();
         let follow = Push {
             follow_tags: true,
             ..to("main:main")

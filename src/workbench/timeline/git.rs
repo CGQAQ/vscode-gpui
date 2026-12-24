@@ -5,8 +5,9 @@ use crate::workbench::locale::NativeMenu;
 use gpui::ClipboardItem;
 use source_control::Change;
 
-pub(in crate::workbench) const COMMANDS: [(&str, &str); 5] = [
+pub(in crate::workbench) const COMMANDS: [(&str, &str); 6] = [
     ("git.timeline.openDiff", "Open Changes"),
+    ("git.timeline.viewCommit", "Open Commit"),
     ("git.timeline.compareWithSelected", "Compare with Selected"),
     ("git.timeline.selectForCompare", "Select for Compare"),
     ("git.timeline.copyCommitId", "Copy Commit Hash"),
@@ -72,12 +73,9 @@ impl Timeline {
         chosen.is_some_and(|(path, _)| self.path() == Some(path))
     }
 
-    /// The menu of a commit, or of changes that are in none yet.
-    pub(in crate::workbench) fn git_menu(
-        &self,
-        index: usize,
-        commit: Option<source_control::several::OpenCommit>,
-    ) -> Option<NativeMenu> {
+    /// The menu of a commit, or of changes that are in none yet. All files of
+    /// the commit can only show if its repository is open.
+    pub(in crate::workbench) fn git_menu(&self, index: usize, opens: bool) -> Option<NativeMenu> {
         if self.selection.many() && self.selection.contains(index) {
             return None;
         }
@@ -88,10 +86,10 @@ impl Timeline {
         };
         let mut menu = NativeMenu::new();
         let mut last = "";
-        let mut commit = commit;
         for (id, title) in COMMANDS {
             let (group, fits) = match id {
                 "git.timeline.openDiff" => ("open", true),
+                "git.timeline.viewCommit" => ("open", is_commit && opens),
                 "git.timeline.compareWithSelected" => ("compare", self.compares_with_chosen()),
                 "git.timeline.selectForCompare" => ("compare", true),
                 _ => ("copy", is_commit),
@@ -105,9 +103,6 @@ impl Timeline {
             last = group;
             let version = self.version;
             menu = menu.menu(title, Box::new(GitRow { id, version, index }));
-            if let Some(commit) = commit.take() {
-                menu = menu.menu("Open Commit", Box::new(commit));
-            }
         }
         Some(menu)
     }
@@ -205,6 +200,11 @@ impl Workbench {
             ("git.timeline.openDiff", _) => {
                 let version = state.version;
                 self.open_timeline_item(version, index, w, cx);
+            }
+            ("git.timeline.viewCommit", Row::Commit(_)) => {
+                if let Some(commit) = self.timeline_commit(index) {
+                    self.open_commit(commit, w, cx);
+                }
             }
             ("git.timeline.selectForCompare", _) => {
                 self.timeline.chosen = Some((path, version));
