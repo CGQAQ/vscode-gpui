@@ -96,6 +96,12 @@ impl Workbench {
         plan.map(Plan::changes).unwrap_or_default()
     }
 
+    /// For how many hours an update that comes by itself still has to wait.
+    pub(super) fn hours_to_wait(&self, id: &str) -> Option<i64> {
+        let choice = self.newer_choice(id).filter(|_| self.updates_itself(id))?;
+        hours_left(choice, now(), self.update_delay())
+    }
+
     /// When an update comes by itself, for the card of its row.
     pub(in crate::workbench) fn update_time(&self, id: &str) -> Option<String> {
         if let Some(version) = self.ready_version(id) {
@@ -103,11 +109,9 @@ impl Workbench {
                 "Restart the extensions to update to version {version}."
             ));
         }
-        let choice = self.newer_choice(id).filter(|_| self.updates_itself(id))?;
-        let hours = hours_left(choice, now(), self.update_delay())?;
-        let hours = match hours {
+        let hours = match self.hours_to_wait(id)? {
             1 => "hour".to_owned(),
-            _ => format!("{hours} hours"),
+            hours => format!("{hours} hours"),
         };
         Some(format!(
             "It updates itself after a check in {hours}, because this version is new."

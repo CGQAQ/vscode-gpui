@@ -296,13 +296,16 @@ impl Workbench {
         let Some(since) = self.developer.running.profile.since else {
             return bar;
         };
-        let text = format!("Profiling Extension Host ({} s)", since.elapsed().as_secs());
-        let press = run(|app, w, cx| app.command(&Cmd(running::STOP), w, cx));
+        let text = format!(
+            "Profiling Extension Host ({} sec)",
+            since.elapsed().as_secs()
+        );
+        let press = run(|app, w, cx| app.command(&Cmd(running::END), w, cx));
         bar.child(
             items
                 .add("host-profile", row().child(text.clone()), press, cx)
                 .says(text)
-                .tooltip(|w, cx| Tooltip::new("Click to stop the profile").build(w, cx))
+                .tooltip(|w, cx| Tooltip::new("Click to stop profiling.").build(w, cx))
                 .tooltip_show_delay(tip_delay::delay()),
         )
     }

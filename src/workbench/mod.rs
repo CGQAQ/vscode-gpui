@@ -5059,6 +5059,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        developer::running::END,
+        "Stop Extension Host Profile and Show Extensions",
+        "",
+    ),
+    (
         developer::running::SAVE,
         "Developer: Save Extension Host Profile",
         "",

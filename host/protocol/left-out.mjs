@@ -44,7 +44,7 @@ export const leftOut = [
     workbench.extensions.installLocalExtensions workbench.remote.action.closeUnusedPorts
     workbench.remoteIndicator.showExtensionRecommendations workbench.remoteTunnel.*`],
   ['Services of Microsoft', 'They belong to an account at Microsoft and its sync of settings, to the rules that a company sets for it, or to pages about VS Code.', `
-    extensions.experimental.marketplaceDeprecation extensions.gallery.authProvider workbench.accounts.showAvatar workbench.action.openNewsletterSignupUrl
+    extensions.experimental.marketplaceDeprecation extensions.gallery.authProvider extensions.gallery.serviceUrl workbench.accounts.showAvatar workbench.action.openNewsletterSignupUrl
     workbench.action.openPrivacyStatementUrl workbench.action.openYouTubeUrl workbench.action.showPolicyDiagnostics
     workbench.action.syncAccountPolicy workbench.actions.accounts.signIn workbench.extensions.action.installAndDonotSync
     workbench.extensions.action.installPrereleaseAndDonotSync
@@ -61,6 +61,8 @@ export const leftOut = [
     workbench.hover.reducedDelay
     workbench.settings.enableNaturalLanguageSearch workbench.settings.showAISearchToggle
     workbench.views.mcp.installed.focus workbench.views.mcp.marketplace.focus`],
+  ['Tours of VS Code', 'They show what is new in VS Code, nearly always Chat and agents, or start an example from its own release notes. The welcome page and its guides are there without them.', `
+    onboarding.enabled onboarding.spotlight.* workbench.action.onboarding.tryFeature workbench.welcomePage.experimentalOnboarding`],
   ['The window of agent sessions', 'They move the parts of the grid that this window shows. The other windows of VS Code leave them out of the list of commands, and a shortcut for them only tells a screen reader that nothing can move there.', `
     workbench.action.moveEditorIntoNewPart* workbench.action.moveEditorToPart workbench.action.movePart*`],
   ['Always so in this app', 'They ask for something that this app does anyway: a program that you debug gets a new terminal, no part of a window looks like frosted glass, nothing on the welcome page moves by itself, the system looks for ligatures in the font, and on Wayland the keys come from the compositor.', `
@@ -81,6 +83,7 @@ export const reasons = [
   ['The text editor draws hints between the letters in the font and size of the text.', 'editor.inlayHints.fontFamily editor.inlayHints.fontSize'],
   ['The text editor always leaves the same small space after the longest line.', 'editor.scrollBeyondLastColumn'],
   ['The limits for large files are fixed: colors end at 2 MB or 50,000 lines, pairs of brackets at 5 MB, and files open up to 16 MB.', 'editor.largeFileOptimizations'],
+  ['The library that draws the windows cannot put anything on the Touch Bar of a Mac.', 'keyboard.touchbar.enabled keyboard.touchbar.ignored'],
   ['On macOS the window gets a swipe as the back and forward buttons of a mouse, so it cannot tell them apart. `workbench.editor.mouseBackForwardToNavigate` decides about both.', 'workbench.editor.swipeToNavigate'],
 ].map(([why, names]) => ({ why, names: names.split(' ') }));
 
@@ -96,6 +99,9 @@ export const buttons = new Map(Object.entries({
   'src/workbench/view/notice_view.rs': {
     'workbench.action.configureDoNotDisturbMode': 'Configure Do Not Disturb...', 'workbench.action.configureNotification': 'More Actions...',
     'workbench.action.configureNotificationsPosition': 'Configure Notifications Position...',
+  },
+  'src/workbench/view/activity_bar.rs': {
+    'workbench.action.activityBar.size.compact': 'Compact', 'workbench.action.activityBar.size.default': 'Default',
   },
   'src/workbench/notices.rs': { 'workbench.action.copyNotificationMessage': 'Copy Text' },
   'src/workbench/debug/commands.rs': { 'workbench.debug.action.editBreakpointAction': 'Edit {}…' },

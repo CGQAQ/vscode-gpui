@@ -34,7 +34,9 @@ impl Workbench {
             return self.recommended_extensions(&terms);
         }
         let mut filters = query.filters.as_slice();
-        if filters.is_empty() {
+        // What adds something can also belong to the editor.
+        let all = filters.is_empty() && query.adds.is_some();
+        if filters.is_empty() && !all {
             // Only an order was typed.
             filters = &[Filter::Installed];
         }
@@ -45,7 +47,7 @@ impl Workbench {
             let loaded = self.extensions.iter().chain(&self.gallery.inactive);
             let session = loaded.map(|ext| ext.id.as_str());
             // The ones that belong to the editor are only listed when they are off.
-            let off = filters.contains(&Filter::Disabled);
+            let off = all || filters.contains(&Filter::Disabled);
             let builtins = self.gallery.builtins.iter().filter(|_| off);
             let packages = self.installed.iter();
             packages
@@ -62,6 +64,7 @@ impl Workbench {
                 ""
             };
             filters.iter().all(|filter| self.passes(id, *filter))
+                && query.adds.is_none_or(|point| self.adds(id, point))
                 && query.category(info.map_or(&[], |ext| &ext.categories))
                 && matches_terms(&[id, info.map_or("", |ext| &ext.name), about], &terms)
         });
@@ -73,17 +76,8 @@ impl Workbench {
             query.sort == Some(Sort::UpdateDate) || filters.contains(&Filter::RecentlyUpdated);
         if by_date {
             ids.sort_by_cached_key(|id| (std::cmp::Reverse(self.package_date(id)), name(id)));
-        } else if query.sort.is_none() && filters[0] == Filter::Installed {
-            // What needs attention comes first, then what runs.
-            ids.sort_by_cached_key(|id| {
-                let current = self.newer_version(id).is_none();
-                (
-                    !self.is_deprecated(id),
-                    current,
-                    !self.is_loaded(id),
-                    name(id),
-                )
-            });
+        } else if query.sort.is_none() && filters.first() == Some(&Filter::Installed) {
+            ids.sort_by_cached_key(|id| (self.installed_place(id), name(id)));
         } else {
             ids.sort_by_cached_key(|id| name(id));
         }

@@ -141,7 +141,9 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         assert!(app.developer.offers(running::STOP) && !app.developer.offers(running::START));
     });
-    run(cx, running::STOP);
+    run(cx, "close");
+    run(cx, running::END);
+    assert!(view.read_with(cx, |app, _| app.tool_page(Kind::Running).is_some()));
     wait_for!(|app: &Workbench, _: &App| app.developer.running.profile.known);
     draw(cx, "host-profiled");
     assert_eq!(names(cx)[0], BUSY);

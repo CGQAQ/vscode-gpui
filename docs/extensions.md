@@ -10,7 +10,7 @@ Without a search, the Extensions view has these views, one above the other:
 
 | View | Shows |
 | --- | --- |
-| **Installed** | Packages of this workspace or of the named profile |
+| **Installed** | Packages of this workspace or of the named profile. Deprecated ones come first, then those with an update, those that wait for a restart, those that run, and those that are off |
 | **Loaded for Session** | Extensions that you loaded from a folder or file until the window closes |
 | **Popular** | The most downloaded extensions of Open VSX, while nothing is installed. It is closed at first, and only opening it sends the search |
 | **Recommended** | [Suggestions of the workspace](../README.md#workspace-recommendations) |
@@ -19,6 +19,8 @@ Without a search, the Extensions view has these views, one above the other:
 Click a header to close or open its view. Drag the line above a header to change the heights, and drag a header onto another one to change the order. Right-click a header to hide its view, to show another one, or to move it up or down. The **…** button above the view has the same list under **Views**, and also the actions for all extensions. The hidden views and the order apply to all your windows. The heights, and which views are closed, belong to the folder.
 
 Rest the pointer on an extension to see its version, how long its start took, errors that it didn't catch, a newer version and why it doesn't run. The button with the gear and a right click have its actions.
+
+The number at the icon of the view counts extensions with an update and those that wait for a restart. Rest the pointer on the icon to see how many of each. Extensions that are off do not count.
 
 Drop VSIX files from another program on the view to install them. You review them first.
 
@@ -43,10 +45,12 @@ These filters list what is on your computer. They send nothing.
 | `@enabled` | Extensions that are loaded, including those you opened for this session |
 | `@disabled` | Extensions that you disabled, that need a disabled one, or that are off in Restricted Mode |
 | `@builtin` | Extensions that are [part of the editor](built-in-extensions.md) |
+| `@contribute:themes` | Extensions that add themes, also those of the editor. Instead of `themes` you can use `commands`, `configuration` (settings), `languages`, `views` and more; the list of filters has them all |
 | `@outdated` | Extensions with a newer version, after a check for updates |
 | `@recentlyUpdated` | Packages that replaced another version within the last week |
 | `@updates` | The two lists above |
 | `@deprecated` | Installed extensions that Open VSX calls deprecated, after a check for updates |
+| `@restartRequired` | Extensions with an update that starts with the next restart |
 | `@recommended` | [Suggestions of the workspace](../README.md#workspace-recommendations), and extensions that suit your files. `@recommended:workspace` shows only the first |
 | `@workspaceUnsupported` | Extensions that [need a trusted workspace](#extensions-that-need-more-than-any-folder), or can do less without |
 

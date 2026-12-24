@@ -684,6 +684,8 @@ export const probes = [
     'Verified the short form of the issue report, screenshots of the window, titles from the description and additional repositories.'],
   ['extensions', 'EXTENSION_RUNTIME', 'smoke.rs',
     'Verified extension activation, the running extensions page and host startup timings.'],
+  ['extensions', 'EXTENSION_SECTIONS', 'smoke/extension_sections.rs',
+    'Verified the order of installed extensions, the filter for what they add, the number at the icon and what a screen reader hears about each section.'],
   ['extensions', 'EXTENSION_LIMITS', 'smoke/extension_limits.rs',
     'Verified extensions that need trust or files on a disk, and recommendations for the files of a window.'],
   ['extensions', 'RESTRICTED_EXTENSIONS', 'smoke/restricted_extensions.rs',

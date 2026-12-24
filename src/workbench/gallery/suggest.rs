@@ -1,14 +1,17 @@
 //! The filters that the search field offers after "@".
 use super::query::{CATEGORIES, Sort};
 use super::*;
-use crate::workbench::completions::score::{Scorer, Word};
+use crate::{
+    installed::features::TABLES,
+    workbench::completions::score::{Scorer, Word},
+};
 use gpui::{ScrollStrategy, UniformListScrollHandle};
 use std::ops::Range;
 
 /// How many rows are visible at once.
 pub(in crate::workbench) const ROWS: usize = 10;
 
-const PLAIN: [&str; 12] = [
+const PLAIN: [&str; 13] = [
     "builtin",
     "deprecated",
     "disabled",
@@ -19,6 +22,7 @@ const PLAIN: [&str; 12] = [
     "recentlyPublished",
     "recentlyUpdated",
     "recommended",
+    "restartRequired",
     "updates",
     "workspaceUnsupported",
 ];
@@ -48,6 +52,11 @@ fn all(text: &str) -> Vec<String> {
     if !has("@category:") {
         let mut names = CATEGORIES.map(|name| format!("@category:\"{}\" ", name.to_lowercase()));
         names.sort();
+        found.extend(names);
+    }
+    if !has("@contribute:") {
+        let mut names = TABLES.map(|(id, _)| format!("@contribute:{id} "));
+        names.sort_by_key(|name| name.to_lowercase());
         found.extend(names);
     }
     found
@@ -185,10 +194,11 @@ mod tests {
     fn an_at_sign_offers_filters_then_values_orders_and_categories() {
         let found = names("@", false);
         assert_eq!(found[0], "@builtin ");
-        assert_eq!(found[12..15], ["@ext:", "@id:", "@tag:"]);
-        assert_eq!(found[15], "@sort:installs ");
-        assert_eq!(found[20], "@category:\"ai\" ");
-        assert_eq!(found.len(), 12 + 3 + 5 + 20);
+        assert_eq!(found[13..16], ["@ext:", "@id:", "@tag:"]);
+        assert_eq!(found[16], "@sort:installs ");
+        assert_eq!(found[21], "@category:\"ai\" ");
+        assert_eq!(found[41], "@contribute:activationEvents ");
+        assert_eq!(found.len(), 13 + 3 + 5 + 20 + TABLES.len());
         assert_eq!(names("", true), found);
         assert!(names("", false).is_empty() && names("rust", true).is_empty());
         assert!(names("a@b", false).is_empty());
@@ -198,6 +208,9 @@ mod tests {
     fn letters_narrow_the_list_and_used_filters_disappear() {
         assert_eq!(names("@inst", false)[0], "@installed ");
         assert_eq!(names("clang @DIS", false)[0], "@disabled ");
+        assert_eq!(names("@contcol", false)[0], "@contribute:colors ");
+        let found = names("@contribute:colors @", false);
+        assert!(!found.iter().any(|name| name.contains("contribute")));
         assert!(names("@zzz", false).is_empty());
         let found = names("@installed @sort:name @", false);
         assert!(

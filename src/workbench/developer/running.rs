@@ -11,6 +11,8 @@ use std::{
 pub(in crate::workbench) const OPEN: &str = "workbench.action.showRuntimeExtensions";
 pub(in crate::workbench) const START: &str = "workbench.extensions.action.extensionHostProfile";
 pub(in crate::workbench) const STOP: &str = "workbench.extensions.action.stopExtensionHostProfile";
+/// The same, from the status bar. It opens the page even if nothing runs.
+pub(in crate::workbench) const END: &str = "workbench.action.extensionHostProfiler.stop";
 pub(in crate::workbench) const SAVE: &str = "workbench.extensions.action.saveExtensionHostProfile";
 pub(in crate::workbench) const SHOW: &str = "workbench.extensions.action.openExtensionHostProfile";
 pub(in crate::workbench) const DEBUG: &str = "workbench.extensions.action.debugExtensionHost";
@@ -23,7 +25,10 @@ const WARNINGS: usize = 3;
 const PULSES: usize = 5;
 
 pub(super) fn handles(id: &str) -> bool {
-    matches!(id, OPEN | START | STOP | SAVE | SHOW | DEBUG | LATENCY)
+    matches!(
+        id,
+        OPEN | START | STOP | END | SAVE | SHOW | DEBUG | LATENCY
+    )
 }
 
 /// A CPU profile of the host. The samples stay there until they are saved.
@@ -179,7 +184,8 @@ pub(in crate::workbench) struct RunningAction(pub Step, pub String);
 
 impl Workbench {
     pub(super) fn running_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        if id == OPEN {
+        let running = self.developer.running.profile.since.is_some();
+        if id == OPEN || (id == END && !running) {
             self.show_tool(tool::Kind::Running, w, cx);
             self.send(json!({"type":"runtimeInfo"}));
             return self.watch_host(cx);
@@ -198,7 +204,7 @@ impl Workbench {
             START if state.profile.since.is_none() => {
                 self.send(json!({"type":"hostProfile","op":"start"}));
             }
-            STOP if state.profile.since.is_some() => {
+            STOP | END if running => {
                 self.send(json!({"type":"hostProfile","op":"stop"}));
                 self.running_command(OPEN, w, cx);
             }

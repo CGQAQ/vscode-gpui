@@ -163,7 +163,7 @@ pub(super) async fn exercise(
     assert_eq!(offered(cx).as_deref(), Some("@builtin "));
     draw(cx, "extension-filter-suggestions");
     key(cx, "up");
-    assert_eq!(offered(cx).as_deref(), Some("@category:\"visualization\" "));
+    assert_eq!(offered(cx).as_deref(), Some("@contribute:viewsContainers "));
     draw(cx, "extension-filter-last");
     key(cx, "down");
     typed(cx, "dis");

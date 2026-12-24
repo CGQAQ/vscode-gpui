@@ -1,8 +1,10 @@
+mod attention;
 pub(super) mod auto;
 mod by_id;
 pub(super) mod commands;
 pub(super) mod everywhere;
 mod filter;
+mod found;
 pub(super) mod icons;
 mod kept;
 mod limits;
@@ -62,6 +64,8 @@ pub(super) struct Gallery {
     recommendation_task: Option<Task<()>>,
     /// Looks for the version that a page should show.
     channel_lookup: Option<Task<()>>,
+    /// Tells a screen reader what a search found.
+    found: Option<Task<()>>,
     task: Option<Task<()>>,
 }
 
@@ -117,6 +121,7 @@ impl Gallery {
             recommendations: vec![],
             recommendation_task: None,
             channel_lookup: None,
+            found: None,
             task: None,
         }
     }
@@ -199,8 +204,10 @@ impl Workbench {
         self.read_limits(cx);
         cx.notify();
         if !self.gallery.searching {
+            self.tell_found_later(cx);
             return;
         }
+        self.gallery.found = None;
         self.gallery.task = Some(cx.spawn(async move |this, cx| {
             if offset == 0 {
                 cx.background_executor()
@@ -232,6 +239,9 @@ impl Workbench {
                         }
                     }
                     Err(error) => gallery.error = Some(format!("{error:#}")),
+                }
+                if offset == 0 {
+                    app.tell_found(cx);
                 }
                 cx.notify();
             });

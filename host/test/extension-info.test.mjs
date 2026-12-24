@@ -35,3 +35,13 @@ test('the list of extensions carries descriptions and categories, and names the 
   }
   await h.stop();
 });
+
+test('an extension says which tables its page has', async t => {
+  const p = project(t);
+  const h = await launch(t, p,
+    extension(p, 'one', { contributes: { commands: [{ command: 'one.run', title: 'Run' }], themes: [], configuration: { properties: {} } },
+      activationEvents: ['onLanguage:c'] }),
+    extension(p, 'two', { activationEvents: [] }));
+  assert.deepEqual(h.ready.extensions.map(e => e.contributes), [['commands', 'configuration', 'activationEvents'], []]);
+  await h.stop();
+});

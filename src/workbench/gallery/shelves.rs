@@ -330,6 +330,11 @@ impl Workbench {
                 !self.shelf_ids(shelf).is_empty()
             }
             Features | Themes | Languages => !self.shelf_ids(shelf).is_empty(),
+            Enabled | Disabled => {
+                !self.installed.is_empty() || self.session_extensions().next().is_some()
+            }
+            // An empty window has no workspace that could recommend something.
+            Workspace => self.gallery.asked.by_workspace || !self.workspace.project.is_empty(),
             _ => true,
         }
     }
@@ -365,7 +370,9 @@ impl Workbench {
             }
             _ => {
                 let mut query = asked.clone();
-                if query.filters.len() < 2 {
+                if query.filters.is_empty() && query.adds.is_some() {
+                    // These can be from anywhere.
+                } else if query.filters.len() < 2 {
                     query.filters = shelf.filters().to_vec();
                 } else if let [only] = shelf.filters() {
                     query.filters[0] = *only;
@@ -568,6 +575,8 @@ mod tests {
         assert_eq!(shelves("@builtin @disabled"), [SearchDisabled]);
         assert_eq!(shelves("@deprecated"), [Deprecated]);
         assert_eq!(shelves("@restartRequired"), [Restart]);
+        assert_eq!(shelves("@contribute:themes night"), [SearchInstalled]);
+        assert_eq!(shelves("@contribute:themes @enabled"), [SearchEnabled]);
         assert!(shelves("@inst").is_empty());
     }
 

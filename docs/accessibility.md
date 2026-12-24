@@ -14,7 +14,7 @@ A screen reader finds names for the tabs, the side bars, the panel, the menus, t
 
 Some lists leave the keyboard in a text: the Command Palette and other lists of choices, and suggestions, also those of a terminal, of the debug console and of the address bar of a browser tab. There the window itself says the chosen row, such as `walk, function, 1 of 2`. It does the same for the line at the cursor of a comparison, such as `let a = 2;, line 4, added`, for the chosen comment between the lines, and for the matches when you replace in files.
 
-**Announce Cursor Position**, **Ctrl+Alt+Shift+G**, says the line and the column. The key works while the window serves a screen reader. A new message is told when it appears.
+**Announce Cursor Position**, **Ctrl+Alt+Shift+G**, says the line and the column. The key works while the window serves a screen reader. A new message is told when it appears. After a search in the Extensions view it says how many extensions each section has.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

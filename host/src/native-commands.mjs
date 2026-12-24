@@ -324,6 +324,7 @@ export const nativeCommands = new Set([
   'workbench.action.issueReporter.captureScreenshot',
   'perfview.show', 'workbench.action.openProcessExplorer', 'workbench.action.showRuntimeExtensions', 'editor.action.measureExtHostLatency',
   'workbench.extensions.action.extensionHostProfile', 'workbench.extensions.action.stopExtensionHostProfile',
+  'workbench.action.extensionHostProfiler.stop',
   'workbench.extensions.action.saveExtensionHostProfile', 'workbench.extensions.action.openExtensionHostProfile',
   'workbench.extensions.action.debugExtensionHost',
   'extension.bisect.start', 'extension.bisect.next', 'extension.bisect.stop',

@@ -1,6 +1,9 @@
 //! What the text of the search field asks for. The words are those of
 //! VS Code. A filter that isn't finished never leaves this computer.
-use crate::registry::search::{Search, Sort as Order};
+use crate::{
+    installed::features::TABLES,
+    registry::search::{Search, Sort as Order},
+};
 
 /// The categories that an extension can name, as Code - OSS lists them.
 pub const CATEGORIES: [&str; 20] = [
@@ -132,6 +135,8 @@ pub struct Query {
     pub by_workspace: bool,
     popular: bool,
     published: bool,
+    /// Only extensions that add this, such as "themes".
+    pub adds: Option<&'static str>,
     unfinished: bool,
 }
 
@@ -198,6 +203,10 @@ impl Query {
                     // An order after the name, such as `-desc`, changes nothing.
                     query.sort = Sort::parse(sort.split('-').next().unwrap_or(sort));
                     query.unfinished |= query.sort.is_none();
+                } else if let Some(point) = name.strip_prefix("contribute:") {
+                    let mut tables = TABLES.iter().map(|(id, _)| *id);
+                    query.adds = tables.find(|id| id.eq_ignore_ascii_case(point));
+                    query.unfinished |= query.adds.is_none();
                 } else if name.starts_with("id:") {
                     query.ids.push(word[4..].to_owned());
                 } else {
@@ -243,7 +252,7 @@ impl Query {
             Source::Help
         } else if !self.ids.is_empty() {
             Source::Registry
-        } else if !self.filters.is_empty() {
+        } else if !self.filters.is_empty() || self.adds.is_some() {
             Source::Local
         } else if self.recommended {
             Source::Recommended
@@ -353,6 +362,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn what_an_extension_adds_is_a_filter_of_its_own() {
+        let query = Query::parse("@contribute:VIEWSContainers  box");
+        assert_eq!(query.adds, Some("viewsContainers"));
+        assert_eq!(
+            (query.source(), query.text.as_str()),
+            (Source::Local, "box")
+        );
+        assert!(!query.is_plain() && query.filters.is_empty());
+    }
+
+    #[test]
     fn unfinished_and_unknown_filters_stay_on_this_computer() {
         for term in [
             "@",
@@ -370,6 +390,8 @@ mod tests {
             "-category:them",
             "@tag:",
             "@ext:",
+            "@contribute:",
+            "@contribute:color",
         ] {
             assert_eq!(Query::parse(term).source(), Source::Help, "{term}");
         }

@@ -72,7 +72,7 @@ An error that an extension does not catch no longer ends the extension host. It 
 
 ### Record a profile
 
-**Start Profile** records what the extension host does. The status bar shows for how long; click there to stop. Each row then says how much time the extension took, and the line above the rows has the time of the host itself. **Save Profile…** writes a `.cpuprofile` file, which the developer tools of a browser can read. The file has the paths of the extensions on your computer.
+**Start Profile** records what the extension host does. The status bar shows for how long. Click there to stop, and this page opens. Each row then says how much time the extension took, and the line above the rows has the time of the host itself. **Save Profile…** writes a `.cpuprofile` file, which the developer tools of a browser can read. The file has the paths of the extensions on your computer.
 
 ### When the extension host does not respond
 

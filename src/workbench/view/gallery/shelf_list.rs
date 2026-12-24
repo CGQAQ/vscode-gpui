@@ -170,9 +170,10 @@ impl Workbench {
             false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
         };
         let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
-        // Nobody asked for these yet, so there is no number.
+        // Popular ones never have a number. The others have none before
+        // somebody asked for them.
         let known = match shelf {
-            Shelf::Popular => state.popular.loaded,
+            Shelf::Popular => false,
             Shelf::Registry => !self.gallery.searching,
             Shelf::Outdated | Shelf::Deprecated => self.gallery.updates.checked || count > 0,
             _ => true,

@@ -231,6 +231,13 @@ impl Workbench {
     }
 
     fn side_title(&self, title: String, side: Sidebar) -> String {
+        let title = match side {
+            Sidebar::Extensions => match self.extension_badge().1 {
+                text if text.is_empty() => title,
+                text => format!("{title} - {text}"),
+            },
+            _ => title,
+        };
         match side.builtin() {
             Some(kind) => self.with_badges(title, &self.view_locations.guests(kind)),
             None => title,
@@ -245,7 +252,7 @@ impl Workbench {
         }
         let own = match side {
             Sidebar::Git => self.scm_count(),
-            Sidebar::Extensions => self.outdated_count() as u64,
+            Sidebar::Extensions => self.extension_badge().0,
             _ => 0,
         };
         let guests = side.builtin().map(|kind| self.view_locations.guests(kind));

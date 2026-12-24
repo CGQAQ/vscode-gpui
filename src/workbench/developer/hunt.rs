@@ -143,6 +143,7 @@ impl Developer {
             TROUBLE_STOP => self.is_troubleshooting(),
             running::START => self.running.profile.since.is_none(),
             running::STOP => self.running.profile.since.is_some(),
+            running::END => false,
             running::SAVE => self.running.profile.known,
             running::SHOW => self.running.profile.file.is_some(),
             _ => true,

@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.586.0
+
+`@contribute:themes` in the Extensions view finds installed and built-in extensions that add themes. It works for commands, settings, languages, views and everything else that the page of an extension lists.
+
+**Installed** has the order of VS Code: deprecated extensions first, then those with an update, those that wait for a restart, those that run, and those that are off.
+
+The number at the Extensions icon counts updates and restarts that need you, and its tooltip says how many of each. Extensions that are off, and updates that come by themselves later, don't count.
+
+A screen reader hears how many extensions each section has after a search.
+
+Click the time of an extension host profile in the status bar to stop it. The page with the results opens, also if you closed it.
+
 ## 0.585.0
 
 The [roadmap](ROADMAP.md) says in plain words what works, what is missing, and what nobody has seen working yet. The README and the guides no longer name limits that are gone.
