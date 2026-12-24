@@ -199,10 +199,39 @@ fn rows(all: &Template, profile: &Profile) -> Vec<Row> {
     rows.collect()
 }
 
+/// The file for an export. The dialog of a system may let someone leave out the
+/// ending, and has not asked about the file that has it then.
+fn complete(path: PathBuf) -> Result<PathBuf> {
+    let end = path.extension();
+    if end.is_some_and(|end| end.eq_ignore_ascii_case(ENDING)) {
+        return Ok(path);
+    }
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let path = path.with_file_name(format!("{name}.{ENDING}"));
+    ensure!(
+        !path.exists(),
+        "{} is already there. Choose it in the dialog to replace it.",
+        path.display()
+    );
+    Ok(path)
+}
+
+/// Someone else may read an exported file, as any other file of the user.
+fn write_file(path: &Path, text: &str) -> Result<()> {
+    put(document::unnamed(folder(path)?)?, path, text)
+}
+
 fn write(path: &Path, text: &str) -> Result<()> {
+    put(tempfile::NamedTempFile::new_in(folder(path)?)?, path, text)
+}
+
+fn folder(path: &Path) -> Result<&Path> {
     let folder = path.parent().context("Missing folder")?;
     fs::create_dir_all(folder)?;
-    let mut file = tempfile::NamedTempFile::new_in(folder)?;
+    Ok(folder)
+}
+
+fn put(mut file: tempfile::NamedTempFile, path: &Path, text: &str) -> Result<()> {
     file.write_all(text.as_bytes())?;
     file.as_file().sync_all()?;
     document::replace(file, path).with_context(|| format!("Cannot write {}", path.display()))
@@ -370,19 +399,11 @@ impl Workbench {
         };
         let path = self.ask_path(ask, w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            let Some(mut path) = path.await else {
+            let Some(path) = path.await else {
                 return;
             };
-            // The dialog of a system may let someone leave it out.
-            if !path
-                .extension()
-                .is_some_and(|end| end.eq_ignore_ascii_case(ENDING))
-            {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                path = path.with_file_name(format!("{name}.{ENDING}"));
-            }
             let written = cx
-                .background_spawn(async move { write(&path, &text?) })
+                .background_spawn(async move { write_file(&complete(path)?, &text?) })
                 .await;
             let _ = this.update(cx, |app, cx| {
                 if app.profile_failed(written, cx).is_none() {
@@ -642,6 +663,29 @@ mod tests {
         assert!(!read("settings.json")?.contains("git.path"));
         assert_eq!(read("snippets/all.code-snippets")?, "{ }");
         assert!(read("snippets/notes.txt").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn an_export_replaces_no_file_that_nobody_chose() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = |name: &str| temp.path().join(name);
+        let whole = path("Work.code-profile");
+        assert_eq!(complete(path("Work"))?, whole);
+        assert_eq!(complete(path("v1.2"))?, path("v1.2.code-profile"));
+        write_file(&whole, "one")?;
+        assert!(complete(path("Work")).is_err());
+        // The dialog has asked about this one.
+        assert_eq!(complete(whole.clone())?, whole);
+        assert_eq!(complete(path("a.Code-Profile"))?, path("a.Code-Profile"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = |path: &Path| fs::metadata(path).map(|data| data.permissions().mode());
+            let usual = path("usual");
+            fs::write(&usual, "")?;
+            assert_eq!(mode(&whole)?, mode(&usual)?);
+        }
         Ok(())
     }
 

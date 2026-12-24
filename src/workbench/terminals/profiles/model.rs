@@ -450,6 +450,23 @@ impl Catalog {
         Ok(self.find(selection.name.as_deref())?.face.clone())
     }
 
+    /// Add the variables of a profile to those that an extension asks for. The
+    /// extension wins over the setting for all terminals, but not over the
+    /// profile. What the files of the login shell set is not among them.
+    pub(super) fn add_env(
+        &self,
+        selection: &Selection,
+        asked: &mut BTreeMap<String, Option<String>>,
+    ) -> Result<()> {
+        for (name, value) in &self.find(selection.name.as_deref())?.env {
+            let is_general = self.system.env.get(name) == Some(value);
+            if !is_general || !asked.contains_key(name) {
+                asked.insert(name.clone(), value.clone());
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn command(&self, selection: &Selection) -> Result<CommandBuilder> {
         self.validate(selection)?;
         Ok(self.find(selection.name.as_deref())?.command(self.bare))

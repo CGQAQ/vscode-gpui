@@ -12,7 +12,7 @@ An image is shown whole at first, and never larger than its own size. Squares sh
 | Zoom out | Click with <kbd>Ctrl</kbd>, or turn the mouse wheel down with <kbd>Ctrl</kbd> |
 | Choose a size, or see the whole image again | Click the zoom level in the status bar |
 
-On a Mac, use <kbd>Option</kbd> for clicks. The first click on an image that does not have the keyboard only gives it the keyboard.
+On a Mac, use <kbd>Option</kbd> instead of <kbd>Ctrl</kbd>. The first click on an image that does not have the keyboard only gives it the keyboard.
 
 **Image Preview: Zoom In**, **Zoom Out** and **Select Zoom Level** are in the Command Palette too. They have no keys of their own. To set some:
 
@@ -26,7 +26,7 @@ The status bar shows the zoom level, the width and height, and the size of the f
 
 ## Copy and save
 
-<kbd>Ctrl+C</kbd>, or **Copy** in the context menu, copies the image as PNG in its own size. **Save As** makes a copy of the file.
+<kbd>Ctrl+C</kbd> (<kbd>Cmd+C</kbd> on a Mac), or **Copy** in the context menu, copies the image as PNG in its own size. **Save As** makes a copy of the file.
 
 ## All images of a folder
 

@@ -200,6 +200,7 @@ impl Placement {
             }),
             focus: self.focused,
             icon: super::frame::mark::window(),
+            app_id: Some(super::frame::mark::ID.into()),
             ..Default::default()
         }
     }

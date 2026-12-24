@@ -261,12 +261,7 @@ impl Workbench {
         }
     }
 
-    pub(super) fn resolve_shell(
-        &mut self,
-        root: &Path,
-        choice: Option<Selection>,
-        cx: &mut Context<Self>,
-    ) -> Result<(Selection, Face, CommandBuilder)> {
+    fn shell_catalog(&mut self, root: &Path, cx: &mut Context<Self>) -> Result<Catalog> {
         ensure!(
             !self.folder_changes.pending
                 && (self.workspace.project.is_root(root)
@@ -275,14 +270,21 @@ impl Workbench {
                 && workspace::canonicalize(root)? == root,
             "Terminal folder unavailable."
         );
-        let catalog = if self.trust.trusted {
+        if self.trust.trusted {
             ensure!(self.require_trust(cx), "Workspace trust changed.");
-            Catalog::load(self)?
-        } else if self.own_shells_anyway() {
-            Catalog::load(self)?
-        } else {
-            Catalog::restricted()
-        };
+        } else if !self.own_shells_anyway() {
+            return Ok(Catalog::restricted());
+        }
+        Catalog::load(self)
+    }
+
+    pub(super) fn resolve_shell(
+        &mut self,
+        root: &Path,
+        choice: Option<Selection>,
+        cx: &mut Context<Self>,
+    ) -> Result<(Selection, Face, CommandBuilder)> {
+        let catalog = self.shell_catalog(root, cx)?;
         let selected = match choice {
             Some(selection) => selection,
             None => catalog.selected()?,
@@ -290,6 +292,21 @@ impl Workbench {
         let command = catalog.command(&selected)?;
         let face = catalog.face(&selected)?;
         Ok((selected, face, command))
+    }
+
+    /// The usual profile for a terminal of an extension, whose variables join
+    /// those that the extension asks for.
+    pub(super) fn shell_for_extension(
+        &mut self,
+        root: &Path,
+        env: &mut BTreeMap<String, Option<String>>,
+        cx: &mut Context<Self>,
+    ) -> Result<(Face, CommandBuilder)> {
+        let catalog = self.shell_catalog(root, cx)?;
+        let choice = catalog.selected()?;
+        let shell = (catalog.face(&choice)?, catalog.command(&choice)?);
+        catalog.add_env(&choice, env)?;
+        Ok(shell)
     }
 
     /// Extensions can ask for the program of new terminals. Without a profile

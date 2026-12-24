@@ -64,7 +64,7 @@ Set `editor.roundedSelection` to `false` for selections with square corners. The
 
 ## Languages without spaces
 
-Japanese, Chinese or Thai text has no spaces between words. Name the languages that you write, so that commands such as **Ctrl+→** and **Ctrl+Backspace** stop at each word:
+Japanese, Chinese or Thai text has no spaces between words. Name the languages that you write, so that commands such as **Ctrl+→** and **Ctrl+Backspace** (**⌥→** and **⌥⌫** on macOS) stop at each word:
 
 ```json
 "editor.wordSegmenterLocales": ["ja"]

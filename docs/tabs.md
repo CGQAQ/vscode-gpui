@@ -114,7 +114,7 @@ This shows `app/static/shop/index.html` as **index - shop (html)**. Patterns sta
 
 Extensions can add buttons beside the tabs. Those that run a file share one button. It has the command that you chose last in this folder, and the arrow beside it lists them all.
 
-Some buttons do something else while you hold Alt. The tooltip says what. Right-click a button to hide it.
+Some buttons do something else while you hold Alt (⌥ on macOS). The tooltip says what. Right-click a button to hide it.
 
 ## Change the tab bar
 

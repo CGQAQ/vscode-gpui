@@ -312,6 +312,7 @@ fn show(
     let options = WindowOptions {
         focus: true,
         icon: frame::mark::window(),
+        app_id: Some(frame::mark::ID.into()),
         window_min_size: Some(size(px(400.), px(270.))),
         titlebar: Some(TitlebarOptions {
             title: Some(frame::APP.into()),

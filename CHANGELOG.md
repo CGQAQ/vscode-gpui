@@ -1,5 +1,16 @@
 # Milestones
 
+## 0.632.0
+
+- On macOS, files that you open from Finder or the Dock get a new window, as in VS Code. Several at once share one. `window.openFilesInNewWindow` changes that.
+- On macOS, Code GPUI comes in front of other apps when another start, a link or a stopped program needs it.
+- On macOS and Linux, terminals of extensions keep the variables that the extension asks for, such as its own `PATH`.
+- On Linux with Wayland, a window can come to the front, and the task bar knows which app it belongs to.
+- On Linux, `node scripts/linux-desktop.mjs` adds a build to the menu of the desktop, together with `code-gpui:` links and `.code-workspace` files.
+- On macOS and Linux, others can read an exported profile if your settings allow it, as any other file.
+- An exported profile never replaces a file without a question, if the dialog leaves out the ending `.code-profile`.
+- On macOS, programs that a debugger starts in Ghostty get their variables.
+
 ## 0.631.0
 
 The arrow beside **New Terminal** opens a menu with all your profiles, for a new terminal or for one beside the active one. Alt+click on the plus splits.

@@ -1,0 +1,17 @@
+[Desktop Entry]
+Name=Code GPUI
+Comment=Edit code, with extensions for VS Code
+GenericName=Text Editor
+Exec=code-gpui %F
+Icon=code-gpui
+Type=Application
+StartupNotify=false
+StartupWMClass=code-gpui
+Categories=TextEditor;Development;IDE;
+MimeType=application/x-code-workspace;
+Actions=new-empty-window;
+
+[Desktop Action new-empty-window]
+Name=New Empty Window
+Exec=code-gpui --new-window
+Icon=code-gpui

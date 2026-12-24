@@ -111,7 +111,7 @@ impl Workbench {
             && !services::smoke_test()
             && self.settings.get("debug.focusWindowOnBreak", "") != false
         {
-            crate::workbench::front::bring(window, cx);
+            crate::workbench::front::bring_app(window, cx);
         }
     }
 

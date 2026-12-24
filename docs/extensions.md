@@ -347,7 +347,7 @@ Any web page can have such a link, so Code GPUI shows the path and asks before i
 
 `code-gpui://settings/editor.fontSize` shows a setting, and `code-gpui:extension/publisher.name` the page of an extension. They change nothing, so there is no question.
 
-The setup program for Windows and the app for macOS tell the system about these links, so that a browser can open them. Other programs hand over a link with `code-gpui --open-url -- LINK`.
+The setup program for Windows and the app for macOS tell the system about these links, so that a browser can open them. On Linux, [a script](../scripts/README.md#linux) does. Other programs hand over a link with `code-gpui --open-url -- LINK`.
 
 Extensions can also open links of other programs, such as one that joins a meeting, a file, or a page of the system settings. Links to web pages ask you first, unless you trust the site.
 

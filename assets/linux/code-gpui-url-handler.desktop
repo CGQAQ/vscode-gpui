@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Code GPUI - URL Handler
+Comment=Edit code, with extensions for VS Code
+GenericName=Text Editor
+Exec=code-gpui --open-url -- %U
+Icon=code-gpui
+Type=Application
+NoDisplay=true
+StartupNotify=false
+Categories=TextEditor;Development;IDE;
+MimeType=x-scheme-handler/code-gpui;

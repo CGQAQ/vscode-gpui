@@ -1296,7 +1296,7 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "window.openFilesInNewWindow",
         title: "Window · Open Files In New Window",
-        help: "Open files from dialogs and the command line in a new window. Off uses a window that is open: the one whose folder has the file, or the last one. By default, files from the command line get a new window, except on macOS. User settings only.",
+        help: "Open files from dialogs and the command line in a new window. Off uses a window that is open: the one whose folder has the file, or the last one. By default, files from the command line get a new window. On macOS that is so for files from Finder and the Dock instead. User settings only.",
         values: &["off", "default", "on"],
     },
     Setting {
@@ -3327,7 +3327,7 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "editor.inlayHints.enabled",
         title: "Editor · Inlay Hints",
-        help: "Show type and parameter hints alongside your code. The other two show or hide them for as long as you hold down Ctrl and Alt.",
+        help: "Show type and parameter hints alongside your code. The other two show or hide them for as long as you hold down Ctrl and Alt, or Control and Option on a Mac.",
         values: &["on", "onUnlessPressed", "offUnlessPressed", "off"],
     },
     Setting {

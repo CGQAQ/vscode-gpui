@@ -232,7 +232,7 @@ fn look(cx: &mut App) -> bool {
             continue;
         }
         let _ = handle.update(cx, |_, w, cx| {
-            crate::workbench::front::bring(w, cx);
+            crate::workbench::front::bring_app(w, cx);
             let _ = view.update(cx, |app, cx| app.answer(request, w, cx));
         });
     }

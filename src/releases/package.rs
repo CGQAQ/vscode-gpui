@@ -71,6 +71,8 @@ impl Kept {
         })
     }
 
+    // Linux has no package yet that a window could start.
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
     pub fn path(&self) -> &Path {
         &self.path
     }

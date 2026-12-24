@@ -22,6 +22,8 @@ struct Request {
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::workbench) enum Source {
     Dialog,
+    /// Finder or the Dock, which tell the running app.
+    Finder,
     /// The list of recent files, or a start.
     Elsewhere,
 }
@@ -29,7 +31,13 @@ pub(in crate::workbench) enum Source {
 fn separate(settings: &Value, source: Source) -> bool {
     match settings[KEY].as_str() {
         Some("on") => true,
-        Some("default") => source == Source::Elsewhere && !cfg!(target_os = "macos"),
+        Some("default") => {
+            let usual = match cfg!(target_os = "macos") {
+                true => Source::Finder,
+                false => Source::Elsewhere,
+            };
+            source == usual
+        }
         _ => false,
     }
 }
@@ -138,7 +146,7 @@ pub(super) fn look(cx: &mut App) {
         return;
     };
     let _ = handle.update(cx, |_, w, cx| {
-        crate::workbench::front::bring(w, cx);
+        crate::workbench::front::bring_app(w, cx);
         let _ = view.update(cx, |app, cx| {
             let (known, strange) = app.known_startup(editors, false);
             for editor in known {
@@ -158,14 +166,15 @@ mod tests {
 
     #[test]
     fn the_setting_and_the_source_choose_the_window() {
-        let sources = [Source::Dialog, Source::Elsewhere];
+        let sources = [Source::Dialog, Source::Elsewhere, Source::Finder];
         let said = |value: &str| sources.map(|source| separate(&json!({KEY: value}), source));
-        assert_eq!(said("on"), [true; 2]);
-        assert_eq!(said("off"), [false; 2]);
-        assert_eq!(said("default"), [false, !cfg!(target_os = "macos")]);
+        assert_eq!(said("on"), [true; 3]);
+        assert_eq!(said("off"), [false; 3]);
+        let mac = cfg!(target_os = "macos");
+        assert_eq!(said("default"), [false, !mac, mac]);
         assert_eq!(
             sources.map(|source| separate(&json!({}), source)),
-            [false; 2]
+            [false; 3]
         );
     }
 

@@ -84,7 +84,7 @@ A hint that leads somewhere gets a line below it when the mouse is over it.
 | `editor.codeActionWidget.showHeaders` | Set to `false` for a list without groups |
 | `editor.codeActionWidget.includeNearbyQuickFixes` | Set to `false` to leave out fixes for a problem elsewhere on the line |
 | `editor.lightbulb.enabled` | `onCode` shows it only beside code, `on` everywhere, `off` never |
-| `editor.inlayHints.enabled` | `on`, `off`, or `onUnlessPressed` and `offUnlessPressed` to hide or show hints for as long as you hold down **Ctrl** and **Alt** |
+| `editor.inlayHints.enabled` | `on`, `off`, or `onUnlessPressed` and `offUnlessPressed` to hide or show hints for as long as you hold down **Ctrl** and **Alt**, or **⌃** and **⌥** on macOS |
 | `editor.inlayHints.fontFamily`, `editor.inlayHints.fontSize` | Font and size of inlay hints. Empty and `0` mean those of the editor |
 | `editor.inlayHints.maximumLength` | Letters of all inlay hints on one line before the rest is cut off. `0` never cuts |
 | `editor.inlayHints.padding` | Leave a little space around inlay hints |

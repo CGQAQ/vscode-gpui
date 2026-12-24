@@ -122,7 +122,7 @@ fn window(command: &mut Command) {
     command.creation_flags(CREATE_NEW_CONSOLE);
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 fn working_directory(folder: &Path) -> std::ffi::OsString {
     let mut arg = std::ffi::OsString::from("--working-directory=");
     arg.push(folder);
@@ -189,12 +189,11 @@ impl Shell {
     fn window_for(&self, run: &Run) -> std::io::Result<Command> {
         let mut command = Command::new("/usr/bin/open");
         if self.name() == "ghostty" {
+            // It opens no script by itself, but runs one like any program.
             command
                 .args(["-na", &self.program, "--args"])
-                .arg(working_directory(run.folder))
                 .args(["--wait-after-command=true", "-e"])
-                .arg(run.program)
-                .args(run.args);
+                .arg(script_file(&script(run))?);
             return Ok(command);
         }
         command
@@ -331,6 +330,31 @@ mod tests {
             (r#"a\"b"#, r#""a\\\"b""#),
         ] {
             assert_eq!(quoted(word), wanted);
+        }
+    }
+
+    /// The window doesn't get the environment of this process.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_script_brings_the_environment_into_each_terminal() {
+        let env = BTreeMap::from([("NAME".to_owned(), Some("value".to_owned()))]);
+        let run = Run {
+            program: Path::new("/bin/echo"),
+            args: &[],
+            folder: Path::new("/tmp"),
+            env: &env,
+        };
+        for terminal in ["Terminal.app", "Ghostty.app"] {
+            let command = Shell::new(Some(terminal)).run(&run).unwrap();
+            let words = words(&command);
+            let file = words.last().unwrap();
+            assert!(
+                std::fs::read_to_string(file)
+                    .unwrap()
+                    .contains("'NAME=value'")
+            );
+            std::fs::remove_file(file).unwrap();
+            assert_eq!(words.contains(&"-e".to_owned()), terminal == "Ghostty.app");
         }
     }
 

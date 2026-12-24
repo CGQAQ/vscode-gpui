@@ -212,8 +212,8 @@ impl Workbench {
         let Some(root) = project.shell_folder(folder.unwrap_or(0)) else {
             return;
         };
-        let (face, command) = match self.resolve_shell(&root.path, None, cx) {
-            Ok((_, face, command)) => (face, command),
+        let (face, command) = match self.shell_for_extension(&root.path, &mut config.env, cx) {
+            Ok(found) => found,
             Err(error) => return self.log(format!("Could not use the terminal profile. {error}")),
         };
         config.icon = config.icon.take().or(face.icon);
@@ -225,8 +225,5 @@ impl Workbench {
         config.shell = words.next();
         let words = words.map(|word| word.to_string_lossy().into_owned());
         config.args = words.collect();
-        for (name, value) in command.iter_extra_env_as_str() {
-            (config.env).insert(name.to_owned(), Some(value.to_owned()));
-        }
     }
 }

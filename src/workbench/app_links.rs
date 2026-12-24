@@ -176,12 +176,15 @@ pub(crate) fn listen(
                 timer.await;
             }
             cx.update(|cx| {
+                let mut files = vec![];
                 for link in links.drain(..) {
                     match document(&link) {
+                        Some(path) if is_text(&path) => files.push(path),
                         Some(path) => open_document(path, cx),
                         None => receive(&link, cx),
                     }
                 }
+                open_documents(files, cx);
             });
             match later.recv().await {
                 Ok(next) => links = next,
@@ -199,6 +202,36 @@ fn document(url: &str) -> Option<PathBuf> {
     file.then(|| url.to_file_path().ok()).flatten()
 }
 
+/// Folders and workspaces have a setting of their own.
+fn is_text(path: &Path) -> bool {
+    path.is_file() && path.extension().is_none_or(|end| end != "code-workspace")
+}
+
+/// Files that somebody opened at once stay together.
+fn open_documents(files: Vec<PathBuf>, cx: &mut App) {
+    if files.is_empty() {
+        return;
+    }
+    let last = windows::views(cx).pop();
+    let app = last.as_ref().and_then(|(_, view)| view.upgrade());
+    // A start without anything has a window that nobody uses yet.
+    let unused = app.is_some_and(|app| {
+        let app = app.read(cx);
+        let project = &app.workspace.project;
+        app.tabs.is_empty() && project.is_empty() && project.file.is_none()
+    });
+    let apart = windows::arrivals::apart(windows::arrivals::Source::Finder, cx);
+    if unused || !apart {
+        for file in files {
+            open_document(file, cx);
+        }
+    } else if let Some((handle, view)) = last {
+        let _ = handle.update(cx, |_, _, cx| {
+            view.update(cx, |app, cx| app.open_in_empty_window(files, cx))
+        });
+    }
+}
+
 fn open_document(path: PathBuf, cx: &mut App) {
     let views = windows::views(cx);
     let holds = |view: &WeakEntity<Workbench>| {
@@ -213,7 +246,7 @@ fn open_document(path: PathBuf, cx: &mut App) {
         return;
     };
     let _ = handle.update(cx, |_, w, cx| {
-        crate::workbench::front::bring(w, cx);
+        crate::workbench::front::bring_app(w, cx);
         view.update(cx, |app, cx| {
             app.open_linked_path(&path.to_string_lossy(), false, w, cx)
         })
@@ -250,7 +283,7 @@ pub(crate) fn receive(url: &str, cx: &mut App) {
         return;
     };
     let _ = handle.update(cx, |_, w, cx| {
-        crate::workbench::front::bring(w, cx);
+        crate::workbench::front::bring_app(w, cx);
         view.update(cx, |app, cx| app.open_link(link, w, cx))
     });
 }
@@ -470,6 +503,21 @@ mod tests {
             let found = Link::read(&format!("code-gpui://settings{end}"));
             assert_eq!(found, Some(Link::Settings(name.map(str::to_owned))));
         }
+    }
+
+    #[test]
+    fn files_of_the_system_are_not_folders_or_workspaces() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        for (name, text) in [("a.txt", true), ("a", true), ("a.code-workspace", false)] {
+            let path = dir.path().join(name);
+            assert!(!is_text(&path));
+            std::fs::write(&path, "")?;
+            assert_eq!(is_text(&path), text, "{name}");
+            let url = url::Url::from_file_path(&path).unwrap();
+            assert_eq!(document(url.as_str()), Some(path));
+        }
+        assert!(!is_text(dir.path()));
+        Ok(())
     }
 
     #[test]

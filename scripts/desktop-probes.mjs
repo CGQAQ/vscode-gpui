@@ -916,8 +916,9 @@ export const probes = [
 
 // Linux has no view for web pages, and these open one.
 const pages = new Set([
-  'BROWSER', 'CUSTOM_NAVIGATION', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR', 'MOVE_VIEWS', 'PAGE_RIGHTS',
-  'PANEL_ICON', 'PDF', 'PLAYERS', 'SAVE', 'SECONDARY', 'SPLIT', 'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
+  'BROWSER', 'CUSTOM_NAVIGATION', 'EXTENSION_EDITORS', 'EXTENSION_PAGES', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR',
+  'MOVE_VIEWS', 'PAGE_RIGHTS', 'PAGE_WINDOWS', 'PANEL_ICON', 'PDF', 'PLAYERS', 'SAVE', 'SECONDARY', 'SPLIT',
+  'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
 ]);
 
 export function selection(platform, areas = [], ids = []) {
@@ -942,6 +943,7 @@ export function selection(platform, areas = [], ids = []) {
       } else {
         if (/^BROWSER_/.test(id)) row.skip = 'The look into the pages of a tab is compiled only on Windows.';
         if (id === 'BROWSER') row.limitation = 'Changes and sizes of elements are checked only on Windows.';
+        if (id === 'EXTENSION_PAGES') row.limitation = 'Pages get another port of this computer only on Windows.';
         if (id === 'MARKDOWN_PREVIEW' || id === 'PDF') row.limitation = 'Clicks and keys in the page are checked only on Windows.';
         if (platform === 'linux' && pages.has(id)) row.skip = 'This workflow opens a page, and Linux has no view for it.';
       }

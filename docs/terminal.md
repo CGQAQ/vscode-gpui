@@ -142,7 +142,7 @@ Press Ctrl+Space at a prompt to see what can follow: commands, their subcommands
 
 Drag an edge to make the list larger. It keeps the size, and **Reset Suggest Widget Size** takes it back. The buttons below the list change the most important settings.
 
-**Suggest Toggle Explain Modes** (`terminalSuggestToggleExplainMode`) shows in the details where a row comes from, its score and what it replaces. Its key is Ctrl+/, which goes to the shell until you add the command to [the list of commands that keep their keys](#keys-for-the-shell-and-keys-for-the-window).
+**Suggest Toggle Explain Modes** (`terminalSuggestToggleExplainMode`) shows in the details where a row comes from, its score and what it replaces. Its key is Ctrl+/, which goes to the shell until you add the command to [the list of commands that keep their keys](#keys-for-the-shell-and-keys-for-the-window). On macOS it is ⌘/, which never goes to the shell.
 
 To see suggestions without a key, turn them on for the first word of a line, for the rest, or for both:
 

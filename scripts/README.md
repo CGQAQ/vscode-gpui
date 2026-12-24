@@ -126,6 +126,23 @@ The app uses its own Node executable and Code - OSS host. Run `node scripts/smok
 
 The scripts skip Developer ID signing and notarization. Third-party notices are in `Contents/Resources/Notices`.
 
+## Linux
+
+There is no package for Linux yet. The app runs from the folder that you built it in, and uses the `node` that your shell finds:
+
+```sh
+npm ci --prefix host
+npm run build --prefix host
+cargo build --locked --release
+node scripts/linux-desktop.mjs
+```
+
+The last line adds Code GPUI to the menu of your desktop. It also makes Code GPUI open `code-gpui:` links and `.code-workspace` files. All of this is only for your account and goes to `~/.local/share`. Run it again after you moved the folder. To undo it, run `node scripts/linux-desktop.mjs --remove`.
+
+To make a package, install the files of `assets/linux` and the icons as they are, in the places that the script lists. They expect `code-gpui` on `PATH`. The app looks for `node` beside itself, and for the extension host in `../Resources/host`.
+
+After a change to these files, run `node --test scripts/linux-desktop.test.mjs`.
+
 ## Check the code for another system
 
 A change made on Windows can break the build on macOS or Linux. Find that out without such a computer:

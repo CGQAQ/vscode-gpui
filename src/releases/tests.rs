@@ -1,5 +1,6 @@
 use super::{fake::Fake, *};
 use anyhow::Result;
+#[cfg(any(windows, target_os = "macos"))]
 use std::fs;
 
 fn version(text: &str) -> Version {

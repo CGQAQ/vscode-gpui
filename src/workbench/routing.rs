@@ -151,7 +151,7 @@ impl Workbench {
             file.current()?;
         }
         let (reply, wait) = call.claim()?;
-        crate::workbench::front::bring(w, cx);
+        crate::workbench::front::bring_app(w, cx);
         for editor in &editors {
             let StartupEditor::File(path, position) = editor else {
                 unreachable!()

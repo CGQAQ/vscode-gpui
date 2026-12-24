@@ -1,5 +1,4 @@
 //! Brings a window to the front.
-#[cfg(windows)]
 use crate::workbench::services;
 use gpui::{App, Window};
 
@@ -47,6 +46,17 @@ pub(in crate::workbench) fn bring(w: &Window, cx: &mut App) {
 #[cfg(not(windows))]
 pub(in crate::workbench) fn bring(w: &Window, _: &mut App) {
     usual(w);
+}
+
+/// The same while the user works in another app, because another start asked for
+/// it or a program stopped. On macOS a window alone only comes in front of the
+/// others of its app.
+pub(in crate::workbench) fn bring_app(w: &Window, cx: &mut App) {
+    // The checks stay behind all others.
+    if cfg!(target_os = "macos") && !services::smoke_test() {
+        cx.activate(true);
+    }
+    bring(w, cx);
 }
 
 #[expect(clippy::disallowed_methods, reason = "This is the place for it")]

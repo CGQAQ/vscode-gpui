@@ -161,7 +161,7 @@ pub(super) fn read(cx: &gpui::App) -> Result<Vec<Entry>> {
 }
 
 /// Take out what has exactly these paths, and return the rest.
-#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(super) fn forget(gone: &[Vec<PathBuf>], cx: &gpui::App) -> Result<Vec<Entry>> {
     without(&profile(cx)?, gone)
 }

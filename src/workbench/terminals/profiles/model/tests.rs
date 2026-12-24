@@ -45,6 +45,25 @@ fn fallback_executable_literal_argv_and_profile_environment_override() {
     assert_eq!(cmd.get_env("GPUI_PICK"), Some(OsStr::new("profile")));
     assert_eq!(cmd.get_env("GPUI_BASE"), Some(OsStr::new("ok")));
     assert_eq!(cmd.get_env("GPUI_REMOVE"), None);
+    // An extension keeps what only the general setting changes.
+    let env = |rows: &[(&str, Option<&str>)]| -> BTreeMap<String, Option<String>> {
+        let own = |(name, value): &(&str, Option<&str>)| ((*name).into(), value.map(str::to_owned));
+        rows.iter().map(own).collect()
+    };
+    let gone = ("GPUI_REMOVE", None);
+    let picked = ("GPUI_PICK", Some("profile"));
+    for (base, wanted) in [(None, "ok"), (Some("mine"), "mine")] {
+        let mut asked = env(&[("GPUI_PICK", Some("mine")), ("PATH", Some("mine"))]);
+        asked.extend(base.map(|base| ("GPUI_BASE".to_owned(), Some(base.to_owned()))));
+        catalog.add_env(&selection, &mut asked).unwrap();
+        let rows = [
+            ("GPUI_BASE", Some(wanted)),
+            picked,
+            gone,
+            ("PATH", Some("mine")),
+        ];
+        assert_eq!(asked, env(&rows));
+    }
     let system = catalog.command(&catalog.choices().next().unwrap()).unwrap();
     assert!(system.is_default_prog());
     assert_eq!(system.get_env("GPUI_PICK"), Some(OsStr::new("inherited")));

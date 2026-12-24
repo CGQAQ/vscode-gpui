@@ -1073,6 +1073,10 @@ node scripts/smoke-package.mjs
 
 See [packaging notes](scripts/README.md) for runtime lookup and signing. The generated app is signed ad hoc for local use.
 
+### Add it to the menu of a Linux desktop
+
+After building the host and release editor on Linux, run `node scripts/linux-desktop.mjs`. See [what it adds](scripts/README.md#linux). There is no package for Linux yet.
+
 ### Package for Windows
 
 After building the host and release editor on Windows, run `node scripts/package-windows.mjs` to stage the editor and Node.js in `dist\Code GPUI`. The [Windows packaging guide](scripts/README.md#windows) lists toolchain requirements and the verification command.

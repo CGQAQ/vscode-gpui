@@ -113,7 +113,7 @@ mod tests {
 
     fn process(root: &Path, script: &str) -> (Session, async_channel::Receiver<Vec<u8>>) {
         let request = serde_json::from_value(serde_json::json!({
-            "cwd":root, "session":"test", "title":"Fixture", "adapter":"fixture",
+            "cwd":root, "session":"test", "title":"Fixture", "adapter":"fixture", "external":false,
             "args":["/bin/sh", "-c", script, "fixture", "two words", "", "$(printf bad);echo bad", "a\\b"],
             "env":{"TERM_PROGRAM":null,"FIXTURE_DEBUG":"hello $HOME"}
         })).unwrap();

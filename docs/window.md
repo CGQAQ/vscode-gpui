@@ -57,7 +57,7 @@ These settings go in your user settings:
 | `window.newWindowDimensions` | Center a new window (`default`), give it the size of the last one (`inherit`), move it a little (`offset`), or make it `maximized` or `fullscreen`. |
 | `window.newWindowProfile` | The name of the [profile](profiles.md) for new windows. Without one they get the profile of the window you used last. |
 | `window.openFoldersInNewWindow` | Set to `on` to open every folder in a new window. |
-| `window.openFilesInNewWindow` | Set to `on` to open every file from a dialog, **Open Recent…** or the command line in a new window. `default` does this for **Open Recent…** and the command line only, and not on macOS. |
+| `window.openFilesInNewWindow` | Set to `on` to open every file from a dialog, **Open Recent…**, the command line or Finder in a new window. `default` does this for **Open Recent…** and the command line only. On macOS it does this for files from Finder and the Dock instead. |
 | `window.confirmBeforeClose` | Ask before a window closes: `always`, or `keyboardOnly` after a shortcut. **File: Confirm Before Close** turns the question on and off. |
 | `window.closeWhenEmpty` | Set to `true` to close a window without a folder along with its last editor. |
 | `window.confirmSaveUntitledWorkspace` | Set to `false` to forget groups of folders without a question. |
