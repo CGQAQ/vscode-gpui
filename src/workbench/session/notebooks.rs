@@ -14,7 +14,7 @@ pub(in crate::workbench) struct KeptNotebook {
     #[serde(skip)]
     pub file: PathBuf,
     pub uri: String,
-    /// Untitled notebooks have none.
+    /// Untitled notebooks and those of extensions have none.
     pub path: Option<PathBuf>,
 }
 
@@ -31,7 +31,9 @@ impl KeptNotebook {
         if let Some(path) = &self.path {
             return name(path);
         }
-        let uri = self.uri.strip_prefix("untitled:").unwrap_or(&self.uri);
+        let Some(uri) = self.uri.strip_prefix("untitled:") else {
+            return name(Path::new(&self.uri));
+        };
         uri.split(['?', '#']).next().unwrap_or(uri).to_owned()
     }
 
@@ -133,19 +135,24 @@ mod tests {
         write(&store, "a.notebook-draft", &head.to_string());
         let head = r#"{"version":1,"uri":"untitled:Untitled-2.ipynb?jupyter-notebook"}"#;
         let second = write(&store, "b.notebook-draft", head);
+        let head = r#"{"version":1,"uri":"shelf://birds/old/nest%20box.gpnb"}"#;
+        write(&store, "d.notebook-draft", head);
         write(&store, "broken.notebook-draft", "[");
         let part = write(&store, "c.part", head);
         assert!(store.has_notebooks());
         let kept = store.kept_notebooks();
         let titles: Vec<_> = kept.iter().map(KeptNotebook::title).collect();
-        assert_eq!(titles, ["a book.ipynb", "Untitled-2.ipynb"]);
+        assert_eq!(
+            titles,
+            ["a book.ipynb", "nest box.gpnb", "Untitled-2.ipynb"]
+        );
         assert_eq!(kept[0].page(), path);
-        assert_eq!(kept[1].page(), second);
+        assert_eq!(kept[2].page(), second);
         assert!(is_kept_notebook(&second) && !is_kept_notebook(&path));
         // The broken one stays, as it may still hold work.
         store.drop_unfinished_notebooks();
         assert!(!part.exists());
-        assert_eq!(store.notebook_files().len(), 3);
+        assert_eq!(store.notebook_files().len(), 4);
         Ok(())
     }
 

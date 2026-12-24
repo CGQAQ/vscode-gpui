@@ -109,7 +109,10 @@ pub(super) struct Notebook {
     /// What is in the file, as long as undo can bring that back.
     kept: Option<kept::Kept>,
     pub(super) path: Option<PathBuf>,
+    /// The address if it is no file on the disk.
     pub(super) untitled_uri: Option<String>,
+    /// An extension keeps it, in a file system of its own.
+    provided: bool,
     pub(super) view_type: String,
     pub(super) kernel: Kernel,
     language: String,
@@ -165,6 +168,11 @@ pub(super) fn is_listed_elsewhere(id: &str) -> bool {
 }
 
 impl Notebook {
+    /// Whether it has no place yet, so that saving asks for one.
+    pub(super) fn is_draft(&self) -> bool {
+        self.path.is_none() && !self.provided
+    }
+
     pub(super) fn cell_handle(&self, index: usize) -> Option<u64> {
         self.cells.get(index).map(|cell| cell.handle)
     }
@@ -196,8 +204,6 @@ impl Notebook {
     }
 
     fn accepts(&self, edit: &Edit, cx: &App) -> bool {
-        // Cells wait for each other in an interactive window, and more can come.
-        let holds = |cell: &Cell| cell.running && !self.is_interactive();
         if self.revision != edit.revision
             || self.disconnected
             || self.saving()
@@ -206,9 +212,10 @@ impl Notebook {
                 .iter()
                 .map(|c| c.handle)
                 .eq(edit.before.iter().copied())
-            || self.cells.iter().any(|c| {
-                holds(c) || c.editor.read(cx).is_composing() || c.editor.read(cx).value() != c.sent
-            })
+            || self
+                .cells
+                .iter()
+                .any(|c| c.editor.read(cx).is_composing() || c.editor.read(cx).value() != c.sent)
         {
             return false;
         }
@@ -222,12 +229,6 @@ impl Notebook {
                 return false;
             }
             end = splice.index + splice.count;
-            if self.cells[splice.index..end]
-                .iter()
-                .any(|cell| cell.running)
-            {
-                return false;
-            }
             for cell in &splice.cells {
                 if cell.handle != handle
                     || cell.text.contains('\0')
@@ -756,6 +757,7 @@ impl Workbench {
             placement,
             path,
             untitled_uri,
+            provided,
             title,
             dirty,
             revision,
@@ -878,6 +880,7 @@ impl Workbench {
                 title,
                 path,
                 untitled_uri,
+                provided,
                 view_type,
                 kernel: *kernel,
                 language,
@@ -1183,6 +1186,7 @@ mod tests {
             title: "notes".into(),
             path: Some("notes.gpnb".into()),
             untitled_uri: None,
+            provided: false,
             view_type: "test".into(),
             kernel: Kernel::default(),
             language: "plaintext".into(),

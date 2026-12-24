@@ -31,8 +31,8 @@ export function createDrafts({ serialize, sizeLimit, notify }) {
 
   return {
     found(files) { for (const { uri, file } of files) waiting.set(uri, file); },
-    /** The address of an untitled notebook whose page has the name of the file. */
-    untitledAt: file => [...waiting].find(([uri, path]) => path === file && uri.startsWith('untitled:'))?.[0],
+    /** The address of a notebook without a path, whose page has the name of the file. */
+    addressAt: file => [...waiting].find(([uri, path]) => path === file && !uri.startsWith('file:'))?.[0],
     has: uri => waiting.has(uri.toString()),
     async read(uri) {
       const file = waiting.get(uri.toString());

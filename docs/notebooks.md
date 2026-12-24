@@ -45,6 +45,8 @@ cargo run --locked -- "$scratch" "$scratch/notes.gpnb" --extension examples/note
 
 To start from scratch, choose **File → New File…**, which has an entry for each kind of notebook, or run **Notebook: New Notebook…**. If several notebook types are available, pick one. Add a cell and save to choose a destination. Cancelling the dialog leaves the draft open. Extensions can create a draft with `workspace.openNotebookDocument(type, data)` or omit the data for an empty notebook.
 
+Some extensions have files of their own, for example on a server. A notebook there opens, runs and saves like one on your disk. After a restart, open it again from the extension. If it has changes that you did not save, it comes back by itself.
+
 Finish running cells before using Save As. Choose an existing folder on a filesystem that supports hard links. This lets the host publish the complete file without overwriting a destination created while the serializer was running. If the notebook changes while saving, the original stays open.
 
 Only run code with a kernel and workspace you trust. The app does not execute cells when you open a notebook.

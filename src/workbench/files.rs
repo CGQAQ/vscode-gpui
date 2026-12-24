@@ -1095,7 +1095,7 @@ impl Workbench {
             if let Some(path) = destination {
                 return self.save_notebook_as(ix, path, false);
             }
-            if book.path.is_none() {
+            if book.is_draft() {
                 self.prompt_notebook_as(ix, false, window, cx);
                 return Ok(());
             }
@@ -1284,7 +1284,7 @@ impl Workbench {
             return;
         }
         if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
-            if save_as || book.path.is_none() {
+            if save_as || book.is_draft() {
                 self.prompt_notebook_as(self.active, false, window, cx);
             } else if let Err(e) = self.save_notebook(self.active, false) {
                 self.message("error", e.to_string(), cx);

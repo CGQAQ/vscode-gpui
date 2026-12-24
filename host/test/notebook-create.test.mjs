@@ -11,6 +11,11 @@ async function setup(t) {
   const snapshot = ({ id, path, untitledUri: uri, viewType, title }) => h.send({ type: 'tabs', active: 0, tabs: [
     { id: 'notebook:' + id, notebookId: id, kind: 'notebook', title: title || path, path, uri, viewType },
   ] });
+  const answer = async () => {
+    const opened = await h.next('notebook');
+    h.result(opened);
+    return opened.event;
+  };
   const show = async () => {
     const opened = await h.next('notebook');
     snapshot(opened.event);
@@ -20,11 +25,11 @@ async function setup(t) {
   const destination = join(p.root, 'saved.gpnb');
   const choose = (prompt, id) => h.result(prompt, { path: destination, action: { id, op: 'saveAs', path: destination, cell: 0 } });
   const close = id => h.send({ type: 'notebook', op: 'close', id });
-  return { h, run, show, close, snapshot, choose, destination };
+  return { h, run, answer, show, close, snapshot, choose, destination };
 }
 
 test('new and explicitly empty notebooks have unique identities, hidden edits survive first display', async t => {
-  const { h, run, show, close } = await setup(t);
+  const { h, run, answer, snapshot, close } = await setup(t);
   run('create');
   const first = await h.message();
   assert.equal(first.uri, 'untitled:Untitled-1.gpnb?gpui.text-notebook');
@@ -35,13 +40,20 @@ test('new and explicitly empty notebooks have unique identities, hidden edits su
   assert.notEqual(second.uri, first.uri);
   assert.equal(second.dirty, true);
   assert.equal(second.count, 0);
-  assert.ok(!h.pendingTypes().includes('notebook'));
+  // A notebook with changes opens behind the others.
+  const behind = await answer();
+  assert.equal(behind.untitledUri, second.uri);
+  assert.ok(behind.background && behind.preserveFocus);
   run('insert');
   const edited = await h.message();
   assert.equal(edited.text, 'inserted');
   assert.equal(edited.dirty, true);
+  const book = await answer();
   run('show');
-  const book = await show();
+  const reveal = await h.next('notebook');
+  assert.equal(reveal.event.id, book.id);
+  snapshot(book);
+  h.result(reveal);
   assert.equal(book.untitledUri, first.uri);
   assert.equal(book.dirty, true);
   assert.equal(book.revision, 1);

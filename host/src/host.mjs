@@ -218,7 +218,7 @@ const fileChoice = createFileChoice(join(dataDir, 'state', 'global', 'file-chang
 builtinCommands.push({ id: resetChoice, title: "File: Reset choice for 'File operation needs preview'" });
 const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted || await trust.current(), comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
   labels: createResourceLabels({ extensions: init.extensions.allExtensions, storage, log }),
-  cellDocument: uri => notebooks.cellDocument(uri), shownCells: id => notebooks.shownCells(id), saveNotebook: uri => saves.$save(uri),
+  cellDocument: uri => notebooks.cellDocument(uri), shownCells: id => notebooks.shownCells(id), openCell: (uri, options) => notebooks.openCell(uri, options), saveNotebook: uri => saves.$save(uri),
   setCellLanguage: (uri, languageId) => notebooks.setCellLanguage(uri, languageId), extensions: init.extensions.allExtensions,
   closeTab: id => tabs.service.$closeTab([id], false),
   saveAsPrompt: target => ui.saveAsPrompt(target),
@@ -266,7 +266,7 @@ const notebooks = createNotebooks({
   variableMenu: values => menus.place('notebook/variables/context', values), isDebugging: () => debug.isActive(),
   problems: ui.services.MainThreadDiagnostics,
   ext, activate, send, request, report, dispatch, extensions: starters, configuration,
-  saveSetting: (...args) => settings.service.$updateConfigurationOption(...args),
+  saveSetting: (...args) => settings.service.$updateConfigurationOption(...args), files: () => docs.files,
   kernelFile: join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'notebook-kernels.json'),
   setContext: (key, value) => menus.setContext(key, value),
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
@@ -736,6 +736,7 @@ async function execute(id, args = [], current) {
   }
   if (id === 'vscode.openWith' || id === '_workbench.openWith') {
     if (args[0]?.scheme !== 'file' && args[1] === 'default') return docs.show(args[0], args[2]);
+    if (args[0]?.scheme !== 'file' && await notebooks.fits(args[0], args[1])) return notebooks.openAt(...args);
     return custom.open({ path: keyOf(URI.revive(args[0])), viewType: args[1], options: args[2] });
   }
   if (id === 'reopenActiveEditorWith') {
@@ -759,6 +760,7 @@ async function execute(id, args = [], current) {
       return openers.open(args[0], undefined, { allowContributedOpeners: true, openToSide: column === -2 });
     }
     if (args[0]?.scheme && args[0].scheme !== 'file' && (custom.usual(args[0]) ?? 'default') === 'default') {
+      if (await notebooks.fits(args[0])) return notebooks.openAt(args[0], undefined, args[1]);
       return docs.show(args[0], args[1], args[2]);
     }
     return custom.open({ path: keyOf(URI.revive(args[0])), options: args[1] });
@@ -798,7 +800,7 @@ async function execute(id, args = [], current) {
     const text = id.startsWith('git.') ? args.slice(1).find(value => typeof value === 'string') : undefined;
     // A command for lists may follow the one that opens a list.
     await ui.listsReady();
-    const { ok } = await request({ type: 'nativeCommand', id, arg, text });
+    const { ok } = await notebooks.withRuns(() => request({ type: 'nativeCommand', id, arg, text }));
     const uris = [args[0]].flat().map(revive).filter(Boolean);
     if (!ok && resetsContainer(id)) throw new Error('View container is unavailable: ' + id.slice(0, id.lastIndexOf('.')));
     if (!ok && uris.length) throw new Error('Cannot run ' + id + ' for ' + uris.map(uri => uri.toString(true)).join(', '));

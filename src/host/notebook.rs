@@ -269,6 +269,9 @@ pub enum Action {
         placement: super::Placement,
         path: Option<PathBuf>,
         untitled_uri: Option<String>,
+        /// An extension keeps it, in a file system of its own.
+        #[serde(default)]
+        provided: bool,
         title: Option<String>,
         #[serde(default)]
         dirty: bool,

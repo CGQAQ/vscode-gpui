@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.622.0
+
+**Notebooks in the file system of an extension**: an extension that has files of its own, for example on a server, can open notebooks from there. They run and save like files on your disk, and changes that aren't saved come back after a restart. If somebody else changed the notebook in the meantime, saving asks first.
+
+**New notebooks with a name**: `vscode.open` with an `untitled:` address of a notebook type starts a notebook with that name.
+
+**Converting notebooks**: the commands `vscode.executeDataToNotebook` and `vscode.executeNotebookToData`.
+
+**Extensions run cells as in VS Code**: `notebook.cell.execute`, `notebook.execute` and the like answer when the cells have run. `notebook.execute` with an address runs that notebook. Extensions can add and remove cells while others run, and a removed cell stops.
+
+**Changed notebooks show themselves**: if an extension changes a notebook that is open nowhere, it opens in the background, so that you can save it.
+
+**Cells in a language that the kernel doesn't know are left out** when all cells run.
+
+**Close Editor from an extension** leaves the window alone when no editor is open.
+
 ## 0.621.0
 
 **Semantic colors as in VS Code**: colors of a theme for semantic tokens can name a modifier or a language, and extensions can declare types, modifiers and their colors (`semanticTokenTypes`, `semanticTokenModifiers`, `semanticTokenScopes`). Your own ones go into `editor.semanticTokenColorCustomizations`.

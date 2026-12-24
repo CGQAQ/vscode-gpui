@@ -11,7 +11,7 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
       const local = docs.owns(uri);
       const path = local ? keyOf(uri) : 'virtual:' + uri.toString();
       const page = custom.saveTarget(keyOf(uri));
-      const provider = page ?? (local && notebooks.saveTarget(path));
+      const provider = page ?? notebooks.providedTarget(uri) ?? (local && notebooks.saveTarget(path));
       try {
         if (notebooks.untitled(uri)) return await notebooks.saveUntitled(uri);
         if (uri.scheme === 'untitled' && !local && !page) return await docs.virtual.saveDraft(docs.editorDocument(path), options?.saveAs);

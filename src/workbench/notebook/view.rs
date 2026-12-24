@@ -59,7 +59,7 @@ impl Notebook {
         let show_selector = !self.disconnected && width >= 430.;
         let show_variables = kernel.variables && !kernel.busy && width >= 575.;
         let show_stop = kernel.busy && kernel.interruptible;
-        let show_save = self.path.is_none() && !self.disconnected && width >= 600.;
+        let show_save = self.is_draft() && !self.disconnected && width >= 600.;
         let mut available = if show_save { width - 86. } else { width };
         if show_selector {
             available -= 156.;

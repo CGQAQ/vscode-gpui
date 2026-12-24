@@ -250,7 +250,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   return { text, tabstops, crlf, spans: fragments.length ? undefined : trackedSpans(source, replacements, tracking) };
 }
 
-export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, shownCells, saveNotebook, setCellLanguage, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
+export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, shownCells, openCell, saveNotebook, setCellLanguage, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
   confirm, setFormatters, updateSetting, fileChoice, trusted, encodingOf }) {
   const { folders } = workspace;
   const docs = new Map();
@@ -785,8 +785,15 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return (await openFile(resource, show, options)).path;
   }
 
+  /** The key of a text that the editor has. For a cell, its notebook opens. */
+  async function openKey(resource, opts) {
+    const uri = URI.revive(resource);
+    if (!ownKey(uri) && isCell(keyOf(uri))) await openCell(uri, opts);
+    return ownKey(uri);
+  }
+
   async function showTextDocument(resource, opts, current = () => true) {
-    if (!ownKey(resource)) return virtual.show(resource, opts);
+    if (!await openKey(resource, opts)) return virtual.show(resource, opts);
     const { path, tabId, column } = await openFile(resource, true, opts);
     if (!current()) return;
     // The returned tab may be unfocused. Never redirect a stale open
@@ -818,9 +825,9 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   // The commands that open something give their options alone or as a pair
   // with the column.
-  function show(resource, options, label) {
-    if (!ownKey(resource)) return virtual.show(resource, options, label);
+  async function show(resource, options, label) {
     const [position, opts] = Array.isArray(options) ? options : [options?.position, options];
+    if (!await openKey(resource, { ...opts, position })) return virtual.show(resource, options, label);
     return showTextDocument(URI.revive(resource), { ...opts, position });
   }
 
@@ -1120,7 +1127,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       if (layout?.notebooks.some(tab => tab.notebookId === book.id) || gone.includes(active)) await focus(activeEditor);
       else invalidateQueries();
     },
-    virtual, quiet, show, showTextDocument, text: path => docs.get(path)?.text,
+    virtual, quiet, show, showTextDocument, files: disk.files, text: path => docs.get(path)?.text,
     encodingAt,
     openFiles: () => new Map([...docs].filter(([id]) => isFile(id)).map(([path, doc]) => [path, doc.text])),
     editorDocument, visibleEditors: () => visible, diffTab: id => diffViews.get(id), comparisonOf, diffDocument: diffDocuments.get,
@@ -1196,8 +1203,11 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       ...virtual.services,
       MainThreadLanguages: {
         async $changeLanguage(resource, languageId) {
-          const path = ownKey(resource);
-          return path ? setLanguage(path, languageId) : virtual.setLanguage(URI.revive(resource), languageId);
+          const path = ownKey(resource), uri = URI.revive(resource);
+          if (path) return setLanguage(path, languageId);
+          // A notebook can be there without an editor.
+          const isCellAlone = cellDocument(uri) && languages.has(languageId);
+          return isCellAlone ? setCellLanguage(uri, languageId) : virtual.setLanguage(uri, languageId);
         },
         ...languageStatus.service,
         ...syntaxTokens,

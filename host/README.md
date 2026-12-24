@@ -161,7 +161,9 @@ Extensions with the `debugVisualization` proposal can contribute [debug visualiz
 
 [Resource labels](src/resource-labels.mjs) use Code OSS formatter matching and profile caching. Both manifest contributions and runtime registrations update virtual document titles and path descriptions. Explicit editor titles take precedence. A label change leaves the underlying buffer and tab identity intact.
 
-Use `workspace.openNotebookDocument(type, data?)` to create an untitled notebook. Supplied data starts dirty. An empty draft starts clean. `showNotebookDocument` opens its editor, and the first save prompts for a destination matching the serializer.
+Use `workspace.openNotebookDocument(type, data?)` to create an untitled notebook. Supplied data starts dirty. An empty draft starts clean. `showNotebookDocument` opens its editor, and the first save prompts for a destination matching the serializer. An `untitled:` address with a file name of a notebook type makes a draft with this name.
+
+[Notebooks of a `FileSystemProvider`](src/notebook-providers.mjs) open with `openNotebookDocument(uri)`, `vscode.open` and `vscode.openWith`. Saving writes through the provider. It fails if the provider says that the file is read-only, or if its content is not what the notebook was read from. `vscode.executeDataToNotebook` and `vscode.executeNotebookToData` call the serializer of a type.
 
 [Notebook kernels](src/notebook-kernels.mjs) track controller affinity per document. The toolbar shows discovery and execution state, offers kernel sources and interrupt actions, and opens a variable picker for controllers with a variable provider. Changing a provider or closing the notebook cancels stale picker requests.
 

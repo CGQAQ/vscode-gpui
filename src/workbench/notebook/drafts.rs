@@ -486,8 +486,8 @@ impl Workbench {
         why
     }
 
-    /// The notebooks among these tabs that have a file, and the names of those
-    /// with changes.
+    /// The notebooks among these tabs that are saved somewhere, and the names
+    /// of those with changes.
     pub(in crate::workbench) fn reverted_notebooks(
         &self,
         tabs: &[usize],
@@ -495,7 +495,7 @@ impl Workbench {
         let (mut books, mut dirty) = (vec![], vec![]);
         for &ix in tabs {
             if let Tab::Notebook(book) = &self.tabs[self.groups.text_tab(ix)]
-                && book.path.is_some()
+                && (book.path.is_some() || book.provided)
                 && !book.is_interactive()
                 && !books.contains(&book.id)
             {

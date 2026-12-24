@@ -3,6 +3,8 @@
 //! as a shortcut or the command palette, including any question it asks.
 use super::*;
 
+const CLOSE_EDITOR: &str = "workbench.action.closeActiveEditor";
+
 pub(super) fn native(id: &str) -> Option<&'static str> {
     menus::native_id(id).or_else(|| COMMANDS.iter().find(|entry| entry.0 == id).map(|e| e.0))
 }
@@ -24,6 +26,10 @@ impl Workbench {
             return true;
         }
         if self.editor_command(id, arg, true, w, cx) {
+            return true;
+        }
+        // Without an editor, only the shortcut closes the window.
+        if id == CLOSE_EDITOR && self.tabs.is_empty() && !self.groups.split() {
             return true;
         }
         if !arg.is_null() {

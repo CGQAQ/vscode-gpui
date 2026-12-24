@@ -1,0 +1,20 @@
+{
+  "name": "notebook-provider-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./index.cjs",
+  "activationEvents": [
+    "onFileSystem:shelf"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "shelf.run",
+        "title": "Run on the Shelf"
+      }
+    ]
+  }
+}

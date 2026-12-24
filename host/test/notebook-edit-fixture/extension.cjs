@@ -59,6 +59,67 @@ exports.activate = context => {
     })
   );
 
+  let kernel, stopped = false, begun;
+  context.subscriptions.push(v.commands.registerCommand('test.notebookRuns', async (mode, name) => {
+    const uri = v.Uri.joinPath(v.workspace.workspaceFolders[0].uri, name + '.gpnb');
+    const book = await v.workspace.openNotebookDocument(uri);
+    const cells = book.getCells();
+    const text = cell => cell.outputs.map(output => new TextDecoder().decode(output.items[0].data))[0] ?? null;
+    const results = () => ({ outputs: cells.map(text), success: cells.map(cell => cell.executionSummary?.success ?? null) });
+    const change = async change => {
+      const edit = new v.WorkspaceEdit();
+      edit.set(uri, [change]);
+      const applied = await v.workspace.applyEdit(edit);
+      return { applied, cells: book.getCells().map(cell => cell.document.getText()), stopped };
+    };
+    const modes = {
+      async kernel() {
+        kernel = v.notebooks.createNotebookController('runs', 'gpui.text-notebook', 'Runs');
+        kernel.supportedLanguages = ['plaintext'];
+        kernel.executeHandler = async cells => {
+          for (const cell of cells) {
+            const task = kernel.createNotebookCellExecution(cell);
+            task.start();
+            if (begun) {
+              task.token.onCancellationRequested(() => { stopped = true; });
+              begun({ running: cell.index });
+              return;
+            }
+            await new Promise(done => setTimeout(done, 30));
+            const item = v.NotebookCellOutputItem.text(cell.document.getText().toUpperCase());
+            await task.replaceOutput([new v.NotebookCellOutput([item])]);
+            task.end(true);
+          }
+        };
+        context.subscriptions.push(kernel);
+        return { selected: await v.commands.executeCommand('notebook.selectKernel', { id: 'runs', extension: context.extension.id }) };
+      },
+      async runAll() {
+        await v.commands.executeCommand('notebook.execute');
+        return results();
+      },
+      async runThere() {
+        await v.commands.executeCommand('notebook.execute', uri);
+        return results();
+      },
+      otherLanguage() {
+        kernel.supportedLanguages = ['json'];
+        return {};
+      },
+      startLong: () => new Promise(done => {
+        begun = done;
+        v.commands.executeCommand('notebook.cell.execute', { start: 0, end: 1 }, uri);
+      }),
+      insert: () => change(N.insertCells(2, [new v.NotebookCellData(v.NotebookCellKind.Code, 'new', 'plaintext')])),
+      remove: () => change(N.deleteCells(new v.NotebookRange(0, 1))),
+      async language() {
+        const { languageId } = await v.languages.setTextDocumentLanguage(cells[0].document, 'markdown');
+        return { language: languageId, dirty: book.isDirty };
+      },
+    };
+    return report(await modes[mode]());
+  }));
+
   context.subscriptions.push(v.commands.registerCommand('test.notebookEdits', async mode => {
     const book = v.window.activeNotebookEditor.notebook;
     const original = book.cellAt(1);

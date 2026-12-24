@@ -4,7 +4,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { CellKind } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { boxOf } from './repl.mjs';
 
-const RUN = 'notebook.cell.execute', STOP = 'notebook.cell.cancelExecution';
+const RUN = 'notebook.cell.execute', STOP = 'notebook.cell.cancelExecution', ALL = 'notebook.execute';
 const BOXES = ['interactive.execute', 'repl.execute'];
 const isRange = value => Number.isSafeInteger(value?.start) && Number.isSafeInteger(value?.end);
 
@@ -12,6 +12,7 @@ export function cellCommands({ active, byUri, run, cancel, show, notify, request
   return {
     takesPlace(id, arg) {
       if (BOXES.includes(id)) return !!arg && URI.isUri(URI.revive(arg));
+      if (id === ALL) return typeof arg?.scheme === 'string';
       return (id === RUN || id === STOP) && (isRange(arg) || Array.isArray(arg?.ranges));
     },
     async runAt(id, arg, document) {
@@ -20,6 +21,12 @@ export function cellCommands({ active, byUri, run, cancel, show, notify, request
         if (!book?.attached || !boxOf(book)) return;
         await show(book.uri);
         return request({ type: 'nativeCommand', id });
+      }
+      if (id === ALL) {
+        const book = byUri(arg);
+        const code = book?.attached ? book.cells.filter(cell => cell.cellKind === CellKind.Code && !cell.running) : [];
+        if (code.length) await run(book, { handles: code.map(cell => cell.handle) });
+        return;
       }
       const { ranges = [arg], document: uri = document, autoReveal } = arg;
       const book = uri && byUri(uri) || active();

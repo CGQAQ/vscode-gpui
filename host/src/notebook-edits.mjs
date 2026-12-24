@@ -3,22 +3,21 @@
 import { isDeepStrictEqual } from 'node:util';
 import { CellEditType as Edit, CellKind, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 import { SerializableObjectWithBuffers as Envelope } from 'vs/workbench/services/extensions/common/proxyIdentifier.js';
-import { boxOf, cellsAbove } from './repl.mjs';
+import { cellsAbove } from './repl.mjs';
 
 function requireValid(condition) {
   if (!condition) throw new Error('Invalid notebook edit');
 }
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
-// Extensions add cells above a box while others still run.
-const editable = book => !book.closed && !book.saving && !book.pendingEdit
-  && (!!boxOf(book) || !book.cells.some(cell => cell.running));
+// Cells may run meanwhile.
+const editable = book => !book.closed && !book.saving && !book.pendingEdit;
 
 // Extensions note ids and counts beside the cells, also while cells run and
 // while someone types. The workbench shows none of it.
 const isNote = ({ cellEdit, metadata }) => !metadata?.needsConfirmation
   && (cellEdit?.editType === Edit.Metadata || cellEdit?.editType === Edit.DocumentMetadata);
 
-function prepare(book, edits, { clean, toModel, describe, renderers, budget, notes }) {
+function prepare(book, edits, { clean, toModel, describe, renderers, budget, notes, cancel, surface }) {
   const metadata = new Map();
   const ranges = [];
   let documentMetadata;
@@ -49,7 +48,7 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
     requireValid(range.index >= end);
     end = range.index + range.count;
     for (let i = range.index; i < end; i++) {
-      requireValid(!metadata.has(i) && !book.cells[i].running);
+      requireValid(!metadata.has(i));
       renderers.clear(staged, book.cells[i].handle);
     }
     range.cells = range.cells.map(cell => {
@@ -85,6 +84,7 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
     book, wire,
     current: () => editable(book) && book.versionId === version && book.revision === wire.revision,
     commit(documents) {
+      cancel(book, ranges.flatMap(({ index, count }) => book.cells.slice(index, index + count)));
       for (const [index, value] of metadata) book.cells[index].metadata = value;
       if (documentMetadata) book.metadata = documentMetadata;
       for (const { index, count, cells } of ranges.reverse()) {
@@ -101,6 +101,7 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
       if (!notes) book.revision++;
       book.dirty ||= dirty;
       book.lasting ||= lasting;
+      surface(book);
       return documents.$acceptModelChanged(book.uri,
         new Envelope({ rawEvents: events, versionId: ++book.versionId }), book.dirty, documentMetadata);
     },

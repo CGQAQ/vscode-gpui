@@ -8,6 +8,7 @@ import { createDrafts, digest } from './notebook-drafts.mjs';
 import { createCellFailures } from './notebook-failures.mjs';
 import { createNotebookFormatting } from './notebook-formatting.mjs';
 import { createNotebookIndentation } from './notebook-indentation.mjs';
+import { notebookProviders } from './notebook-providers.mjs';
 import { createNotebookSymbols } from './notebook-symbols.mjs';
 import { createTextChanges } from './notebook-texts.mjs';
 import { createKernelMemory } from './notebook-kernel-memory.mjs';
@@ -114,10 +115,11 @@ function toModel(book, cell) {
 }
 
 export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
-  putCell, syncCells, kernelFile, setContext, storage, variableMenu, isDebugging, problems }) {
+  putCell, syncCells, kernelFile, files, setContext, storage, variableMenu, isDebugging, problems }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
+  const providers = notebookProviders({ files, limit });
   const books = new Map();
   const opening = new Map();
   // The editor of interactive windows has no files of its own.
@@ -196,16 +198,50 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const byUri = raw => {
     const uri = URI.revive(raw);
     if (uri.scheme === 'file') return byPath(filePath(uri));
-    if (uri.scheme === 'untitled') return [...books.values()].find(book => !book.closed && book.uri.toString() === uri.toString());
+    const address = uri.toString();
+    return [...books.values()].find(book => !book.path && !book.closed && book.uri.toString() === address);
   };
+  // It has no place yet, so saving asks for one.
+  const isDraft = book => !book.path && !book.provided;
   function resolveDocument(uri) {
     const book = byUri(uri);
     if (book) return book;
-    if (uri.scheme === 'untitled') {
-      if (drafts.has(uri)) return recallUntitled(URI.revive(uri));
-      throw new Error('Untitled notebook has been closed');
-    }
-    return document(filePath(uri));
+    uri = URI.revive(uri);
+    if (uri.scheme === 'file') return document(filePath(uri));
+    return once(uri.toString(), () => provided(uri));
+  }
+
+  /** The book that opens under a key, also for others who ask meanwhile. */
+  async function once(key, start) {
+    if (opening.has(key)) return opening.get(key);
+    const task = start();
+    opening.set(key, task);
+    try { return await task; } finally { opening.delete(key); }
+  }
+
+  /** A notebook that has an address, but no path. */
+  async function provided(uri) {
+    const untitled = uri.scheme === 'untitled', draft = await drafts.read(uri);
+    if (untitled && !draft && numberOf(uri) <= nextUntitled) throw new Error('Untitled notebook has been closed');
+    const viewType = draft ? draft.viewType : typesOf(uri.path)[0];
+    if (!viewType) throw new Error('No contributed notebook type matches ' + providers.title(uri));
+    if (untitled && !draft) return create({ viewType, uri });
+    const serializer = await serializerFor(viewType);
+    const isGone = untitled || draft && !await providers.exists(uri);
+    const found = await contents(serializer, isGone ? undefined : await providers.read(uri), draft);
+    const book = await register({ uri, provided: !untitled, serializer, viewType, ...found });
+    drafts.taken(uri);
+    return book;
+  }
+
+  /** What a notebook starts with: its file, or what the last session kept of it. */
+  async function contents(serializer, saved, draft) {
+    // The file can have the same by now.
+    const restored = !!draft && !saved?.equals(draft.bytes);
+    const { value: data } = await api.$dataToNotebook(serializer.handle, VSBuffer.wrap(restored ? draft.bytes : saved), token);
+    // Another program changed the file since. The next save has to ask.
+    if (restored && saved && digest(saved) !== draft.base) saved = undefined;
+    return { data, saved, restored, base: restored ? draft.base : undefined, draft: draft?.file };
   }
   let active;
   let visible = new Set();
@@ -317,12 +353,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       if (drafts.has(URI.file(path))) return path;
       throw error;
     })).fsPath;
-    if (opening.has(path)) return opening.get(path);
-    const existing = byPath(path);
-    if (existing) return existing;
-    const task = load(path, cell);
-    opening.set(path, task);
-    try { return await task; } finally { opening.delete(path); }
+    return byPath(path) ?? once(path, () => load(path, cell));
   }
 
   async function serializerFor(viewType) {
@@ -344,6 +375,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   // A monotonically increasing URI also protects delayed extension requests
   // against accidentally targeting a new draft after the old one closes.
   let nextUntitled = 0;
+  const numberOf = uri => +(/^Untitled-(\d+)/.exec(uri?.path)?.[1] ?? NaN);
   async function create({ viewType, content, uri: wanted, dirty = !!content }) {
     if (!viewType || (!types.some(t => t.type === viewType) && !serializers.has(viewType))) {
       throw new Error('Unknown notebook type: ' + viewType);
@@ -369,23 +401,6 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       }
     }
     return register({ uri, serializer, viewType, data, dirty });
-  }
-
-  /** An untitled notebook of the last session. */
-  async function recallUntitled(uri) {
-    const key = uri.toString(), shown = byUri(uri) ?? opening.get(key);
-    if (shown) return shown;
-    const task = drafts.read(uri).then(async ({ file, viewType, bytes }) => {
-      const serializer = await serializerFor(viewType);
-      const { value: data } = await api.$dataToNotebook(serializer.handle, VSBuffer.wrap(bytes), token);
-      return register({ uri, serializer, viewType, data, draft: file, restored: true });
-    });
-    opening.set(key, task);
-    try {
-      const book = await task;
-      drafts.taken(uri);
-      return book;
-    } finally { opening.delete(key); }
   }
 
   async function newNotebook(viewType) {
@@ -420,25 +435,20 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     if (copy && copy.serializer !== serializer) {
       throw new Error('Choose a file matching the current notebook type.');
     }
-    let saved = copy?.bytes ?? await read(path).catch(error => {
+    const saved = copy?.bytes ?? await read(path).catch(error => {
       // What was not saved is still there when the file is gone.
       if (!draft || error.code !== 'ENOENT') throw error;
     });
-    // The file can have the same by now.
-    const restored = !!draft && !saved?.equals(draft.bytes);
-    const { value: data } = await api.$dataToNotebook(serializer.handle, VSBuffer.wrap(restored ? draft.bytes : saved), token);
+    const found = await contents(serializer, saved, draft);
     if (copy) await publishCopy(path, copy);
-    // Another program changed the file since. The next save has to ask.
-    if (restored && saved && digest(saved) !== draft.base) saved = undefined;
-    const book = await register({ uri, path, serializer, viewType, data, saved, base: restored ? draft.base : undefined,
-      cell, copy, draft: draft?.file, restored });
+    const book = await register({ uri, path, serializer, viewType, cell, copy, ...found });
     drafts.taken(uri);
     return book;
   }
 
-  async function register({ uri, path, serializer, viewType, data, saved, base, cell, copy, dirty = false, input, scratch, name, draft, restored }) {
+  async function register({ uri, path, provided = false, serializer, viewType, data, saved, base, cell, copy, dirty = false, input, scratch, name, draft, restored }) {
     const book = {
-      id: randomUUID(), uri, path, serializer, viewType, saved, base, draft, renderers: new Map(), retired: new Map(), looks: new Map(), picks: new Map(),
+      id: randomUUID(), uri, path, provided, serializer, viewType, saved, base, draft, renderers: new Map(), retired: new Map(), looks: new Map(), picks: new Map(),
       versionId: 1, revision: 0, cellRevision: 0, dirty, lasting: dirty, metadata: data.metadata, nextHandle: data.cells.length,
       cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })), input, name,
     };
@@ -497,15 +507,15 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     dispatch(syncCells(book));
     const budget = { bytes: richBudget };
     return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, kernel: runtime.snapshot(book), selections: book.selections, ...options,
-      ...(!path && { untitledUri: book.uri.toString(), title: book.uri.path }),
+      ...(!path && { untitledUri: book.uri.toString(), title: book.provided ? providers.title(book.uri) : book.uri.path, provided: book.provided || undefined }),
       ...(boxOf(book) && interactive.describe(book)),
       dirty: book.dirty, draft, revision: book.revision, nextHandle: book.nextHandle, address: cellAddress(book),
       cells: cellsAbove(book).map(cell => describe(book, cell, budget)) } };
   }
 
   async function open({ path, cell, reopen, page, selections }) {
-    const untitled = drafts.untitledAt(path), kept = !untitled && await interactive.keptAt(path);
-    const book = untitled ? await recallUntitled(URI.parse(untitled)) : kept ? await interactive.recall(kept) : await document(path, cell);
+    const address = drafts.addressAt(path), kept = !address && await interactive.keptAt(path);
+    const book = address ? await resolveDocument(URI.parse(address)) : kept ? await interactive.recall(kept) : await document(path, cell);
     const requested = selection(book, selections);
     if (requested.length || cell != null) {
       await acceptSelections(book, requested.length ? requested : single(book, cell));
@@ -553,8 +563,14 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return book.id;
   }
 
+  /** The commands that open something give their options alone or with the column. */
+  async function openAt(uri, viewType, options) {
+    const [position, opts] = Array.isArray(options) ? options : [options?.position, options];
+    await show(uri, viewType, { ...opts, position });
+  }
+
   async function saveUntitled(book) {
-    if (!book || book.closed || book.path || book.prompting || book.saving) return;
+    if (!book || book.closed || !isDraft(book) || book.prompting || book.saving) return;
     book.prompting = true;
     try {
       if (!book.attached) await show(book.uri, book.viewType, { preserveFocus: true });
@@ -595,8 +611,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   /** Go back to what the file has, and forget what is not saved. */
   async function revert(book) {
-    if (!book.path || book.saving || book.preparing) throw new Error('A notebook save is already in progress');
-    const bytes = await read(book.path);
+    if (isDraft(book) || book.saving || book.preparing) throw new Error('A notebook save is already in progress');
+    const bytes = await (book.provided ? providers.read(book.uri) : read(book.path));
     const { value: data } = await api.$dataToNotebook(book.serializer.handle, VSBuffer.wrap(bytes), token);
     const edits = editsTo(book, data, clean).map(cellEdit => ({ resource: book.uri, cellEdit }));
     if (edits.length && !await applyEdits(edits)) throw new Error('Could not change the notebook. Try again when no cell runs.');
@@ -607,7 +623,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   async function save(book, target, overwrite) {
-    if (!book.path && !target) throw new Error('An untitled notebook needs a destination');
+    if (isDraft(book) && !target) throw new Error('An untitled notebook needs a destination');
     if (book.saving || book.preparing) throw new Error('A notebook save is already in progress');
     book.preparing = true;
     try { await participate(book); } finally { book.preparing = false; }
@@ -632,7 +648,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         try { await task; } finally { opening.delete(path); }
         return;
       }
-      await persist(book, bytes, overwrite);
+      await (book.provided ? providers.write(book, bytes, overwrite) : persist(book, bytes, overwrite));
       if (book.versionId === versionId) {
         await cleaned(book);
       }
@@ -653,8 +669,20 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     comparisons.touched(book);
     failures.changed(book);
     book.lasting ||= dirty && lasting;
+    surface(book);
     await documents.$acceptModelChanged(book.uri,
       new Envelope({ rawEvents, versionId: ++book.versionId }), book.dirty, metadata);
+  }
+
+  /** A notebook with changes doesn't stay unseen: it opens behind the others. */
+  function surface(book) {
+    const isHidden = () => book.dirty && !book.attached && !book.closed && !boxOf(book);
+    if (book.surfacing || !isHidden()) return;
+    book.surfacing = setTimeout(() => {
+      book.surfacing = undefined;
+      if (isHidden()) dispatch(show(book.uri, book.viewType, { background: true, preserveFocus: true }));
+    }, 100);
+    book.surfacing.unref();
   }
 
   function putMetadata(book, metadata) {
@@ -705,9 +733,25 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     if (running.length && book.kernel != null) dispatch(controllers.$cancelCells(book.kernel, book.uri, running));
   }
 
-  async function run(book, event) {
-    const targets = batch(book, event).filter(({cell}) => cell.cellKind === CellKind.Code);
+  // Who starts cells with a command waits until they ran.
+  const runs = new Set();
+  function run(book, event) {
+    const task = start(book, event);
+    runs.add(task);
+    const end = () => runs.delete(task);
+    task.then(end, end);
+    return task;
+  }
+
+  async function start(book, event) {
+    await book.pendingEdit;
+    if (book.closed) return;
+    let targets = batch(book, event).filter(({cell}) => cell.cellKind === CellKind.Code);
     if (!targets.length) throw new Error('Select a code cell to run');
+    // A kernel leaves out the cells in languages that it doesn't have.
+    const known = kernels.get(book.kernel)?.supportedLanguages;
+    if (known?.length) targets = targets.filter(({ cell }) => known.includes(cell.language));
+    if (!targets.length) return;
     const revision = book.revision;
     const isFree = () => !book.closed && !book.execution && !book.pendingEdit
       && targets.every(({ cell, index }) => !cell.running && book.cells[index] === cell);
@@ -867,15 +911,21 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return book.cells.find(c => c.handle === cell.handle);
   }
 
-  /** Show a place in a cell, also of a notebook that is not open. */
-  async function showCell(uri, options) {
+  /** Opens the notebook of a cell, if it is in no tab yet. */
+  async function openCell(uri, options) {
     const { notebook = interactive.inputAt(uri)?.uri, handle } = CellUri.parse(uri) ?? {};
     if (!notebook) throw new Error('Not a notebook cell');
     const book = await resolveDocument(notebook);
     const index = handle == null ? undefined : book.cells.findIndex(cell => cell.handle === handle);
     if (index === -1) throw new Error('The notebook cell is gone');
     if (!book.attached) await show(book.uri, book.viewType, { ...options, selections: single(book, index) });
+    return { book, index };
+  }
+
+  /** Show a place in a cell, also of a notebook that is not open. */
+  async function showCell(uri, options) {
     const { startLineNumber, startColumn } = options.selection;
+    const { book, index } = await openCell(uri, options);
     const path = cellKey(book, book.cells[index] ?? book.input);
     const { ok } = await request({ type: 'open', path, column: targetColumn(options.position), preview: !options.pinned });
     if (!ok) throw new Error('Could not show the notebook cell');
@@ -903,7 +953,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   const cells = cellChanges({ batch, cancel, changeModel, toModel, renderers, showOutputs, menusChanged });
   const texts = createTextChanges({ ...features, byUri, cellDocument, request, edit });
-  const editCells = notebookEdits({ status, byUri, notify, request, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
+  const editCells = notebookEdits({ status, byUri, notify, request, cancel, surface, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
   const settled = () => Promise.all([...books.values()].map(book => book.moving));
   const applyEdits = edits => settled().then(() => editCells(edits)).finally(async () => {
     for (const book of new Set(edits.map(({ resource }) => resource && byUri(resource)))) if (book) comparisons.touched(book);
@@ -956,10 +1006,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     typesOf: path => typesOf(path).map(viewType => ({ viewType,
       displayName: types.find(({ type }) => type === viewType)?.displayName })),
     isOpen: path => !!byPath(path)?.attached,
-    async openFile(path, options) {
-      const [position, opts] = Array.isArray(options) ? options : [options?.position, options];
-      await show(URI.file(path), undefined, { ...opts, position });
-    },
+    openFile: (path, options) => openAt(URI.file(path), undefined, options), openAt,
     settingsChanged() {
       if (outputs.reorder()) for (const book of books.values()) if (book.attached) refreshPreloads(book);
       variables.settingsChanged();
@@ -968,20 +1015,39 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     },
     syncEditors, saveTarget: path => saveTarget(byPath(path)), activeContext,
     commands: new Map([...runtime.commands, ['_interactive.open', interactive.reveal],
+      ['_executeDataToNotebook', async (type, bytes) => api.$dataToNotebook((await serializerFor(type)).handle, bytes, token)],
+      ['_executeNotebookToData', async (type, data) => api.$notebookToData((await serializerFor(type)).handle, data, token)],
       ['notebook.openVariablesView', () => variables.isKnown() ? execute('workbench.notebook.variables.focus', []) : runtime.variables(active)],
       ['notebook.clearAllInlineValues', () => { if (active) values.clear(active); }]]),
     ...cellCommands({ active: () => active, byUri, run, cancel, show, notify, request }),
+    /** Do something and wait for the cells that it starts. */
+    async withRuns(act) {
+      const before = new Set(runs);
+      const result = await act();
+      await Promise.allSettled([...runs].filter(run => !before.has(run)));
+      return result;
+    },
     untitled: uri => uri.scheme === 'untitled' && !!byUri(uri),
+    /** The notebook that an extension keeps under an address. */
+    providedTarget: uri => {
+      const book = byUri(uri);
+      return book?.provided ? saveTarget(book) : undefined;
+    },
+    /** Whether an address that is no file opens as a notebook. */
+    fits: async (raw, viewType) => {
+      const uri = URI.revive(raw);
+      return !!byUri(uri) || !uri.fragment && typesOf(uri.path).some(type => !viewType || type === viewType) && (uri.scheme === 'untitled' || await files().canHandleResource(uri));
+    },
     saveUntitled: uri => saveUntitled(byUri(uri)),
     async saveUntitledAll() {
       for (const book of [...books.values()]) {
-        if (!book.path && book.dirty && !book.closed && !await saveUntitled(book)) return false;
+        if (isDraft(book) && book.dirty && !book.closed && !await saveUntitled(book)) return false;
       }
       return true;
     },
     shutdown() { runtime.dismiss(); status.shutdown(); interactive.shutdown(); variables.shutdown(); },
-    cellDocument, shownCells, showCell, setCellLanguage, cellText: uri => cellDocument(uri)?.source,
-    dirtyTargets: () => [...books.values()].filter(b => b.path && b.attached && b.dirty).map(saveTarget),
+    cellDocument, shownCells, showCell, openCell, setCellLanguage, cellText: uri => cellDocument(uri)?.source,
+    dirtyTargets: () => [...books.values()].filter(b => !isDraft(b) && b.attached && b.dirty).map(saveTarget),
     contentProviders() {
       // Manifest-only entries must be visible before serializer activation.
       const entries = new Map();
@@ -1085,12 +1151,16 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         },
       },
       MainThreadNotebookDocuments: {
-        async $tryCreateNotebook(options) { return (await create(options)).uri; },
+        async $tryCreateNotebook(options) {
+          const book = await create(options);
+          surface(book);
+          return book.uri;
+        },
         async $tryOpenNotebook(uri) { return (await resolveDocument(uri)).uri; },
         async $trySaveNotebook(uri) {
           const book = byUri(uri);
           if (!book) return false;
-          if (!book.path) return !!(await saveUntitled(book));
+          if (isDraft(book)) return !!(await saveUntitled(book));
           const result = await save(book);
           notify(book, 'saved', result);
           return result.clean;
@@ -1123,7 +1193,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         $createExecution(handle, _controllerId, uri, cellHandle) {
           const book = byUri(uri);
           const cell = book?.cells.find(c => c.handle === cellHandle);
-          if (!cell || book.pendingEdit) return;
+          if (!cell) return;
           cell.running = true;
           cell.pending = true;
           failures.clear(cell);

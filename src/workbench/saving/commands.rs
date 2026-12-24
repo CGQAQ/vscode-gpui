@@ -25,7 +25,7 @@ impl Tab {
                     revision: page.revision,
                 })
             }
-            Self::Notebook(book) if book.path.is_none() => Some(SaveTarget::Notebook {
+            Self::Notebook(book) if book.is_draft() => Some(SaveTarget::Notebook {
                 path: None,
                 id: book.id.clone(),
                 revision: book.revision,
