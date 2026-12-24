@@ -45,10 +45,11 @@ async function setup(t, settings = {}, text = 'original', active = true) {
   return { h, doc, save, edit, prepared, calls };
 }
 
-test('manual save runs configured fixes, commands, formatter and waitUntil in order on a background editor', async t => {
+for (const affinity of [{}, { 'gpui.save-test': 1 }])
+test('manual save runs configured fixes, commands, formatter and waitUntil in order on a background editor ' + JSON.stringify(affinity), async t => {
   const text = '😀\r\nsource';
   const { h, doc, save, edit, prepared, calls } = await setup(t, {
-    'editor.formatOnSave': false,
+    'editor.formatOnSave': false, 'extensions.experimental.affinity': affinity,
     '[javascript]': { ...configured, 'editor.tabSize': 2, 'editor.insertSpaces': false },
   }, text, false);
   save();

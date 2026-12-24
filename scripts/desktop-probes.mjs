@@ -614,6 +614,8 @@ export const probes = [
     'Verified the issue report with all its text, its questions, reports about extensions, and that nothing opens or is copied before a click.'],
   ['extensions', 'EXTENSION_RUNTIME', 'smoke.rs',
     'Verified extension activation, the running extensions page and host startup timings.'],
+  ['extensions', 'WEB_EXTENSIONS', 'smoke/web_extensions.rs',
+    'Verified extensions for the web and moved extensions in processes of their own, and the end of one of them.'],
   ['extensions', 'EXTENSION_VERSIONS', 'smoke/versions.rs',
     'Verified offline Open VSX version selection, cancellation, checksum failure, confirmed downgrade and host registration.'],
   ['extensions', 'IDENTITY', 'smoke.rs',

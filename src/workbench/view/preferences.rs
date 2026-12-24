@@ -886,6 +886,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "extensions.webWorker",
+        title: "Extensions · Web Worker",
+        help: "Run extensions for the web apart from the others: when there is one (auto), always (true) or not at all (false). This applies after the extension host restarts.",
+        values: &["auto", "true", "false"],
+    },
+    Setting {
+        key: "extensions.experimental.affinity",
+        title: "Extensions · Affinity",
+        help: "Run extensions in an extension host of their own, for example { \"publisher.name\": 1 }. The same number means the same host. This applies after the extension host restarts.",
+        values: &[],
+    },
+    Setting {
         key: "extensions.experimental.deferredStartupFinishedActivation",
         title: "Extensions · Deferred Startup Finished Activation",
         help: "Start extensions that wait for the end of the startup one after another, with pauses, instead of all at once.",

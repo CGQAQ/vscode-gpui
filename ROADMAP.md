@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.524.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.525.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1597/1851 (86.3%) | 254 |
-| Settings | 865/1016 (85.1%) | 151 |
+| Commands | 1585/1851 (85.6%) | 266 |
+| Settings | 863/1016 (84.9%) | 153 |
 <!-- parity:end -->
 
 Known means that this editor has the command, or a row for the setting or reads it. The behavior can still differ. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.525** · [Extensions for the web](docs/extensions.md) run in a process of their own.
 - [x] **0.524** · [Compare commits and branches](docs/graph.md) from the graph, and check out, delete or cherry-pick there.
 - [x] **0.523** · [Pictures in the terminal](docs/terminal.md), and programs that tell more keys apart.
 - [x] **0.522** · [Terminals as wide as their text](docs/terminal.md), copies with colors, recordings, and commands for several terminals.

@@ -5,10 +5,27 @@ import { URI } from 'vs/base/common/uri.js';
 const duration = value => Number.isFinite(value) && value >= 0 ? Math.round(value) : undefined;
 const label = value => String(value ?? '').replace(/[\r\n\t]/g, ' ').slice(0, 512);
 
+/** Errors that no extension catches count for the extension. `quiet` hears of rejected promises. */
+export function catchErrors(target, quiet) {
+  target.on('uncaughtException', error => { if (!isSigPipeError(error)) onUnexpectedError(error); });
+  const open = new Set();
+  target.on('rejectionHandled', promise => open.delete(promise));
+  target.on('unhandledRejection', (error, promise) => {
+    open.add(promise);
+    setTimeout(() => {
+      if (!open.delete(promise) || isCancellationError(error)) return;
+      const stack = error?.stack;
+      if (!stack) return;
+      quiet(stack);
+      onUnexpectedError(error);
+    }, 1000).unref();
+  });
+}
+
 // Keep diagnostics local to this extension host. Activation errors can arrive
 // before "will" for a failed dependency. A successful $activate reply alone
 // means only that the identifier was recognized.
-export function createExtensionRuntime({ extensions, ext, send, report }) {
+export function createExtensionRuntime({ extensions, ext, send, report, hosts, idle = [], ask }) {
   const registry = new Map(extensions.map(e => [e.identifier.value.toLowerCase(), e]));
   const running = new Map();
   let marks = [];
@@ -23,7 +40,7 @@ export function createExtensionRuntime({ extensions, ext, send, report }) {
       type: 'runtimeInfo',
       extensions: Array.from(running.values(), ({ extension, reported, ...item }) => ({
         ...item, id: extension.identifier.value, version: extension.version, builtin: extension.isBuiltin,
-        name: label(extension.displayName || extension.name),
+        name: label(extension.displayName || extension.name), host: hosts?.place(extension.identifier.value)?.host,
       })),
     });
   }
@@ -96,21 +113,25 @@ export function createExtensionRuntime({ extensions, ext, send, report }) {
       if (item) item.stuck = took;
       changed();
     },
-    catchErrors(target) {
-      target.on('uncaughtException', error => { if (!isSigPipeError(error)) onUnexpectedError(error); });
-      const open = new Set();
-      target.on('rejectionHandled', promise => open.delete(promise));
-      target.on('unhandledRejection', (error, promise) => {
-        open.add(promise);
-        setTimeout(() => {
-          if (!open.delete(promise) || isCancellationError(error)) return;
-          const stack = error?.stack;
-          if (!stack) return;
-          quiet.add(stack);
-          onUnexpectedError(error);
-          setTimeout(() => quiet.delete(stack), 100).unref();
-        }, 1000).unref();
-      });
+    /** Tells which extensions have no host at all. */
+    announce() {
+      for (const extension of idle) publish({ extension, errors: 0, status: 'Does not run, because extensions.webWorker is off' });
+    },
+    /** Another host is gone, with the extensions that it ran. */
+    async ended({ name, extensions, code }, restart) {
+      const lost = extensions.map(({ identifier }) => running.get(identifier.value.toLowerCase())).filter(Boolean);
+      for (const item of lost) {
+        item.status = 'Ended with its extension host';
+        publish(item);
+      }
+      const which = lost.length ? ' These extensions were running: ' + lost.map(({ extension }) => extension.identifier.value).join(', ') + '.' : '';
+      const choice = await ask(3, `${name} terminated unexpectedly${code ? ' with code ' + code : ''}.${which}`, {},
+        [{ handle: 0, title: 'Restart Extension Host' }]);
+      if (choice === 0) restart();
+    },
+    quiet(stack) {
+      quiet.add(stack);
+      setTimeout(() => quiet.delete(stack), 100).unref();
     },
     unexpected(error) {
       if (quiet.has(error?.stack)) return;

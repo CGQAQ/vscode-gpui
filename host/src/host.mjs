@@ -5,10 +5,15 @@ import 'vs/workbench/api/node/extHost.node.services.js';
 import { ExtHostApiCommands } from 'vs/workbench/api/common/extHostApiCommands.js';
 import { ExtensionHostMain } from 'vs/workbench/api/common/extensionHostMain.js';
 import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol.js';
-import { MainContext, ExtHostContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import { Emitter } from 'vs/base/common/event.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { isCancellationError } from 'vs/base/common/errors.js';
+import { answerBackup } from './apart/backups.mjs';
+import { createHosts } from './apart/hosts.mjs';
+import { placeExtensions } from './apart/places.mjs';
+import { own } from './apart/role.mjs';
+import { serve } from './apart/serve.mjs';
+import { shareRules } from './apart/shared.mjs';
 import { createBrowserNetwork } from './browser-network.mjs';
 import { createTunnels } from './tunnels.mjs';
 import { createManagedSockets, checkManaged } from './managed-sockets.mjs';
@@ -52,7 +57,7 @@ import { createMultiDiff } from './multi-diff.mjs';
 import { createDownloads } from './download.mjs';
 import { createDocumentDiff } from './structural-diff.mjs';
 import { setup } from './extensions.mjs';
-import { createExtensionRuntime } from './extension-runtime.mjs';
+import { catchErrors, createExtensionRuntime } from './extension-runtime.mjs';
 import { createProfiler } from './profiler.mjs';
 import { systemInfo } from './system-info.mjs';
 import { createLocalization, hostLanguage } from './localization.mjs';
@@ -101,6 +106,9 @@ import { windowCommands } from './window-commands.mjs';
 import { locationCommands, showLocations } from './locations.mjs';
 import { sharedWorkspace } from './workspace.mjs';
 
+// The same file is also the program of the extension hosts beside this one.
+if (own) await serve();
+
 // The upstream console forwarder replaces both stream.write methods. Preserve
 // the actual pipes first, and reserve stdout exclusively for framed messages.
 const write = process.stdout.write.bind(process.stdout);
@@ -112,6 +120,8 @@ const send = message => write(JSON.stringify(message) + '\n');
 const flushOutput = () => new Promise((resolve, reject) => write('', error => error ? reject(error) : resolve()));
 const log = text => stderr(String(text) + '\n');
 function report(error) {
+  // For example the last command of an extension host that has ended.
+  if (isCancellationError(error)) return;
   const text = error?.message ?? String(error);
   if (error?.stack) log(error.stack);
   send({ type: 'message', level: 'error', text });
@@ -159,11 +169,23 @@ const toHost = new Emitter();
 const rpc = new RPCProtocol({
   onMessage: toMain.event, send: packet => queueMicrotask(() => toHost.fire(packet)),
 }, null, null);
-const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
+const [webWorker, affinity, nodeNavigator] = ['webWorker', 'experimental.affinity', 'supportNodeGlobalNavigator'].map(key =>
+  configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue('extensions.' + key));
+const { hosts: places, left: idle } = placeExtensions(init.extensions.allExtensions, { webWorker, affinity }, log);
+const hosts = createHosts({ rpc, places, log, answer: (message, reply) => ({
+  workbench: () => send(message.message),
+  stuck: () => runtime.stuck(message.id, message.took),
+  quiet: () => runtime.quiet(message.stack),
+  checkpoint: () => answerBackup(message, reply).catch(report),
+  decision: () => decide(message),
+})[message.type]?.(), ended: host => runtime.ended(host, () => execute('workbench.action.restartExtensionHost')) });
+const ext = hosts.ext;
+const decide = shareRules(message => hosts.tell(message));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
-const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, send, report });
+const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, send, report, hosts, idle,
+  ask: (...args) => ui.services.MainThreadMessageService.$showMessage(...args) });
 const extensionRequests = createExtensionRequests(request);
-if (!configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue('extensions.supportNodeGlobalNavigator')) hideNavigator(log);
+if (!nodeNavigator) hideNavigator(log);
 const profiler = createProfiler({ extensions: init.extensions.allExtensions, send, log, stuck: runtime.stuck,
   folder: URI.revive(init.logsLocation).fsPath });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
@@ -187,7 +209,7 @@ const docs = createDocuments({ fileChoice, comments: syntax, lookup, languageSta
     : openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside, clicked: true }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
-  provided: id => trees.provided(id), extensions: init.extensions.allExtensions });
+  provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id) });
 const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.service.$requestWorkspaceTrust() });
 const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, configuration,
   extensions: init.extensions.allExtensions, newSource: parent => new CancellationTokenSource(parent) });
@@ -825,13 +847,17 @@ const services = {
   MainThreadTerminalService: terminals.service,
   MainThreadTerminalShellIntegration: terminals.shellService,
 };
-for (const [name, service] of Object.entries(services)) rpc.set(MainContext[name], service);
+for (const [name, service] of Object.entries(services)) hosts.set(name, service);
 
+const firstInit = { ...init, workspace: sharedWorkspace(init.workspace) };
+hosts.start(firstInit, { navigator: nodeNavigator });
+let stopped;
 const host = new ExtensionHostMain({
   onMessage: toHost.event, send: packet => queueMicrotask(() => toMain.fire(packet)),
-}, { ...init, workspace: sharedWorkspace(init.workspace) }, {
+}, { ...firstInit, extensions: { ...init.extensions, myExtensions: places[0].extensions.map(extension => extension.identifier) } }, {
   pid: process.pid,
-  exit(code) {
+  async exit(code) {
+    await stopped;
     // Give Code - OSS's pending workspace lock write time to finish before
     // its synchronous process-exit hook removes the lock.
     process.exitCode = code;
@@ -845,7 +871,7 @@ await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
 // the extension side to register and configure its receiver first.
 const dataChannels = createDataChannels({ activate, configuration, docs, ext,
   extensions: init.extensions.allExtensions, log, storage });
-rpc.set(MainContext.MainThreadDataChannels, dataChannels.service);
+hosts.set('MainThreadDataChannels', dataChannels.service);
 // Extensions may wait for the active editor group during activation, before
 // the workbench has opened its first document.
 await tabs.initialize();
@@ -886,6 +912,7 @@ send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, pre
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
   rules: syntax.snapshot('rules'), locale: hostLanguage() });
 send({ type: 'notebookFiles', patterns: notebooks.patterns() });
+runtime.announce();
 send({ type: 'editorTypes', types: editorTypes(customEditors, notebooks.types) });
 menus.refresh();
 walkthroughs.start().catch(report);
@@ -902,7 +929,7 @@ dispatch(gitExtension.start());
 profiler.watch();
 // From here on, an error that an extension does not catch counts for the
 // extension. It does not end the host for all others.
-runtime.catchErrors(process);
+catchErrors(process, runtime.quiet);
 
 // Activation can change context keys or even switch editors.
 function menuCommand(resolve) {
@@ -1155,4 +1182,5 @@ await browsers.shutdown();
 await terminals.shutdown().catch(report);
 await debug.shutdown()?.catch(report);
 await Promise.race([Promise.allSettled(pending), delay(250, null, { ref: false })]);
+stopped = hosts.stop('Workbench disconnected');
 host.terminate('Workbench disconnected');

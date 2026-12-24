@@ -6,6 +6,9 @@ import { URI } from 'vs/base/common/uri.js';
 // calls this before replacing its previous CustomDocumentBackup. Only an
 // acknowledged native checkpoint can retire a provider's last good copy.
 const writers = new Map();
+// Other extension hosts have no writers. They ask the process that has them.
+let forward;
+export const forwardCheckpoints = ask => { forward = ask; };
 const key = (uri, viewType) => JSON.stringify([uri.toString(), viewType]);
 
 export function registerBackupWriter(uri, viewType, write) {
@@ -17,6 +20,7 @@ export function registerBackupWriter(uri, viewType, write) {
 }
 
 export async function checkpointCustomBackup(uri, viewType, backupId, destination, retire) {
+  if (forward) return forward(uri, viewType, backupId, destination, retire);
   const write = writers.get(key(uri, viewType));
   return !!write && typeof backupId === 'string' && !!backupId && backupId.length <= 16384 && write(backupId, backupId === destination.toString(), retire);
 }

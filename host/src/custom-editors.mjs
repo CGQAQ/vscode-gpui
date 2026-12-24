@@ -336,11 +336,12 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
           if (editors.get(path) === entry) editors.delete(path);
           return entry.model?.dispose();
         },
-      });
+      }, provider.owner);
       try {
         await api.$resolveCustomEditor(uri, id, viewType, {
           title, contentOptions: {}, options: provider.options, active: !target?.preserveFocus,
         }, target?.column >= 0 ? target.column : 0, source.token);
+        panels.publish(id);
         if (provider.navigation && providers.get(viewType) === provider && editors.get(path) === entry) {
           await navigation.resolve(entry, source.token);
         }

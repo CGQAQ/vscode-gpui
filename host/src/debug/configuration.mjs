@@ -131,6 +131,8 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
       if (outside && workspace.configuration) options.push(...optionsOf(configurations(workspace.configuration.fsPath, true)));
     }
     const selected = compound ? members(choice, options, workspace) : [choice];
+    // Other extension hosts may still be starting.
+    if (selected.some(({ config }) => !types.has(config.type))) await activate('onDebug');
     for (const { config } of selected) {
       if (!types.has(config.type)) throw new Error('Load a trusted debugger extension for ' + config.type);
     }

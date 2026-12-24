@@ -1,14 +1,16 @@
-// Trusted browser extensions share desktop extensions' real API objects and
-// registry. The vm supplies worker-like globals, never an isolation boundary.
+// Browser extensions run in an extension host of their own, with the real API
+// objects. The vm supplies worker-like globals, never an isolation boundary.
 import { ExtHostExtensionService as NodeService } from 'vs/workbench/api/node/extHostExtensionService.js';
 import { FileAccess } from 'vs/base/common/network.js';
 import { URI } from 'vs/base/common/uri.js';
+import { ExtensionRuntime } from 'vs/workbench/api/common/extHostTypes.js';
 import { createRequire } from 'node:module';
 import { realpath } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { isWithin } from './workspace.mjs';
 import { registerResolver, resolveManaged } from './managed-resolvers.mjs';
 import { nodeNavigator } from './navigator.mjs';
+import { role } from './apart/role.mjs';
 
 // This function also runs in each dedicated worker thread. Keep it self-contained
 // so the packaged app can ship a single host bundle and no worker script files.
@@ -112,9 +114,11 @@ async function browserRuntime(load, { root, href, name, module, entryBlob }, api
     }
   }
 
+  // As in VS Code, the global scope of an extension has no messages.
+  const blocked = key => () => console.warn("'" + key + "' has been blocked");
   const globals = {
     location, name, Worker: BrowserWorker, URL: RuntimeURL,
-    addEventListener: events.addEventListener.bind(events),
+    addEventListener: api ? blocked('addEventListener') : events.addEventListener.bind(events),
     removeEventListener: events.removeEventListener.bind(events),
     dispatchEvent: events.dispatchEvent.bind(events),
     async fetch(resourceOrRequest, init) {
@@ -126,6 +130,7 @@ async function browserRuntime(load, { root, href, name, module, entryBlob }, api
       return new Response(bytes, { headers });
     },
     importScripts(...urls) {
+      if (api) throw new Error("'importScripts' has been blocked");
       if (module) throw new TypeError('importScripts is unavailable in module workers');
       for (const path of urls) {
         const url = new URL(path, location);
@@ -146,7 +151,10 @@ async function browserRuntime(load, { root, href, name, module, entryBlob }, api
   ]) globals[key] = globalThis[key];
   globals.navigator = navigator;
   globals.self = globals;
-  if (!api) {
+  if (api) {
+    globals.postMessage = blocked('postMessage');
+    globals.close = blocked('close');
+  } else {
     // Worker scopes declare these. Strict code, including every module, cannot
     // assign a handler that the global object does not already have.
     globals.onmessage = globals.onmessageerror = globals.onerror = null;
@@ -266,17 +274,22 @@ export class ExtHostExtensionService extends NodeService {
     return resolveManaged(this, authority, attempt);
   }
 
+  constructor(...services) {
+    super(...services);
+    if (role.web) this.extensionRuntime = ExtensionRuntime.Webworker;
+  }
+
   _getEntryPoint(extension) {
-    return super._getEntryPoint(extension) || extension.browser;
+    return role.web ? extension.browser : super._getEntryPoint(extension);
   }
 
   _loadCommonJSModule(extension, uri, times) {
-    if (extension?.main || !extension?.browser) return super._loadCommonJSModule(extension, uri, times);
+    if (!role.web) return super._loadCommonJSModule(extension, uri, times);
     return this._loadBrowser(extension, uri, times, false);
   }
 
   _loadESMModule(extension, uri, times) {
-    if (extension?.main || !extension?.browser) return super._loadESMModule(extension, uri, times);
+    if (!role.web) return super._loadESMModule(extension, uri, times);
     return this._loadBrowser(extension, uri, times, true);
   }
 

@@ -205,6 +205,25 @@ For authors: `workbench.extensions.installExtension` takes an ID, an ID with a v
 | `extensions.supportNodeGlobalNavigator` | Turn on if an extension needs the global `navigator` of Node.js. It is hidden at first, as in VS Code. Restart the extensions afterwards |
 | `extensions.experimental.deferredStartupFinishedActivation` | Turn on to start extensions that wait for the end of the startup in small groups |
 
+## Extensions that run apart from the others
+
+Most extensions share one process, the extension host. Extensions that are made for browsers only have another one. If one of them is busy or crashes, the others go on.
+
+You can move an extension out too, for example one that slows down the others. Give it a number in `extensions.experimental.affinity`. Extensions with the same number share a process, and extensions that need each other always stay together:
+
+```json
+"extensions.experimental.affinity": { "publisher.name": 1 }
+```
+
+**Developer: Show Running Extensions** names the host beside each extension that runs apart. If such a host ends by itself, a message says so and lists its extensions. **Restart Extension Host** in it starts all extensions again.
+
+| Setting | What it does |
+| --- | --- |
+| `extensions.webWorker` | `auto` starts the process for browser extensions when you have one, `true` starts it always. With `false` these extensions don't run |
+| `extensions.experimental.affinity` | Which extensions get another process, by number. There can be up to 16 |
+
+Restart the extensions after a change. In these processes an extension can't sign in to a proxy that asks for a name and a password. **Start Profile** and **Debug Extension Host** only see the usual process. Extensions that connect to other computers always stay there.
+
 ## Links that extensions open
 
 A link such as `code-gpui://publisher.name/path` goes to the extension that it names, for example at the end of a sign-in. Code GPUI shows the link and asks first. The extension does not start or see the link before you choose **Open**. With **Open and Don't Ask Again**, it opens all later links to it. **Extensions: Manage Authorized Extension URIs…** takes that back.

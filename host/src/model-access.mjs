@@ -8,6 +8,14 @@ import { countForLifetime } from './token-count.mjs';
 
 const changed = new Emitter();
 const models = new Map();
+// Another extension host has its own copy of the models and asks its user itself.
+let told = {};
+const share = listener => { told = listener; };
+
+/** What the user decided in another host. */
+function decide(caller, id, allowed) {
+  models.get(id)?.decisions.set(caller, allowed);
+}
 
 function check(from, id) {
   const model = models.get(id);
@@ -45,6 +53,8 @@ function update(entry, next, messages) {
       decisions: new Map(), pending: new Map(), source: new CancellationTokenSource(), messages,
     });
   }
+  told.changed?.(entry.vendor, [...next].map(([id, { extension, auth, version }]) => [id, { extension: { value: extension.value },
+    auth: auth && { accountLabel: auth.accountLabel }, version }]));
   if (reset) changed.fire(undefined);
 }
 
@@ -85,6 +95,7 @@ async function request(from, id, justification, token = CancellationToken.None) 
     const allowed = choice === 2;
     if (model.decisions.get(caller) !== allowed) {
       model.decisions.set(caller, allowed);
+      told.decided?.(caller, id, allowed);
       changed.fire(caller);
     }
     return allowed;
@@ -97,4 +108,4 @@ function countTokens(id, token, count) {
   return countForLifetime(models.get(id)?.source.token, token, count);
 }
 
-export const modelAccess = { update, information, request, check, countTokens };
+export const modelAccess = { update, information, request, check, countTokens, share, decide };

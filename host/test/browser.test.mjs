@@ -108,7 +108,7 @@ test('classic scripts, dynamic import, worker error delivery and extension-local
   const { p, root } = browserFixture(t, { browser: './extension.cjs' }, {
     'extension.cjs': `
       const vscode = require('vscode');
-      importScripts('./helper.js');
+      const helper = 7;
       exports.activate = context => {
         context.subscriptions.push(vscode.commands.registerCommand('browser.test', async () => {
           const rejected = async action => {
@@ -150,7 +150,8 @@ test('classic scripts, dynamic import, worker error delivery and extension-local
   h.command('browser.test');
   const outside = 'Resource outside extension';
   const unsupported = 'Unsupported browser module: node:fs';
-  assert.deepEqual(await h.message(), [7, [12, outside], unsupported, [unsupported, outside, outside, outside]]);
+  const blocked = "'importScripts' has been blocked";
+  assert.deepEqual(await h.message(), [7, [12, outside], unsupported, [unsupported, outside, blocked, outside]]);
   await h.stop();
 });
 

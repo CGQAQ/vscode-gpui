@@ -17,19 +17,22 @@ export const networkDefaults = {
   'http.experimental.networkInterfaceCheckInterval': 300,
 };
 
+// The agent also has a separate DEBUG logger which emits authenticated
+// URLs even with the workbench logger off. Silence only proxy namespaces
+// in this process and preserve the user's environment for child processes.
+export function quietProxies() {
+  const debugSetting = process.env.DEBUG;
+  if (!debugSetting) return;
+  const debug = createRequire(import.meta.resolve('@vscode/proxy-agent'))('debug');
+  debug.enable(debugSetting + ',-pac-proxy-agent,-http-proxy-agent,-https-proxy-agent,-socks-proxy-agent');
+  process.env.DEBUG = debugSetting;
+}
+
 export function workspaceNetwork(configuration) {
   // Never let a folder, workspace or extension default redirect requests.
   const setting = key => configuration.policy.getValue(key) ?? configuration.userLocal.getValue(key) ?? networkDefaults[key];
   const log = new NullLogService();
-  // The agent also has a separate DEBUG logger which emits authenticated
-  // URLs even with the workbench logger off. Silence only proxy namespaces
-  // in this process and preserve the user's environment for child processes.
-  const debugSetting = process.env.DEBUG;
-  if (debugSetting) {
-    const debug = createRequire(import.meta.resolve('@vscode/proxy-agent'))('debug');
-    debug.enable(debugSetting + ',-pac-proxy-agent,-http-proxy-agent,-https-proxy-agent,-socks-proxy-agent');
-    process.env.DEBUG = debugSetting;
-  }
+  quietProxies();
   // Use the same PAC formatting and bypass rules as the pinned Node host.
   // This is its terminal fallback, so it must not delegate back to the host.
   const resolver = createProxyResolver({

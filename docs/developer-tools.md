@@ -72,7 +72,7 @@ An error that an extension does not catch no longer ends the extension host. It 
 
 ### When the extension host does not respond
 
-All extensions share one process. When it stands still for three seconds, Code GPUI records what keeps it busy. Afterwards the extension that took most of the time is at the top of the list. If it took nearly all of five seconds or more, a message in the corner names it as well. **Open Profile** shows the record. While the host is busy, the page says so, and **Restart Extension Host** ends it.
+Most extensions share one process, and [some run apart](extensions.md#extensions-that-run-apart-from-the-others). When it stands still for three seconds, Code GPUI records what keeps it busy. Afterwards the extension that took most of the time is at the top of the list. If it took nearly all of five seconds or more, a message in the corner names it as well. **Open Profile** shows the record. While the host is busy, the page says so, and **Restart Extension Host** ends it.
 
 **Developer: Measure Extension Host Latency** says how fast the host answers.
 

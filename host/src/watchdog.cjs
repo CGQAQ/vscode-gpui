@@ -5,7 +5,7 @@ const { Session } = require('node:inspector/promises');
 const { writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-const { shared, folder, patience, longest, step } = workerData;
+const { shared, folder, patience, longest, step, parent } = workerData;
 // How often the host moved, and whether a debugger can attach to it.
 const beats = new Int32Array(shared);
 let last = -1, still = 0, session, since = 0, blocked = false;
@@ -40,7 +40,14 @@ async function stop() {
   running.disconnect();
 }
 
+// A host that stands still doesn't notice that the process it belongs to is gone.
+function orphan() {
+  if (!parent) return false;
+  try { return !process.kill(parent, 0); } catch (error) { return error.code === 'ESRCH'; }
+}
+
 setInterval(() => {
+  if (orphan()) process.kill(process.pid, 'SIGKILL');
   const now = Atomics.load(beats, 0);
   still = now === last && !Atomics.load(beats, 1) ? still + step : 0;
   last = now;

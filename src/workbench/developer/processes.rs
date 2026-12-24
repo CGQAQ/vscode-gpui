@@ -55,8 +55,10 @@ fn name_of(command: &str) -> String {
         .find_map(|prefix| command.strip_prefix(prefix))
         .unwrap_or(command);
     let slashes = command.replace('\\', "/");
-    if slashes.contains("/host/dist/host.mjs") {
-        return HOST.into();
+    if let Some((_, rest)) = slashes.split_once("/host/dist/host.mjs") {
+        // The others have a number and a name of their own.
+        let mut more = rest.split(' ').skip_while(|word| *word != "--apart");
+        return more.nth(2).unwrap_or(HOST).into();
     }
     let kind = command
         .split_once("--type=")
@@ -428,6 +430,14 @@ mod tests {
             (
                 r#""C:\Program Files\nodejs\node.exe" D:\app\host\dist\host.mjs D:\work"#,
                 "extension-host",
+            ),
+            (
+                "node /app/host/dist/host.mjs --apart 2 extension-host-web",
+                "extension-host-web",
+            ),
+            (
+                "node /app/host/dist/host.mjs --apart 1 extension-host-2",
+                "extension-host-2",
             ),
             (
                 r"\??\C:\Windows\system32\conhost.exe --headless --width 80",

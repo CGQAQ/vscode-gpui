@@ -553,6 +553,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = editor_windows_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WEB_EXTENSIONS_PROBE").is_some() {
+        let launch = web_extensions_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DEVELOPER_PROBE").is_some() {
         let launch = developer_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2331,6 +2335,8 @@ mod zen_probe;
 
 #[path = "smoke/wait.rs"]
 pub(crate) mod wait_probe;
+#[path = "smoke/web_extensions.rs"]
+mod web_extensions_probe;
 
 async fn exercise_renderer(
     handle: gpui::AnyWindowHandle,
@@ -3129,6 +3135,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_HOST_TOOLS_PROBE").is_some() {
         host_tools_probe::exercise(&view, &root, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WEB_EXTENSIONS_PROBE").is_some() {
+        web_extensions_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DEVELOPER_PROBE").is_some() {

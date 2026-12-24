@@ -672,6 +672,8 @@ pub struct Running {
     pub last_error: Option<String>,
     /// For how many milliseconds it kept the host busy.
     pub stuck: Option<u64>,
+    /// The name of its extension host, if it does not run in the usual one.
+    pub host: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

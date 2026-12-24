@@ -204,6 +204,7 @@ impl Workbench {
         let spoken = roles::words([
             &*ext.name,
             &*ext.version,
+            ext.host.as_deref().unwrap_or_default(),
             &*ext.time(),
             &*ext.trouble().unwrap_or_default(),
         ]);
@@ -244,7 +245,10 @@ impl Workbench {
                                     line(ext.version.clone())
                                         .flex_shrink_0()
                                         .text_color(rgb(colors.dim)),
-                                ),
+                                )
+                                .children(ext.host.clone().map(|host| {
+                                    line(host).flex_shrink_0().text_color(rgb(colors.dim))
+                                })),
                         )
                         .child(line(ext.reason().unwrap_or_default()).text_color(rgb(colors.dim)))
                         .child(last),

@@ -11,6 +11,7 @@ import { buildSchemas } from './build-schemas.mjs';
 import { buildTerminal } from './build-terminal.mjs';
 import { buildTextMate } from './build-textmate.mjs';
 import { buildTypeScript } from './build-typescript.mjs';
+import { countApart } from './build-apart.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -94,7 +95,8 @@ await build({
   logLevel: 'info',
   plugins: [{
     name: 'native-workbench-adapters',
-    setup(context) {
+    setup(build) {
+      const context = countApart(build);
       mcpAdapters(context);
       // The snippet suggestions only name these in types and one constant.
       // The original file reads snippets through the browser's services.

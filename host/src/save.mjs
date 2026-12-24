@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { SaveReason } from 'vs/workbench/common/editor.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
@@ -9,6 +9,21 @@ const reasons = new Map([
   ['manual', SaveReason.EXPLICIT], ['afterDelay', SaveReason.AUTO],
   ['focusChange', SaveReason.FOCUS_CHANGE], ['windowChange', SaveReason.WINDOW_CHANGE],
 ]);
+// Upstream will-save listeners use the ordinary workspace-edit RPC. The
+// session stays on its async call chain, so that unrelated editor edits are
+// not treated as part of a pending save.
+const scope = new AsyncLocalStorage();
+const running = new Map();
+const over = {
+  token: CancellationToken.Cancelled, cancel() {},
+  current() { throw new Error('Document changed during save'); },
+};
+/** Takes the session along to extensions in other processes, and back. */
+export const saveChain = {
+  token: () => scope.getStore()?.session,
+  run: (session, action) => scope.run(running.get(session) ?? over, action),
+};
+
 const contains = (parent, kind) => kind === parent || kind?.startsWith(parent + '.');
 
 /** The kinds of actions that a setting asks for, and those that it rules out. */
@@ -31,10 +46,6 @@ export function createSavePipeline({
 }) {
   const features = ext.ExtHostLanguageFeatures;
   const pending = new Map();
-  // Upstream will-save listeners use the ordinary workspace-edit RPC. The
-  // two ends run in this process, so keep the session on its async call chain
-  // instead of treating unrelated editor edits as part of a pending save.
-  const scope = new AsyncLocalStorage();
 
   /** Returns whether there was an action. `once` stops after the first one. */
   async function runActions(state, { kinds, excluded }, { extension, once } = {}) {
@@ -145,6 +156,7 @@ export function createSavePipeline({
       },
     };
     pending.set(path, state);
+    running.set(session, state);
     const timer = setTimeout(() => state.cancel('Save participants timed out'), 8000);
     const reply = { type: 'preparedSave', session, path };
     try {
@@ -156,6 +168,7 @@ export function createSavePipeline({
     } finally {
       clearTimeout(timer);
       if (pending.get(path) === state) pending.delete(path);
+      if (running.get(session) === state) running.delete(session);
       source.dispose(true);
       send({ ...reply, version });
     }

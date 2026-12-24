@@ -482,6 +482,8 @@ export async function setup(workspace, roots, report) {
   defaults['extensions.allowOpenInModalEditor'] = false;
   defaults['extensions.ignoreRecommendations'] = false;
   defaults['extensions.supportNodeGlobalNavigator'] = false;
+  defaults['extensions.webWorker'] = 'auto';
+  defaults['extensions.experimental.affinity'] = {};
   defaults['extensions.experimental.deferredStartupFinishedActivation'] = false;
   defaults['extensions.showRecommendationsOnlyOnDemand'] = false;
   defaults['workbench.list.defaultFindMode'] = 'highlight';

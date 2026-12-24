@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.525.0
+
+Extensions that are made for browsers only run in a process of their own now. If one of them is busy or crashes, your other extensions go on. Set `extensions.webWorker` to `false` if you don't want them to run, or to `true` to start their process always.
+
+You can also move an extension that slows down the others: `"extensions.experimental.affinity": { "publisher.name": 1 }` gives it another process. Extensions with the same number share one, and extensions that need each other stay together.
+
+**Developer: Show Running Extensions** names the host beside each extension that runs apart, and the Process Explorer shows these processes as `extension-host-web`, `extension-host-2` and so on. If one of them ends by itself, a message lists its extensions, and **Restart Extension Host** starts all extensions again.
+
+A web extension gets `navigator`, `self`, `fetch` and `vscode.env.uiKind` as in VS Code, and no modules of Node.js. `importScripts` is blocked in the extension itself, as in VS Code, but works in its workers.
+
 ## 0.524.0
 
 The menu of a commit in the graph compares it with the remote branch, with the branch that the current one comes from, or with any other branch or tag. All files that differ stand in one tab.

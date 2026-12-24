@@ -1,13 +1,18 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
 const ids = ['type', 'replacePreviousChar', 'compositionType', 'compositionStart', 'compositionEnd', 'paste', 'cut'];
 const pos = (line, character) => ({ line, character });
 
-async function setup(t) {
+async function setup(t, settings) {
   const p = project(t);
+  if (settings) {
+    mkdirSync(join(p.root, '.vscode'));
+    writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify(settings));
+  }
   const h = await launch(t, p, resolve('test/typing-fixture'));
   const doc = { type: 'document', path: p.path, tabId: 'text:1', text: 'one two\nthree', version: 3, crlf: false,
     anchor: pos(0, 0), activePosition: pos(0, 0), active: true, languageId: 'plaintext', cursorStyle: 1 };
@@ -39,8 +44,9 @@ test('an extension that starts on the first key reads it and changes the cursor'
   await h.stop();
 });
 
-test('typed keys keep their order and reach the editor through the default command', async t => {
-  const { h, doc, type, log } = await setup(t);
+for (const affinity of [{}, { 'test.typing-fixture': 1 }])
+test('typed keys keep their order and reach the editor through the default command ' + JSON.stringify(affinity), async t => {
+  const { h, doc, type, log } = await setup(t, { 'extensions.experimental.affinity': affinity });
   type('i');
   type('a');
   type('b');

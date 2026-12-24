@@ -40,7 +40,7 @@ async function iconFile(root, uri) {
   if (info.isFile() && info.size <= 64 * 1024) return local;
 }
 
-export function createPanels({ ext, send, workspace, extensions = [], provided = () => {} }) {
+export function createPanels({ ext, send, workspace, extensions = [], provided = () => {}, isApart = () => false }) {
   const panels = new Map();
   // Match the compact active extension indices used by collectIcons().
   const roots = new Map(extensions.filter(e => !e.isBuiltin).map((e, root) =>
@@ -123,10 +123,17 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
     }
   }
 
-  function create(id, panel) {
+  function create(id, panel, provider) {
     panels.set(id, panel);
     // An immediate assignment to webview.html can populate the first frame.
-    setImmediate(() => { if (panels.get(id)?.html === undefined) update(id, {}, true); });
+    // From another extension host it takes a moment.
+    if (provider && isApart(provider)) setTimeout(publish, 100, id);
+    else setImmediate(publish, id);
+  }
+
+  function publish(id) {
+    const panel = panels.get(id);
+    if (panel && !panel.published) update(id, {}, true);
   }
 
   // Restoration must not block the stdin queue. A serializer can await a
@@ -241,7 +248,7 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
     create(id, {
       viewId, title, defaultTitle: title, secondary,
       options: { localResourceRoots: [...workspace.folders.map(folder => folder.uri), provider.location] },
-    });
+    }, provider.id.value);
     try {
       await ext.ExtHostWebviewViews.$resolveWebviewView(id, viewId, title, undefined, CancellationToken.None);
     } catch (error) {
@@ -251,7 +258,7 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
   }
 
   return {
-    showView, create, dispose, reveal,
+    showView, create, publish, dispose, reveal,
     /** A page may name any address. Only links that a click may follow are returned. */
     link(id, href) {
       const { options } = panels.get(id) ?? {};
