@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.490.0
+
+After you paste or drop something, a **button offers the other ways** to insert it, such as code with its imports, a Markdown link or plain text. Press **Ctrl+.** (⌘. on macOS) to choose one. The last entry of the list opens the setting with your preferences.
+
+A file that you drop with Shift no longer asks first. It is inserted in the preferred way, and the button has the others. Before, a list opened with every drop.
+
+Hide the buttons with `editor.pasteAs.showPasteSelector` and `editor.dropIntoEditor.showDropSelector`. `editor.pasteAs.preferences` and `editor.dropIntoEditor.preferences` list kinds that you prefer.
+
+`editor.inlineSuggest.experimental.suppressInlineSuggestions` names extensions that show no grey text.
+
 ## 0.489.0
 
 The page of an extension has a **Features** tab. It lists what the extension adds, one kind at a time: commands with their shortcuts and menus, settings with their defaults, languages, themes, colors, views and more. **Runtime Status** says if it runs, what started it and how long that took. For extensions that aren't installed, the tab reads the list from Open VSX when you open it.

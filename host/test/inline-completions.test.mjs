@@ -347,6 +347,17 @@ test('per-language toolbar preferences are sent with the inline preview', async 
   await h.stop();
 });
 
+test('extensions whose suggestions are not wanted are not asked', async t => {
+  for (const [ids, expected] of [['other.one, GPUI.inline-test', []], ['gpui.inline', suffixes]]) {
+    const { h, items } = await setup(t, 'hel', pos(3), {
+      '[javascript]': { 'editor.inlineSuggest.experimental.suppressInlineSuggestions': ids },
+    });
+    assert.deepEqual(await items(1), expected);
+    assert.deepEqual(await items(2, false), expected);
+    await h.stop();
+  }
+});
+
 test('model and provider option changes cancel obsolete requests and refresh the next inline suggestion', async t => {
   const { h, items, wait, stats } = await setup(t, 'mode', pos(4));
   assert.deepEqual(await items(1), [' first short']);

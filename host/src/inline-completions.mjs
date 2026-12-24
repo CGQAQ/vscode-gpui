@@ -69,7 +69,7 @@ function transaction({ doc, caret }, entry, insert) {
 
 export function createInlineCompletions({ ext, docs, active, activate, providers, send, request, configuration, execute, snippetContext }) {
   const features = ext.ExtHostLanguageFeatures;
-  const registry = new Map(), events = new Set();
+  const registry = new Map(), events = new Set(), groups = new Map();
   let current;
 
   function fresh(state) {
@@ -129,7 +129,9 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       if (toolbar === 'always' || toolbar === 'never') reply.toolbar = toolbar;
       await activate('onLanguage:' + doc.languageId);
       if (!fresh(state)) return;
-      const handles = providers(registry, doc);
+      const suppressed = String(settings.getValue('editor.inlineSuggest.experimental.suppressInlineSuggestions') ?? '')
+        .toLowerCase().split(',').map(id => id.trim());
+      const handles = providers(registry, doc).filter(handle => !suppressed.includes(groups.get(handle)));
       if (!handles.length) return;
       const positions = new EditPositions(doc.text);
       const lineNumber = position.line + 1, column = position.character + 1;
@@ -263,8 +265,9 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
 
   return {
     services: {
-      $registerInlineCompletionsSupport(handle, selector, supportsEvents) {
+      $registerInlineCompletionsSupport(handle, selector, supportsEvents, extension, _version, group) {
         registry.set(handle, selector);
+        groups.set(handle, group ?? extension);
         if (supportsEvents) events.add(handle);
         // Registration may be triggered by the activation inside complete().
         send({ type: 'refreshInlineCompletions', enabled: true });
@@ -276,6 +279,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     unregister(handle) {
       if (!registry.delete(handle)) return;
       events.delete(handle);
+      groups.delete(handle);
       refresh();
     },
     complete, accept, shown, cancel, refresh,

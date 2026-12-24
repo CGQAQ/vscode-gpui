@@ -707,9 +707,9 @@ Use **Control+Space** for path and heading suggestions, **F12** to follow a link
 
 ## Drop files into an editor
 
-Drag files from Explorer or the system file manager into a text editor to open them, or to its edge to open them in a split. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. Choose a matching extension action or insert the paths at the pointer. Workspace files also offer a relative path. Press **Escape** to cancel.
+Drag files from Explorer or the system file manager into a text editor to open them, or to its edge to open them in a split. To insert content, hold **Shift** while dropping onto a saved document in a trusted workspace. A matching extension decides what to insert. Otherwise, the paths appear at the pointer. Workspace files also offer a relative path.
 
-Set `editor.dropIntoEditor.showDropSelector` to `never` to insert the first choice without a question. Set `editor.dropIntoEditor.enabled` to `false` to open dropped files even if you hold Shift. You can choose both for one language.
+The first matching way is used, and a button below the text offers the others. Press **Ctrl+.** (⌘. on macOS) to open the list. `editor.dropIntoEditor.preferences` lists kinds to prefer, such as `uri.path.relative`. Set `editor.dropIntoEditor.showDropSelector` to `never` to hide the button. Set `editor.dropIntoEditor.enabled` to `false` to open dropped files even if you hold Shift. You can choose all of these for one language.
 
 Shift-drop gives matching extensions access to the dropped files. Drop up to 64 files at a time. The workbench reads at most 16 MiB of file data per gesture for extensions. Path insertion remains available for larger files.
 

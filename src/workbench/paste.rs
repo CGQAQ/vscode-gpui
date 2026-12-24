@@ -50,6 +50,8 @@ pub(super) struct ExtensionPaste {
     pub bypass: bool,
     /// What the editor pastes itself if no extension has another idea.
     waiting: Option<Waiting>,
+    /// The button that offers something else.
+    pub choices: Option<paste_choices::Choices>,
 }
 
 impl ExtensionPaste {
@@ -269,7 +271,8 @@ impl Workbench {
             .at(doc.key(), "editor.pasteAs.preferences", doc.language());
         let gesture = json!({"type":"automaticPaste", "path":doc.key(), "version":doc.version,
             "anchor":anchor, "activePosition":active_position, "secondary":secondary,
-            "preferences":preferences, "builtin":builtin});
+            "preferences":preferences, "builtin":builtin,
+            "chooses":self.offers_choices(false, doc.key(), doc.language())});
         if let (Some(content), Value::Object(gesture)) = (content.as_object_mut(), gesture) {
             content.extend(gesture);
         }
@@ -281,6 +284,7 @@ impl Workbench {
         &mut self,
         path: &Path,
         version: u64,
+        choices: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -288,11 +292,16 @@ impl Workbench {
             return;
         };
         let doc = self.tabs.get(self.active).and_then(Tab::text);
+        // After another choice was undone, the text has a later version.
         if waiting.path == path
-            && waiting.version == version
+            && waiting.version <= version
             && doc.is_some_and(|doc| doc.key() == Some(path) && doc.version == version)
         {
             self.editor_command("paste", &waiting.text.arguments(), true, w, cx);
+            if choices {
+                self.show_choices(path, false, cx);
+                self.extension_paste.waiting = Some(waiting);
+            }
         }
     }
 

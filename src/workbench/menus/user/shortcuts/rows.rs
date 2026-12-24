@@ -123,6 +123,7 @@ fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'stati
         .chain(crate::workbench::selecting::COLUMN_KEYS.iter().copied())
         .chain(crate::workbench::parts::STATUS_KEYS)
         .chain(linked_editing::KEYS)
+        .chain(crate::workbench::paste_choices::keys(os))
         .chain(quick_diff::KEYS)
         .chain(crate::workbench::debug::exception_box::KEYS)
         .chain(crate::workbench::notebook::listed(os))

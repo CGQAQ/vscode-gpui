@@ -79,7 +79,7 @@ These work in saved files:
 - Paste an address over selected words to make a link of them.
 - Paste a picture, or an image, video or audio file that you copied. The file is copied next to the document, and the text shows it. Files that are already in the workspace stay where they are.
 - Paste any other file to link to it.
-- Hold **Shift** and drop a file into the text. Choose the Markdown link or image from the list, or insert only the path.
+- Hold **Shift** and drop a file into the text to link to it, or to show the image. Use the button below it, or Ctrl+. (⌘. on macOS), to insert only the path.
 - **Insert Link to File in Workspace** and **Insert Image from Workspace** ask for the files.
 
 The words of a new link are selected, so type to replace them. In code and inside of other links, an address stays plain text.

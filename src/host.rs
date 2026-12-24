@@ -2179,6 +2179,14 @@ pub enum Event {
     DefaultPaste {
         path: PathBuf,
         version: u64,
+        /// Whether extensions know other ways.
+        #[serde(default)]
+        choices: bool,
+    },
+    /// What was pasted or dropped can be inserted in another way.
+    TransferChoices {
+        path: PathBuf,
+        drop: bool,
     },
     DocumentLinks {
         session: u64,

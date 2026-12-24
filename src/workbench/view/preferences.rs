@@ -2616,7 +2616,7 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "editor.dropIntoEditor.showDropSelector",
         title: "Editor · Drop Into Editor: Show Drop Selector",
-        help: "Ask how to insert dropped files, or always take the first way.",
+        help: "Show a button below what you dropped if there are other ways to insert it.",
         values: &["afterDrop", "never"],
     },
     Setting {
@@ -3477,6 +3477,8 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(fonts::preferences())
         .chain(sash::preferences())
         .chain(tip_delay::preferences())
+        .chain(paste_choices::preferences())
+        .chain(inline::preferences())
         .chain(scrolling::preferences())
         .chain(developer::screencast::preferences())
         .chain(lines::preferences())

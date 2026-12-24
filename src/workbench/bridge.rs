@@ -1271,9 +1271,12 @@ impl Workbench {
                 self.sync_document_links(cx);
             }
             Event::OpenDocumentLink => self.open_document_link(window, cx),
-            Event::DefaultPaste { path, version } => {
-                self.default_paste(&path, version, window, cx);
-            }
+            Event::DefaultPaste {
+                path,
+                version,
+                choices,
+            } => self.default_paste(&path, version, choices, window, cx),
+            Event::TransferChoices { path, drop } => self.show_choices(&path, drop, cx),
             Event::DocumentLinks {
                 session,
                 path,

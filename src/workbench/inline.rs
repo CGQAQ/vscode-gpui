@@ -7,6 +7,20 @@ use host::{InlineAction, InlineCompletion, InlineToolbar};
 
 pub(super) mod snooze;
 
+pub(super) fn preferences() -> impl Iterator<Item = host::Preference> {
+    [host::Preference {
+        key: "editor.inlineSuggest.experimental.suppressInlineSuggestions".into(),
+        title: "Editor · Inline Suggest: Suppress Inline Suggestions".into(),
+        help: "Extensions that don't show grey text at the cursor. Write their ids with commas between them.".into(),
+        default: json!(""),
+        kind: "string".into(),
+        scope: "language-overridable".into(),
+        tags: vec!["experimental".into()],
+        ..Default::default()
+    }]
+    .into_iter()
+}
+
 #[derive(Default)]
 pub(super) struct Inline {
     enabled: bool,

@@ -159,6 +159,8 @@ pub(in crate::workbench) struct Keys {
     multiple: bool,
     anchor: bool,
     linked: bool,
+    pasted: bool,
+    dropped: bool,
     empty_hint: bool,
     snoozed: bool,
     wraps: Option<bool>,
@@ -302,6 +304,8 @@ impl Keys {
             anchor: tab
                 .and_then(Tab::editor)
                 .is_some_and(|editor| wb.selection_anchor(editor).is_some()),
+            pasted: wb.has_choices(false),
+            dropped: wb.has_choices(true),
             linked: tab
                 .and_then(Tab::text_editor)
                 .is_some_and(|editor| !wb.linked_names(editor).is_empty()),
@@ -509,6 +513,8 @@ impl Keys {
             "editorHasMultipleSelections" => self.multiple,
             "selectionAnchorSet" => self.anchor,
             "LinkedEditingInputVisible" => self.linked,
+            "pasteWidgetVisible" => self.pasted,
+            "dropWidgetVisible" => self.dropped,
             "emptyEditorHintVisible" => self.empty_hint,
             "inlineCompletions.snoozed" => self.snoozed,
             "editorWordWrap" => self.wraps == Some(true),

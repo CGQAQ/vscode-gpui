@@ -549,6 +549,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = modal_editor_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PASTE_CHOICES_PROBE").is_some() {
+        let launch = paste_choices_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_WINDOW_PARTS_PROBE").is_some() {
         let launch = window_parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2021,6 +2025,8 @@ mod panel_containers_probe;
 mod panel_icon_probe;
 #[path = "smoke/parts.rs"]
 mod parts_probe;
+#[path = "smoke/paste_choices.rs"]
+mod paste_choices_probe;
 #[path = "smoke/pdf.rs"]
 mod pdf_probe;
 #[path = "smoke/peek.rs"]
@@ -2935,6 +2941,10 @@ async fn exercise(
             drag(cx, from[0], from[1], to[0], to[1]);
         };
         modal_editor_probe::exercise(&view, cx, &root, draw, key, click_count, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PASTE_CHOICES_PROBE").is_some() {
+        paste_choices_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WINDOW_PARTS_PROBE").is_some() {
@@ -8292,6 +8302,16 @@ async fn exercise(
                 ..Default::default()
             },
         );
+        // The button below the text knows the other ways.
+        let dropped = |app: &Workbench, _: &App| {
+            app.has_choices(true)
+                && app.tabs[app.active].doc().is_some_and(|doc| {
+                    doc.text == "// dropped\n😀[2] notes.txt:97x" && doc.snippet.is_some()
+                })
+        };
+        wait_for!(dropped);
+        draw(cx, "file-drop");
+        key(cx, "cmd-.");
         wait_for!(
             |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. }))
                 && app
@@ -8299,9 +8319,13 @@ async fn exercise(
                     .first()
                     .is_some_and(|choice| choice.title == "Insert file info")
         );
-        draw(cx, "file-drop");
         key(cx, "escape");
         wait_for!(|app: &Workbench, _: &App| app.picker.is_none());
+        key(cx, "escape");
+        key(cx, "cmd-z");
+        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
+            .doc()
+            .is_some_and(|doc| doc.text == "😀x"));
         // Exercise the platform file-manager route independently of the
         // workbench drag type, including Shift changing during the drag.
         handle
@@ -8348,19 +8372,7 @@ async fn exercise(
                 );
             })
             .unwrap();
-        wait_for!(
-            |app: &Workbench, _: &App| matches!(app.picker, Some(Picker::Extension { .. }))
-                && app
-                    .choices
-                    .first()
-                    .is_some_and(|choice| choice.title == "Insert file info")
-        );
-        key(cx, "enter");
-        wait_for!(|app: &Workbench, _: &App| app.tabs[app.active]
-            .doc()
-            .is_some_and(
-                |doc| doc.text == "// dropped\n😀[2] notes.txt:97x" && doc.snippet.is_some()
-            ));
+        wait_for!(dropped);
         key(cx, "tab");
         let shift = gpui::Modifiers {
             shift: true,
@@ -8373,7 +8385,7 @@ async fn exercise(
             });
             draw(cx, "");
         };
-        // The first choice without a question.
+        // Without the button.
         set(cx, "editor.dropIntoEditor.showDropSelector", json!("never"));
         let length = view.read_with(cx, |app, _| app.tabs[app.active].doc().unwrap().text.len());
         drag_with(cx, 117., row_y, x, y, shift);
@@ -8382,7 +8394,7 @@ async fn exercise(
                 doc.text.len() > length && doc.text.matches("notes.txt:97").count() == 2
             })
         );
-        assert!(view.read_with(cx, |app, _| app.picker.is_none()));
+        assert!(!view.read_with(cx, |app, _| app.has_choices(true)));
         key(cx, "escape");
         // Shift does nothing special.
         set(cx, "editor.dropIntoEditor.enabled", json!(false));

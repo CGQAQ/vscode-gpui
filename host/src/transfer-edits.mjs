@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { createCopy } from './copy.mjs';
 import { clipboardImage, transferFiles } from './drop-files.mjs';
 import { EditPositions } from './text-edits.mjs';
@@ -40,16 +41,33 @@ function ways(list) {
   };
 }
 
+/** What the settings prefer, or else the first one. */
+function preferred(items, kinds) {
+  for (const prefix of Array.isArray(kinds) ? kinds : []) {
+    const item = typeof prefix === 'string' && items.find(item => contains(prefix, item.kind));
+    if (item) return item;
+  }
+  return items[0];
+}
+
 export function createTransferEdits({ folders, ext, active, docs, providers, activate, send, request, applyEdits, selections,
   sameSelections, endpoints, versionsOfDocuments }) {
   const api = ext.ExtHostLanguageFeatures;
   const pasteSelectors = new Map(), dropSelectors = new Map(), registrations = new Map();
   const copy = createCopy(api);
   let pending, sequence = 0;
+  // The last paste or drop, which can still become another one.
+  let last;
 
   function cancel() {
     pending?.source.cancel();
     pending = undefined;
+  }
+
+  function forget() {
+    const old = last;
+    last = undefined;
+    old?.release();
   }
 
   // Let the native widget handle ordinary paste unless a matching provider
@@ -91,6 +109,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
 
   async function transfer({ readClipboard, textOnly, args, drop, automatic }) {
     cancel();
+    forget();
     const doc = docs.get(active());
     if (!doc) return;
     const { path, text, version, languageId } = doc;
@@ -111,7 +130,13 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         next.text === text && next.languageId === languageId && sameSelections(before, selections(next));
     };
     const session = pending = { source, current, handles: new Set() };
-    const release = [];
+    const caches = [];
+    const release = () => {
+      for (const [handle, cacheId] of caches.splice(0)) {
+        const result = drop ? api.$releaseDocumentOnDropEdits(handle, cacheId) : api.$releasePasteEdits(handle, cacheId);
+        result.catch(console.warn);
+      }
+    };
     const selectors = drop ? dropSelectors : pasteSelectors;
     const label = drop ? 'Drop' : 'Paste';
     try {
@@ -160,7 +185,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
               await api.$releasePasteEdits(handle, cache);
               return [];
             }
-            release.push([handle, cache]);
+            caches.push([handle, cache]);
             return edits.map(edit => ({ handle, edit, kind: drop ? edit.kind : edit.kind?.value })).filter(item => accepts(item.kind));
           } catch (error) {
             if (current()) send({ type: 'message', level: 'warn', text: label + ' provider failed. ' + error.message });
@@ -180,16 +205,9 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
       if (!items.length) return send({ type: 'message', level: 'info', text: 'No matching paste action is available.' });
       items = ordered(items);
       let choice;
-      if (automatic) {
-        const preferred = Array.isArray(automatic.preferences) ? automatic.preferences : [];
-        for (const prefix of preferred) {
-          if (typeof prefix === 'string') choice = items.find(item => contains(prefix, item.kind));
-          if (choice) break;
-        }
-        choice ??= items[0];
-      } else if (drop?.chooses === false) {
-        choice = items[0];
-      } else if (preferences) {
+      const quick = drop ?? automatic;
+      if (quick) choice = preferred(items, quick.preferences);
+      else if (preferences) {
         for (const prefix of preferences) {
           choice = items.find(item => contains(prefix, item.kind));
           if (choice) break;
@@ -201,54 +219,110 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
         choice = items[result.value];
       }
       if (!current() || !choice) return;
-      // The editor knows more about its own text, such as columns.
-      if (automatic && !files && choice.handle === undefined) return send({ type: 'defaultPaste', path, version });
-      const { handle, edit } = choice;
-      let resolved;
-      if (registrations.get(handle)?.supportsResolve) {
-        const resolving = drop ? api.$resolveDropEdit(handle, edit._cacheId, token)
-          : api.$resolvePasteEdit(handle, edit._cacheId, token);
-        if (automatic) {
-          resolved = await raceTimeout(resolving.catch(() => undefined), 2000);
-          if (!resolved && current()) {
-            cancel();
-            return transfer({ automatic, textOnly: true });
-          }
-        } else resolved = await resolving;
+      const what = { path, text, ranges, uri, files, label, items, choice, drop, automatic, release,
+        handles: session.handles, requestId: session.requestId, resolve: session.resolve };
+      const choices = !!quick?.chooses && items.length > 1;
+      const result = await insert(what, { version, versions, before, current, token, choices });
+      if (result === 'late') {
+        cancel();
+        return transfer({ automatic, textOnly: true });
       }
-      if (!current()) return;
-      const insertion = resolved?.insertText ?? edit.insertText;
-      const literal = typeof insertion === 'string';
-      // Code OSS sends {snippet} on provision and SnippetString on resolve.
-      const template = literal ? insertion : insertion?.snippet ?? insertion?.value;
-      if (typeof template !== 'string') throw new Error('Invalid ' + label + ' edit');
-      const edits = [...((resolved?.additionalEdit ?? edit.additionalEdit)?.edits ?? [])];
-      if (template) {
-        const body = literal ? SnippetParser.escape(template) + '$0' : template;
-        edits.unshift(...ranges.map(range => ({
-          resource: uri, versionId: version,
-          textEdit: { range, text: body, insertAsSnippet: true, keepWhitespace: literal },
-        })));
-      }
-      // New files get the bytes of the ones that were dropped or pasted.
-      for (const [index, { options }] of edits.entries()) {
-        if (options?.contents?.type !== 'dataTransferItem') continue;
-        if (!files) throw new Error('The clipboard has no files.');
-        const value = encodeBase64(await files.resolve(options.contents.id));
-        if (!current()) return;
-        edits[index] = { ...edits[index], options: { ...options, contents: { type: 'base64', value } } };
-      }
-      const guard = { path, before: endpoints(before[0]), current, token };
-      if (!await applyEdits(edits, versions, guard) && current()) {
-        send({ type: 'message', level: 'warn', text: 'The ' + label.toLowerCase() + ' edit could not be applied.' });
-      }
+      if (result && choices) last = what;
     } finally {
       if (pending === session) pending = undefined;
       source.dispose();
-      for (const [handle, cacheId] of release) {
-        const result = drop ? api.$releaseDocumentOnDropEdits(handle, cacheId) : api.$releasePasteEdits(handle, cacheId);
-        result.catch(console.warn);
+      if (last?.release !== release) release();
+    }
+  }
+
+  /** Whether the text has changed, or 'late' if an extension takes too long. */
+  async function insert({ path, ranges, uri, files, label, choice, drop, automatic }, { version, versions, before, current, token, choices }) {
+    // The editor knows more about its own text, such as columns.
+    if (automatic && !files && choice.handle === undefined) {
+      send({ type: 'defaultPaste', path, version, choices });
+      return true;
+    }
+    const { handle, edit } = choice;
+    let resolved;
+    if (registrations.get(handle)?.supportsResolve) {
+      const resolving = drop ? api.$resolveDropEdit(handle, edit._cacheId, token)
+        : api.$resolvePasteEdit(handle, edit._cacheId, token);
+      if (automatic) {
+        resolved = await raceTimeout(resolving.catch(() => undefined), 2000);
+        if (!resolved && current()) return 'late';
+      } else resolved = await resolving;
+    }
+    if (!current()) return false;
+    const insertion = resolved?.insertText ?? edit.insertText;
+    const literal = typeof insertion === 'string';
+    // Code OSS sends {snippet} on provision and SnippetString on resolve.
+    const template = literal ? insertion : insertion?.snippet ?? insertion?.value;
+    if (typeof template !== 'string') throw new Error('Invalid ' + label + ' edit');
+    const edits = [...((resolved?.additionalEdit ?? edit.additionalEdit)?.edits ?? [])];
+    if (template) {
+      const body = literal ? SnippetParser.escape(template) + '$0' : template;
+      edits.unshift(...ranges.map(range => ({
+        resource: uri, versionId: version,
+        textEdit: { range, text: body, insertAsSnippet: true, keepWhitespace: literal },
+      })));
+    }
+    // New files get the bytes of the ones that were dropped or pasted.
+    for (const [index, { options }] of edits.entries()) {
+      if (options?.contents?.type !== 'dataTransferItem') continue;
+      if (!files) throw new Error('The clipboard has no files.');
+      const value = encodeBase64(await files.resolve(options.contents.id));
+      if (!current()) return false;
+      edits[index] = { ...edits[index], options: { ...options, contents: { type: 'base64', value } } };
+    }
+    const guard = { path, before: endpoints(before[0]), current, token };
+    if (await applyEdits(edits, versions, guard)) {
+      if (choices) send({ type: 'transferChoices', path, drop: !!drop });
+      return true;
+    }
+    if (current()) send({ type: 'message', level: 'warn', text: 'The ' + label.toLowerCase() + ' edit could not be applied.' });
+    return false;
+  }
+
+  /** Lets the user choose another way, then undoes the last one. */
+  async function change({ path, version }) {
+    const what = last;
+    const doc = docs.get(path);
+    if (what?.path !== path || path !== active() || doc?.version !== version) return;
+    cancel();
+    const source = new CancellationTokenSource(), { token } = source;
+    let expected = version;
+    const current = () => {
+      const next = docs.get(path);
+      return !token.isCancellationRequested && path === active() && last === what && (expected === undefined || next?.version === expected);
+    };
+    const session = pending = { source, current, handles: what.handles, requestId: what.requestId, resolve: what.resolve };
+    try {
+      const { items, choice, label, text } = what;
+      const setting = 'Configure preferred ' + label.toLowerCase() + ' action...';
+      const rows = items.map(({ edit }, handle) => ({
+        handle, label: edit.title, description: items[handle] === choice ? 'current' : undefined,
+      }));
+      const { ok, value } = await request({ type: 'pick', placeholder: 'Select ' + label + ' Action',
+        items: [...rows, { handle: items.length, label: setting, alwaysShow: true }] }, token);
+      if (!ok || !current()) return;
+      if (value === items.length) {
+        return void await request({ type: 'nativeCommand', id: 'workbench.action.openSettings',
+          arg: 'editor.' + (what.drop ? 'dropIntoEditor' : 'pasteAs') + '.preferences' });
       }
+      if (!items[value] || items[value] === choice) return;
+      expected = undefined;
+      await request({ type: 'nativeCommand', id: 'undo' });
+      // The change can arrive after the answer.
+      for (let tries = 0; docs.get(path)?.text !== text && tries < 40; tries++) await delay(50);
+      const next = docs.get(path);
+      if (next?.text !== text || !current()) return;
+      expected = next.version;
+      what.choice = items[value];
+      const result = await insert(what, { version: expected, versions: versionsOfDocuments(), before: selections(next), current, token, choices: true });
+      if (result === 'late') send({ type: 'message', level: 'warn', text: 'The ' + label.toLowerCase() + ' edit could not be applied.' });
+    } finally {
+      if (pending === session) pending = undefined;
+      source.dispose();
     }
   }
 
@@ -265,6 +339,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     cancel,
     paste: (readClipboard, textOnly, args) => transfer({ readClipboard, textOnly, args }),
     drop: drop => transfer({ drop }),
+    changeTransfer: change,
     prepareCopy, clearCopy: copy.clear,
     automaticPaste: automatic => transfer({ automatic }),
     services: {
@@ -286,6 +361,7 @@ export function createTransferEdits({ folders, ext, active, docs, providers, act
     },
     unregister(handle) {
       if (pending?.handles.has(handle)) cancel();
+      if (last?.handles.has(handle)) forget();
       copy.unregister(handle);
       if (pasteSelectors.delete(handle)) advertise();
       dropSelectors.delete(handle);

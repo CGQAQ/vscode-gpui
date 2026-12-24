@@ -40,6 +40,7 @@ mod open_editors_view;
 mod outline_view;
 mod output_view;
 mod panel;
+mod paste_button;
 mod path_dialog;
 mod peek_view;
 pub(super) mod pointer;
@@ -2609,6 +2610,7 @@ impl Render for Workbench {
         self.sync_links(window, cx);
         self.sync_group_titles(cx);
         self.follow_scrolling(cx);
+        self.sync_choices(cx);
         let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();

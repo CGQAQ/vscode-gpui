@@ -975,6 +975,7 @@ const events = {
   dropFiles(event) { dispatch(docs.drop(event)); },
   prepareCopy: docs.prepareCopy, clearCopy: docs.clearCopy,
   automaticPaste(event) { dispatch(docs.automaticPaste(event)); },
+  changeTransfer(event) { dispatch(docs.changeTransfer(event)); },
   editorTitleCommand: menuCommand(menus.titleArguments),
   groupTitles: event => menus.setGroups(event.tabs), groupTitleCommand: menuCommand(menus.groupArguments),
   notebookToolbarCommand: menuCommand(menus.notebookArguments),

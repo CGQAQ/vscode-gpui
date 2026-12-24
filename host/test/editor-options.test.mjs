@@ -170,7 +170,9 @@ test('minimap and sticky scroll expose editor defaults and await native commands
 test('inline suggestions and dropped files have the defaults of VS Code and commands for a break', async t => {
   const expected = {
     'inlineSuggest.enabled': true, 'inlineSuggest.showToolbar': 'onHover', 'inlineSuggest.minShowDelay': 0,
-    'inlineSuggest.suppressInSnippetMode': true, 'dropIntoEditor.enabled': true, 'dropIntoEditor.showDropSelector': 'afterDrop',
+    'inlineSuggest.suppressInSnippetMode': true, 'inlineSuggest.experimental.suppressInlineSuggestions': '',
+    'dropIntoEditor.enabled': true, 'dropIntoEditor.showDropSelector': 'afterDrop', 'dropIntoEditor.preferences': [],
+    'pasteAs.enabled': true, 'pasteAs.showPasteSelector': 'afterPaste', 'pasteAs.preferences': [],
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));

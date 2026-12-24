@@ -20,7 +20,7 @@ struct Preview {
 }
 
 const ENABLED: &str = "editor.dropIntoEditor.enabled";
-const SELECTOR: &str = "editor.dropIntoEditor.showDropSelector";
+const PREFERENCES: &str = "editor.dropIntoEditor.preferences";
 
 // Resolve the selected paths once, at drag start. Rendering a scrolled tree
 // must not walk all rows or clone thousands of selected paths every frame.
@@ -163,7 +163,8 @@ impl Workbench {
         }
         let doc = self.tabs[ix].text().unwrap();
         let option = |key| self.settings.at(doc.path.as_deref(), key, doc.language());
-        let chooses = option(SELECTOR) != "never";
+        let preferences = option(PREFERENCES).clone();
+        let chooses = self.offers_choices(true, doc.path.as_deref(), doc.language());
         if !window.modifiers().shift || option(ENABLED) == false {
             if ix != self.active {
                 self.activate(ix, window, cx);
@@ -198,7 +199,8 @@ impl Workbench {
         self.activate(ix, window, cx);
         if self.host.is_some() || self.start_host(window, cx) {
             self.send(json!({"type":"dropFiles", "path":path, "version":version,
-                "position":position, "paths":paths, "chooses":chooses}));
+                "position":position, "paths":paths, "chooses":chooses,
+                "preferences":preferences}));
         }
     }
 }

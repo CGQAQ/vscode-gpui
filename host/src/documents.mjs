@@ -1058,7 +1058,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       return (await Promise.all(dirty.map(id => save(id)))).every(Boolean);
     },
     prepareCopy: transfers.prepareCopy, clearCopy: transfers.clearCopy,
-    paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste,
+    paste: transfers.paste, drop: transfers.drop, automaticPaste: transfers.automaticPaste, changeTransfer: transfers.changeTransfer,
     /** The commands of the editor itself treat the cells of notebooks alone. */
     activeDocument: () => isCell(active) ? undefined : docs.get(active) ?? virtualEditor(active), speechTarget,
     putCell: (book, cell) => { cells.put(book, cell); invalidateQueries(); },

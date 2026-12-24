@@ -8,8 +8,8 @@ const NAMES: &str = "\
     activeEditorGroupLast activeEditorGroupLocked activeEditorIsDirty \
     activeEditorIsFirstInGroup activeEditorIsLastInGroup activeEditorIsNotPreview \
     activeEditorIsPinned activeEditorIsReadonly activeEditorIsUntitled activeLogOutput.level \
-    activeNamedLayout auxiliaryBarMaximized \
-    atEndOfWord breakpointItemType callStackItemType cursorAtEndOfQuickInputBox debugState \
+    activeNamedLayout atEndOfWord auxiliaryBarMaximized breakpointItemType callStackItemType \
+    cursorAtEndOfQuickInputBox debugState dropWidgetVisible \
     editorColumnSelection editorFocus editorHasMultipleSelections editorHasSelection \
     editorHoverFocused editorHoverVisible editorIsOpen editorLangId \
     editorPartMaximizedEditorGroup editorPartMultipleEditorGroups editorReadonly \
@@ -30,7 +30,8 @@ const NAMES: &str = "\
     notebookCellType notebookEditable notebookEditorFocused notebookHasOutputs \
     notebookHasRunningCell notebookHasSomethingRunning notebookInterruptibleKernel \
     notebookKernelSelected notebookType panelAlignment panelFocus panelMaximized \
-    panelPosition panelVisible problemsViewMode quickDiffDecorationCount quickInputAlignment \
+    panelPosition panelVisible pasteWidgetVisible problemsViewMode \
+    quickDiffDecorationCount quickInputAlignment \
     quickInputType resourceExtname resourceLangId resourceScheme \
     saveConflictResolutionContext scm.providerCount scmRepositoryCount scmRepositorySortKey \
     searchInputBoxFocus selectionAnchorSet sideBarVisible stepBackSupported \

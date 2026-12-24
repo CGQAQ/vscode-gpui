@@ -201,6 +201,7 @@ impl Workbench {
             .children(self.change_marks(state, cx))
             .children(review)
             .children(self.lightbulb_layer(state, cx))
+            .children(self.choices_layer(state, cx))
             .children(self.comment_layer(state, cx))
             .children(self.test_peek_layer(state, cx))
             .children(self.inset_layer(state, cx))

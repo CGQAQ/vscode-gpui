@@ -42,7 +42,7 @@ Suggestions include names that the file does not import yet. Accept one to add i
 
 Rename or move a file or folder in Explorer while a JavaScript or TypeScript file is open. The editor asks whether to update the imports of the other files. The changes stay unsaved in their tabs, so you can read them first. Choose **Always** or **Never** to stop the question, or set `js/ts.updateImportsOnFileMove.enabled`.
 
-Code that you copy from another file can bring its imports with it. Set `"editor.pasteAs.preferences": ["text.updateImports"]` to do this with every paste.
+Code that you copy from another file can bring its imports with it. Click the button below the pasted code, or press Ctrl+. (⌘. on macOS), and choose the way with imports. Set `"editor.pasteAs.preferences": ["text.updateImports"]` to do this with every paste.
 
 To see which files import a file, right-click it in Explorer and choose **TypeScript: Find File References**.
 

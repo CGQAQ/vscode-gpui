@@ -110,6 +110,7 @@ mod page_reload;
 mod panel_position;
 mod parts;
 mod paste;
+mod paste_choices;
 mod peek;
 mod picker;
 mod placement;
@@ -4729,6 +4730,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-shift-f2",
     ),
     (linked_editing::CANCEL, "Stop Linked Editing", ""),
+    (paste_choices::PASTE, "Change Paste Type", ""),
+    (paste_choices::DROP, "Change Drop Type", ""),
+    (paste_choices::HIDE_PASTE, "Hide Paste Options", ""),
+    (paste_choices::HIDE_DROP, "Hide Drop Options", ""),
     (empty_hint::HIDE, "Hide Empty Editor Hint", ""),
     inline::snooze::COMMANDS[0],
     inline::snooze::COMMANDS[1],
@@ -6951,6 +6956,7 @@ impl Workbench {
             }
             linked_editing::START => self.link_names(cx),
             linked_editing::CANCEL => self.unlink_names(cx),
+            id if paste_choices::handles(id) => self.choices_command(id, cx),
             id if goto::handles(id) => self.go_command(id, window, cx),
             id if peek::handles(id) => self.peek_command(id, window, cx),
             empty_hint::HIDE => self.close_empty_hint(cx),

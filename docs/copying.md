@@ -30,6 +30,18 @@ Set `editor.autoIndentOnPasteWithinString` to `false` to leave text alone that y
 
 Set `editor.formatOnPaste` to `true` to format pasted text with an extension that can format part of a file. If you have several of them, [choose a default](saving.md#choose-a-formatter). The rest of the file does not change. Undo removes the formatting first, then the text.
 
+## Paste in another way
+
+Extensions can know several ways to paste the same thing: as a link, with its imports, or as plain text. The first one is used, and a button appears below the text. Click it or press **Ctrl+.** (⌘. on macOS) to choose another way. The button hides when you type, move the cursor or press Escape.
+
+You see the same button after you [drop a file into a text](../README.md#drop-files-into-an-editor) with Shift.
+
+| Setting | What it does |
+| --- | --- |
+| `editor.pasteAs.showPasteSelector` | Set to `never` to hide the button. |
+| `editor.pasteAs.preferences` | Kinds of ways to prefer, such as `["text.updateImports"]`. The first one that an extension offers is used. |
+| `editor.pasteAs.enabled` | Set to `false` to keep what you paste away from extensions. |
+
 ## Limits
 
 - Code GPUI copies plain text without colors, so `editor.copyWithSyntaxHighlighting` has no effect.

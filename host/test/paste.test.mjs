@@ -108,6 +108,57 @@ test('automatic paste advertises only matching files, uses kind preferences and 
   await h.stop();
 });
 
+test('what was pasted can become another choice, and plain text again', async t => {
+  const { h, event } = await setup(t);
+  await h.next('pasteSupport');
+  const { path } = event;
+  const change = async (version, value) => {
+    h.send({ type: 'changeTransfer', path, version });
+    const pick = await h.next('pick');
+    assert.equal(pick.placeholder, 'Select Paste Action');
+    h.result(pick, value);
+    return pick.items;
+  };
+  const undo = async version => {
+    const request = await h.next('nativeCommand');
+    assert.equal(request.id, 'undo');
+    h.result(request);
+    h.send({ ...event, version });
+  };
+  h.send({ ...event, type: 'automaticPaste', text: 'test', preferences: [], chooses: true });
+  const first = await h.next('edit');
+  assert.equal(first.text, '😀 automatic test tail\r\n');
+  h.result(first);
+  assert.equal((await h.next('transferChoices')).drop, false);
+  h.send({ ...event, version: 2, text: first.text });
+
+  // The same one again changes nothing.
+  const items = await change(2, 0);
+  assert.deepEqual(items.map(i => [i.label, i.description]), [['First action', 'current'], ['Second action', undefined],
+    ['Insert Plain Text', undefined], ['Configure preferred paste action...', undefined]]);
+  await change(2, 1);
+  await undo(3);
+  const second = await h.next('edit');
+  assert.equal(second.text, '😀 second test tail\r\n');
+  h.result(second);
+  await h.next('transferChoices');
+  h.send({ ...event, version: 4, text: second.text });
+
+  assert.equal((await change(4, 2))[1].description, 'current');
+  await undo(5);
+  const plain = await h.next('defaultPaste');
+  assert.deepEqual([plain.path, plain.version, plain.choices], [path, 5, true]);
+  h.send({ ...event, version: 6, text: '😀 test tail\r\n' });
+
+  await change(6, 3);
+  const { id, arg } = await h.next('nativeCommand');
+  assert.deepEqual([id, arg], ['workbench.action.openSettings', 'editor.pasteAs.preferences']);
+
+  // Nothing is offered when there is only one way, or without the button.
+  h.send({ ...event, type: 'automaticPaste', version: 6, text: 'plain', preferences: [], chooses: true });
+  await h.stop();
+});
+
 test('automatic paste rejects stale gestures and cancels on caret movement', async t => {
   const { h, event } = await setup(t);
   await h.next('pasteSupport');

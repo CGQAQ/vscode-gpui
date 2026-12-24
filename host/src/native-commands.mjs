@@ -148,6 +148,7 @@ export const nativeCommands = new Set([
   'workbench.action.openDocumentationUrl', 'workbench.action.keybindingsReference',
   'workbench.action.openVideoTutorialsUrl', 'workbench.action.openTipsAndTricksUrl',
   'workbench.action.openRequestFeatureUrl', 'workbench.action.openLicenseUrl',
+  'editor.changePasteType', 'editor.changeDropType', 'editor.hidePasteWidget', 'editor.hideDropWidget',
   'workbench.action.openSettings', 'workbench.action.openSettings2', 'workbench.action.openSettingsJson',
   'workbench.action.openWorkspaceSettingsFile', 'workbench.action.openGlobalKeybindings',
   'workbench.action.openGlobalKeybindingsFile', 'workbench.action.openSnippets', 'workbench.action.selectIconTheme',
