@@ -34,6 +34,8 @@ Choose **Apply Extension to all Profiles** in the menu of an installed extension
 
 A window that is already open shows a message when such an extension arrives or changes. Others get it when you open them.
 
+`code-gpui --install-extension` installs an extension for all profiles too. See [Extensions from the command line](command-line.md).
+
 Choose the same entry again to end this. The extension stays in the profile or folder of this window, and wherever you had installed it before. It leaves all others. **Uninstall (All Profiles)** also removes it from this window's profile or folder.
 
 Named [extension profiles](../README.md#share-an-extension-profile) don't take part, because you approve each of their packages.

@@ -17,6 +17,29 @@ fn selection(profile: &Profile, workspace: &Path) -> Result<Selection> {
     Ok(Selection::of_profile(&profile.name, dir))
 }
 
+/// The set of extensions that a command changes without a window, and the
+/// folder of the workspace. Nothing if it is for all profiles.
+pub(crate) fn named_set(
+    name: Option<&str>,
+    project: Option<&workspace::Project>,
+) -> Result<Option<(Selection, PathBuf)>> {
+    let registry = model::load(&settings::profile()?)?;
+    let folder = project.and_then(Entry::project);
+    let profile = match name {
+        Some(name) => {
+            (registry.named(name)).with_context(|| format!("Profile '{name}' not found."))?
+        }
+        None => (folder.and_then(|folder| registry.of(&folder))).unwrap_or_default(),
+    };
+    let own = !profile.is_default() && !profile.shared.has(Part::Extensions);
+    let workspace = match project {
+        Some(project) => project.profile()?,
+        None if own => crate::installed::without_folder()?,
+        None => return Ok(None),
+    };
+    Ok(Some((selection(&profile, &workspace)?, workspace)))
+}
+
 type Inventory = (Vec<PathBuf>, Disabled);
 
 /// An extension on the page of a profile.
@@ -163,8 +186,6 @@ impl Workbench {
             let mut last: Option<(Inventory, Vec<(String, String)>)> = None;
             let mut told = None;
             let mut known = Known::new();
-            // Extensions for all profiles arrived or left.
-            let mut took = false;
             loop {
                 cx.background_executor().timer(WATCH).await;
                 let Ok(set) = this.read_with(cx, |app, _| app.watched_set()) else {
@@ -174,14 +195,11 @@ impl Workbench {
                 let mut all = None;
                 let mut found = None;
                 if let Some((set, workspace)) = set {
-                    let own = set.is_of_profile();
                     let task = cx.background_spawn(async move {
                         // Another window may just change them. Then the next look does it.
-                        let adopted = set.adopt(&workspace).unwrap_or(false);
+                        let _ = set.adopt(&workspace);
                         let all = everywhere::ids(&workspace).ok();
-                        let watch = took || adopted || own;
-                        let found = (set.inventory(&workspace).ok()).filter(|_| watch);
-                        let (found, known) = match found {
+                        let (found, known) = match set.inventory(&workspace).ok() {
                             Some(found) => {
                                 let (rows, known) = rows(found.clone(), &BTreeSet::new(), &known);
                                 let versions = rows.into_iter().map(|row| (row.id, row.version));
@@ -189,9 +207,9 @@ impl Workbench {
                             }
                             None => (None, known),
                         };
-                        (took || adopted, all, found, known)
+                        (all, found, known)
                     });
-                    (took, all, found, known) = task.await;
+                    (all, found, known) = task.await;
                 }
                 // Two looks have to agree, because this window changes things too.
                 let settled = found.is_some() && found == last;
@@ -216,11 +234,9 @@ impl Workbench {
                         }
                         cx.notify();
                     }
-                    looks
                 });
-                match updated {
-                    Ok(looks) => took &= !looks,
-                    Err(_) => return,
+                if updated.is_err() {
+                    return;
                 }
             }
         })

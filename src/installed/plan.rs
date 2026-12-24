@@ -59,6 +59,8 @@ struct Package {
 pub struct VersionTarget {
     path: PathBuf,
     current: Option<(String, Stamp)>,
+    /// Whether another package of the same version is fine too.
+    again: bool,
 }
 
 impl VersionTarget {
@@ -83,7 +85,17 @@ impl VersionTarget {
             );
             None
         };
-        Ok(Self { path, current })
+        Ok(Self {
+            path,
+            current,
+            again: false,
+        })
+    }
+
+    /// A file from the user can have the installed version and still differ.
+    pub(crate) fn or_again(mut self) -> Self {
+        self.again = true;
+        self
     }
 
     pub fn current(&self) -> Option<&str> {
@@ -214,6 +226,7 @@ impl Plan {
     ) -> Result<()> {
         let current = self.current(&package.id)?;
         let selected = selection.is_some();
+        let again = selection.as_ref().is_some_and(|(target, _)| target.again);
         if let Some((target, version)) = selection {
             ensure!(
                 target.path == self.path(&package.id)
@@ -227,7 +240,8 @@ impl Plan {
         if let Some(current) = current {
             ensure!(
                 newer(&package.version, &current.version)
-                    || (selected && newer(&current.version, &package.version)),
+                    || (selected && newer(&current.version, &package.version))
+                    || (again && current.version == package.version),
                 "Select a different version of {} using Install Another Version.",
                 package.id
             );
@@ -314,6 +328,11 @@ impl Plan {
             Ok(None)
         })?;
         Ok((plan, left))
+    }
+
+    /// Everything that is new: first what the user asked for.
+    pub(crate) fn packages(&self) -> impl Iterator<Item = &Staged> {
+        self.packages.iter().map(|package| &package.staged)
     }
 
     /// The extensions that the user asked for, without their requirements.
@@ -523,6 +542,16 @@ impl Plan {
     // Only a newly staged manifest can offer more packages. An already
     // installed dependency must not silently re-offer a removed member.
     pub fn optional_members(&self) -> Result<Vec<String>> {
+        let ids = self.members()?;
+        ensure!(
+            ids.len() + self.packages.len() <= MAX_PACKAGES,
+            "This pack exceeds the {MAX_PACKAGES}-package install limit. Install members individually from Extension Info."
+        );
+        Ok(ids)
+    }
+
+    /// The same without a limit, for somebody who installs one after another.
+    pub fn members(&self) -> Result<Vec<String>> {
         let mut ids = BTreeSet::new();
         for package in &self.packages {
             // Invalid optional metadata belongs in the skippable review.
@@ -549,15 +578,12 @@ impl Plan {
                 if !self.graph.contains_key(&id)
                     && !self.originals.contains_key(&self.path(&id))
                     && !self.session.contains(&id)
+                    && built_in::version(&id).is_none()
                 {
                     ids.insert(id);
                 }
             }
         }
-        ensure!(
-            ids.len() + self.packages.len() <= MAX_PACKAGES,
-            "This pack exceeds the {MAX_PACKAGES}-package install limit. Install members individually from Extension Info."
-        );
         Ok(ids.into_iter().collect())
     }
 
@@ -588,6 +614,9 @@ impl Plan {
             if let Some(current) = self.current(&id)? {
                 self.required.insert(id.clone(), current.version);
                 self.graph.insert(id.clone(), current.dependencies);
+            } else if built_in::version(&id).is_some() {
+                // The editor brings it along.
+                return Ok(());
             } else {
                 ensure!(
                     !self.session.contains(&id),

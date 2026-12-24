@@ -70,7 +70,7 @@ fn short(url: &str) -> String {
 
 /// How the review of an installation starts, and what it says about the
 /// publishers. The value tells whether Open VSX signed all their packages.
-pub(in crate::workbench) fn review(publishers: &BTreeMap<String, bool>) -> (&'static str, String) {
+pub(crate) fn review(publishers: &BTreeMap<String, bool>) -> (&'static str, String) {
     describe(publishers, &load().unwrap_or_default().publishers)
 }
 
@@ -104,20 +104,25 @@ fn describe(
     }
 }
 
-impl Workbench {
-    /// The user approved an installation with these publishers.
-    pub(in crate::workbench) fn trust_publishers(&mut self, publishers: BTreeMap<String, bool>) {
-        let signed = publishers.into_iter().filter(|(_, signed)| *signed);
-        let mut signed: Vec<_> = signed.map(|(name, _)| name).collect();
+/// The user approved an installation with these publishers.
+pub(crate) fn approve(publishers: BTreeMap<String, bool>) -> anyhow::Result<()> {
+    let signed = publishers.into_iter().filter(|(_, signed)| *signed);
+    let mut signed: Vec<_> = signed.map(|(name, _)| name).collect();
+    if !signed.is_empty() {
         let known = load().unwrap_or_default().publishers;
         signed.retain(|name| !known.contains(name));
-        if signed.is_empty() {
-            return;
-        }
-        let saved = settings::profile().and_then(|dir| {
-            kept::change(&dir, FILE, |all: &mut Trust| all.publishers.extend(signed))
-        });
-        if let Err(error) = saved {
+    }
+    if signed.is_empty() {
+        return Ok(());
+    }
+    let dir = settings::profile()?;
+    kept::change(&dir, FILE, |all: &mut Trust| all.publishers.extend(signed))?;
+    Ok(())
+}
+
+impl Workbench {
+    pub(in crate::workbench) fn trust_publishers(&mut self, publishers: BTreeMap<String, bool>) {
+        if let Err(error) = approve(publishers) {
             self.log(format!("Cannot save trusted publishers. {error:#}"));
         }
     }

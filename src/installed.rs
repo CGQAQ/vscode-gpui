@@ -1,5 +1,6 @@
 //! Only explicitly installed VSIX copies in Code GPUI's own profile persist.
 //! A project cannot opt itself in by supplying a .vscode directory.
+pub mod built_in;
 pub mod changelog;
 pub mod channels;
 pub mod details;
@@ -25,6 +26,8 @@ pub struct Staged {
     file: NamedTempFile,
     pub id: String,
     pub version: String,
+    /// The versions of VS Code that it is made for.
+    pub(crate) engine: String,
     dependencies: Vec<String>,
     members: serde_json::Value,
     /// Whether it has code of its own.
@@ -182,6 +185,7 @@ pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
         id,
         runs: manifest.runs(),
         version: manifest.version,
+        engine: manifest.engines.vscode,
         dependencies: manifest.dependencies,
         members: manifest.members,
     })

@@ -54,6 +54,13 @@ fn main() -> Result<()> {
     if let Some(code) = cli::helper::run(&env::args_os().skip(1).collect::<Vec<_>>()) {
         std::process::exit(code);
     }
+    #[cfg(feature = "smoke")]
+    if let Some(code) = workbench::smoke::command_line() {
+        std::process::exit(code);
+    }
+    if let Some(code) = cli::extensions::run(&env::args_os().skip(1).collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
     // The shortcuts of the installer have the same name. A window that is pinned
     // to the taskbar then starts as they do, without a console.
     // SAFETY: The text is a constant, and no window exists yet.

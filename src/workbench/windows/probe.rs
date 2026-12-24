@@ -10,6 +10,7 @@ use futures_util::FutureExt as _;
 use gpui::AsyncApp;
 use std::fs;
 
+pub(in crate::workbench) mod command_line;
 mod commands;
 mod everywhere;
 mod extension_sets;
@@ -163,6 +164,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 extension_sets::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_EXTENSION_EVERYWHERE_PROBE").is_some() {
                 everywhere::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_EXTENSION_CLI_PROBE").is_some() {
+                command_line::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_PROFILE_TRANSFER_PROBE").is_some() {
                 transfer::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some() {

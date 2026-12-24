@@ -130,6 +130,16 @@ pub fn ids(workspace: &Path) -> Result<BTreeSet<String>> {
     Ok(packages(&store(workspace)?)?.into_keys().collect())
 }
 
+/// The folder with their packages, for changes without a window.
+pub fn folder(workspace: &Path) -> Result<PathBuf> {
+    store(workspace)
+}
+
+/// Nobody else changes them as long as this lives.
+pub fn hold(workspace: &Path) -> Result<ProfileLock> {
+    lock(&store(workspace)?)
+}
+
 /// Those that a folder only has because all have them.
 pub(super) fn lent(dir: &Path) -> Result<BTreeSet<String>> {
     let taken = read(dir)?.into_iter();
@@ -152,6 +162,7 @@ pub fn share(workspace: &Path, dir: &Path, ids: &[&str]) -> Result<()> {
         };
         record.insert(id, Taken { from, here, own });
     }
+    channels::pass(dir, &store, ids)?;
     write(dir, &record)
 }
 
@@ -168,6 +179,7 @@ pub fn unshare(workspace: &Path, dir: &Path, ids: &[&str]) -> Result<()> {
             _ => record.remove(&id),
         };
     }
+    channels::change_locked(&store, |all| ids.iter().for_each(|id| all.forget(id)))?;
     write(dir, &record)
 }
 
@@ -191,7 +203,7 @@ pub fn adopt(workspace: &Path, dir: &Path) -> Result<bool> {
     let _own = plan::lock(dir)?;
     let _lock = lock(&store)?;
     let (all, mut record) = (offered(&store)?, read(dir)?);
-    let mut changed = false;
+    let mut news = vec![];
     for (id, (path, from)) in &all {
         if fits(&record, id, from) {
             continue;
@@ -202,8 +214,14 @@ pub fn adopt(workspace: &Path, dir: &Path) -> Result<bool> {
         let here = mark(&to).context("Cannot read a copied package")?;
         let from = *from;
         record.insert(id.clone(), Taken { from, here, own });
-        changed = true;
+        // What this folder knew was about the package before.
+        plan::offline::outdate(dir, id)?;
+        news.push(id.as_str());
     }
+    if !news.is_empty() {
+        channels::pass(&store, dir, &news)?;
+    }
+    let mut changed = !news.is_empty();
     let gone: Vec<_> = (record.keys().filter(|id| !all.contains_key(*id)))
         .cloned()
         .collect();

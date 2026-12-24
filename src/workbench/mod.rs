@@ -139,6 +139,7 @@ pub(crate) use crumbs::PICK as PICK_CRUMBS;
 pub(crate) use details::find::keys as details_find_keys;
 pub(crate) use diff::commands::key_context as diff_key_context;
 pub(crate) use diff::many::commands::key_context as multi_diff_key_context;
+pub(crate) use gallery::trust::{approve as trust_publishers, review as review_publishers};
 pub use notebook::bind as bind_notebook_keys;
 pub use notebook::is_repl_command;
 pub use page_keys::bind as bind_page_keys;

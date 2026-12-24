@@ -9,6 +9,7 @@ mod transfer;
 
 use super::*;
 use anyhow::{Context as _, Result, ensure};
+pub(crate) use extensions::named_set;
 pub(super) use files::{EVERYWHERE, Files, is_application};
 use gpui::App;
 pub(super) use lists::Menu;

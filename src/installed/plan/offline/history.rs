@@ -232,11 +232,23 @@ pub(crate) fn replaced(dir: &Path) -> Result<BTreeSet<String>> {
 
 // Called after explicit uninstall, while the installation lock is held.
 pub(crate) fn forget(dir: &Path, id: &str) -> Result<()> {
+    change(dir, id, |after, id| {
+        after.active.retain(|r| r.id != id);
+        after.previous.retain(|r| r.id != id);
+    })
+}
+
+/// Another package is in the place of this extension, and no installation in
+/// this folder put it there. The older versions stay.
+pub(crate) fn outdate(dir: &Path, id: &str) -> Result<()> {
+    change(dir, id, |after, id| after.active.retain(|r| r.id != id))
+}
+
+fn change(dir: &Path, id: &str, change: impl FnOnce(&mut Index, &str)) -> Result<()> {
     let id = identity(id)?;
     let before = Index::read(dir)?;
     let mut after = before.clone();
-    after.active.retain(|r| r.id != id);
-    after.previous.retain(|r| r.id != id);
+    change(&mut after, &id);
     if before != after {
         History {
             dir: dir.to_owned(),

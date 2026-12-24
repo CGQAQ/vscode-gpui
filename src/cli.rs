@@ -1,4 +1,6 @@
 //! Resolve local paths before opening a window or starting any extensions.
+mod argv;
+pub(crate) mod extensions;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub(crate) mod helper;
 pub(crate) mod profile;
@@ -31,6 +33,20 @@ Without arguments, the windows of the last time open again.
   -h, --help                               Show usage
   -V, --version                            Print version
       --                                   Treat remaining arguments as paths
+
+Extensions, without a window. They are those for all profiles, unless you add
+--profile NAME, or a folder that has its own:
+
+      --list-extensions                    List the installed extensions
+      --show-versions                      Add their versions to this list
+      --category CATEGORY                  List only those of a category
+      --install-extension ID[@VERSION] | FILE.vsix
+                                           Install or update one (repeatable)
+      --pre-release                        Install the pre-release version
+      --force                              Update what is there, or install an older VSIX
+      --uninstall-extension ID             Remove one (repeatable)
+      --update-extensions                  Update all of them
+      --locate-extension ID                Print the package of one (repeatable)
 
 Extensions run as your user. Only load trusted code in trusted workspaces.";
 

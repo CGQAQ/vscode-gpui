@@ -219,6 +219,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_PROFILES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_PROFILE_EXTENSIONS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_EXTENSION_EVERYWHERE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_EXTENSION_CLI_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_PROFILE_TRANSFER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_FILES_PROBE").is_some()
@@ -2454,6 +2455,11 @@ mod extension_limits_probe;
 pub(crate) mod wait_probe;
 #[path = "smoke/web_extensions.rs"]
 mod web_extensions_probe;
+
+/// A command of a workflow in a process of its own.
+pub(crate) fn command_line() -> Option<i32> {
+    super::windows::probe::command_line::child()
+}
 
 async fn exercise_renderer(
     handle: gpui::AnyWindowHandle,

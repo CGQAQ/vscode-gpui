@@ -140,6 +140,8 @@ pub struct News {
     pub deprecated: bool,
     /// Whether there is a pre-release among the newest versions.
     pub previews: bool,
+    /// Whether the registry has any version of it for this computer.
+    pub known: bool,
 }
 
 /// Look for a newer version without downloading it.
@@ -166,10 +168,12 @@ fn look(
             items: Vec::new(),
             next: vec![(target, offset)],
             deprecated: false,
+            known: false,
         };
         for page in 0..16 {
             releases.load_with(id, &mut fetch)?;
             news.deprecated |= releases.deprecated;
+            news.known |= releases.known;
             news.previews |= releases.items.iter().any(Choice::is_preview);
             let mut fits = releases.items.iter();
             if let Some(choice) = fits.find(|choice| previews || !choice.is_preview()) {
@@ -201,6 +205,8 @@ pub struct Catalog {
     // entries, even when some releases fail compatibility checks.
     next: Vec<(&'static str, usize)>,
     pub deprecated: bool,
+    /// Whether the registry has any version for this computer.
+    known: bool,
 }
 
 impl Catalog {
@@ -213,6 +219,7 @@ impl Catalog {
             items: Vec::new(),
             next,
             deprecated: false,
+            known: false,
         }
     }
 
@@ -247,6 +254,7 @@ impl Catalog {
                 serde_json::from_slice(&bytes).context("Invalid Open VSX version list")?;
             ensure!(batch.offset == offset, "Unexpected Open VSX version page");
             let end = offset.saturating_add(batch.extensions.len());
+            self.known |= batch.total_size > 0;
             if end > offset && end < batch.total_size {
                 next.push((target, end));
             }
@@ -295,25 +303,32 @@ impl Catalog {
     }
 }
 
-// Mirror Code - OSS extensionValidator.isEngineValid as called by the
-// extension host (without a product date). These are not npm ranges.
-// The host still validates the actual VSIX manifest before publication.
-fn compatible(engines: Option<&Engines>) -> bool {
-    let Some(engine) = engines.and_then(|e| e.vscode.as_deref()) else {
-        return false;
-    };
-    if engine == "*" {
-        return true;
-    }
+/// The version of VS Code that extensions see.
+pub(crate) fn editor() -> &'static Version {
     static HOST: OnceLock<Version> = OnceLock::new();
-    let host = HOST.get_or_init(|| {
+    HOST.get_or_init(|| {
         let pin = include_str!("../../host/code-oss.mjs")
             .lines()
             .find_map(|line| line.strip_prefix("export const version = '"))
             .and_then(|line| line.strip_suffix("';"))
             .expect("Missing Code - OSS version pin");
         Version::parse(pin).expect("Invalid Code - OSS version pin")
-    });
+    })
+}
+
+// Mirror Code - OSS extensionValidator.isEngineValid as called by the
+// extension host (without a product date). These are not npm ranges.
+// The host still validates the actual VSIX manifest before publication.
+fn compatible(engines: Option<&Engines>) -> bool {
+    engines.and_then(|e| e.vscode.as_deref()).is_some_and(fits)
+}
+
+/// Whether this editor can run an extension that is made for these versions.
+pub(crate) fn fits(engine: &str) -> bool {
+    if engine == "*" {
+        return true;
+    }
+    let host = editor();
     let requirement = engine.trim();
     let minimum = requirement.starts_with(">=");
     let caret = requirement.starts_with('^');
@@ -538,6 +553,7 @@ mod tests {
             next: vec![(native, 0), ("universal", 0)],
             items: vec![],
             deprecated: false,
+            known: false,
         };
         catalog.load_with("pub.tool", |url| {
             let url = Url::parse(url)?;

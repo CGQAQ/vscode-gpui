@@ -66,6 +66,16 @@ impl Channels {
     pub fn forget(&mut self, id: &str) {
         self.wish(id, Wish::Releases);
     }
+
+    /// The same choice about an extension as in another folder.
+    fn follow(&mut self, other: &Self, id: &str) {
+        let wish = match (other.pinned(id), other.previews(id)) {
+            (true, previews) => Wish::Exactly(previews),
+            (false, true) => Wish::PreReleases,
+            (false, false) => Wish::Releases,
+        };
+        self.wish(id, wish);
+    }
 }
 
 pub fn read(dir: &Path) -> Result<Channels> {
@@ -88,6 +98,13 @@ pub(super) fn copy(from: &Path, to: &Path) -> Result<()> {
     if channels != Channels::default() {
         fs::write(to.join(FILE), serde_json::to_vec(&channels)?)?;
     }
+    Ok(())
+}
+
+/// These extensions go from one folder to another, with what the user chose.
+pub(super) fn pass(from: &Path, to: &Path, ids: &[&str]) -> Result<()> {
+    let from = read(from)?;
+    change_locked(to, |all| ids.iter().for_each(|id| all.follow(&from, id)))?;
     Ok(())
 }
 

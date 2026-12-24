@@ -210,6 +210,11 @@ fn latest(
         .filter(|item| item.id.eq_ignore_ascii_case(id)))
 }
 
+/// Whether anybody can install it, maybe on another computer.
+pub fn exists(id: &str) -> Result<bool> {
+    Ok(latest(id, |url| http::bytes(url, METADATA_LIMIT))?.is_some())
+}
+
 pub fn search(term: &str, offset: usize) -> Result<Page> {
     let term = term.trim();
     ensure!(

@@ -32,7 +32,7 @@ code-gpui --goto src/main.rs:42:5 "src/other file.rs:9"
 code-gpui --diff before.txt after.txt
 ```
 
-Without a folder, a file opens in its parent directory. Without any arguments, the [windows of the last session](docs/window.md#open-and-close-windows) return. Use `code-gpui .` for the current directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags.
+Without a folder, a file opens in its parent directory. Without any arguments, the [windows of the last session](docs/window.md#open-and-close-windows) return. Use `code-gpui .` for the current directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for all supported flags. The command can also [install, update and remove extensions](docs/command-line.md) without a window.
 
 ### Choose a window from the shell
 

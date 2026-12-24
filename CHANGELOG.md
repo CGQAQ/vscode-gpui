@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.554.0
+
+`code-gpui` lists, installs, updates, removes and locates extensions without a window: `--list-extensions` with `--show-versions` and `--category`, `--install-extension` with an ID, `ID@version`, `ID@prerelease` or a `.vsix` file, `--pre-release`, `--force`, `--uninstall-extension`, `--update-extensions` and `--locate-extension`. The messages and the exit codes are those of VS Code.
+
+These commands work with the extensions for all profiles, with `--profile NAME` on those of a profile, and with a folder on those of that folder.
+
+An open window says so when a command or another window changed the extensions of its folder. Before, only profiles with their own extensions did.
+
+An extension that needs one that is part of Code GPUI, such as `vscode.git-base`, no longer downloads a second copy of it.
+
+Updating an extension that had arrived with those for all profiles no longer fails with "does not match its installation receipt".
+
+An extension for all profiles keeps your choice of pre-releases or of one version in every folder.
+
 ## 0.553.0
 
 **Take Screenshot** adds a picture of the window to an issue report, now or in five seconds. While the report is open, **Ctrl+Shift+S** does the same from any other tab. Copy or save each picture to put it on the page. This works on Windows and macOS.
