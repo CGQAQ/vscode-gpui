@@ -23,8 +23,11 @@ pub(super) struct Queries<T> {
     /// Counts how often everything has to be asked again.
     pub(super) round: usize,
     sequence: u64,
-    pending: HashMap<PathBuf, Request<T>>,
+    pending: HashMap<Asker, Request<T>>,
 }
+
+/// A file, and which editor asks if it is in another window.
+type Asker = (PathBuf, Option<EntityId>);
 
 pub(super) struct Layers {
     #[cfg(feature = "smoke")]
@@ -67,11 +70,17 @@ impl<T> Queries<T> {
     }
 
     fn cancel(&mut self, path: &Path, host: Option<&Host>) {
-        if let Some(previous) = self.pending.remove(path)
-            && let Some(host) = host
-        {
-            host.send(json!({"type":self.dismiss,"session":previous.session}));
-        }
+        self.dismiss(|asker| asker.0 == path, host);
+    }
+
+    fn dismiss(&mut self, which: impl Fn(&Asker) -> bool, host: Option<&Host>) {
+        self.pending.retain(|asker, request| {
+            let is_over = which(asker);
+            if is_over && let Some(host) = host {
+                host.send(json!({"type":self.dismiss,"session":request.session}));
+            }
+            !is_over
+        });
     }
 }
 
@@ -90,11 +99,15 @@ fn query<T>(
             if !queries.enabled {
                 return None;
             }
+            // Not a method, which would borrow the queries too.
+            let source = wb.detached.source_behind(editor);
+            let shown = source.unwrap_or(editor);
             let mut texts = wb.tabs.iter().flat_map(Tab::texts);
-            let doc = texts.find(|doc| doc.editor.entity_id() == editor)?;
+            let doc = texts.find(|doc| doc.editor.entity_id() == shown)?;
             let path = doc.key()?;
             let version = doc.version;
-            queries.cancel(path, Some(host));
+            let asker = (path.to_owned(), source.map(|_| editor));
+            queries.dismiss(|other| *other == asker, Some(host));
             queries.sequence += 1;
             let session = queries.sequence;
             let (tx, rx) = async_channel::bounded(1);
@@ -108,8 +121,11 @@ fn query<T>(
             if let Some(context) = &debug_context {
                 event["debugContext"] = json!(context);
             }
+            if source.is_some() {
+                event["view"] = json!(editor.as_u64());
+            }
             queries.pending.insert(
-                path.to_owned(),
+                asker,
                 Request {
                     session,
                     version,
@@ -136,7 +152,7 @@ struct Provider {
 
 // The renderer consumes Unicode scalar offsets, unlike VS Code's UTF-16
 // columns. Convert with the rope index, including for long single-line files.
-fn render_position(text: &Rope, pos: Position) -> Option<Position> {
+pub(super) fn render_position(text: &Rope, pos: Position) -> Option<Position> {
     let row = pos.line as usize;
     if row >= text.lines_len() {
         return None;
@@ -295,6 +311,9 @@ impl Workbench {
         {
             doc.editor.update(cx, |state, cx| state.refresh(cx));
         }
+        for input in self.detached.inputs() {
+            input.update(cx, |state, cx| state.refresh(cx));
+        }
     }
 
     pub(super) fn receive_layer<T>(
@@ -306,11 +325,12 @@ impl Workbench {
         items: T,
     ) {
         let queries = layer(&mut self.layers);
-        if queries
-            .pending
-            .get(path)
-            .is_some_and(|q| q.session == session && q.version == version)
-            && let Some(request) = queries.pending.remove(path)
+        let mut pending = queries.pending.iter();
+        let asker = pending.find(|(asker, request)| {
+            asker.0 == path && request.session == session && request.version == version
+        });
+        if let Some(asker) = asker.map(|(asker, _)| asker.clone())
+            && let Some(request) = queries.pending.remove(&asker)
             && request
                 .debug_context
                 .as_deref()

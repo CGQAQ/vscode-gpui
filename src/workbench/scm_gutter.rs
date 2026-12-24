@@ -239,17 +239,14 @@ impl Workbench {
         if !self.trust.trusted {
             return files;
         }
-        for group in 0..self.groups.len() {
-            let Some(ix) = self.groups.selected(group) else {
-                continue;
-            };
-            if !matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_)) {
-                continue;
-            }
-            let Some(doc) = self.model_index(ix).and_then(|ix| self.tabs[ix].doc()) else {
-                continue;
-            };
-            let (Some(path), Some(editor)) = (&doc.path, self.tabs[ix].editor()) else {
+        let tabs = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
+        let tabs = tabs.filter(|&ix| matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_)));
+        let here = tabs.filter_map(|ix| {
+            let doc = self.model_index(ix).and_then(|ix| self.tabs[ix].doc())?;
+            Some((doc, self.tabs[ix].editor()?))
+        });
+        for (doc, editor) in here.chain(self.window_texts()) {
+            let Some(path) = &doc.path else {
                 continue;
             };
             if let Some(file) = files.iter_mut().find(|file| file.path == path) {

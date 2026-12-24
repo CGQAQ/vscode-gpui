@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.491.0
+
+Text in a separate window now has the semantic colors and inlay hints of extensions, underlined links and marks beside changed lines.
+
+Move the mouse over a name there to see what it is, or over a mistake to see what is wrong. Ctrl+K Ctrl+I shows the same at the cursor.
+
+F12, or Ctrl and a click, goes to the definition, and Shift+F12 lists the references. A place in the same file stays in its window. Other files, links and lists of several places open in the main window.
+
+A definition or reference in a file that was moved to another window now opens there. Before, only its tab in the main window came to the front.
+
 ## 0.490.0
 
 After you paste or drop something, a **button offers the other ways** to insert it, such as code with its imports, a Markdown link or plain text. Press **Ctrl+.** (⌘. on macOS) to choose one. The last entry of the list opens the setting with your preferences.

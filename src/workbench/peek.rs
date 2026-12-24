@@ -211,13 +211,7 @@ impl Workbench {
         let has_room = self.tabs.get(ix).is_some_and(is_open) && !self.detached_tab(ix);
         if !has_room {
             if !places.list.is_empty() {
-                let targets = places.list.clone();
-                let references = title == goto::Kind::References.title();
-                let picker = Picker::Locations {
-                    targets,
-                    references,
-                };
-                self.pick(picker, w, cx);
+                self.pick_place(title, &places, w, cx);
             }
             return;
         }

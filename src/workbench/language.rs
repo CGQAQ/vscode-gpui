@@ -6,13 +6,17 @@ use gpui::{App, EntityId, WeakEntity};
 use gpui_kit::component::input::{DefinitionProvider, Rope};
 use host::Lookup;
 use lsp_types::LocationLink;
-use std::{collections::HashSet, rc::Rc};
+use std::{
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 use workspace::resource::{Operation, Origin, Plan, Snapshot};
 
 #[derive(Default)]
 pub(super) struct Language {
     sequence: u64,
-    pending: Option<(u64, async_channel::Sender<Lookup>)>,
+    /// Who waits for the answers.
+    pending: HashMap<u64, async_channel::Sender<Lookup>>,
 }
 
 impl Language {
@@ -33,23 +37,10 @@ impl Provider {
         let this = self.clone();
         // The editor can ask while Workbench is borrowed.
         cx.spawn(async move |cx| {
-            let response = this
-                .owner
-                .update(cx, |wb, _| {
-                    let doc = wb.tabs.get(wb.active)?.text()?;
-                    if doc.editor.entity_id() != this.editor {
-                        return None;
-                    }
-                    let host = wb.host.as_ref()?;
-                    let path = doc.key()?;
-                    let (tx, rx) = async_channel::bounded(1);
-                    let id = wb.language.next_id();
-                    wb.language.pending = Some((id, tx));
-                    host.send(json!({"type":"language","feature":"definition","id":id,
-                                 "path":path,"version":doc.version,"position":position}));
-                    Some(rx)
-                })
-                .ok()??;
+            let ask = |wb: &mut Workbench, cx: &mut Context<_>| {
+                wb.ask_language("definition", this.editor, position, cx)
+            };
+            let response = this.owner.update(cx, ask).ok()??;
             response.recv().await.ok()
         })
     }
@@ -90,23 +81,61 @@ pub(super) fn target(link: LocationLink) -> Option<Target> {
 
 impl Workbench {
     pub(super) fn attach_language(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
+        let owner = cx.weak_entity();
+        let follow = move |window: &mut Window, cx: &mut App| {
+            let owner = owner.clone();
+            window.defer(cx, move |window, cx| {
+                let at = window.mouse_position();
+                let _ = owner.update(cx, |wb, cx| wb.go_to_click(at, false, cx));
+            });
+        };
+        self.attach_definitions(editor, follow, cx);
+    }
+
+    /// Underline names that lead somewhere, and follow them in this way.
+    pub(super) fn attach_definitions(
+        &self,
+        editor: &Entity<EditorState>,
+        follow: impl Fn(&mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
         let provider = Rc::new(Provider {
             owner: cx.weak_entity(),
             editor: editor.entity_id(),
         });
         editor.update(cx, |state, _| {
             let lsp = state.lsp_mut();
-            lsp.definition_provider = Some(provider.clone());
+            lsp.definition_provider = Some(provider);
             // GPUI would follow the first link. Settings decide about them all.
             lsp.show_document = Some(Rc::new(move |_, window, cx| {
-                let owner = provider.owner.clone();
-                window.defer(cx, move |window, cx| {
-                    let at = window.mouse_position();
-                    let _ = owner.update(cx, |wb, cx| wb.go_to_click(at, false, cx));
-                });
+                follow(window, cx);
                 true
             }));
         });
+    }
+
+    /// Ask about a place in the active editor or in another window.
+    pub(super) fn ask_language(
+        &mut self,
+        feature: &str,
+        editor: EntityId,
+        position: Pos,
+        cx: &App,
+    ) -> Option<async_channel::Receiver<Lookup>> {
+        let active = self.tabs.get(self.active).and_then(Tab::text);
+        let active = active.filter(|doc| doc.editor.entity_id() == editor);
+        let elsewhere = active.is_none();
+        let doc = active.or_else(|| self.window_text(editor, cx))?;
+        let mut event = json!({"type":"language","feature":feature,"path":doc.key()?,
+            "version":doc.version,"position":position,"elsewhere":elsewhere});
+        self.host.as_ref()?;
+        let id = self.language.next_id();
+        event["id"] = json!(id);
+        let (tx, rx) = async_channel::bounded(1);
+        self.language.pending.retain(|_, tx| !tx.is_closed());
+        self.language.pending.insert(id, tx);
+        self.send(event);
+        Some(rx)
     }
 
     pub(super) fn language_command(&mut self, feature: &str, cx: &mut Context<Self>) {
@@ -134,12 +163,17 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let current = self.active_key() == Some(&result.path)
-            && self.tabs[self.active]
-                .text()
-                .is_some_and(|d| d.version == result.version);
         if let Some(id) = result.id {
-            if result.feature == "hover" {
+            if let Some(tx) = self.language.pending.remove(&id) {
+                if result.feature == "hover" {
+                    // Only its text is shown.
+                    self.release_hovers(id);
+                }
+                let doc = self.text_at(&result.path);
+                if doc.is_some_and(|doc| doc.version == result.version) {
+                    let _ = tx.try_send(result);
+                }
+            } else if result.feature == "hover" {
                 let debug = result.debug_context.as_ref();
                 let hovers = match debug.is_none_or(|ctx| self.debug.context.as_ref() == Some(ctx))
                 {
@@ -147,12 +181,6 @@ impl Workbench {
                     false => vec![],
                 };
                 self.hover_answer(id, hovers, true, cx);
-            } else if let Some((asked, tx)) = self.language.pending.take() {
-                if asked != id {
-                    self.language.pending = Some((asked, tx));
-                } else if current {
-                    let _ = tx.try_send(result);
-                }
             }
         } else {
             self.places_found(result, window, cx);
@@ -189,6 +217,7 @@ impl Workbench {
             && self.active_key() == Some(target.path.as_path())
         {
             self.jump(target.start, target.end, cx);
+            self.reveal_moved(self.active, target.start, cx);
         }
     }
 

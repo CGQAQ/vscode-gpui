@@ -1,14 +1,20 @@
 //! Each visible file has an independent, versioned set of links. Only opaque
 //! indices cross the bridge on click, so lazy targets remain in the host.
 use super::*;
-use gpui::{App, HighlightStyle, MouseButton, MouseDownEvent, UnderlineStyle, px};
+use gpui::EntityId;
+use gpui::{App, HighlightStyle, MouseButton, MouseDownEvent, Pixels, Point, UnderlineStyle, px};
 use gpui_kit::component::input::{InputHitArea, TextDecoration, TextDecorationCollection};
-use std::{collections::BTreeSet, ops::Range};
+use std::{
+    collections::{BTreeSet, HashMap},
+    ops::Range,
+};
 
 #[derive(Default)]
 pub(super) struct DocumentLinks {
     sequence: u64,
     visible: Vec<Session>,
+    /// The lines below links in other windows.
+    windows: HashMap<EntityId, TextDecorationCollection>,
 }
 
 struct Session {
@@ -18,13 +24,27 @@ struct Session {
     language: String,
     editor: Entity<EditorState>,
     layer: TextDecorationCollection,
+    /// The editors in other windows with the same text.
+    windows: Vec<EntityId>,
     ranges: Vec<Range<usize>>,
     _timer: Task<()>,
 }
 
 impl Session {
-    fn decorate(&mut self, ranges: Vec<Range<usize>>, cx: &mut App) {
+    fn decorate(
+        &mut self,
+        ranges: Vec<Range<usize>>,
+        windows: &HashMap<EntityId, TextDecorationCollection>,
+        cx: &mut App,
+    ) {
         self.ranges = ranges;
+        self.layer.set(self.lines(), cx);
+        for layer in self.windows.iter().filter_map(|id| windows.get(id)) {
+            layer.set(self.lines(), cx);
+        }
+    }
+
+    fn lines(&self) -> Vec<TextDecoration> {
         let style = HighlightStyle {
             underline: Some(UnderlineStyle {
                 thickness: px(1.),
@@ -33,13 +53,11 @@ impl Session {
             }),
             ..Default::default()
         };
-        let decorations = self
-            .ranges
+        self.ranges
             .iter()
             .filter(|r| !r.is_empty())
             .map(|r| TextDecoration::new(r.clone(), style))
-            .collect();
-        self.layer.set(decorations, cx);
+            .collect()
     }
 
     fn matches(&self, doc: &Document) -> bool {
@@ -49,18 +67,26 @@ impl Session {
             && Some(self.path.as_path()) == doc.key()
     }
 
-    fn clear(&self, host: Option<&Host>, cx: &mut App) {
+    fn clear(
+        &self,
+        host: Option<&Host>,
+        windows: &HashMap<EntityId, TextDecorationCollection>,
+        cx: &mut App,
+    ) {
         if let Some(host) = host {
             host.send(json!({"type":"dismissDocumentLinks","session":self.id,"path":self.path}));
         }
         self.layer.clear(cx);
+        for layer in self.windows.iter().filter_map(|id| windows.get(id)) {
+            layer.clear(cx);
+        }
     }
 }
 
 impl Workbench {
     pub(super) fn refresh_document_links(&mut self, cx: &mut Context<Self>) {
         for s in self.links.visible.drain(..) {
-            s.clear(self.host.as_ref(), cx);
+            s.clear(self.host.as_ref(), &self.links.windows, cx);
         }
         cx.notify();
     }
@@ -68,7 +94,9 @@ impl Workbench {
     pub(super) fn sync_document_links(&mut self, cx: &mut Context<Self>) {
         let mut fresh = Vec::new();
         let mut kept = BTreeSet::new();
-        for doc in self.shown_texts().chain(self.compared_on_screen()) {
+        let windows = self.window_texts().map(|(doc, _)| doc);
+        let shown = self.shown_texts().chain(self.compared_on_screen());
+        for doc in shown.chain(windows) {
             let path = doc.path.as_deref();
             if doc.key().is_none()
                 || self.settings.at(path, "editor.links", doc.language()) == false
@@ -77,6 +105,7 @@ impl Workbench {
             }
             match self.links.visible.iter().find(|s| s.matches(doc)) {
                 Some(session) => drop(kept.insert(session.id)),
+                None if fresh.contains(&doc.editor) => {}
                 None => fresh.push(doc.editor.clone()),
             }
         }
@@ -84,11 +113,35 @@ impl Workbench {
             if kept.contains(&session.id) {
                 return true;
             }
-            session.clear(self.host.as_ref(), cx);
+            session.clear(self.host.as_ref(), &self.links.windows, cx);
             false
         });
         for editor in fresh {
             self.in_text_of(&editor, |app| app.ask_links(&editor, cx));
+        }
+        self.share_links(cx);
+    }
+
+    /// Show the links in other windows, too.
+    fn share_links(&mut self, cx: &mut Context<Self>) {
+        let inputs = Vec::from_iter(self.detached.inputs().cloned());
+        let links = &mut self.links;
+        let is_open = |id: &EntityId| inputs.iter().any(|input| input.entity_id() == *id);
+        links.windows.retain(|id, _| is_open(id));
+        for input in &inputs {
+            links.windows.entry(input.entity_id()).or_insert_with(|| {
+                input.update(cx, |state, cx| {
+                    state.create_decorations_collection(vec![], cx)
+                })
+            });
+        }
+        for session in &mut links.visible {
+            let here = self.detached.inputs_of(&session.editor);
+            let here = Vec::from_iter(here.map(Entity::entity_id));
+            if session.windows != here {
+                session.windows = here;
+                session.decorate(session.ranges.clone(), &links.windows, cx);
+            }
         }
     }
 
@@ -107,7 +160,7 @@ impl Workbench {
                     let ranges = cx.background_spawn(async move { local_ranges(&text) }).await;
                     let _ = owner.update(cx, |wb, cx| {
                         if wb.host.is_none() && let Some(s) = wb.links.visible.iter_mut().find(|s| s.id == id) {
-                            s.decorate(ranges, cx);
+                            s.decorate(ranges, &wb.links.windows, cx);
                         }
                     });
                 } else {
@@ -133,6 +186,7 @@ impl Workbench {
                 path,
                 language: doc.language().to_owned(),
                 layer,
+                windows: Vec::new(),
                 ranges: Vec::new(),
                 _timer: timer,
             });
@@ -164,7 +218,7 @@ impl Workbench {
             .into_iter()
             .map(|r| r.start.byte(text)..r.end.byte(text))
             .collect();
-        session.decorate(ranges, cx);
+        session.decorate(ranges, &self.links.windows, cx);
         // No editor paints the texts of comparisons.
         cx.notify();
     }
@@ -203,8 +257,8 @@ impl Workbench {
     }
 
     /// Whether a click in this editor could open a link.
-    pub(super) fn has_link(&self, editor: gpui::EntityId, offset: usize) -> bool {
-        self.text_in(editor)
+    pub(super) fn has_link(&self, editor: EntityId, offset: usize) -> bool {
+        self.text_behind(editor)
             .is_some_and(|doc| self.link_at(doc, offset).is_some())
     }
 
@@ -246,12 +300,8 @@ impl Workbench {
             self.send(json!({"type":"runDocumentLink","session":id,"path":s.path,"index":index,"beside":beside}));
             return;
         }
-        let Some(doc) = self
-            .tabs
-            .get(self.active)
-            .and_then(Tab::text)
-            .filter(|doc| s.matches(doc))
-        else {
+        let doc = self.text_in(s.editor.entity_id());
+        let Some(doc) = doc.filter(|doc| s.matches(doc)) else {
             return;
         };
         let Some(raw) = s.ranges.get(index).and_then(|r| doc.text.get(r.clone())) else {
@@ -306,22 +356,8 @@ impl Workbench {
                 let (path, language) = (doc.path.as_deref(), doc.language());
                 !self.settings.adds_with_secondary(path, language)
             })
-            && let state = doc.editor.read(cx)
-            && let Some(hit) = state.hit_test(event.position)
-            && !hit.spacer
-            && let InputHitArea::Text { offset, .. } = hit.area
-            && let Some(bounds) = state.range_to_bounds(&(offset..offset))
-            && bounds.top() <= event.position.y
-            && event.position.y < bounds.bottom()
+            && let Some(byte) = letter(doc.editor.read(cx), event.position)
         {
-            // A caret is rounded to the nearest boundary. Use the actual
-            // character under the pointer, including its trailing half.
-            let byte = if event.position.x < bounds.left() && offset > 0 && offset <= doc.text.len()
-            {
-                doc.text.floor_char_boundary(offset - 1)
-            } else {
-                offset
-            };
             if let Some((s, index)) = self.link_at(doc, byte) {
                 self.follow_link(s.id, index, event.modifiers.alt, window, cx);
                 window.prevent_default();
@@ -335,6 +371,25 @@ impl Workbench {
         }
         self.gutter_down(event, window, cx);
     }
+}
+
+/// Where the letter under the mouse starts.
+pub(super) fn letter(state: &EditorState, at: Point<Pixels>) -> Option<usize> {
+    let hit = state.hit_test(at).filter(|hit| !hit.spacer)?;
+    let InputHitArea::Text { offset, .. } = hit.area else {
+        return None;
+    };
+    let bounds = state.range_to_bounds(&(offset..offset))?;
+    if at.y < bounds.top() || bounds.bottom() <= at.y {
+        return None;
+    }
+    // A caret is rounded to the nearest boundary. Use the actual character
+    // under the pointer, including its trailing half.
+    Some(if at.x < bounds.left() {
+        state.text().floor_char_boundary(offset.saturating_sub(1))
+    } else {
+        offset
+    })
 }
 
 // Restricted Mode and plain text workspaces can run entirely without Node.

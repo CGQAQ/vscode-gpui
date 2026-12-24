@@ -1,11 +1,11 @@
 //! The marks of changed lines, in the column that the editor keeps for them.
 use super::*;
-use crate::workbench::scm_gutter::{Kind, Mark};
+use crate::workbench::scm_gutter::{Kind, Look, Mark};
 use gpui::{
-    AnyElement, AvailableSpace, Background, Bounds, PathBuilder, canvas, pattern_slash, point,
-    rgba, size,
+    AnyElement, AvailableSpace, Background, Bounds, PathBuilder, WeakEntity, canvas, pattern_slash,
+    point, rgba, size,
 };
-use std::ops::Range;
+use std::{ops::Range, rc::Rc};
 
 /// Of a mark under the mouse, and of what a click hits.
 const WIDE: f32 = 6.;
@@ -75,7 +75,16 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let (marks, look) = self.gutters.beside(editor)?;
-        let owner = cx.weak_entity();
+        Some(Self::marks_layer(marks, look, editor, cx.weak_entity()))
+    }
+
+    /// The same for an editor that knows its marks.
+    pub(in crate::workbench) fn marks_layer(
+        marks: Rc<[Mark]>,
+        look: Look,
+        editor: &Entity<EditorState>,
+        owner: WeakEntity<Workbench>,
+    ) -> AnyElement {
         let editor = editor.clone();
         let target = editor.entity_id();
         let layer = canvas(
@@ -194,15 +203,13 @@ impl Workbench {
                 }
             },
         );
-        Some(
-            layer
-                .absolute()
-                .left_0()
-                .top_0()
-                .w(px(WIDE))
-                .h_full()
-                .into_any_element(),
-        )
+        layer
+            .absolute()
+            .left_0()
+            .top_0()
+            .w(px(WIDE))
+            .h_full()
+            .into_any_element()
     }
 }
 

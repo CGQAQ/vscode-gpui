@@ -7,15 +7,19 @@ use gpui_kit::component::{
 
 /// One editor in a separate window.
 pub(in crate::workbench) struct EditorWindow {
-    owner: WeakEntity<Workbench>,
-    id: u64,
-    input: Option<Entity<EditorState>>,
+    pub(super) owner: WeakEntity<Workbench>,
+    pub(super) id: u64,
+    pub(super) input: Option<Entity<EditorState>>,
     readonly: bool,
     language: String,
     indent: Option<document::indentation::Indent>,
     brackets: Option<Entity<brackets::Brackets>>,
     lookalikes: Option<Entity<lookalikes::Marks>>,
     has_controls: bool,
+    /// The changed lines.
+    marks: Option<(std::rc::Rc<[scm_gutter::Mark]>, scm_gutter::Look)>,
+    /// The next hover comes from a command.
+    pub(super) by_key: std::rc::Rc<std::cell::Cell<bool>>,
     guides: Option<guides::Guides>,
     metrics: typography::Metrics,
     font: gpui::Font,
@@ -29,7 +33,7 @@ pub(in crate::workbench) struct EditorWindow {
     /// How the mouse works, and how selections look.
     selecting: Option<(view::pointer::Mouse, view::selection_layer::Style)>,
     copying: Option<clipboard::Rules>,
-    pointer: view::pointer::Pointer,
+    pub(super) pointer: view::pointer::Pointer,
     echoes: view::selection_layer::Echoes,
     find: Option<finder::Rules>,
     finder: Option<Entity<finder::Finder>>,
@@ -67,6 +71,8 @@ impl EditorWindow {
             brackets: None,
             lookalikes: None,
             has_controls: false,
+            marks: None,
+            by_key: Default::default(),
             guides: None,
             metrics: typography::Metrics {
                 font: 13.,
@@ -213,6 +219,15 @@ impl EditorWindow {
         if std::mem::replace(&mut self.has_controls, has_controls) != has_controls {
             w.refresh();
         }
+        // A click has nowhere to open the older lines here.
+        let marks = app.gutters.beside(&input).map(|(marks, mut look)| {
+            look.opens = false;
+            (marks, look)
+        });
+        if self.marks != marks {
+            self.marks = marks;
+            w.refresh();
+        }
         let (Some(link), Some(doc)) = (app.detached.get(self.id), app.tabs[ix].doc()) else {
             return;
         };
@@ -329,6 +344,7 @@ impl EditorWindow {
                     }
                 });
             }
+            id if lookups::handles(id) => self.look_up(id, w, cx),
             tab_focus::TOGGLE => {
                 let _ = (self.owner).update(cx, |app, cx| app.toggle_tab_focus(cx));
             }
@@ -385,7 +401,13 @@ impl Render for EditorWindow {
         );
         let text = view::pointer::Text {
             brackets: self.brackets.clone(),
-            has_link: std::rc::Rc::new(|_, _| false),
+            has_link: {
+                let (owner, id) = (self.owner.clone(), input.entity_id());
+                std::rc::Rc::new(move |at, cx| {
+                    let app = owner.upgrade();
+                    app.is_some_and(|app| app.read(cx).has_link(id, at))
+                })
+            },
         };
         let widget = self.finder.as_ref().and_then(|finder| {
             let width = f32::from(w.viewport_size().width);
@@ -410,6 +432,7 @@ impl Render for EditorWindow {
             area.relative()
                 .size_full()
                 .key_context("EditorWindow")
+                .capture_any_mouse_down(cx.listener(Self::follow_click))
                 .pt(px(self.space.map_or(0., |space| space.top)))
                 .children(self.space.map(|space| {
                     scrolling::prepare(input, space, self.metrics.height, &self.motion)
@@ -436,6 +459,7 @@ impl Render for EditorWindow {
                     self.selecting
                         .map(|(mouse, _)| view::pointer::before(&self.pointer, input, mouse)),
                 )
+                .child(lookups::no_popover(input))
                 .child(
                     Editor::new(input)
                         .readonly(self.readonly)
@@ -454,6 +478,9 @@ impl Render for EditorWindow {
                         .map(|(mouse, _)| view::pointer::after(&self.pointer, input, mouse, text)),
                 )
                 .child(view::lines::over(input, lines, letters.clone()))
+                .children(self.marks.clone().map(|(marks, look)| {
+                    Workbench::marks_layer(marks, look, input, self.owner.clone())
+                }))
                 .child(typing::layer(input, self.owner.clone()))
                 .children(self.cursor.and_then(|cursor| {
                     view::cursor_layer::layer(input, cursor, &letters, &self.blink, &self.trips)

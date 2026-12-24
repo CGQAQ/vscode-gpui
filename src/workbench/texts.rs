@@ -213,6 +213,12 @@ impl Workbench {
         texts.find(|doc| doc.editor.entity_id() == editor)
     }
 
+    /// The open text that this editor shows, here or in another window.
+    pub(super) fn text_behind(&self, editor: gpui::EntityId) -> Option<&Document> {
+        let source = self.detached.source_behind(editor);
+        self.text_in(source.unwrap_or(editor))
+    }
+
     /// The texts on the screen, one of each group or several of a notebook.
     pub(super) fn shown_texts(&self) -> impl Iterator<Item = &Document> {
         let tabs = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));

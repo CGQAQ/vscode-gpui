@@ -10,6 +10,7 @@ use linked::Position;
 
 mod commands;
 mod dragging;
+mod lookups;
 mod opening;
 mod placement;
 #[cfg(feature = "smoke")]

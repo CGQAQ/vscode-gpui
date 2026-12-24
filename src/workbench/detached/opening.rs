@@ -207,6 +207,7 @@ impl Workbench {
         }) else {
             return false;
         };
+        self.serve_window(&view, &input, cx);
         let (typing, edits) = auto_indent::Follower::attach(&input, cx);
         let typed = typing.clone();
         let changes =

@@ -27,6 +27,19 @@ Untitled documents and files with unsaved changes can move too. Every window sho
 
 **New Empty Editor Window** opens a window with only that list of files.
 
+### Ask about the text
+
+The text in another window has the colors, inlay hints and problems of the main window, and marks beside changed lines.
+
+| To | Do this |
+| --- | --- |
+| See what a name is or what is wrong | Move the mouse over it, or run **Show or Focus Hover** with its shortcut. |
+| Go to the definition | Press F12, or hold Ctrl or ⌘ and click the name. |
+| List the references | Press Shift+F12. |
+| Open a link | Hold Ctrl or ⌘ and click it. |
+
+A definition in the same file stays in the window. Other files, links and lists of several places open in the main window.
+
 ### Compact mode
 
 Click the button with four corners at the right end of the tabs to hide them and leave more room for the text. A pale button in the corner of the editor brings them back. So does a second file in that window. **Toggle Window Compact Mode** does the same for the window you used last.
@@ -46,6 +59,8 @@ If the text changes in two windows at the same moment, the changes of the other 
 - Only text files can open in another window. Terminals, notebooks, comparisons and editors of extensions stay.
 - A moved editor keeps a tab in the main window. Closing it in the other window returns it instead of closing the file.
 - Closing a file in the main window also closes its copies.
+- The other windows have no suggestions, quick fixes, code lenses, color boxes, comments or test coverage. A click on a changed line doesn't compare it.
+- Commands in hovers don't run there. Links to web pages work.
 - The other windows have no groups, Quick Open or Command Palette, and you can't drag tabs into them.
 - Compact mode hides the tabs, but not the title bar of the system.
 - Close the other windows before you add or remove workspace folders.

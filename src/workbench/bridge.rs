@@ -106,6 +106,10 @@ impl Workbench {
                 || enabled(
                     "codeGPUI.typescript.enabled",
                     "CODE_GPUI_COMPARISON_TEXTS_PROBE",
+                )
+                || enabled(
+                    "codeGPUI.typescript.enabled",
+                    "CODE_GPUI_WINDOW_TEXTS_PROBE",
                 ),
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE")

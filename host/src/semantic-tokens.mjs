@@ -162,7 +162,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
     };
   }
 
-  function request({ session, path, version, start, end }) {
+  function request({ session, path, version, start, end, view }) {
     const reply = { type: 'semanticTokens', session, path, version, legend: [], data: [] };
     return queries.request(reply, async (doc, token) => {
       if (!start || !end || start.line > end.line ||
@@ -181,7 +181,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
       if (!token.isCancellationRequested && fresh(doc)) {
         return combineTokens(rows, result && nativeTokens(result, positions, range), range);
       }
-    });
+    }, view);
   }
 
   return {

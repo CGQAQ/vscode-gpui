@@ -11,6 +11,7 @@ use host::{Commands, Hover, HoverText, Problem};
 use std::{cell::Cell, ops::Range, rc::Rc};
 
 pub(super) mod keys;
+pub(super) mod plain;
 pub(super) mod rules;
 use rules::Way;
 
@@ -30,14 +31,14 @@ pub(super) struct Options {
     enabled: Enabled,
     /// Ctrl or Cmd adds cursors, so that Alt shows hovers.
     swapped: bool,
-    delay: Duration,
+    pub delay: Duration,
     hiding: Duration,
     sticky: bool,
     pub above: bool,
 }
 
 impl Options {
-    fn shows(&self, held: &Modifiers) -> bool {
+    pub fn shows(&self, held: &Modifiers) -> bool {
         match self.enabled {
             Enabled::On => true,
             Enabled::Off => false,
@@ -771,11 +772,7 @@ impl Workbench {
             return self.hide_hover(cx);
         };
         let text = editor.read(cx).text().clone();
-        let key = doc.key().map(diff::sides::subject);
-        let mine = |problem: &&Problem| Some(problem.path.as_path()) == key;
-        let known_as = self.problem_version(doc);
-        let known = self.problems.iter().chain(&self.quiet_problems);
-        let mut parts = problems_at(known.filter(mine), known_as, &text, &anchor);
+        let mut parts = self.problem_parts(doc, &text, &anchor);
         if let Some(picker) = color {
             parts.push(Part {
                 range: picker.read(cx).range.clone(),
@@ -875,6 +872,23 @@ impl Workbench {
         cx.notify();
     }
 
+    fn problem_parts(&self, doc: &Document, text: &Rope, anchor: &Range<usize>) -> Vec<Part> {
+        let key = doc.key().map(diff::sides::subject);
+        let mine = |problem: &&Problem| Some(problem.path.as_path()) == key;
+        let known = self.problems.iter().chain(&self.quiet_problems);
+        problems_at(known.filter(mine), self.problem_version(doc), text, anchor)
+    }
+
+    /// The problems at a place, the worst first.
+    pub(super) fn hover_problems(&self, doc: &Document, text: &Rope, at: usize) -> Vec<Problem> {
+        let parts = self.problem_parts(doc, text, &(at..at)).into_iter();
+        let problems = parts.filter_map(|part| match part.says {
+            Says::Problem(problem) => Some(*problem),
+            _ => None,
+        });
+        problems.collect()
+    }
+
     /// Tells why a very long line has no colors.
     fn long_line(&self, doc: &Document, text: &Rope, anchor: &Range<usize>) -> Option<Hover> {
         let key = "editor.hover.showLongLineWarning";
@@ -894,7 +908,7 @@ impl Workbench {
         })
     }
 
-    fn release_hovers(&self, id: u64) {
+    pub(super) fn release_hovers(&self, id: u64) {
         self.send(json!({"type":"releaseHovers","id":id}));
     }
 

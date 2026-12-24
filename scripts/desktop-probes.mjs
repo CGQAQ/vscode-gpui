@@ -404,6 +404,8 @@ export const probes = [
     'Verified language features in the cells of a notebook: problems, hints, lenses, links, fixes, places and names across cells, linked names, suggestions and the save.'],
   ['editor', 'COMPARISON_TEXTS', 'smoke/comparison_texts.rs',
     'Verified language features in both sides of a comparison: colors, hovers, problems, links, places in both files, the cursor, unsaved changes, wrapped lines and one column.'],
+  ['editor', 'WINDOW_TEXTS', 'smoke/window_texts.rs',
+    'Verified language features in separate windows: hints, links, changed lines, hovers with problems, and places in the same and in other files.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',
     'Verified labels of control characters in files, a separate window and cells, while typing, with the setting, its command and a value for one language.'],
   ['editor', 'LINE_ENDS', 'smoke/line_ends.rs',

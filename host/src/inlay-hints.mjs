@@ -116,7 +116,7 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
     }
   }
 
-  function request({ session, path, version, start, end, debugContext }) {
+  function request({ session, path, version, start, end, debugContext, view }) {
     const reply = { type: 'inlayHints', session, path, version, items: [] };
     return queries.request(reply, async (doc, token) => {
       if (!start || !end || start.line > end.line ||
@@ -145,7 +145,7 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
         }
         return { items };
       }
-    });
+    }, view);
   }
 
   return {

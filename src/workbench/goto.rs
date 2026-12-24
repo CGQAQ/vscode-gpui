@@ -1,7 +1,7 @@
 //! Going to what a language extension found for a name. With several places,
 //! settings choose between a view that shows them all and F12 for the next.
 use super::*;
-use gpui::rgba;
+use gpui::{App, rgba};
 use gpui_kit::component::input::{
     InputHitArea, RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, Rope,
 };
@@ -191,7 +191,7 @@ const WAYS: [(&str, &str, Kind, bool, bool); 11] = {
     ]
 };
 
-fn way(name: &str) -> Option<Way> {
+pub(super) fn way(name: &str) -> Option<Way> {
     WAYS.iter()
         .find(|(id, other, ..)| *id == name || *other == name)
         .map(|&(id, _, kind, side, peek)| Way {
@@ -229,6 +229,8 @@ impl Several {
 struct Asked {
     id: u64,
     way: Way,
+    /// The editor in another window that asked.
+    window: Option<u64>,
     /// Commands that have already led here. They do not run twice.
     before: Vec<&'static str>,
     /// Where the answer belongs. Moving the cursor away cancels it.
@@ -254,6 +256,7 @@ pub(super) struct Goto {
 /// Several places and what to do with them.
 struct Shown<'a> {
     title: &'static str,
+    window: Option<u64>,
     several: Several,
     side: bool,
     peek: bool,
@@ -338,6 +341,36 @@ impl Workbench {
         true
     }
 
+    /// Run one of the commands at the cursor of another window.
+    pub(super) fn window_places(&mut self, window: u64, id: &str, cx: &mut Context<Self>) {
+        if let Some(way) = way(id) {
+            self.ask_places_in(Some(window), way, vec![], None, cx);
+        }
+    }
+
+    /// Follow the name under a click in another window.
+    pub(super) fn go_from_window(&mut self, window: u64, offset: usize, cx: &mut Context<Self>) {
+        let Some((doc, _)) = self.window_cursor(window, cx) else {
+            return;
+        };
+        let at = Pos::at(doc.editor.read(cx).text(), offset);
+        let way = Way {
+            id: "",
+            quiet: true,
+            ..way("definition").unwrap()
+        };
+        self.ask_places_in(Some(window), way, vec![], Some(at), cx);
+    }
+
+    /// The text that a question is about, and its cursor.
+    fn asked_text(&self, window: Option<u64>, cx: &App) -> Option<(&Document, Pos)> {
+        if let Some(id) = window {
+            return self.window_cursor(id, cx);
+        }
+        let doc = self.tabs.get(self.active)?.read_text()?;
+        Some((doc, doc.current_selection(cx).1))
+    }
+
     /// Ask about a position, or else about the cursor.
     fn ask_places(
         &mut self,
@@ -346,26 +379,39 @@ impl Workbench {
         at: Option<Pos>,
         cx: &mut Context<Self>,
     ) {
-        let doc = self.tabs.get(self.active).and_then(Tab::read_text);
-        let (Some(doc), Some(path), Some(_)) = (doc, doc.and_then(Document::key), &self.host)
-        else {
+        self.ask_places_in(None, way, before, at, cx);
+    }
+
+    fn ask_places_in(
+        &mut self,
+        window: Option<u64>,
+        way: Way,
+        before: Vec<&'static str>,
+        at: Option<Pos>,
+        cx: &mut Context<Self>,
+    ) {
+        let text = self.asked_text(window, cx);
+        let path = text.and_then(|(doc, _)| doc.key());
+        let (Some((doc, cursor)), Some(path), Some(_)) = (text, path, &self.host) else {
             if !way.quiet {
                 let text = "Open a document and load a language extension first.";
                 self.message("info", text, cx);
             }
             return;
         };
-        let at = at.unwrap_or_else(|| doc.current_selection(cx).1);
+        let at = at.unwrap_or(cursor);
         let id = self.goto.sequence + 1;
         self.send(json!({
             "type":"language", "feature":way.kind.feature(), "ask":id, "path":path,
             "version":doc.version, "position":at,
             "compact":way.kind == Kind::References && !way.peek,
+            "elsewhere":window.is_some(),
         }));
         self.goto.sequence = id;
         self.goto.asked = Some(Asked {
             id,
             way,
+            window,
             before,
             at,
             find: false,
@@ -385,13 +431,14 @@ impl Workbench {
         else {
             return;
         };
-        let Some(doc) = self.tabs.get(self.active).and_then(Tab::read_text) else {
+        let window = asked.window;
+        let Some((doc, cursor)) = self.asked_text(window, cx) else {
             return;
         };
         let adds_cursor = asked.way.side && asked.way.id.is_empty();
         if doc.key() != Some(&result.path)
             || doc.version != result.version
-            || !adds_cursor && doc.current_selection(cx).1 != asked.at
+            || !adds_cursor && cursor != asked.at
         {
             return;
         }
@@ -419,7 +466,7 @@ impl Workbench {
             && !before.contains(&other.id)
         {
             before.push(way.id);
-            self.ask_places(other, before, Some(asked.at), cx);
+            self.ask_places_in(window, other, before, Some(asked.at), cx);
             return;
         }
         if asked.find {
@@ -428,6 +475,7 @@ impl Workbench {
         }
         let shown = Shown {
             title: kind.title(),
+            window,
             several,
             side: way.side,
             peek: way.peek,
@@ -460,6 +508,7 @@ impl Workbench {
         });
         let shown = Shown {
             title: "Locations",
+            window: None,
             several: Several::parse(several),
             side: false,
             peek: event.peek,
@@ -497,6 +546,9 @@ impl Workbench {
     fn show_places(&mut self, shown: Shown, w: &mut Window, cx: &mut Context<Self>) {
         let places = shown.places;
         let many = places.list.len() > 1;
+        if let Some(window) = shown.window {
+            return self.show_places_of(window, &shown, w, cx);
+        }
         if shown.peek || (many && shown.several == Several::Peek) {
             self.toggle_peek(shown.title, places.clone(), shown.peek, w, cx);
             return;
@@ -519,6 +571,44 @@ impl Workbench {
             });
             self.show_symbol(w, cx);
         }
+    }
+
+    /// A window has no room for a view with places. The main one lists them.
+    fn show_places_of(
+        &mut self,
+        window: u64,
+        shown: &Shown,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let places = shown.places;
+        if shown.peek || places.list.len() > 1 && shown.several == Several::Peek {
+            w.activate_window();
+            return self.pick_place(shown.title, places, w, cx);
+        }
+        let to = &places.list[places.best];
+        let doc = self.window_cursor(window, cx);
+        if doc.is_some_and(|(doc, _)| doc.key() == Some(&to.path)) {
+            return self.reveal_in_window(window, to.start, cx);
+        }
+        w.activate_window();
+        if self.open_place(to, (to.start, to.start), false, w, cx) {
+            self.flash(to, cx);
+        }
+    }
+
+    pub(super) fn pick_place(
+        &mut self,
+        title: &str,
+        places: &Places,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let picker = Picker::Locations {
+            targets: places.list.clone(),
+            references: title == Kind::References.title(),
+        };
+        self.pick(picker, w, cx);
     }
 
     /// The file that the user comes from stays open. The one that they only
@@ -557,6 +647,7 @@ impl Workbench {
             && self.active_key() == Some(place.path.as_path());
         if opened {
             self.jump(anchor, at, cx);
+            self.reveal_moved(self.active, at, cx);
         }
         opened
     }

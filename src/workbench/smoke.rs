@@ -378,6 +378,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = multi_diff_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WINDOW_TEXTS_PROBE").is_some() {
+        let launch = window_texts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CHANGES_VIEW_PROBE").is_some() {
         let launch = changes_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2151,6 +2155,8 @@ mod whitespace_probe;
 mod window_options_probe;
 #[path = "smoke/window_parts.rs"]
 mod window_parts_probe;
+#[path = "smoke/window_texts.rs"]
+mod window_texts_probe;
 #[path = "smoke/word_wrap.rs"]
 mod word_wrap_probe;
 #[path = "smoke/working_sets.rs"]
@@ -2750,6 +2756,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISON_TEXTS_PROBE").is_some() {
         comparison_texts_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WINDOW_TEXTS_PROBE").is_some() {
+        window_texts_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CHANGES_VIEW_PROBE").is_some() {

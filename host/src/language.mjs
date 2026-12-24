@@ -252,7 +252,7 @@ export function createLanguage({
     for (const preview of previews.values()) if (!preview.current()) preview.source.cancel();
   }
   async function language(event, debug) {
-    const { feature, id, ask, compact, path, version, position, anchor = position, character, debugContext } = event;
+    const { feature, id, ask, compact, path, version, position, anchor = position, character, debugContext, elsewhere } = event;
     if (feature === 'formatOnType') return editorProviders.typed(path, version, position, character);
     const doc = docs.get(path);
     // Capture the selection before activation. An extension may take time to
@@ -261,8 +261,9 @@ export function createLanguage({
     const before = (feature === 'renameSymbol' || autoInsert) && doc ? selections(doc) : undefined;
     const current = () => {
       const next = docs.get(path);
-      // The mouse can be over an editor that is not the active one.
-      return (active() === path || isSide(path) || feature === 'hover' && !debugContext) && next && doc && next.version === version &&
+      // The mouse can be over an editor that is not the active one, and so can
+      // the cursor in another window.
+      return (active() === path || isSide(path) || elsewhere || feature === 'hover' && !debugContext) && next && doc && next.version === version &&
         next.model === doc.model && next.languageId === doc.languageId && next.text === doc.text &&
         (!before || sameSelections(before, selections(next)));
     };
