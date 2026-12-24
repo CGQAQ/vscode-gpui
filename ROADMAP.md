@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.607.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.608.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.608** · [The keyboard stays in the text](docs/window.md) when a window comes to the front.
 - [x] **0.607** · [Wrap lines at a column](docs/line-display.md), and words of languages without spaces.
 - [x] **0.606** · [Syntax colors](docs/languages.md) that are closer to VS Code.
 - [x] **0.605** · [Sticky scroll and line numbers](docs/comparisons.md) in comparisons.

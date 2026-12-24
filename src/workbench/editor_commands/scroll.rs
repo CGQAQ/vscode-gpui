@@ -184,6 +184,7 @@ impl Workbench {
             let rows = shown(target, height, rows);
             self.clamp_cursor(rows, scroll.select, from_host, window, cx);
         }
+        self.motion.stop_turn();
         let wheel = self.settings.editor_wheel(path.as_deref(), &language);
         let smooth = wheel.is_smooth(cx);
         editor.update(cx, |state, cx| {

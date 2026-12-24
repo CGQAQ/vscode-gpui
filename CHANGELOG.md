@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.608.0
+
+The menu bar no longer takes the keyboard when the window comes to the front. That happened after a command in a separate window led to the main window, for example Go to Definition: the next letters went to the menus instead of the text.
+
+A scroll command goes the whole way right after the mouse wheel. It could stop early while the wheel was still moving the text.
+
+A link in the terminal stays one while more output comes. When the shell wrote the line under the mouse again, its link did not work until the mouse moved.
+
 ## 0.607.0
 
 Lines can wrap at a column: set `editor.wordWrap` to `wordWrapColumn` or `bounded`, and `editor.wordWrapColumn` to the column, 80 without a choice. The scroll bar stays at the edge of the editor, and a click beside the text puts the cursor at the end of the row.

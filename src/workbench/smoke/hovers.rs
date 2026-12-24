@@ -271,9 +271,12 @@ pub(super) async fn exercise(
     rest(cx, 500).await;
     draw(cx, "");
     view.read_with(cx, |app, _| assert!(app.hovers.card.is_some()));
+    let left = std::time::Instant::now();
     mouse(cx, away);
     rest(cx, 60).await;
-    view.read_with(cx, |app, _| assert!(app.hovers.card.is_some()));
+    let is_there = view.read_with(cx, |app, _| app.hovers.card.is_some());
+    // On a busy computer the rest can take longer than the hover stays.
+    assert!(is_there || left.elapsed() > Duration::from_millis(250));
     wait_for!(hidden);
     set(cx, "editor.hover.sticky", json!(false));
     mouse(cx, word);

@@ -322,6 +322,9 @@ pub(super) async fn exercise(
         key(cx, "f3");
         wait_until!(view, cx, |app: &Workbench, cx: &App| found(app, cx)
             .is_some());
+        // The new search tells its first match, and goes to the next one.
+        cx.background_executor().timer(Duration::from_secs(1)).await;
+        draw(cx, "");
         let before = view.read_with(cx, found);
         key(cx, "shift-f3");
         wait_until!(view, cx, |app: &Workbench, cx: &App| found(app, cx)

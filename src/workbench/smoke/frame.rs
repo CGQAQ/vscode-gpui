@@ -53,6 +53,14 @@ pub(super) async fn run(
         };
         send(cx, event.to_platform_input());
     };
+    // Nobody presses it for less than this.
+    let tap_alt = async |cx: &mut AsyncApp| {
+        alt(cx, true);
+        wait_until!(view, cx, |app: &Workbench, _: &App| !app
+            .menu_bar
+            .alt_is_short());
+        alt(cx, false);
+    };
     let click = |cx: &mut AsyncApp, x: f32, y: f32| {
         let position = point(px(x), px(y));
         send(
@@ -110,8 +118,7 @@ pub(super) async fn run(
         trail!("");
 
         // Alt alone selects the bar. The arrows open and walk through it.
-        alt(cx, true);
-        alt(cx, false);
+        tap_alt(cx).await;
         trail!("File");
         draw(cx, "frame-letters");
         key(cx, "right");
@@ -160,15 +167,17 @@ pub(super) async fn run(
         trail!("");
         set(cx, json!({"window.menuBarVisibility": "toggle"}));
         draw(cx, "frame-toggle");
-        alt(cx, true);
-        alt(cx, false);
+        tap_alt(cx).await;
         trail!("File");
+        tap_alt(cx).await;
+        trail!("");
+        // A window that comes to the front gets an Alt key that nobody presses.
         alt(cx, true);
         alt(cx, false);
+        draw(cx, "");
         trail!("");
         set(cx, json!({"window.menuBarVisibility": "hidden"}));
-        alt(cx, true);
-        alt(cx, false);
+        tap_alt(cx).await;
         key(cx, "alt-f");
         trail!("");
     }

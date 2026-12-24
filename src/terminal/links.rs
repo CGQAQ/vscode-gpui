@@ -279,6 +279,9 @@ pub(super) struct Links {
     /// The link that the mouse is on, and whether it has been there for long.
     rested: Option<(Range<Spot>, bool)>,
     wait: Option<Task<()>>,
+    /// The mouse has not moved since it was on a link.
+    stays: bool,
+    again: Option<Task<()>>,
 }
 
 /// The link under the mouse, if someone should see it.
@@ -386,6 +389,7 @@ impl Terminal {
         let hit = hover.and_then(|at| self.links.at(&mut buffer, at));
         let range = hit.map(|(_, range)| range.clone());
         drop(buffer);
+        self.links.stays |= range.is_some();
         if self.links.rested.as_ref().map(|(range, _)| range) == range.as_ref() {
             return;
         }
@@ -445,7 +449,28 @@ impl Terminal {
         ))
     }
 
+    /// The mouse moved.
     pub(super) fn hover_links(&mut self, at: Option<Position>, cx: &mut Context<Self>) {
+        self.links.stays = false;
+        self.look_for_links(at, cx);
+    }
+
+    /// Output can take a link away from below the mouse. It can also bring it
+    /// back, because programs write a line in more than one step.
+    pub(super) fn refresh_links(&mut self, cx: &mut Context<Self>) {
+        if !self.links.stays || self.links.again.is_some() {
+            return;
+        }
+        self.links.again = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(REST).await;
+            let _ = this.update(cx, |this, cx| {
+                this.links.again = None;
+                this.look_for_links(this.links.hover, cx);
+            });
+        }));
+    }
+
+    fn look_for_links(&mut self, at: Option<Position>, cx: &mut Context<Self>) {
         let old = self.links.hover;
         if let Some(at) = at {
             let mut buffer = self.session.parser.lock().unwrap();

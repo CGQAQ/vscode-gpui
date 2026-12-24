@@ -225,7 +225,8 @@ pub(super) async fn exercise(
     turn(cx, middle, lines(10.), false);
     assert!(spot(cx).1 < 29., "{:?}", spot(cx));
     turn(cx, middle, lines(10.), false);
-    wait_for!(|app: &Workbench, cx: &App| near(place(app, cx).1, 40.));
+    // A bit too early the rest of the way would be missing.
+    wait_for!(|app: &Workbench, cx: &App| (place(app, cx).1 - 40.).abs() < 0.001);
     run(cx, "scrollLineUp");
     run(cx, "scrollLineUp");
     wait_for!(|app: &Workbench, cx: &App| near(place(app, cx).1, 38.));

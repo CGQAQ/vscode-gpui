@@ -223,10 +223,27 @@ impl Trail {
 enum Alt {
     #[default]
     Up,
-    /// Nothing else has happened since Alt went down.
-    Alone,
+    /// Nothing else has happened since Alt went down, at this time.
+    Alone(Option<i32>),
     /// Alt took part in a shortcut, or has just left the bar.
     Used,
+}
+
+/// When Windows got the key that is handled now, in milliseconds.
+fn key_time() -> Option<i32> {
+    #[cfg(windows)]
+    // SAFETY: This only reads a number of this thread.
+    return Some(unsafe { ::windows::Win32::UI::WindowsAndMessaging::GetMessageTime() });
+    #[cfg(not(windows))]
+    None
+}
+
+/// To bring a window to the front, GPUI lets Windows press and release Alt at
+/// once. That key is not for the menus. The clock of Windows goes in steps of
+/// 16 milliseconds.
+fn is_from_person(down: Option<i32>, up: Option<i32>) -> bool {
+    let times = down.zip(up);
+    times.is_none_or(|(down, up)| up.wrapping_sub(down) > 16)
 }
 
 pub(in crate::workbench) struct MenuBar {
@@ -331,6 +348,12 @@ impl MenuBar {
         }
         trail.enter(&self.shown);
         Some(trail)
+    }
+
+    /// Alt alone is not yet down for long enough to count.
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn alt_is_short(&self) -> bool {
+        matches!(self.alt, Alt::Alone(down) if !is_from_person(down, key_time()))
     }
 
     /// The names of the open menus and of the selected item.
@@ -451,12 +474,15 @@ impl Workbench {
                 self.leave_menus(w, cx);
                 Alt::Used
             } else {
-                Alt::Alone
+                Alt::Alone(key_time())
             };
         } else if modifiers.alt {
             self.menu_bar.alt = Alt::Used;
         } else {
-            let alone = matches!(self.menu_bar.alt, Alt::Alone) && !modifiers.modified();
+            let alone = match self.menu_bar.alt {
+                Alt::Alone(down) => !modifiers.modified() && is_from_person(down, key_time()),
+                _ => false,
+            };
             self.menu_bar.alt = Alt::Up;
             let mode = self.menu_bar.mode;
             let wanted = mode == Mode::Toggle
@@ -471,7 +497,7 @@ impl Workbench {
 
     /// Something other than Alt happened while Alt was down.
     pub(in crate::workbench) fn menu_alt_used(&mut self) {
-        if matches!(self.menu_bar.alt, Alt::Alone) {
+        if matches!(self.menu_bar.alt, Alt::Alone(_)) {
             self.menu_bar.alt = Alt::Used;
         }
     }
@@ -1264,6 +1290,16 @@ mod tests {
         .into_iter()
         .map(Menu::owned)
         .collect()
+    }
+
+    #[test]
+    fn alt_that_is_released_at_once_is_not_from_a_person() {
+        assert!(!is_from_person(Some(1000), Some(1000)));
+        assert!(!is_from_person(Some(1000), Some(1016)));
+        assert!(is_from_person(Some(1000), Some(1047)));
+        // The time starts again after some weeks.
+        assert!(!is_from_person(Some(i32::MAX), Some(i32::MIN)));
+        assert!(is_from_person(None, None));
     }
 
     #[test]

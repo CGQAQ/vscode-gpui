@@ -216,6 +216,13 @@ impl Terminal {
         self.session.parser.lock().unwrap().process(text.as_bytes());
     }
 
+    /// The same, with what happens after output.
+    #[cfg(feature = "smoke")]
+    pub fn write_more(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.print(text);
+        self.refresh_links(cx);
+    }
+
     /// How many rows the view is above the newest one.
     #[cfg(feature = "smoke")]
     pub fn scrolled(&self) -> usize {

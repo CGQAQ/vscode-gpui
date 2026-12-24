@@ -94,6 +94,28 @@ pub(super) async fn exercise(
             wait_until!(view, cx, $condition)
         }};
     }
+    // The editor drops a hover when its window is no longer in front, and any
+    // other program can do that. Then it has to be asked again.
+    macro_rules! wait_hover {
+        ($ask:expr, $condition:expr) => {{
+            for _ in 0..8 {
+                $ask;
+                for _ in 0..50 {
+                    draw(cx, "");
+                    picture(cx, "");
+                    if view.read_with(cx, $condition) {
+                        break;
+                    }
+                    let pause = Duration::from_millis(40);
+                    cx.background_executor().timer(pause).await;
+                }
+                if view.read_with(cx, $condition) {
+                    break;
+                }
+            }
+            wait_until!(view, cx, $condition)
+        }};
+    }
     let open = |cx: &mut AsyncApp, name: &str| {
         let path = base.join(name);
         view.downgrade()
@@ -197,11 +219,10 @@ pub(super) async fn exercise(
     }
     picture(cx, "window-texts");
 
-    mouse(cx, "use two", None);
-    wait_for!(|app: &Workbench, cx: &App| says(app, cx) == "The word **two** in file");
+    let on_two = |app: &Workbench, cx: &App| says(app, cx) == "The word **two** in file";
+    wait_hover!(mouse(cx, "use two", None), on_two);
     picture(cx, "window-texts-hover");
-    mouse(cx, "\nbad", None);
-    wait_for!(|app: &Workbench, cx: &App| {
+    wait_hover!(mouse(cx, "\nbad", None), |app: &Workbench, cx: &App| {
         let text = says(app, cx);
         text.contains("This word is bad") && text.contains("**bad** in file")
     });
@@ -216,8 +237,7 @@ pub(super) async fn exercise(
     strike(cx, "f12");
     wait_for!(|app: &Workbench, cx: &App| cursor(app, cx) == (0, 4));
     // The keyboard gets a hover, too.
-    act(cx, "editor.action.showHover");
-    wait_for!(|app: &Workbench, cx: &App| says(app, cx) == "The word **two** in file");
+    wait_hover!(act(cx, "editor.action.showHover"), on_two);
     strike(cx, "escape");
     mouse(cx, "use two", Some(secondary));
     wait_for!(|app: &Workbench, cx: &App| cursor(app, cx) == (0, 4));
@@ -261,8 +281,9 @@ pub(super) async fn exercise(
     }
     view.read_with(cx, |app, cx| assert_eq!(says(app, cx), ""));
     hovering(cx, "on");
-    mouse(cx, "use on", None);
-    wait_for!(|app: &Workbench, cx: &App| says(app, cx) == "The word **one** in file");
+    wait_hover!(mouse(cx, "use on", None), |app: &Workbench, cx: &App| {
+        says(app, cx) == "The word **one** in file"
+    });
     strike(cx, "escape");
     run(cx, detached::COPY);
     let two = |app: &Workbench, _: &App| app.detached.list(app).len() == 2;
@@ -285,8 +306,7 @@ pub(super) async fn exercise(
         let is_wrong = |problem: &host::Problem| problem.message.contains("not assignable");
         app.problems.iter().any(is_wrong)
     });
-    mouse(cx, "const tot", None);
-    wait_for!(|app: &Workbench, cx: &App| {
+    wait_hover!(mouse(cx, "const tot", None), |app: &Workbench, cx: &App| {
         let text = says(app, cx);
         text.contains("not assignable") && text.contains("total: string")
     });

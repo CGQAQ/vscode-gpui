@@ -198,6 +198,8 @@ The code span `<sub>` stays literal.
 }
 
 pub(crate) fn run(cx: &mut App) {
+    #[cfg(windows)]
+    real_input::ignore();
     std::thread::spawn(|| {
         let timeout = if std::env::var_os("CODE_GPUI_API_TESTS").is_some()
             || std::env::var_os("CODE_GPUI_COLOR_SAMPLES").is_some()
@@ -2547,6 +2549,9 @@ mod processes_probe;
 mod quick_access_probe;
 #[path = "smoke/quick_diff.rs"]
 mod quick_diff_probe;
+#[cfg(windows)]
+#[path = "smoke/real_input.rs"]
+mod real_input;
 #[path = "smoke/refactor_preview.rs"]
 mod refactor_preview;
 #[path = "smoke/references_view.rs"]

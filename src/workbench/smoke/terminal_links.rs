@@ -292,6 +292,13 @@ pub(super) async fn exercise(
     wait_for!(|_: &Workbench, cx: &App| link(cx) == Some(None));
     click(cx, "src/lib.rs:7").await;
     wait_for!(|app: &Workbench, cx: &App| at(app, cx) == opened("lib.rs", 7, 1));
+
+    // The line under the mouse grows, and the link in it stays one.
+    hover(cx, "src/lib.rs:7", held);
+    wait_for!(|_: &Workbench, cx: &App| link(cx) == Some(None));
+    term.update(cx, |term, cx| term.write_more("and more", cx));
+    assert_eq!(cx.update(|cx| link(cx)), None);
+    wait_for!(|_: &Workbench, cx: &App| link(cx) == Some(None));
     println!(
         "Verified links to files, folders, addresses, hidden addresses and words in terminals, and the list of them."
     );

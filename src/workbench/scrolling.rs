@@ -265,6 +265,11 @@ impl Motion {
         }
     }
 
+    /// What the wheel has begun is over.
+    pub(super) fn stop_turn(&self) {
+        self.0.turn.take();
+    }
+
     /// Where an editor is scrolling to, as its offset.
     pub(super) fn target(&self, editor: &Entity<EditorState>, now: f64) -> Option<f64> {
         let reach = self.0.reach.borrow();

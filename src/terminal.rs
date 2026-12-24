@@ -676,6 +676,7 @@ impl Terminal {
                             return;
                         }
                         this.refresh_find(false, cx);
+                        this.refresh_links(cx);
                         this.follow_prompt(cx);
                         this.record_prompt();
                         this.find_fixes(cx);
