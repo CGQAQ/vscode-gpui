@@ -46,6 +46,9 @@ struct Entry {
     /// The changes of several files. Their texts are read again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     changes: Option<diff::many::Saved>,
+    /// A comparison, around the text of this entry if there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    compared: Option<diff::kept::Kept>,
     /// The number of a shell that a window can have again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     terminal: Option<u64>,
@@ -111,6 +114,7 @@ impl Editors {
             entry.pinned = false;
             entry.detached = None;
             entry.part = None;
+            entry.compared = None;
         }
         Self {
             panes: vec![pane],
@@ -679,14 +683,25 @@ impl Workbench {
             .map(|group| {
                 let mut next = 0;
                 let own = self.groups.indices(group).iter();
+                // A changed file of a list comes back in a tab.
+                let listed = own.clone().filter_map(|&ix| self.groups.inner(ix));
+                let listed = listed.filter(|&inner| {
+                    let outer = &self.tabs[self.groups.outer(inner)];
+                    matches!(outer, Tab::Changes(_)) && self.unsaved_inside(inner)
+                });
+                let listed = listed.collect::<Vec<_>>();
                 let unsaved = unsaved.iter().filter(|_| group == main.focused);
                 let pane = own
+                    .chain(&listed)
                     .chain(unsaved.copied())
                     .enumerate()
                     .filter_map(|(slot, &ix)| {
-                        // The changed file of a comparison comes back alone.
+                        // Its comparison comes back around a changed file.
                         let own = self.groups.text_tab(ix);
-                        let inner = own != ix && !discard && self.unsaved_inside(own);
+                        let inner = own != ix
+                            && !discard
+                            && matches!(self.tabs[ix], Tab::Diff(..))
+                            && self.unsaved_inside(own);
                         let tab = self.tabs.get(if inner { own } else { ix })?;
                         // Only an explicitly saved search's path is persisted.
                         // Never store query text or matching source lines here.
@@ -738,6 +753,21 @@ impl Workbench {
                                 ..Default::default()
                             });
                         }
+                        let compared = match self.tabs.get(ix)? {
+                            Tab::Diff(diff, _) => diff.kept(),
+                            _ => None,
+                        };
+                        if !inner && compared.is_some() {
+                            slots[ix] = Some(next);
+                            next += 1;
+                            return Some(Entry {
+                                compared,
+                                selected: self.groups.selected(group) == Some(ix),
+                                pinned: slot < self.groups.pinned_count(group),
+                                preview: self.groups.preview(group) == Some(ix),
+                                ..Default::default()
+                            });
+                        }
                         if let Tab::Terminal(_) = tab {
                             let entry = self.saved_terminal(group, slot, ix)?;
                             slots[ix] = Some(next);
@@ -767,6 +797,7 @@ impl Workbench {
                             notebook: false,
                             media: None,
                             changes: None,
+                            compared,
                             terminal: None,
                             path: doc.path.clone(),
                             linked,
@@ -1064,6 +1095,7 @@ impl Workbench {
                 let here = known.iter().position(|&ix| {
                     entry.linked.is_none() && self.tabs[ix].path() == entry.path.as_deref()
                 });
+                let mut inside = None;
                 let (ix, model) = if let Some(here) = here {
                     let ix = known.remove(here);
                     models.insert((group, slot), ix);
@@ -1071,6 +1103,21 @@ impl Workbench {
                 } else if let Some(changes) = entry.changes {
                     let ix = self.restore_multi_diff(changes, cx);
                     (ix, ix)
+                } else if let Some(kept) = entry.compared.clone()
+                    && let Some(ix) = self.add_kept(kept)
+                {
+                    // A text that is not saved is in its comparison again.
+                    let draft = entry.draft.as_ref();
+                    let own = draft.and_then(|_| self.restore_document(&entry, w, cx));
+                    if let Some((own, conflict)) = own {
+                        recovered += 1;
+                        conflicts += usize::from(conflict);
+                        models.insert((group, slot), own);
+                        inside = Some(own);
+                    }
+                    (ix, inside.unwrap_or(ix))
+                } else if entry.compared.is_some() && entry.draft.is_none() {
+                    continue;
                 } else if entry.search {
                     let Some(path) = entry.path.as_deref() else {
                         continue;
@@ -1155,6 +1202,9 @@ impl Workbench {
                     linked.insert(model);
                 }
                 self.groups.restore_tab(group, ix);
+                if let Some(own) = inside {
+                    self.groups.restore_inside(own, ix);
+                }
                 if entry.pinned {
                     self.groups.set_pinned(ix, true);
                 } else if entry.preview
@@ -1405,7 +1455,7 @@ impl Workbench {
     }
 
     fn unsaved_document(&self, ix: usize) -> bool {
-        self.has_changes(ix) && self.tabs[self.groups.text_tab(ix)].doc().is_some()
+        self.has_own_changes(ix) && self.tabs[self.groups.text_tab(ix)].doc().is_some()
     }
 
     fn dirty_models(&self) -> impl Iterator<Item = &Tab> {
@@ -1983,6 +2033,7 @@ mod tests {
             image: None,
             media: None,
             changes: None,
+            compared: None,
             half: None,
             terminal: None,
         }

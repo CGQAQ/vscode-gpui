@@ -1,7 +1,8 @@
 //! The commands and keys of the tab, and what the mouse does in it.
+use super::super::right::Seat;
 use super::*;
 use crate::workbench::signals::Signal;
-use gpui::{KeyDownEvent, MouseDownEvent};
+use gpui::{KeyDownEvent, MouseButton, MouseDownEvent};
 
 pub(in crate::workbench) const OPEN: &str = "multiDiffEditor.goToFile";
 pub(in crate::workbench) const NEXT: &str = "multiDiffEditor.goToNextChange";
@@ -308,7 +309,7 @@ impl Workbench {
     }
 
     /// The mouse goes down on a file.
-    pub(super) fn press_change(
+    pub(in crate::workbench::diff) fn press_change(
         &mut self,
         page: u64,
         id: u64,
@@ -326,6 +327,16 @@ impl Workbench {
         list.active.set(Some(id));
         list.in_text.set(false);
         cx.notify();
+        let page_id = page.id;
+        let own = self.seat_index(Seat::List(page_id));
+        if let Some(own) = own.filter(|&own| self.groups.inner(own) == Some(self.active)) {
+            // The keyboard leaves the editor.
+            self.activate(own, w, cx);
+        }
+        let Some(page) = self.multi_diff(page_id) else {
+            return;
+        };
+        let list = &page.list;
         let viewer = list.files[ix].text();
         if let Some(focus) = viewer.and_then(|diff| diff.state.viewer.focus()) {
             w.focus(&focus, cx);
@@ -361,13 +372,32 @@ impl Workbench {
         let current = model.changes.partition_point(|h| h.start(layout) <= row);
         state.current.set(current.saturating_sub(1));
         state.side.set(state.half(at).unwrap_or(Side::New));
-        if matches!(rows.item(index), rows::Item::Line { .. }) {
-            drop(rows);
-            list.in_text.set(true);
-            let version = diff.version;
-            self.make_compared_texts(version, w, cx);
-            self.press_text(version, event, w, cx);
+        let is_end = matches!(rows.item(index), rows::Item::Tail(_));
+        if !is_end && !matches!(rows.item(index), rows::Item::Line { .. }) {
+            return;
         }
+        drop(rows);
+        list.in_text.set(true);
+        let (version, state) = (diff.version, state.clone());
+        let is_new = state.side.get() == Side::New;
+        if let Some(right) = diff.right.clone().filter(|_| is_new) {
+            // Beside the text of the editor.
+            if let Some(own) = own {
+                self.activate(own, w, cx);
+            }
+            if event.button == MouseButton::Left {
+                right.number_pressed(&state, event, cx);
+            }
+            return;
+        }
+        self.make_compared_texts(version, w, cx);
+        if is_end
+            && is_new
+            && let Some(diff) = self.comparison(version)
+        {
+            return diff.go_to_line(Side::New, usize::MAX, cx);
+        }
+        self.press_text(version, event, w, cx);
     }
 
     /// Keys that scroll the list, or open and close the chosen file.
@@ -377,6 +407,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.groups.is_inner(self.active) && self.diff_viewer_focus().is_none() {
+            // The editor has its own keys.
+            return;
+        }
         self.comparison_key(event, w, cx);
         if w.default_prevented() || self.reads_comparison(w) {
             return;
@@ -417,9 +451,13 @@ impl Workbench {
 
     /// Save every file of the list that has unsaved edits.
     pub(in crate::workbench) fn save_multi_diff(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(page) = self.active_multi_diff() else {
-            return;
-        };
+        if let Some(page) = self.active_multi_diff() {
+            self.save_tabs(self.unsaved_listed(page), false, w, cx);
+        }
+    }
+
+    /// The tabs with the unsaved files of a list.
+    pub(in crate::workbench) fn unsaved_listed(&self, page: &Page) -> Vec<usize> {
         let files = page.list.files.iter();
         let mut tabs = files
             .filter_map(|file| self.index(&file.entry.opens()?))
@@ -427,7 +465,7 @@ impl Workbench {
             .collect::<Vec<_>>();
         tabs.sort_unstable();
         tabs.dedup();
-        self.save_tabs(tabs, false, w, cx);
+        tabs
     }
 }
 

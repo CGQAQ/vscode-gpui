@@ -77,6 +77,11 @@ impl Page {
         self.list.files[ix].text()
     }
 
+    /// The file whose modified side is an editor.
+    pub fn typed(&self) -> Option<&DiffEditor> {
+        self.list.live().filter(|diff| diff.is_live())
+    }
+
     /// What a file that was read becomes.
     pub fn after(&self, name: &str) -> Option<&str> {
         Some(self.text_of(name)?.new_text())

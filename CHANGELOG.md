@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.601.0
+
+You can edit files in a list of changes. In **View Changes** of the working tree, and in every other list whose modified side is a file on the disk, a click into the modified side puts an editor there, with typing, Undo, suggestions and several cursors. The comparison follows while you type. Stashes, commits and the staged side stay read-only.
+
+Unsaved changes of a list never get lost. After a moment the file also opens as a tab beside the list, as in VS Code, so the list closes without a question. A dot on the tab of the list says that one of its files is not saved. **Save** and **Revert File** in the list act on all of its files.
+
+Unsaved changes in a comparison are there again after a restart, in the comparison. Until now they came back in a tab of the file, and the comparison showed the text on the disk.
+
 ## 0.600.0
 
 `extensions.allowed` says which extensions can be installed and run, by publisher, by extension, by version and platform, or only without pre-releases. Installed extensions that aren't allowed stop, and the Extensions view says why.

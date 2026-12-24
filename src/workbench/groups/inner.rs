@@ -44,6 +44,11 @@ impl Groups {
     /// The newest tab goes into another one. It has not been in a strip.
     pub(in crate::workbench) fn put_inside(&mut self, ix: usize, outer: usize) {
         assert_eq!(self.known(), ix, "only a new tab can go into another one");
+        self.restore_inside(ix, outer);
+    }
+
+    /// The same while tabs come back that are not all in a group yet.
+    pub(in crate::workbench) fn restore_inside(&mut self, ix: usize, outer: usize) {
         self.inner.push([ix, outer]);
     }
 

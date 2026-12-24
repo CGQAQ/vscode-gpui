@@ -238,7 +238,9 @@ impl Workbench {
         if !self.return_tabs(&outer, w, cx) {
             return;
         }
-        let tabs = self.with_inner(self.find_tabs(&closing));
+        let tabs = self.find_tabs(&closing);
+        tabs.iter().for_each(|&ix| self.leave_list(ix));
+        let tabs = self.with_inner(tabs);
         if tabs.iter().any(|&ix| self.saving_now(ix)) {
             return self.message("info", "Wait for the current save to finish.", cx);
         }

@@ -417,6 +417,14 @@ impl Workbench {
         })
     }
 
+    /// A save of this file runs or waits for its timer.
+    pub(super) fn save_comes(&self, ix: usize) -> bool {
+        let path = self.tabs[ix].path();
+        path.is_some_and(|path| {
+            self.saves.pending.contains_key(path) || self.saves.delays.contains_key(path)
+        })
+    }
+
     /// Another program changed the file, and the settings do not allow
     /// replacing that version without asking.
     fn conflicted(&self, doc: &Document) -> bool {

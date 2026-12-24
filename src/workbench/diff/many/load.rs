@@ -160,7 +160,11 @@ impl Workbench {
 
     /// Read a file in sight if it was not read yet, or if it changed.
     pub(super) fn load_change(&self, page: &Page, file: &File, cx: &mut Context<Self>) {
-        let seen = self.seen(page, file);
+        let mut seen = self.seen(page, file);
+        if page.list.live.get() == Some(file.id) {
+            // The comparison follows its editor.
+            seen.docs[1] = file.seen.get().docs[1];
+        }
         let done = !matches!(file.body, Body::Unknown) && file.seen.get() == seen;
         if done || file.loading.get().is_some() {
             return;
@@ -303,6 +307,9 @@ impl Workbench {
                         DiffEditor::new(title, original, modified, *prepared)
                     }
                 };
+                if let Some(last) = file.text_mut() {
+                    last.pass_right(&mut diff);
+                }
                 diff.encoding = encoding;
                 diff.version = version;
                 Body::Text(Box::new(diff))
@@ -428,8 +435,10 @@ impl List {
         let shown = self.track.shown();
         let first = shown.first().map_or(0, |(ix, _)| *ix);
         let last = shown.last().map_or(0, |(ix, _)| *ix);
+        let live = self.live.get();
         let mut order = (0..self.files.len())
             .filter(|ix| !(first..=last).contains(ix))
+            .filter(|&ix| Some(self.files[ix].id) != live)
             .collect::<Vec<_>>();
         order.sort_by_key(|&ix| std::cmp::Reverse(if ix < first { first - ix } else { ix - last }));
         for ix in order {

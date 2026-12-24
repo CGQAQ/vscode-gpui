@@ -517,6 +517,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         editable.set(editor, id);
         return editor;
       }
+      // A file of a list can have an editor inside of the tab.
+      if (tab.kind === 'changes') return groups && tab.view ? editorOf(tab.path, tab.view) : null;
       // The cell with the cursor is the text editor of a notebook.
       const path = tab.kind === 'notebook' ? tab.cell : tab.kind === 'text' && tab.path;
       if (!path) return null;

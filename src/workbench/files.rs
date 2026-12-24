@@ -90,7 +90,7 @@ impl Workbench {
             window.focus(&focus, cx);
             return;
         }
-        if let Some(page) = self.active_multi_diff() {
+        if let Some(Tab::Changes(page)) = self.tabs.get(self.active) {
             window.focus(&page.focus, cx);
             return;
         }

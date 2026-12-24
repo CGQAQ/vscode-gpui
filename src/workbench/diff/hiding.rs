@@ -2,7 +2,7 @@
 //! controls in their place are on top of it, since a fold keeps the first line
 //! of a text, and nothing but a control can cover that one.
 use super::{rows::Extra, *};
-use crate::workbench::{EditorState, Tab};
+use crate::workbench::EditorState;
 use gpui::{App, AvailableSpace, Entity, SharedString, Window, canvas, point, size};
 use gpui_kit::{
     base::actions::{SelectLeft, SelectRight, SelectUp},
@@ -227,7 +227,7 @@ impl Workbench {
 
     pub(super) fn reveal_cursors(&self, ix: usize, right: &Right, now: (u64, bool), cx: &App) {
         // The lines of another text do not count.
-        if let Some(Tab::Diff(diff, _)) = self.tabs.get(ix)
+        if let Some(diff) = self.seated(ix)
             && right.compared.get() == Some(now)
         {
             right.reveal_cursors(&diff.state, cx);

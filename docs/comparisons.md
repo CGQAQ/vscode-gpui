@@ -62,9 +62,9 @@ When the modified side is a text file on your computer, you can type there. It i
 - In a comparison with Git, the buttons to stage or revert come back a moment after you save. They work with the change or the line at the cursor, or with the lines that you have selected.
 - **Alt+F5** and **Shift+Alt+F5** move the cursor to the next or previous change.
 - While the file is also open beside the comparison, inlay hints and color boxes are only in the editor that you used last, as with a split editor.
-- After a restart, unsaved changes are in a tab of the file.
+- A comparison of files or with Git opens again after a restart, with its unsaved changes.
 
-The modified side can only be read in a list of several files, in a notebook, and while the file is open in another window.
+The modified side can only be read in a notebook, and while the file is open in another window. In [a list of several files](#see-the-changes-of-several-files-in-one-tab) you can type, too.
 
 ## Ask about the code
 
@@ -139,10 +139,12 @@ Files are read when they come into sight, so a list can have thousands of them. 
 - **Alt+F5** and **Shift+Alt+F5** go through the changes of all files. After the last file they begin again with the first one.
 - Click a header, or press **Enter**, to close or open a file. **Collapse All Diffs** and **Expand All Diffs** do it for all of them.
 - A click on the name in the header, or on the button at its right end, opens the file.
-- Click a line to [select and copy text](#select-copy-and-find-text) there. The keys go to the text until you click a header. **Ctrl+F** does not work in a list.
+- Click a line to [select and copy text](#select-copy-and-find-text) there. The keys go to the text until you click a header.
+- Click the modified side to type in it, if it is a file on your computer. It becomes [an editor](#edit-the-modified-side), and you can go on in another file with another click. Staged changes, commits and stashes can only be read. **Ctrl+F** works where you can type.
+- A file with unsaved changes gets a tab beside the list after a moment. So the list closes without a question, and the changes are still there after a restart.
 - The arrow between the columns takes a change back, as in other comparisons.
 - Drag the line between the columns to move it in all files. Choose **Resize All Diffs Together** in the **…** menu to give each file a line of its own.
-- The list follows edits in other tabs and changes by other programs. **Save** saves all files of the list that have unsaved edits.
+- The list follows edits in other tabs and changes by other programs. **Save** saves all files of the list that have unsaved edits, and **File: Revert File** takes the edits of all of them back.
 
 Pictures and other data have a button that opens a comparison of their own. The tab opens again after a restart.
 

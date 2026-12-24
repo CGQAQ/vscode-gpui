@@ -102,7 +102,10 @@ impl Workbench {
 
     /// Only editors that a set can open again are closed for another one.
     fn comes_back(&self, ix: usize) -> bool {
+        // The editor in a comparison goes where that goes.
+        let ix = self.groups.outer(ix);
         match &self.tabs[ix] {
+            Tab::Diff(diff, _) => diff.kept().is_some() && !self.has_changes(ix),
             Tab::Linked(_) => self.model_index(ix).is_some(),
             Tab::Doc(doc) => doc.path.is_some() && !doc.dirty(),
             Tab::Search(page) => page.path().is_some() && !self.tabs[ix].dirty(),

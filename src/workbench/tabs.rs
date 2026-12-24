@@ -125,7 +125,7 @@ fn new_diff_documents<'a>(
         .collect::<std::collections::BTreeSet<_>>();
     tabs.iter().filter_map(move |tab| {
         let Tab::Diff(diff, _) = tab else { return None };
-        if diff.cells.is_some() || sent.contains(&diff.version) {
+        if diff.cells.is_some() || diff.is_waiting() || sent.contains(&diff.version) {
             return None;
         }
         let (before, text) = diff.both_texts();
@@ -145,7 +145,7 @@ impl Workbench {
         if let Some(own) = self.groups.inner(ix).map(|ix| &self.tabs[ix])
             && let Some(path) = own.view_key()
         {
-            item["dirty"] = own.dirty().into();
+            item["dirty"] = self.has_changes(ix).into();
             item["path"] = json!(path);
             item["view"] = own.tab_id().into();
         }
@@ -746,6 +746,7 @@ impl Workbench {
             let Some(ix) = self.tabs.iter().position(|t| &t.tab_id() == id) else {
                 return false;
             };
+            self.leave_list(ix);
             let tab = &self.tabs[ix];
             if self.detached_unsynced(ix, cx)
                 || matches!(tab, Tab::Terminal(page) if self.terminal_running(page,cx))
@@ -754,7 +755,7 @@ impl Workbench {
             {
                 return false;
             }
-            if self.has_changes(ix) {
+            if self.has_own_changes(ix) {
                 let Some(model) = self.own_index(self.groups.text_tab(ix)) else {
                     return false;
                 };

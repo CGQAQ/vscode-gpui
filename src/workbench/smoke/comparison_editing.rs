@@ -578,7 +578,7 @@ pub(super) async fn exercise(
     goes(cx, 3, 0);
     key(cx, "q");
     wait_for!(|app: &Workbench, _: &App| app.has_changes(0));
-    // After a restart the text is in a tab of its own.
+    // After a restart the text is in its comparison again.
     let question = "Do you want to save the changes you made to plan.notes?";
     for (button, left) in [("Cancel", 2), ("Don't Save", 0)] {
         cx.update(|cx| answers::expect(cx, question, button));
@@ -590,8 +590,12 @@ pub(super) async fn exercise(
                 .update_in(cx, |app, w, cx| app.restart_editors(w, cx))
                 .unwrap();
             wait_for!(|app: &Workbench, _: &App| {
-                app.tabs.len() == 1 && doc(app).dirty() && line(app, 3) == "qline 3"
+                let is_back = inside(app) && doc(app).dirty() && line(app, 3) == "qline 3";
+                is_back && app.tabs.len() == 2 && !diff(app).is_waiting()
             });
+            compared!();
+            near(cx, &[(3, 3)]);
+            draw(cx, "edited-restarted");
         }
     }
     assert!(fs::read_to_string(&plan).unwrap().contains("\nline 3\n"));

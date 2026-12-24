@@ -613,6 +613,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some([page, file]) = self.listed(version) {
+            return self.press_change(page, file, event, w, cx);
+        }
         let Some(diff) = self.comparison(version) else {
             return;
         };

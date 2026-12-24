@@ -66,8 +66,8 @@ pub(in crate::workbench) fn set(
 #[cfg(windows)]
 mod native {
     use ::windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SetWindowPos, WS_EX_TOPMOST,
+        GWL_EXSTYLE, GetWindowLongPtrW, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SetWindowPos, WS_EX_TOPMOST,
     };
     use gpui::Window;
 
@@ -81,11 +81,18 @@ mod native {
     pub fn change(w: &Window, on: bool) -> Option<impl FnOnce() + 'static> {
         let window = crate::webview::handle(w)?;
         Some(move || {
-            let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+            // Now and then Windows leaves a window that has just opened where
+            // it is, but not if it is above the usual ones already.
+            let steps = match on {
+                true => [HWND_TOP, HWND_TOPMOST].as_slice(),
+                false => &[HWND_NOTOPMOST],
+            };
             let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-            // SAFETY: this runs on the window's thread. A closed window
-            // gives an error.
-            let _ = unsafe { SetWindowPos(window, Some(after), 0, 0, 0, 0, keep) };
+            for step in steps {
+                // SAFETY: this runs on the window's thread. A closed window
+                // gives an error.
+                let _ = unsafe { SetWindowPos(window, Some(*step), 0, 0, 0, 0, keep) };
+            }
         })
     }
 }

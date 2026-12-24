@@ -41,6 +41,10 @@ impl State {
         };
         let extra = match right {
             Some(right) => right.extra(&model, extra),
+            None if self.open.get() => Extra {
+                tail: right::tail(&model, &extra).unwrap_or(0),
+                ..extra
+            },
             None => extra,
         };
         if self.rows.borrow().current(&model, layout, &extra) {

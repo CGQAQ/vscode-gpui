@@ -132,7 +132,11 @@ impl Workbench {
             self.revert_virtual(doc, window, cx);
             return;
         }
-        self.revert_tabs(vec![self.active], window, cx);
+        let tabs = match self.active_multi_diff() {
+            Some(page) => self.unsaved_listed(page),
+            None => vec![self.active],
+        };
+        self.revert_tabs(tabs, window, cx);
     }
 
     /// The files of these tabs, each once, and how many have changes.

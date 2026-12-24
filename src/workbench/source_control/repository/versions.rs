@@ -70,6 +70,10 @@ impl Version {
         }
     }
 
+    pub fn exists(&self, root: &Path, path: &Path) -> Result<bool> {
+        Ok(self.find(root, path)?.1.is_some())
+    }
+
     pub fn picture(&self, root: &Path, path: &Path) -> Result<Option<Source>> {
         let (repo, blob) = self.find(root, path)?;
         read_picture(&repo, path, blob.as_ref())

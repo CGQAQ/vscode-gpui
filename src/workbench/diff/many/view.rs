@@ -129,7 +129,7 @@ impl Workbench {
         let (path, language) = self.comparison_language(uri);
         let options = self.diff_options(uri);
         let options = options.compact(&self.settings, path.as_deref(), language);
-        state.options.set(options);
+        state.options.set(diff.fitting(options));
         let width = f32::from(list.track.view.get().size.width);
         let width = width - look.left - look.right - 2. * look.edge();
         state.width.set(px(width));
@@ -146,7 +146,8 @@ impl Workbench {
             return None;
         }
         let model = state.model();
-        if model.changes.is_empty() {
+        // An editor stays when its text is the same as the original again.
+        if model.changes.is_empty() && !diff.is_live() {
             file.height.set(Some(NOTICE + 6.));
             list.track.resize(ix, look.height(file));
             return None;
@@ -158,18 +159,27 @@ impl Workbench {
                 .set(Some((model.translate(row, from, layout), layout)));
         }
         let mut style = state.style(&model, self.zen_option("hideLineNumbers"), cx);
+        state.open.set(self.takes_text(page, diff));
+        if let Some(line) = diff.right.as_ref().and_then(|right| right.moved(cx)) {
+            // The commands go on from the cursor.
+            let line = line.min(model.new.len().saturating_sub(1));
+            let row = model.modified_row(line, layout);
+            file.row.set(row.map(|row| (row, layout)));
+        }
         let active = list.active.get() == Some(file.id);
         let row = file.row.get().filter(|_| active).map(|(row, _)| row);
         style.current = row.filter(|&row| model.changes.iter().any(|h| h.start(layout) == row));
         let notice = model.limited || model.too_large || model.simplified || model.timed_out;
         let before = if notice { NOTICE } else { 0. };
         let family = cx.theme().mono_font_family.clone();
-        if let Some(next) = state.next_rows(Vec::new(), None, &style, &family, cx) {
+        let right = diff.right.as_deref();
+        let leads = right.is_some_and(Right::leads);
+        if let Some(next) = state.next_rows(Vec::new(), right, &style, &family, cx) {
             let next = Rc::new(next);
             let last = state.rows.replace(next.clone());
             let place = list.track.place();
             let inside = place.down - f64::from(before);
-            if place.file == ix && inside > 0. && file.height.get().is_some() {
+            if place.file == ix && inside > 0. && file.height.get().is_some() && !leads {
                 let first = (inside / f64::from(LINE)) as usize;
                 let rest = inside - first as f64 * f64::from(LINE);
                 let first = last.anchor(&next, first.min(last.len().saturating_sub(1)));
@@ -187,6 +197,7 @@ impl Workbench {
             let at = rows.target(&rows, row, from);
             self.reveal_row(list, ix, before + at as f32 * LINE, LINE, look);
         }
+        diff.fit_right(&rows, &style, cx);
         let revert = diff.reverts() && options.reverts(layout);
         self.color_listed(diff, cx);
         state.strips.borrow_mut().clear();
@@ -203,7 +214,7 @@ impl Workbench {
                 lenses: Default::default(),
                 revert,
                 actionable: false,
-                live: false,
+                live: diff.is_live(),
                 owner: cx.weak_entity(),
             },
             before,
@@ -216,7 +227,15 @@ impl Workbench {
     }
 
     /// Go where a command wants to be, if the file is read already.
-    fn reach_goal(&self, list: &List, ix: usize, goal: Goal, drawn: Option<&Drawn>, look: Look) {
+    fn reach_goal(
+        &self,
+        list: &List,
+        ix: usize,
+        goal: Goal,
+        drawn: Option<&Drawn>,
+        look: Look,
+        cx: &mut Context<Self>,
+    ) {
         let file = &list.files[ix];
         let waits = matches!(file.body, Body::Unknown) && !file.collapsed.get();
         if waits || goal == Goal::Header {
@@ -236,16 +255,18 @@ impl Workbench {
             return self.reveal_row(list, ix, 0., file.body_height(), look);
         };
         let (model, layout) = (&lines.model, lines.style.layout);
+        let right = file.text().and_then(|diff| diff.right.clone());
+        // An editor can have the text of the original.
+        let last = model.changes.len().saturating_sub(1);
         let change = match goal {
-            Goal::Last => model.changes.len() - 1,
-            Goal::Change(ix) => ix.min(model.changes.len() - 1),
+            Goal::Last => last,
+            Goal::Change(ix) => ix.min(last),
             _ => 0,
         };
-        let (mut first, mut count) = {
-            let change = &model.changes[change];
+        let (mut first, mut count) = model.changes.get(change).map_or((0, 1), |change| {
             let start = change.start(layout);
             (start, change.end(layout) - start)
-        };
+        });
         let mut line = match goal {
             Goal::Line(line) => Some(line),
             _ => None,
@@ -254,7 +275,10 @@ impl Workbench {
             let state = &lines.state;
             state.select.bring_across();
             let side = state.side.get();
-            let at = state.cursors[side.index()].get().unwrap_or_default();
+            let mut at = state.cursors[side.index()].get().unwrap_or_default();
+            if let Some(right) = right.as_ref().filter(|_| side == Side::New) {
+                at.line = right.cursor_line(cx);
+            }
             // A removed line has a row of its own.
             let row = match side {
                 Side::Old => model.original_row(at.line, layout),
@@ -282,6 +306,12 @@ impl Workbench {
             (first, count) = (model.modified_row(line, layout).unwrap_or(0), 1);
         } else if goal != Goal::Cursor {
             lines.state.current.set(change);
+        }
+        if let Some(right) = right.filter(|_| goal != Goal::Cursor) {
+            let start = model.changes.get(change);
+            let start = start.map_or(0, |change| change.ranges().1.start);
+            right.go_to(line.unwrap_or(start), cx);
+            right.moved(cx);
         }
         file.row.set(Some((first, layout)));
         let from = lines.rows.display(first);
@@ -316,7 +346,7 @@ impl Workbench {
             match list.position(id) {
                 Some(ix) => {
                     let lines = self.draw_change(page, ix, look, cx);
-                    self.reach_goal(list, ix, goal, lines.as_ref(), look);
+                    self.reach_goal(list, ix, goal, lines.as_ref(), look, cx);
                     drawn.insert(ix, lines);
                 }
                 None => list.goal.set(None),
@@ -334,6 +364,9 @@ impl Workbench {
         }
         let again = drawn.values().flatten().any(Drawn::waits);
         let back = theme::named_color(cx, "multiDiffEditor.background", colors.editor);
+        let live = list.live();
+        let right = live.and_then(|diff| diff.right.clone());
+        let was_parked = right.as_ref().map(|right| right.parked.replace(true));
         let files = track
             .shown()
             .into_iter()
@@ -342,6 +375,24 @@ impl Workbench {
                 self.change_card(page, ix, y as f32, lines, look, cx)
             })
             .collect::<Vec<_>>();
+        let parked = right.as_ref().filter(|right| right.parked.get());
+        if parked.is_none()
+            && was_parked == Some(true)
+            && let Some(right) = &right
+        {
+            right.follow_list();
+        }
+        let parked = parked.and_then(|_| {
+            // The keyboard needs an editor in the window, even out of sight.
+            let diff = live?;
+            let state = &diff.state;
+            let style = state.style(&state.model(), false, cx);
+            let layer = diff.right_layer(self, true, &style, cx)?;
+            let edge = look.edge();
+            let place = div().absolute().top(px(-4. * LINE)).h(px(2. * LINE));
+            let place = place.left(px(look.left + edge));
+            Some(place.right(px(look.right + edge)).child(layer))
+        });
         let empty = files.is_empty();
         let body = div()
             .id(("many-files", page.id))
@@ -363,6 +414,7 @@ impl Workbench {
                 }
             }))
             .children(files)
+            .children(parked)
             .when(empty, |body| {
                 body.child(
                     div()
@@ -572,7 +624,8 @@ impl Workbench {
             .overflow_hidden()
             .on_any_mouse_down(press)
             .when(!collapsed, |s| {
-                let body = self.change_body(page, file, drawn, (y, top, end), look, cx);
+                let place = (y, top, end, head + look.head);
+                let body = self.change_body(page, file, drawn, place, look, cx);
                 s.child(body)
             })
             .children(card)
@@ -589,7 +642,7 @@ impl Workbench {
         page: &Page,
         file: &File,
         drawn: Option<Drawn>,
-        (y, top, end): (f32, f32, f32),
+        (y, top, end, below): (f32, f32, f32, f32),
         look: Look,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -659,7 +712,7 @@ impl Workbench {
         let corner = point(px(look.left + look.edge()), px(first_y));
         lines.state.origin.set(view.origin + corner);
         lines.state.select.frame.set(view);
-        let tracks = file.text().and_then(|diff| diff.track_drag(cx));
+        let tracks = file.text().map(|diff| diff.track_drag(cx));
         let family = cx.theme().mono_font_family.clone();
         let style = lines.style;
         let widths = style.text_widths(lines.state.width.get());
@@ -678,6 +731,23 @@ impl Workbench {
             Some(sash.top(px(before)).h(px(count as f32 * LINE)))
         });
         let state = &lines.state;
+        let first = first_y.max(below);
+        let height = (first_y + count as f32 * LINE).min(end) - first;
+        let live = file.text().filter(|diff| diff.is_live() && height >= 1.);
+        let live = live.and_then(|diff| {
+            let track = page.list.track.clone();
+            state.outer.replace(Some(Outer {
+                down: f64::from(first - first_y),
+                scroll: Rc::new(move |by| track.scroll(by)),
+            }));
+            diff.right.as_ref()?.parked.set(false);
+            let layer = diff.right_layer(self, true, &style, cx)?;
+            let controls = hiding::layer(state, &lines.rows, style, &family, cx);
+            let place = div().absolute().left_0().w_full();
+            let place = place.top(px(first - start)).h(px(height));
+            let wheel = self.list_wheel(page.id, cx);
+            Some(place.child(wheel).child(layer).child(controls))
+        });
         let moved = moves::layer(state, &lines.model, &lines.rows, style, false);
         let moved = moved.map(|layer| layer.top(px(before)).h(px(count as f32 * LINE)));
         body.h(px(before + count as f32 * LINE))
@@ -695,6 +765,7 @@ impl Workbench {
                     .line_height(px(LINE))
                     .children(shown),
             )
+            .children(live)
             .children(moved)
             .children(sash)
             .children(tracks)
@@ -709,6 +780,30 @@ impl Workbench {
                     }
                 }
             })
+    }
+
+    /// The wheel scrolls the list, also over an editor.
+    fn list_wheel(&self, id: u64, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let owner = cx.weak_entity();
+        gpui::canvas(
+            |area, w, _| w.insert_hitbox(area, gpui::HitboxBehavior::Normal),
+            move |_, hitbox, w, _| {
+                w.on_mouse_event(move |event: &gpui::ScrollEvent, phase, w, cx| {
+                    if !phase.capture() || !hitbox.should_handle_scroll(w) {
+                        return;
+                    }
+                    let _ = owner.update(cx, |app, cx| {
+                        if let Some(page) = app.multi_diff(id) {
+                            page.list.wheel(event);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    });
+                });
+            },
+        )
+        .absolute()
+        .inset_0()
     }
 
     fn binary_change(&self, page: &Page, file: &File, cx: &mut Context<Self>) -> Div {

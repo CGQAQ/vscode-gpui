@@ -1,0 +1,413 @@
+//! Comparisons after a restart. The window keeps where both texts are, and
+//! they are read again when somebody looks at the comparison.
+use super::*;
+use crate::document::{Encoding, TextEncoding};
+use crate::workbench::{
+    Tab,
+    bound::{Here as _, UpdateHere as _},
+    comparing,
+    review::LocalSource,
+    source_control::{
+        Change,
+        versions::{Content, Version},
+    },
+};
+use anyhow::{Result, ensure};
+use gpui::{App, Task, Window};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(in crate::workbench) struct Kept {
+    title: String,
+    original: String,
+    modified: String,
+    /// The file that has changed for Git, and whether this is staged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    git: Option<(PathBuf, bool)>,
+    /// The file for its timeline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    about: Option<PathBuf>,
+}
+
+/// A comparison without its texts so far.
+pub(super) struct Waiting {
+    kept: Kept,
+    task: Option<Task<()>>,
+    /// Why there are no texts.
+    trouble: Option<String>,
+}
+
+/// Where a text is.
+#[derive(Debug, PartialEq)]
+enum Address {
+    /// As in the editor of the file, or on the disk.
+    File(PathBuf),
+    Saved(PathBuf),
+    Git(Version, PathBuf),
+}
+
+impl Address {
+    fn parse(uri: &str) -> Option<Self> {
+        if let Some((version, path)) = Version::parse(uri) {
+            return Some(Self::Git(version, path));
+        }
+        let saved = uri.strip_prefix("code-gpui-saved:");
+        let file = saved.map(|rest| format!("file:{rest}"));
+        let url = url::Url::parse(file.as_deref().unwrap_or(uri)).ok()?;
+        let is_file = url.scheme() == "file" && url.query().is_none() && url.fragment().is_none();
+        let path = url.to_file_path().ok().filter(|_| is_file)?;
+        Some(match saved {
+            Some(_) => Self::Saved(path),
+            None => Self::File(path),
+        })
+    }
+}
+
+enum Reader {
+    Local(LocalSource),
+    Git {
+        version: Version,
+        root: PathBuf,
+        path: PathBuf,
+        fallback: Encoding,
+    },
+}
+
+impl Reader {
+    /// For Git a file that is not there is empty on this side.
+    fn read(self, changes: bool) -> Result<(String, TextEncoding)> {
+        match self {
+            Self::Local(source) if changes => source.read_change(),
+            Self::Local(source) => source.read(),
+            Self::Git {
+                version,
+                root,
+                path,
+                fallback,
+            } => {
+                if changes && !version.exists(&root, &path)? {
+                    return Ok(Default::default());
+                }
+                match version.read(&root, &path, fallback)? {
+                    Content::Text(text, encoding) => Ok((text, encoding)),
+                    Content::Data => anyhow::bail!("This is not a text file."),
+                }
+            }
+        }
+    }
+}
+
+impl Kept {
+    fn places(&self) -> Option<[Address; 2]> {
+        Some([
+            Address::parse(&self.original)?,
+            Address::parse(&self.modified)?,
+        ])
+    }
+
+    fn editor(&self, prepared: Prepared) -> DiffEditor {
+        let [title, original, modified] =
+            [&self.title, &self.original, &self.modified].map(String::clone);
+        let mut editor = DiffEditor::new(title, original, modified, prepared);
+        editor.git = self.git.clone();
+        editor.timeline_path = self.about.clone();
+        editor
+    }
+}
+
+impl DiffEditor {
+    /// What a restart needs. Texts that are nowhere else are not kept.
+    pub(in crate::workbench) fn kept(&self) -> Option<Kept> {
+        if let Some(waiting) = &self.waiting {
+            return Some(waiting.kept.clone());
+        }
+        let is_special = self.merge_labels.is_some()
+            || self.history.is_some()
+            || self.conflict.is_some()
+            || self.cells.is_some()
+            || self.as_text;
+        let kept = Kept {
+            title: self.title.clone(),
+            original: self.original.clone(),
+            modified: self.modified.clone(),
+            git: self.git.clone(),
+            about: self.timeline_path.clone(),
+        };
+        (!is_special && kept.places().is_some()).then_some(kept)
+    }
+
+    pub(in crate::workbench) fn is_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// The page until the texts are there.
+    pub(super) fn waiting_page(&self, cx: &App) -> Option<Div> {
+        let waiting = self.waiting.as_ref()?;
+        let colors = theme::palette(cx);
+        let page = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgb(colors.editor))
+            .text_color(rgb(colors.dim));
+        Some(page.children(waiting.trouble.clone()))
+    }
+}
+
+impl Workbench {
+    /// Add the tab of a comparison that was open before, unless it is there.
+    pub(in crate::workbench) fn add_kept(&mut self, kept: Kept) -> Option<usize> {
+        kept.places()?;
+        let is_open = self.tabs.iter().any(|tab| {
+            matches!(tab, Tab::Diff(diff, _)
+                if diff.original == kept.original && diff.modified == kept.modified)
+        });
+        if is_open {
+            return None;
+        }
+        self.version += 1;
+        let mut editor = kept.editor(Prepared::new(String::new(), String::new()));
+        editor.version = self.version;
+        editor.waiting = Some(Waiting {
+            kept,
+            task: None,
+            trouble: None,
+        });
+        self.tabs.push(Tab::Diff(Box::new(editor), self.version));
+        Some(self.tabs.len() - 1)
+    }
+
+    /// How to read a text. `None` while Git is not known yet.
+    fn reader(&self, place: Address) -> Result<Option<Reader>> {
+        let (version, path) = match place {
+            Address::File(path) => {
+                let source = self.source(&comparing::Side::File(path));
+                return Ok(source.map(Reader::Local));
+            }
+            Address::Saved(path) => {
+                let fallback = self.comparison_encoding(&path);
+                return Ok(Some(Reader::Local(LocalSource::saved(path, fallback))));
+            }
+            Address::Git(version, path) => (version, path),
+        };
+        ensure!(self.trust.trusted, "Git is off in a folder without trust.");
+        let root = self.repository_of(&path).map(Path::to_owned);
+        let Some(root) = root else {
+            let finding = &self.repositories.finding;
+            let enabled = self.builtin_languages().git && self.git_enabled(&path);
+            ensure!(
+                enabled && (!finding.looked || finding.task.is_some()),
+                "The repository of this file is not open."
+            );
+            return Ok(None);
+        };
+        ensure!(
+            self.reads_git(&root),
+            "The repository of this file is not open."
+        );
+        let fallback = self.comparison_encoding(&path);
+        Ok(Some(Reader::Git {
+            version,
+            root,
+            path,
+            fallback,
+        }))
+    }
+
+    /// Read the texts of a comparison that is in sight now.
+    pub(super) fn read_kept(&mut self, id: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.diff_index(id) else {
+            return;
+        };
+        let Some((kept, has_tried)) = self.waiting(ix).map(|waiting| {
+            let has_tried = waiting.task.is_some();
+            (waiting.kept.clone(), has_tried)
+        }) else {
+            return;
+        };
+        let Some(places) = kept.places().filter(|_| !has_tried) else {
+            return;
+        };
+        let readers = places.map(|place| self.reader(place));
+        let [before, after] = match readers {
+            [Ok(Some(before)), Ok(Some(after))] => [before, after],
+            [Err(why), _] | [_, Err(why)] => {
+                return self.keep_waiting(id, format!("{why:#}"), w, cx);
+            }
+            _ => return,
+        };
+        let review = match self.staged_change(&kept) {
+            Some(Some(change)) => Some((change, self.git_root().to_owned())),
+            Some(None) => None,
+            // Git has not said yet what is staged.
+            None => return,
+        };
+        let rules = self.diff_options(&kept.modified).rules;
+        let changes = kept.git.is_some();
+        let work = cx.background_spawn(async move {
+            let (before, _) = before.read(changes)?;
+            let (after, encoding) = after.read(changes)?;
+            let review = review
+                .filter(|_| encoding.encoding == Encoding::Utf8)
+                .and_then(|(change, root)| change.partial_review(&root).ok());
+            anyhow::Ok((Prepared::with(before, after, rules), encoding, review))
+        });
+        let task = cx.spawn_in(w, async move |this, cx| {
+            let result = work.await;
+            let _ = this.update_here(cx, |app, w, cx| {
+                match result {
+                    Ok((prepared, encoding, review)) => {
+                        let mut editor = kept.editor(prepared);
+                        editor.encoding = encoding;
+                        editor.enable_partial(review);
+                        app.show_kept(id, editor, w, cx);
+                    }
+                    Err(why) => app.keep_waiting(id, format!("{why:#}"), w, cx),
+                }
+                cx.notify();
+            });
+        });
+        if let Some(waiting) = self.waiting_mut(ix) {
+            waiting.trouble = None;
+            waiting.task = Some(task);
+        }
+    }
+
+    /// The staged change that a comparison is about. `None` until Git was asked.
+    fn staged_change(&self, kept: &Kept) -> Option<Option<Change>> {
+        let Some((path, true)) = &kept.git else {
+            return Some(None);
+        };
+        let root = self.repository_of(path)?;
+        if root != self.git_root() {
+            return Some(None);
+        }
+        let mut changes = self.git.changes.iter();
+        let own = changes.find(|change| change.staged && change.path == *path);
+        let is_read = own.is_some() || self.git != Default::default();
+        is_read.then(|| own.cloned())
+    }
+
+    fn waiting(&self, ix: usize) -> Option<&Waiting> {
+        match self.tabs.get(ix)? {
+            Tab::Diff(diff, _) => diff.waiting.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn waiting_mut(&mut self, ix: usize) -> Option<&mut Waiting> {
+        match self.tabs.get_mut(ix)? {
+            Tab::Diff(diff, _) => diff.waiting.as_mut(),
+            _ => None,
+        }
+    }
+
+    fn show_kept(
+        &mut self,
+        id: u64,
+        mut editor: DiffEditor,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let waiting = |ix: &usize| self.waiting(*ix).is_some();
+        let Some(ix) = self.diff_index(id).filter(waiting) else {
+            return;
+        };
+        self.version += 1;
+        editor.version = self.version;
+        // The cursor is where it was before.
+        let inner = self
+            .groups
+            .inner(ix)
+            .and_then(|inner| self.tabs[inner].doc());
+        let at = inner.map(|doc| doc.selection.1);
+        let Tab::Diff(diff, _) = &mut self.tabs[ix] else {
+            return;
+        };
+        **diff = editor;
+        self.compare_cells(ix, None, w, cx);
+        self.sync_right(right::Seat::Tab(id), w, cx);
+        if let Some(at) = at
+            && let Some(ix) = self.diff_index(id)
+            && let Tab::Diff(diff, _) = &self.tabs[ix]
+        {
+            diff.reveal(at, at, 2);
+        }
+    }
+
+    /// Say why a comparison has no texts. Changes that are not saved get a tab
+    /// of their own instead.
+    fn keep_waiting(&mut self, id: u64, why: String, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.diff_index(id) else {
+            return;
+        };
+        let Some(inner) = self.groups.inner(ix) else {
+            if let Some(waiting) = self.waiting_mut(ix) {
+                waiting.trouble = Some(why);
+            }
+            return;
+        };
+        let was_front = self.front_index() == ix;
+        self.groups.take_outside(inner);
+        let inner = self.tabs[inner].tab_id();
+        cx.defer_here(w, move |app, w, cx| {
+            let Some(ix) = app.diff_index(id) else {
+                return;
+            };
+            app.discard_tab(ix, w, cx);
+            let own = app.tabs.iter().position(|tab| tab.tab_id() == inner);
+            if let Some(own) = own.filter(|_| was_front) {
+                app.activate(own, w, cx);
+            }
+            cx.notify();
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_comparison_is_kept_if_its_texts_can_be_read_again() {
+        let file = |name: &str| {
+            let path = std::env::temp_dir().join(name);
+            url::Url::from_file_path(path).unwrap().to_string()
+        };
+        let of = |original: &str, modified: &str| {
+            let prepared = Prepared::new("a".into(), "b".into());
+            DiffEditor::new("a ↔ b".into(), original.into(), modified.into(), prepared)
+        };
+        let (a, b) = (file("a"), file("b"));
+        let saved = b.replacen("file:", "code-gpui-saved:", 1);
+        let index = b.replacen("file:", "code-gpui-index:", 1);
+        let clipboard = b.replacen("file:", "code-gpui-clipboard:", 1);
+        for original in [&a, &saved, &index] {
+            let mut diff = of(original, &b);
+            diff.git = Some((std::env::temp_dir().join("b"), false));
+            let kept = diff.kept().unwrap();
+            let text = serde_json::to_string(&kept).unwrap();
+            assert_eq!(serde_json::from_str::<Kept>(&text).unwrap(), kept);
+            let next = kept.editor(Prepared::new(String::new(), String::new()));
+            assert_eq!(
+                (next.git.clone(), next.kept()),
+                (diff.git.clone(), Some(kept))
+            );
+        }
+        let path = std::env::temp_dir().join("b");
+        assert_eq!(Address::parse(&saved), Some(Address::Saved(path.clone())));
+        assert_eq!(
+            Address::parse(&index),
+            Some(Address::Git(Version::Index, path))
+        );
+        for original in [clipboard.as_str(), "untitled:Untitled-1", "", "file:///a?b"] {
+            assert_eq!(of(original, &b).kept(), None, "{original}");
+        }
+        let mut diff = of(&a, &b);
+        diff.conflict = Some(std::env::temp_dir());
+        assert_eq!(diff.kept(), None);
+    }
+}

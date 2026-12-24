@@ -23,7 +23,6 @@ pub(super) struct LocalSource {
 }
 
 impl LocalSource {
-    #[cfg(test)]
     pub fn saved(path: PathBuf, fallback: document::Encoding) -> Self {
         Self {
             path,
@@ -43,6 +42,19 @@ impl LocalSource {
         };
         check_source(&text).with_context(|| format!("Cannot compare {}", self.path.display()))?;
         Ok((text.to_string(), encoding))
+    }
+}
+
+impl LocalSource {
+    /// The same for Git, where a file that is gone is an empty side.
+    pub fn read_change(self) -> anyhow::Result<(String, document::TextEncoding)> {
+        if self.buffer.is_none() {
+            if !self.path.exists() {
+                return Ok(Default::default());
+            }
+            source_control::versions::check_file(&self.path)?;
+        }
+        self.read()
     }
 }
 

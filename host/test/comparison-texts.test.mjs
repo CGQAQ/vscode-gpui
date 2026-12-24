@@ -137,6 +137,22 @@ test('the modified text in an editor is the active editor of extensions', async 
   await h.stop();
 });
 
+test('the file that somebody edits in a list is the active editor of extensions', async t => {
+  const { h, path, run } = await open(t);
+  h.send({ type: 'document', path, languageId: 'notes', version: 1, text: after, dirty: false, active: true });
+  const show = editor => {
+    const list = { id: 'list', kind: 'changes', title: 'Changes', listVersion: 1, source: null, ...editor };
+    h.send({ type: 'multiDiffList', version: 1, files: [[null, fileUri(path)]] });
+    h.send({ type: 'tabs', active: 0, tabs: [list], groups: [{ id: 1, active: 0, indices: [0] }] });
+  };
+  show({ path, view: 'text:9', dirty: true });
+  assert.equal(await run('active'), fileUri(path));
+  assert.deepEqual(await run('visible'), [[fileUri(path), 1]]);
+  show();
+  assert.equal(await run('active'), null);
+  await h.stop();
+});
+
 test('an extension can open the text of a side', async t => {
   const { h, compare, info } = await open(t, { modified: 'memo:/one.notes' });
   compare(7);

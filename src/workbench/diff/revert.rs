@@ -82,6 +82,8 @@ impl DiffEditor {
             lenses: Default::default(),
             select: Default::default(),
             moving: Default::default(),
+            open: Default::default(),
+            outer: Default::default(),
         };
         next.replace(model);
         Self {
@@ -102,6 +104,7 @@ impl DiffEditor {
             known: [None, None],
             texts: None,
             right: None,
+            waiting: None,
             state: Rc::new(next),
         }
     }

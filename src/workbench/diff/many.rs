@@ -1,6 +1,7 @@
 //! One tab with the changes of several files, below each other. A file is
 //! read and compared when it comes into sight.
 pub(in crate::workbench) mod commands;
+mod live;
 mod load;
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) mod probe;
@@ -136,6 +137,8 @@ struct Seen {
 pub(in crate::workbench) struct File {
     pub id: u64,
     pub entry: Entry,
+    /// The modified side, if it is on the disk.
+    path: Option<PathBuf>,
     body: Body,
     collapsed: Cell<bool>,
     /// The number of the read that is not done yet.
@@ -156,8 +159,10 @@ pub(in crate::workbench) struct File {
 
 impl File {
     fn new(entry: Entry) -> Self {
+        let uri = entry.modified.as_deref();
         Self {
             id: number(),
+            path: uri.and_then(super::commands::file_uri),
             entry,
             body: Body::Unknown,
             collapsed: Cell::new(false),
@@ -212,6 +217,10 @@ pub(in crate::workbench) struct List {
     goal: Cell<Option<(u64, Goal)>>,
     /// The keyboard is in the text of the active file, not in the list.
     in_text: Cell<bool>,
+    /// The file whose modified side is an editor.
+    pub(super) live: Cell<Option<u64>>,
+    /// A tab for its unsaved changes comes in a moment.
+    keeps: Cell<bool>,
     /// The group with the tab.
     group: Cell<u64>,
 }
@@ -279,6 +288,8 @@ impl List {
             active: Cell::new(None),
             goal: Cell::new(None),
             in_text: Cell::new(false),
+            live: Cell::new(None),
+            keeps: Cell::new(false),
             group: Cell::new(0),
         }
     }
@@ -466,8 +477,9 @@ impl Page {
 }
 
 impl Workbench {
+    /// The list in front. The user can be in the editor of one of its files.
     pub(in crate::workbench) fn active_multi_diff(&self) -> Option<&Page> {
-        match self.tabs.get(self.active)? {
+        match self.front_tab()? {
             Tab::Changes(page) => Some(page),
             _ => None,
         }
@@ -476,6 +488,14 @@ impl Workbench {
     fn multi_diff(&self, id: u64) -> Option<&Page> {
         self.tabs.iter().find_map(|tab| match tab {
             Tab::Changes(page) if page.id == id => Some(&**page),
+            _ => None,
+        })
+    }
+
+    /// The numbers of the list and of the file with a comparison.
+    pub(super) fn listed(&self, version: u64) -> Option<[u64; 2]> {
+        self.tabs.iter().find_map(|tab| match tab {
+            Tab::Changes(page) => Some([page.id, page.list.file_of(version)?.id]),
             _ => None,
         })
     }

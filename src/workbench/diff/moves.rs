@@ -272,7 +272,7 @@ impl State {
 
     /// How many rows are above the view.
     pub(super) fn top(&self) -> f32 {
-        -self.scroll.0.borrow().base_handle.offset().y / px(LINE)
+        self.down() as f32 / LINE
     }
 
     /// Scroll so that the line is where it was. Returns whether there is one.

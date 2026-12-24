@@ -40,6 +40,10 @@ pub(super) struct Selecting {
 struct Echo(Option<Needle>, Vec<Range<usize>>);
 
 impl Selecting {
+    pub(super) fn drags(&self) -> bool {
+        self.drag.borrow().is_some()
+    }
+
     /// The mouse does something else until its button is up.
     pub fn stop(&self) {
         self.drag.take();
@@ -459,12 +463,9 @@ impl DiffEditor {
         state.horizontal.replace(next) != next
     }
 
-    /// Follows the mouse until its button is up.
-    pub(super) fn track_drag(
-        &self,
-        cx: &mut Context<Workbench>,
-    ) -> Option<impl IntoElement + use<>> {
-        self.state.select.drag.borrow().as_ref()?;
+    /// Follows the mouse until its button is up. That can be before the next
+    /// frame.
+    pub(super) fn track_drag(&self, cx: &mut Context<Workbench>) -> impl IntoElement + use<> {
         let (state, version, owner) = (self.state.clone(), self.version, cx.weak_entity());
         let track = canvas(
             |_, _, _| (),
@@ -481,14 +482,14 @@ impl DiffEditor {
                     let at = event.position;
                     let _ = mine.update(cx, |app, cx| app.drag_selection(version, at, cx));
                 });
-                w.on_mouse_event(move |_: &MouseUpEvent, phase, _, _| {
-                    if phase.capture() {
-                        state.select.drag.take();
+                w.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                    if phase.capture() && state.select.drag.take().is_some() {
+                        let _ = owner.update(cx, |_, cx| cx.notify());
                     }
                 });
             },
         );
-        Some(track.absolute().inset_0())
+        track.absolute().inset_0()
     }
 }
 

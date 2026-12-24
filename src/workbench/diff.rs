@@ -9,6 +9,7 @@ mod hiding;
 mod inks;
 mod inline;
 mod insets;
+pub(super) mod kept;
 mod legacy;
 mod lenses;
 mod line;
@@ -126,6 +127,8 @@ pub(super) struct DiffEditor {
     texts: Option<Box<sides::Texts>>,
     /// The editor for the modified text, if it is an open file.
     right: Option<Rc<Right>>,
+    /// The texts are not read yet.
+    waiting: Option<kept::Waiting>,
     state: Rc<State>,
 }
 
@@ -176,6 +179,17 @@ struct State {
     lenses: RefCell<lenses::Lenses>,
     select: select::Selecting,
     moving: moves::Moving,
+    /// Somebody can type in the modified side, though it is not an editor yet.
+    open: Cell<bool>,
+    outer: RefCell<Option<Outer>>,
+}
+
+/// The place of a comparison that scrolls with a list of files.
+struct Outer {
+    /// How much of its lines is above the editor.
+    down: f64,
+    /// Scrolls the list.
+    scroll: Rc<dyn Fn(f64)>,
 }
 
 #[derive(Clone, Default)]
@@ -285,6 +299,7 @@ impl DiffEditor {
             known: [None, None],
             texts: None,
             right: None,
+            waiting: None,
             state: Rc::new(State {
                 viewport: Cell::new(None),
                 rows: RefCell::new(Rc::new(Rows::plain(model.clone(), Layout::Split))),
@@ -315,6 +330,8 @@ impl DiffEditor {
                 lenses: Default::default(),
                 select: Default::default(),
                 moving: Default::default(),
+                open: Cell::new(false),
+                outer: Default::default(),
             }),
         }
     }
@@ -399,6 +416,9 @@ impl DiffEditor {
     }
 
     pub(super) fn render_in_tab(&self, place: Place, cx: &mut Context<Workbench>) -> Div {
+        if let Some(page) = self.waiting_page(cx) {
+            return page;
+        }
         self.show(place.hide_line_numbers, Some(place), None, cx)
     }
 
@@ -485,7 +505,7 @@ impl DiffEditor {
         let (rows, overlay) = self.inset_rows(place.as_ref(), style, &family, cx);
         let text = place.as_ref().and_then(|place| {
             self.fit_right(&rows, &style, cx);
-            self.right_layer(place, &style, cx)
+            self.right_layer(place.workbench, false, &style, cx)
         });
         let controls = right.map(|_| hiding::layer(state, &rows, style, &family, cx));
         let (count, lines) = (rows.len(), rows.end());
@@ -556,7 +576,7 @@ impl DiffEditor {
                     }
                 }))
                 .children(self.listen(cx))
-                .children(self.track_drag(cx))
+                .child(self.track_drag(cx))
             })
             .child(list)
             .children(text)
