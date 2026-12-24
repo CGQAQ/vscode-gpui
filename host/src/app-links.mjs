@@ -11,6 +11,11 @@ export function createAppLinks({ ext, request, send, activate, extensions }) {
     async open(resource) {
       const uri = URI.revive(resource);
       const id = (uri.authority ?? '').toLowerCase();
+      if (id === 'file' || id === 'settings' || !id && uri.path.startsWith('extension/')) {
+        // The window asks before it opens a path. The others only show something.
+        send({ type: 'appLink', url: uri.toString() });
+        return true;
+      }
       if (!/^[\w-]+\.[\w-]+$/.test(id)) return false;
       const found = extensions.find(item => item.identifier.value.toLowerCase() === id);
       if (!found) {
@@ -30,7 +35,11 @@ export function createAppLinks({ ext, request, send, activate, extensions }) {
       $unregisterUriHandler(target) { handlers.delete(target); },
       $createAppUri(uri) {
         if (handle((uri.authority ?? '').toLowerCase()) === undefined) throw new Error('No URI handler registered');
-        return uri;
+        // A browser hands the link to the app, and this brings it back to the same window.
+        const window = process.env.CODE_GPUI_WINDOW;
+        if (!window) return uri;
+        const own = URI.revive(uri);
+        return own.with({ query: (own.query ? own.query + '&' : '') + 'windowId=' + window });
       },
     },
   };

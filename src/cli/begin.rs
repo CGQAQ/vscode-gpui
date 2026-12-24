@@ -71,6 +71,15 @@ pub(crate) fn begin(raw: &[OsString], worker: bool) -> Result<Begin> {
     if let Some(locale) = args.text("locale") {
         set("CODE_GPUI_LOCALE", OsStr::new(&locale));
     }
+    if args.has("open-url") {
+        // The system starts the app like this for a link.
+        let links = std::mem::take(&mut args.paths).into_iter();
+        let links = links.filter_map(|link| link.into_string().ok()).collect();
+        args.links = wake::links(links);
+        if args.links.is_empty() {
+            return Ok(Begin::Done(0));
+        }
+    }
     name_addresses(&mut args)?;
     // This can start a thread. After it, no variable changes any more.
     let mut input = None;

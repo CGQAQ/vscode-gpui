@@ -320,6 +320,7 @@ impl Workbench {
                 plain: self.developer.is_plain(),
                 metered,
                 restricted: self.restricted_mode(&paths),
+                window: self.app_links.own(),
             },
             self.channels.extension_logs().as_deref(),
         ) {
@@ -819,6 +820,11 @@ impl Workbench {
                 name,
                 url,
             } => self.ask_extension_uri(request_id, &id, &name, &url, window, cx),
+            Event::AppLink { url } => {
+                if let Some(link) = app_links::Link::read(&url) {
+                    self.open_link(link, window, cx);
+                }
+            }
             Event::OpenExternal {
                 request_id,
                 url,
@@ -1026,6 +1032,7 @@ impl Workbench {
                     extensions.len()
                 ));
                 self.extensions = extensions;
+                self.open_waiting_links(cx);
                 self.tools_get_host();
                 self.tell_pieces();
                 self.builtin_commands = builtin_commands;

@@ -414,7 +414,7 @@ fn nothing(folder: &Path) -> Result<PathBuf> {
 
 // Look for coordinates only after the final path separator. Drive letters,
 // UNC paths and colons in parent directory names must survive unchanged.
-fn goto_target(path: &Path) -> Result<(&Path, Option<Pos>)> {
+pub(crate) fn goto_target(path: &Path) -> Result<(&Path, Option<Pos>)> {
     let raw = path
         .to_str()
         .context("--goto requires a Unicode file path")?;

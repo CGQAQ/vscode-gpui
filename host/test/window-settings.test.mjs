@@ -8,6 +8,7 @@ test('extensions read the settings for windows and run their commands', async t 
   const p = project(t);
   const mac = process.platform === 'darwin';
   const defaults = {
+    'security.promptForLocalFileProtocolHandling': true,
     'window.border': 'default',
     'window.confirmSaveUntitledWorkspace': true,
     'window.doubleClickIconToClose': false,

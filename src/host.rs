@@ -770,6 +770,8 @@ pub struct Conditions {
     pub metered: bool,
     /// How extensions run in a folder that nobody trusts. None trusts it.
     pub restricted: Option<restricted::Mode>,
+    /// What a link says that comes back to this window.
+    pub window: u32,
 }
 
 /// What grammars and extensions say about the text at one place.
@@ -2481,6 +2483,10 @@ pub enum Event {
         name: String,
         url: String,
     },
+    /// A link to a file that something in this window opened.
+    AppLink {
+        url: String,
+    },
     Window(WindowRequest),
     Dispose {
         id: String,
@@ -2990,6 +2996,7 @@ impl Host {
         ] {
             command.env(name, if on { "1" } else { "0" });
         }
+        command.env("CODE_GPUI_WINDOW", conditions.window.to_string());
         command.env(
             "CODE_GPUI_COLOR_THEME",
             serde_json::to_string(&conditions.theme)?,

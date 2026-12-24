@@ -2,6 +2,7 @@ pub(crate) mod accessible_view;
 mod accounts;
 mod action_list;
 mod activity;
+pub(crate) mod app_links;
 mod arrangement;
 mod auto_indent;
 mod auxiliary;
@@ -6759,6 +6760,7 @@ pub struct Workbench {
     cli_wait: Option<wait::Wait>,
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     routes: routing::State,
+    app_links: app_links::Links,
     last_tabs: Option<Value>,
     viewports: BTreeMap<String, view::viewport::Measurement>,
     saves: saving::Saves,
@@ -7071,6 +7073,7 @@ impl Workbench {
             cli_wait: None,
             #[cfg(any(target_os = "macos", target_os = "linux", windows))]
             routes: Default::default(),
+            app_links: app_links::Links::new(),
             last_tabs: None,
             viewports: Default::default(),
             saves: Default::default(),

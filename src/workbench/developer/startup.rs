@@ -56,6 +56,10 @@ impl Marks {
         self.host = None;
     }
 
+    pub fn has(&self, name: &str) -> bool {
+        self.marks.iter().any(|(old, _)| *old == name)
+    }
+
     fn at(&self, name: &str) -> Option<f64> {
         let host = self.host.iter().flat_map(|(marks, _)| marks);
         (self.marks.iter().map(|(name, at)| (*name, *at)))

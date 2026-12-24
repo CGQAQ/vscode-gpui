@@ -104,9 +104,11 @@ fn main() -> Result<()> {
     let mut ask = workbench::profiles::Ask::Usual;
     // Nothing to open means the windows of the last time.
     let mut bare = false;
+    let mut links = vec![];
     let (launch, startup, reply) = if let Some((options, mut input)) = begun {
         ask = cli::profile::read(&options)?;
         bare = cli::is_bare(&options);
+        links.clone_from(&options.links);
         let asked = cli::Asked::read(&options)?;
         anyhow::ensure!(!worker || asked.wait, "Invalid --wait launch");
         if !worker
@@ -177,7 +179,8 @@ fn main() -> Result<()> {
     if !smoke {
         shell_env::start();
     }
-    gpui_kit::application()
+    let (sender, urls) = async_channel::unbounded();
+    workbench::app_links::application(sender)
         .with_assets(workbench::EditorAssets)
         .run(move |cx| {
             theme::init(cx);
@@ -579,6 +582,7 @@ fn main() -> Result<()> {
                 windows::open(launch, ask, reply, startup, cx);
             } else {
                 windows::start(launch, ask, bare, startup, cx);
+                workbench::app_links::listen(links, urls, cx);
             }
         });
     #[cfg(windows)]

@@ -26,6 +26,9 @@ pub(super) struct Saved {
     /// The profile of a window without a folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    /// The number in links that lead back to it.
+    #[serde(default)]
+    number: u32,
 }
 
 impl Saved {
@@ -34,6 +37,7 @@ impl Saved {
         let profile = project.window.as_ref().and(app.profiles.lasting());
         Self {
             profile,
+            number: app.app_links.own(),
             ..Self::new(
                 project,
                 Some(Placement::capture(w, cx)),
@@ -49,6 +53,7 @@ impl Saved {
             placement,
             drafts,
             profile: None,
+            number: 0,
         }
     }
 
@@ -201,6 +206,15 @@ pub(super) fn running(dir: &Path) -> Vec<PathBuf> {
     });
     found.sort();
     found
+}
+
+/// The lock of the running process that has this window.
+pub(super) fn holder(dir: &Path, number: u32) -> Option<PathBuf> {
+    let mut all = running(dir).into_iter();
+    all.find(|path| {
+        let list = read(&path.with_extension("json"));
+        list.iter().any(|saved| saved.number == number)
+    })
 }
 
 /// The lock of the running process whose window was used last.

@@ -21,6 +21,7 @@ A value stands behind its option or after an equals sign, so `--profile Work` an
 | `-w`, `--wait` | Comes back when these files are closed again |
 | `-` | Shows what comes in on standard input |
 | `--file-uri URL`, `--folder-uri URL` | Opens a `file:` address |
+| `--open-url -- LINK` | Opens a [link into the app](extensions.md#links-to-files), after a question |
 
 **A file that doesn't exist** opens as a new editor with its name. Nothing is on the disk until you save.
 

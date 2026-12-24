@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.581.0
+
+Links such as `code-gpui://file/C:/work/app.js:12:5` open a file on a line, or a folder. Code GPUI shows the path and asks before it looks at the file. The link goes to the window that has the folder of the file.
+
+Links to an extension, such as `code-gpui://publisher.name/path`, now work from other programs too. If the app isn't running yet, they start it. The question and the list of the extensions that may always open their links stay as they were.
+
+`code-gpui://settings/editor.fontSize` shows a setting, and `code-gpui:extension/publisher.name` the page of an extension. Neither asks, because they change nothing.
+
+`code-gpui --open-url -- LINK` hands over a link.
+
+A link that an extension makes with `env.asExternalUri` comes back to the window that made it.
+
+If a link names an extension that isn't installed, a message offers to show it.
+
 ## 0.580.0
 
 **You can edit a comparison that hides unchanged lines.** With `diffEditor.hideUnchangedRegions.enabled` the modified side is the same editor as without it: typing, Undo, suggestions, several cursors and Find work there. Before, this setting made both sides read-only.

@@ -75,6 +75,8 @@ pub enum Act {
     Update(&'static str),
     /// Helps with a save that failed.
     Save(Fix),
+    /// Shows the extension with this ID in the Extensions view.
+    Find(String),
     /// Shows the app in this language.
     Speak(String),
 }

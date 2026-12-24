@@ -1,0 +1,512 @@
+//! Links into this app that a browser or another program opens. One names a
+//! file, as `code-gpui://file/C:/a.txt:3`, or an extension that handles the
+//! rest of it. Neither happens before the user agrees. Others only show the
+//! page of an extension or a setting.
+use super::{
+    notices::{
+        model::{Act, Button, Level, Notice},
+        text::Text,
+    },
+    windows::Place,
+    *,
+};
+use crate::{cli, registry};
+use gpui::{App, WeakEntity};
+use std::time::Instant;
+
+pub(super) const SETTING: &str = "security.promptForLocalFileProtocolHandling";
+const START: &str = "code-gpui:";
+const LONGEST: usize = 64 * 1024;
+/// How long a link waits for the extension host. A slow start is no refusal.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Link {
+    Path {
+        /// As it is written, maybe with a line and a column.
+        text: String,
+        /// Whether it wants a window of its own.
+        new: bool,
+    },
+    Extension {
+        id: String,
+        url: String,
+    },
+    /// The page of an extension.
+    Page(String),
+    /// The settings, maybe only one of them.
+    Settings(Option<String>),
+}
+
+/// The number of the window that a link wants to come back to.
+pub(super) fn window(url: &str) -> Option<u32> {
+    let url = url::Url::parse(url).ok()?;
+    let mut all = url.query_pairs();
+    let (_, value) = all.find(|(name, _)| name == "windowId")?;
+    value.parse().ok()
+}
+
+impl Link {
+    /// This looks at the text only. A path can name another computer, which
+    /// must not notice anything before the user agrees.
+    pub fn read(text: &str) -> Option<Self> {
+        let text = text.trim();
+        let known = text
+            .get(..START.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(START));
+        if !known || text.len() > LONGEST {
+            return None;
+        }
+        let url = url::Url::parse(text).ok()?;
+        let Some(host) = url.host_str() else {
+            // `code-gpui:extension/publisher.name`
+            let (publisher, name) = registry::split(url.path().strip_prefix("extension/")?)?;
+            return Some(Self::Page(format!("{publisher}.{name}")));
+        };
+        match &*host.to_ascii_lowercase() {
+            "file" => {}
+            "settings" => {
+                let mut parts = url.path().split('/').filter(|part| !part.is_empty());
+                let plain = |c: char| c.is_ascii_alphanumeric() || "._-".contains(c);
+                let name = parts.next().filter(|name| name.chars().all(plain));
+                return Some(Self::Settings(name.map(str::to_owned)));
+            }
+            host => {
+                let (publisher, name) = registry::split(host)?;
+                return Some(Self::Extension {
+                    id: format!("{publisher}.{name}"),
+                    url: text.to_owned(),
+                });
+            }
+        }
+        let path = percent_encoding::percent_decode_str(url.path());
+        let path = path.decode_utf8().ok()?;
+        let mut names = url.query_pairs();
+        Some(Self::Path {
+            text: native(&path)?,
+            new: names.any(|(name, value)| name == "windowId" && value == "_blank"),
+        })
+    }
+}
+
+/// The path of an address as this system writes it.
+fn native(path: &str) -> Option<String> {
+    let mut text = path.to_owned();
+    if cfg!(windows) {
+        let bytes = path.as_bytes();
+        // `/C:/a.txt` has a slash in front that no path has.
+        if bytes.get(2) == Some(&b':') && bytes[1].is_ascii_alphabetic() {
+            text.remove(0);
+        }
+        text = text.replace('/', "\\");
+    }
+    // Characters that turn the direction of a text can hide in the question what
+    // a path really is.
+    let turns = |c: char| matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    let plain = !text.chars().any(|c| c.is_control() || turns(c));
+    (plain && Path::new(&text).is_absolute()).then_some(text)
+}
+
+/// Whether a folder has this path, as far as the texts say. Windows doesn't
+/// tell capital letters from small ones.
+fn is_inside(path: &str, folder: &Path) -> bool {
+    if cfg!(windows) {
+        let folder = folder.to_string_lossy().to_lowercase();
+        return Path::new(&path.to_lowercase()).starts_with(folder);
+    }
+    Path::new(path).starts_with(folder)
+}
+
+/// What the user wants to open, now that they agreed.
+fn target(text: &str) -> (PathBuf, Option<Pos>) {
+    let whole = Path::new(text);
+    if whole.exists() {
+        return (whole.to_owned(), None);
+    }
+    match cli::goto_target(whole) {
+        Ok((path, position)) => (path.to_owned(), position),
+        Err(_) => (whole.to_owned(), None),
+    }
+}
+
+/// Extension links that came before their extension could run.
+#[derive(Default)]
+pub(super) struct Links {
+    /// This window in links that lead back to it.
+    own: u32,
+    waiting: Vec<(Instant, String, String)>,
+}
+
+impl Links {
+    pub fn new() -> Self {
+        let id = u64::from_str_radix(&windows::window_id(), 16).unwrap_or_default();
+        Self {
+            // Zero is no window.
+            own: (id as u32).max(1),
+            waiting: vec![],
+        }
+    }
+
+    pub fn own(&self) -> u32 {
+        self.own
+    }
+}
+
+/// The app, which passes on what the system wants to open later.
+pub(crate) fn application(sender: async_channel::Sender<Vec<String>>) -> gpui::Application {
+    let app = gpui_kit::application();
+    app.on_open_urls(move |urls| {
+        let _ = sender.try_send(urls);
+    });
+    app
+}
+
+/// Open the links of this start, and what the system sends later. macOS starts
+/// no second process for a link, or for a file that somebody opens in Finder.
+pub(crate) fn listen(
+    mut links: Vec<String>,
+    later: async_channel::Receiver<Vec<String>>,
+    cx: &mut App,
+) {
+    cx.spawn(async move |cx| {
+        loop {
+            // The windows of a start take a moment.
+            while !links.is_empty() && cx.update(|cx| windows::views(cx).is_empty()) {
+                let timer = cx.background_executor().timer(Duration::from_millis(50));
+                timer.await;
+            }
+            cx.update(|cx| {
+                for link in links.drain(..) {
+                    match document(&link) {
+                        Some(path) => open_document(path, cx),
+                        None => receive(&link, cx),
+                    }
+                }
+            });
+            match later.recv().await {
+                Ok(next) => links = next,
+                Err(_) => break,
+            }
+        }
+    })
+    .detach();
+}
+
+/// Only the system names a file so. `--open-url` doesn't come here with one.
+fn document(url: &str) -> Option<PathBuf> {
+    let url = url::Url::parse(url).ok()?;
+    let file = url.scheme() == "file";
+    file.then(|| url.to_file_path().ok()).flatten()
+}
+
+fn open_document(path: PathBuf, cx: &mut App) {
+    let views = windows::views(cx);
+    let holds = |view: &WeakEntity<Workbench>| {
+        let app = view.upgrade()?;
+        let mut folders = app.read(cx).workspace.project.folders.iter();
+        folders
+            .any(|folder| path.starts_with(&folder.path))
+            .then_some(())
+    };
+    let best = views.iter().rev().find(|(_, view)| holds(view).is_some());
+    let Some((handle, view)) = best.or(views.last()).cloned() else {
+        return;
+    };
+    let _ = handle.update(cx, |_, w, cx| {
+        crate::workbench::front::bring(w, cx);
+        view.update(cx, |app, cx| {
+            app.open_linked_path(&path.to_string_lossy(), false, w, cx)
+        })
+    });
+}
+
+/// Give a link to the window that it belongs to.
+pub(crate) fn receive(url: &str, cx: &mut App) {
+    let views = windows::views(cx);
+    let Some(link) = Link::read(url) else {
+        if let Some((handle, view)) = views.last().cloned() {
+            let _ = handle.update(cx, |_, _, cx| {
+                view.update(cx, |app, cx| {
+                    app.message("warn", "Code GPUI doesn't know what this link is for.", cx);
+                })
+            });
+        }
+        return;
+    };
+    let number = window(url);
+    let fits = |app: &Workbench| match &link {
+        Link::Path { text, .. } => {
+            let folders = app.workspace.project.folders.iter();
+            { folders }.any(|folder| is_inside(text, &folder.path))
+        }
+        Link::Extension { .. } => number == Some(app.app_links.own),
+        Link::Page(_) | Link::Settings(_) => false,
+    };
+    let best = views.iter().rev().find(|(_, view)| {
+        let app = view.upgrade();
+        app.is_some_and(|app| fits(app.read(cx)))
+    });
+    let Some((handle, view)) = best.or(views.last()).cloned() else {
+        return;
+    };
+    let _ = handle.update(cx, |_, w, cx| {
+        crate::workbench::front::bring(w, cx);
+        view.update(cx, |app, cx| app.open_link(link, w, cx))
+    });
+}
+
+impl Workbench {
+    pub(super) fn open_link(&mut self, link: Link, w: &mut Window, cx: &mut Context<Self>) {
+        match link {
+            Link::Path { text, new } => self.ask_about_path(text, new, w, cx),
+            Link::Page(id) => self.show_extension(&id, w, cx),
+            Link::Settings(name) => self.show_settings(name.as_deref(), w, cx),
+            Link::Extension { id, url } => {
+                if self.is_loaded(&id) && self.host.is_some() {
+                    return self.send(json!({"type":"appLink", "url":url}));
+                }
+                // One that is built in only runs when somebody needs it.
+                let built_in = crate::installed::built_in::version(&id).is_some();
+                if built_in && self.host.is_none() {
+                    self.start_host(w, cx);
+                }
+                let installed = self.installed.iter().any(|path| {
+                    let name = path.file_stem().and_then(|name| name.to_str());
+                    name.is_some_and(|name| name.eq_ignore_ascii_case(&id))
+                });
+                let off = self.disabled_reason(&id).is_some();
+                let ready = self.developer.marks.has(developer::startup::READY);
+                let soon = self.host.is_some() && !ready;
+                let runs = built_in || installed && self.trust.trusted;
+                if !off && (soon || runs && self.host.is_none()) {
+                    self.app_links.waiting.push((Instant::now(), id, url));
+                    return;
+                }
+                self.miss_extension(&id, installed || built_in, cx);
+            }
+        }
+    }
+
+    /// The extensions run. Links can wait for them, but not for ever.
+    pub(super) fn open_waiting_links(&mut self, cx: &mut Context<Self>) {
+        for (since, id, url) in std::mem::take(&mut self.app_links.waiting) {
+            if since.elapsed() > PATIENCE {
+                continue;
+            }
+            if self.is_loaded(&id) {
+                self.send(json!({"type":"appLink", "url":url}));
+            } else {
+                self.miss_extension(&id, true, cx);
+            }
+        }
+    }
+
+    fn miss_extension(&mut self, id: &str, here: bool, cx: &mut Context<Self>) {
+        let what = match here {
+            true => "does not run in this window",
+            false => "is not installed",
+        };
+        let text = format!("A link wants to open the extension '{id}', which {what}.");
+        let notice = Notice::new(Level::Info, Text::plain(text));
+        let button = Button {
+            label: "Show Extension".into(),
+            act: Act::Find(id.to_owned()),
+        };
+        self.post(notice.with_buttons(vec![button]), cx);
+    }
+
+    /// Ask as VS Code does. Any page of the web can open such a link.
+    fn ask_about_path(&mut self, text: String, new: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if windows::preferences(cx)[SETTING] == false {
+            return self.open_linked_path(&text, new, w, cx);
+        }
+        let workspace = text.to_lowercase().ends_with(".code-workspace");
+        let what = match workspace {
+            true => "workspace file",
+            false => "file or folder",
+        };
+        let question = format!(
+            "An external application wants to open '{text}' in Code GPUI. Do you want to open this {what}?"
+        );
+        let prompt = w.ask(
+            PromptLevel::Warning,
+            &question,
+            Some(
+                "If you did not initiate this request, it may represent an attempted attack on your system. Unless you took an explicit action to initiate this request, you should press 'No'.",
+            ),
+            &["No", "Yes", "Yes, and Don't Ask Again"],
+            cx,
+        );
+        cx.spawn_in(w, async move |this, cx| {
+            let answer = prompt.await.unwrap_or(0);
+            if answer == 0 {
+                return;
+            }
+            let _ = this.update_here(cx, |app, w, cx| {
+                if answer == 2
+                    && let Err(error) = app.write_preference(false, SETTING, json!(false), cx)
+                {
+                    app.message("error", format!("{error:#}"), cx);
+                }
+                app.open_linked_path(&text, new, w, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn open_linked_path(&mut self, text: &str, new: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let (path, position) = target(text);
+        let path = workspace::canonicalize(&path).unwrap_or(path);
+        let workspace = path.extension().is_some_and(|end| end == "code-workspace");
+        if path.is_dir() || workspace && path.is_file() {
+            let place = if new { Place::New } else { Place::Usual };
+            let project = workspace::Project::open(vec![path]);
+            return self.open_project(project, place, w, cx);
+        }
+        if !path.is_file() {
+            let text = format!(
+                "The path '{}' does not exist on this computer.",
+                path.display()
+            );
+            return self.message("error", text, cx);
+        }
+        if !new {
+            self.open_file(&path, position, w, cx);
+            return;
+        }
+        let launch = Launch {
+            project: workspace::Project::empty(windows::window_id()),
+            files: vec![cli::StartupEditor::File(path, position)],
+            extensions: vec![],
+            disable_extensions: self.disable_extensions,
+        };
+        cx.defer(move |cx| windows::open(launch, Default::default(), None, None, cx));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn path(url: &str) -> Option<(String, bool)> {
+        match Link::read(url)? {
+            Link::Path { text, new } => Some((text, new)),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_link_names_a_path_of_this_system() {
+        let (url, text) = if cfg!(windows) {
+            (
+                "code-gpui://file/c:/My%20work/%C3%A4.txt:3:4",
+                r"c:\My work\ä.txt:3:4",
+            )
+        } else {
+            (
+                "code-gpui://file/My%20work/%C3%A4.txt:3:4",
+                "/My work/ä.txt:3:4",
+            )
+        };
+        assert_eq!(path(url), Some((text.into(), false)));
+        let own = format!("{url}?windowId=_blank");
+        assert_eq!(path(&own), Some((text.into(), true)));
+        assert_eq!(
+            path(&url.replace("code-gpui", "Code-GPUI")),
+            Some((text.into(), false))
+        );
+        #[cfg(windows)]
+        assert_eq!(
+            path("code-gpui://file//server/share/a.txt"),
+            Some((r"\\server\share\a.txt".into(), false))
+        );
+        for wrong in [
+            "code-gpui://file",
+            "code-gpui://file/a%00b",
+            "code-gpui://file/a%0Ab",
+            "code-gpui://file/%FF",
+            "code-gpui:file/c:/a",
+            "code-gpui:extension/a",
+            "code-gpui:extension/a.b/c",
+            "code-gpui:extensions/a.b",
+            "vscode://file/c:/a.txt",
+            "file:///c:/a.txt",
+            "code-gpui://",
+            "code-gpui://workspace/x",
+        ] {
+            assert_eq!(Link::read(wrong), None, "{wrong}");
+        }
+        assert_eq!(Link::read(&format!("{url}{}", "a".repeat(LONGEST))), None);
+        assert_eq!(Link::read(&url.replace("%C3%A4", "%E2%80%AEtxt")), None);
+        #[cfg(windows)]
+        assert_eq!(Link::read("code-gpui://file/a.txt"), None);
+    }
+
+    #[test]
+    fn other_links_belong_to_extensions() {
+        let url = "code-gpui://Some.Extension/done?code=a%20b&windowId=17";
+        assert_eq!(
+            Link::read(&format!(" {url}\n")),
+            Some(Link::Extension {
+                id: "some.extension".into(),
+                url: url.into(),
+            })
+        );
+        assert_eq!(window(url), Some(17));
+        assert_eq!(window("code-gpui://a.b/c?windowId=_blank"), None);
+        assert_eq!(window("code-gpui://a.b/c"), None);
+    }
+
+    #[test]
+    fn some_links_only_show_something() {
+        let page = Some(Link::Page("Some.Extension".into()));
+        assert_eq!(Link::read("code-gpui:extension/Some.Extension"), page);
+        for (end, name) in [
+            ("", None),
+            ("/", None),
+            ("/editor.fontSize", Some("editor.fontSize")),
+            ("/a%20b", None),
+        ] {
+            let found = Link::read(&format!("code-gpui://settings{end}"));
+            assert_eq!(found, Some(Link::Settings(name.map(str::to_owned))));
+        }
+    }
+
+    #[test]
+    fn a_folder_has_what_is_below_it() {
+        let (folder, file) = if cfg!(windows) {
+            (r"c:\My work", r"C:\my Work\a.txt")
+        } else {
+            ("/My work", "/My work/a.txt")
+        };
+        assert!(is_inside(file, Path::new(folder)));
+        assert!(!is_inside(
+            &file.replacen("ork", "ork 2", 1),
+            Path::new(folder)
+        ));
+    }
+
+    #[test]
+    fn the_line_is_read_when_the_path_is_known() -> anyhow::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "")?;
+        let text = file.to_str().unwrap();
+        assert_eq!(target(text), (file.clone(), None));
+        let position = Pos {
+            line: 6,
+            character: 0,
+        };
+        assert_eq!(target(&format!("{text}:7")), (file.clone(), Some(position)));
+        assert_eq!(target(&format!("{text}:x")).1, None);
+        let odd = format!("{text}:7");
+        #[cfg(unix)]
+        {
+            std::fs::write(&odd, "")?;
+            assert_eq!(target(&odd), (odd.into(), None));
+        }
+        #[cfg(windows)]
+        assert!(!Path::new(&odd).exists());
+        Ok(())
+    }
+}

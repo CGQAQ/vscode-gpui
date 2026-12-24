@@ -57,6 +57,25 @@ test('a link reaches its extension only after the user agrees', async t => {
   await h.stop();
 });
 
+test('a link to a file goes to the window, and own links name it', async t => {
+  const p = project(t);
+  const owner = extension(p, 'owner', { activationEvents: ['*'] }, async context => {
+    context.subscriptions.push(v.window.registerUriHandler({ handleUri() {} }));
+    const own = await v.env.asExternalUri(v.Uri.parse(v.env.uriScheme + '://local.owner/done?code=a'));
+    v.window.showInformationMessage(own.toString(true));
+    v.window.showInformationMessage('opened ' + await v.env.openExternal(v.Uri.parse('code-gpui://file/c:/a%20b.txt:3')));
+    for (const link of ['code-gpui://settings/editor.fontSize', 'code-gpui:extension/some.one']) await v.env.openExternal(v.Uri.parse(link));
+  });
+  p.env = { CODE_GPUI_WINDOW: '4711' };
+  const h = await launch(t, p, owner);
+  assert.equal(await say(h), 'code-gpui://local.owner/done?code=a&windowId=4711');
+  assert.match((await h.next('appLink')).url, /^code-gpui:\/\/file\/c(:|%3A)\/a%20b\.txt(:|%3A)3$/);
+  assert.equal(await say(h), 'opened true');
+  assert.equal((await h.next('appLink')).url, 'code-gpui://settings/editor.fontSize');
+  assert.equal((await h.next('appLink')).url, 'code-gpui:extension/some.one');
+  await h.stop();
+});
+
 test('links in pages and files of extensions ask the same question', async t => {
   const p = project(t);
   const owner = extension(p, 'owner', { activationEvents: ['onUri'] }, context => {

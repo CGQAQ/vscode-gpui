@@ -223,6 +223,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_EXTENSION_EVERYWHERE_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_EXTENSION_CLI_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_START_OPTIONS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_APP_LINKS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_PROFILE_TRANSFER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_FILES_PROBE").is_some()

@@ -1055,6 +1055,7 @@ const events = {
     await notebooks.syncEditors(event);
   },
   showContributedView(event) { dispatch(showContributedView(event)); },
+  appLink({ url }) { dispatch(ui.openExternal(URI.parse(url, true))); },
   webviewLink({ id, href }) {
     const uri = ui.panels.link(id, href);
     if (!uri) return;

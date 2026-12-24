@@ -13,7 +13,11 @@ use std::{
 const CHANGE: &str = "one, two";
 
 /// Start the app again. It must end without a window of its own.
-async fn call(cx: &mut AsyncApp, input: &'static str, args: Vec<OsString>) -> (String, String) {
+pub(super) async fn call(
+    cx: &mut AsyncApp,
+    input: &'static str,
+    args: Vec<OsString>,
+) -> (String, String) {
     let mut command = Command::new(std::env::current_exe().unwrap());
     command.args(&args);
     command.stdin(if input.is_empty() {

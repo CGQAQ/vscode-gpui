@@ -281,11 +281,24 @@ Some extensions also need files on a disk. `@workspaceUnsupported:virtual` lists
 
 A link such as `code-gpui://publisher.name/path` goes to the extension that it names, for example at the end of a sign-in. Code GPUI shows the link and asks first. The extension does not start or see the link before you choose **Open**. With **Open and Don't Ask Again**, it opens all later links to it. **Extensions: Manage Authorized Extension URIs…** takes that back.
 
-This works for links in files, in pages and empty views of extensions, and for links that extensions open. It does not work for links in hovers yet, and browsers and other programs can't open such links yet.
+This works for links in files, in pages and empty views of extensions, and for links that extensions open. It does not work for links in hovers yet.
+
+An extension gets its own links with `env.asExternalUri`. They carry the number of the window, so the answer of a web page comes back to the window that asked. If the extension of a link is not installed, a message offers to show it.
+
+## Links to files
+
+`code-gpui://file/C:/work/app.js:12:5` opens a file on a line, and `code-gpui://file/home/me/work` opens a folder. Percent signs stand for special characters, such as `%20` for a space. Add `?windowId=_blank` for a window of its own.
+
+Any web page can have such a link, so Code GPUI shows the path and asks before it looks at the file. The link goes to the window that has the folder of the file, or to the one that you used last.
+
+`code-gpui://settings/editor.fontSize` shows a setting, and `code-gpui:extension/publisher.name` the page of an extension. They change nothing, so there is no question.
+
+Other programs hand over a link with `code-gpui --open-url -- LINK`.
 
 | Setting | What it does |
 | --- | --- |
 | `extensions.confirmedUriHandlerExtensionIds` | IDs of extensions that open their links without a question. Only your user settings count |
+| `security.promptForLocalFileProtocolHandling` | Asks before a link opens a file or folder. **Yes, and Don't Ask Again** turns it off. Only your user settings count |
 
 ## What pages of extensions can use
 

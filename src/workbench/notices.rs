@@ -454,6 +454,7 @@ impl Workbench {
             }
             (Act::Recommend(answer), _) => self.answer_recommendations(answer, w, cx),
             (Act::Speak(locale), _) => self.switch_language(Some(locale), w, cx),
+            (Act::Find(id), _) => self.show_extension(&id, w, cx),
             (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),
             (Act::Answer(_) | Act::Save(_), _) => {}
         }

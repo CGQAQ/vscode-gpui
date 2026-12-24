@@ -24,6 +24,8 @@ pub(crate) struct Request {
     /// Folders or a workspace file to show there instead.
     pub open: Vec<PathBuf>,
     pub files: Vec<(PathBuf, Option<Pos>)>,
+    /// Links that another program opened.
+    pub links: Vec<String>,
     /// Whether the recent list stays as it is.
     pub forget: bool,
     /// The file beside this one that waits for a report.
@@ -51,6 +53,24 @@ pub(crate) fn forward() -> bool {
 /// Whether the process whose window was used last took the request.
 pub(crate) fn ask(request: &Request) -> bool {
     settings::profile().is_ok_and(|dir| call(&dir.join("windows"), request, PATIENCE))
+}
+
+/// Give these links to the windows that are open. The rest comes back.
+pub(crate) fn links(mut links: Vec<String>) -> Vec<String> {
+    let Ok(dir) = settings::profile().map(|dir| dir.join("windows")) else {
+        return links;
+    };
+    links.retain(|link| {
+        let request = Request {
+            links: vec![link.clone()],
+            ..Default::default()
+        };
+        let number = app_links::window(link);
+        let own = number.and_then(|number| store::holder(&dir, number));
+        let lock = own.or_else(|| store::latest(&dir));
+        !lock.is_some_and(|lock| send(&lock, &request, PATIENCE))
+    });
+    links
 }
 
 /// What all running processes say about themselves.
@@ -201,6 +221,12 @@ fn look(cx: &mut App) -> bool {
             break;
         };
         let (handle, view) = (open.handle, open.view.clone());
+        if !request.links.is_empty() {
+            for link in &request.links {
+                app_links::receive(link, cx);
+            }
+            continue;
+        }
         if let Some(file) = request.answer(&list) {
             developer::status::write(file, cx);
             continue;
@@ -300,6 +326,7 @@ mod tests {
         let more = Request {
             add: vec!["one".into(), "two λ".into()],
             files: vec![("a".into(), None), ("b".into(), Some(position))],
+            links: vec!["code-gpui://a.b/c".into()],
             ..Default::default()
         };
         let answer = |store: &Store, request: &Request| {

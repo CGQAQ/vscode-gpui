@@ -16,6 +16,7 @@ mod everywhere;
 mod extension_sets;
 mod files;
 mod layouts;
+mod links;
 mod options;
 mod starting;
 mod transfer;
@@ -169,6 +170,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 command_line::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_START_OPTIONS_PROBE").is_some() {
                 starting::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_APP_LINKS_PROBE").is_some() {
+                links::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_PROFILE_TRANSFER_PROBE").is_some() {
                 transfer::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some() {

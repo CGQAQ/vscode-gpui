@@ -14,6 +14,8 @@ pub(crate) struct Args {
     pub paths: Vec<OsString>,
     /// The one among them that has the text of standard input.
     pub input: Option<PathBuf>,
+    /// What `--open-url` has to open.
+    pub links: Vec<String>,
     /// What is wrong without being a reason to stop.
     pub warnings: Vec<String>,
 }

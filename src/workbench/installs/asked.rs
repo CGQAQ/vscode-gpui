@@ -194,7 +194,6 @@ impl Workbench {
         }
     }
 
-    /// Show the page of an extension, or find it in the registry.
     fn open_asked(
         &mut self,
         ask: &ExtensionAsk,
@@ -203,19 +202,34 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let id = &ask.id;
-        let known = self.installed_package(id).is_some() || self.local_info(id).is_some();
-        if known {
-            self.preview_local(id, w, cx);
-            if let Some(section) = section(&ask.tab) {
-                self.want_feature(&ask.feature);
-                self.extension_section(section, w, cx);
-            }
-        } else if ask.op == "manage" {
+        let known = self.is_known(id);
+        if !known && ask.op == "manage" {
             return answer.fail(format!("Extension '{id}' not found."));
+        }
+        self.show_extension(id, w, cx);
+        if known && let Some(section) = section(&ask.tab) {
+            self.want_feature(&ask.feature);
+            self.extension_section(section, w, cx);
+        }
+        answer.done();
+    }
+
+    fn is_known(&self, id: &str) -> bool {
+        self.installed_package(id).is_some() || self.local_info(id).is_some()
+    }
+
+    /// Show the page of an extension, or find it in the registry.
+    pub(in crate::workbench) fn show_extension(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.is_known(id) {
+            self.preview_local(id, w, cx);
         } else {
             self.lookup_extension(id, w, cx);
         }
-        answer.done();
     }
 }
 

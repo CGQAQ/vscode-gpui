@@ -1295,6 +1295,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: crate::workbench::app_links::SETTING,
+        title: "Security · Prompt For Local File Protocol Handling",
+        help: "Ask before a link of a browser or another program, such as `code-gpui://file/…`, opens a file, a folder or a workspace. User settings only.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "security.workspace.trust.emptyWindow",
         title: "Workspace Trust · Windows Without A Folder",
         help: "Trust windows without a folder, so extensions and tasks can run there. User settings only.",
