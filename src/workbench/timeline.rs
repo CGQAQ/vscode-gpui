@@ -148,6 +148,11 @@ impl Timeline {
         self.loading || self.git_task.is_some()
     }
 
+    /// Whether entries of local history can still come.
+    pub fn reads_history(&self) -> bool {
+        self.local_task.is_some()
+    }
+
     pub fn more(&self) -> bool {
         self.git_more || self.provider_more
     }

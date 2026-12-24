@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.557.0
+
+**Old versions follow a file that another program renames or moves**, such as Git, a terminal or a file manager. Its entries in the Timeline and in Local History go with it, as long as it is certain which file it is now: the same file for the system, or the only new file with exactly the text of the last entry. If two files could be the one, the entries stay where they are.
+
+**Restore a deleted file with its folder**: if the folder is gone too, it is made again. Before, this was an error. **Local History: Find Entry to Restore…** lists deleted files, also after a restart.
+
+The Timeline says "Loading…" while it reads the entries of a file. It said for a moment that there were none.
+
 ## 0.556.0
 
 **A small editor for breakpoints.** **Debug: Edit Breakpoint** and the menus of a breakpoint now open it below its line. The list beside the input switches between expression, hit count, log message and **Wait for breakpoint**, and each kind keeps what you typed. Enter keeps the breakpoint, Escape leaves it as it was, and Shift+Enter starts a new line. If the debugger can stop in more than one way, another list has them.

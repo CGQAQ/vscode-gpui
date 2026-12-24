@@ -380,11 +380,8 @@ impl Workbench {
     }
 
     /// The files with entries. Those that were open last come first.
-    fn choose_file(&mut self, action: Action, w: &mut Window, cx: &mut Context<Self>) {
-        let entries = match self.history_store().and_then(|store| store.list()) {
-            Ok(entries) => entries,
-            Err(err) => return self.message("warn", err.to_string(), cx),
-        };
+    fn files_with_history(&self) -> Result<Vec<PathBuf>> {
+        let entries = self.history_store()?.list()?;
         let mut rest = entries
             .iter()
             .filter(|entry| self.history_visible(entry))
@@ -397,6 +394,14 @@ impl Workbench {
             }
         }
         files.extend(rest);
+        Ok(files)
+    }
+
+    fn choose_file(&mut self, action: Action, w: &mut Window, cx: &mut Context<Self>) {
+        let files = match self.files_with_history() {
+            Ok(files) => files,
+            Err(err) => return self.message("warn", err.to_string(), cx),
+        };
         if files.is_empty() {
             return self.message(
                 "info",
@@ -406,6 +411,19 @@ impl Workbench {
         }
         let menu = Menu::Files { action, files };
         self.pick(Picker::LocalHistory(Box::new(menu)), w, cx);
+        self.look_for_lost(cx);
+    }
+
+    /// Some files in the open list have another name now.
+    pub(super) fn list_files_again(&mut self, cx: &mut Context<Self>) {
+        let now = self.files_with_history();
+        if let Some(Picker::LocalHistory(menu)) = &mut self.picker
+            && let Menu::Files { files, .. } = menu.as_mut()
+            && let Ok(now) = now
+        {
+            *files = now;
+            self.filter(cx);
+        }
     }
 
     fn choose_entry(
@@ -608,6 +626,7 @@ impl Memory {
             edit: None,
             input,
             opening: None,
+            look: Default::default(),
         }
     }
 }

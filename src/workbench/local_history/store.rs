@@ -15,7 +15,9 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 use tempfile::NamedTempFile;
+mod found;
 mod moves;
+pub(in crate::workbench) use found::Found;
 pub(in crate::workbench) use moves::Moves;
 
 /// What a comparison can show. The setting for the size is smaller.
@@ -85,6 +87,12 @@ pub(in crate::workbench) struct Entry {
     digest: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     moved: Option<moves::Origin>,
+    /// What the system called the file then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
+    /// The file was deleted here, with this text.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    deleted: bool,
 }
 
 impl Entry {
@@ -107,6 +115,8 @@ impl Entry {
             note: None,
             digest: digest(path, "text"),
             moved: None,
+            file: None,
+            deleted: false,
         }
     }
 
@@ -133,7 +143,9 @@ struct Disk {
 pub(in crate::workbench) struct Review {
     pub(in crate::workbench) entry: Entry,
     dir: PathBuf,
-    parent_id: PathBuf,
+    /// The folder of the file, or the one where its folder is made again.
+    folder: PathBuf,
+    folder_id: PathBuf,
     current: Option<Disk>,
     pub(in crate::workbench) unchanged: bool,
 }
@@ -281,20 +293,30 @@ fn regular(path: &Path) -> Result<Option<fs::Metadata>> {
             meta.file_attributes() & 0x400 == 0,
             "Linked files are excluded"
         );
-        use std::os::windows::io::AsRawHandle;
-        use windows::Win32::{
-            Foundation::HANDLE,
-            Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle},
-        };
-        let file = fs::File::open(path)?;
-        let mut info = BY_HANDLE_FILE_INFORMATION::default();
-        // SAFETY: the file owns a live handle throughout this synchronous call.
-        unsafe {
-            GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info)?;
-        }
-        ensure!(info.nNumberOfLinks == 1, "Linked files are excluded");
+        ensure!(
+            information(path)?.nNumberOfLinks == 1,
+            "Linked files are excluded"
+        );
     }
     Ok(Some(meta))
+}
+
+#[cfg(windows)]
+fn information(
+    path: &Path,
+) -> Result<windows::Win32::Storage::FileSystem::BY_HANDLE_FILE_INFORMATION> {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::{
+        Foundation::HANDLE,
+        Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle},
+    };
+    let file = fs::File::open(path)?;
+    let mut info = BY_HANDLE_FILE_INFORMATION::default();
+    // SAFETY: the file owns a live handle throughout this synchronous call.
+    unsafe {
+        GetFileInformationByHandle(HANDLE(file.as_raw_handle()), &mut info)?;
+    }
+    Ok(info)
 }
 
 pub(in crate::workbench) fn single_file(path: &Path) -> bool {
@@ -305,6 +327,14 @@ pub(in crate::workbench) fn single_file(path: &Path) -> bool {
 // A missing file may be recreated only inside the directory that was shown.
 fn parent_id(path: &Path) -> Result<PathBuf> {
     crate::installed::for_workspace(path.parent().context("Missing parent")?)
+}
+
+/// The nearest folder of a file that still exists.
+fn standing(path: &Path) -> Result<&Path> {
+    let mut folders = path.ancestors().skip(1);
+    folders
+        .find(|folder| !found::is_gone(folder))
+        .context("Missing parent")
 }
 
 fn read(path: &Path, limit: usize) -> Result<Option<Disk>> {
@@ -471,6 +501,7 @@ impl Store {
         let previous = self.list()?;
         let mut rows = previous.clone();
         let mut pending = Vec::new();
+        let identity = found::identity(path);
         for &Version {
             event,
             name,
@@ -499,7 +530,9 @@ impl Store {
             }
             // Even a consecutive duplicate may be the only backup of the
             // file we are about to replace. Verify or repair its blob first.
-            if duplicate.is_some() && event.plain() {
+            if let Some(ix) = last.filter(|_| duplicate.is_some() && event.plain()) {
+                rows[ix].file.clone_from(&identity);
+                rows[ix].deleted = event == Event::Deleted;
                 continue;
             }
             let time = jiff::Timestamp::now().as_millisecond();
@@ -522,6 +555,8 @@ impl Store {
                     note: None,
                     digest,
                     moved: None,
+                    file: identity.clone(),
+                    deleted: false,
                 },
             );
         }
@@ -669,9 +704,19 @@ impl Store {
         self.dir == other.dir
     }
 
-    fn selected(&self, entry: &Entry) -> Result<String> {
-        self.validate(&entry.path)?;
-        self.contents(entry)
+    /// The folder of a file can be gone with it. What is left of the way to
+    /// it must be in the workspace, and no link.
+    fn validate_place(&self, path: &Path) -> Result<PathBuf> {
+        self.validate_name(path)?;
+        let folder = standing(path)?;
+        let root = &self.project.folder(path).context("Outside workspace")?.path;
+        ensure!(
+            folder.starts_with(root)
+                && folder.is_dir()
+                && workspace::canonicalize(folder)? == folder,
+            "File directory changed"
+        );
+        Ok(folder.to_owned())
     }
 
     fn snapshot(&self, entry: &Entry) -> Result<String> {
@@ -694,15 +739,17 @@ impl Store {
     }
 
     pub(super) fn review(&self, entry: Entry) -> Result<(Review, String, String)> {
-        let saved = self.selected(&entry)?;
-        let parent_id = parent_id(&entry.path)?;
+        let folder = self.validate_place(&entry.path)?;
+        let saved = self.contents(&entry)?;
+        let folder_id = crate::installed::for_workspace(&folder)?;
         let current = read(&entry.path, MAX_BYTES)?;
         let before = current.as_ref().map(|d| d.text.clone()).unwrap_or_default();
         ensure!(eligible(&before), "Cannot compare this file");
         Ok((
             Review {
                 unchanged: current.is_some() && saved == before,
-                parent_id,
+                folder,
+                folder_id,
                 entry,
                 dir: self.dir.clone(),
                 current,
@@ -716,14 +763,18 @@ impl Store {
         ensure!(self.dir == review.dir, "Workspace changed. Review again.");
         let path = &review.entry.path;
         ensure!(
-            parent_id(path)? == review.parent_id,
+            self.validate_place(path)? == review.folder
+                && crate::installed::for_workspace(&review.folder)? == review.folder_id,
             "File directory changed. Review again."
         );
-        let saved = self.selected(&review.entry)?;
+        let saved = self.contents(&review.entry)?;
         ensure!(
             read(path, MAX_BYTES)? == review.current,
             "File changed since review. Compare again."
         );
+        fs::create_dir_all(path.parent().context("Missing parent")?)?;
+        self.validate(path)?;
+        let folder_id = parent_id(path)?;
         let mut output = NamedTempFile::new_in(path.parent().unwrap())?;
         output.write_all(saved.as_bytes())?;
         output.as_file().sync_all()?;
@@ -735,7 +786,7 @@ impl Store {
         }
         self.validate(path)?;
         ensure!(
-            parent_id(path)? == review.parent_id && read(path, MAX_BYTES)? == review.current,
+            parent_id(path)? == folder_id && read(path, MAX_BYTES)? == review.current,
             "File changed since review. Compare again."
         );
         let stamp = Stamp::new(&output.as_file().metadata()?);

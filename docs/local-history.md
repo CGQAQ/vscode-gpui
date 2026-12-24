@@ -42,7 +42,7 @@ Hold **Ctrl** and click to select several entries. **Delete** then deletes all o
 
 The same actions are in the Command Palette under **Local History**. They work with the entry that is selected when the keyboard is in the Timeline. Otherwise they show the entries of the active file, or the files to choose from.
 
-**Local History: Find Entry to Restore...** starts with a list of all files that have entries, also of deleted ones. It is in the **…** menu of the Timeline as well.
+**Local History: Find Entry to Restore...** starts with a list of all files that have entries, also of deleted ones. It is in the **…** menu of the Timeline as well. Use it for a deleted file when **Undo** in Explorer does not know it any more, such as after a restart. If the folder of the file is gone too, it is made again.
 
 **Local History: Create Entry** keeps the saved text of the active file under a name of your choice.
 
@@ -66,12 +66,18 @@ Entries are plain text files in the data directory of the app. Each workspace ha
 
 Entries follow a file that you rename or move in Explorer, also with its folder and between folders of a workspace on the same drive. They follow edits of extensions that rename files, too. The former names are in the list of entries.
 
-A file keeps its entries under the old name when its text does not match the last entry, or when one of the two places is excluded. Copies, **Save As** and changes of other programs do not take entries along.
+They also follow a file that another program renames or moves within the workspace, as long as it is certain which file it is now:
+
+- It is the same file for the system, even if its text has changed since. A new name in a file manager or a terminal is of this kind.
+- Or a new file has exactly the text of the last entry, such as after Git changes the branch. If there are two of these files, or if the file is empty, the entries stay under the old name.
+
+Code GPUI finds this out when you open the file or the list of files. If another file has the old name by then, the entries stay there.
+
+A file that you rename in Explorer keeps its entries under the old name when its text does not match any entry. The same goes when one of the two places is excluded. Copies and **Save As** do not take entries along.
 
 ## Differences from VS Code
 
 - Entries belong to a workspace, not to the whole app.
 - **Before Save**, **Before Restore** and **Before Deletion** are additional entries.
 - A deleted folder adds no entries for its files.
-- To restore a deleted file, its folder must still exist.
 - An entry of local history and a row of an extension cannot be compared with each other.

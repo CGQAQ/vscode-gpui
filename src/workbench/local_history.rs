@@ -1,5 +1,6 @@
 //! Native, opt-out history for text saves, file moves and individual deletions.
 //! Keep both sides of a comparison private until the user commits a restore.
+mod look;
 mod menu;
 mod open;
 mod settings;
@@ -34,6 +35,7 @@ pub(super) struct Memory {
     pub input: Entity<InputState>,
     /// The entry that opens now. Another one takes its place.
     opening: Option<gpui::Task<()>>,
+    look: look::Look,
 }
 
 pub(super) struct ResourceHistory {

@@ -344,6 +344,22 @@ pub(super) async fn exercise(
     key(cx, "cmd-z");
     wait_for_all!("word");
     settle(cx).await;
+    // In the other window, Undo is for the file there.
+    run(cx, "texts");
+    wait_for!(said("texts true", 2));
+    wait_for_all!("text");
+    in_window(cx, "text");
+    window
+        .update(cx, |_, w, cx| {
+            w.dispatch_keystroke(keystroke("cmd-z", cx), cx);
+        })
+        .unwrap();
+    wait_for!(|app: &Workbench, _: &App| word(app, "user.txt") == "word");
+    settle(cx).await;
+    in_window(cx, "word");
+    view.read_with(cx, |app, _| {
+        assert_eq!(words(app), ["text", "word", "text", "text", "word", "text"]);
+    });
     view.downgrade()
         .update_in(cx, |app, w, cx| app.finish_detached(true, w, cx))
         .unwrap();

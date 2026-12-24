@@ -86,10 +86,12 @@ impl Entry {
 }
 
 pub(in crate::workbench) struct Moves {
-    dir: PathBuf,
-    previous: Vec<Entry>,
-    files: HashMap<PathBuf, (PathBuf, Stamp)>,
-    reused: HashSet<PathBuf>,
+    pub(super) dir: PathBuf,
+    pub(super) previous: Vec<Entry>,
+    pub(super) files: HashMap<PathBuf, (PathBuf, Stamp)>,
+    pub(super) reused: HashSet<PathBuf>,
+    /// Files that the system knows. They can have another text by now.
+    pub(super) same: HashSet<PathBuf>,
 }
 
 impl Moves {
@@ -228,6 +230,7 @@ impl Store {
             previous,
             files,
             reused,
+            same: HashSet::new(),
         }))
     }
 
@@ -243,6 +246,7 @@ impl Store {
             previous,
             files,
             reused,
+            same,
         } = plan;
         // Swaps and rename-then-create batches can intentionally reuse a
         // source name. Never accept copies, links, or the old identity there.
@@ -271,9 +275,10 @@ impl Store {
                 && permitted(to, current.text.len())
             {
                 let expected = digest(path, &current.text);
-                if previous
-                    .iter()
-                    .any(|r| &r.path == path && r.digest == expected)
+                if same.contains(path)
+                    || previous
+                        .iter()
+                        .any(|r| &r.path == path && r.digest == expected)
                 {
                     approved.insert(path, to);
                 }

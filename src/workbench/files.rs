@@ -525,6 +525,7 @@ impl Workbench {
         let mut doc = self.new_text(path, title, lang, saved, editor, window, cx);
         doc.usual = lang;
         doc.eol_history = eol_history;
+        let path = doc.path.clone();
         // Reopening the same path must invalidate responses from its previous editor.
         self.version += 1;
         doc.version = self.version;
@@ -533,6 +534,9 @@ impl Workbench {
         self.sync_debug_markers(cx);
         let ix = self.tabs.len() - 1;
         self.refresh_readonly(ix, cx);
+        if let Some(path) = path {
+            self.look_for_history(&path, cx);
+        }
         ix
     }
 

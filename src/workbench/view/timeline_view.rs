@@ -151,7 +151,7 @@ impl Workbench {
                 .cursor_pointer()
                 .hover(|s| s.hovered(colors))
                 .on_click(cx.listener(|app, _, _, cx| app.refresh_timeline(true, cx)))
-        } else if state.loading() {
+        } else if state.loading() || state.reads_history() {
             status.child("Loading…")
         } else if state.label().is_none() {
             status.child("The active editor cannot provide timeline information.")

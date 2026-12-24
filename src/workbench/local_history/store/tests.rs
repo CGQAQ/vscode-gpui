@@ -103,7 +103,7 @@ fn restore_requires_a_working_backup_even_when_the_latest_digest_matches() -> Re
     fs::remove_file(&blob)?;
     store.restore(&preview)?;
     assert_eq!(fs::read_to_string(&path)?, "prior");
-    assert_eq!(store.selected(&entries[0])?, "working copy");
+    assert_eq!(store.contents(&entries[0])?, "working copy");
     Ok(())
 }
 
@@ -146,7 +146,7 @@ fn before_and_after_images_survive_reopen_and_restore_exact_bytes() -> Result<()
             assert_eq!(file?.metadata()?.mode() & 0o077, 0);
         }
     }
-    assert_eq!(store.selected(&store.list()?[0])?, "external");
+    assert_eq!(store.contents(&store.list()?[0])?, "external");
     assert!(store.restore(&review).is_err());
     Ok(())
 }
@@ -388,8 +388,8 @@ fn multi_root_history_respects_collisions_copies_and_cancellation() -> Result<()
     let entries = store.list()?;
     assert_eq!(entries.len(), 2);
     assert!(entries.iter().all(|e| &e.path == target));
-    assert_eq!(store.selected(&entries[0])?, "previous occupant");
-    assert_eq!(store.selected(&entries[1])?, "source");
+    assert_eq!(store.contents(&entries[0])?, "previous occupant");
+    assert_eq!(store.contents(&entries[1])?, "source");
     assert!(
         entries[1]
             .former_label(&store.project)
@@ -465,7 +465,7 @@ fn missing_versions_stay_put_and_retargeted_backups_must_be_valid() -> Result<()
     fs::remove_file(&backup)?;
     store.restore(&review)?;
     assert_eq!(fs::read_to_string(&dest)?, "old");
-    assert_eq!(store.selected(&rows[0])?, "live");
+    assert_eq!(store.contents(&rows[0])?, "live");
     Ok(())
 }
 
@@ -510,7 +510,7 @@ fn pruning_a_reused_old_name_keeps_snapshots_shared_by_moved_versions() -> Resul
     for n in 0..PER_FILE {
         store.record(&source, &[(Event::Saved, &n.to_string())])?;
     }
-    assert_eq!(store.selected(&moved)?, "same");
+    assert_eq!(store.contents(&moved)?, "same");
     assert_eq!(store.list()?.len(), PER_FILE + 1);
     store.clear(&store, &store.list()?)?;
     assert_eq!(fs::read_dir(store.dir)?.count(), 0);
@@ -575,7 +575,7 @@ fn workspace_edit_swaps_keep_each_files_versions_and_inverse_names() -> Result<(
     assert_eq!(before.len(), 2 * PER_FILE);
     let expected = before
         .iter()
-        .map(|row| store.selected(row))
+        .map(|row| store.contents(row))
         .collect::<Result<Vec<_>>>()?;
     for inverse in [false, true] {
         let operations = [(&a, &tmp), (&b, &a), (&tmp, &b)].map(|(from, to)| Operation::Rename {
@@ -603,7 +603,7 @@ fn workspace_edit_swaps_keep_each_files_versions_and_inverse_names() -> Result<(
             assert_eq!(&new.path, dest);
             assert_eq!(new.blob(), old.blob());
             assert!(!new.locations().any(|p| p == tmp));
-            assert_eq!(store.selected(new)?, expected[i]);
+            assert_eq!(store.contents(new)?, expected[i]);
             if new.event == Event::Saved {
                 assert_eq!(expected[i], fs::read_to_string(dest)?);
             }
@@ -651,7 +651,7 @@ fn workspace_edit_folder_history_checks_eligibility_and_drops_failed_moves() -> 
     let after = store.list()?;
     assert_eq!(after[..2], before[..2]);
     assert_eq!(after[2].path, dest.join("nested/text.txt"));
-    assert_eq!(store.selected(&after[2])?, "before");
+    assert_eq!(store.contents(&after[2])?, "before");
     assert_eq!(after[2].blob(), before[2].blob());
     Ok(())
 }
@@ -690,8 +690,8 @@ fn workspace_edit_keeps_the_replaced_files_prior_contents_and_follows_only_survi
     let after = store.list()?;
     assert_eq!(after.len(), 2);
     assert!(after.iter().all(|r| r.path == dest));
-    assert_eq!(store.selected(&after[0])?, "replaced");
-    assert_eq!(store.selected(&after[1])?, "live");
+    assert_eq!(store.contents(&after[0])?, "replaced");
+    assert_eq!(store.contents(&after[1])?, "live");
     assert_eq!(fs::read_to_string(&backups[0].path)?, "replaced");
     Ok(())
 }
@@ -831,7 +831,7 @@ fn moved_files_tell_where_they_were() -> Result<()> {
 }
 
 #[test]
-fn contents_of_a_file_can_be_read_after_its_folder_is_gone() -> Result<()> {
+fn a_file_can_be_restored_after_its_folder_is_gone() -> Result<()> {
     let (_temp, store, path) = fixture()?;
     let folder = path.with_file_name("folder");
     let file = folder.join("notes.txt");
@@ -840,8 +840,108 @@ fn contents_of_a_file_can_be_read_after_its_folder_is_gone() -> Result<()> {
     fs::remove_dir(&folder)?;
     let entry = store.entries(&file)?.remove(0);
     assert_eq!(store.contents(&entry)?, "kept");
+    // Something else has the name of the folder.
+    fs::write(&folder, "")?;
     assert!(store.review(entry.clone()).is_err());
+    fs::remove_file(&folder)?;
+    let (review, _, saved) = store.review(entry.clone())?;
+    assert_eq!((saved.as_str(), review.exists()), ("kept", false));
+    // A new folder came while the question was open.
+    fs::create_dir(&folder)?;
+    assert!(store.restore(&review).is_err() && !file.exists());
+    fs::remove_dir(&folder)?;
+    store.restore(&review)?;
+    assert_eq!(fs::read_to_string(&file)?, "kept");
     store.delete(std::slice::from_ref(&entry))?;
     assert!(store.contents(&entry).is_err());
+    Ok(())
+}
+
+/// Save a text as the app does.
+fn saved(store: &Store, path: &Path, text: &str) -> Result<()> {
+    fs::write(path, text)?;
+    store.record(path, &[(Event::Saved, text)])
+}
+
+fn found(store: &Store) -> Result<Vec<(String, String, bool)>> {
+    let name = |path: &Path| path.file_name().unwrap().to_string_lossy().into_owned();
+    let mut found: Vec<_> = (store.find(&store.lost()?)?.iter())
+        .map(|found| (name(&found.from), name(&found.to), found.same))
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
+#[test]
+fn a_file_that_another_program_renamed_takes_its_entries_along() -> Result<()> {
+    let (_temp, store, path) = fixture()?;
+    let folder = path.parent().unwrap();
+    let (old, new) = (folder.join("old.txt"), folder.join("deep/new.txt"));
+    saved(&store, &old, "first")?;
+    saved(&store, &old, "second")?;
+    assert!(store.lost()?.is_empty());
+    fs::create_dir(folder.join("deep"))?;
+    fs::rename(&old, &new)?;
+    // It was even changed since then.
+    fs::write(&new, "third")?;
+    let lost = store.lost()?;
+    assert!(store.suspects(&lost, std::slice::from_ref(&new)));
+    let found = store.find(&lost)?;
+    assert_eq!(found.len(), 1);
+    assert!(found[0].same && found[0].from == old && found[0].to == new);
+    let plan = store.plan_found(&found, |_| true)?.unwrap();
+    assert_eq!(store.finish_moves(plan, |_, _| true)?, 0);
+    let entries = store.entries(&new)?;
+    let texts = entries.iter().map(|entry| store.contents(entry).unwrap());
+    assert_eq!(texts.collect::<Vec<_>>(), ["second", "first"]);
+    assert!(store.entries(&old)?.is_empty() && store.lost()?.is_empty());
+    assert_eq!(fs::read_to_string(&new)?, "third");
+    Ok(())
+}
+
+#[test]
+fn a_new_file_with_the_same_text_counts_if_there_is_only_one() -> Result<()> {
+    let (_temp, store, path) = fixture()?;
+    let folder = path.parent().unwrap();
+    let at = |name: &str| folder.join(name);
+    // It was there before, so it is another file.
+    fs::write(at("twin.txt"), "shared")?;
+    let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    fs::File::options()
+        .write(true)
+        .open(at("twin.txt"))?
+        .set_modified(long_ago)?;
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    for (name, text) in [("a", "one"), ("b", "two"), ("c", "shared"), ("d", " \n")] {
+        saved(&store, &at(name), text)?;
+    }
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    // Git writes a new file and removes the old one.
+    for (old, new, text) in [("a", "a2", "one"), ("b", "b2", "two"), ("d", "d2", " \n")] {
+        fs::write(at(new), text)?;
+        fs::remove_file(at(old))?;
+    }
+    fs::write(at("b3"), "two")?;
+    fs::remove_file(at("c"))?;
+    let name = |name: &str| name.to_owned();
+    assert_eq!(found(&store)?, [(name("a"), name("a2"), false)]);
+    // Something else took the old name, and its entries stay there.
+    fs::write(at("a"), "other")?;
+    assert!(found(&store)?.is_empty());
+    fs::remove_file(at("a"))?;
+    // A file with entries of its own is not a new one.
+    store.record(&at("a2"), &[(Event::Saved, "one")])?;
+    assert!(found(&store)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_file_that_was_deleted_here_is_not_looked_for() -> Result<()> {
+    let (_temp, store, path) = fixture()?;
+    saved(&store, &path, "text")?;
+    fs::rename(&path, path.with_file_name("other.txt"))?;
+    assert_eq!(store.lost()?.len(), 1);
+    store.record(&path, &[(Event::Deleted, "last")])?;
+    assert!(store.lost()?.is_empty());
     Ok(())
 }

@@ -967,6 +967,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = undo_files::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MOVED_HISTORY_PROBE").is_some() {
+        let launch = moved_history::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {
         let launch = output_views::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -2248,6 +2252,8 @@ mod minimap_probe;
 mod modal_editor_probe;
 #[path = "smoke/move_containers.rs"]
 mod move_containers_probe;
+#[path = "smoke/moved_history.rs"]
+mod moved_history;
 #[path = "smoke/multi_diff.rs"]
 mod multi_diff_probe;
 #[path = "smoke/multi_highlight.rs"]
@@ -3648,6 +3654,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_UNDO_FILES_PROBE").is_some() {
         undo_files::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MOVED_HISTORY_PROBE").is_some() {
+        moved_history::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_OUTPUT_VIEWS_PROBE").is_some() {
