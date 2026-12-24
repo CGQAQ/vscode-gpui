@@ -104,6 +104,17 @@ impl Workbench {
         let target = state.entity_id();
         let has_controls = self.control_letters.is_shown(target);
         let review = self.comment_gutter(state, cx);
+        let drawn = self.decorations.drawn(target, cx);
+        let icons = drawn.as_ref().map_or(decorations::Icons::Hidden, |drawn| {
+            self.decoration_lane(drawn, state.read(cx).text(), path, language)
+        });
+        let mut beside = px(0.);
+        if review.is_some() {
+            beside += px(comment_gutter::WIDTH);
+        }
+        if icons == decorations::Icons::Beside {
+            beside += px(metrics.height * decoration_layer::COLUMN);
+        }
         let chosen = match local {
             Some(doc) => Some(doc.cursor_style),
             None => self.virtual_cursor(state),
@@ -136,6 +147,10 @@ impl Workbench {
                 })
             },
         };
+        let below =
+            (drawn.clone()).map(|drawn| decoration_layer::under(state, letters.clone(), drawn));
+        let above =
+            drawn.map(|drawn| decoration_layer::over(state, letters.clone(), lines, icons, drawn));
         let content = pointer::keys(&self.pointer, state, div());
         let content = self
             .keys_of(state, cx)
@@ -164,7 +179,7 @@ impl Workbench {
             }))
             .relative()
             .size_full()
-            .when(review.is_some(), |s| s.pl(px(comment_gutter::WIDTH)))
+            .pl(beside)
             .child(lines::under(state, lines, !cursor.is_native()))
             .children(self.coverage_gutter(state, lines, letters.clone()))
             .child(selection_layer::layer(
@@ -179,6 +194,7 @@ impl Workbench {
                     found: None,
                 },
             ))
+            .children(below)
             .child(hover_card::listen(state, cx.weak_entity()))
             .children(has_controls.then(|| control_layer::under(state, letters.clone())))
             .child(pointer::before(&self.pointer, state, mouse))
@@ -205,6 +221,7 @@ impl Workbench {
                 Some(_) => div().into_any_element(),
                 None => lines::over(state, lines, letters.clone()).into_any_element(),
             })
+            .children(above)
             .children(
                 self.typing_target(state)
                     .map(|_| typing::layer(state, cx.weak_entity())),

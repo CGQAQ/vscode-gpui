@@ -726,6 +726,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = halves_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DECORATION_LOOKS_PROBE").is_some() {
+        let launch = decoration_looks_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {
         let launch = control_letters_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2126,6 +2130,8 @@ mod debug_session_probe;
 mod debug_terminal_probe;
 #[path = "smoke/debug_values.rs"]
 mod debug_values_probe;
+#[path = "smoke/decoration_looks.rs"]
+mod decoration_looks_probe;
 #[path = "smoke/developer.rs"]
 mod developer_probe;
 #[path = "smoke/diff_moves.rs"]
@@ -3526,6 +3532,10 @@ async fn exercise(
             drag(cx, from[0], from[1], to[0], to[1]);
         };
         halves_probe::exercise(&view, cx, &root, draw, key, click_count, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DECORATION_LOOKS_PROBE").is_some() {
+        decoration_looks_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {

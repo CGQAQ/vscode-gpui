@@ -1,22 +1,35 @@
-//! Extension decorations use separate GPUI collections from breakpoints and diagnostics.
-use super::{Document, EditorState, Pos, Tab, Workbench, document, theme};
+//! What extensions decorate in the editors. The editor component draws the
+//! letters and the marks in the overview ruler. `view::decoration_layer` draws
+//! everything else.
+use super::*;
 use gpui::{
-    App, Context, Entity, EntityId, FontStyle, FontWeight, HighlightStyle, Hsla,
-    StrikethroughStyle, UnderlineStyle, WeakEntity, px, rgba,
+    App, Bounds, Edges, EntityId, Hsla, Pixels, Point, Size, Subscription, WeakEntity, point, px,
+    rgba, size,
 };
 use gpui_kit::component::input::{
-    GutterDecoration, GutterDecorationCollection, LineDecoration, LineDecorationCollection,
-    LineDecorationProvider, OverviewRulerDecoration, OverviewRulerDecorationCollection, Rope,
-    RopeExt, TextDecoration, TextDecorationCollection,
+    InputEditsEvent, LineDecoration, LineDecorationProvider, OverviewRulerDecoration,
+    OverviewRulerDecorationCollection, OverviewRulerLane, Rope, RopeExt, TextDecoration,
+    TextDecorationCollection,
 };
-use lsp_types::{InlayHint, InlayHintLabel, Position};
+use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position};
 use serde::Deserialize;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{HashMap, VecDeque},
     ops::Range,
-    path::PathBuf,
     rc::Rc,
+    sync::Arc,
 };
+
+pub(super) mod look;
+pub(super) mod pictures;
+pub(super) mod rooms;
+pub(super) mod spans;
+use look::{Beside, Content, Inks, Look, Scale};
+use rooms::{Fitted, Room, Spaces};
+use spans::{Behavior, Span, Spans};
+
+/// Changes that an extension may still have to hear about.
+const HISTORY: usize = 40;
 
 #[derive(Debug, Deserialize)]
 #[serde(
@@ -28,8 +41,12 @@ pub(crate) enum Update {
     Register {
         key: String,
         whole: bool,
-        dark: Style,
-        light: Style,
+        #[serde(default)]
+        behavior: u8,
+        #[serde(default)]
+        lane: u8,
+        dark: Box<Look>,
+        light: Box<Look>,
     },
     Set {
         tab_id: Option<String>,
@@ -37,9 +54,12 @@ pub(crate) enum Update {
         path: PathBuf,
         version: u64,
         ranges: Vec<[usize; 4]>,
-        /// What some of the ranges say themselves.
+        /// What some of the ranges say themselves, as numbers of a range and
+        /// of a look.
         #[serde(default)]
-        notes: Vec<(usize, OwnNotes)>,
+        own: Vec<(usize, usize)>,
+        #[serde(default)]
+        looks: Vec<OwnLook>,
     },
     Dispose {
         key: String,
@@ -50,34 +70,11 @@ pub(crate) enum Update {
     },
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub(crate) struct Style {
-    background: Option<String>,
-    foreground: Option<String>,
-    overview: Option<String>,
-    gutter: bool,
-    underline: bool,
-    wavy: bool,
-    strike: bool,
-    italic: bool,
-    bold: bool,
-    #[serde(flatten)]
-    notes: Notes,
-}
-
-/// Text that is shown beside a range and does not belong to the file.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub(crate) struct Notes {
-    before: Option<String>,
-    after: Option<String>,
-}
-
 #[derive(Clone, Debug, Default, Deserialize)]
-pub(crate) struct OwnNotes {
-    dark: Notes,
-    light: Notes,
+#[serde(default)]
+pub(crate) struct OwnLook {
+    dark: Beside,
+    light: Beside,
 }
 
 fn is_light(cx: &App) -> bool {
@@ -92,118 +89,81 @@ pub(super) fn color(value: &str, colors: &BTreeMap<String, Option<u32>>) -> Opti
         .map(|color| rgba(color).into())
 }
 
-fn bytes(
-    [line, character, last, end]: [usize; 4],
-    text: &Rope,
-    whole: bool,
-) -> Option<Range<usize>> {
+fn bytes([line, character, last, end]: [usize; 4], text: &Rope) -> Option<Range<usize>> {
     if line >= text.lines_len() || (line, character) > (last, end) {
         return None;
     }
-    if whole {
-        return Some(
-            text.line_start_offset(line)..text.line_end_offset(last.min(text.lines_len() - 1)),
-        );
-    }
-    Some(
-        Pos { line, character }.byte(text)..Pos {
-            line: last,
-            character: end,
-        }
-        .byte(text),
-    )
+    let start = Pos { line, character }.byte(text);
+    let end = Pos {
+        line: last,
+        character: end,
+    };
+    Some(start..end.byte(text).max(start))
 }
 
-// Keep disjoint intervals rather than expanding a large selection to one object per line.
+/// All of the lines that a range touches.
+pub(super) fn lines_of(range: &Range<usize>, text: &Rope) -> Range<usize> {
+    let row = |at: usize| text.offset_to_point(at).row;
+    text.line_start_offset(row(range.start))..text.line_end_offset(row(range.end))
+}
+
+/// Colors behind whole lines, for searches.
 pub(super) struct Bands {
-    rows: Vec<Range<usize>>,
+    rows: Range<usize>,
     color: Hsla,
 }
 
 impl Bands {
     pub(super) fn lines(rows: Range<usize>, color: Hsla) -> Self {
-        Self {
-            rows: vec![rows],
-            color,
-        }
-    }
-
-    fn new(text: &Rope, ranges: &[Range<usize>], color: Hsla) -> Self {
-        let mut rows: Vec<_> = ranges
-            .iter()
-            .map(|range| {
-                text.offset_to_point(range.start).row..text.offset_to_point(range.end).row + 1
-            })
-            .collect();
-        rows.sort_unstable_by_key(|r| r.start);
-        rows.dedup_by(|next, previous| {
-            if next.start > previous.end {
-                return false;
-            }
-            previous.end = previous.end.max(next.end);
-            true
-        });
         Self { rows, color }
     }
 }
 
 impl LineDecorationProvider for Bands {
     fn line_decorations(&self, rows: Range<usize>, _: &App) -> Vec<LineDecoration> {
-        let first = self.rows.partition_point(|r| r.end <= rows.start);
-        self.rows[first..]
-            .iter()
-            .take_while(|r| r.start < rows.end)
-            .flat_map(|r| r.start.max(rows.start)..r.end.min(rows.end))
+        (self.rows.start.max(rows.start)..self.rows.end.min(rows.end))
             .map(|row| LineDecoration::new(row).with_background(self.color))
             .collect()
     }
 }
 
 struct Kind {
+    /// The first kinds win where only one can be seen.
+    order: usize,
     whole: bool,
-    dark: Style,
-    light: Style,
+    behavior: Behavior,
+    lane: OverviewRulerLane,
+    dark: Rc<Look>,
+    light: Rc<Look>,
 }
 
 impl Kind {
-    fn speaks(&self) -> bool {
+    fn look(&self, light: bool) -> &Rc<Look> {
+        if light { &self.light } else { &self.dark }
+    }
+
+    /// Whether something takes room between the letters.
+    fn needs_room(&self) -> bool {
         [&self.dark, &self.light]
             .iter()
-            .any(|style| style.notes != Notes::default())
+            .any(|look| look.beside.speaks() || look.spacing.is_some())
     }
 }
 
+/// The ranges of one kind in one editor.
 #[derive(Default)]
 struct Layer {
+    spans: Rc<Spans>,
+    looks: Rc<[OwnLook]>,
     text: Option<TextDecorationCollection>,
-    gutter: Option<GutterDecorationCollection>,
     ruler: Option<OverviewRulerDecorationCollection>,
-    lines: Option<(LineDecorationCollection, Hsla)>,
-    notes: Rc<[(usize, OwnNotes)]>,
 }
-
-impl Layer {
-    fn ranges(&self, cx: &App) -> Vec<Range<usize>> {
-        if let Some(ruler) = &self.ruler {
-            ruler.get_ranges(cx)
-        } else if let Some(gutter) = &self.gutter {
-            gutter.get_ranges(cx)
-        } else {
-            self.text
-                .as_ref()
-                .map(|t| t.get_ranges(cx))
-                .unwrap_or_default()
-        }
-    }
-}
-
-/// The decorated ranges by kind.
-pub(super) type Marks = Vec<(String, Vec<Range<usize>>)>;
 
 #[derive(Default)]
 pub(super) struct Decorations {
     kinds: BTreeMap<String, Kind>,
-    editors: BTreeMap<WeakEntity<EditorState>, EditorLayers>,
+    editors: HashMap<WeakEntity<EditorState>, EditorLayers>,
+    count: usize,
 }
 
 #[derive(Default)]
@@ -213,6 +173,35 @@ struct EditorLayers {
     layers: BTreeMap<String, Layer>,
     // Text collections have clear() but no dispose(). Reuse them across editor switches.
     spare: Vec<TextDecorationCollection>,
+    rooms: rooms::Shared,
+    /// The latest texts with what led to them, for ranges that arrive late.
+    past: VecDeque<(u64, Rope, document::Tracked)>,
+    _edits: Option<Subscription>,
+}
+
+/// One kind of decoration in an editor, as it is drawn.
+pub(super) struct Drawing {
+    pub whole: bool,
+    pub order: usize,
+    pub look: Rc<Look>,
+    pub spans: Rc<Spans>,
+}
+
+/// Where pictures beside the lines go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Icons {
+    Hidden,
+    /// Into the column that breakpoints have, too.
+    Column,
+    /// Into a column of their own.
+    Beside,
+}
+
+/// What extensions draw in an editor.
+#[derive(Clone)]
+pub(super) struct Drawn {
+    pub kinds: Rc<[Drawing]>,
+    pub rooms: rooms::Shared,
 }
 
 impl Decorations {
@@ -224,6 +213,11 @@ impl Decorations {
         self.kinds.clear();
     }
 
+    fn of(&self, editor: EntityId) -> Option<&EditorLayers> {
+        let mut editors = self.editors.iter();
+        editors.find_map(|(handle, owner)| (handle.entity_id() == editor).then_some(owner))
+    }
+
     #[cfg(feature = "smoke")]
     pub(super) fn active_layers(&self) -> usize {
         self.editors
@@ -233,93 +227,150 @@ impl Decorations {
     }
 
     #[cfg(feature = "smoke")]
-    pub(super) fn ranges(
-        &self,
-        editor: &Entity<EditorState>,
-        key: &str,
-        cx: &App,
-    ) -> Vec<Range<usize>> {
-        self.editors
-            .get(&editor.downgrade())
-            .and_then(|owner| owner.layers.get(key))
-            .map(|layer| layer.ranges(cx))
-            .unwrap_or_default()
+    pub(super) fn ranges(&self, editor: &Entity<EditorState>, key: &str) -> Vec<Range<usize>> {
+        let owner = self.of(editor.entity_id());
+        let layer = owner.and_then(|owner| owner.layers.get(key));
+        layer.map_or_else(Vec::new, |layer| layer.spans.ranges())
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(super) fn all_ranges(&self, editor: &Entity<EditorState>) -> Vec<Range<usize>> {
+        let layers = self.of(editor.entity_id()).into_iter();
+        let layers = layers.flat_map(|owner| owner.layers.values());
+        layers.flat_map(|layer| layer.spans.ranges()).collect()
+    }
+
+    /// Whether all pictures are there.
+    #[cfg(feature = "smoke")]
+    pub(super) fn is_ready(&self, editor: EntityId) -> bool {
+        self.of(editor)
+            .is_some_and(|owner| owner.rooms.borrow().waiting.is_empty())
     }
 
     /// The texts beside the ranges of an editor, with their places.
-    pub(super) fn notes(&self, editor: EntityId, cx: &App) -> Vec<(usize, String)> {
-        let owner = (self.editors.iter()).find(|(handle, _)| handle.entity_id() == editor);
-        let light = is_light(cx);
-        let mut places = vec![];
-        for (key, layer) in owner.into_iter().flat_map(|(_, owner)| &owner.layers) {
-            let kind = &self.kinds[key];
-            let usual = if light { &kind.light } else { &kind.dark };
-            if layer.notes.is_empty() && usual.notes == Notes::default() {
-                continue;
-            }
-            let own: HashMap<_, _> = layer.notes.iter().map(|(at, own)| (*at, own)).collect();
-            for (index, range) in layer.ranges(cx).into_iter().enumerate() {
-                let own = own
-                    .get(&index)
-                    .map(|own| if light { &own.light } else { &own.dark });
-                let text = |note: fn(&Notes) -> Option<&String>| {
-                    own.and_then(note).or_else(|| note(&usual.notes)).cloned()
-                };
-                places.extend(text(|n| n.before.as_ref()).map(|text| (range.start, text)));
-                places.extend(text(|n| n.after.as_ref()).map(|text| (range.end, text)));
-            }
-        }
-        places
-    }
-
-    pub(super) fn edited(&self, doc: &Document, cx: &mut App) {
-        self.edited_view(&doc.editor, cx);
-    }
-
-    pub(super) fn edited_view(&self, editor: &Entity<EditorState>, cx: &mut App) {
-        let Some(owner) = self.editors.get(&editor.downgrade()) else {
-            return;
-        };
-        // GPUI tracks byte ranges through edits. Only whole-row providers need a fresh index.
-        for layer in owner.layers.values() {
-            if let Some((lines, color)) = &layer.lines {
-                let bands = Bands::new(editor.read(cx).text(), &layer.ranges(cx), *color);
-                lines.set_provider(Rc::new(bands), cx);
-            }
-        }
-    }
-
-    /// What extensions have decorated in an editor.
-    pub(super) fn marks(&self, editor: &Entity<EditorState>, cx: &App) -> Marks {
-        let owner = self.editors.get(&editor.downgrade());
-        let layers = owner.into_iter().flat_map(|owner| &owner.layers);
-        layers
-            .map(|(key, layer)| (key.clone(), layer.ranges(cx)))
+    #[cfg(feature = "smoke")]
+    pub(super) fn notes(&self, editor: &Entity<EditorState>, cx: &App) -> Vec<(usize, String)> {
+        let text = editor.read(cx).text();
+        let contents = self.contents(editor.entity_id(), text, is_light(cx));
+        contents
+            .into_iter()
+            .filter_map(|(at, _, content)| Some((at, content.text.as_ref()?.to_string())))
             .collect()
     }
 
-    /// Decorate the same text again. GPUI clips what one of its edits covers.
+    /// What stands beside the ranges of an editor, where it is, and whether
+    /// that is behind the range.
+    fn contents(
+        &self,
+        editor: EntityId,
+        text: &Rope,
+        light: bool,
+    ) -> Vec<(usize, bool, Arc<Content>)> {
+        let mut found = vec![];
+        let layers = self.of(editor).into_iter().flat_map(|owner| &owner.layers);
+        for (key, layer) in layers {
+            let kind = &self.kinds[key];
+            let usual = &kind.look(light).beside;
+            if layer.looks.is_empty() && !usual.speaks() {
+                continue;
+            }
+            for span in layer.spans.iter() {
+                let own = span.own.and_then(|own| layer.looks.get(own));
+                let beside = own.map_or(usual, |own| if light { &own.light } else { &own.dark });
+                if !beside.speaks() {
+                    continue;
+                }
+                let range = match kind.whole {
+                    true => lines_of(&span.range, text),
+                    false => span.range.clone(),
+                };
+                let before = beside.before.clone();
+                found.extend(before.map(|content| (range.start, false, content)));
+                let after = beside.after.clone();
+                found.extend(after.map(|content| (range.end, true, content)));
+            }
+        }
+        found
+    }
+
+    /// Places with room after a letter, and how much they need.
+    fn spread(
+        &self,
+        editor: EntityId,
+        text: &Rope,
+        light: bool,
+        scale: Scale,
+    ) -> Vec<(usize, Pixels)> {
+        let mut found = vec![];
+        let layers = self.of(editor).into_iter().flat_map(|owner| &owner.layers);
+        for (key, layer) in layers {
+            let kind = &self.kinds[key];
+            let Some(room) = kind.look(light).spacing.map(|by| scale.get(by)) else {
+                continue;
+            };
+            // Letters can't move closer together.
+            if room <= px(0.) {
+                continue;
+            }
+            for span in layer.spans.iter() {
+                let range = match kind.whole {
+                    true => lines_of(&span.range, text),
+                    false => span.range.clone(),
+                };
+                let mut at = range.start;
+                for letter in text.slice(range).chars() {
+                    at += letter.len_utf8();
+                    if letter != '\n' {
+                        found.push((at, room));
+                    }
+                    if found.len() >= rooms::MOST_SPREAD {
+                        return found;
+                    }
+                }
+            }
+        }
+        found
+    }
+
+    /// What to draw in an editor, or none if there is nothing.
+    pub(super) fn drawn(&self, editor: EntityId, cx: &App) -> Option<Drawn> {
+        let owner = self.of(editor).filter(|owner| !owner.layers.is_empty())?;
+        let light = is_light(cx);
+        let kinds = owner.layers.iter().map(|(key, layer)| {
+            let kind = &self.kinds[key];
+            Drawing {
+                whole: kind.whole,
+                order: kind.order,
+                look: kind.look(light).clone(),
+                spans: layer.spans.clone(),
+            }
+        });
+        Some(Drawn {
+            kinds: kinds.collect(),
+            rooms: owner.rooms.clone(),
+        })
+    }
+
+    /// Move everything in an editor with its text, which has this version now.
     pub(super) fn follow(
         &mut self,
         editor: &Entity<EditorState>,
-        marks: Marks,
         edits: &document::Tracked,
+        version: u64,
         cx: &mut App,
     ) {
         let Some(owner) = self.editors.get_mut(&editor.downgrade()) else {
             return;
         };
-        for (key, ranges) in marks {
-            let ranges = ranges
-                .iter()
-                .map(|range| (range, edits.mark(range)))
-                .filter(|(old, new)| old.is_empty() || !new.is_empty())
-                .map(|(_, new)| new)
-                .collect::<Vec<_>>();
-            let kept = owner.layers.get(&key).map(|layer| layer.ranges(cx));
-            if kept.unwrap_or_default() != ranges {
-                owner.paint(editor, key.clone(), &self.kinds[&key], ranges, cx);
-            }
+        let text = editor.read(cx).text().clone();
+        for (key, layer) in &mut owner.layers {
+            let kind = &self.kinds[key];
+            Rc::make_mut(&mut layer.spans).follow(edits, kind.behavior);
+            layer.sync(kind, &text, cx);
+        }
+        owner.past.push_back((version, text, edits.clone()));
+        if owner.past.len() > HISTORY {
+            owner.past.pop_front();
         }
     }
 
@@ -333,65 +384,119 @@ impl Decorations {
             return;
         }
         // GPUI collections belong to their creating editor. Capture the
-        // tracked ranges of both tabs before painting either destination,
-        // leaving cleared text collections in each entity's own spare pool.
+        // ranges of both tabs before painting either destination, leaving
+        // cleared text collections in each entity's own spare pool.
         let [a, b] = [first, second].map(|editor| {
             let owner = self.editors.get_mut(&editor.downgrade())?;
             if owner.layers.is_empty() {
                 return None;
             }
-            let marks = owner
+            let layers = owner
                 .layers
                 .iter()
-                .map(|(key, layer)| (key.clone(), layer.ranges(cx), layer.notes.clone()))
-                .collect::<Vec<_>>();
+                .map(|(key, layer)| (key.clone(), layer.spans.clone(), layer.looks.clone()));
+            let layers = layers.collect::<Vec<_>>();
             owner.reset(cx);
             Some((
                 std::mem::take(&mut owner.tab_id),
                 std::mem::take(&mut owner.path),
-                marks,
+                layers,
             ))
         });
         for (editor, snapshot) in [(first, b), (second, a)] {
-            let Some((tab_id, path, marks)) = snapshot else {
+            let Some((tab_id, path, layers)) = snapshot else {
                 continue;
             };
             let owner = self.editors.entry(editor.downgrade()).or_default();
+            owner.listen(editor, cx);
             owner.tab_id = tab_id;
             owner.path = path;
-            for (key, ranges, notes) in marks {
-                let kind = &self.kinds[&key];
-                owner.paint(editor, key.clone(), kind, ranges, cx);
-                if let Some(layer) = owner.layers.get_mut(&key) {
-                    layer.notes = notes;
-                }
+            for (key, spans, looks) in layers {
+                owner.paint(editor, key.clone(), &self.kinds[&key], spans, looks, cx);
             }
+            editor.update(cx, |state, cx| state.refresh(cx));
         }
     }
 
     fn remove_type(&mut self, key: &str, cx: &mut App) {
-        self.kinds.remove(key);
-        for editor in self.editors.values_mut() {
-            editor.remove(key, cx);
+        let needed_room = self.kinds.remove(key).is_some_and(|kind| kind.needs_room());
+        for (handle, owner) in &mut self.editors {
+            let said = owner.remove(key, cx);
+            if (said || needed_room)
+                && let Some(editor) = handle.upgrade()
+            {
+                editor.update(cx, |state, cx| state.refresh(cx));
+            }
         }
     }
 }
 
+impl Layer {
+    /// Bring what the editor draws itself in line with the ranges. It has
+    /// rules of its own for their edges, and drops those that become empty.
+    fn sync(&self, kind: &Kind, text: &Rope, cx: &mut App) {
+        let light = is_light(cx);
+        let look = kind.look(light).clone();
+        if let Some(layer) = &self.text {
+            let ranges = self.letters(kind, text);
+            if layer.get_ranges(cx) != ranges {
+                let style = look.skin.highlight(None, &Inks::new(cx));
+                let marks = ranges.into_iter();
+                let marks = marks.map(|range| TextDecoration::new(range, style));
+                layer.set(marks.collect(), cx);
+            }
+        }
+        if let Some(layer) = &self.ruler
+            && layer.get_ranges(cx) != self.spans.ranges()
+        {
+            layer.set(self.marks(kind, cx), cx);
+        }
+    }
+
+    /// The parts of the text whose letters look different.
+    fn letters(&self, kind: &Kind, text: &Rope) -> Vec<Range<usize>> {
+        let ranges = self.spans.iter().map(|span| match kind.whole {
+            true => lines_of(&span.range, text),
+            false => span.range.clone(),
+        });
+        ranges.filter(|range| !range.is_empty()).collect()
+    }
+
+    fn marks(&self, kind: &Kind, cx: &App) -> Vec<OverviewRulerDecoration> {
+        let inks = Inks::new(cx);
+        let look = kind.look(is_light(cx));
+        let color = look.overview.as_ref().and_then(|name| inks.get(name));
+        let Some(color) = color else {
+            return vec![];
+        };
+        let ranges = self.spans.ranges().into_iter();
+        let mark = |range| {
+            let mark = OverviewRulerDecoration::new(range);
+            mark.with_lane(kind.lane).with_color(color)
+        };
+        ranges.map(mark).collect()
+    }
+}
+
 impl EditorLayers {
-    fn matches(&self, path: &std::path::Path, tab_id: Option<&str>) -> bool {
+    fn matches(&self, path: &Path, tab_id: Option<&str>) -> bool {
         self.path == path && tab_id.is_none_or(|id| self.tab_id == id)
     }
 
-    fn remove(&mut self, key: &str, cx: &mut App) {
+    fn listen(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
+        self._edits.get_or_insert_with(|| {
+            let rooms = self.rooms.clone();
+            cx.subscribe(editor, move |_, event: &InputEditsEvent, _| {
+                rooms.borrow_mut().edited(event);
+            })
+        });
+    }
+
+    /// Whether something between the letters goes, too.
+    fn remove(&mut self, key: &str, cx: &mut App) -> bool {
         let Some(layer) = self.layers.remove(key) else {
-            return;
+            return false;
         };
-        if let Some((lines, _)) = layer.lines {
-            lines.dispose(cx);
-        }
-        if let Some(gutter) = layer.gutter {
-            gutter.dispose(cx);
-        }
         if let Some(ruler) = layer.ruler {
             ruler.dispose(cx);
         }
@@ -399,12 +504,14 @@ impl EditorLayers {
             text.clear(cx);
             self.spare.push(text);
         }
+        !layer.looks.is_empty()
     }
 
     fn reset(&mut self, cx: &mut App) {
         for key in self.layers.keys().cloned().collect::<Vec<_>>() {
             self.remove(&key, cx);
         }
+        self.past.clear();
     }
 
     fn paint(
@@ -412,52 +519,26 @@ impl EditorLayers {
         editor: &Entity<EditorState>,
         key: String,
         kind: &Kind,
-        ranges: Vec<Range<usize>>,
+        spans: Rc<Spans>,
+        looks: Rc<[OwnLook]>,
         cx: &mut App,
     ) {
-        // The same ranges at other places keep what they say.
-        let notes = (self.layers.get(&key))
-            .filter(|layer| !layer.notes.is_empty() && layer.ranges(cx).len() == ranges.len())
-            .map(|layer| layer.notes.clone());
         self.remove(&key, cx);
-        if ranges.is_empty() {
+        if spans.is_empty() {
             return;
         }
-        let active = cx.global::<theme::Active>();
-        let style = if active.is_light() {
-            &kind.light
-        } else {
-            &kind.dark
-        };
-        let resolve = |v: &String| color(v, &active.colors);
-        let foreground = style.foreground.as_ref().and_then(resolve);
-        let background = style.background.as_ref().and_then(resolve);
-        let overview = style.overview.as_ref().and_then(resolve);
-        let highlight = HighlightStyle {
-            color: foreground,
-            background_color: if kind.whole { None } else { background },
-            font_weight: style.bold.then_some(FontWeight::BOLD),
-            font_style: style.italic.then_some(FontStyle::Italic),
-            underline: style.underline.then_some(UnderlineStyle {
-                thickness: px(1.),
-                color: foreground,
-                wavy: style.wavy,
-            }),
-            strikethrough: style.strike.then_some(StrikethroughStyle {
-                thickness: px(1.),
-                color: foreground,
-            }),
-            ..Default::default()
-        };
+        let text = editor.read(cx).text().clone();
+        let look = kind.look(is_light(cx)).clone();
         let mut layer = Layer {
-            notes: notes.unwrap_or_default(),
+            spans,
+            looks,
             ..Layer::default()
         };
-        if highlight != HighlightStyle::default() {
-            let marks = ranges
-                .iter()
-                .cloned()
-                .map(|r| TextDecoration::new(r, highlight))
+        let style = look.skin.highlight(None, &Inks::new(cx));
+        if style != Default::default() {
+            let marks = layer.letters(kind, &text).into_iter();
+            let marks = marks
+                .map(|range| TextDecoration::new(range, style))
                 .collect();
             layer.text = Some(if let Some(text) = self.spare.pop() {
                 text.set(marks, cx);
@@ -466,72 +547,153 @@ impl EditorLayers {
                 editor.update(cx, |s, cx| s.create_decorations_collection(marks, cx))
             });
         }
-        editor.update(cx, |s, cx| {
-            if style.gutter {
-                // Never fetch the extension's icon URI. The native gutter has a color strip.
-                let color = overview
-                    .or(foreground)
-                    .unwrap_or_else(|| gpui::rgb(theme::palette(cx).accent).into());
-                let marks = ranges
-                    .iter()
-                    .cloned()
-                    .map(|r| GutterDecoration::new(r).with_color(color))
-                    .collect();
-                layer.gutter = Some(s.create_gutter_decorations_collection(marks, cx));
-            }
-            if kind.whole
-                && let Some(color) = background
-            {
-                let bands = Bands::new(s.text(), &ranges, color);
-                layer.lines = Some((
-                    s.create_line_decorations_collection(Rc::new(bands), cx),
-                    color,
-                ));
-            }
-            // Unlike text highlights, ruler ranges keep empty lines and track edits.
-            // A transparent ruler acts as an anchor for otherwise untracked row bands.
-            if overview.is_some()
-                || (!style.gutter && (layer.lines.is_some() || layer.text.is_none()))
-            {
-                let color = overview.unwrap_or_else(|| rgba(0).into());
-                let marks = ranges
-                    .into_iter()
-                    .map(|r| OverviewRulerDecoration::new(r).with_color(color))
-                    .collect();
-                layer.ruler = Some(s.create_overview_ruler_decorations_collection(marks, cx));
-            }
-        });
+        let marks = layer.marks(kind, cx);
+        if !marks.is_empty() {
+            layer.ruler = Some(editor.update(cx, |state, cx| {
+                state.create_overview_ruler_decorations_collection(marks, cx)
+            }));
+        }
         self.layers.insert(key, layer);
+    }
+
+    /// Ranges in an earlier text, where they are now.
+    fn late(&self, mut spans: Spans, version: u64, behavior: Behavior) -> Spans {
+        for (_, _, edits) in self.past.iter().filter(|(at, ..)| *at > version) {
+            spans.follow(edits, behavior);
+        }
+        spans
     }
 }
 
 impl Workbench {
-    /// Texts beside ranges take room in the line like the hints of a language.
-    pub(super) fn decoration_hints(
+    /// Move the decorations of a tab with its text.
+    pub(super) fn decorations_edited(
+        &mut self,
+        ix: usize,
+        edits: &document::Tracked,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(doc) = self.tabs[ix].text() {
+            self.decorations.follow(&doc.editor, edits, doc.version, cx);
+        }
+    }
+
+    /// How much is left free beside an editor, and where the pictures of
+    /// extensions go. A line with a breakpoint has no more room for one.
+    pub(super) fn decoration_lane(
         &self,
+        drawn: &Drawn,
+        text: &Rope,
+        path: Option<&Path>,
+        language: &str,
+    ) -> Icons {
+        if !self.settings.has_icon_column(path, language) {
+            return Icons::Hidden;
+        }
+        let marked = path.map(|path| self.debug.marked_rows(path));
+        match drawn.needs_lane(text, &marked.unwrap_or_default()) {
+            true => Icons::Beside,
+            false => Icons::Column,
+        }
+    }
+
+    /// What takes room between the letters of an editor for its decorations,
+    /// next to the hints that it has already.
+    pub(super) fn decoration_hints(
+        &mut self,
         editor: EntityId,
         text: &Rope,
-        cx: &App,
-    ) -> Vec<InlayHint> {
-        let notes = self.decorations.notes(editor, cx).into_iter();
-        notes
-            .filter(|(at, _)| *at <= text.len())
-            .map(|(at, label)| {
-                let point = text.offset_to_point(at);
-                let row = text.slice_line(point.row);
-                let column = row.byte_to_char_idx(point.column.min(row.len()));
-                InlayHint {
-                    position: Position::new(point.row as u32, column as u32),
-                    label: InlayHintLabel::String(label),
+        hints: &mut Vec<InlayHint>,
+        w: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(rooms) = self.decorations.of(editor).map(|owner| owner.rooms.clone()) else {
+            return;
+        };
+        let Some((letters, height)) = self.letters_of(editor, cx) else {
+            return;
+        };
+        let light = is_light(cx);
+        let spaces = Spaces::new(&letters, w);
+        let mut list: Vec<_> = hints.iter().map(|hint| Room::of(hint, text)).collect();
+        let place = |at: usize| {
+            let point = text.offset_to_point(at);
+            let row = text.slice_line(point.row);
+            let column = row.byte_to_char_idx(point.column.min(row.len()));
+            Position::new(point.row as u32, column as u32)
+        };
+        let mut waiting = vec![];
+        let mut add = |at: usize, after: bool, width: Pixels, contents: Vec<_>| {
+            let label = spaces.label(width);
+            if !label.is_empty() {
+                hints.push(InlayHint {
+                    position: place(at),
+                    label: InlayHintLabel::String(label.to_string()),
+                    kind: (!after).then_some(InlayHintKind::PARAMETER),
                     tooltip: None,
                     padding_left: None,
                     padding_right: None,
-                    kind: None,
                     text_edits: None,
                     data: None,
+                });
+            }
+            list.push(Room::new(at, after, label, contents));
+        };
+        let (known, mut fits) = rooms.borrow_mut().fits.next(&letters, height);
+        let mut fit = |content: &Arc<Content>| {
+            if let Some(width) = known.get(content) {
+                fits.keep(content, width);
+                return width;
+            }
+            let icon = content.icon.as_ref();
+            let picture = icon.and_then(|icon| {
+                let known = cx.fetch_asset::<pictures::Loader>(icon);
+                if known.is_none() {
+                    waiting.push(icon.clone());
                 }
-            })
-            .collect()
+                known.flatten()
+            });
+            let is_known = icon.is_none() || picture.is_some();
+            let fitted = Fitted::new(content, picture, &letters, height, &Inks::new(cx), w, cx);
+            let width = match content.floats {
+                true => px(0.),
+                false => fitted.room(),
+            };
+            if is_known {
+                fits.keep(content, width);
+            }
+            width
+        };
+        let mut contents = self.decorations.contents(editor, text, light);
+        contents.retain(|(at, ..)| *at <= text.len());
+        contents.sort_by_key(|(at, after, _)| (*at, *after));
+        // Those at one place share a label, which can be a bit too wide.
+        for group in contents.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
+            let mut width = px(0.);
+            let place = |(_, _, content): &(usize, bool, Arc<Content>)| {
+                let from = width;
+                width += fit(content);
+                (from, content.clone())
+            };
+            let shown = group.iter().map(place).collect();
+            add(group[0].0, group[0].1, width, shown);
+        }
+        let scale = Scale::new(&letters, height, w);
+        for (at, width) in self.decorations.spread(editor, text, light, scale) {
+            add(at, true, width, vec![]);
+        }
+        let mut rooms = rooms.borrow_mut();
+        rooms.fits = fits;
+        rooms.waiting = waiting;
+        rooms.set(list);
+    }
+
+    /// The letters of an editor and the height of its lines.
+    fn letters_of(&self, editor: EntityId, cx: &App) -> Option<(fonts::Letters, Pixels)> {
+        let doc = self.text_behind(editor)?;
+        let (path, language) = (doc.path.as_deref(), doc.language());
+        let height = px(self.metrics(path, language).height);
+        Some((self.letters(path, language, cx), height))
     }
 
     pub(super) fn refresh_decorations(&mut self, cx: &mut Context<Self>) {
@@ -540,9 +702,14 @@ impl Workbench {
                 continue;
             };
             for key in owner.layers.keys().cloned().collect::<Vec<_>>() {
-                let ranges = owner.layers[&key].ranges(cx);
+                let layer = &owner.layers[&key];
+                let (spans, looks) = (layer.spans.clone(), layer.looks.clone());
                 let kind = &self.decorations.kinds[&key];
-                owner.paint(&editor, key, kind, ranges, cx);
+                owner.paint(&editor, key, kind, spans, looks, cx);
+            }
+            // The other kind of theme can have other texts.
+            if owner.rooms.borrow().has_contents() {
+                editor.update(cx, |state, cx| state.refresh(cx));
             }
         }
     }
@@ -571,11 +738,27 @@ impl Workbench {
             Update::Register {
                 key,
                 whole,
+                behavior,
+                lane,
                 dark,
                 light,
             } => {
                 decorations.remove_type(&key, cx);
-                decorations.kinds.insert(key, Kind { whole, dark, light });
+                decorations.count += 1;
+                let kind = Kind {
+                    order: decorations.count,
+                    whole,
+                    behavior: behavior.into(),
+                    lane: match lane {
+                        1 => OverviewRulerLane::Left,
+                        4 => OverviewRulerLane::Right,
+                        7 => OverviewRulerLane::Full,
+                        _ => OverviewRulerLane::Center,
+                    },
+                    dark: Rc::new(*dark),
+                    light: Rc::new(*light),
+                };
+                decorations.kinds.insert(key, kind);
             }
             Update::Dispose { key } => decorations.remove_type(&key, cx),
             Update::Clear { path, tab_id } => {
@@ -593,22 +776,22 @@ impl Workbench {
                 path,
                 version,
                 ranges,
-                notes,
+                own,
+                looks,
             } => {
                 // Clearing has no coordinates. A late clear after typing must still
                 // remove this editor's old layer, even if the version has advanced.
                 if ranges.is_empty() {
-                    for owner in decorations
-                        .editors
-                        .values_mut()
-                        .filter(|e| e.matches(&path, tab_id.as_deref()))
-                    {
-                        owner.remove(&key, cx);
+                    let spoke = (decorations.kinds.get(&key)).is_some_and(Kind::needs_room);
+                    for (handle, owner) in &mut decorations.editors {
+                        if owner.matches(&path, tab_id.as_deref())
+                            && (owner.remove(&key, cx) || spoke)
+                            && let Some(editor) = handle.upgrade()
+                        {
+                            editor.update(cx, |state, cx| state.refresh(cx));
+                        }
                     }
-                    let speaks = (decorations.kinds.get(&key)).is_some_and(Kind::speaks);
-                    if speaks && let Some(ix) = self.index(&path) {
-                        self.refresh_hints(ix, cx);
-                    }
+                    cx.notify();
                     return;
                 }
                 let Some(tab) = (0..self.groups.len())
@@ -627,24 +810,9 @@ impl Workbench {
                     Tab::Virtual(doc) => (&doc.editor, doc.version),
                     _ => return,
                 };
-                if version != current_version {
-                    return;
-                }
                 let Some(kind) = decorations.kinds.get(&key) else {
                     return;
                 };
-                let text = editor.read(cx).text();
-                let mut kept = vec![];
-                let marks: Vec<_> = (ranges.into_iter().enumerate())
-                    .filter_map(|(index, r)| Some((index, bytes(r, text, kind.whole)?)))
-                    .map(|(index, range)| {
-                        kept.push(index);
-                        range
-                    })
-                    .collect();
-                let notes: Vec<_> = (notes.into_iter())
-                    .filter_map(|(at, own)| Some((kept.binary_search(&at).ok()?, own)))
-                    .collect();
                 let owner = decorations.editors.entry(editor.downgrade()).or_default();
                 let view = tab.tab_id();
                 if !owner.matches(&path, Some(&view)) {
@@ -652,22 +820,35 @@ impl Workbench {
                     owner.path = path;
                     owner.tab_id = view;
                 }
-                let had = owner.layers.get(&key).is_some_and(|l| !l.notes.is_empty());
-                let has = !notes.is_empty();
-                owner.paint(editor, key.clone(), kind, marks, cx);
-                if let Some(layer) = owner.layers.get_mut(&key) {
-                    layer.notes = notes.into();
+                owner.listen(editor, cx);
+                let past = owner.past.iter().find(|(at, ..)| *at == version);
+                // Like VS Code, take the text of now for one that nobody
+                // remembers.
+                let past = past.filter(|_| version != current_version);
+                let is_late = past.is_some();
+                let text = match past {
+                    Some((_, text, _)) => text.clone(),
+                    None => editor.read(cx).text().clone(),
+                };
+                let own: HashMap<_, _> = own.into_iter().collect();
+                let spans = ranges.into_iter().enumerate().filter_map(|(index, range)| {
+                    Some(Span {
+                        range: bytes(range, &text)?,
+                        own: own.get(&index).copied(),
+                    })
+                });
+                let mut spans = Spans::new(spans.collect());
+                if is_late {
+                    spans = owner.late(spans, version, kind.behavior);
                 }
-                if had || has || kind.speaks() {
+                let had = owner.layers.get(&key).is_some_and(|l| !l.looks.is_empty());
+                let has = !looks.is_empty();
+                owner.paint(editor, key, kind, Rc::new(spans), looks.into(), cx);
+                if had || has || kind.needs_room() {
                     editor.clone().update(cx, |state, cx| state.refresh(cx));
                 }
+                cx.notify();
             }
-        }
-    }
-
-    fn refresh_hints(&self, ix: usize, cx: &mut Context<Self>) {
-        if let Some(doc) = self.tabs[ix].doc() {
-            doc.editor.update(cx, |state, cx| state.refresh(cx));
         }
     }
 }
@@ -680,23 +861,22 @@ mod tests {
     #[test]
     fn ranges_keep_utf16_columns_and_whole_lines_include_empty_rows() {
         let text = Rope::from("😀ab\n\nb\n");
-        assert_eq!(bytes([0, 2, 0, 4], &text, false), Some(4..6));
-        assert_eq!(bytes([0, 2, 0, 2], &text, true), Some(0..6));
-        assert_eq!(bytes([1, 0, 1, 0], &text, true), Some(7..7));
-        assert_eq!(bytes([2, 0, usize::MAX, 0], &text, true), Some(8..10));
-        assert_eq!(bytes([4, 0, 5, 0], &text, false), None);
-        assert_eq!(bytes([0, 4, 0, 2], &text, true), None);
-        let bands = Bands::new(&text, &[8..9, 7..7, 7..7, 0..7], rgba(0).into());
-        assert_eq!(bands.rows, vec![0..3]);
+        let whole = |range| Some(lines_of(&bytes(range, &text)?, &text));
+        assert_eq!(bytes([0, 2, 0, 4], &text), Some(4..6));
+        assert_eq!(whole([0, 2, 0, 2]), Some(0..6));
+        assert_eq!(whole([1, 0, 1, 0]), Some(7..7));
+        assert_eq!(whole([2, 0, usize::MAX, 0]), Some(8..10));
+        assert_eq!(bytes([4, 0, 5, 0], &text), None);
+        assert_eq!(bytes([0, 4, 0, 2], &text), None);
     }
 
     #[test]
     fn styles_deserialize_and_preserve_theme_colors_and_alpha() {
         let event: crate::host::Event = serde_json::from_value(json!({
             "type": "decorations", "update": {
-                "kind": "register", "key": "a", "whole": true,
+                "kind": "register", "key": "a", "whole": true, "behavior": 1, "lane": 4,
                 "light": { "background": "diffEditor.insertedLineBackground" },
-                "dark": { "gutter": true, "background": "#1e784033" }
+                "dark": { "gutter": { "picture": "a.svg" }, "background": "#1e784033" }
             }
         }))
         .unwrap();
@@ -706,12 +886,15 @@ mod tests {
         else {
             panic!("unexpected registration")
         };
-        assert!(dark.gutter);
+        assert_eq!(&*dark.gutter.as_ref().unwrap().picture, "a.svg");
         assert_eq!(
-            color(dark.background.as_deref().unwrap(), &Default::default()),
+            color(
+                dark.skin.background.as_deref().unwrap(),
+                &Default::default()
+            ),
             Some(rgba(0x1e784033).into())
         );
-        let token = light.background.unwrap();
+        let token = light.skin.background.unwrap();
         let colors = [(token.clone(), Some(0xaa1122ff)), ("other".into(), None)].into();
         assert_eq!(color(&token, &colors), Some(rgba(0xaa1122ff).into()));
         assert_eq!(color("other", &colors), None);
@@ -738,28 +921,39 @@ mod tests {
     }
 
     #[test]
-    fn text_beside_ranges_is_known_for_kinds_and_single_ranges() {
-        let kind: Update = serde_json::from_value(json!({
-            "kind": "register", "key": "a", "whole": true,
-            "light": {}, "dark": { "after": " (Current Change)" }
-        }))
-        .unwrap();
-        let Update::Register { dark, light, .. } = kind else {
-            panic!("unexpected registration")
-        };
-        assert_eq!(dark.notes.after.as_deref(), Some(" (Current Change)"));
-        assert_eq!(light.notes, Notes::default());
-
+    fn single_ranges_can_say_something_themselves() {
         let set: Update = serde_json::from_value(json!({
             "kind": "set", "key": "a", "path": "a.rs", "version": 1, "editor": null,
             "ranges": [[0, 0, 0, 1], [1, 0, 1, 1]],
-            "notes": [[1, { "dark": { "before": "x" }, "light": {} }]]
+            "looks": [{ "dark": { "before": { "text": "x" } }, "light": {} }],
+            "own": [[1, 0]]
         }))
         .unwrap();
-        let Update::Set { notes, .. } = set else {
+        let Update::Set { own, looks, .. } = set else {
             panic!("unexpected update")
         };
-        assert_eq!(notes[0].0, 1);
-        assert_eq!(notes[0].1.dark.before.as_deref(), Some("x"));
+        assert_eq!(own, [(1, 0)]);
+        let before = looks[0].dark.before.as_ref().unwrap();
+        assert_eq!(before.text.as_deref(), Some("x"));
+        assert!(!looks[0].light.speaks());
+    }
+
+    #[test]
+    fn ranges_for_an_earlier_text_catch_up() {
+        let mut owner = EditorLayers::default();
+        for (version, at) in [(2, 0), (3, 4)] {
+            let edits = document::Tracked::new([(at..at, 2)]);
+            owner.past.push_back((version, Rope::from(""), edits));
+        }
+        let spans = || {
+            Spans::new(vec![Span {
+                range: 6..8,
+                own: None,
+            }])
+        };
+        let late = |version| owner.late(spans(), version, 1.into()).ranges();
+        assert_eq!(late(1)[0], 10..12);
+        assert_eq!(late(2)[0], 8..10);
+        assert_eq!(late(3)[0], 6..8);
     }
 }

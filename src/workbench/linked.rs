@@ -316,9 +316,9 @@ impl Workbench {
                 self.groups.keep(ix);
             }
             if let Some((editor, edits, ranges)) = changed {
-                let text = doc.text.clone();
+                let (text, version) = (doc.text.clone(), doc.version);
                 self.edit_text(&editor, &edits, &text, ranges, tracked::Keep::Top, w, cx);
-                self.decorations.edited_view(&editor, cx);
+                self.decorations.follow(&editor, &edits, version, cx);
             }
         }
         self.sync_halves(w, cx);

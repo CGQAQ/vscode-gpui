@@ -341,8 +341,7 @@ pub(super) async fn exercise(
         .await;
     draw(cx, "tracking-after");
     let marked = |app: &Workbench, cx: &App| {
-        let marks = app.decorations.marks(editor(app), cx);
-        let ranges = marks.into_iter().flat_map(|(_, ranges)| ranges);
+        let ranges = app.decorations.all_ranges(editor(app)).into_iter();
         let text = editor(app).read(cx).text();
         ranges
             .map(|range| text.slice(range).to_string())

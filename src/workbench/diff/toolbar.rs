@@ -167,7 +167,12 @@ impl DiffEditor {
             if style.layout == Layout::Split {
                 let label = half().pl(px(12.));
                 let label = label.child(side(Side::Old, self.left_label()));
-                left = Some(style.share(Side::Old, label.child(removed)).min_w_0());
+                let label = label.whitespace_nowrap().overflow_hidden().child(removed);
+                let label = style.share(Side::Old, label).min_w_0();
+                left = Some(match style.split {
+                    Some(_) => label.flex_basis(state.middle()),
+                    None => label,
+                });
                 if style.split.is_some() {
                     // The buttons keep their space above a narrow side.
                     right.style().min_size.width = Some(gpui::Length::Auto);

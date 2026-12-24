@@ -130,6 +130,14 @@ A file with more than 1,000 such characters has a bar at the top instead of boxe
 
 Themes can choose the colors `editorUnicodeHighlight.border` and `editorUnicodeHighlight.background`.
 
+## What extensions add
+
+Extensions can color words and lines, draw boxes around them, and show short texts or pictures next to them. Some use this to say who changed a line. All of this follows your text while you type, but it is no part of the file: you can't select it, and copies leave it out.
+
+Pictures beside the line numbers are in the column for breakpoints, so `editor.glyphMargin` hides them too. If a line has both, the pictures get a column of their own.
+
+Extensions can't hide text of the file, move its letters closer together or show it in another font or size. Pictures from the internet are not loaded.
+
 ## Problems in your code
 
 Wavy lines mark problems. Unused code is faded, and names that you should not use any more are struck out. This works in JavaScript and TypeScript, and in every language whose extension reports it.

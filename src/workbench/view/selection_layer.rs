@@ -23,7 +23,7 @@ const RADIUS: f32 = 3.;
 
 /// A part of one row on the screen.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Piece {
+pub(super) struct Piece {
     left: Pixels,
     right: Pixels,
     top: Pixels,
@@ -35,7 +35,7 @@ impl Piece {
         self.bottom == below.top && self.left < below.right && below.left < self.right
     }
 
-    fn bounds(&self) -> Bounds<Pixels> {
+    pub(super) fn bounds(&self) -> Bounds<Pixels> {
         Bounds::from_corners(point(self.left, self.top), point(self.right, self.bottom))
     }
 }
@@ -110,7 +110,7 @@ fn shape(points: &[Point<Pixels>]) -> Option<gpui::Path> {
 }
 
 /// The rows that are on the screen, with the text they start and end with.
-struct Rows<'a> {
+pub(super) struct Rows<'a> {
     editor: &'a EditorState,
     rows: Vec<(Range<usize>, bool)>,
     letters: &'a Letters,
@@ -118,7 +118,7 @@ struct Rows<'a> {
 }
 
 impl<'a> Rows<'a> {
-    fn new(editor: &'a EditorState, letters: &'a Letters, w: &Window) -> Self {
+    pub(super) fn new(editor: &'a EditorState, letters: &'a Letters, w: &Window) -> Self {
         let map = editor.display_map();
         let text = editor.text();
         let mut rows = Vec::new();
@@ -150,7 +150,61 @@ impl<'a> Rows<'a> {
         }
     }
 
-    fn pieces(&self, range: &Range<usize>, w: &Window) -> Vec<Piece> {
+    /// Leave out what is beside the window in very long rows.
+    pub(super) fn cut(mut self, clip: Bounds<Pixels>) -> Self {
+        const LONG: usize = 1000;
+        let (editor, text) = (self.editor, self.editor.text());
+        for (row, is_last) in self.rows.iter_mut().filter(|(row, _)| row.len() > LONG) {
+            let Some(place) = editor.range_to_bounds(&(row.start..row.start)) else {
+                continue;
+            };
+            let y = place.center().y;
+            let y = y.min(clip.bottom() - px(1.)).max(clip.top());
+            let at = |x| editor.index_for_mouse_position(point(x, y)).0;
+            let start = text.floor_char_boundary(at(clip.left()).saturating_sub(4));
+            let end = text.ceil_char_boundary((at(clip.right()) + 4).min(text.len()));
+            let shown = start.max(row.start)..end.min(row.end);
+            if shown.start < shown.end {
+                *is_last |= shown.end < row.end;
+                *row = shown;
+            }
+        }
+        self
+    }
+
+    pub(super) fn text(&self) -> &'a Rope {
+        self.editor.text()
+    }
+
+    /// The place between two letters, if it is on the screen.
+    pub(super) fn caret(&self, at: usize) -> Option<Bounds<Pixels>> {
+        let row = self.rows.partition_point(|(row, _)| row.end < at);
+        self.rows.get(row).filter(|(row, _)| row.start <= at)?;
+        self.editor.range_to_bounds(&(at..at))
+    }
+
+    /// The rows that a range touches, from one side of an area to the other.
+    pub(super) fn across(&self, range: &Range<usize>, area: Bounds<Pixels>) -> Vec<Bounds<Pixels>> {
+        let first = self.rows.partition_point(|(row, _)| row.end < range.start);
+        self.rows[first..]
+            .iter()
+            .take_while(|(row, _)| row.start <= range.end)
+            // The end of a wrapped row is also the start of the next one.
+            .filter(|(row, is_last)| *is_last || row.end > range.start)
+            .filter_map(|(row, _)| {
+                let place = self.editor.range_to_bounds(&(row.start..row.start))?;
+                let from = point(area.left(), place.top());
+                Some(Bounds::from_corners(
+                    from,
+                    point(area.right(), place.bottom()),
+                ))
+            })
+            .collect()
+    }
+
+    /// The parts of the rows that a range covers. A line break inside it can
+    /// look like a space.
+    pub(super) fn pieces(&self, range: &Range<usize>, with_breaks: bool, w: &Window) -> Vec<Piece> {
         let first = self.rows.partition_point(|(row, _)| row.end < range.start);
         let place = |at: usize| self.editor.range_to_bounds(&(at..at));
         self.rows[first..]
@@ -158,8 +212,7 @@ impl<'a> Rows<'a> {
             .take_while(|(row, _)| row.start <= range.end)
             .filter_map(|(row, is_last)| {
                 let (start, end) = (range.start.max(row.start), range.end.min(row.end));
-                // A line break looks like a space.
-                let breaks = *is_last && range.end > row.end;
+                let breaks = with_breaks && *is_last && range.end > row.end;
                 if start >= end && !breaks {
                     return None;
                 }
@@ -184,7 +237,7 @@ impl<'a> Rows<'a> {
     }
 
     fn paint(&self, range: &Range<usize>, look: Look, w: &mut Window) {
-        let pieces = self.pieces(range, w);
+        let pieces = self.pieces(range, true, w);
         let (color, radius) = match look {
             Look::Plain(color) => (color, 0.),
             Look::Round(color) => (color, RADIUS),
@@ -213,7 +266,7 @@ impl<'a> Rows<'a> {
     }
 
     /// The text from the first row to the last one.
-    fn shown(&self) -> Range<usize> {
+    pub(super) fn shown(&self) -> Range<usize> {
         let start = self.rows.first().map_or(0, |(row, _)| row.start);
         start..self.rows.last().map_or(0, |(row, _)| row.end)
     }

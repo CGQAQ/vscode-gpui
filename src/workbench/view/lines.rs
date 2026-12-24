@@ -367,6 +367,21 @@ pub(super) fn column(
     Some((right - width, right))
 }
 
+/// The left edge of the numbers, or where they would be.
+pub(super) fn numbers_left(
+    editor: &EditorState,
+    lines: &Lines,
+    letters: &Letters,
+    w: &Window,
+) -> Option<Pixels> {
+    if let Some((left, _)) = column(editor, lines, letters, w) {
+        return Some(left);
+    }
+    let fold = if lines.folding { FOLD_COLUMN } else { 0. };
+    let text = editor.input_bounds().left() + editor.text_origin_offset()?;
+    Some(text - px(GAP + fold))
+}
+
 fn labels(
     editor: &EditorState,
     lines: &Lines,

@@ -201,8 +201,8 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         app.send(json!({"type":"command", "id":"texts.run", "args":["mark"]}));
     });
-    wait_for!(|app: &Workbench, cx: &App| !(app.decorations)
-        .marks(&doc(app).editor, cx)
+    wait_for!(|app: &Workbench, _: &App| !(app.decorations)
+        .all_ranges(&doc(app).editor)
         .is_empty());
     place(cx, 1, 5);
     run(cx, "editor.action.referenceSearch.trigger");

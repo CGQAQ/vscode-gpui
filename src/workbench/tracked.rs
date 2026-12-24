@@ -85,7 +85,6 @@ struct Before {
     /// The edits so far. The editor reports each cursor on its own.
     edits: Vec<(Range<usize>, usize)>,
     folds: Folds,
-    marks: decorations::Marks,
 }
 
 #[derive(Default)]
@@ -172,14 +171,15 @@ fn collect(editor: &Entity<EditorState>, event: &InputEditsEvent, cx: &mut App) 
     Some(last.is_none_or(|(_, last)| is_same(last, &text)))
 }
 
-/// Put cursors and folds back after a step. Returns what it changed and the
-/// marks.
-fn settle(editor: &Entity<EditorState>, cx: &mut App) -> Option<(Tracked, decorations::Marks)> {
+/// Put cursors and folds back after a step.
+fn settle(editor: &Entity<EditorState>, cx: &mut App) {
     const MOST_EDITS: usize = 4000;
-    let before = cx.default_global::<Step>().before.take()?;
+    let Some(before) = cx.default_global::<Step>().before.take() else {
+        return;
+    };
     let (old, new) = (before.text.to_string(), editor.read(cx).value());
     if old == *new {
-        return None;
+        return;
     }
     let text = editor.read(cx).text().clone();
     let steps = cx.default_global::<Memory>();
@@ -201,8 +201,7 @@ fn settle(editor: &Entity<EditorState>, cx: &mut App) -> Option<(Tracked, decora
         before.folds.restore(state, &edits, Some(caret), cx);
     });
     pairs::follow(editor, &edits, false, cx);
-    leave(editor, edits.clone(), true, cx);
-    Some((edits, before.marks))
+    leave(editor, edits, true, cx);
 }
 
 /// How the text of an editor changed.
@@ -431,7 +430,6 @@ impl Workbench {
             text: state.text().clone(),
             edits: Vec::new(),
             folds: Folds::capture(state),
-            marks: self.decorations.marks(editor, cx),
         };
         let step = cx.default_global::<Step>();
         let number = step.number + 1;
@@ -486,7 +484,7 @@ impl Workbench {
     ) {
         if let Some(is_last) = collect(editor, event, cx) {
             if is_last {
-                self.replayed(editor, cx);
+                settle(editor, cx);
             }
             return;
         }
@@ -505,15 +503,7 @@ impl Workbench {
         }
     }
 
-    /// Put back what undoing or redoing a step has disturbed.
-    fn replayed(&mut self, editor: &Entity<EditorState>, cx: &mut App) {
-        if let Some((edits, marks)) = settle(editor, cx) {
-            self.decorations.follow(editor, marks, &edits, cx);
-        }
-    }
-
-    /// Edit a document, and keep what extensions have decorated in it. The
-    /// caller publishes the change.
+    /// Edit a document. The caller publishes the change.
     #[expect(clippy::too_many_arguments)]
     pub(super) fn edit_text(
         &mut self,
@@ -525,9 +515,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut App,
     ) {
-        let marks = self.decorations.marks(editor, cx);
         apply(editor, edits, new, ranges, keep, w, cx);
-        self.decorations.follow(editor, marks, edits, cx);
     }
 
     /// Edit a document for an extension, which leaves the cursors to us.

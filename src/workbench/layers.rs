@@ -11,9 +11,16 @@ use std::{collections::HashMap, ops::Range, rc::Rc};
 
 struct Request<T> {
     session: u64,
-    version: u64,
-    debug_context: Option<String>,
+    about: About,
     tx: async_channel::Sender<T>,
+}
+
+/// What an answer depends on.
+#[derive(Clone, Debug, PartialEq)]
+struct About {
+    version: u64,
+    range: Option<(Pos, Pos)>,
+    debug_context: Option<String>,
 }
 
 pub(super) struct Queries<T> {
@@ -24,6 +31,9 @@ pub(super) struct Queries<T> {
     pub(super) round: usize,
     sequence: u64,
     pending: HashMap<Asker, Request<T>>,
+    /// The latest answers. The editor asks for everything again when only what
+    /// an extension draws between the letters has changed.
+    known: HashMap<Asker, (About, T)>,
 }
 
 /// A file, and which editor asks if it is in another window.
@@ -66,10 +76,12 @@ impl<T> Queries<T> {
             round: 0,
             sequence: 0,
             pending: HashMap::new(),
+            known: HashMap::new(),
         }
     }
 
     fn cancel(&mut self, path: &Path, host: Option<&Host>) {
+        self.known.retain(|asker, _| asker.0 != path);
         self.dismiss(|asker| asker.0 == path, host);
     }
 
@@ -85,7 +97,7 @@ impl<T> Queries<T> {
 }
 
 /// Ask the extension host about the text of an editor.
-fn query<T>(
+fn query<T: Clone>(
     owner: &WeakEntity<Workbench>,
     editor: EntityId,
     layer: fn(&mut Layers) -> &mut Queries<T>,
@@ -118,21 +130,26 @@ fn query<T>(
             } else {
                 None
             };
-            if let Some(context) = &debug_context {
+            let about = About {
+                version,
+                range,
+                debug_context,
+            };
+            if let Some((known, answer)) = queries.known.get(&asker)
+                && *known == about
+            {
+                let _ = tx.try_send(answer.clone());
+                return Some(rx);
+            }
+            if let Some(context) = &about.debug_context {
                 event["debugContext"] = json!(context);
             }
             if source.is_some() {
                 event["view"] = json!(editor.as_u64());
             }
-            queries.pending.insert(
-                asker,
-                Request {
-                    session,
-                    version,
-                    debug_context,
-                    tx,
-                },
-            );
+            queries
+                .pending
+                .insert(asker, Request { session, about, tx });
             if let Some((start, end)) = range {
                 event["start"] = json!(start);
                 event["end"] = json!(end);
@@ -170,7 +187,7 @@ pub(super) fn render_position(text: &Rope, pos: Position) -> Option<Position> {
 }
 
 impl Provider {
-    fn query<T>(
+    fn query<T: Clone>(
         &self,
         layer: fn(&mut Layers) -> &mut Queries<T>,
         range: Option<(Pos, Pos)>,
@@ -227,7 +244,7 @@ impl InlayHintProvider for Provider {
         let (owner, editor) = (self.owner.clone(), self.editor);
         let spaces = owner.upgrade();
         let spaces = spaces.map_or(0, |wb| wb.read(cx).swatch_spaces(editor, w, cx));
-        cx.spawn(async move |cx| {
+        w.spawn(cx, async move |cx| {
             let mut items = match response {
                 Some(rx) => rx.recv().await.unwrap_or_default(),
                 None => Vec::new(),
@@ -240,10 +257,9 @@ impl InlayHintProvider for Provider {
                 true
             });
             items.extend(controls.await);
-            let _ = owner.update(cx, |wb, cx| {
+            let _ = owner.update_here(cx, |wb, w, cx| {
                 items.extend(wb.swatch_rooms(editor, spaces, cx));
                 items.extend(wb.point_spaces(editor, cx));
-                items.extend(wb.decoration_hints(editor, &text, cx));
                 if let Some((line, label, tooltip)) = wb.blame.decoration(editor)
                     && line < text.lines_len()
                 {
@@ -262,6 +278,7 @@ impl InlayHintProvider for Provider {
                         data: None,
                     });
                 }
+                wb.decoration_hints(editor, &text, &mut items, w, cx);
                 #[cfg(feature = "smoke")]
                 wb.layers.shown_inlays.insert(editor, items.clone());
             });
@@ -298,6 +315,7 @@ impl Workbench {
         }
         queries.enabled = enabled;
         queries.round += 1;
+        queries.known.clear();
         for (_, request) in queries.pending.drain() {
             if let Some(host) = &self.host {
                 host.send(json!({"type":queries.dismiss,"session":request.session}));
@@ -316,7 +334,7 @@ impl Workbench {
         }
     }
 
-    pub(super) fn receive_layer<T>(
+    pub(super) fn receive_layer<T: Clone>(
         &mut self,
         layer: fn(&mut Layers) -> &mut Queries<T>,
         session: u64,
@@ -327,17 +345,21 @@ impl Workbench {
         let queries = layer(&mut self.layers);
         let mut pending = queries.pending.iter();
         let asker = pending.find(|(asker, request)| {
-            asker.0 == path && request.session == session && request.version == version
+            let is_same = request.session == session && request.about.version == version;
+            asker.0 == path && is_same
         });
         if let Some(asker) = asker.map(|(asker, _)| asker.clone())
             && let Some(request) = queries.pending.remove(&asker)
             && request
+                .about
                 .debug_context
                 .as_deref()
                 .is_none_or(|context| self.debug.local_frame_context(path) == Some(context))
             && self.text_at(path).is_some_and(|doc| doc.version == version)
         {
-            let _ = request.tx.try_send(items);
+            let _ = request.tx.try_send(items.clone());
+            let known = &mut layer(&mut self.layers).known;
+            known.insert(asker, (request.about, items));
         }
     }
 }

@@ -862,6 +862,7 @@ impl Workbench {
         self.colors_edited(editor, &edits);
         self.folds_edited(editor, &edits);
         self.publish_change(ix, &spans, window, cx);
+        self.decorations_edited(ix, &edits, cx);
         self.merge_edited(ix, is_replayed, cx);
         self.draft_changed(ix, window, cx);
         self.names_edited(ix, &old, &edits, is_replayed, window, cx);
@@ -894,7 +895,6 @@ impl Workbench {
         if let Some(key) = doc.key() {
             self.layers.cancel(key, self.host.as_ref());
         }
-        self.decorations.edited(doc, cx);
         let cell = match &mut self.tabs[ix] {
             Tab::Notebook(book) => book.text_event(),
             _ => None,

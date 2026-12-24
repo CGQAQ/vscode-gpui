@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.569.0
+
+Extensions can now give words and lines all looks of VS Code: colors, bold and italic letters, lines below and through them, boxes with round corners, dashed frames, more room between letters, and faded text.
+
+Texts and pictures of extensions next to your words have their own colors, borders, fonts, margins and sizes, and each one can differ.
+
+Extensions can put their own pictures beside the line numbers, SVG files too, and choose their size. If a line has a breakpoint as well, the pictures get a column of their own.
+
+What extensions draw follows your text while you type, and also after Undo. An extension decides whether typing at the edge of a word belongs to it.
+
+The marks of extensions in the overview ruler have the part of its width that the extension wants.
+
+Dark, light and high contrast themes each get the colors that an extension has for them.
+
+The words **Original** and **Modified** above a narrow comparison no longer lie on top of each other.
+
 ## 0.568.0
 
 A message of an extension now answers when somebody closes it, as in VS Code. Until now, the extension went on at once.

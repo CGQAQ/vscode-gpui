@@ -980,8 +980,8 @@ pub(super) async fn split_editor(
     // Paint different ranges with one shared decoration type. Keep the
     // original tab ID for a clear after the underlying editor entities swap.
     const MARK: &str = "smoke.split";
-    let marks = |a: &Workbench, cx: &App| {
-        [0, 1].map(|group| a.decorations.ranges(group_editor(a, group), MARK, cx))
+    let marks = |a: &Workbench, _: &App| {
+        [0, 1].map(|group| a.decorations.ranges(group_editor(a, group), MARK))
     };
     let (path, right_tab) = view.update(cx, |a, cx| {
         let doc = a.tabs[a.active].doc().unwrap();
@@ -1004,7 +1004,8 @@ pub(super) async fn split_editor(
                     path: path.clone(),
                     version,
                     ranges: vec![range],
-                    notes: vec![],
+                    own: vec![],
+                    looks: vec![],
                 },
                 cx,
             );

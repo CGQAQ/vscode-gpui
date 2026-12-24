@@ -3,43 +3,48 @@ import { test } from 'node:test';
 import { resolve } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
-async function fixture(t) {
+const SOURCE = '😀ab\r\nb\r\nc';
+
+async function fixture(t, name = 'decorations-fixture', text = SOURCE) {
   const p = project(t);
-  const h = await launch(t, p, resolve('test/decorations-fixture'));
+  const h = await launch(t, p, resolve(`test/${name}`));
   const doc = {
-    type: 'document', languageId: 'javascript', path: p.path, version: 3,
-    text: '😀ab\r\nb\r\nc', active: true, dirty: true,
+    type: 'document', languageId: 'javascript', path: p.path, version: 3, text, active: true, dirty: true,
   };
   h.send(doc);
-  const run = action => h.send({ type: 'command', id: 'decorations.test', args: [action] });
   const next = async () => (await h.next('decorations')).update;
+  return { h, doc, next };
+}
+
+async function marked(t) {
+  const { h, doc, next } = await fixture(t);
+  const run = action => h.send({ type: 'command', id: 'decorations.test', args: [action] });
   run('line');
   const line = await next();
   const emphasis = await next();
   return { h, doc, run, next, line, emphasis };
 }
 
-test('styles are registered once and only supported colors and markers cross the bridge', async t => {
-  const { h, doc, run, next, line, emphasis } = await fixture(t);
-  assert.equal(line.kind, 'register');
-  assert.equal(line.whole, true);
-  assert.equal(line.dark.gutter, true);
-  assert.equal(line.dark.overview, '#33aabbff');
-  assert.equal(line.dark.background, '#1e784033');
-  assert.equal(line.light.background, 'diffEditor.insertedLineBackground');
-  assert.deepEqual([line.dark.before, line.light.before, line.dark.after], ['note', 'note', undefined]);
+test('styles are registered once and only what can be drawn crosses the bridge', async t => {
+  const { h, doc, run, next, line, emphasis } = await marked(t);
+  const { key, ...looks } = line;
+  const note = { before: { text: 'note' } };
+  assert.deepEqual(looks, {
+    kind: 'register', whole: true, behavior: 0, lane: 2,
+    dark: { background: '#1e784033', overview: '#33aabbff', ...note },
+    light: { background: 'diffEditor.insertedLineBackground', overview: '#33aabbff', ...note },
+  });
   assert.equal(emphasis.kind, 'register');
-  assert.equal(emphasis.dark.foreground, '#ff0000ff');
-  assert.equal(emphasis.light.foreground, '#123456ff');
-  assert.equal(emphasis.dark.underline && emphasis.dark.wavy && emphasis.dark.bold, true);
-  assert.equal(emphasis.dark.background, undefined);
+  assert.deepEqual(emphasis.dark, { color: '#ff0000ff', weight: 700, line: { under: true, wavy: true } });
+  assert.equal(emphasis.light.color, '#123456ff');
   assert.notEqual(emphasis.key, line.key);
   const base = { kind: 'set', path: doc.path, version: 3 };
   assert.deepEqual(await next(), { ...base, key: line.key, ranges: [[1, 0, 1, 0], [2, 0, 2, 1]] });
   run('rich');
   const rich = await next();
+  const after = text => ({ after: { margin: [0, 0, 0, '2em'], text } });
   assert.deepEqual(rich, { ...base, key: emphasis.key, ranges: [[0, 2, 0, 4]],
-    notes: [[0, { dark: { after: '    two lines' }, light: { after: 'light' } }]] });
+    looks: [{ dark: after('two'), light: after('light') }], own: [[0, 0]] });
   assert.doesNotMatch(JSON.stringify([line, emphasis, rich]), /invalid\.example|unsupported/);
   run('replace');
   assert.deepEqual(await next(), { ...base, key: emphasis.key, ranges: [[2, 0, 2, 1]] });
@@ -51,7 +56,7 @@ test('styles are registered once and only supported colors and markers cross the
 });
 
 test('switching editors and closing files clear marks while preserving registered styles', async t => {
-  const { h, doc, run, next, line } = await fixture(t);
+  const { h, doc, run, next, line } = await marked(t);
   assert.equal((await next()).key, line.key);
   const other = { ...doc, version: 6, path: doc.path + '.other' };
   h.send(other);
@@ -67,7 +72,7 @@ test('switching editors and closing files clear marks while preserving registere
 });
 
 test('marks from the document change listener target the updated editor version', async t => {
-  const { h, doc, run, next, line } = await fixture(t);
+  const { h, doc, run, next, line } = await marked(t);
   assert.equal((await next()).version, 3);
   run('listen');
   assert.equal(await h.message(), true);
@@ -75,5 +80,62 @@ test('marks from the document change listener target the updated editor version'
   assert.deepEqual(await next(), {
     kind: 'set', key: line.key, path: doc.path, version: 4, ranges: [[0, 0, 0, 0]],
   });
+  await h.stop();
+});
+
+test('every option of a decoration is read as CSS, for both kinds of themes', async t => {
+  const text = 'letters struck box frame spread whole note pill swatch picture gutter dot themed own other closed';
+  const { h, next } = await fixture(t, 'decoration-looks-fixture', text);
+  const look = async name => {
+    h.send({ type: 'command', id: 'looks.show', args: [name] });
+    const [style, set] = [await next(), await next()];
+    assert.deepEqual([style.kind, set.kind, set.key], ['register', 'set', style.key]);
+    return { ...style, set };
+  };
+  const dark = async name => (await look(name)).dark;
+  assert.deepEqual(await dark('letters'), {
+    slant: 'italic', weight: 700, color: '#ff7b72ff', line: { under: true, wavy: true, color: '#56d364ff' },
+  });
+  assert.deepEqual(await dark('struck'), { opacity: 0.5, line: { through: true } });
+  assert.deepEqual(await dark('box'), {
+    background: '#264f78ff', radius: [4, 4, 4, 4], border: { width: [2, 2, 2, 2], color: '#ffa657ff' },
+  });
+  assert.deepEqual(await dark('frame'), {
+    cursor: 'pointer', outline: { width: 1, color: 'editorWarning.foreground', dashed: true },
+  });
+  assert.deepEqual(await dark('spread'), { background: '#ffffff22', spacing: 6 });
+  const whole = await look('whole');
+  assert.deepEqual([whole.whole, whole.lane, whole.behavior], [true, 7, 0]);
+  assert.deepEqual(whole.light, {
+    background: '#23863655', border: { width: [0, 0, 2, 0], color: '#3fb950ff' }, overview: '#3fb950ff',
+  });
+  assert.deepEqual(await dark('note'), { after: {
+    slant: 'italic', color: 'editorCodeLens.foreground', margin: [0, 0, 0, '3em'], text: ' who changed it',
+  } });
+  // Extensions put more CSS behind a semicolon.
+  assert.deepEqual(await dark('pill'), { after: {
+    color: '#ffffffff', background: '#1f6febff', margin: [0, '1ch', 0, '1ch'], padding: [0, 5, 0, 5],
+    radius: [4, 4, 4, 4], border: { width: [1, 1, 1, 1], color: '#79c0ffff' }, size: '0.8em', text: 'NEW',
+  } });
+  assert.deepEqual(await dark('swatch'), { before: {
+    background: '#d2a8ffff', width: 12, height: 12, margin: [0, 28, 0, 0], text: '',
+  } });
+  const { before } = await dark('picture');
+  assert.match(before.icon, /decoration-looks-fixture[\\/]icon\.svg$/);
+  const { gutter } = await dark('gutter');
+  assert.deepEqual([gutter.picture, gutter.size], [before.icon, ['contain']]);
+  const dot = await dark('dot');
+  assert.match(dot.gutter.picture, /dark\.png$/);
+  assert.deepEqual(dot.gutter.size, ['60%']);
+  const themed = await look('themed');
+  assert.deepEqual([themed.dark, themed.light].map(({ background, after }) => [background, after.text, after.color]), [
+    ['#5a32a3ff', 'dark', '#888888ff'], ['#ffd33dff', 'light', '#888888ff'],
+  ]);
+  const { set } = await look('own');
+  assert.deepEqual(set.own, [[0, 0], [1, 1]]);
+  assert.deepEqual(set.looks.map(({ dark }) => dark.after), [
+    { color: '#79c0ffff', text: ' first' }, { color: '#ffa657ff', text: ' second' },
+  ]);
+  assert.equal((await look('closed')).behavior, 1);
   await h.stop();
 });

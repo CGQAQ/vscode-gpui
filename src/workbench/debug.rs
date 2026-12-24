@@ -352,6 +352,18 @@ impl Debugger {
         Rc::new(Markers(marks, icons))
     }
 
+    /// The lines of a file with an icon beside them, counted from 0.
+    pub(super) fn marked_rows(&self, path: &Path) -> Vec<usize> {
+        let points = self.points.iter().filter(|point| point.path == path);
+        let stop = self
+            .active_frame()
+            .filter(|frame| frame.path.as_deref() == Some(path));
+        let lines = points
+            .map(|point| point.line)
+            .chain(stop.map(|frame| frame.line));
+        lines.map(|line| line.saturating_sub(1)).collect()
+    }
+
     pub(super) fn markers(
         &self,
         path: Option<&Path>,

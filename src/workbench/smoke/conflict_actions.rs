@@ -69,7 +69,7 @@ pub(super) async fn exercise(
     });
     let notes = |app: &Workbench, cx: &App| {
         let editor = &app.tabs[app.active].doc().unwrap().editor;
-        let mut notes = app.decorations.notes(editor.entity_id(), cx);
+        let mut notes = app.decorations.notes(editor, cx);
         notes.sort();
         notes.into_iter().map(|(_, text)| text).collect::<Vec<_>>()
     };

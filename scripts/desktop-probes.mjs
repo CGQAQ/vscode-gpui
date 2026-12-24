@@ -476,6 +476,8 @@ export const probes = [
     'Verified language features in separate windows: hints, links, changed lines, hovers with problems, and places in the same and in other files.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',
     'Verified labels of control characters in files, a separate window and cells, while typing, with the setting, its command and a value for one language.'],
+  ['editor', 'DECORATION_LOOKS', 'smoke/decoration_looks.rs',
+    'Verified decorations of extensions: letters, boxes, texts, pictures and room between the letters, pictures beside the lines, typing, undo, zoom, themes and removal.'],
   ['editor', 'LINE_ENDS', 'smoke/line_ends.rs',
     'Verified questions about unusual line ends, their removal with undo and without a question, and the hint in empty new files with its link, key and setting.'],
   ['editor', 'WORD_WRAP', 'smoke/word_wrap.rs',
