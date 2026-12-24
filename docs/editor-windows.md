@@ -29,7 +29,7 @@ Untitled documents and files with unsaved changes can move too. Every window sho
 
 ### Ask about the text
 
-The text in another window has the colors, inlay hints and problems of the main window, and marks beside changed lines.
+The text in another window has the colors, inlay hints, folds and problems of the main window, and marks beside changed lines. Each window folds its own lines.
 
 | To | Do this |
 | --- | --- |

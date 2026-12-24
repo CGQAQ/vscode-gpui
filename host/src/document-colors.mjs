@@ -131,7 +131,7 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
     return found.filter(item => validColor(item.color) && validRange(item.range, positions));
   }
 
-  function request({ session, path, version }) {
+  function request({ session, path, version, view }) {
     const reply = { type: 'documentColors', session, path, version, items: [] };
     return queries.request(reply, async (doc, token) => {
       const settings = documentSettings(configuration, doc);
@@ -144,7 +144,7 @@ export function createDocumentColors({ ext, docs, activate, providers, send, con
       if (token.isCancellationRequested) return;
       colors.sort((a, b) => Range.compareRangesUsingStarts(a.range, b.range));
       return { items: nativeItems(colors, limit) };
-    });
+    }, view);
   }
 
   /** The color that a selection is in, which can also be in a document that is not a file. */

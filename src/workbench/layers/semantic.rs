@@ -260,7 +260,8 @@ impl DocumentRangeSemanticTokensProvider for Provider {
         let syntax = self.syntax.clone();
         let theme = cx.theme().highlight_theme.clone();
         let worker = cx.background_executor().spawn(async move {
-            let (legend, data) = rx.recv().await.unwrap_or_default();
+            // Without an answer everything stays as it is.
+            let (legend, data) = rx.recv().await?;
             // GPUI's fixed semantic legend has no slot for arbitrary theme
             // colors. Only those resolved spans use the decoration layer in
             // native languages. The host has already split them around
@@ -291,10 +292,10 @@ impl DocumentRangeSemanticTokensProvider for Provider {
                     role
                 }
             });
-            (tokens, marks)
+            anyhow::Ok((tokens, marks))
         });
         cx.spawn(async move |cx| {
-            let (tokens, marks) = worker.await;
+            let (tokens, marks) = worker.await?;
             cx.update(|cx| syntax.set(marks, cx));
             Ok(tokens)
         })

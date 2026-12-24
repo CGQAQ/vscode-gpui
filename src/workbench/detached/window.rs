@@ -27,6 +27,7 @@ pub(in crate::workbench) struct EditorWindow {
     wheel: Option<std::rc::Rc<std::cell::Cell<f32>>>,
     space: Option<scrolling::Space>,
     lines: Option<view::lines::Lines>,
+    folds: folding::Source,
     cursor: Option<view::cursor_layer::Shape>,
     blink: view::cursor_layer::Blink,
     trips: view::cursor_layer::Trips,
@@ -82,6 +83,7 @@ impl EditorWindow {
             wheel: None,
             space: None,
             lines: None,
+            folds: Default::default(),
             cursor: None,
             blink: Default::default(),
             trips: Default::default(),
@@ -219,6 +221,7 @@ impl EditorWindow {
         let letters = app.lookalikes_setup(path, language);
         let (path, language) = (path.map(Path::to_owned), language.to_owned());
         let input = link.input.clone();
+        self.folds = app.fold_source(&input, cx);
         self.brackets = Some(app.configure_brackets(&input, setup, cx));
         self.lookalikes = Some(app.lookalikes_of(&input, letters, cx));
         app.show_control_letters(&input, path.as_deref(), &language, &self.owner, cx);
@@ -470,6 +473,7 @@ impl Render for EditorWindow {
                         .filter(|_| width.is_some())
                         .map(|space| word_wrap::column::beside(input, space.bar_width())),
                 )
+                .child(folding::keep(input, self.folds.clone(), cx))
                 .children(self.space.map(|space| {
                     scrolling::prepare(input, space, self.metrics.height, width, &self.motion)
                 }))

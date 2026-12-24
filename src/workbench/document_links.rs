@@ -13,8 +13,8 @@ use std::{
 pub(super) struct DocumentLinks {
     sequence: u64,
     visible: Vec<Session>,
-    /// The lines below links in other windows.
-    windows: HashMap<EntityId, TextDecorationCollection>,
+    /// The lines below links in the other editors of a text.
+    others: HashMap<EntityId, TextDecorationCollection>,
 }
 
 struct Session {
@@ -24,8 +24,8 @@ struct Session {
     language: String,
     editor: Entity<EditorState>,
     layer: TextDecorationCollection,
-    /// The editors in other windows with the same text.
-    windows: Vec<EntityId>,
+    /// The other editors with the same text, here and in other windows.
+    others: Vec<EntityId>,
     ranges: Vec<Range<usize>>,
     _timer: Task<()>,
 }
@@ -34,12 +34,12 @@ impl Session {
     fn decorate(
         &mut self,
         ranges: Vec<Range<usize>>,
-        windows: &HashMap<EntityId, TextDecorationCollection>,
+        others: &HashMap<EntityId, TextDecorationCollection>,
         cx: &mut App,
     ) {
         self.ranges = ranges;
         self.layer.set(self.lines(), cx);
-        for layer in self.windows.iter().filter_map(|id| windows.get(id)) {
+        for layer in self.others.iter().filter_map(|id| others.get(id)) {
             layer.set(self.lines(), cx);
         }
     }
@@ -70,14 +70,14 @@ impl Session {
     fn clear(
         &self,
         host: Option<&Host>,
-        windows: &HashMap<EntityId, TextDecorationCollection>,
+        others: &HashMap<EntityId, TextDecorationCollection>,
         cx: &mut App,
     ) {
         if let Some(host) = host {
             host.send(json!({"type":"dismissDocumentLinks","session":self.id,"path":self.path}));
         }
         self.layer.clear(cx);
-        for layer in self.windows.iter().filter_map(|id| windows.get(id)) {
+        for layer in self.others.iter().filter_map(|id| others.get(id)) {
             layer.clear(cx);
         }
     }
@@ -86,7 +86,7 @@ impl Session {
 impl Workbench {
     pub(super) fn refresh_document_links(&mut self, cx: &mut Context<Self>) {
         for s in self.links.visible.drain(..) {
-            s.clear(self.host.as_ref(), &self.links.windows, cx);
+            s.clear(self.host.as_ref(), &self.links.others, cx);
         }
         cx.notify();
     }
@@ -95,8 +95,9 @@ impl Workbench {
         let mut fresh = Vec::new();
         let mut kept = BTreeSet::new();
         let windows = self.window_texts().map(|(doc, _)| doc);
+        let views = self.shown_views().map(|(doc, _)| doc);
         let shown = self.shown_texts().chain(self.compared_on_screen());
-        for doc in shown.chain(windows) {
+        for doc in shown.chain(views).chain(windows) {
             let path = doc.path.as_deref();
             if doc.key().is_none()
                 || self.settings.at(path, "editor.links", doc.language()) == false
@@ -113,7 +114,7 @@ impl Workbench {
             if kept.contains(&session.id) {
                 return true;
             }
-            session.clear(self.host.as_ref(), &self.links.windows, cx);
+            session.clear(self.host.as_ref(), &self.links.others, cx);
             false
         });
         for editor in fresh {
@@ -122,25 +123,30 @@ impl Workbench {
         self.share_links(cx);
     }
 
-    /// Show the links in other windows, too.
+    /// Show the links in the other editors of a text, too.
     fn share_links(&mut self, cx: &mut Context<Self>) {
+        let views = self.linked_views().map(|view| (&view.owner, &view.editor));
+        let views = Vec::from_iter(views.map(|(owner, editor)| (owner.clone(), editor.clone())));
         let inputs = Vec::from_iter(self.detached.inputs().cloned());
         let links = &mut self.links;
-        let is_open = |id: &EntityId| inputs.iter().any(|input| input.entity_id() == *id);
-        links.windows.retain(|id, _| is_open(id));
-        for input in &inputs {
-            links.windows.entry(input.entity_id()).or_insert_with(|| {
-                input.update(cx, |state, cx| {
+        let editors = Vec::from_iter(views.iter().map(|(_, editor)| editor).chain(&inputs));
+        let is_open = |id: &EntityId| editors.iter().any(|editor| editor.entity_id() == *id);
+        links.others.retain(|id, _| is_open(id));
+        for editor in &editors {
+            links.others.entry(editor.entity_id()).or_insert_with(|| {
+                editor.update(cx, |state, cx| {
                     state.create_decorations_collection(vec![], cx)
                 })
             });
         }
         for session in &mut links.visible {
-            let here = self.detached.inputs_of(&session.editor);
+            let here = (views.iter()).filter(|(owner, _)| *owner == session.editor);
+            let here = here.map(|(_, editor)| editor);
+            let here = here.chain(self.detached.inputs_of(&session.editor));
             let here = Vec::from_iter(here.map(Entity::entity_id));
-            if session.windows != here {
-                session.windows = here;
-                session.decorate(session.ranges.clone(), &links.windows, cx);
+            if session.others != here {
+                session.others = here;
+                session.decorate(session.ranges.clone(), &links.others, cx);
             }
         }
     }
@@ -160,7 +166,7 @@ impl Workbench {
                     let ranges = cx.background_spawn(async move { local_ranges(&text) }).await;
                     let _ = owner.update(cx, |wb, cx| {
                         if wb.host.is_none() && let Some(s) = wb.links.visible.iter_mut().find(|s| s.id == id) {
-                            s.decorate(ranges, &wb.links.windows, cx);
+                            s.decorate(ranges, &wb.links.others, cx);
                         }
                     });
                 } else {
@@ -186,7 +192,7 @@ impl Workbench {
                 path,
                 language: doc.language().to_owned(),
                 layer,
-                windows: Vec::new(),
+                others: Vec::new(),
                 ranges: Vec::new(),
                 _timer: timer,
             });
@@ -218,7 +224,7 @@ impl Workbench {
             .into_iter()
             .map(|r| r.start.byte(text)..r.end.byte(text))
             .collect();
-        session.decorate(ranges, &self.links.windows, cx);
+        session.decorate(ranges, &self.links.others, cx);
         // No editor paints the texts of comparisons.
         cx.notify();
     }

@@ -736,8 +736,8 @@ impl Workbench {
             hints::Style::new(get, letters.size.into())
         });
         let style = style.unwrap_or_default();
-        // Other windows have only the texts of hints.
-        if self.detached.source_behind(editor).is_some() {
+        // Second editors of a file have only the texts of hints.
+        if self.source_behind(editor).is_some() {
             return hints.iter_mut().for_each(|hint| style.plain(hint));
         }
         let mut own = vec![];

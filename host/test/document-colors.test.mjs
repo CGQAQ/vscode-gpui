@@ -96,6 +96,18 @@ test('colors in split editors cancel independently on replacement, change or clo
   await h.stop();
 });
 
+test('two editors of a file ask for its colors at the same time', async t => {
+  const { h, doc, request, result, wait } = await setup(t);
+  await wait(1);
+  h.send({ type: 'documentColors', session: 2, path: doc.path, version: 1, view: 7 });
+  assert.deepEqual(await result(2), [orange, blue]);
+  // The first one still waits. Its next question ends the one before.
+  request(3);
+  assert.equal(await h.message(), 'cancelled');
+  assert.deepEqual(await result(3), [orange, blue]);
+  await h.stop();
+});
+
 test('disposing a color provider cancels outstanding requests and leaves the colors of every language', async t => {
   const { h, doc, request, result, wait } = await setup(t);
   await wait(1);

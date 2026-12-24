@@ -3,7 +3,7 @@
 //! focus, while the tab id, selections, decorations and scroll stay in the pane.
 use super::*;
 use editor_layout::Direction;
-use gpui::App;
+use gpui::{App, EntityId};
 use std::ops::Range;
 
 pub(super) struct View {
@@ -143,7 +143,43 @@ pub(super) fn is_split(id: &str) -> bool {
     )
 }
 
+/// Show what is folded in each of two editors of a text in the other one.
+pub(super) fn exchange_folds(a: &Entity<EditorState>, b: &Entity<EditorState>, cx: &mut App) {
+    let [x, y] = [a, b].map(|editor| tracked::Folds::capture(editor.read(cx)));
+    if x == y {
+        return;
+    }
+    for (editor, folds) in [(a, y), (b, x)] {
+        editor.update(cx, |state, cx| {
+            state.unfold_all(cx);
+            folds.restore(state, &document::Tracked::default(), None, cx);
+        });
+    }
+}
+
 impl Workbench {
+    /// The editor whose text this one only shows, in another group, in the
+    /// other half of a tab or in another window.
+    pub(super) fn source_behind(&self, editor: EntityId) -> Option<EntityId> {
+        let mut views = self.linked_views();
+        let view = views.find(|view| view.editor.entity_id() == editor);
+        view.map(|view| view.owner.entity_id())
+            .or_else(|| self.detached.source_behind(editor))
+    }
+
+    /// The views on the screen that only show the text of a document.
+    pub(super) fn shown_views(&self) -> impl Iterator<Item = (&Document, &View)> {
+        let tabs = (0..self.groups.len()).filter_map(|group| self.groups.showing(group));
+        let views = tabs.flat_map(|ix| {
+            let own = match self.tabs.get(ix) {
+                Some(Tab::Linked(view)) => Some(view.as_ref()),
+                _ => None,
+            };
+            own.into_iter().chain(self.mirrored(ix))
+        });
+        views.filter_map(|view| Some((self.text_in(view.owner.entity_id())?, view)))
+    }
+
     pub(super) fn split_editor(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         let focused = self.groups.focused();
         let source = self
@@ -247,6 +283,7 @@ impl Workbench {
             position.clone().restore(&mut state, cx);
             state
         });
+        self.attach_layers(&editor, cx);
         // Its text stays in place when it gets the keyboard.
         let debug_lines = editor.update(cx, |state, cx| {
             state.create_line_decorations_collection(points, cx)
@@ -323,6 +360,8 @@ impl Workbench {
             };
             if let Some((editor, edits, ranges)) = changed {
                 let (text, version) = (doc.text.clone(), doc.version);
+                self.colors_edited(editor.entity_id(), &edits);
+                self.folds_edited(editor.entity_id(), &edits);
                 self.edit_text(&editor, &edits, &text, ranges, tracked::Keep::Top, w, cx);
                 self.decorations.follow(&editor, &edits, version, cx);
             }
@@ -343,6 +382,8 @@ impl Workbench {
         let old = Position::capture(doc.editor.read(cx));
         let next = view.position(cx);
         view.start = old.clone();
+        self.folding.exchange(&doc.editor, &view.editor);
+        exchange_folds(&doc.editor, &view.editor, cx);
         doc.editor.update(cx, |state, cx| next.restore(state, cx));
         view.editor.update(cx, |state, cx| old.restore(state, cx));
         self.decorations

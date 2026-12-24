@@ -254,6 +254,8 @@ impl Workbench {
                 };
                 let old = Position::capture(doc.editor.read(cx));
                 let next = view.position(cx);
+                self.folding.exchange(&doc.editor, &view.editor);
+                linked::exchange_folds(&doc.editor, &view.editor, cx);
                 doc.editor.update(cx, |state, cx| next.restore(state, cx));
                 view.editor.update(cx, |state, cx| old.restore(state, cx));
                 half.second = !half.second;
@@ -349,6 +351,8 @@ impl Workbench {
                     };
                     if let Some((editor, edits, ranges)) = view.follow(doc, cx) {
                         let text = doc.text.clone();
+                        self.colors_edited(editor.entity_id(), &edits);
+                        self.folds_edited(editor.entity_id(), &edits);
                         let keep = tracked::Keep::Top;
                         self.edit_text(&editor, &edits, &text, ranges, keep, w, cx);
                     }

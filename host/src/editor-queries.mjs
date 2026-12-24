@@ -2,8 +2,8 @@ import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 
 // Each display layer has an independent request per file. Moving the caret or
 // changing focus between split editors must leave both requests alive.
-// An editor in another window passes its number as `view`, because the main
-// window can ask about the same file.
+// Several editors of a file, in groups or windows, can ask at the same time.
+// Each passes its number as `view`.
 export function editorQueries(docs, send) {
   const pending = new Map();
 

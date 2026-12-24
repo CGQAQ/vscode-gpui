@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.616.0
+
+A file that is open in two groups keeps its colors, inlay hints, links, color boxes and folding ranges in both of them, also after an edit. Before, the group without the focus lost them. The same goes for the halves of **Split Editor in Group**.
+
+Each editor of a file folds its own lines, also in another window.
+
 ## 0.615.0
 
 Pictures, sounds, videos, PDF files, comparisons of pictures, the settings, keyboard shortcuts, profiles, pages about extensions and tools for developers can go to a window of their own: **Move into New Window**, **Copy into New Window**, or drag the tab out.

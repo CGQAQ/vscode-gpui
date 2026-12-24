@@ -63,6 +63,16 @@ impl Store {
         }
     }
 
+    /// Each of two editors gets the parts of the other one.
+    pub fn exchange(&mut self, a: &Entity<EditorState>, b: &Entity<EditorState>) {
+        let [x, y] = [a, b].map(|editor| self.0.remove(&editor.entity_id()));
+        for (editor, parts) in [(a, y), (b, x)] {
+            if let Some((_, parts)) = parts {
+                (self.0).insert(editor.entity_id(), (editor.downgrade(), parts));
+            }
+        }
+    }
+
     pub fn follow(&mut self, editor: EntityId, edits: &Tracked) {
         if let Some((_, own)) = self.0.get_mut(&editor) {
             for (start, end) in own {

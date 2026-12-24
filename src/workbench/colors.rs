@@ -193,9 +193,16 @@ fn in_order(mut edits: Vec<(Range<usize>, String)>) -> Option<Vec<(Range<usize>,
 }
 
 impl Workbench {
-    fn colored(&self, editor: EntityId) -> Option<&Document> {
-        let mut docs = self.tabs.iter().filter_map(Tab::doc);
-        docs.find(|doc| doc.editor.entity_id() == editor)
+    /// The text of an editor that can have boxes, and this editor.
+    pub(super) fn colored(&self, editor: EntityId) -> Option<(&Document, &Entity<EditorState>)> {
+        let docs = || self.tabs.iter().filter_map(Tab::doc);
+        if let Some(doc) = docs().find(|doc| doc.editor.entity_id() == editor) {
+            return Some((doc, &doc.editor));
+        }
+        let mut views = self.linked_views();
+        let view = views.find(|view| view.editor.entity_id() == editor)?;
+        let doc = docs().find(|doc| doc.editor == view.owner)?;
+        Some((doc, &view.editor))
     }
 
     pub(super) fn refresh_colors(&mut self, enabled: bool, cx: &mut Context<Self>) {
@@ -214,10 +221,11 @@ impl Workbench {
         found: Vec<Found>,
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = self.colored(editor).filter(|doc| doc.version == version) else {
+        let shown = self.colored(editor);
+        let Some((_, editor)) = shown.filter(|(doc, _)| doc.version == version) else {
             return;
         };
-        let editor = doc.editor.clone();
+        let editor = editor.clone();
         let text = editor.read(cx).text();
         let swatches = found
             .into_iter()
@@ -230,14 +238,8 @@ impl Workbench {
             .collect();
         let id = editor.entity_id();
         if !self.colors.files.contains_key(&id) {
-            let open = |id: &EntityId| {
-                self.tabs
-                    .iter()
-                    .filter_map(Tab::doc)
-                    .any(|doc| doc.editor.entity_id() == *id)
-            };
             let gone: Vec<_> = (self.colors.files.keys().copied())
-                .filter(|id| !open(id))
+                .filter(|id| self.colored(*id).is_none())
                 .collect();
             for id in gone {
                 self.colors.files.remove(&id);
@@ -264,10 +266,10 @@ impl Workbench {
 
     /// How many spaces are as wide as a box.
     pub(super) fn swatch_spaces(&self, editor: EntityId, w: &Window, cx: &App) -> usize {
-        let Some(doc) = self.colored(editor) else {
+        let Some((doc, editor)) = self.colored(editor) else {
             return 0;
         };
-        let (_, letters) = self.look_of(&doc.editor, doc.path.as_deref(), doc.language(), cx);
+        let (_, letters) = self.look_of(editor, doc.path.as_deref(), doc.language(), cx);
         let space = letters.width(' ', w).max(gpui::px(1.));
         (letters.size * ROOM / space).round().max(1.) as usize
     }
@@ -281,7 +283,7 @@ impl Workbench {
     ) -> Vec<InlayHint> {
         let Some(text) = self
             .colored(editor)
-            .map(|doc| doc.editor.read(cx).text().clone())
+            .map(|(_, editor)| editor.read(cx).text().clone())
         else {
             return vec![];
         };
@@ -319,7 +321,7 @@ impl Workbench {
     /// Whether the mouse opens the picker by resting on a color, and by a click
     /// on its box.
     fn color_triggers(&self, editor: EntityId) -> (bool, bool) {
-        let Some(doc) = self.colored(editor) else {
+        let Some((doc, _)) = self.colored(editor) else {
             return (false, false);
         };
         let key = "editor.colorDecoratorsActivatedOn";
@@ -428,7 +430,7 @@ impl Workbench {
             "range":{"start":start,"end":end},
             "color":[color.red, color.green, color.blue, color.alpha],
         });
-        if let Some(doc) = self.colored(state.editor.entity_id()) {
+        if let Some((doc, _)) = self.colored(state.editor.entity_id()) {
             (event["path"], event["version"]) = (json!(doc.path), json!(doc.version));
         }
         event["id"] = json!(self.next_color_question(asked));

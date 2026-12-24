@@ -477,6 +477,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = multi_diff_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SECOND_EDITOR_PROBE").is_some() {
+        let launch = second_editor_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_WINDOW_TEXTS_PROBE").is_some() {
         let launch = window_texts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2620,6 +2624,8 @@ mod search_editor_options_probe;
 mod search_editor_probe;
 #[path = "smoke/search_view.rs"]
 mod search_view;
+#[path = "smoke/second_editor.rs"]
+mod second_editor_probe;
 #[path = "smoke/selecting.rs"]
 mod selecting_probe;
 #[path = "smoke/settings_commands.rs"]
@@ -3466,6 +3472,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISON_SCOPES_PROBE").is_some() {
         comparison_scopes_probe::exercise(handle, &view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SECOND_EDITOR_PROBE").is_some() {
+        second_editor_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WINDOW_TEXTS_PROBE").is_some() {

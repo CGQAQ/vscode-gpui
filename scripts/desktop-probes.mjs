@@ -492,6 +492,8 @@ export const probes = [
     'Verified a comparison that hides unchanged lines with an editor on its modified side: typing, arrow keys, the controls, Undo, Find, wrapped lines, one column and the setting.'],
   ['editor', 'COMPARISON_SCOPES', 'smoke/comparison_scopes.rs',
     'Verified the modified side of a comparison: the enclosing lines stay at the top with their numbers, and a drag over line numbers selects lines.'],
+  ['editor', 'SECOND_EDITOR', 'smoke/second_editor.rs',
+    'Verified colors, hints, links, color boxes and folds of extensions in both editors of a file: in two groups, after an edit, with another focus, in halves of a tab and in another window.'],
   ['editor', 'WINDOW_TEXTS', 'smoke/window_texts.rs',
     'Verified language features in separate windows: hints, links, changed lines, hovers with problems, and places in the same and in other files.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',

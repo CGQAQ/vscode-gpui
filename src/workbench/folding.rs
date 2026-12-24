@@ -24,6 +24,13 @@ pub(super) struct Folding {
     own: own::Store,
 }
 
+impl Folding {
+    /// Two editors of a text swap their places.
+    pub(super) fn exchange(&mut self, a: &Entity<EditorState>, b: &Entity<EditorState>) {
+        self.own.exchange(a, b);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 struct Options {
     enabled: bool,
@@ -68,15 +75,21 @@ struct Session {
 }
 
 impl Session {
-    fn matches(&self, doc: &Document) -> bool {
-        self.editor == doc.editor
+    /// Whether it is about this text in this editor.
+    fn matches(&self, doc: &Document, editor: &Entity<EditorState>) -> bool {
+        self.editor == *editor
             && self.path.as_deref() == doc.key()
             && self.version == doc.version
             && self.language == doc.language()
     }
 
-    fn is_for(&self, doc: &Document, options: Options, rules: &Rules) -> bool {
-        self.options == options && self.rules == *rules && self.matches(doc)
+    fn is_for(
+        &self,
+        (doc, editor): (&Document, &Entity<EditorState>),
+        options: Options,
+        rules: &Rules,
+    ) -> bool {
+        self.options == options && self.rules == *rules && self.matches(doc, editor)
     }
 
     fn is_local(&self) -> bool {
@@ -106,7 +119,7 @@ impl Session {
 }
 
 /// What can be folded, as far as that is not up to the syntax alone.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Source {
     ranges: Option<Rc<Ranges>>,
     own: Vec<own::Lines>,
@@ -279,11 +292,18 @@ impl Workbench {
     }
 
     pub(super) fn sync_folding(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let docs = (0..self.groups.len())
-            .filter_map(|group| {
-                let tab = self.tabs.get(self.groups.selected(group)?)?;
-                // Notebooks fold whole cells.
-                let doc = tab.open_text().filter(|_| tab.editor().is_some())?;
+        let mut folding = std::mem::take(&mut self.folding);
+        let texts = (0..self.groups.len()).filter_map(|group| {
+            let tab = self.tabs.get(self.groups.selected(group)?)?;
+            // Notebooks fold whole cells.
+            let doc = tab.open_text().filter(|_| tab.editor().is_some())?;
+            Some((doc, &doc.editor))
+        });
+        let views = self.shown_views().map(|(doc, view)| (doc, &view.editor));
+        let windows = self.window_texts();
+        let windows = windows.filter(|(doc, editor)| editor.read(cx).text() == doc.text.as_ref());
+        let docs = (texts.chain(views).chain(windows))
+            .map(|(doc, editor)| {
                 let mut options = Options::for_doc(doc, &self.settings);
                 // Its lines stay next to those of the other editors.
                 let key = doc.editor.entity_id().as_u64();
@@ -296,36 +316,36 @@ impl Workbench {
                     comment: comment.map(|[start, _]| start.clone()),
                     ..self.language_rules.folding(language)
                 };
-                Some((doc, options, rules))
+                (doc, editor.clone(), options, rules)
             })
             .collect::<Vec<_>>();
-        self.folding.visible.retain(|s| {
+        folding.visible.retain(|s| {
             if docs
                 .iter()
-                .any(|(doc, options, rules)| s.is_for(doc, *options, rules))
+                .any(|(doc, editor, options, rules)| s.is_for((doc, editor), *options, rules))
             {
                 return true;
             }
             s.cancel(self.host.as_ref());
-            if docs.iter().any(|(doc, ..)| s.matches(doc)) {
+            if docs.iter().any(|(doc, editor, ..)| s.matches(doc, editor)) {
                 s.editor.update(cx, |state, cx| state.refresh(cx));
             }
             false
         });
 
-        let earlier = std::mem::take(&mut self.folding.earlier);
-        for (doc, options, rules) in docs {
-            if let Some(session) = self.folding.visible.iter().find(|s| s.matches(doc)) {
-                session.enforce(&self.folding.own, cx);
+        let earlier = std::mem::take(&mut folding.earlier);
+        for (doc, editor, options, rules) in docs {
+            let mut visible = folding.visible.iter();
+            if let Some(session) = visible.find(|s| s.matches(doc, &editor)) {
+                session.enforce(&folding.own, cx);
                 continue;
             }
-            self.folding.sequence += 1;
-            let id = self.folding.sequence;
-            doc.editor
-                .update(cx, |s, cx| s.set_folding(options.enabled, w, cx));
+            folding.sequence += 1;
+            let id = folding.sequence;
+            editor.update(cx, |s, cx| s.set_folding(options.enabled, w, cx));
             let provider = options.enabled
                 && !options.indent
-                && self.folding.providers
+                && folding.providers
                 && self.host.is_some()
                 && doc.key().is_some();
             let local = options.enabled && is_local(doc.language(), options);
@@ -354,21 +374,23 @@ impl Workbench {
                 })
             });
             let mut earlier = earlier.iter();
-            let earlier = earlier.find(|s| s.is_for(doc, options, &rules));
-            self.folding.visible.push(Session {
+            let earlier = earlier.find(|s| s.is_for((doc, &editor), options, &rules));
+            let ranges = earlier.and_then(|session| session.ranges.clone());
+            folding.visible.push(Session {
                 id,
-                editor: doc.editor.clone(),
+                editor,
                 version: doc.version,
                 language: doc.language().to_owned(),
                 path: doc.key().map(Path::to_owned),
                 options,
                 rules,
                 _timer: timer,
-                ranges: earlier.and_then(|session| session.ranges.clone()),
+                ranges,
                 pending: provider,
                 queued: None,
             });
         }
+        self.folding = folding;
     }
 
     pub(super) fn receive_folding(
@@ -379,23 +401,29 @@ impl Workbench {
         items: Option<Vec<host::FoldingRange>>,
         cx: &mut Context<Self>,
     ) {
-        let Some(ix) = self.key_index(path) else {
+        let mut visible = self.folding.visible.iter();
+        let Some(session) = visible.find(|s| s.id == id && s.version == version) else {
             return;
         };
-        let Some(doc) = self.tabs[ix].open_text() else {
+        let editor = session.editor.clone();
+        let source = self.source_behind(editor.entity_id());
+        let source = source.unwrap_or(editor.entity_id());
+        let mut tabs = self.tabs.iter().enumerate();
+        let text = tabs.find_map(|(ix, tab)| {
+            let doc = tab.open_text()?;
+            (doc.editor.entity_id() == source).then_some((ix, doc))
+        });
+        let Some((ix, doc)) = text.filter(|(_, doc)| doc.key() == Some(path)) else {
             return;
         };
-        let Some(session) = self
-            .folding
-            .visible
-            .iter_mut()
-            .find(|s| s.id == id && s.version == version && s.matches(doc))
-        else {
+        let mut visible = self.folding.visible.iter_mut();
+        let session = visible.find(|s| s.id == id && s.matches(doc, &editor));
+        let Some(session) = session else {
             return;
         };
         session.pending = false;
         if let Some(items) = items {
-            let count = doc.editor.read(cx).text().lines_len();
+            let count = editor.read(cx).text().lines_len();
             let ranges = Ranges::from_host(items, count, session.options.limit);
             session.ranges = Some(Rc::new(ranges));
             session.enforce(&self.folding.own, cx);
@@ -404,12 +432,12 @@ impl Workbench {
                 "editor.foldingImportsByDefault",
                 doc.language(),
             );
-            if wanted == true && !self.folding.imports.contains(&doc.editor.entity_id()) {
+            if wanted == true && !self.folding.imports.contains(&editor.entity_id()) {
                 let ranges = session.ranges.as_ref().unwrap();
-                let imports = ranges.imports(doc.editor.read(cx));
+                let imports = ranges.imports(editor.read(cx));
                 if !imports.is_empty() {
-                    self.folding.imports.insert(doc.editor.entity_id());
-                    doc.editor.update(cx, |state, cx| {
+                    self.folding.imports.insert(editor.entity_id());
+                    editor.update(cx, |state, cx| {
                         for line in imports {
                             state.set_folded(line, true, cx);
                         }
@@ -418,10 +446,11 @@ impl Workbench {
             }
         } else if !session.is_local() && session.ranges.take().is_some() {
             // The provider is gone. The syntax decides again.
-            doc.editor.update(cx, |state, cx| state.refresh(cx));
+            editor.update(cx, |state, cx| state.refresh(cx));
         }
         if let Some((command, selection)) = session.queued.take()
             && ix == self.active
+            && editor == doc.editor
             && selection == doc.current_selection(cx)
         {
             session.run(&command, doc, &self.folding.own, cx);
@@ -605,7 +634,7 @@ impl Workbench {
             .folding
             .visible
             .iter_mut()
-            .find(|s| s.matches(doc) && s.options.enabled)
+            .find(|s| s.matches(doc, &doc.editor) && s.options.enabled)
         else {
             return;
         };

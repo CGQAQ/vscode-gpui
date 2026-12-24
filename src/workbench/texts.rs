@@ -223,8 +223,7 @@ impl Workbench {
 
     /// The open text that this editor shows, here or in another window.
     pub(super) fn text_behind(&self, editor: gpui::EntityId) -> Option<&Document> {
-        let source = self.detached.source_behind(editor);
-        self.text_in(source.unwrap_or(editor))
+        self.text_in(self.source_behind(editor).unwrap_or(editor))
     }
 
     /// The texts on the screen, one of each group or several of a notebook.

@@ -88,7 +88,7 @@ A file that you close and open again shows the same lines, with the same selecti
 
 **View: Split Editor in Group** shows a file twice in one tab, so that you can read one part while you change another. The keys are Ctrl+K Ctrl+Shift+\\, or Cmd+K Cmd+Shift+\\ on macOS. The same keys put the halves together again, and the part that you used last stays.
 
-Both halves have the same text and the same undo steps. Each has its own cursor and scrolls by itself. Click a half to use it, or use **Focus First Side in Active Editor**, **Focus Second Side in Active Editor** and **Focus Other Side in Active Editor**.
+Both halves have the same text and the same undo steps. Each has its own cursor and folded lines, and scrolls by itself. Click a half to use it, or use **Focus First Side in Active Editor**, **Focus Second Side in Active Editor** and **Focus Other Side in Active Editor**.
 
 Drag the line between the halves to resize them, and double-click it to make them equal. **Toggle Layout of Split Editor in Group** puts them one above the other, as does `vertical` in `workbench.editor.splitInGroupLayout`. The halves are still there after a restart.
 

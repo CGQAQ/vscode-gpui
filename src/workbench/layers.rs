@@ -38,7 +38,8 @@ pub(super) struct Queries<T> {
     known: HashMap<Asker, (About, T)>,
 }
 
-/// A file, and which editor asks if it is in another window.
+/// A file and one of its editors. They can change places while a question is
+/// open, so none of them is the first. A question apart has no editor.
 type Asker = (PathBuf, Option<EntityId>);
 
 pub(super) struct Layers {
@@ -162,8 +163,7 @@ impl DocumentColorProvider for Provider {
     ) -> Task<anyhow::Result<Vec<ColorInformation>>> {
         let (owner, editor) = (self.owner.clone(), self.editor);
         let version = owner.update(cx, |wb, _| {
-            let mut docs = wb.tabs.iter().filter_map(Tab::doc);
-            let doc = docs.find(|doc| doc.editor.entity_id() == editor)?;
+            let (doc, _) = wb.colored(editor)?;
             (!wb.colors.knows(editor, doc.version)).then_some(doc.version)
         });
         let Ok(Some(version)) = version else {
@@ -252,6 +252,7 @@ impl Workbench {
         range: Option<(Pos, Pos)>,
         apart: bool,
     ) -> Option<async_channel::Receiver<T>> {
+        let shown = self.source_behind(editor).unwrap_or(editor);
         let host = self.host.as_ref()?;
         let pressed = self.layers.shows_other_hints;
         let queries = layer(&mut self.layers);
@@ -259,18 +260,11 @@ impl Workbench {
             return None;
         }
         // Not a method, which would borrow the queries too.
-        let source = self.detached.source_behind(editor);
-        let shown = source.unwrap_or(editor);
         let mut texts = self.tabs.iter().flat_map(Tab::texts);
         let doc = texts.find(|doc| doc.editor.entity_id() == shown)?;
         let path = doc.key()?;
         let version = doc.version;
-        let who = if apart {
-            Some(shown)
-        } else {
-            source.map(|_| editor)
-        };
-        let asker = (path.to_owned(), who);
+        let asker = (path.to_owned(), (!apart).then_some(editor));
         queries.dismiss(|other| *other == asker, Some(host));
         queries.sequence += 1;
         let session = queries.sequence;
@@ -300,7 +294,7 @@ impl Workbench {
         if about.pressed {
             event["pressed"] = json!(true);
         }
-        if source.is_some() {
+        if !apart {
             event["view"] = json!(editor.as_u64());
         }
         queries
@@ -355,8 +349,9 @@ impl Workbench {
         {
             doc.editor.update(cx, |state, cx| state.refresh(cx));
         }
-        for input in self.detached.inputs() {
-            input.update(cx, |state, cx| state.refresh(cx));
+        let views = self.linked_views().map(|view| &view.editor);
+        for editor in views.chain(self.detached.inputs()) {
+            editor.update(cx, |state, cx| state.refresh(cx));
         }
     }
 
