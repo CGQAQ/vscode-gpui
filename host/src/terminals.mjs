@@ -392,6 +392,8 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       // Mark just this launch for reveal, even if another terminal opens concurrently.
       await api.$createContributedProfileTerminal(profile.id, { location });
     },
+    /** The number of a terminal for extensions. */
+    number: ({ id, own }) => (own ? shells : entries).get(id)?.id,
     async handle(event) {
       const { op, text, columns, rows } = event;
       const term = event.own ? shells.get(event.id) : entries.get(event.id);

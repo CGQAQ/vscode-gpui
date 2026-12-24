@@ -44,6 +44,9 @@
         { "command": "rows.tell", "group": "inline", "when": "scmProvider == git && scmResourceGroup == index" },
         { "command": "rows.tell", "group": "inline", "when": "scmResourceGroup == changed" }
       ],
+      "terminal/context": [{ "command": "rows.tell", "when": "terminalCount == 2" }],
+      "terminal/title/context": [{ "command": "rows.tell", "when": "terminalProcessSupported" }],
+      "extension/context": [{ "command": "rows.tell", "when": "extensionStatus == installed && extensionHasCommands" }],
       "scm/change/title": [{ "command": "rows.tell", "when": "originalResourceScheme == rows" }]
     }
   }

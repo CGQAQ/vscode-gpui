@@ -1,7 +1,7 @@
 //! Commands that change installed extensions or copy something about them,
 //! and the menu of their rows.
 use super::*;
-use crate::document::Stamp;
+use crate::{document::Stamp, workbench::menus::MenuSpot};
 
 pub(in crate::workbench) const ENABLE_ALL: &str = "workbench.extensions.action.enableAll";
 pub(in crate::workbench) const ENABLE_HERE: &str = "workbench.extensions.action.enableAllWorkspace";
@@ -420,7 +420,38 @@ impl Workbench {
         for (command, title) in advice {
             menu = menu.menu(title, action(Step::Recommend(command)));
         }
-        menu_key::show(id, menu, position, w, cx);
+        let spot = MenuSpot::new("extension/context", Some(0), self.extension_target(id));
+        self.ask_and_show(id, menu, spot, position, w, cx);
+    }
+
+    /// What conditions of other extensions can ask about this one.
+    fn extension_target(&self, id: &str) -> Value {
+        let (local, listing) = (self.local_info(id), self.listing(id));
+        let installed = self.is_installed(id) || self.is_loaded(id) || self.is_builtin(id);
+        let busy =
+            (self.gallery.installing.as_deref()).is_some_and(|it| it.eq_ignore_ascii_case(id));
+        let status = match installed {
+            true => "installed",
+            false if busy => "installing",
+            false => "uninstalled",
+        };
+        let mut clients = self.accounts.now.clients.iter();
+        let version = (local.map(|ext| &ext.version)).or(listing.map(|item| &item.version));
+        json!({
+            "id":local.map_or(id, |ext| &ext.id), "version":version, "link":self.extension_link(id),
+            "contributes":local.map(|ext| &ext.contributes[..]).unwrap_or_default(),
+            "known":{
+                "extensionStatus":status, "isBuiltinExtension":self.is_builtin(id),
+                "isGalleryExtension":self.extension_link(id).is_some(),
+                "isExtensionEnabled":installed && self.disabled_reason(id).is_none(),
+                "isApplicationScopedExtension":self.is_everywhere(id),
+                "isExtensionPinned":self.gallery.channels.pinned(id),
+                "installedExtensionIsOptedToPreRelease":self.gallery.channels.previews(id),
+                "galleryExtensionIsPreReleaseVersion":listing.is_some_and(|item| item.pre_release),
+                "isExtensionRecommended":self.recommended_because(id).is_some(),
+                "extensionHasAccountPreferences":clients.any(|it| it.eq_ignore_ascii_case(id)),
+            }
+        })
     }
 
     pub(in crate::workbench) fn extension_row_action(

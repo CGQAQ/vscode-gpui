@@ -737,6 +737,7 @@ impl Workbench {
                 }
             }
             Event::RowMenus { place, menus } => self.contributions.spots.set(place, menus),
+            Event::RowMenu { id, items } => self.spot_reply(id, items, window, cx),
             Event::ScmMenus { handle, actions } => {
                 if let Some(entry) = self.scm.entries.get_mut(&handle) {
                     entry.model.actions = actions;

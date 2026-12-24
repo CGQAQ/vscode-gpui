@@ -2015,6 +2015,11 @@ pub enum Event {
         place: String,
         menus: Vec<Vec<MenuEntry>>,
     },
+    /// The answer for one of these menus that is about to open.
+    RowMenu {
+        id: u64,
+        items: Vec<MenuEntry>,
+    },
     ScmMenus {
         handle: usize,
         actions: Vec<Vec<MenuEntry>>,

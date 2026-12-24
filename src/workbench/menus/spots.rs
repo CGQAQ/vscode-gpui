@@ -30,12 +30,27 @@ impl MenuSpot {
     }
 }
 
+/// A menu that opens once the host has said what extensions add to it.
+pub(super) struct Waiting {
+    id: u64,
+    about: String,
+    menu: NativeMenu,
+    spot: MenuSpot,
+    at: gpui::Point<gpui::Pixels>,
+    _late: Task<()>,
+}
+
 #[derive(Default)]
 pub(in crate::workbench) struct Spots(std::collections::HashMap<String, Vec<Vec<MenuEntry>>>);
 
 impl Spots {
     pub(in crate::workbench) fn set(&mut self, place: String, menus: Vec<Vec<MenuEntry>>) {
         self.0.insert(place, menus);
+    }
+
+    /// Whether an extension has something in this place.
+    fn uses(&self, place: &str) -> bool {
+        self.0.contains_key(place)
     }
 
     fn get(&self, spot: &MenuSpot) -> &[MenuEntry] {
@@ -86,6 +101,57 @@ impl Workbench {
             };
             (item.title.clone(), Box::new(command))
         })
+    }
+
+    /// Opens a menu in a place whose rows only the window knows.
+    pub(in crate::workbench) fn ask_and_show(
+        &mut self,
+        about: &str,
+        menu: NativeMenu,
+        spot: MenuSpot,
+        at: gpui::Point<gpui::Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.contributions.spots.uses(spot.place) {
+            return menu_key::show(about, menu, at, w, cx);
+        }
+        self.contributions.sequence += 1;
+        let id = self.contributions.sequence;
+        self.send(json!({
+            "type":"rowMenu", "id":id, "place":spot.place, "target":spot.target
+        }));
+        // If the host is busy, the menu still opens promptly.
+        let late = cx.spawn_in(w, async move |this, cx| {
+            let time = Duration::from_millis(400);
+            cx.background_executor().timer(time).await;
+            let _ = this.update_here(cx, |app, w, cx| app.spot_reply(id, vec![], w, cx));
+        });
+        self.contributions.waiting = Some(Waiting {
+            id,
+            about: about.to_owned(),
+            menu,
+            spot,
+            at,
+            _late: late,
+        });
+    }
+
+    pub(in crate::workbench) fn spot_reply(
+        &mut self,
+        id: u64,
+        items: Vec<MenuEntry>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let waiting = &mut self.contributions.waiting;
+        let Some(asked) = waiting.take_if(|asked| asked.id == id) else {
+            return;
+        };
+        let place = asked.spot.place.to_owned();
+        self.contributions.spots.set(place, vec![items]);
+        let menu = self.spot_menu(asked.menu, &asked.spot);
+        menu_key::show(&asked.about, menu, asked.at, w, cx);
     }
 
     /// The buttons that extensions add to a row. If the row doesn't show them

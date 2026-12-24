@@ -720,8 +720,7 @@ impl Workbench {
                     }
                     w.focus(&app.terminals.list.focus, cx);
                     cx.notify();
-                    let menu = app.terminal_tab_menu(id, cx);
-                    menu_key::show("terminal-tab", menu, event.position, w, cx);
+                    app.show_terminal_menu(id, true, event.position, w, cx);
                 }),
             )
     }
@@ -787,7 +786,7 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(move |app, event: &MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    app.terminal_tab_menu(id, cx).show(event.position, w, cx);
+                    app.show_terminal_menu(id, true, event.position, w, cx);
                 }),
             )
     }
@@ -831,7 +830,7 @@ impl Workbench {
                     MouseButton::Right,
                     cx.listener(move |app, event: &MouseDownEvent, w, cx| {
                         cx.stop_propagation();
-                        app.terminal_tab_menu(id, cx).show(event.position, w, cx);
+                        app.show_terminal_menu(id, true, event.position, w, cx);
                     }),
                 )
         });

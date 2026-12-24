@@ -201,6 +201,7 @@ pub(super) struct Contributions {
     places: Option<Value>,
     /// The command that somebody chose last to run a file.
     last_run: Option<String>,
+    waiting: Option<spots::Waiting>,
     #[cfg(feature = "smoke")]
     pub(super) shown: Option<page::Shown>,
     sequence: u64,
@@ -429,6 +430,7 @@ impl Contributions {
             line: None,
             places: None,
             last_run: None,
+            waiting: None,
             #[cfg(feature = "smoke")]
             shown: None,
             sequence: 0,

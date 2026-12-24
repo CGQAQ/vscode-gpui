@@ -1,7 +1,8 @@
 //! What a terminal cannot do without the workbench: its menu, a setting that
 //! a question changes, and the bell beside its name.
 use super::*;
-use crate::terminal::Wish;
+use crate::{terminal::Wish, workbench::menus::MenuSpot};
+use gpui::{Pixels, Point};
 
 impl Workbench {
     pub(super) fn serve_terminal(
@@ -11,7 +12,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> gpui::Subscription {
         self.hear_terminal(id, term, cx, move |app, wish, w, cx| match wish {
-            Wish::Menu(at) => menu_key::show("terminal", app.terminal_menu(id, cx), *at, w, cx),
+            Wish::Menu(at) => app.show_terminal_menu(id, false, *at, w, cx),
             Wish::NoWarning => {
                 let key = "terminal.integrated.enableMultiLinePasteWarning";
                 if let Err(error) = app.write_preference(false, key, json!("never"), cx) {
@@ -33,6 +34,43 @@ impl Workbench {
             Wish::Open(target) => app.open_link_target(id, target.clone(), w, cx),
             Wish::Note(note) => app.terminal_note(id, note, w, cx),
         })
+    }
+
+    /// The menu of a terminal or of its tab, with what extensions add.
+    pub(super) fn show_terminal_menu(
+        &mut self,
+        id: Id,
+        tab: bool,
+        at: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (about, menu, place, mut all) = match tab {
+            true => (
+                "terminal-tab",
+                self.terminal_tab_menu(id, cx),
+                "terminal/title/context",
+                self.terminals_with(id),
+            ),
+            false => (
+                "terminal",
+                self.terminal_menu(id, cx),
+                "terminal/context",
+                vec![id],
+            ),
+        };
+        // The one under the pointer is the first.
+        all.sort_by_key(|other| *other != id);
+        let all = all.into_iter().filter_map(Id::address);
+        let all: Vec<_> = all.map(|(id, own)| json!({"id":id, "own":own})).collect();
+        let keys = self.terminal_keys(w, cx);
+        let known = keys.all().iter().map(|(name, value)| {
+            let value = serde_json::from_str(value).unwrap_or_else(|_| json!(value));
+            ((*name).to_owned(), value)
+        });
+        let known: serde_json::Map<String, Value> = known.collect();
+        let spot = MenuSpot::new(place, Some(0), json!({"terminals":all, "known":known}));
+        self.ask_and_show(about, menu, spot, at, w, cx);
     }
 
     fn ring(&mut self, id: Id, cx: &mut Context<Self>) {

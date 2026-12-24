@@ -49,6 +49,11 @@ export function createPlaceMenus({ menus, send, execute }) {
   return {
     add,
     refresh() { for (const place of places.values()) place.refresh(); },
+    /** The menu of one row, for places where the window asks as it opens. */
+    async ask({ id, place, target }) {
+      const found = await places.get(place)?.find(target ?? {});
+      send({ type: 'rowMenu', id, items: found ? menus.place(place, found.values) : [] });
+    },
     /** A menu can stay open while its row or a condition changes. */
     async run({ place, command, target }) {
       const found = await places.get(place)?.find(target ?? {});

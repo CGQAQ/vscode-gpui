@@ -6,6 +6,7 @@ const file = Uri.joinPath(folder, 'test.js');
 /** The arguments of a command, with the names of what stands for something. */
 function plain(value) {
   if (value instanceof Uri) return value.scheme + ':' + value.path.split('/').pop();
+  if (value?.sendText) return { terminal: value.name };
   if (value?.uri && value.children) return { test: value.id, parent: value.parent?.id };
   if (value?.resourceUri) return { resource: plain(value.resourceUri) };
   if (value?.createResourceGroup) return { provider: value.id };

@@ -18,7 +18,7 @@ pub(super) struct Told {
 impl Id {
     /// The number of a terminal, and whether it is a shell of the window and
     /// not a terminal of an extension. The debugger keeps its own to itself.
-    fn address(self) -> Option<(u64, bool)> {
+    pub(super) fn address(self) -> Option<(u64, bool)> {
         match self {
             Self::Extension(id) => Some((id, false)),
             Self::Shell(id) => Some((id, true)),

@@ -285,7 +285,37 @@ pub(super) async fn exercise(
     assert!(items.iter().all(|item| item.0 != "Tell"));
     key(cx, "shift-f5");
     wait_for!(|app: &Workbench, _: &App| app.debug.status == host::debug::Status::Idle);
+
+    // Terminals and their tabs, which only the window knows.
+    view.update(cx, |app, cx| {
+        let name = "terminal.integrated.rightClickBehavior";
+        app.write_preference(false, name, json!("default"), cx)
+            .unwrap();
+        app.apply_settings(cx);
+    });
+    for count in 1..=2 {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd("terminalNew"), w, cx))
+            .unwrap();
+        wait_for!(move |app: &Workbench, _: &App| app.terminal_names().len() == count);
+        if count == 1 {
+            let items = menu!("terminal", 500., 650.);
+            assert!(items.iter().all(|item| item.0 != "Tell"));
+        }
+    }
+    let said = chosen!("terminal", 500., 650.);
+    assert!(said[0]["terminal"].is_string(), "{said}");
+    let said = chosen!("terminal-tab", 1100., 540.);
+    assert_eq!(said[1], json!([said[0]]));
+    draw(cx, "menu-places-terminals");
+
+    // The menu of an extension.
+    press(cx, (22., 250.), MouseButton::Left);
+    wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+    draw(cx, "menu-places-extensions");
+    let said = chosen!("test.row-menus", 150., 415.);
+    assert_eq!(said[0], "test.row-menus");
     println!(
-        "Verified what extensions add to rows of Git, of a source control, of tests with results and messages, and of the debugger with its toolbar."
+        "Verified what extensions add to rows of Git, of a source control, of tests with results and messages, of the debugger with its toolbar, of terminals and of extensions."
     );
 }

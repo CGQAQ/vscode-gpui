@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.623.0
+
+**Menus of extensions in the Extensions view**: extensions can add commands to the menu of an extension, in the list and on its page (`extension/context`).
+
+**Menus of extensions in terminals**: extensions can add commands to the context menu of a terminal and to that of its tab (`terminal/context`, `terminal/title/context`). With several chosen tabs, a command gets all of them.
+
 ## 0.622.0
 
 **Notebooks in the file system of an extension**: an extension that has files of its own, for example on a server, can open notebooks from there. They run and save like files on your disk, and changes that aren't saved come back after a restart. If somebody else changed the notebook in the meantime, saving asks first.

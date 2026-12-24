@@ -97,11 +97,13 @@ import { createNotebooks } from './notebooks.mjs';
 import { isCell } from './cell-texts.mjs';
 import { isUntitled, keyOf } from './texts.mjs';
 import { createTerminals } from './terminals.mjs';
+import { terminalRows } from './terminal-rows.mjs';
 import { createLanguageSyntax } from './comments.mjs';
 import { createLanguageLookup } from './language-lookup.mjs';
 import { createReviewComments } from './review-comments.mjs';
 import { RUN, runCommands } from './run-commands.mjs';
 import { createGitExtension } from './git-extension.mjs';
+import { extensionRows } from './extension-rows.mjs';
 import { gitRows } from './git-rows.mjs';
 import { createInputResolver, lastAnswers } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
@@ -325,6 +327,7 @@ const menus = createMenus({
 });
 const rowPlaces = createPlaceMenus({ menus, send, execute: (...args) => execute(...args) });
 gitRows(rowPlaces);
+extensionRows(rowPlaces, init.extensions.allExtensions);
 const schemas = createSchemas({
   ...schemaSources, menuKeys: menus.contextKeys, commandIds: () => services.MainThreadCommands.$getCommands(),
   async parts(keys) {
@@ -363,6 +366,7 @@ const terminals = createTerminals({
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
   report, activate, request, extensions: starters, storage,
 });
+terminalRows(rowPlaces, terminals.number);
 const inputs = createInputResolver({ request, execute, send,
   answers: lastAnswers(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'inputs.json')) });
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: starters,
@@ -1203,6 +1207,7 @@ const events = {
   grammarLog({ path }) { docs.logGrammars(path); },
   conditions({ values }) { menus.setGiven(values); },
   rowCommand(event) { dispatch(rowPlaces.run(event)); },
+  rowMenu(event) { dispatch(rowPlaces.ask(event)); },
   userConditions({ rules }) { menus.setRules(rules); },
   contextKeys() { send({ type: 'contextKeys', values: menus.contexts() }); },
   storedKeys() { send({ type: 'storedKeys', items: profileStorage.list() }); },

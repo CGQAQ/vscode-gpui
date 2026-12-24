@@ -475,6 +475,8 @@ A shortcut in `contributes.keybindings` whose command starts with `-` takes the 
 | --- | --- |
 | `debug/callstack/context`, `debug/variables/context`, `debug/watch/context`, `debug/toolBar` | The views of the debugger and its toolbar. The numbers after `@` in `navigation` put a button between the usual ones |
 | `testing/item/context`, `testing/profiles/context` | The rows of Testing, and the arrow beside **Run All Tests** |
+| `extension/context` | The menu of an extension in the Extensions view and on its page. The command gets the ID, and the version, place and link of the extension |
+| `terminal/context`, `terminal/title/context` | The menu of a terminal, and that of its tab. The command gets the terminal, and a list of all chosen ones |
 | `testing/item/result`, `testing/message/context`, `testing/message/content` | The rows of Test Results, and a button over a message |
 | `scm/title`, `scm/sourceControl`, `scm/repository` | A repository: its title, its context menu and the buttons in its row |
 | `scm/resourceGroup/context`, `scm/resourceFolder/context`, `scm/resourceState/context` | The rows in Source Control. A command on a folder gets each file in it |
@@ -535,6 +537,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `editorTitleCommand` | `command, groupId, mask, resource?, resourceUri?` runs a visible and enabled editor title command for the active resource. The mask identifies the current focus, selection and dirty state. |
 | `conditions` | `values` has the names that the host asked for with `conditionNames` and that only the window knows |
 | `userConditions` | `rules` lists the conditions in the user's shortcuts. The next `menus` has the answers in `rules` |
+| `rowMenu` | `id, place, target` asks for the menu of a row as it opens. The answer is the event `rowMenu` with `id, items` |
 | `rowCommand` | `place, command, target` runs a command of an extension on a row. The host finds the row again and checks the conditions |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `debug` | `action` is `start` or `selectSession` with an optional active `file`, `focus` with `id`, `stopAll`, `stopGroup`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `stepBack` or `reverseContinue` with `sessionId, threadId, revision`, `thread`, `pauseThread`, `continueThread` or `reverseContinueThread` with `sessionId, id, revision`, `evaluate`, `repl` with `context, expression`, `completions` with `context, id, text, offset` (UTF-16), `cancelCompletions` with `id`, `frame`, `restartFrame` or `variables` with `id, context`, `stepIntoTarget` or `callStackTop/Bottom/Up/Down/More` with `context`, `runToCursor` or `jumpToCursor` with `context, line, column` and `path` or `uri`, `toggle` with `path, line`, `edit` with `path, line, field, value`, or `sync` with `points` |
