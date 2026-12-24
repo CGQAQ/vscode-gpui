@@ -14,6 +14,19 @@ The installers have no signature of a registered developer. macOS and Windows wa
 
 To make the installers on your computer, follow the steps for [Windows](#windows) or [macOS](#macos) below. Then run `node scripts/package-setup.mjs` on Windows, which needs [Inno Setup 6](https://jrsoftware.org/isinfo.php), or `bash scripts/package-dmg.sh` on macOS.
 
+## The icon
+
+The icon has two drawings in `assets/icon`: `code-gpui.svg`, and `code-gpui-small.svg` for sizes up to 32 pixels, where thin lines would blur. After a change, run
+
+```sh
+node scripts/app-icon.mjs
+node --test scripts/app-icon.test.mjs
+```
+
+This writes `code-gpui.ico` for Windows, `code-gpui.icns` for macOS and `code-gpui.png` for the task bar of Linux. Commit them with the drawings, because builds and packages only read these files. The script knows rectangles, straight lines and gradients with two colors.
+
+On Windows, the build puts the icon into both programs. This needs the MSVC toolchain.
+
 ## Windows
 
 Use a native x64 or ARM64 MSVC Rust toolchain, Visual Studio C++ Build Tools, the Windows SDK, WebView2 Runtime and a matching official Node.js 24 zip distribution. Keep npm and its `LICENSE` beside `node.exe`. From the checkout in PowerShell, run

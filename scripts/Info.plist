@@ -10,14 +10,16 @@
     <string>Code GPUI</string>
     <key>CFBundleExecutable</key>
     <string>code-gpui</string>
+    <key>CFBundleIconFile</key>
+    <string>code-gpui</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.536.0</string>
+    <string>0.537.0</string>
     <key>CFBundleVersion</key>
-    <string>0.536.0</string>
+    <string>0.537.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSAppTransportSecurity</key>

@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.537.0
+
+**An icon for the app**: two brackets around a yellow text cursor on a teal tile. Windows shows it for both programs, in the task bar and in the setup program, macOS for the app, and Linux with X11 in the task bar.
+
+The title bar shows this icon in place of a plain symbol.
+
 ## 0.536.0
 
 **One extension for all profiles**: choose **Apply Extension to all Profiles** in the menu of an installed extension. After you agree, every profile and every folder has it, with the extensions that it needs and those of its pack. Updates reach all of them. Choose the entry again to end this.

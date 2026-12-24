@@ -43,6 +43,42 @@ fn click(cx: &mut AsyncApp, window: AnyWindowHandle, x: f32, times: usize) {
         .unwrap();
 }
 
+/// The program has the icon, and the title bar shows it.
+async fn has_an_icon(cx: &mut AsyncApp, window: AnyWindowHandle) {
+    #[cfg(windows)]
+    {
+        use ::windows::Win32::UI::WindowsAndMessaging::{GCLP_HICON, GetClassLongPtrW};
+        let handle = window
+            .update(cx, |_, w, _| crate::webview::handle(w).unwrap())
+            .unwrap();
+        // SAFETY: This only reads a number of a window that is open.
+        assert_ne!(unsafe { GetClassLongPtrW(handle, GCLP_HICON) }, 0);
+    }
+    // The picture is drawn in the background.
+    let mut seen = false;
+    for _ in 0..100 {
+        let picture = window
+            .update(cx, |_, w, cx| {
+                w.draw(cx).clear(cx);
+                w.render_to_image().unwrap()
+            })
+            .unwrap();
+        // The text cursor in it is yellow.
+        seen = picture.enumerate_pixels().any(|(x, y, pixel)| {
+            let [red, green, blue, _] = pixel.0;
+            x < 80 && y < 80 && red > 0xe0 && (0xa0..0xe0).contains(&green) && blue < 0x90
+        });
+        if seen {
+            picture.save("target/smoke/window-icon.png").unwrap();
+            break;
+        }
+        cx.background_executor()
+            .timer(Duration::from_millis(50))
+            .await;
+    }
+    assert!(seen, "the icon in the title bar");
+}
+
 fn above(cx: &mut AsyncApp, window: AnyWindowHandle) -> bool {
     window.update(cx, |_, w, _| on_top::now(w)).unwrap()
 }
@@ -128,6 +164,9 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
 
     // The icon is part of the title bar. Two clicks do nothing at first.
     draw(cx, &first, "window-options-icon");
+    if !cfg!(target_os = "macos") {
+        has_an_icon(cx, first.0).await;
+    }
     if cfg!(windows) {
         stays_on_top(cx, &first).await;
         first = editor_window_on_top(cx, first).await;

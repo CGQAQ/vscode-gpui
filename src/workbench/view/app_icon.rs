@@ -1,6 +1,6 @@
 //! The icon of the app at the start of the title bar, except on macOS.
 use super::*;
-use crate::workbench::windows;
+use crate::workbench::{frame::mark, windows};
 
 pub(super) const WIDTH: f32 = 35.;
 
@@ -15,7 +15,7 @@ impl Workbench {
             .w(px(WIDTH))
             .flex_shrink_0()
             .justify_center()
-            .child(icon(icons::CODE, 16., theme::palette(cx).accent));
+            .child(gpui::img(mark::SMALL.clone()).size(px(16.)).flex_shrink_0());
         // Clicks do not reach an area that moves the window.
         Some(if self.frame.icon_closes {
             cell.on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {

@@ -1,6 +1,7 @@
 //! The window around the workbench: its title, zoom, full screen and the
 //! parts of the title bar.
 pub(super) mod border;
+pub(super) mod mark;
 pub(super) mod on_top;
 #[cfg(windows)]
 mod scale;

@@ -199,6 +199,7 @@ impl Placement {
                 Mode::FullScreen => WindowBounds::Fullscreen(bounds),
             }),
             focus: self.focused,
+            icon: super::frame::mark::window(),
             ..Default::default()
         }
     }

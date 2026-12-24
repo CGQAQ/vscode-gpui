@@ -16,7 +16,7 @@ export const leftOut = [
   ['Tools to build VS Code', 'They show or reset what goes on inside of VS Code, for the people who write it.', `
     developer.* editor.action.inlineSuggest.dev.* editor.inlayHints.Reset merge.dev.* multiDiffEditor.openLayoutDebug
     notebook.clearNotebookEdtitorTypeCache notebook.developer.* notebook.inspectLayout notebook.toggleLayoutTroubleshoot
-    onboarding.developerMode onboarding.developerModeVariations perf.* resetGettingStartedProgress
+    onboarding.developerMode onboarding.developerModeVariations perf.*
     terminal.integrated.developer.* workbench.action.onboarding.resetShownState workbench.action.pauseSocketWriting
     workbench.action.removeLargeStorageDatabaseEntries workbench.action.snapshotTrackedDisposables
     workbench.action.startTrackDisposables workbench.action.stopTrackDisposables workbench.action.toggleNotebookClipboardLog
@@ -44,7 +44,7 @@ export const leftOut = [
     extensions.gallery.authProvider workbench.accounts.showAvatar workbench.action.openNewsletterSignupUrl
     workbench.action.openPrivacyStatementUrl workbench.action.openYouTubeUrl workbench.action.showPolicyDiagnostics
     workbench.action.syncAccountPolicy workbench.actions.accounts.signIn workbench.extensions.action.installAndDonotSync
-    workbench.extensions.action.installPrereleaseAndDonotSync workbench.extensions.action.toggleIgnoreExtension
+    workbench.extensions.action.installPrereleaseAndDonotSync
     workbench.extensions.actions.gallery.signIn workbench.getCodeExchangeProxyEndpoints
     workbench.views.extensions.marketplaceAccess.focus`],
   ['Help of an AI', 'They need the chat of VS Code, its agents or its extension for speech.', `

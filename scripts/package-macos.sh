@@ -53,6 +53,8 @@ notices="$resources/Notices"
 mkdir -p "$macos"
 install -m 755 "$binary" "$macos/code-gpui"
 install -m 755 "$node_bin" "$macos/node"
+mkdir -p "$resources"
+install -m 644 assets/icon/code-gpui.icns "$resources/code-gpui.icns"
 "$node_bin" scripts/package-resources.mjs "$resources" "$node_license"
 (
     cd "$host"
