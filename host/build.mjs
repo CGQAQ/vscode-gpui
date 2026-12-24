@@ -22,9 +22,13 @@ process.chdir(import.meta.dirname);
 
 mkdirSync('.cache', { recursive: true });
 if (!existsSync(archive)) {
-  const url = `https://api.github.com/repos/microsoft/vscode/tarball/${version}`;
   console.log(`Downloading Code - OSS ${version} from GitHub...`);
-  execFileSync('curl', ['-fL', '--retry', '3', '-o', archive + '.part', url], { stdio: 'inherit' });
+  const download = url => execFileSync('curl', ['-fL', '--retry', '3', '-o', archive + '.part', url], { stdio: 'inherit' });
+  try { download(`https://api.github.com/repos/microsoft/vscode/tarball/${version}`); } catch {
+    // That address counts requests, and computers in the cloud share theirs.
+    // It only leads to this one, which has the same file.
+    download(`https://codeload.github.com/microsoft/vscode/legacy.tar.gz/refs/tags/${version}`);
+  }
 }
 const input = existsSync(archive) ? archive : archive + '.part';
 const digest = createHash('sha256');

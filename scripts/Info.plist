@@ -20,6 +20,17 @@
     <string>0.521.0</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoadsInWebContent</key>
+        <true/>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>A program in Code GPUI wants to control another application.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>A program in Code GPUI wants to use your camera.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>A speech extension may use your microphone for dictation or keyword recognition when you start a listening session.</string>
     <key>NSPrincipalClass</key>

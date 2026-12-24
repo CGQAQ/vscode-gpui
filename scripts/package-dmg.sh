@@ -14,6 +14,14 @@ out="dist/CodeGPUI-$version-macos-$(uname -m).dmg"
 
 stage=$(mktemp -d "$PWD/dist/.dmg.XXXXXXXX")
 mounted=
+# The system can still look at a program that has just run.
+unmount() {
+    for pause in 1 2 4 8; do
+        if hdiutil detach "$stage/mounted" -quiet; then return; fi
+        sleep $pause
+    done
+    hdiutil detach "$stage/mounted" -force -quiet
+}
 cleanup() {
     [[ -z "$mounted" ]] || hdiutil detach "$stage/mounted" -force -quiet || true
     rm -rf "$stage"
@@ -39,7 +47,7 @@ copy="$stage/mounted/Code GPUI.app"
 codesign --verify --deep --strict "$copy"
 [[ $("$copy/Contents/MacOS/code-gpui" --version) == "Code GPUI $version" ]] ||
     fail "The app in the image does not start."
-hdiutil detach "$stage/mounted" -quiet
+unmount
 mounted=
 
 mv -f "$stage/image.dmg" "$out"
