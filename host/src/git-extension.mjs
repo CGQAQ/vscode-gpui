@@ -2,6 +2,8 @@ import { createRequire } from 'node:module';
 import { lstat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
+import { picture } from './pictures.mjs';
+import { statusLabel } from './ui.mjs';
 
 const holds = (folder, path) => {
   const part = relative(folder, path);
@@ -121,8 +123,8 @@ export function createGitExtension({ workspace, extensions, ext, trust, request,
       offer(offer) {
         const text = JSON.stringify(offer);
         // Most windows have no extension with something to add.
-        const nothing = !offer.sources && !offer.credentials && !offer.pushErrors && !offer.publishers.length
-          && offer.repositories.every(({ protection, after }) => !protection.length && !after.length);
+        const nothing = !offer.sources && !offer.credentials && !offer.pushErrors && !offer.details
+          && !offer.publishers.length && offer.repositories.every(({ protection, after }) => !protection.length && !after.length);
         if (text === offered || nothing && !offered) return;
         offered = nothing ? undefined : text;
         send({ type: 'git', call: { op: 'offer', ...offer } });
@@ -137,6 +139,12 @@ export function createGitExtension({ workspace, extensions, ext, trust, request,
     publish: ({ providers }, { publisher }, repository) => providers.publish(repository, publisher),
     afterCommit: ({ providers }, { command }, repository) => providers.runAfterCommit(repository, command),
     pushFailed: ({ providers }, error, repository) => providers.pushFailed(repository, error),
+    avatars: ({ providers }, question, repository) => providers.avatars(repository, question),
+    async commitDetails({ providers }, question, repository) {
+      const { commands, ...rest } = await providers.commitDetails(repository, question);
+      return { ...rest, commands: commands.map(({ title, ...command }) => ({ ...command, ...statusLabel(title, title) })) };
+    },
+    picture: (_, { address }) => picture(address),
   };
 
   return {

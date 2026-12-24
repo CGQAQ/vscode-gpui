@@ -125,8 +125,21 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let text = text.into();
+        let line = self.key_tip(line, at, text.clone(), cx);
+        line.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+            .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
+    }
+
+    /// Text that only `list.showHover` brings up.
+    pub(super) fn key_tip(
+        &self,
+        line: Stateful<Div>,
+        at: (List, usize),
+        text: SharedString,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let shown = (self.lists.hover == Some(at)).then(|| {
-            let tip = Tooltip::new(text.clone());
+            let tip = Tooltip::new(text);
             let close = cx.listener(|app, _, _, cx| {
                 app.lists.hover = None;
                 cx.notify();
@@ -144,9 +157,7 @@ impl Workbench {
                 .with_priority(2),
             )
         });
-        line.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
-            .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
-            .children(shown)
+        line.children(shown)
     }
 
     pub(super) fn show_list_hover(&mut self, list: List, cx: &mut Context<Self>) -> bool {

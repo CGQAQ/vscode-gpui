@@ -591,13 +591,48 @@ impl Workbench {
         )
     }
 
+    /// The icon, the text and the background for the name of a branch or a tag.
+    pub(super) fn name_look(
+        &self,
+        own: Option<Color>,
+        kind: RefKind,
+        is_head: bool,
+        cx: &gpui::App,
+    ) -> (&[u8], u32, u32) {
+        let colors = theme::palette(cx);
+        let solid = |color: u32| color << 8 | 0xff;
+        let (front, back) = match own {
+            Some(own) => {
+                let front = solid(colors.editor);
+                let key = "scmGraph.historyItemHoverLabelForeground";
+                (theme::ink(cx, key, front, front), color(own, cx))
+            }
+            None => {
+                let front = solid(colors.text);
+                let back = theme::ink(cx, "badge.background", DARK, LIGHT);
+                let key = "scmGraph.historyItemHoverDefaultLabel";
+                (
+                    theme::ink(cx, &format!("{key}Foreground"), front, front),
+                    theme::ink(cx, &format!("{key}Background"), back, back),
+                )
+            }
+        };
+        let glyph = match kind {
+            _ if is_head => self.product_icons.get("target", icons::target()),
+            RefKind::Remote => self.product_icons.get("cloud", icons::cloud()),
+            RefKind::Tag => self.product_icons.get("tag", icons::tag()),
+            _ => self.product_icons.get("git-branch", icons::GIT_BRANCH),
+        };
+        (glyph, front, back)
+    }
+
     fn commit_line(
         &self,
         line: Stateful<Div>,
         node: &Node,
         found: &Row,
         selected: bool,
-        cx: &gpui::App,
+        cx: &Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let solid = |color: u32| color << 8 | 0xff;
@@ -606,51 +641,11 @@ impl Workbench {
             false => [solid(colors.sidebar), solid(colors.hover)],
         };
         let commit = &node.commit;
-        let mut tip = commit.author.clone();
-        if node.real() {
-            let now = std::time::SystemTime::now();
-            let now = now
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default();
-            let time = commit.time / 1000;
-            let ago = blame::age(now.as_secs() as i64, time);
-            tip = format!(
-                "{tip}, {ago} ({})\n\n{}\n\n{}",
-                blame::local_date(time),
-                commit.message,
-                &commit.id[..7]
-            );
-            for (name, _) in &node.names {
-                tip = format!("{tip} • {}", name.name);
-            }
-        }
         let all = self.settings.get("scm.graph.badges", "") == "all";
         let badges = badges(node, all).into_iter();
         let badges = badges.map(|(own, kind, count, title)| {
-            let (front, back) = match own {
-                Some(own) => {
-                    let front = solid(colors.editor);
-                    let key = "scmGraph.historyItemHoverLabelForeground";
-                    (theme::ink(cx, key, front, front), color(own, cx))
-                }
-                None => {
-                    let front = solid(colors.text);
-                    let back = theme::ink(cx, "badge.background", DARK, LIGHT);
-                    let key = "scmGraph.historyItemHoverDefaultLabel";
-                    (
-                        theme::ink(cx, &format!("{key}Foreground"), front, front),
-                        theme::ink(cx, &format!("{key}Background"), back, back),
-                    )
-                }
-            };
-            let glyph = match kind {
-                _ if own == Some(Color::Head) && node.kind == Kind::Head => {
-                    self.product_icons.get("target", icons::target())
-                }
-                RefKind::Remote => self.product_icons.get("cloud", icons::cloud()),
-                RefKind::Tag => self.product_icons.get("tag", icons::tag()),
-                _ => self.product_icons.get("git-branch", icons::GIT_BRANCH),
-            };
+            let is_head = own == Some(Color::Head) && node.kind == Kind::Head;
+            let (glyph, front, back) = self.name_look(own, kind, is_head, cx);
             row()
                 .flex_shrink_0()
                 .h(px(18.))
@@ -667,8 +662,19 @@ impl Workbench {
         line.says(commit_words(node))
             .pl(px(START + node.width()))
             .child(Drawing::commit(node, found.open == Some(true), behind, cx).element())
-            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
+            .map(|s| match node.real() {
+                true => {
+                    let id = SharedString::from(commit.id.to_string());
+                    let spot = ("graph", id.clone());
+                    self.card_beside(s, spot, move |app| app.graph_subject(&id), cx)
+                }
+                // The rows for what comes in and goes out.
+                false => {
+                    let tip = SharedString::from(commit.author.clone());
+                    s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
+                }
+            })
             .child(
                 div()
                     .min_w_0()

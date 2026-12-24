@@ -90,7 +90,8 @@ impl Workbench {
         let practice = |setting| enabled(setting, "CODE_GPUI_PLAYGROUND_PROBE");
         host::BuiltinLanguages {
             git: enabled("git.enabled", "CODE_GPUI_GIT_PROBE")
-                || enabled("git.enabled", "CODE_GPUI_GIT_API_PROBE"),
+                || enabled("git.enabled", "CODE_GPUI_GIT_API_PROBE")
+                || enabled("git.enabled", "CODE_GPUI_GIT_CARDS_PROBE"),
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE")
                 || enabled(
                     "codeGPUI.typescript.enabled",

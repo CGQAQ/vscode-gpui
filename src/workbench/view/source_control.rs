@@ -1,8 +1,10 @@
 mod actions;
 mod artifacts;
 mod commit;
+pub(in crate::workbench) mod commit_card;
 mod graph;
 mod list;
+pub(in crate::workbench) mod pointing;
 mod providers;
 mod repositories;
 mod submenus;

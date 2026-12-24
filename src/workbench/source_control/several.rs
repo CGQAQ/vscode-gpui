@@ -356,7 +356,7 @@ impl Workbench {
         self.view_commit(root, commit, Some((path, None)), w, cx);
     }
 
-    pub(super) fn short_commit<'a>(&self, id: &'a str) -> &'a str {
+    pub(in crate::workbench) fn short_commit<'a>(&self, id: &'a str) -> &'a str {
         let length = self.git_number("commitShortHashLength").clamp(7, 64);
         id.get(..length).unwrap_or(id)
     }

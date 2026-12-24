@@ -285,6 +285,32 @@ test('other extensions add logins, rules, commands and ways to publish', async t
     protection: [{ remote: 'origin', rules: [{ include: ['ma*'], exclude: [] }, { include: [], exclude: ['main', 'topic'] }] }],
   }]);
 
+  // What the card of a commit shows comes from the first one that knows it.
+  await w.run(({ api, kept, vscode, uri, args }) => {
+    const add = provider => kept.disposables.push(api.registerSourceControlHistoryItemDetailsProvider(provider));
+    kept.asked = [];
+    add({ provideAvatar() { throw new Error('No account'); }, provideHoverCommands: () => undefined, provideMessageLinks: async () => undefined });
+    add({
+      async provideAvatar(repository, query) {
+        kept.asked.push([repository === kept.repository, query]);
+        return new Map(query.commits.map(({ hash, authorEmail }) => [hash, authorEmail && 'https://example.invalid/' + authorEmail]));
+      },
+      provideHoverCommands: () => [{ title: '$(github) Open It', tooltip: 'On the web', command: 'fixture.open', arguments: [uri(args)] }, { title: 'No command' }],
+      provideMessageLinks: async (repository, message) => message.replace('#1', '[#1](https://example.invalid/1)'),
+    });
+  }, w.root);
+  assert.deepEqual([w.seen.offers.at(-1).details, offer.details], [true, false]);
+  const commits = [{ hash: 'a1', authorName: 'Ada', authorEmail: 'ada' }, { hash: 'b2', authorName: 'Bo' }];
+  const { commands: [open, ...others], ...details } = await w.ask('commitDetails', { root: w.root, hash: 'a1', message: 'Fix #1' });
+  assert.deepEqual(details, { message: 'Fix [#1](https://example.invalid/1)' });
+  assert.deepEqual([open.command, open.text, open.iconId, open.tooltip, others], ['fixture.open', 'Open It', 'github', 'On the web', []]);
+  assert.deepEqual([open.arguments[0].scheme, open.arguments[1]], ['file', 'a1']);
+  assert.deepEqual(await w.ask('avatars', { root: w.root, commits }), { a1: 'https://example.invalid/ada' });
+  assert.deepEqual(await w.run(({ kept }) => kept.asked), [[true, { commits, size: 20 }]]);
+  const dot = 'iVBORw0KGgo=';
+  assert.equal(await w.ask('picture', { address: 'data:image/png;base64,' + dot }), dot);
+  for (const address of ['http://example.invalid/a.png', 'file:///a.png', 'nothing']) assert.equal(await w.ask('picture', { address }), null);
+
   assert.deepEqual(await w.ask('credentials', { address: 'https://example.invalid' }), { username: 'me', password: 'secret' });
   assert.equal(await w.ask('credentials', { address: 'https://other.invalid' }), null);
   const failed = target => w.ask('pushFailed', { root: w.root, remote: 'origin', target, stdout: '', stderr: 'error: failed to push some refs to x' });
@@ -306,6 +332,6 @@ test('other extensions add logins, rules, commands and ways to publish', async t
   w.h.send({ type: 'quickInput', ...pick.options.live, action: 'hide' });
   assert.equal(await picked, null);
   await w.run(({ kept }) => kept.disposables.forEach(one => one.dispose()));
-  assert.deepEqual([w.seen.offers.at(-1).sources, w.seen.offers.at(-1).publishers], [false, []]);
+  assert.deepEqual([w.seen.offers.at(-1).sources, w.seen.offers.at(-1).publishers, w.seen.offers.at(-1).details], [false, [], false]);
   await w.h.stop();
 });

@@ -101,7 +101,7 @@ pub(in crate::workbench) struct Graph {
     pub memory: Memory,
     /// The repository that somebody chose for the graph.
     own: Option<PathBuf>,
-    root: Option<PathBuf>,
+    pub(super) root: Option<PathBuf>,
     look: Look,
     files_look: FileLook,
     commits: Vec<Commit>,
@@ -465,6 +465,7 @@ impl Workbench {
     }
 
     fn load_graph(&mut self, refs: Refs, cx: &mut Context<Self>) {
+        self.git_api.cards.ask_again();
         let page = self.graph_page();
         let graph = &mut self.graph;
         let Some(root) = graph.root.clone() else {

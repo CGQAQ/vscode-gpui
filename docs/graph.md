@@ -2,9 +2,19 @@
 
 Below the changes, Source Control shows the commits of the repository as a graph. Lines lead from each commit to the ones it comes from. The current commit has a ring instead of a dot, and merges have a ring around their dot.
 
-Colored badges name branches. Blue is the current branch, purple its remote branch, and orange the usual branch of the remote if that is another one. Rest the mouse on a commit to see its author, time, message and all of its names.
+Colored badges name branches. Blue is the current branch, purple its remote branch, and orange the usual branch of the remote if that is another one. Rest the mouse on a commit to see its card.
 
 Two more rows can appear. **Incoming Changes** stands for commits that only the remote branch has, **Outgoing Changes** for commits that you haven't pushed. Fetch to see what is new on the remote.
+
+## The card of a commit
+
+The card shows who made a commit and when, its message, how many files and lines it changed, and all of its branches and tags. People that the message names with `Co-authored-by:` are below the author. Click a name to write a mail.
+
+You can move the mouse into the card. Click the ID to see all files of the commit in one tab, or the button beside it to copy the whole ID. The message is shown as Markdown, and its links open in the browser.
+
+An [extension that uses Git](git.md#extensions-that-use-git) can add a picture of the author, links in the message, and commands at the end of the card.
+
+The same card shows in the [Timeline](timeline.md) of a file, and in the status bar for the commit that changed the line with the cursor.
 
 ## Look into a commit
 

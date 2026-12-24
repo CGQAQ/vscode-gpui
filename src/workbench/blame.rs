@@ -3,7 +3,10 @@
 use super::*;
 use gpui::EntityId;
 use jiff::{Timestamp, tz::TimeZone};
-use source_control::{Blame, Repository};
+use source_control::{
+    Blame, Repository,
+    cards::{Facts, Subject},
+};
 
 const STATUS: &str = "git.blame.statusBarItem.enabled";
 const INLINE: &str = "git.blame.editorDecoration.enabled";
@@ -351,6 +354,35 @@ impl Workbench {
                 }
             }
         }));
+    }
+
+    /// The commit of the line that a card is about.
+    pub(super) fn blame_subject(&self) -> Option<Subject> {
+        let target = self.blame.target.as_ref()?;
+        let Some(Blame::Commit {
+            author,
+            email,
+            subject,
+            hash,
+            timestamp,
+            ..
+        }) = &self.blame.result
+        else {
+            return None;
+        };
+        let root = self.repository_of(&target.root.join(&target.path));
+        Some(Subject {
+            root: root.unwrap_or(&target.root).to_owned(),
+            id: hash.clone(),
+            facts: Facts {
+                author: author.clone(),
+                email: email.clone(),
+                time: *timestamp,
+                message: subject.clone(),
+                counts: None,
+            },
+            names: vec![],
+        })
     }
 
     pub(super) fn blame_command(&mut self, command: &str, w: &mut Window, cx: &mut Context<Self>) {

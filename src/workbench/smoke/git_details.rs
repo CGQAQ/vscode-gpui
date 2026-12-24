@@ -271,7 +271,8 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| timeline(app).len() > 3);
     let all = view.read_with(cx, |app, _| timeline(app));
     assert_eq!(all[0], "Staged Changes");
-    assert_eq!(all.last().unwrap(), "initial");
+    // Git can list two commits of the same second either way.
+    assert!(all[all.len() - 2..].iter().any(|row| row == "initial"));
     set(cx, "git.timeline.showUncommitted", json!(true));
     let all = view.read_with(cx, |app, _| timeline(app));
     assert_eq!(all[..2], ["Uncommitted Changes", "Staged Changes"]);

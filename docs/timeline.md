@@ -8,6 +8,8 @@ Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual rows withou
 
 Click a commit to see what it changed in this file. The button at the end of its row, or **Open Commit** in its menu, shows all files of the commit in one tab and starts at this one.
 
+Rest the mouse on a commit to see [its card](graph.md#the-card-of-a-commit) with the whole message.
+
 ## Rows of Git
 
 **Staged Changes** stands for what is staged of the file. **Uncommitted Changes** stands for the rest, if `git.timeline.showUncommitted` is on. Click one to compare it, like in Source Control.

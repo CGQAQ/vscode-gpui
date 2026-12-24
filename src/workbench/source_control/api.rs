@@ -79,6 +79,9 @@ pub(crate) struct Offer {
     pub sources: bool,
     pub credentials: bool,
     pub push_errors: bool,
+    /// Something to say about commits.
+    #[serde(default)]
+    pub details: bool,
     pub publishers: Vec<Publisher>,
     pub repositories: Vec<Extra>,
 }
@@ -128,6 +131,7 @@ pub(in crate::workbench) struct AfterCommit {
 #[derive(Default)]
 pub(in crate::workbench) struct Api {
     pub offer: Offer,
+    pub cards: cards::Cards,
     runs: BTreeMap<u64, Arc<AtomicBool>>,
     asks: BTreeMap<u64, async_channel::Sender<Value>>,
     count: u64,
@@ -300,7 +304,7 @@ impl Flow {
 }
 
 impl Workbench {
-    fn ask_extensions(
+    pub(super) fn ask_extensions(
         &mut self,
         what: &str,
         mut question: Value,
@@ -382,6 +386,7 @@ impl Workbench {
             Call::Message { root, text } => self.set_message(&root, text, w, cx),
             Call::Offer(offer) => {
                 self.git_api.offer = offer;
+                self.git_api.cards.forget_extensions();
                 cx.notify();
             }
         }

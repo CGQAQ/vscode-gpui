@@ -100,6 +100,9 @@ mod window_banner;
 mod window_tabs;
 #[cfg(feature = "smoke")]
 pub(super) use search::Link as SearchLink;
+#[cfg(feature = "smoke")]
+pub(super) use source_control::commit_card::CommitCard;
+pub(super) use source_control::pointing::Pointing;
 
 use super::*;
 use crate::workbench::debug::Toolbar;

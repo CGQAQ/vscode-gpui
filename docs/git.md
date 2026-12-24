@@ -94,6 +94,7 @@ An extension can also add something to the window:
 - **A place to publish.** If your repository has no remote, **Publish Branch** lets the extension make one.
 - **Commands after a commit.** They are at the end of the menu beside the **Commit** button.
 - **Protected branches.** They have a lock and ask before a commit, like those in `git.branchProtection`.
+- **More about a commit.** [The card of a commit](graph.md#the-card-of-a-commit) then has a picture of the author, links in the message, or more commands.
 - **Help with a failed push**, for example a fork of a repository that you can't write to.
 
 If you install another extension with the ID `vscode.git`, extensions use that one.

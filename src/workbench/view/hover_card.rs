@@ -25,8 +25,8 @@ pub(super) struct Look {
     pub border: u32,
     pub text: u32,
     status: u32,
-    link: u32,
-    code: u32,
+    pub link: u32,
+    pub code: u32,
 }
 
 impl Look {

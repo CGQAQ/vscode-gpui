@@ -6,6 +6,7 @@ mod branch_names;
 mod branch_settings;
 mod branches;
 pub(super) mod calls;
+pub(super) mod cards;
 pub(super) mod changes;
 pub(super) mod commits;
 pub(super) mod elsewhere;

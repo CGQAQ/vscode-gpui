@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.544.0
+
+Rest the mouse on a commit in the graph to see its card: who made it and when, the whole message, how many files and lines it changed, and all of its branches and tags. You can move the mouse into the card, click links in the message, open the commit or copy its ID.
+
+The card names other authors from `Co-authored-by:` lines. A click on a name starts a mail.
+
+Commits in the Timeline have the same card, and so does the commit of the current line in the status bar.
+
+Extensions that use Git can add a picture of the author, links in the message, and commands to the card.
+
 ## 0.543.0
 
 The modified side of a comparison is an **editor** now, if it is a text file on your computer. Type there with suggestions, quick fixes, **Rename Symbol**, Find and all other commands of a file.

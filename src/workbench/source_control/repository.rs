@@ -3,6 +3,7 @@ pub(super) mod apart;
 mod blame;
 pub(super) mod create;
 pub(in crate::workbench) mod discovery;
+pub(in crate::workbench) mod facts;
 #[cfg(any(test, feature = "smoke"))]
 pub(in crate::workbench) mod fixture;
 pub(super) mod foresee;

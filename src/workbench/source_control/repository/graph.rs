@@ -144,6 +144,7 @@ pub(in crate::workbench) struct Commit {
     pub id: Arc<str>,
     pub parents: Vec<Arc<str>>,
     pub author: String,
+    pub email: String,
     /// Milliseconds.
     pub time: i64,
     pub subject: String,
@@ -189,7 +190,7 @@ pub(in crate::workbench) fn commits(
                 "--no-show-signature",
                 "--no-notes",
                 "--no-patch",
-                "--format=%H%x00%P%x00%aN%x00%at%x00%D%x00%s%x00%B",
+                "--format=%H%x00%P%x00%aN%x00%at%x00%D%x00%s%x00%B%x00%aE",
             ])
             .arg(format!("--max-count={count}"))
             .arg(format!("--skip={skip}"))
@@ -207,7 +208,7 @@ fn parse_commits(data: &[u8]) -> Result<Vec<Commit>> {
     }
     let text = text.strip_suffix('\0').unwrap_or(&text);
     let fields: Vec<_> = text.split('\0').collect();
-    ensure!(fields.len().is_multiple_of(7), "Incomplete Git history");
+    ensure!(fields.len().is_multiple_of(8), "Incomplete Git history");
     let commit = |fields: &[&str]| {
         let id = oid(fields[0])?;
         let parents = fields[1].split_whitespace();
@@ -224,6 +225,7 @@ fn parse_commits(data: &[u8]) -> Result<Vec<Commit>> {
         Ok(Commit {
             parents: parents.collect::<Result<_>>()?,
             author: line(fields[2]),
+            email: line(fields[7]),
             time: fields[3].parse::<i64>()?.saturating_mul(1000),
             subject: line(fields[5]),
             message: fields[6].trim().chars().take(8192).collect(),
@@ -231,7 +233,7 @@ fn parse_commits(data: &[u8]) -> Result<Vec<Commit>> {
             id: id.into(),
         })
     };
-    fields.chunks(7).map(commit).collect()
+    fields.chunks(8).map(commit).collect()
 }
 
 /// The commit where two lines of work meet.
@@ -439,13 +441,14 @@ mod tests {
         let (a, b, c) = (id('a'), id('b'), id('c'));
         let names = "HEAD -> refs/heads/main, tag: refs/tags/v1, refs/remotes/origin/HEAD";
         let data = format!(
-            "{a}\0{b} {c}\0Ada\0{time}\0{names}\0One, two\0One, two\n\nMore\n\0{b}\0\0Bo\0{time}\0\0Start\0Start\n\0",
+            "{a}\0{b} {c}\0Ada\0{time}\0{names}\0One, two\0One, two\n\nMore\n\0ada@example.com\0{b}\0\0Bo\0{time}\0\0Start\0Start\n\0\0",
             time = 1_700_000_000
         );
         let all = parse_commits(data.as_bytes())?;
         assert_eq!(all.len(), 2);
         assert_eq!(all[0].parents.len(), 2);
         assert_eq!(all[0].message, "One, two\n\nMore");
+        assert_eq!(all[0].email, "ada@example.com");
         assert_eq!(all[0].time, 1_700_000_000_000);
         let names: Vec<_> = all[0].refs.iter().map(|name| name.id.as_str()).collect();
         assert_eq!(names, ["refs/heads/main", "refs/tags/v1"]);

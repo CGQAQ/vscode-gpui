@@ -294,7 +294,14 @@ impl Workbench {
                     }
                     Row::Open(_) | Row::Local(_) => self.timeline_row_menu(row, index, cx),
                 })
-                .map(|s| self.tip(s, (List::Timeline, index), tooltip, cx))
+                .map(|s| match entry {
+                    Row::Commit(commit) => {
+                        let s = self.key_tip(s, (List::Timeline, index), tooltip.into(), cx);
+                        let spot = ("timeline", commit.hash.clone().into());
+                        self.card_beside(s, spot, move |app| app.timeline_subject(index), cx)
+                    }
+                    _ => self.tip(s, (List::Timeline, index), tooltip, cx),
+                })
                 .on_click(cx.listener(move |app, event, w, cx| {
                     app.click_timeline_row(version, index, event, w, cx)
                 })),

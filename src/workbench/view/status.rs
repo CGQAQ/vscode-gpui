@@ -689,8 +689,12 @@ impl Workbench {
             let bar_item = items
                 .add_at(200., "git-blame", bar_item, press, cx)
                 .says(text.clone())
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                .tooltip_show_delay(tip_delay::delay());
+                .map(|s| match committed {
+                    true => self.card_above(s, Self::blame_subject, cx),
+                    false => s
+                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay()),
+                });
             right.push((200., bar_item.into_any_element()));
         }
         if let Some((id, name)) = self.quiet_output() {

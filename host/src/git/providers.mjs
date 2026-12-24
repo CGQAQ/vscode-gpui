@@ -45,7 +45,7 @@ export class Providers {
   registerPushErrorHandler(handler) { return this.#add(this.#pushErrors, handler, true); }
   registerPostCommitCommandsProvider(provider) { return this.#add(this.#commands, provider, true); }
   registerRemoteSourcePublisher(publisher) { return this.#add(this.#publishers, publisher, true); }
-  registerSourceControlHistoryItemDetailsProvider(provider) { return this.#add(this.#details, provider, false); }
+  registerSourceControlHistoryItemDetailsProvider(provider) { return this.#add(this.#details, provider, true); }
 
   registerRemoteSourceProvider(provider) {
     const all = [GitBaseApi.getAPI().registerRemoteSourceProvider(provider)];
@@ -97,6 +97,38 @@ export class Providers {
       (!include.length || picomatch(include)(branch.name)) && !(exclude.length && picomatch(exclude)(branch.name)));
   }
 
+  /** What the first provider that knows something says about commits. */
+  async #detail(ask) {
+    for (const provider of this.#details) {
+      try {
+        const found = await ask(provider);
+        if (found) return found;
+      } catch { /* Another one may know it. */ }
+    }
+  }
+
+  /** Addresses of the pictures of authors, by commit. */
+  async avatars(repository, { commits }) {
+    const found = await this.#detail(provider => provider.provideAvatar(repository.api, { commits, size: 20 }));
+    const known = found instanceof Map ? commits.map(({ hash }) => [hash, text(found.get(hash))]) : [];
+    return Object.fromEntries(known.filter(([, address]) => address));
+  }
+
+  /** Commands for a commit, and its message with links. */
+  async commitDetails(repository, { hash, message }) {
+    const [buttons, linked] = await Promise.all([
+      this.#detail(provider => provider.provideHoverCommands(repository.api)),
+      this.#detail(provider => provider.provideMessageLinks(repository.api, message)),
+    ]);
+    return {
+      message: text(linked),
+      commands: list(buttons).filter(button => text(button?.command) && text(button.title)).map(button => ({
+        command: button.command, title: button.title, tooltip: text(button.tooltip),
+        arguments: [...list(button.arguments), hash],
+      })),
+    };
+  }
+
   /** Tell the window what it can ask for. */
   tell() {
     const after = repository => [...this.#commands].flatMap(provider => {
@@ -107,6 +139,7 @@ export class Providers {
       sources: this.#sources > 0,
       credentials: this.#credentials.size > 0,
       pushErrors: this.#pushErrors.size > 0,
+      details: this.#details.size > 0,
       publishers: [...this.#publishers].map(({ name, icon }) => ({ name, icon: text(icon) })),
       repositories: this.model.all().map(repository => ({
         root: repository.root, protection: this.#rules(repository.root), after: after(repository),
