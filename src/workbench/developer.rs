@@ -31,6 +31,7 @@ pub(super) fn handles(id: &str) -> bool {
         TOKENS | KEYS | KEY_LOG | SCREENCAST | STORAGE | COPIES | STARTUP
     ) || id == processes::OPEN
         || report::handles(id)
+        || id == report::TAKE
         || running::handles(id)
         || hunt::handles(id)
 }
@@ -74,6 +75,7 @@ impl Workbench {
             COPIES => self.log_working_copies(w, cx),
             processes::OPEN => self.show_processes(w, cx),
             _ if report::handles(id) => self.open_report(id, &Value::Null, w, cx),
+            report::TAKE => self.take_report_picture(Duration::ZERO, w, cx),
             _ if running::handles(id) => self.running_command(id, w, cx),
             _ if hunt::handles(id) => self.hunt_command(id, w, cx),
             _ => self.show_startup(w, cx),

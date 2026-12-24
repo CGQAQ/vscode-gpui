@@ -16,6 +16,7 @@ mod terminal;
 mod theme;
 mod vsix;
 mod webview;
+mod window_picture;
 mod workbench;
 mod workspace;
 
@@ -170,7 +171,12 @@ fn main() -> Result<()> {
                     } else {
                         key.replace("cmd-", "ctrl-")
                     };
-                    let context = if id == workbench::frame::FULL_SCREEN {
+                    let context = if id == "saveAs" {
+                        // The same key takes a picture for a report.
+                        Some("!IssueReporter")
+                    } else if id.starts_with("workbench.action.issueReporter.") {
+                        Some("IssueReporter")
+                    } else if id == workbench::frame::FULL_SCREEN {
                         // F11 steps into a call while debugging.
                         Some("!Debugging")
                     } else if id == "workbench.action.focusNextPart" {

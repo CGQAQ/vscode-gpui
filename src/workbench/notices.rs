@@ -366,7 +366,11 @@ impl Workbench {
             Owner::Limits => self.close_limit(),
             Owner::Updates => self.gallery.auto.closed = true,
             Owner::Save(editor) => self.forget_failed_save(editor),
-            Owner::Progress(_) | Owner::Profile | Owner::Version | Owner::Nobody => {}
+            Owner::Progress(_)
+            | Owner::Profile
+            | Owner::Version
+            | Owner::Report
+            | Owner::Nobody => {}
         }
     }
 

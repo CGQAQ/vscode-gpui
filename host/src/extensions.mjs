@@ -526,6 +526,9 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.hover.delay'] = mac ? 1500 : 500;
   defaults['workbench.externalBrowser'] = '';
   // VS Code looks for updates by itself. This app asks nobody until somebody tells it to.
+  defaults['issueReporter.additionalRepositories'] = [];
+  defaults['issueReporter.wizard.layout'] = 'detailed';
+  defaults['issueReporter.wizard.fullWorkspaceScan'] = true;
   defaults['update.mode'] = 'manual';
   defaults['update.enableWindowsBackgroundUpdates'] = true;
   defaults['update.titleBar'] = true;

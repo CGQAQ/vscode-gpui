@@ -26,9 +26,11 @@ export const leftOut = [
     editor.dirtyDiff.useDiffPackage diffEditor.experimental.verifyDiffSampleRate editor.editContext
     editor.experimental.asyncTokenization* editor.experimental.editorView* editor.experimental.preferTreeSitter.*
     editor.experimentalGpuAcceleration editor.experimentalWhitespaceRendering editor.minimalEdits.useDiffPackage
-    editor.textMateWebAssembly http.electronFetch terminal.integrated.gpuAcceleration workbench.enableExperiments`],
+    editor.textMateWebAssembly http.electronFetch issueReporter.wizard.enabled terminal.integrated.gpuAcceleration
+    workbench.enableExperiments`],
   ['VS Code in a browser', 'They only do something when a browser shows VS Code as a page.', `
-    explorer.download explorer.upload workbench.action.remote.showWebStartEntryActions workbench.action.resetUserData
+    explorer.download explorer.upload issueReporter.experimental.webReporter
+    workbench.action.remote.showWebStartEntryActions workbench.action.resetUserData
     workbench.experimental.requestHidDevice workbench.experimental.requestSerialPort workbench.experimental.requestUsbDevice
     workbench.extensions.action.openInstalledWebExtensionsResource`],
   ['Remote machines', 'This app opens folders of this computer. A window for another machine needs a server that only VS Code has.', `

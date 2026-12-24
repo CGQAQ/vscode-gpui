@@ -2801,6 +2801,10 @@ impl Render for Workbench {
                 if self.reader_optimized() {
                     context.add(crate::workbench::reading::CONTEXT);
                 }
+                // Elsewhere the key stays with Save As.
+                if self.report_open() && crate::window_picture::HERE {
+                    context.add("IssueReporter");
+                }
                 if self.on_welcome_page() && self.picker.is_none() {
                     context.add("WelcomePage");
                 }

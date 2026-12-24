@@ -453,6 +453,19 @@ test('the app only looks for a new version when somebody asks it to', async t =>
   assert.deepEqual(await h.message(), [['manual', true, true, true, false, true], []]);
 });
 
+test('reports about the app go to its own repository, unless the user names others', async t => {
+  const h = await run(t, project(t), async () => {
+    const config = v.workspace.getConfiguration('issueReporter');
+    const names = ['additionalRepositories', 'wizard.layout', 'wizard.fullWorkspaceScan'];
+    const commands = await v.commands.getCommands();
+    await v.window.showInformationMessage(JSON.stringify([
+      names.map(name => config.inspect(name).defaultValue),
+      commands.includes('workbench.action.issueReporter.captureScreenshot'),
+    ]));
+  });
+  assert.deepEqual(await h.message(), [[[], 'detailed', true], true]);
+});
+
 test('Search Editors have the settings and commands of VS Code', async t => {
   const expected = { doubleClickBehaviour: 'goToLocation', focusResultsOnSearch: false,
     reusePriorSearchConfiguration: false, defaultNumberOfContextLines: 1 };

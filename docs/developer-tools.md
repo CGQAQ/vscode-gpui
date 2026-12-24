@@ -131,6 +131,22 @@ An extension without a link to its problems or its code has no page. You can sti
 
 You can close the tab and come back later. The form keeps what you wrote until you close the window or choose **Start Over**.
 
+### Add screenshots
+
+On Windows and macOS, **Take Screenshot** adds a picture of the window to the form. Mostly you want to show something else than the form: leave its tab open, go there and press **Ctrl+Shift+S** (**Cmd+Shift+S** on macOS). While the tab is open, this key takes a screenshot instead of saving a file under another name. **In 5 Seconds** gives you time to open a menu first. A report can have five screenshots.
+
+The page on GitHub can't take pictures from Code GPUI. **Copy** a screenshot and paste it into the text on the page, or save it with **Save…** and drag the file there. Look at each one first: it shows everything that was in the window.
+
+### Settings for reports
+
+| Setting | What it does |
+| --- | --- |
+| `issueReporter.wizard.layout` | `detailed` is the form above. `simple` only asks for a description. It starts with a screenshot of the window as it was, makes the title from the first sentence if you leave it empty, and has one box to tick for all facts. The log is not among them. |
+| `issueReporter.additionalRepositories` | More repositories that can get a report about Code GPUI, for example `["my-team/editor-notes"]`. **Change…** in the form lists them. |
+| `issueReporter.wizard.fullWorkspaceScan` | Set to `false` to stop at 20,000 files when Code GPUI counts your files for a report about performance |
+
+Only your user settings count here. A folder can't choose where reports go. A report that you have begun keeps its layout until you choose **Start Over**.
+
 ### Reports from an extension
 
 An extension can open the form with `workbench.action.openIssueReporter`. The argument is its ID, or an object with `extensionId`, `issueTitle`, `issueBody`, `issueType` (0 for a bug, 1 for a performance issue, 2 for a feature request) and `data`. The user still sees everything and decides. If they have begun a report already, Code GPUI asks before it replaces that one.

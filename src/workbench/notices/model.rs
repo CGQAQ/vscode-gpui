@@ -101,6 +101,8 @@ pub enum Owner {
     Updates,
     /// This version is old.
     Version,
+    /// What happens to a report about a problem.
+    Report,
     /// The save of an editor failed.
     Save(u64),
 }

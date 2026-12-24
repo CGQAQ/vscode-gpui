@@ -214,6 +214,7 @@ pub(in crate::workbench) struct Keys {
     /// What the app does about a new version, and whether that is a big one.
     update: Option<&'static str>,
     big_update: bool,
+    report: bool,
     panel_alignment: &'static str,
     panel_maximized: bool,
     secondary_maximized: bool,
@@ -409,6 +410,7 @@ impl Keys {
             layouts: wb.has_named_layouts(),
             update: Some(updates::state_name(cx)),
             big_update: updates::is_big(cx),
+            report: wb.report_open(),
             panel_alignment: wb.alignment().key(),
             panel_maximized: wb.panel_maximized(),
             secondary_maximized: wb.secondary_maximized(),
@@ -602,6 +604,7 @@ impl Keys {
             "hasNamedLayouts" => self.layouts,
             "updateState" => return self.update,
             "majorMinorUpdateAvailable" => self.big_update,
+            "issueReporterOpen" => self.report,
             "panelAlignment" => return Some(self.panel_alignment),
             "panelMaximized" => self.panel_maximized,
             "auxiliaryBarMaximized" => self.secondary_maximized,

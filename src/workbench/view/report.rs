@@ -1,11 +1,17 @@
 //! The form for a report, with the whole text below it.
 use super::*;
-use crate::workbench::developer::report::{Class, Form};
-use gpui::StatefulInteractiveElement as _;
+use crate::{
+    window_picture,
+    workbench::developer::report::{self, Class, Form, Picture},
+};
+use gpui::{ObjectFit, StatefulInteractiveElement as _, StyledImage as _};
 use gpui_kit::component::{input::Textarea, scroll::ScrollableElement as _};
 use running::{error, link};
 
 const LABEL: f32 = 90.;
+/// The size of a small screenshot.
+const SMALL: [f32; 2] = [190., 124.];
+const FACTS: &str = "Include facts about this computer and Code GPUI";
 
 /// A line of the form with its name on the left.
 fn field(name: &'static str, content: impl IntoElement) -> Div {
@@ -15,6 +21,34 @@ fn field(name: &'static str, content: impl IntoElement) -> Div {
         .gap(px(10.))
         .child(div().w(px(LABEL)).flex_shrink_0().pt(px(5.)).child(name))
         .child(div().flex_1().min_w_0().child(content))
+}
+
+/// A box to tick with its text.
+fn choice(text: &'static str, on: bool, colors: theme::Palette) -> Stateful<Div> {
+    row()
+        .id(text)
+        .named(Role::CheckBox, text)
+        .aria_toggled(if on {
+            gpui::accesskit::Toggled::True
+        } else {
+            gpui::accesskit::Toggled::False
+        })
+        .gap(px(8.))
+        .py(px(2.))
+        .cursor_pointer()
+        .child(
+            row()
+                .size(px(16.))
+                .flex_shrink_0()
+                .justify_center()
+                .border_1()
+                .border_color(rgb(colors.input_border))
+                .rounded(px(3.))
+                .when(on, |s| {
+                    s.child(icon(&icons::CHECK, 12., colors.editor_text))
+                }),
+        )
+        .child(text)
 }
 
 impl Workbench {
@@ -90,73 +124,153 @@ impl Workbench {
         };
         let subject = link("report-target", "Change…", cx)
             .on_click(cx.listener(|app, _, w, cx| app.pick_report_target(w, cx)));
-        let parts = form.parts().into_iter().map(|(part, on)| {
-            let check = &*icons::CHECK;
-            row()
-                .id(part.title())
-                .named(Role::CheckBox, part.title())
-                .aria_toggled(if on {
-                    gpui::accesskit::Toggled::True
-                } else {
-                    gpui::accesskit::Toggled::False
+        let parts: Vec<_> = match form.simple {
+            true => (form.facts().into_iter())
+                .map(|on| {
+                    choice(FACTS, on, colors)
+                        .on_click(cx.listener(|app, _, _, cx| app.toggle_report_facts(cx)))
                 })
-                .gap(px(8.))
-                .py(px(2.))
-                .cursor_pointer()
+                .collect(),
+            false => (form.parts().into_iter())
+                .map(|(part, on)| {
+                    choice(part.title(), on, colors).on_click(
+                        cx.listener(move |app, _, _, cx| app.toggle_report_part(part, cx)),
+                    )
+                })
+                .collect(),
+        };
+        let place = div()
+            .text_size(px(12.))
+            .text_color(rgb(colors.dim))
+            .child(place);
+        // What the title will be, if nobody writes one.
+        let heading = form.title.read(cx).value().trim().is_empty();
+        let heading = heading.then(|| form.heading(cx));
+        let heading = heading.filter(|text| !text.is_empty()).map(|text| {
+            div()
+                .pt(px(3.))
+                .text_size(px(12.))
+                .text_color(rgb(colors.dim))
+                .child(format!("The title will be: {text}"))
+        });
+        let kind = field("This is a", row().gap(px(4.)).flex_wrap().children(classes));
+        let target = field(
+            "For",
+            col()
                 .child(
                     row()
-                        .size(px(16.))
-                        .flex_shrink_0()
-                        .justify_center()
-                        .border_1()
-                        .border_color(rgb(colors.input_border))
-                        .rounded(px(3.))
-                        .when(on, |s| s.child(icon(check, 12., colors.editor_text))),
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .py(px(4.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child(form.subject().to_owned()),
+                        )
+                        .when(!form.simple, |s| s.child(subject)),
                 )
-                .child(part.title())
-                .on_click(cx.listener(move |app, _, _, cx| app.toggle_report_part(part, cx)))
-        });
-        let parts: Vec<_> = parts.collect();
-        let mut fields = vec![
-            field("This is a", row().gap(px(4.)).flex_wrap().children(classes)),
-            field(
-                "For",
-                col()
-                    .child(
-                        row()
-                            .gap(px(4.))
-                            .child(
-                                div()
-                                    .py(px(4.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(form.subject().to_owned()),
-                            )
-                            .child(subject),
-                    )
-                    .child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(rgb(colors.dim))
-                            .child(place),
-                    ),
-            ),
-            field(
-                "Title",
-                col()
-                    .child(Input::new(&form.title).field(colors))
-                    .children(error(title)),
-            ),
-            field(
-                "Description",
-                col()
-                    .child(Textarea::new(&form.words).field(colors).h(px(130.)))
-                    .children(error(words)),
-            ),
-        ];
-        if !parts.is_empty() {
-            fields.push(field("", col().children(parts)));
+                .child(place),
+        );
+        let title = field(
+            "Title",
+            col()
+                .child(Input::new(&form.title).field(colors))
+                .children(heading)
+                .children(error(title)),
+        );
+        let words = field(
+            "Description",
+            col()
+                .child(Textarea::new(&form.words).field(colors).h(px(130.)))
+                .children(error(words)),
+        );
+        let pictures =
+            window_picture::HERE.then(|| field("Screenshots", self.report_pictures(form, cx)));
+        let parts = (!parts.is_empty()).then(|| field("", col().children(parts)));
+        if form.simple {
+            let fields = pictures.into_iter().chain([words, title, target]);
+            return fields.chain(parts).collect();
         }
-        fields
+        let fields = [kind, target, title, words].into_iter();
+        fields.chain(pictures).chain(parts).collect()
+    }
+
+    /// The pictures of the report, and the ways to more of them.
+    fn report_pictures(&self, form: &Form, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let pictures = &form.pictures;
+        let small = |text: String| {
+            div()
+                .text_size(px(12.))
+                .text_color(rgb(colors.dim))
+                .child(text)
+        };
+        let more = if pictures.full() {
+            row().child(small("The report has no room for more screenshots.".into()))
+        } else if pictures.busy() {
+            row().child(small("The screenshot comes in a moment.".into()))
+        } else {
+            let now = button_base("take-picture", "Take Screenshot", cx).on_click(
+                cx.listener(|app, _, w, cx| app.take_report_picture(Duration::ZERO, w, cx)),
+            );
+            let later = link("take-picture-later", "In 5 Seconds", cx).on_click(
+                cx.listener(|app, _, w, cx| app.take_report_picture(report::LATER, w, cx)),
+            );
+            row().gap(px(4.)).child(now).child(later)
+        };
+        let keys = self.command_keys(report::TAKE, cx);
+        let how = match keys.is_empty() {
+            true => String::new(),
+            false => format!("Or go to what you want to show and press {keys}. "),
+        };
+        let cards = pictures
+            .list
+            .iter()
+            .map(|picture| self.report_picture(picture, cx));
+        let cards: Vec<_> = cards.collect();
+        let paste = !cards.is_empty() && form.address().is_some();
+        col()
+            .gap(px(6.))
+            .child(more.h(px(26.)))
+            .child(small(format!(
+                "{how}Look at each screenshot before you share it."
+            )))
+            .when(!cards.is_empty(), |s| {
+                s.child(row().items_start().flex_wrap().gap(px(12.)).children(cards))
+            })
+            .when(paste, |s| {
+                s.child(small("The page can't take screenshots from here. Copy one and paste it there, or save it and drag it there.".into()))
+            })
+    }
+
+    fn report_picture(&self, picture: &Picture, cx: &mut Context<Self>) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let id = picture.id;
+        let shown = gpui::img(picture.image.clone())
+            .w(px(SMALL[0] - 2.))
+            .h(px(SMALL[1] - 2.))
+            .object_fit(ObjectFit::Contain);
+        let copy = link("copy-picture", "Copy", cx)
+            .on_click(cx.listener(move |app, _, _, cx| app.copy_report_picture(id, cx)));
+        let save = link("save-picture", "Save…", cx)
+            .on_click(cx.listener(move |app, _, w, cx| app.save_report_picture(id, w, cx)));
+        let remove = link("remove-picture", "Remove", cx)
+            .on_click(cx.listener(move |app, _, _, cx| app.remove_report_picture(id, cx)));
+        col()
+            .id(("report-picture", id))
+            .named(Role::Group, picture.name())
+            .w(px(SMALL[0]))
+            .gap(px(2.))
+            .child(
+                div()
+                    .w_full()
+                    .h(px(SMALL[1]))
+                    .border_1()
+                    .border_color(rgb(colors.input_border))
+                    .rounded(px(3.))
+                    .overflow_hidden()
+                    .child(shown),
+            )
+            .child(row().child(copy).child(save).child(remove))
     }
 
     fn report_buttons(&self, form: &Form, cx: &mut Context<Self>) -> Div {

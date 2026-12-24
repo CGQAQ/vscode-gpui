@@ -103,7 +103,10 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
         draw(cx, &first, "");
         let image = (first.0).update(cx, |_, w, _| w.render_to_image().unwrap());
         // Only the text: marks of Git and notices come and go meanwhile.
-        let (image, all) = (image.as_ref().unwrap(), image.as_ref().unwrap().dimensions());
+        let (image, all) = (
+            image.as_ref().unwrap(),
+            image.as_ref().unwrap().dimensions(),
+        );
         let (x, y) = (all.0 * 3 / 10, all.1 / 10);
         image::imageops::crop_imm(image, x, y, all.0 / 2, all.1 / 2)
             .to_image()

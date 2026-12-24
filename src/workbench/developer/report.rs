@@ -8,6 +8,11 @@ use crate::{
 use gpui_kit::component::input::TextareaState;
 use std::{collections::BTreeSet, fmt::Write as _, time::Duration};
 
+mod options;
+mod pictures;
+pub(in crate::workbench) use options::preferences;
+pub(in crate::workbench) use pictures::{LATER, Picture, Pictures, TAKE};
+
 pub(in crate::workbench) const OPEN: &str = "workbench.action.openIssueReporter";
 pub(in crate::workbench) const SLOW: &str = "workbench.action.reportPerformanceIssueUsingReporter";
 /// The name that extensions use.
@@ -16,9 +21,13 @@ const API: &str = "vscode.openIssueReporter";
 const APP: &str = "Code GPUI";
 /// Where reports about Code GPUI itself go.
 const HOME: &str = "https://github.com/CGQAQ/vscode-gpui/issues/new";
+/// The name of this repository.
+const OWN: &str = "CGQAQ/vscode-gpui";
 /// Windows opens no longer address, and GitHub reads not much more.
 const LONGEST: usize = if cfg!(windows) { 2081 } else { 7500 };
 const LOG_LINES: usize = 100;
+/// A title from the description is no longer.
+const TITLE: usize = 80;
 /// More than this from an extension is no text to read.
 const MOST: usize = 50_000;
 
@@ -272,7 +281,10 @@ impl Report<'_> {
     }
 }
 
-fn count_files(files: &[PathBuf]) -> String {
+/// Describes the files, of which there can be more than `most`.
+fn count_files(files: &[PathBuf], most: usize) -> String {
+    let more = if files.len() > most { "more than " } else { "" };
+    let files = &files[..files.len().min(most)];
     let mut kinds = BTreeMap::<String, usize>::new();
     for file in files {
         if let Some(kind) = file.extension() {
@@ -287,13 +299,44 @@ fn count_files(files: &[PathBuf]) -> String {
     let kinds: Vec<_> = kinds
         .map(|(kind, count)| format!("{kind}({count})"))
         .collect();
-    format!("Files: {}\nFile types: {}", files.len(), kinds.join(" "))
+    format!(
+        "Files: {more}{}\nFile types: {}",
+        files.len(),
+        kinds.join(" ")
+    )
+}
+
+/// A title for a report without one: how the description begins.
+fn title_of(words: &str) -> String {
+    let mut lines = words
+        .lines()
+        .map(|line| line.trim_start_matches(['#', '>', '-', '*', ' ']));
+    let line = lines.find(|line| !line.trim().is_empty());
+    let line = line.unwrap_or_default().trim();
+    let ends = [". ", "! ", "? "].map(|end| line.find(end));
+    let line = match ends.into_iter().flatten().min() {
+        Some(end) => &line[..end + 1],
+        None => line,
+    };
+    let line = line.strip_suffix('.').unwrap_or(line);
+    let Some((cut, _)) = line.char_indices().nth(TITLE) else {
+        return line.to_owned();
+    };
+    // Not in the middle of a word, if there are words.
+    let cut = line[..cut].rfind(' ').unwrap_or(cut);
+    format!("{}…", line[..cut].trim_end())
 }
 
 /// The form. It stays while the window is open, also without its tab.
 pub(in crate::workbench) struct Form {
+    /// It asks for less. This stays as it was when the report began.
+    pub simple: bool,
     pub class: Class,
     target: Option<Target>,
+    /// The repositories for a report about the app, besides its own.
+    places: Vec<String>,
+    place: Option<String>,
+    pub pictures: Pictures,
     pub scroll: gpui::ScrollHandle,
     pub title: Entity<InputState>,
     pub words: Entity<TextareaState>,
@@ -307,15 +350,23 @@ pub(in crate::workbench) struct Form {
 }
 
 impl Form {
-    fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
-        let title = cx.new(|cx| InputState::new(w, cx).placeholder("Please enter a title."));
-        let words = cx.new(|cx| TextareaState::new(w, cx).placeholder(Class::Bug.hint()));
+    fn new(simple: bool, w: &mut Window, cx: &mut Context<Workbench>) -> Self {
+        let hint = match simple {
+            true => "Leave empty to generate a title from the description",
+            false => "Please enter a title.",
+        };
+        let title = cx.new(|cx| InputState::new(w, cx).placeholder(hint));
+        let words = cx.new(|cx| TextareaState::new(w, cx));
         // The text below shows each change.
         cx.observe(&title, |_, _, cx| cx.notify()).detach();
         cx.observe(&words, |_, _, cx| cx.notify()).detach();
         Self {
+            simple,
             class: Class::Bug,
             target: None,
+            places: vec![],
+            place: None,
+            pictures: Default::default(),
             scroll: gpui::ScrollHandle::new(),
             title,
             words,
@@ -340,9 +391,34 @@ impl Form {
         }
     }
 
+    /// The title, also if only the description is there.
+    pub fn heading(&self, cx: &App) -> String {
+        let title = self.title.read(cx).value().trim().to_owned();
+        if title.is_empty() && self.simple {
+            return title_of(&self.words.read(cx).value());
+        }
+        title
+    }
+
+    fn hint(&self) -> &'static str {
+        match self.simple {
+            true => "Describe what you saw. A sentence or two is enough.",
+            false => self.class.hint(),
+        }
+    }
+
+    /// Where the user begins to write.
+    pub fn first(&self, cx: &App) -> FocusHandle {
+        match self.simple {
+            true => self.words.focus_handle(cx),
+            false => self.title.focus_handle(cx),
+        }
+    }
+
     fn begun(&self, cx: &App) -> bool {
         !self.title.read(cx).value().trim().is_empty()
             || !self.words.read(cx).value().trim().is_empty()
+            || !self.pictures.list.is_empty()
     }
 
     pub fn text(&self, cx: &App) -> String {
@@ -356,6 +432,12 @@ impl Form {
         parts.collect()
     }
 
+    /// Whether any of the parts is in, or nothing if this kind has none.
+    pub fn facts(&self) -> Option<bool> {
+        let parts = self.parts();
+        (!parts.is_empty()).then(|| parts.iter().any(|(_, on)| *on))
+    }
+
     pub fn subject(&self) -> &str {
         self.target.as_ref().map_or(APP, |target| &target.name)
     }
@@ -363,7 +445,10 @@ impl Form {
     fn page(&self) -> Option<Page> {
         match &self.target {
             Some(target) => target.page.clone(),
-            None => Some(Page::Form(HOME.into())),
+            None => Some(Page::Form(match &self.place {
+                Some(place) => format!("https://github.com/{place}/issues/new"),
+                None => HOME.into(),
+            })),
         }
     }
 
@@ -376,7 +461,7 @@ impl Form {
         let title = self.title.read(cx).value();
         let words = self.words.read(cx).value();
         [
-            title.trim().is_empty().then_some("A title is required."),
+            (title.trim().is_empty() && !self.simple).then_some("A title is required."),
             match words.trim().chars().count() {
                 0 => Some("A description is required."),
                 1..10 => Some("Please provide a longer description."),
@@ -386,22 +471,34 @@ impl Form {
     }
 }
 
-/// What the report is about: the app or an extension.
-pub(in crate::workbench) struct Menu(Vec<(String, String)>);
+/// What the report is about: the app, with the repositories that take reports
+/// about it, or an extension.
+pub(in crate::workbench) struct Menu {
+    places: Vec<String>,
+    /// ID and name.
+    extensions: Vec<(String, String)>,
+}
 
 impl Menu {
     pub const TITLE: &str = "Select what has the problem";
 
     pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
-        add(0, APP, "");
-        for (ix, (id, name)) in self.0.iter().enumerate() {
-            add(ix + 1, name, id);
+        add(0, APP, if self.places.is_empty() { "" } else { OWN });
+        let places = self.places.iter().map(|place| (place, APP));
+        let extensions = self.extensions.iter().map(|(id, name)| (name, id.as_str()));
+        for (ix, (name, detail)) in places.chain(extensions).enumerate() {
+            add(ix + 1, name, detail);
         }
     }
 
     pub fn submit(self, item: usize, app: &mut Workbench, cx: &mut Context<Workbench>) {
-        let id = item.checked_sub(1).and_then(|ix| self.0.get(ix));
+        let at = item.checked_sub(1);
+        let place = at.and_then(|at| self.places.get(at)).cloned();
+        let id = at.and_then(|at| self.extensions.get(at.checked_sub(self.places.len())?));
         app.set_report_target(id.map(|(id, _)| id.as_str()), cx);
+        if let Some(form) = &mut app.developer.report {
+            form.place = place;
+        }
     }
 }
 
@@ -429,7 +526,7 @@ impl Workbench {
         cx.spawn_in(w, async move |this, cx| {
             if matches!(prompt.await, Ok(1)) {
                 let _ = this.update_here(cx, |app, w, cx| {
-                    app.developer.report = None;
+                    app.drop_report(cx);
                     app.fill_report(&id, &arg, w, cx);
                 });
             }
@@ -438,10 +535,53 @@ impl Workbench {
     }
 
     fn fill_report(&mut self, id: &str, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
+        let ready = self.developer.report.is_some() || !crate::window_picture::HERE;
+        if ready || !self.reports_are_simple() {
+            return self.show_report(id, arg, None, w, cx);
+        }
+        // The window as it is, before the form covers it.
+        let picture = pictures::take(w, Duration::ZERO, cx);
+        let (id, arg) = (id.to_owned(), arg.clone());
+        cx.spawn_in(w, async move |app, cx| {
+            let picture = picture.await;
+            let _ = app.update_here(cx, |app, w, cx| {
+                let picture = picture.inspect_err(|error| {
+                    app.log(format!("There is no screenshot for the report. {error:#}"))
+                });
+                app.show_report(&id, &arg, picture.ok(), w, cx);
+            });
+        })
+        .detach();
+    }
+
+    fn drop_report(&mut self, cx: &mut Context<Self>) {
+        if let Some(form) = self.developer.report.take() {
+            form.pictures.forget(cx);
+        }
+        self.drop_owned(notices::model::Owner::Report, cx);
+    }
+
+    fn show_report(
+        &mut self,
+        id: &str,
+        arg: &Value,
+        picture: Option<Vec<u8>>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let places = self.report_places(cx);
         let mut form = match self.developer.report.take() {
             Some(form) => form,
-            None => Box::new(Form::new(w, cx)),
+            None => {
+                let mut form = Form::new(self.reports_are_simple(), w, cx);
+                if let Some(png) = picture {
+                    form.pictures.add(png);
+                }
+                Box::new(form)
+            }
         };
+        form.place = form.place.take().filter(|place| places.contains(place));
+        form.places = places;
         let text = |key: &str| {
             let text = arg[key].as_str().filter(|text| !text.is_empty())?;
             Some(text.chars().take(MOST).collect::<String>())
@@ -507,8 +647,14 @@ impl Workbench {
 
         let project = self.workspace.project.clone();
         let excludes = self.workspace.excludes.clone();
+        let most = self.report_files();
         let files = cx.background_spawn(async move {
-            count_files(&crate::workspace::list_files(&project, &excludes))
+            // One more tells that there are more.
+            let some = most.saturating_add(1);
+            count_files(
+                &crate::workspace::some_files(&project, &excludes, some),
+                most,
+            )
         });
         cx.spawn(async move |this, cx| {
             let mut before = Before::default();
@@ -604,7 +750,13 @@ impl Workbench {
         let all = self.extensions.iter().chain(&self.gallery.inactive);
         let mut all: Vec<_> = all.map(|ext| (ext.id.clone(), ext.name.clone())).collect();
         all.sort_by_key(|(_, name)| name.to_lowercase());
-        self.pick(Picker::ReportTarget(Menu(all)), w, cx);
+        let form = self.developer.report.as_ref();
+        let places = form.map_or(vec![], |form| form.places.clone());
+        let menu = Menu {
+            places,
+            extensions: all,
+        };
+        self.pick(Picker::ReportTarget(menu), w, cx);
     }
 
     pub(in crate::workbench) fn set_report_class(
@@ -622,7 +774,7 @@ impl Workbench {
 
     fn sync_report_hint(&self, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(form) = &self.developer.report {
-            let hint = form.class.hint();
+            let hint = form.hint();
             form.words
                 .update(cx, |input, cx| input.set_placeholder(hint, w, cx));
         }
@@ -637,6 +789,18 @@ impl Workbench {
         cx.notify();
     }
 
+    /// All parts at once. The log stays out: it can name files that nobody
+    /// else should know.
+    pub(in crate::workbench) fn toggle_report_facts(&mut self, cx: &mut Context<Self>) {
+        if let Some(form) = &mut self.developer.report {
+            form.off = match form.facts() {
+                Some(true) => BTreeSet::from(Part::ALL),
+                _ => BTreeSet::from([Part::Log]),
+            };
+        }
+        cx.notify();
+    }
+
     pub(in crate::workbench) fn copy_report(&mut self, cx: &mut Context<Self>) {
         if let Some(form) = &self.developer.report {
             let text = form.text(cx);
@@ -646,9 +810,8 @@ impl Workbench {
 
     /// Empties the form.
     pub(in crate::workbench) fn clear_report(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.developer.report = Some(Box::new(Form::new(w, cx)));
-        self.collect_facts(w, cx);
-        self.show_tool(tool::Kind::Report, w, cx);
+        self.drop_report(cx);
+        self.show_report(OPEN, &Value::Null, None, w, cx);
     }
 
     /// Opens the page in the browser, with the text in its address if that is
@@ -669,7 +832,7 @@ impl Workbench {
         if form.missing(cx).iter().any(Option::is_some) {
             return;
         }
-        let title = form.title.read(cx).value().trim().to_owned();
+        let title = form.heading(cx);
         let text = form.text(cx);
         let (reason, next) = match &page {
             Page::Form(address) => {
@@ -704,6 +867,13 @@ impl Workbench {
     }
 
     fn open_report_address(&mut self, address: String, cx: &mut Context<Self>) {
+        let form = self.developer.report.as_ref();
+        if form.is_some_and(|form| !form.pictures.list.is_empty()) {
+            let text = "Your screenshots are not on the page yet. Copy each one from the report and paste it there.";
+            let text = notices::text::Text::plain(text);
+            let notice = notices::model::Notice::new(notices::model::Level::Info, text);
+            self.replace_notice(notice, notices::model::Owner::Report, cx);
+        }
         // A check must not reach the browser.
         #[cfg(feature = "smoke")]
         if services::smoke_test() {
@@ -864,7 +1034,49 @@ mod tests {
     #[test]
     fn files_are_counted_by_type() {
         let files = ["a.rs", "b.RS", "c.md", "LICENSE"].map(PathBuf::from);
-        assert_eq!(count_files(&files), "Files: 4\nFile types: rs(2) md(1)");
-        assert_eq!(count_files(&[]), "Files: 0\nFile types: ");
+        assert_eq!(count_files(&files, 4), "Files: 4\nFile types: rs(2) md(1)");
+        assert_eq!(count_files(&[], 4), "Files: 0\nFile types: ");
+        assert_eq!(
+            count_files(&files, 3),
+            "Files: more than 3\nFile types: rs(2) md(1)"
+        );
+    }
+
+    #[test]
+    fn a_title_is_how_the_description_begins() {
+        for (words, title) in [
+            ("", ""),
+            ("Lines are red.", "Lines are red"),
+            ("\n\n# It fails! Always.\nMore", "It fails!"),
+            ("Version 1.2 fails. So does 1.3.", "Version 1.2 fails"),
+        ] {
+            assert_eq!(title_of(words), title);
+        }
+        let title = title_of(&"word ".repeat(40));
+        assert_eq!(title, format!("{}…", "word ".repeat(16).trim_end()));
+        assert_eq!(title_of(&"ü".repeat(90)), format!("{}…", "ü".repeat(80)));
+    }
+
+    #[test]
+    fn the_menu_has_the_app_first_then_its_repositories() {
+        let list = |places: &[&str]| {
+            let menu = Menu {
+                places: places.iter().map(|place| (*place).to_owned()).collect(),
+                extensions: vec![("a.b".into(), "B".into())],
+            };
+            let mut rows = vec![];
+            menu.choices(|ix, name, detail| rows.push(format!("{ix} {name} {detail}")));
+            rows
+        };
+        assert_eq!(list(&[]), ["0 Code GPUI ", "1 B a.b"]);
+        assert_eq!(
+            list(&["c/d"]),
+            [
+                "0 Code GPUI CGQAQ/vscode-gpui",
+                "1 c/d Code GPUI",
+                "2 B a.b"
+            ]
+        );
+        assert!(HOME.contains(OWN));
     }
 }

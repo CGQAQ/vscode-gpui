@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.552.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.553.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.553** · [Pictures of the window in an issue report](docs/developer-tools.md), a short form and more repositories.
 - [x] **0.552** · [Arrows to moved code](docs/comparisons.md) in comparisons, and what has changed inside it.
 - [x] **0.551** · [Every action on the Keyboard Shortcuts page is a command](docs/shortcuts.md), with conditions, menus and searches as in VS Code.
 - [x] **0.550** · [Copies of the terminal keep their colors](docs/terminal.md) on macOS.

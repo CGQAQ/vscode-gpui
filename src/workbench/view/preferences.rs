@@ -3742,6 +3742,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::accessible_view::preferences())
         .chain(crate::workbench::reading::preferences())
         .chain(crate::workbench::updates::preferences())
+        .chain(crate::workbench::developer::report::preferences())
         .0
         .into_iter()
 }

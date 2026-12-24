@@ -191,6 +191,7 @@ impl Workbench {
             || (id == sites::TOOLS && !cfg!(windows))
             || self.window_command_hidden(id)
             || id == view::tab_strip::KEEP
+            || id == developer::report::TAKE
             || (editor_types::handles(id)
                 && !self.editor_type_available()
                 && !(id == editor_types::TOGGLE && self.toggles_cells()))

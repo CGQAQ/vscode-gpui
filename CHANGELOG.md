@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.553.0
+
+**Take Screenshot** adds a picture of the window to an issue report, now or in five seconds. While the report is open, **Ctrl+Shift+S** does the same from any other tab. Copy or save each picture to put it on the page. This works on Windows and macOS.
+
+`issueReporter.wizard.layout` has a `simple` form. It starts with a screenshot of the window, asks only for a description and makes the title from its first sentence.
+
+`issueReporter.additionalRepositories` lists more repositories that can get a report about Code GPUI. You choose one in the form.
+
+`issueReporter.wizard.fullWorkspaceScan` stops the count of your files at 20,000 when you turn it off.
+
 ## 0.552.0
 
 Comparisons show where code has moved: an arrow leads from its old place to the new one, and a frame marks the block with the cursor. Turn it on with **Toggle Show Moved Code Blocks** or `diffEditor.experimental.showMoves`.

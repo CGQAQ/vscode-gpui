@@ -140,10 +140,16 @@ fn search_files(
 }
 
 pub fn list_files(project: &Project, excludes: &Excludes) -> Vec<PathBuf> {
+    some_files(project, excludes, usize::MAX)
+}
+
+/// The same, but no more than `most`.
+pub fn some_files(project: &Project, excludes: &Excludes, most: usize) -> Vec<PathBuf> {
     project
         .folders
         .iter()
         .flat_map(|f| search_files(project, excludes, &f.path, None, false, || false))
+        .take(most)
         .collect()
 }
 
@@ -178,6 +184,8 @@ mod tests {
         }
         let files = list_files(&Project::single(root.to_owned()), &Default::default());
         assert_eq!(files, [root.join(".config/file"), root.join(".gitignore")]);
+        let some = some_files(&Project::single(root.to_owned()), &Default::default(), 1);
+        assert_eq!(some, files[..1]);
         let hits = search(root, "hello");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].path, canonicalize(&files[0]).unwrap());

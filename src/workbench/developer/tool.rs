@@ -133,7 +133,7 @@ impl Workbench {
         };
         let form = self.developer.report.as_ref();
         match form.filter(|_| page.kind == Kind::Report) {
-            Some(form) => w.focus(&form.title.focus_handle(cx), cx),
+            Some(form) => w.focus(&form.first(cx), cx),
             None => w.focus(&page.focus, cx),
         }
         true

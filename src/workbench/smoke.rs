@@ -2311,6 +2311,8 @@ mod references_view_probe;
 mod repl_probe;
 #[path = "smoke/replacement.rs"]
 mod replacement_probe;
+#[path = "smoke/report_layout.rs"]
+mod report_layout_probe;
 #[path = "smoke/report.rs"]
 mod report_probe;
 #[path = "smoke/repositories.rs"]
@@ -3282,6 +3284,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_REPORT_PROBE").is_some() {
         report_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_REPORT_LAYOUT_PROBE").is_some() {
+        report_layout_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PROCESSES_PROBE").is_some() {

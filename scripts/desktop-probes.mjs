@@ -646,6 +646,8 @@ export const probes = [
     'Verified the tree of processes with names, CPU and memory, its keys and copies, and the question before a process stops.'],
   ['extensions', 'REPORT', 'smoke/report.rs',
     'Verified the issue report with all its text, its questions, reports about extensions, and that nothing opens or is copied before a click.'],
+  ['extensions', 'REPORT_LAYOUT', 'smoke/report_layout.rs',
+    'Verified the short form of the issue report, screenshots of the window, titles from the description and additional repositories.'],
   ['extensions', 'EXTENSION_RUNTIME', 'smoke.rs',
     'Verified extension activation, the running extensions page and host startup timings.'],
   ['extensions', 'EXTENSION_LIMITS', 'smoke/extension_limits.rs',

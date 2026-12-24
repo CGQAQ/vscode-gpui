@@ -47,7 +47,7 @@ const NAMES: &str = "\
     variablesFocused watchExpressionsFocused watchItemType accessibleViewCurrentProviderId \
     activeWebviewPanelId activeCustomEditorId webviewFindWidgetEnabled \
     webviewFindWidgetVisible webviewFindWidgetFocused editorWordWrap canToggleWordWrap \
-    isWindowAlwaysOnTop focusedSessionIsAttach terminateThreadsSupported \
+    isWindowAlwaysOnTop issueReporterOpen focusedSessionIsAttach terminateThreadsSupported \
     stepIntoTargetsSupported hasProfiles isCurrentProfileTransient \
     notebookFindWidgetFocused notebookOutputFocused";
 

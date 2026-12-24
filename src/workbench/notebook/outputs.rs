@@ -648,7 +648,12 @@ impl Workbench {
         }
     }
 
-    pub(super) fn write_picture(&mut self, path: &Path, bytes: &[u8], cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn write_picture(
+        &mut self,
+        path: &Path,
+        bytes: &[u8],
+        cx: &mut Context<Self>,
+    ) {
         match fs::write(path, bytes) {
             Ok(()) => self.workspace.refresh(),
             Err(err) => self.message("error", format!("Cannot save {}. {err}", name(path)), cx),

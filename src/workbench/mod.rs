@@ -4982,6 +4982,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Help: Report Performance Issue…",
         "",
     ),
+    (
+        developer::report::TAKE,
+        "Issue Reporter: Take Screenshot",
+        "cmd-shift-s",
+    ),
     (developer::hunt::START, "Help: Start Extension Bisect", ""),
     (developer::hunt::NEXT, "Help: Continue Extension Bisect", ""),
     (developer::hunt::STOP, "Help: Stop Extension Bisect", ""),

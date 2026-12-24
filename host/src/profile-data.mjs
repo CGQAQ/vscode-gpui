@@ -320,6 +320,7 @@ const variants = new Map([
   ['window.openFoldersInNewWindow', ['on', 'off', 'default']],
   ['window.confirmBeforeClose', ['always', 'keyboardOnly', 'never']],
   ['update.mode', ['none', 'manual', 'start', 'default']],
+  ['issueReporter.wizard.layout', ['simple', 'detailed']],
   ['window.openWithoutArgumentsInNewWindow', ['on', 'off']],
   ['window.menuBarVisibility', ['classic', 'visible', 'toggle', 'hidden', 'compact']],
   ['window.customTitleBarVisibility', ['auto', 'windowed', 'never']],

@@ -310,6 +310,7 @@ export const nativeCommands = new Set([
   'workbench.action.inspectKeyMappings', 'workbench.action.inspectKeyMappingsJSON', 'workbench.action.toggleKeybindingsLog',
   'workbench.action.toggleScreencastMode', 'workbench.action.logStorage', 'workbench.action.logWorkingCopies',
   'workbench.action.openIssueReporter', 'workbench.action.reportPerformanceIssueUsingReporter', 'vscode.openIssueReporter',
+  'workbench.action.issueReporter.captureScreenshot',
   'perfview.show', 'workbench.action.openProcessExplorer', 'workbench.action.showRuntimeExtensions', 'editor.action.measureExtHostLatency',
   'workbench.extensions.action.extensionHostProfile', 'workbench.extensions.action.stopExtensionHostProfile',
   'workbench.extensions.action.saveExtensionHostProfile', 'workbench.extensions.action.openExtensionHostProfile',
