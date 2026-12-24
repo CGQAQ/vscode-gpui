@@ -8,6 +8,8 @@ use gpui::{Bounds, PathBuilder, Pixels, Point, canvas, fill, point, rgba, size};
 use std::f32::consts::FRAC_1_SQRT_2;
 
 const HEADER: f32 = 25.;
+/// Below this width some buttons are in the menu.
+const ROOM: f32 = 240.;
 /// Space before the first line of the graph.
 const START: f32 = 2.;
 const STEP: f32 = 12.;
@@ -347,6 +349,8 @@ impl Workbench {
                 s.child(
                     row()
                         .id("graph-names")
+                        .min_w(px(36.))
+                        .overflow_hidden()
                         .h(px(20.))
                         .px(px(3.))
                         .gap(px(3.))
@@ -363,6 +367,7 @@ impl Workbench {
                         ))
                         .child(
                             div()
+                                .min_w_0()
                                 .max_w(px(100.))
                                 .truncate()
                                 .child(state.filter().label(state.refs())),
@@ -377,6 +382,9 @@ impl Workbench {
                         cx,
                     ))
                 })
+            })
+            .when(open && self.side_width(Sidebar::Git) >= ROOM, |s| {
+                s.children(self.remote_buttons(cx))
             })
             .when(open, |s| {
                 s.child(self.head_tool(
@@ -394,7 +402,15 @@ impl Workbench {
                         ))
                         .on_click(cx.listener(|app, _, w, cx| {
                             let tree = app.graph.is_tree();
-                            let menu = NativeMenu::new()
+                            let mut menu = NativeMenu::new();
+                            if app.side_width(Sidebar::Git) < ROOM {
+                                for (id, title, _, enabled) in app.remote_actions() {
+                                    menu =
+                                        menu.menu_with_disabled(title, !enabled, Box::new(Cmd(id)));
+                                }
+                                menu = menu.separator();
+                            }
+                            let menu = menu
                                 .menu_with_check("View as List", !tree, Box::new(Cmd(graph::LIST)))
                                 .menu_with_check("View as Tree", tree, Box::new(Cmd(graph::TREE)));
                             app.open_menu("graph", menu, w, cx);
@@ -403,6 +419,37 @@ impl Workbench {
                 })
                 .child(edge)
             })
+    }
+
+    /// To bring commits here, and to bring them to the remote.
+    fn remote_actions(&self) -> [(&'static str, &'static str, (&'static str, char), bool); 2] {
+        let refs = self.graph.refs();
+        let has_remote = refs.remote.is_some();
+        let is_free = self.git_update.is_none();
+        let enabled = is_free && has_remote && self.graph.has_head();
+        let second = if has_remote {
+            ("git.pushRef", "Push", ("repo-push", '\u{eb41}'), enabled)
+        } else {
+            let sign = ("cloud-upload", '\u{eac3}');
+            ("git.publish", "Publish Branch…", sign, is_free)
+        };
+        let pull = ("git.pullRef", "Pull", ("repo-pull", '\u{eb40}'), enabled);
+        [pull, second]
+    }
+
+    fn remote_buttons(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let actions = self.remote_actions().into_iter();
+        let buttons = actions.map(|(id, title, (name, glyph), enabled)| {
+            let glyph = self.product_icons.get(name, icons::drawn(glyph));
+            let color = theme::palette(cx).text;
+            tool_button(id, title, cx)
+                .child(icon(glyph, 16., color))
+                .when(!enabled, |s| s.opacity(0.4))
+                .when(enabled, |s| {
+                    s.on_click(cx.listener(move |app, _, w, cx| app.git_command(id, w, cx)))
+                })
+        });
+        buttons.collect()
     }
 
     fn graph_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {

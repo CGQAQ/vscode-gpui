@@ -47,6 +47,8 @@ A worktree is another folder with a checkout of the same repository. Use it to w
 
 A branch can only be in one worktree. If you choose one that is somewhere else already, a question offers to open that folder.
 
+If Source Control shows a worktree, the menu of a changed file has **Compare with Workspace**. It shows the file of the main folder on the left and the one of the worktree on the right.
+
 ## Files
 
 These commands are for the file in the editor.
@@ -70,7 +72,13 @@ And these are for all files:
 | **Close All Diff Editors** | Closes the comparisons of Git |
 | **Close All Unmodified Editors** | Closes files that have no changes in Git. Files with unsaved text stay open. |
 | **Refresh** | Looks for changes now |
-| **Show Git Output** | Opens the output, where failed commands leave their messages |
+| **Show Git Output** | Opens the output. It has a line for each command that Git ran for you, with the time that it took, and what failed commands wrote. |
+
+A file that you have moved or renamed is one row with the letter `R` once Git knows the new name. Its tooltip shows both names. Unstage it, and the old name comes back as well.
+
+## Large repositories
+
+Source Control shows up to 10,000 changes of a repository. If there are more, a message says so. When most of them are in a folder like `node_modules`, it offers to add that folder to `.gitignore`. Such a repository is not read again after each change of a file. Use **Refresh** for that.
 
 ## Extensions that use Git
 
@@ -97,4 +105,10 @@ If you install another extension with the ID `vscode.git`, extensions use that o
 | `git.decorations.enabled` | `true` | Shows the state of files in the Explorer with colors and letters |
 | `git.defaultBranchName` | `main` | The first branch of a new repository. If it is empty, the configuration of Git decides. |
 | `git.defaultCloneDirectory` | `null` | The folder that a clone offers first. `~` is your home folder. |
+| `git.statusLimit` | `10000` | How many changes the list can have. `0` has no limit. |
+| `git.ignoreLimitWarning` | `false` | Says nothing if there are more |
+| `git.similarityThreshold` | `50` | How much of a file has to stay the same, in percent, to be a renamed one |
+| `git.optimisticUpdate` | `true` | Changes the list right after a command, before Git has read all files again |
+| `git.showProgress` | `true` | Shows a moving line above the changes while Git works |
+| `git.commandsToLog` | `[]` | Commands such as `pull` or `commit`. The output also has what these write when all goes well. |
 | `git.openAfterClone` | `prompt` | Opens a clone in this window (`always`), in a new one (`alwaysNewWindow`), in this one if no folder is open (`whenNoFolderOpen`), or asks |

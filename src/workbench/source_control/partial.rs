@@ -190,7 +190,8 @@ impl Workbench {
                 }
             });
             let root = request.review.root.clone();
-            let git = cx.background_spawn(async move { Repository::load(&root) }).await;
+            let reading = this.read_with(cx, |app, _| app.reading(&root)).unwrap_or_default();
+            let git = cx.background_spawn(async move { Repository::load_as(&root, reading) }).await;
             let _ = this.update_in(cx, |app, w, cx| {
                 app.git_update = None;
                 cx.notify();

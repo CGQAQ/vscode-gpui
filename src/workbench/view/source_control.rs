@@ -7,6 +7,7 @@ mod repositories;
 mod submenus;
 use super::*;
 use crate::workbench::source_control::{Change, changes::Key, finding, start};
+use gpui::{AnimationExt as _, rgba};
 use gpui_kit::component::input::{Textarea, TextareaState};
 
 /// Repositories that are there, but do not open by themselves.
@@ -48,7 +49,52 @@ fn found_elsewhere(around: usize, foreign: usize, closed: usize) -> Vec<Item> {
     all
 }
 
+/// It says that something works, and not how long it takes.
+fn moving_line(cx: &gpui::App) -> Div {
+    let color = theme::ink(cx, "progressBar.background", 0x0e70c0ff, 0x0e70c0ff);
+    let bar = div().absolute().h_full().bg(rgba(color));
+    // As in VS Code: from one side to the other, and longer in the middle.
+    let moves = gpui::Animation::new(std::time::Duration::from_secs(4)).repeat();
+    let still = cx.reduce_motion();
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .w_full()
+        .h(px(2.))
+        .overflow_hidden()
+        .child(bar.with_animation("git-works", moves, move |bar, part| {
+            if still {
+                return bar.left_0().w_full();
+            }
+            let middle = 1. - (2. * part - 1.).abs();
+            let width = 0.02 * (1. + 2. * middle);
+            let center = 0.01 + 0.98 * part;
+            bar.left(relative(center - width / 2.)).w(relative(width))
+        }))
+}
+
+/// The color of a file with a new name.
+pub(super) fn renamed_color(cx: &gpui::App) -> u32 {
+    let key = "gitDecoration.renamedResourceForeground";
+    theme::ink(cx, key, 0x73c991ff, 0x007100ff) >> 8
+}
+
 impl Workbench {
+    /// The file from the top of its repository, and what it was before.
+    fn change_tip(&self, change: &Change) -> String {
+        let root = self.git_root();
+        let inside = |path: &Path| {
+            let path = path.strip_prefix(root).unwrap_or(path);
+            path.to_string_lossy().into_owned()
+        };
+        let old = change.from.as_ref();
+        match old.filter(|_| matches!(change.status.as_str(), "R" | "C")) {
+            Some(old) => format!("{} → {}", inside(old), inside(&change.path)),
+            None => inside(&change.path),
+        }
+    }
+
     pub(super) fn git_actions_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let git = self.scm.active.is_none() && self.git_enabled(self.git_root());
         let busy = git && (self.git_update.is_some() || self.git_commit.running);
@@ -97,8 +143,10 @@ impl Workbench {
         }
         let repos = self.listed_repositories();
         col()
+            .relative()
             .flex_1()
             .min_h_0()
+            .when(self.git_shows_progress(), |s| s.child(moving_line(cx)))
             .when(!repos.is_empty(), |s| {
                 s.child(self.repository_list(repos, cx))
             })
@@ -209,13 +257,14 @@ impl Workbench {
             "A" | "U" => colors.added,
             "D" => 0xef7777,
             _ if change.conflict => 0xef7777,
+            "R" | "C" => renamed_color(cx),
             _ => colors.modified,
         };
         let open = change.clone();
         // A click on the row does the other one of these.
         let compares = !self.git_setting_on("openDiffOnClick");
         let opens = !compares && self.git_setting_on("showInlineOpenFileAction");
-        let tip = group.map_or_else(|| relative.to_string_lossy().into_owned(), |g| g.detail());
+        let tip = group.map_or_else(|| self.change_tip(change), |g| g.detail());
         let title = group.map_or_else(|| name(path), |g| g.label(self.git_root()));
         let status = group.map_or_else(
             || change.status.clone(),

@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.503.0
+
+Source Control shows up to `git.statusLimit` changes of a repository. If there are more, a message says so and offers to ignore a folder such as `node_modules`.
+
+A renamed file is one row with the letter `R`, both names in its tooltip and the color of the theme. `git.similarityThreshold` says how much has to stay the same.
+
+Staging, unstaging, discarding and committing change the list right after the command, before Git has read all files again (`git.optimisticUpdate`).
+
+A moving line above the changes shows that Git works (`git.showProgress`). The picture in the status bar turns during a checkout, a pull, a push or a sync.
+
+With `git.supportCancellation`, a button stops the part of a sync that brings commits.
+
+The output has a line for every command that Git ran for you. `git.commandsToLog` adds what chosen commands write.
+
+The Timeline shows staged and, if you want, uncommitted changes of a file. The menu of its rows compares any two versions and copies the hash or the message of a commit. Dates can be those of the author.
+
+The graph has buttons to pull and to push or publish the current branch. **Compare with Workspace** shows a file of a worktree beside the one of the main folder.
+
 ## 0.502.0
 
 **Configure Display Language** changes the language of the app with a language pack for VS Code. After a pack is installed, a message offers its language.

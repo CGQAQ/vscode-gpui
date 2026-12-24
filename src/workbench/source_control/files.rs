@@ -121,7 +121,7 @@ impl Flow {
         let load = self.background(async move {
             let mut changed = BTreeSet::new();
             for root in roots {
-                let git = Repository::load(&root);
+                let git = Repository::load_as(&root, repository::Reading::all());
                 if let Some(error) = git.error {
                     return Err(error);
                 }

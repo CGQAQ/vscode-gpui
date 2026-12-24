@@ -7,6 +7,7 @@ mod branches;
 pub(super) mod calls;
 pub(super) mod changes;
 pub(super) mod commits;
+pub(super) mod elsewhere;
 pub(super) mod files;
 pub(super) mod finding;
 mod finding_settings;
@@ -17,6 +18,8 @@ pub(super) mod graph;
 pub(super) mod groups;
 pub(super) mod helper;
 mod helper_settings;
+mod limit_settings;
+pub(super) mod limits;
 pub(super) mod merge;
 mod message;
 pub(super) mod message_check;
@@ -39,6 +42,7 @@ pub(super) mod staging;
 pub(super) mod start;
 mod stashes;
 pub(super) mod syncing;
+pub(super) mod working;
 mod worktrees;
 use super::*;
 pub(super) use folders::GitFolders;
@@ -57,7 +61,7 @@ pub(super) use repository::fixture as git_fixture;
 pub(super) use repository::{Blame, Change, Repository, Revision, versions};
 
 /// The title and the addresses of a comparison of a changed file.
-fn named(change: &Change) -> Option<(String, [String; 2])> {
+pub(super) fn named(change: &Change) -> Option<(String, [String; 2])> {
     let uri: String = url::Url::from_file_path(&change.path).ok()?.into();
     let of = |scheme| uri.replacen("file:", scheme, 1);
     let indexed = of("code-gpui-index:");
@@ -96,11 +100,12 @@ impl Workbench {
         let Some(host) = &self.host else { return };
         let sender = host.sender.clone();
         let project = self.workspace.project.clone();
-        let roots = self.known_roots();
+        let roots = self.known_roots().into_iter();
+        let roots: Vec<_> = roots.map(|root| (self.reading(&root), root)).collect();
         let load = cx.background_spawn(async move {
             let snapshots = roots
                 .iter()
-                .filter_map(|root| Repository::extension_snapshot(root))
+                .filter_map(|(reading, root)| Repository::extension_snapshot(root, *reading))
                 .collect::<Vec<_>>();
             (project, snapshots)
         });
@@ -145,8 +150,12 @@ impl Workbench {
                 });
                 let Ok(others) = result else { break };
                 for root in others {
+                    let Ok(reading) = this.update(cx, |app, _| app.reading(&root)) else {
+                        return;
+                    };
                     let from = root.clone();
-                    let load = cx.background_spawn(async move { Repository::load(&from) });
+                    let load =
+                        cx.background_spawn(async move { Repository::load_as(&from, reading) });
                     let repo = load.await;
                     let _ = this.update(cx, |app, cx| app.update_lists_of(&root, &repo, cx));
                 }
@@ -158,8 +167,16 @@ impl Workbench {
     /// Look for changes after something happened that may have made some.
     pub(super) fn refresh_git(&mut self, cx: &mut Context<Self>) {
         let is_known = !self.git.branch.is_empty();
-        if !is_known || self.git_setting_on("autorefresh") {
-            self.read_git(cx);
+        if is_known && !self.git_setting_on("autorefresh") {
+            return;
+        }
+        if self.git.limited.is_none() {
+            return self.read_git(cx);
+        }
+        // Reading so many changes for each saved file would take too long.
+        if !self.git_is_writing() && self.require_trust(cx) {
+            self.find_repositories(cx);
+            self.look_at_graph(cx);
         }
     }
 
@@ -179,7 +196,8 @@ impl Workbench {
         };
         let selected = self.repositories.shown;
         let asked = root.clone();
-        let load = cx.background_spawn(async move { Repository::load(&root) });
+        let reading = self.reading(&root);
+        let load = cx.background_spawn(async move { Repository::load_as(&root, reading) });
         self.git_task = Some(cx.spawn(async move |this, cx| {
             let git = load.await;
             let _ = this.update(cx, |this, cx| {
@@ -187,6 +205,7 @@ impl Workbench {
                     return;
                 }
                 this.git_task = None;
+                this.check_limit(&asked, &git, cx);
                 if this.git_folders.asked.as_ref() != Some(&asked) {
                     this.git_folders.asked = Some(asked);
                     cx.notify();
@@ -254,6 +273,12 @@ impl Workbench {
         if commits::handles(command) {
             return self.commit_command(command, w, cx);
         }
+        if command == elsewhere::COMPARE {
+            return self.compare_with_main(w, cx);
+        }
+        if command.starts_with("git.timeline.") {
+            return self.git_row_command(command, w, cx);
+        }
         if staging::handles(command) {
             return self.staging_command(command, w, cx);
         }
@@ -308,7 +333,12 @@ impl Workbench {
             | helper::DISCARD
             // The same as the command of VS Code.
             | "git.open"
-            | "git.openFile2" => false,
+            | "git.openFile2"
+            | "git.fetchRef"
+            | "git.pullRef"
+            | "git.pushRef" => false,
+            id if id.starts_with("git.timeline.") => false,
+            elsewhere::COMPARE => self.change_of_worktree().is_some(),
             "git.stageSelectedRanges" | "git.revertSelectedRanges" => {
                 self.partial_available(id) || self.lines_available(id)
             }
@@ -370,6 +400,9 @@ impl Workbench {
         if !self.git.changes.contains(&change) {
             return;
         }
+        if self.git.foreseen {
+            return self.compare_soon(change, refresh, keeps_focus, w, cx);
+        }
         if self.compares_images(&change.path) {
             return self.compare_pictures(change, keeps_focus, w, cx);
         }
@@ -414,6 +447,7 @@ impl Workbench {
                 let mut editor = diff::DiffEditor::new(title, origin, target, prepared);
                 editor.encoding = encoding;
                 editor.enable_partial(review);
+                editor.timeline_path = Some(change.path.clone());
                 editor.git = Some((change.path, change.staged));
                 let placement = host::Placement {
                     preserve_focus: keeps_focus,
@@ -421,6 +455,38 @@ impl Workbench {
                 };
                 app.show_diff(editor, placement, w, cx);
             });
+        }));
+    }
+
+    /// The list is ahead of Git, which has not said yet what is staged.
+    fn compare_soon(
+        &mut self,
+        change: Change,
+        refresh: Option<u64>,
+        keeps_focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
+            let is_same =
+                |other: &&Change| (&other.path, other.staged) == (&change.path, change.staged);
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+                let done = this.update_in(cx, |app, w, cx| {
+                    if app.git.foreseen {
+                        return false;
+                    }
+                    if let Some(change) = app.git.changes.iter().find(is_same).cloned() {
+                        app.load_comparison(change, refresh, keeps_focus, w, cx);
+                    }
+                    true
+                });
+                if done.unwrap_or(true) {
+                    break;
+                }
+            }
         }));
     }
 
@@ -454,6 +520,7 @@ impl Workbench {
                     addresses,
                     sources,
                     origin: Origin {
+                        timeline: Some(change.path.clone()),
                         git: Some((change.path, change.staged)),
                         ..Default::default()
                     },

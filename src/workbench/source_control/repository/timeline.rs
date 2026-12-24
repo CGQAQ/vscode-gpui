@@ -12,6 +12,8 @@ pub(in crate::workbench) struct Revision {
     pub date: String,
     pub author: String,
     pub subject: String,
+    /// All lines of it.
+    pub message: String,
 }
 
 pub(super) fn oid(value: &str) -> Result<String> {
@@ -27,6 +29,7 @@ impl Repository {
         root: &Path,
         path: &Path,
         limit: usize,
+        authored: bool,
     ) -> Result<Vec<Revision>> {
         let Some(repo) = Self::worktree(root) else {
             return Ok(vec![]);
@@ -39,7 +42,7 @@ impl Repository {
             "Unsafe Git path"
         );
         let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
-        Self::file_history(repo, relative, "HEAD", limit)
+        Self::file_history(repo, relative, "HEAD", limit, authored)
     }
 
     // A blame entry can refer to a path that has since been renamed, removed
@@ -56,7 +59,7 @@ impl Repository {
             "Git worktree moved"
         );
         let relative = file_path(path.strip_prefix(repo)?.as_os_str().as_encoded_bytes())?;
-        let revision = Self::file_history(repo, relative, &oid(hash)?, 1)?
+        let revision = Self::file_history(repo, relative, &oid(hash)?, 1, false)?
             .pop()
             .context("Missing Git revision")?;
         ensure!(revision.hash == *hash, "Unexpected Git revision");
@@ -68,7 +71,9 @@ impl Repository {
         relative: &Path,
         start: &str,
         limit: usize,
+        authored: bool,
     ) -> Result<Vec<Revision>> {
+        let date = if authored { "%at%x00%aI" } else { "%ct%x00%cI" };
         let data = output(
             git(repo)
                 .args([
@@ -84,8 +89,10 @@ impl Repository {
                     "--no-textconv",
                     "--no-show-signature",
                     "--no-notes",
-                    "--format=commit:%H%x00%P%x00%ct%x00%cI%x00%an%x00%s",
                 ])
+                .arg(format!(
+                    "--format=commit:%H%x00%P%x00{date}%x00%an%x00%s%x00%B"
+                ))
                 .arg(format!("--max-count={limit}"))
                 .args([start, "--"])
                 .arg(relative),
@@ -132,6 +139,7 @@ fn history(repo: &Path, relative: &Path, data: &[u8]) -> Result<Vec<Revision>> {
         let date = label(next()?);
         let author = label(next()?);
         let subject = label(next()?);
+        let message = String::from_utf8_lossy(next()?).trim_end().to_owned();
         let mut previous = path.clone();
         while let Some(status) = fields.next_if(|s| !s.is_empty() && !s.starts_with(b"commit:")) {
             let code = status.strip_prefix(b"\n").unwrap_or(status);
@@ -154,6 +162,7 @@ fn history(repo: &Path, relative: &Path, data: &[u8]) -> Result<Vec<Revision>> {
             date,
             author,
             subject,
+            message,
         });
         path = previous;
     }
@@ -179,6 +188,7 @@ impl Revision {
             date: String::new(),
             author: String::new(),
             subject: String::new(),
+            message: String::new(),
         }
     }
 
@@ -279,7 +289,7 @@ impl Revision {
 fn git_history_parses_raw_paths_separately_from_display_fields() -> Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let data = b"commit:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\0\0\
-        999\0date\0me\0subject\0\nR100\0commit:\xff\t\n\0file.txt\0";
+        999\0date\0me\0subject\0subject\n\0\nR100\0commit:\xff\t\n\0file.txt\0";
     let revisions = history(Path::new("/repo"), Path::new("file.txt"), data)?;
     assert_eq!(
         revisions[0].paths().0.as_os_str().as_bytes(),

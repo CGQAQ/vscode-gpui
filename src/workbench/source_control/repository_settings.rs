@@ -95,8 +95,8 @@ impl Workbench {
         self.count_again();
         let enabled = self.git_enabled(self.git_root());
         let was_enabled = std::mem::replace(&mut self.git_folders.enabled, enabled);
-        let finds_others = self.finds_others();
-        if !self.follow_program() && was_enabled == enabled && !finds_others {
+        let reads_again = self.finds_others() || self.reads_differently();
+        if !self.follow_program() && was_enabled == enabled && !reads_again {
             return;
         }
         self.look_again(cx);

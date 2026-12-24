@@ -52,7 +52,16 @@ impl Change {
         let path = self.relative()?;
         ensure!(self.path.starts_with(root), STALE);
         let repo = &self.repo;
-        let status = Repository::status(repo, path)?;
+        // Git finds the old name only if it may look at that file too. What
+        // is left of a file with a new name does not matter here.
+        let old = self.from.as_ref().map(|old| old.strip_prefix(repo));
+        let scope: Vec<_> = std::iter::once(path).chain(old.transpose()?).collect();
+        let similarity = if self.from.is_some() { 1 } else { 50 };
+        let reading = Reading {
+            most: 0,
+            similarity,
+        };
+        let status = Repository::status(repo, &scope, reading)?;
         ensure!(status.changes.contains(self), STALE);
         let attrs = output(
             git(repo)

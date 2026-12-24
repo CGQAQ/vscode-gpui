@@ -4,7 +4,9 @@ pub(super) mod create;
 pub(in crate::workbench) mod discovery;
 #[cfg(any(test, feature = "smoke"))]
 pub(in crate::workbench) mod fixture;
+pub(super) mod foresee;
 pub(in crate::workbench) mod graph;
+pub(super) mod journal;
 pub(super) mod partial;
 mod process;
 pub(super) mod program;
@@ -12,6 +14,7 @@ pub(super) mod progress;
 pub(super) mod refs;
 pub(super) mod remotes;
 pub(super) mod renames;
+pub(super) mod status;
 mod timeline;
 pub(super) mod tool;
 pub(super) mod tracking;
@@ -23,6 +26,8 @@ use crate::{
 };
 use anyhow::{Context, Result, bail, ensure};
 pub(in crate::workbench) use blame::Blame;
+pub(in crate::workbench) use foresee::Move;
+pub(in crate::workbench) use status::{Reading, ignores};
 use std::{
     collections::BTreeSet,
     ffi::OsString,
@@ -42,6 +47,12 @@ pub struct Repository {
     head: String,
     detached: bool,
     pub changes: Vec<Change>,
+    /// The list only says what Git will say soon.
+    pub foreseen: bool,
+    /// There are more changes than this.
+    pub limited: Option<usize>,
+    /// How Git was asked for all this.
+    pub reading: Reading,
     pub progress: progress::Progress,
     pub tracking: tracking::Tracking,
     renames: std::collections::BTreeMap<PathBuf, Arc<renames::Rename>>,
@@ -51,6 +62,8 @@ pub struct Repository {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub path: PathBuf,
+    /// The file of the last commit, if it has another name now.
+    pub from: Option<PathBuf>,
     pub status: String,
     pub staged: bool,
     pub conflict: bool,
@@ -231,14 +244,14 @@ impl Repository {
 
     // Never reuse discover()'s parent checkout fallback here. The Git API
     // must not reveal paths outside an explicitly trusted workspace root.
-    pub(super) fn extension_snapshot(root: &Path) -> Option<serde_json::Value> {
+    pub(super) fn extension_snapshot(root: &Path, reading: Reading) -> Option<serde_json::Value> {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let meta = fs::symlink_metadata(root.join(".git")).ok()?;
         if (!meta.is_file() && !meta.is_dir()) || crate::workspace::canonicalize(root).ok()? != root
         {
             return None;
         }
-        let mut repo = Self::status(root, Path::new(".")).ok()?;
+        let mut repo = Self::status(root, &[Path::new(".")], reading).ok()?;
         repo.tracking.remotes = remotes::shown(root);
         let tracking = &repo.tracking;
         let upstream = tracking.upstream();
@@ -298,11 +311,17 @@ impl Repository {
         !matches!(self.head.as_str(), "" | "(initial)")
     }
 
+    #[cfg(any(test, feature = "smoke"))]
     pub fn load(root: &Path) -> Self {
-        Self::discover(root).unwrap_or_else(|err| Self {
+        Self::load_as(root, Reading::default())
+    }
+
+    pub fn load_as(root: &Path, reading: Reading) -> Self {
+        let git = Self::discover(root, reading).unwrap_or_else(|err| Self {
             error: Some(format!("{err:#}")),
             ..Self::default()
-        })
+        });
+        Self { reading, ..git }
     }
 
     #[cfg(feature = "smoke")]
@@ -355,7 +374,7 @@ impl Repository {
         blob(fields[0], fields[1])
     }
 
-    fn discover(root: &Path) -> Result<Self> {
+    fn discover(root: &Path, reading: Reading) -> Result<Self> {
         let root = crate::workspace::canonicalize(root)?;
         let Some(repo) = Self::worktree(&root) else {
             return Ok(Self::default());
@@ -366,7 +385,7 @@ impl Repository {
         } else {
             relative
         };
-        let mut status = Self::status(repo, scope)?;
+        let mut status = Self::status(repo, &[scope], reading)?;
         status.progress = progress::Progress::load(&root, repo);
         status.tracking.remotes = remotes::shown(repo);
         if repo == root
@@ -381,7 +400,7 @@ impl Repository {
         Ok(status)
     }
 
-    fn status(repo: &Path, scope: &Path) -> Result<Self> {
+    fn status(repo: &Path, scope: &[&Path], reading: Reading) -> Result<Self> {
         ensure!(
             !fs::symlink_metadata(repo.join(".git"))?.is_symlink(),
             "Unsafe Git directory"
@@ -396,7 +415,8 @@ impl Repository {
         #[cfg(not(windows))]
         let same = top == repo.as_os_str().as_encoded_bytes();
         ensure!(same, "Git worktree changed");
-        let data = output(
+        let locked = Self::is_locked(repo);
+        let (data, more) = status::records(
             local_git(repo)?
                 .args([
                     "status",
@@ -404,19 +424,23 @@ impl Repository {
                     "-z",
                     "--branch",
                     "--ahead-behind",
-                    "--no-renames",
                     "--untracked-files=all",
                     "--ignore-submodules=all",
-                    "--",
                 ])
-                .arg(scope),
-            LIMIT,
+                .args(reading.renames())
+                .arg("--")
+                .args(scope),
+            reading.most,
         )
         .context("Unable to read Git status")?;
-        let repo: Arc<Path> = repo.into();
         let mut result = Self::default();
+        if more && !locked && !Self::is_locked(repo) {
+            result.limited = Some(reading.most);
+        }
+        let repo: Arc<Path> = repo.into();
         let mut head_oid = String::new();
-        for entry in data.split(|&b| b == 0).filter(|e| !e.is_empty()) {
+        let mut entries = data.split(|&b| b == 0).filter(|e| !e.is_empty());
+        while let Some(entry) = entries.next() {
             if let Some(branch) = entry.strip_prefix(b"# branch.head ") {
                 result.branch = String::from_utf8_lossy(branch).into_owned();
                 continue;
@@ -432,8 +456,11 @@ impl Repository {
             // Split only the fixed fields. Filenames may include spaces, tabs,
             // newlines, pathspec magic, or bytes that are not valid UTF-8.
             let conflict = entry.starts_with(b"u ");
+            let renamed = entry.starts_with(b"2 ");
             let n = if conflict {
                 11
+            } else if renamed {
+                10
             } else if entry.starts_with(b"1 ") {
                 9
             } else {
@@ -446,9 +473,15 @@ impl Repository {
                 continue;
             }
             let path = repo.join(file_path(fields[n - 1])?);
+            let from = if renamed {
+                let old = entries.next().context("Missing old name")?;
+                Some(repo.join(file_path(old)?))
+            } else {
+                None
+            };
             let (head, index) = match fields[0] {
                 b"?" => (None, None),
-                b"1" => (blob(fields[3], fields[6])?, blob(fields[4], fields[7])?),
+                b"1" | b"2" => (blob(fields[3], fields[6])?, blob(fields[4], fields[7])?),
                 // An unmerged index has no stage zero. Compare our side (stage 2)
                 // to the current conflict resolution in the working tree.
                 b"u" => (None, blob(fields[4], fields[8])?),
@@ -457,6 +490,7 @@ impl Repository {
             let mut push = |staged, status: &str| {
                 result.changes.push(Change {
                     path: path.clone(),
+                    from: from.clone(),
                     status: status.into(),
                     staged,
                     conflict,
@@ -481,19 +515,13 @@ impl Repository {
                     }
                 }
             }
-            ensure!(
-                result.changes.len() <= 50_000,
-                "More than 50,000 Git changes"
-            );
         }
         if result.branch == "(detached)" {
             result.detached = true;
             result.branch = head_oid.chars().take(8).collect();
         }
         result.head = head_oid;
-        result
-            .changes
-            .sort_by(|a, b| b.staged.cmp(&a.staged).then_with(|| a.path.cmp(&b.path)));
+        result.sort();
         Ok(result)
     }
 }
@@ -736,7 +764,8 @@ mod tests {
     #[test]
     fn extension_snapshot_tracks_index_worktree_and_detached_head() -> Result<()> {
         let fixture = Fixture::new();
-        let snapshot = || Repository::extension_snapshot(&fixture.root).unwrap();
+        let snapshot =
+            || Repository::extension_snapshot(&fixture.root, Reading::default()).unwrap();
         let unborn = snapshot();
         assert_eq!(unborn["branch"], "trunk");
         assert!(unborn["head"].is_null());
@@ -763,7 +792,7 @@ mod tests {
         let linked = fixture.root.with_file_name("linked");
         fixture.run(&["worktree", "add", "--detach", linked.to_str().unwrap()]);
         fs::write(linked.join("linked.txt"), "private contents")?;
-        let other = Repository::extension_snapshot(&linked).unwrap();
+        let other = Repository::extension_snapshot(&linked, Reading::default()).unwrap();
         assert!(other["branch"].is_null());
         assert_eq!(other["head"], clean["head"]);
         assert_eq!(other["changes"][0]["path"], "linked.txt");
@@ -778,16 +807,16 @@ mod tests {
         let nested = fixture.root.join("nested");
         fs::create_dir(&nested)?;
         fixture.write("outside", "private");
-        assert!(Repository::extension_snapshot(&nested).is_none());
+        assert!(Repository::extension_snapshot(&nested, Reading::default()).is_none());
         #[cfg(unix)]
         {
             use std::os::unix::fs::symlink;
             symlink(fixture.root.join("outside"), nested.join("link"))?;
-            let status = Repository::extension_snapshot(&fixture.root).unwrap();
+            let status = Repository::extension_snapshot(&fixture.root, Reading::default()).unwrap();
             assert_eq!(status["changes"].as_array().unwrap().len(), 1);
             assert_eq!(status["changes"][0]["path"], "outside");
             symlink(fixture.root.join(".git"), nested.join(".git"))?;
-            assert!(Repository::extension_snapshot(&nested).is_none());
+            assert!(Repository::extension_snapshot(&nested, Reading::default()).is_none());
         }
         Ok(())
     }
@@ -853,7 +882,7 @@ mod tests {
         f.write(start, "another file");
         f.commit("Reuse old paths");
         let path = f.root.join(latest);
-        let history = Repository::timeline(&f.root, &path, 40)?;
+        let history = Repository::timeline(&f.root, &path, 40, false)?;
         assert_eq!(history.len(), 3);
         assert_eq!(history[0].paths(), (f.root.join(moved), path.clone()));
         assert_eq!(history[0].compare()?, (changed.into(), changed.into()));
@@ -861,7 +890,7 @@ mod tests {
         assert_eq!(history[1].compare()?, (original.into(), changed.into()));
         assert_eq!(history[2].paths(), (f.root.join(start), f.root.join(start)));
         assert_eq!(history[2].compare()?, (String::new(), original.into()));
-        let page = Repository::timeline(&f.root, &path, 1)?;
+        let page = Repository::timeline(&f.root, &path, 1, false)?;
         assert_eq!(page.len(), 1);
         assert_eq!(page[0].compare()?, history[0].compare()?);
         Ok(())
@@ -877,7 +906,7 @@ mod tests {
         let path = f.root.join("new.txt");
         fs::rename(&old, &path)?;
         f.commit("moved");
-        let history = Repository::timeline(&f.root, &path, 10)?;
+        let history = Repository::timeline(&f.root, &path, 10, false)?;
         assert_eq!(history.len(), 2);
         assert_eq!(history[0].paths(), (old, path));
         assert_eq!(history[0].compare()?, ("old".into(), "old".into()));
@@ -896,9 +925,9 @@ mod tests {
         f.commit("Unrelated entry");
         f.write("src/item[ab].rs", "after");
         f.commit("Second entry");
-        let recent = Repository::timeline(&root, &path, 1)?;
+        let recent = Repository::timeline(&root, &path, 1, false)?;
         assert_eq!(recent.len(), 1);
-        let history = Repository::timeline(&root, &path, 40)?;
+        let history = Repository::timeline(&root, &path, 40, false)?;
         assert_eq!(history.len(), 2);
         assert_eq!(history[0].subject, "Second entry");
         assert_eq!(history[1].author, "Fixture");
@@ -907,7 +936,7 @@ mod tests {
         f.commit("Later");
         assert_eq!(history[0].compare()?, ("before".into(), "after".into()));
         assert_eq!(history[1].compare()?, (String::new(), "before".into()));
-        assert!(Repository::timeline(&root, &f.root.join("outside"), 1).is_err());
+        assert!(Repository::timeline(&root, &f.root.join("outside"), 1, false).is_err());
         Ok(())
     }
 
@@ -1069,7 +1098,7 @@ mod tests {
     }
 
     #[test]
-    fn deletion_and_rename_use_independent_entries_on_detached_head() -> Result<()> {
+    fn a_deleted_and_a_new_file_are_one_when_both_are_staged() -> Result<()> {
         let f = Fixture::new();
         f.write("old", "base");
         f.commit("base");
@@ -1089,15 +1118,18 @@ mod tests {
             .unwrap();
         other.stage(true)?;
         let repo = f.load();
-        assert_eq!(repo.changes.len(), 2);
-        assert!(repo.changes.iter().all(|c| c.staged));
-        assert_eq!(
-            repo.changes[1].compare(None)?,
-            ("base".into(), String::new())
-        );
-        repo.changes[1].stage(false)?;
+        let [renamed] = repo.changes.as_slice() else {
+            panic!("{:?}", repo.changes);
+        };
+        assert!(renamed.staged && renamed.status == "R");
+        assert_eq!(renamed.from, Some(f.root.join("old")));
+        assert_eq!(renamed.compare(None)?, ("base".into(), "base".into()));
+        // Git still knows two files, and each can go its own way.
+        renamed.stage(false)?;
         assert!(!f.root.join("old").exists());
-        assert_eq!(f.load().changes[0].status, "A");
+        let changes = f.load().changes;
+        let states: Vec<_> = changes.iter().map(|c| (&*c.status, c.staged)).collect();
+        assert_eq!(states, [("D", true), ("U", false)]);
         Ok(())
     }
 

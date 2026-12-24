@@ -720,6 +720,9 @@ export async function setup(workspace, roots, report) {
     'git.allowForcePush': false, 'git.confirmForcePush': true, 'git.useForcePushWithLease': true, 'git.useForcePushIfIncludes': true,
     'git.promptToSaveFilesBeforeStash': 'always', 'git.useCommitInputAsStashMessage': false, 'git.autofetch': false,
     'git.autofetchPeriod': 180, 'git.branchProtection': [], 'git.branchProtectionPrompt': 'alwaysPrompt',
+    'git.statusLimit': 10000, 'git.ignoreLimitWarning': false, 'git.similarityThreshold': 50, 'git.optimisticUpdate': true,
+    'git.showProgress': true, 'git.supportCancellation': false, 'git.commandsToLog': [],
+    'git.timeline.date': 'committed', 'git.timeline.showAuthor': true, 'git.timeline.showUncommitted': false,
     'git.enableStatusBarSync': true, 'git.showActionButton': { commit: true, publish: true, sync: true },
   });
   for (const name of ['positionHasError', 'positionHasWarning', 'lineHasError', 'lineHasWarning', 'lineHasFoldedArea',

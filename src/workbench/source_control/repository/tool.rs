@@ -4,7 +4,8 @@ use super::*;
 use std::{
     ffi::OsStr,
     io::{Seek, Write},
-    time::Duration,
+    sync::atomic::AtomicBool,
+    time::{Duration, Instant},
 };
 
 /// These would send a command to another repository than the one on screen.
@@ -47,6 +48,8 @@ pub(in crate::workbench) enum Reason {
     PickEmpty,
     PushRejected,
     StashConflict,
+    /// Somebody did not want to wait for it.
+    Stopped,
     TagClash,
     Unborn,
     Other,
@@ -192,6 +195,8 @@ pub(in crate::workbench) struct Tool {
     scope: PathBuf,
     /// Lets Git ask in the window.
     env: Vec<(&'static str, String)>,
+    journal: Option<Arc<journal::Journal>>,
+    stop: Option<Arc<AtomicBool>>,
 }
 
 impl Tool {
@@ -204,9 +209,10 @@ impl Tool {
                 "Unsafe Git directory"
             );
             let scope = root.strip_prefix(top)?.to_owned();
-            let top = top.to_owned();
-            let env = vec![];
-            anyhow::Ok(Self { top, scope, env })
+            anyhow::Ok(Self {
+                scope,
+                ..Self::outside(top)
+            })
         };
         found().map_err(|error| Failure::new(String::new(), format!("{error:#}")))
     }
@@ -217,12 +223,25 @@ impl Tool {
             top: folder.to_owned(),
             scope: PathBuf::new(),
             env: vec![],
+            journal: None,
+            stop: None,
         }
     }
 
     /// Git can ask for a message or a password with this environment.
     pub fn asking(self, env: Vec<(&'static str, String)>) -> Self {
         Self { env, ..self }
+    }
+
+    /// Write down what it does.
+    pub fn noting(self, journal: Arc<journal::Journal>) -> Self {
+        let journal = Some(journal);
+        Self { journal, ..self }
+    }
+
+    /// Git ends as soon as somebody wants it to.
+    pub fn stopping(self, stop: Option<Arc<AtomicBool>>) -> Self {
+        Self { stop, ..self }
     }
 
     /// The folder that the repository is in.
@@ -249,6 +268,7 @@ impl Tool {
     }
 
     fn once(&self, args: &[&OsStr], input: Option<&[u8]>, editor: bool) -> Done<Vec<u8>> {
+        let start = Instant::now();
         let run = || {
             let mut git = self.command();
             git.args(args);
@@ -262,11 +282,20 @@ impl Tool {
                 file.rewind()?;
                 git.stdin(file);
             }
-            git.output()
+            match &self.stop {
+                Some(stop) => process::output(git, stop),
+                None => git.output().map(Some),
+            }
         };
         let output = run().map_err(|error| {
             Failure::new(String::new(), format!("Could not start Git. {error}"))
         })?;
+        let Some(output) = output else {
+            return Err(Failure::new(String::new(), String::new()).because(Reason::Stopped));
+        };
+        if let Some(journal) = &self.journal {
+            journal.add(args, start.elapsed(), &output);
+        }
         if output.status.success() {
             return Ok(output.stdout);
         }

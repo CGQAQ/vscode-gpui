@@ -8,6 +8,26 @@ Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual rows withou
 
 Click a commit to see what it changed in this file. The button at the end of its row, or **Open Commit** in its menu, shows all files of the commit in one tab and starts at this one.
 
+## Rows of Git
+
+**Staged Changes** stands for what is staged of the file. **Uncommitted Changes** stands for the rest, if `git.timeline.showUncommitted` is on. Click one to compare it, like in Source Control.
+
+Right-click a row of Git for these actions:
+
+| Action | What it does |
+| --- | --- |
+| **Open Changes** | Compares the file with the version before |
+| **Open Commit** | Shows all files of the commit in one tab |
+| **Select for Compare** | Remembers this version |
+| **Compare with Selected** | Shows the remembered version on the left and this one on the right |
+| **Copy Commit Hash**, **Copy Commit Message** | Copies it |
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `git.timeline.date` | `committed` | `committed` sorts by the time of the commit, `authored` by the time when somebody wrote it first. They differ after a rebase, for example. |
+| `git.timeline.showAuthor` | `true` | Shows who made a commit, if the side bar is wide enough |
+| `git.timeline.showUncommitted` | `false` | Shows changes that are not staged |
+
 ## Extension contributions
 
 Declare commands in `contributes.commands` and add them to `contributes.menus`. The [test extension](../host/test/timeline-menus-fixture/package.json) demonstrates both menus, nested commands, enablement and product icons.

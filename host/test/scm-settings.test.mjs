@@ -73,7 +73,9 @@ test('settings of Git have the defaults of its extension', async t => {
     repositoryScanIgnoredFolders: ['node_modules'], scanRepositories: [], ignoredRepositories: [], detectSubmodules: true,
     detectSubmodulesLimit: 10, detectWorktrees: false, detectWorktreesLimit: 50, openRepositoryInParentFolders: 'prompt',
     useEditorAsCommitInput: true, verboseCommit: false, useIntegratedAskPass: true, terminalAuthentication: true,
-    terminalGitEditor: false,
+    terminalGitEditor: false, statusLimit: 10000, ignoreLimitWarning: false, similarityThreshold: 50,
+    optimisticUpdate: true, showProgress: true, supportCancellation: false, commandsToLog: [],
+    'timeline.date': 'committed', 'timeline.showAuthor': true, 'timeline.showUncommitted': false,
   };
   const p = project(t);
   writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));

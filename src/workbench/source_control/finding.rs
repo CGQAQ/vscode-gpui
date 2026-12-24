@@ -4,6 +4,7 @@ use super::*;
 use flow::{Flow, Step};
 use host::PickItem;
 use repositories::Known;
+use repository::Reading;
 use repository::discovery::{self, Around, Excess, Found, Kind, Place, Request, Rules};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeSet, time::Instant};
@@ -86,6 +87,8 @@ pub(in crate::workbench) struct Finding {
     refused: BTreeSet<PathBuf>,
     asking: bool,
     wait_until: Option<Instant>,
+    /// Read also those that take long.
+    every: bool,
     pub task: Option<Task<()>>,
     last_id: usize,
 }
@@ -94,6 +97,7 @@ impl Finding {
     /// Look for repositories without a pause.
     pub fn hurry(&mut self) {
         self.wait_until = None;
+        self.every = true;
         self.task = None;
     }
 }
@@ -285,8 +289,8 @@ impl Workbench {
     #[cfg(feature = "smoke")]
     pub(super) fn find_now(&mut self, cx: &mut Context<Self>) {
         let found = discovery::look(&self.finding_request(&self.finding_scope()));
-        for root in self.take_found(found, cx) {
-            self.take_state(&root, Repository::load(&root), cx);
+        for (root, reading) in self.take_found(found, cx) {
+            self.take_state(&root, Repository::load_as(&root, reading), cx);
         }
     }
 
@@ -301,7 +305,7 @@ impl Workbench {
 
     /// Follow what the search has found. The other repositories are still to
     /// be read.
-    fn take_found(&mut self, found: Found, cx: &mut Context<Self>) -> Vec<PathBuf> {
+    fn take_found(&mut self, found: Found, cx: &mut Context<Self>) -> Vec<(PathBuf, Reading)> {
         if !self.trust.trusted {
             return vec![];
         }
@@ -378,9 +382,12 @@ impl Workbench {
             self.refresh_timeline(false, cx);
             cx.notify();
         }
+        // One with too many changes waits for somebody to ask for it.
+        let every = std::mem::take(&mut self.repositories.finding.every);
         let all = self.repositories.all.iter();
         all.filter(|known| self.repositories.shown != Some(known.id))
-            .map(|known| known.place.root.clone())
+            .filter(|known| every || known.git.limited.is_none())
+            .map(|known| (known.place.root.clone(), self.reading(&known.place.root)))
             .collect()
     }
 
@@ -397,6 +404,7 @@ impl Workbench {
     }
 
     fn take_state(&mut self, root: &Path, git: Repository, cx: &mut Context<Self>) -> bool {
+        self.check_limit(root, &git, cx);
         let count = self.counting(root).count(&git.changes);
         let shown = self.repositories.shown;
         let mut all = self.repositories.all.iter_mut();

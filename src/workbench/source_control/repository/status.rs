@@ -1,0 +1,200 @@
+//! What `git status` writes, read piece by piece and only up to a limit.
+use super::*;
+use std::io::{BufRead, BufReader};
+
+/// What the settings say about reading a repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::workbench) struct Reading {
+    /// How many changes to read. There is no limit with 0.
+    pub most: usize,
+    /// How much of a file has to stay for it to be the same one with a new
+    /// name, in percent.
+    pub similarity: u8,
+}
+
+impl Default for Reading {
+    fn default() -> Self {
+        Self {
+            most: 10_000,
+            similarity: 50,
+        }
+    }
+}
+
+impl Reading {
+    /// Everything there is.
+    pub fn all() -> Self {
+        Self {
+            most: 0,
+            ..Self::default()
+        }
+    }
+
+    /// Git has 50 % by itself. Leave it alone then, as the user may have told
+    /// it something else in its configuration.
+    pub(super) fn renames(self) -> Option<String> {
+        let percent = self.similarity.min(100);
+        (!matches!(percent, 0 | 50)).then(|| format!("--find-renames={percent}%"))
+    }
+}
+
+/// The records for the changes, and whether there were more of them.
+pub(super) fn records(git: &mut Command, most: usize) -> Result<(Vec<u8>, bool)> {
+    let mut child = git
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("Could not start Git")?;
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut data = vec![];
+    let mut count = 0;
+    let mut read = || {
+        loop {
+            let start = data.len();
+            if out.read_until(0, &mut data)? == 0 {
+                return std::io::Result::Ok(false);
+            }
+            if data[start..].starts_with(b"# ") {
+                continue;
+            }
+            count += 1;
+            if most > 0 && count > most {
+                data.truncate(start);
+                return Ok(true);
+            }
+            if data[start..].starts_with(b"2 ") {
+                // The old name is a record of its own.
+                out.read_until(0, &mut data)?;
+            }
+        }
+    };
+    let more = read();
+    if !matches!(more, Ok(false)) {
+        let _ = child.kill();
+    }
+    let status = child.wait()?;
+    let more = more?;
+    ensure!(more || status.success(), "Git exited with {status}");
+    Ok((data, more))
+}
+
+/// Whether Git leaves this file or folder out.
+pub(in crate::workbench) fn ignores(root: &Path, path: &Path) -> bool {
+    let check = git(root)
+        // This command can't take names literally.
+        .args(["--no-literal-pathspecs", "check-ignore", "-q", "--"])
+        .arg(path)
+        .stderr(Stdio::null())
+        .status();
+    check.is_ok_and(|status| status.success())
+}
+
+impl Repository {
+    /// While another Git works on the index, all files can look changed.
+    pub(super) fn is_locked(repo: &Path) -> bool {
+        Self::blame_directory(repo).is_some_and(|dir| dir.join("index.lock").exists())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fixture::{put, run};
+
+    fn repo() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = crate::workspace::canonicalize(dir.path()).unwrap();
+        run(&root, &["init", "--template=", "-b", "main"]);
+        (dir, root)
+    }
+
+    fn list(root: &Path, reading: Reading) -> Vec<String> {
+        let changes = Repository::load_as(root, reading).changes.into_iter();
+        changes
+            .map(|change| {
+                let place = if change.staged { "staged " } else { "" };
+                let from = change.from.as_deref().map(name_of);
+                let from = from.map_or_else(String::new, |from| format!("{from} > "));
+                format!("{place}{} {from}{}", change.status, name_of(&change.path))
+            })
+            .collect()
+    }
+
+    fn name_of(path: &Path) -> String {
+        path.file_name().unwrap().to_string_lossy().into_owned()
+    }
+
+    fn lines(range: std::ops::Range<usize>) -> String {
+        range.map(|line| format!("line {line}\n")).collect()
+    }
+
+    #[test]
+    fn a_file_with_a_new_name_is_one_change() {
+        let (_dir, root) = repo();
+        // This name looks like a record of its own.
+        put(&root, "1 old", &lines(0..100));
+        run(&root, &["add", "."]);
+        run(&root, &["commit", "-qm", "one"]);
+        run(&root, &["mv", "1 old", "new"]);
+        put(&root, "other", "");
+        let reading = Reading::default();
+        assert_eq!(list(&root, reading), ["staged R 1 old > new", "U other"]);
+        // Work goes on in the new file.
+        put(&root, "new", &lines(0..101));
+        assert_eq!(
+            list(&root, reading),
+            ["staged R 1 old > new", "M 1 old > new", "U other"]
+        );
+        let changes = Repository::load(&root).changes;
+        for change in &changes[..2] {
+            let sides = change.compare(None).unwrap();
+            assert_eq!(sides.0, lines(0..100));
+            assert_eq!(sides.1, lines(0..100 + usize::from(!change.staged)));
+        }
+        // Parts of it can be staged, although one file alone is no rename.
+        changes[1].partial_review(&root).unwrap();
+    }
+
+    #[test]
+    fn the_setting_says_what_is_still_the_same_file() {
+        let (_dir, root) = repo();
+        put(&root, "old", &lines(0..100));
+        run(&root, &["add", "."]);
+        run(&root, &["commit", "-qm", "one"]);
+        run(&root, &["mv", "old", "new"]);
+        put(&root, "new", &(lines(0..70) + &lines(500..530)));
+        run(&root, &["add", "."]);
+        let with = |similarity| {
+            let most = 10;
+            list(&root, Reading { most, similarity })
+        };
+        assert_eq!(with(50), ["staged R old > new"]);
+        assert_eq!(with(20), ["staged R old > new"]);
+        assert_eq!(with(95), ["staged A new", "staged D old"]);
+        // As in VS Code, nothing means the usual.
+        assert_eq!(with(0), ["staged R old > new"]);
+    }
+
+    #[test]
+    fn a_long_list_ends_at_the_limit() {
+        let (_dir, root) = repo();
+        for ix in 0..5 {
+            put(&root, &format!("{ix}"), "");
+        }
+        let load = |most| {
+            let similarity = 50;
+            let git = Repository::load_as(&root, Reading { most, similarity });
+            assert_eq!((git.error, git.branch.as_str()), (None, "main"));
+            (git.changes.len(), git.limited)
+        };
+        assert_eq!(load(3), (3, Some(3)));
+        assert_eq!(load(5), (5, None));
+        assert_eq!(load(0), (5, None));
+        assert!(!ignores(&root, &root.join("0")));
+        put(&root, ".gitignore", "0\n");
+        assert!(ignores(&root, &root.join("0")) && !ignores(&root, &root.join("1")));
+        // Nobody should hear about a list that is wrong anyway.
+        put(&root, ".git/index.lock", "");
+        assert_eq!(load(3), (3, None));
+    }
+}

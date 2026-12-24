@@ -219,6 +219,8 @@ export const probes = [
     'Verified an extension that stages, commits and makes repositories, and adds logins, rules, commands and ways to publish.'],
   ['git', 'GIT_START', 'smoke/git_start.rs',
     'Verified a new repository in the open folder, commands that compare, ignore, rename and delete its files, worktrees, clones, and Git turned off and on.'],
+  ['git', 'GIT_DETAILS', 'smoke/git_details.rs',
+    'Verified a list with a limit, files with new names, what shows while Git works, a sync that stops, commands for one branch, changes and comparisons in the Timeline, and a worktree beside the main one.'],
   ['git', 'GIT_SYNC', 'smoke/git_sync.rs',
     'Verified fetching by itself, the button and the status bar for commits that differ, publishing a branch, and a commit to a protected branch.'],
   ['git', 'REPOSITORIES', 'smoke/repositories.rs',

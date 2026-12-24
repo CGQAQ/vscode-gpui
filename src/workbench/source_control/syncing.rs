@@ -11,7 +11,7 @@ const STAGED: Sign = ("git-branch-staged-changes", '\u{ec6d}');
 const CONFLICTS: Sign = ("git-branch-conflicts", '\u{ec6e}');
 const COMMIT: Sign = ("git-commit", '\u{eafc}');
 const LOCK: Sign = ("lock", '\u{ea75}');
-const SYNC: Sign = ("sync", '\u{ea77}');
+pub(super) const SYNC: Sign = ("sync", '\u{ea77}');
 const UPLOAD: Sign = ("cloud-upload", '\u{eac3}');
 
 /// What the button below the message is for.
@@ -47,6 +47,8 @@ pub(in crate::workbench) struct SyncItem {
     pub tip: String,
     /// Nothing while no branch is checked out.
     pub command: Option<&'static str>,
+    /// Whether the picture turns.
+    pub spins: bool,
 }
 
 #[derive(Default)]
@@ -112,7 +114,8 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn sync_item(&self) -> Option<SyncItem> {
-        self.sync_item_of(self.git_root(), &self.git)
+        let item = self.sync_item_of(self.git_root(), &self.git)?;
+        Some(self.busy_item(item))
     }
 
     fn sync_item_of(&self, root: &Path, git: &Repository) -> Option<SyncItem> {
@@ -138,6 +141,7 @@ impl Workbench {
             },
             tip,
             command: command.filter(|_| self.git_update.is_none()),
+            spins: false,
         })
     }
 

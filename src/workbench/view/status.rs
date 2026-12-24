@@ -1,5 +1,7 @@
 use super::*;
+use crate::workbench::source_control::working::Busy;
 use host::{StatusEntry, StatusPart};
+use language_status::turning;
 use parts::{Items, run};
 
 pub(in crate::workbench) fn glyphs<'a>(
@@ -193,7 +195,9 @@ impl Workbench {
         }
         if !self.git.branch.is_empty() && self.scm.active.is_none() {
             let (sign, branch) = self.branch_item();
-            let tip = format!("{branch}, Checkout Branch/Tag...");
+            let tip = self.branch_tip(&branch);
+            let is_free = self.git_busy_with().is_none();
+            let turns = self.git_busy_with() == Some(Busy::Checkout);
             let label = if self.repositories.all.len() > 1 {
                 format!("{} • {branch}", self.git_folder_name())
             } else {
@@ -201,9 +205,16 @@ impl Workbench {
             };
             let item = row()
                 .gap(px(4.))
-                .child(glyph(sign.0, icons::drawn(sign.1), 14.))
+                .child(match turns {
+                    true => self.status_spinner(colors.status_text),
+                    false => glyph(sign.0, icons::drawn(sign.1), 14.),
+                })
                 .child(div().max_w(px(225.)).truncate().child(label));
-            let press = run(|app, w, cx| app.git_command("git.checkout", w, cx));
+            let press = run(move |app, w, cx| {
+                if is_free {
+                    app.git_command("git.checkout", w, cx);
+                }
+            });
             status = status.child(
                 items
                     .add("branch", item, press, cx)
@@ -213,7 +224,10 @@ impl Workbench {
             if let Some(sync) = self.sync_item() {
                 let item = row()
                     .gap(px(4.))
-                    .child(glyph(sync.sign.0, icons::drawn(sync.sign.1), 14.))
+                    .child(match sync.spins {
+                        true => turning(glyph(sync.sign.0, icons::drawn(sync.sign.1), 14.)),
+                        false => glyph(sync.sign.0, icons::drawn(sync.sign.1), 14.),
+                    })
                     .when(!sync.text.is_empty(), |s| s.child(sync.text));
                 let command = sync.command;
                 let press = run(move |app, w, cx| {

@@ -8,6 +8,7 @@ use repository::{
     tool::Reason,
 };
 use std::collections::BTreeSet;
+use working::Busy;
 
 const PLUS: char = '\u{ea60}';
 const DETACH: char = '\u{ead0}';
@@ -16,7 +17,7 @@ const LOCK: char = '\u{ea75}';
 pub(super) const ALL: [Kind; 3] = [Kind::Branch, Kind::Remote, Kind::Tag];
 
 /// The names without `git.`
-const IDS: [&str; 44] = [
+const IDS: [&str; 47] = [
     "checkout",
     "checkoutDetached",
     "branch",
@@ -38,11 +39,14 @@ const IDS: [&str; 44] = [
     "fetch",
     "fetchPrune",
     "fetchAll",
+    "fetchRef",
     "pull",
     "pullRebase",
     "pullFrom",
+    "pullRef",
     "push",
     "pushForce",
+    "pushRef",
     "pushTo",
     "pushToForce",
     "pushTags",
@@ -224,7 +228,8 @@ impl Flow {
     async fn switch(&mut self, target: String, how: &[&'static str]) -> Step {
         self.did = Some("checkout");
         let how = how.to_vec();
-        self.git(move |git| git.checkout(&target, &how)).await
+        self.git_as(Busy::Checkout, move |git| git.checkout(&target, &how))
+            .await
     }
 
     /// Bring a branch to where its remote is, if nothing is lost by that.

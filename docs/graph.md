@@ -20,6 +20,8 @@ Choose **View as List** or **View as Tree** in the **…** menu of the graph to 
 
 The graph starts from the current branch, its remote branch and the usual one. Click **Auto** above the graph to choose others. Press Space to check branches and tags, then Enter. **All** shows everything.
 
+Two more buttons are for the current branch: one pulls, the other pushes or publishes it. If the side bar is narrow, they are in the **…** menu.
+
 The target button goes to the current commit, and the button beside it reads the graph again. If branches move while you read further down, the graph stays where it is and says **Outdated**.
 
 Click the title to close the graph, or drag its upper edge to change its height. The window remembers all of this for its folder.

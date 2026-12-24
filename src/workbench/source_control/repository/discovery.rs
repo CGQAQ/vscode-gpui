@@ -450,12 +450,12 @@ pub(in crate::workbench) fn look(request: &Request) -> Found {
 
 /// Read the state of all of them, and hand out each one when it is there.
 pub(in crate::workbench) fn read_all(
-    roots: &[PathBuf],
+    roots: &[(PathBuf, Reading)],
     sender: &async_channel::Sender<(PathBuf, Repository)>,
 ) {
-    each(roots, |root| {
+    each(roots, |(root, reading)| {
         if !sender.is_closed() {
-            let _ = sender.send_blocking((root.clone(), Repository::load(root)));
+            let _ = sender.send_blocking((root.clone(), Repository::load_as(root, *reading)));
         }
     });
 }
@@ -706,7 +706,8 @@ mod tests {
         let base = crate::workspace::canonicalize(dir.path()).unwrap();
         let all = ["a", "b"].map(|name| repository(&base, name));
         let (sender, states) = async_channel::unbounded();
-        read_all(&all, &sender);
+        let ask = all.clone().map(|root| (root, Reading::default()));
+        read_all(&ask, &sender);
         drop(sender);
         let mut read = BTreeMap::new();
         while let Ok((root, git)) = states.recv_blocking() {

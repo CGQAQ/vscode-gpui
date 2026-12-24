@@ -3,6 +3,7 @@
 use super::{create::end, tool::*, *};
 use std::{
     io::Write,
+    process::{Child, Output},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc::{self, RecvTimeoutError},
@@ -43,6 +44,64 @@ fn read_all(
     });
 }
 
+/// Read what a program says until it ends, or until somebody stops it.
+fn follow(
+    mut child: Child,
+    stop: &AtomicBool,
+    hear: Option<&dyn Fn(String)>,
+) -> std::io::Result<Option<Output>> {
+    let (sender, parts) = mpsc::channel();
+    if let Some(pipe) = child.stdout.take() {
+        read_all(pipe, sender.clone(), Part::Out);
+    }
+    if let Some(pipe) = child.stderr.take() {
+        read_all(pipe, sender, Part::Err);
+    }
+    let (mut stdout, mut stderr) = (vec![], vec![]);
+    let mut open = 2;
+    while open > 0 {
+        if stop.load(Ordering::Relaxed) || stdout.len() + stderr.len() > MOST {
+            end(&mut child);
+            return Ok(None);
+        }
+        match parts.recv_timeout(Duration::from_millis(100)) {
+            Ok(Part::Out(bytes)) => stdout.extend(bytes),
+            Ok(Part::Err(bytes)) => match hear {
+                Some(hear) => hear(String::from_utf8_lossy(&bytes).into_owned()),
+                None => stderr.extend(bytes),
+            },
+            Ok(Part::Closed) => open -= 1,
+            Err(RecvTimeoutError::Timeout) => {
+                // Something that Git has started can keep the pipes, such
+                // as a process that watches files.
+                if child.try_wait()?.is_some() {
+                    while let Ok(part) = parts.recv_timeout(Duration::from_millis(200)) {
+                        match part {
+                            Part::Out(bytes) => stdout.extend(bytes),
+                            Part::Err(bytes) => stderr.extend(bytes),
+                            Part::Closed => {}
+                        }
+                    }
+                    break;
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let status = child.wait()?;
+    Ok(Some(Output {
+        status,
+        stdout,
+        stderr,
+    }))
+}
+
+/// The same as `Command::output`, but somebody can stop it.
+pub(super) fn output(mut git: Command, stop: &AtomicBool) -> std::io::Result<Option<Output>> {
+    git.stdout(Stdio::piped()).stderr(Stdio::piped());
+    follow(git.spawn()?, stop, None)
+}
+
 /// The variables that an extension may set, and to what.
 fn may_set(name: &str, value: &str) -> bool {
     match name {
@@ -77,46 +136,12 @@ impl Tool {
             // Git can write before it has read all.
             std::thread::spawn(move || stdin.write_all(&input));
         }
-        let (sender, parts) = mpsc::channel();
-        if let Some(pipe) = child.stdout.take() {
-            read_all(pipe, sender.clone(), Part::Out);
-        }
-        if let Some(pipe) = child.stderr.take() {
-            read_all(pipe, sender, Part::Err);
-        }
-        let mut said = Said::default();
-        let mut open = 2;
-        while open > 0 {
-            if stop.load(Ordering::Relaxed) || said.stdout.len() + said.stderr.len() > MOST {
-                end(&mut child);
-                return Ok(None);
-            }
-            match parts.recv_timeout(Duration::from_millis(100)) {
-                Ok(Part::Out(bytes)) => said.stdout.extend(bytes),
-                Ok(Part::Err(bytes)) => match hear {
-                    Some(hear) => hear(String::from_utf8_lossy(&bytes).into_owned()),
-                    None => said.stderr.extend(bytes),
-                },
-                Ok(Part::Closed) => open -= 1,
-                Err(RecvTimeoutError::Timeout) => {
-                    // Something that Git has started can keep the pipes, such
-                    // as a process that watches files.
-                    if child.try_wait()?.is_some() {
-                        while let Ok(part) = parts.recv_timeout(Duration::from_millis(200)) {
-                            match part {
-                                Part::Out(bytes) => said.stdout.extend(bytes),
-                                Part::Err(bytes) => said.stderr.extend(bytes),
-                                Part::Closed => {}
-                            }
-                        }
-                        break;
-                    }
-                }
-                Err(RecvTimeoutError::Disconnected) => break,
-            }
-        }
-        said.code = child.wait()?.code();
-        Ok(Some(said))
+        let said = follow(child, stop, hear)?.map(|output| Said {
+            code: output.status.code(),
+            stdout: output.stdout,
+            stderr: output.stderr,
+        });
+        Ok(said)
     }
 
     /// The program itself, and its version.
@@ -170,6 +195,11 @@ mod tests {
 
         let stop = AtomicBool::new(true);
         assert_eq!(tool.talk(&show, [], None, &stop, None).unwrap(), None);
+        let stopped = Tool::outside(&root).stopping(Some(Arc::new(stop)));
+        let error = stopped.run(&["cat-file", "blob", id.trim()]).unwrap_err();
+        assert_eq!(error.reason, Reason::Stopped);
+        let goes_on = Tool::outside(&root).stopping(Some(Default::default()));
+        assert_eq!(goes_on.run(&["cat-file", "blob", id.trim()]).unwrap(), text);
         let (path, version) = tool.program().unwrap();
         assert!(path.is_absolute() && path.is_file(), "{path:?}");
         assert!(version.starts_with(|first: char| first.is_ascii_digit()));

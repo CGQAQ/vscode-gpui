@@ -8,6 +8,7 @@ use repository::{
     remotes::{Force, Pull, Push, Remote, Upstream, clashing_tags},
     tool::Reason,
 };
+use working::Busy;
 
 const PLUS: char = '\u{ea60}';
 const DOWNLOAD: char = '\u{eac2}';
@@ -176,7 +177,8 @@ impl Flow {
         };
         self.wrote_files = true;
         let first = how.clone();
-        let error = match self.git(move |git| git.pull(&first)).await {
+        let pull = self.git_as(Busy::Sync, move |git| git.pull(&first));
+        let error = match pull.await {
             Err(Stop::Failed(error)) if error.reason == Reason::TagClash => error,
             done => return done,
         };
@@ -193,7 +195,7 @@ impl Flow {
                 })?;
             }
         }
-        self.git(move |git| {
+        self.git_as(Busy::Sync, move |git| {
             git.replace_tags(&remote, &tags)?;
             git.pull(&how)
         })
@@ -246,7 +248,7 @@ impl Flow {
 
     async fn run_push(&mut self, how: Push) -> Step {
         let place = how.remote.clone().zip(how.target.clone());
-        match self.git(move |git| git.push(&how)).await {
+        match self.git_as(Busy::Sync, move |git| git.push(&how)).await {
             Err(Stop::Failed(error)) => {
                 // An extension can offer another way, such as a fork.
                 let helped = match &place {
@@ -388,7 +390,10 @@ impl Flow {
         );
         let buttons = ["OK", "OK, Don't Show Again"];
         self.confirm("confirmSync", &text, buttons).await?;
-        self.pull_from(rebase, Some(upstream.clone())).await?;
+        let from = Some(upstream.clone());
+        let title = "Syncing. Cancelling may cause serious damages to the repository";
+        self.stoppable(title, async |flow| flow.pull_from(rebase, from).await)
+            .await?;
         let other = upstream.clone();
         if !self.git(move |git| Ok(git.is_ahead(&other))).await? {
             return Ok(());
@@ -445,7 +450,19 @@ impl Flow {
             "pull" => self.pull(false).await,
             "pullRebase" => self.pull(true).await,
             "pullFrom" => self.pull_other().await,
-            "push" => self.push_with(false).await,
+            "fetchRef" | "pullRef" => {
+                // Only what the current branch follows.
+                let Some(from) = self.upstream().await? else {
+                    return Ok(());
+                };
+                if name == "pullRef" {
+                    return self.pull_from(false, Some(from)).await;
+                }
+                let prune = self.is_on("pruneOnFetch")?;
+                self.git(move |git| git.fetch(Some(&from.remote), Some(&from.branch), prune))
+                    .await
+            }
+            "push" | "pushRef" => self.push_with(false).await,
             "pushForce" => self.push_with(true).await,
             "pushTags" => self.push_tags(true, false).await,
             "pushWithTags" => self.push_tags(false, false).await,

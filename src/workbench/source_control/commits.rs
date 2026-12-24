@@ -437,6 +437,9 @@ impl Flow {
             )
         })
         .await?;
+        if !state.rebasing {
+            self.foresee(|git| git.foresee_commit(wish.all, wish.all && !tracked))?;
+        }
         // A rebase can go on to other files.
         self.wrote_files |= state.rebasing;
         self.reload().await?;

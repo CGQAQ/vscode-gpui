@@ -2,6 +2,7 @@
 //! or a background Git read into a newer file or workspace.
 pub(super) mod actions;
 mod compare;
+pub(super) mod git;
 use super::*;
 pub(super) use compare::COMPARE;
 use explorer::sections::Section;
@@ -21,6 +22,8 @@ enum Target {
 pub(super) enum Row {
     Provider(host::TimelineItem),
     Commit(Revision),
+    /// It is in no commit yet.
+    Open(git::Open),
     Local(local_history::Entry),
 }
 
@@ -29,6 +32,7 @@ pub(super) enum Row {
 enum Id {
     Provider(u64),
     Commit(String),
+    Open(bool),
     Local(String),
 }
 
@@ -36,6 +40,7 @@ impl Row {
     pub fn timestamp(&self) -> i64 {
         match self {
             Self::Commit(c) => c.timestamp,
+            Self::Open(open) => open.time,
             Self::Provider(p) => p.timestamp,
             Self::Local(entry) => entry.time,
         }
@@ -44,6 +49,7 @@ impl Row {
     fn id(&self) -> Id {
         match self {
             Self::Commit(c) => Id::Commit(c.hash.clone()),
+            Self::Open(open) => Id::Open(open.change.staged),
             Self::Provider(p) => Id::Provider(p.key),
             Self::Local(entry) => Id::Local(entry.id()),
         }
@@ -55,6 +61,10 @@ pub(super) struct Timeline {
     id: u64,
     host: bool,
     git_task: Option<Task<()>>,
+    /// Whether commits have the date when somebody wrote them.
+    authored: bool,
+    /// What another entry can be compared with, and its file.
+    pub chosen: Option<(PathBuf, compare::Version)>,
     /// Which local entries are shown, or being read.
     local: Option<u64>,
     local_task: Option<Task<()>>,
@@ -86,6 +96,8 @@ impl Timeline {
             host: false,
             version: 0,
             git_task: None,
+            authored: false,
+            chosen: None,
             local: None,
             local_task: None,
             limit: PAGE,
@@ -210,8 +222,13 @@ impl Workbench {
         let target = self.timeline_target();
         let host = self.host.is_some();
         let state = &mut self.timeline;
-        if state.target == target && state.host == host {
-            if state.local != Some(self.local_history.revision.get()) {
+        let is_same = state.target == target && state.host == host;
+        if is_same {
+            self.sync_open_changes();
+            if self.timeline.authored != self.shows_authored() {
+                self.load_file_history(cx);
+            }
+            if self.timeline.local != Some(self.local_history.revision.get()) {
                 self.load_local_history(cx);
             }
             let state = &mut self.timeline;
@@ -223,6 +240,7 @@ impl Workbench {
             }
             return;
         }
+        let state = &mut self.timeline;
         state.id += 1;
         state.version += 1;
         state.host = host;
@@ -251,6 +269,14 @@ impl Workbench {
         self.send(observe);
         self.load_file_history(cx);
         self.load_local_history(cx);
+        self.sync_open_changes();
+    }
+
+    /// Which of its two dates a commit shows.
+    fn shows_authored(&self) -> bool {
+        let path = self.timeline.path();
+        let root = path.and_then(|path| self.repository_of(path));
+        *self.settings.at(root, "git.timeline.date", "") == "authored"
     }
 
     fn load_local_history(&mut self, cx: &mut Context<Self>) {
@@ -284,6 +310,8 @@ impl Workbench {
         let Some(path) = self.timeline.path().map(Path::to_owned) else {
             return;
         };
+        let authored = self.shows_authored();
+        self.timeline.authored = authored;
         if self.workspace.project.folder(&path).is_none() && self.repository_of(&path).is_none() {
             return;
         }
@@ -294,7 +322,7 @@ impl Workbench {
         let Some(root) = root.filter(|root| self.git_enabled(root)) else {
             self.timeline.git_task = None;
             self.timeline
-                .change(|rows| rows.retain(|row| !matches!(row, Row::Commit(_))));
+                .change(|rows| rows.retain(|row| !matches!(row, Row::Commit(_) | Row::Open(_))));
             return;
         };
         let id = self.timeline.id;
@@ -306,7 +334,7 @@ impl Workbench {
                 .await;
             let mut history = cx
                 .background_spawn(async move {
-                    Repository::timeline(&root, &path, limit + 1).unwrap_or_default()
+                    Repository::timeline(&root, &path, limit + 1, authored).unwrap_or_default()
                 })
                 .await;
             let _ = this.update(cx, |app, cx| {
@@ -404,6 +432,10 @@ impl Workbench {
                 return;
             }
             Row::Commit(revision) => revision.clone(),
+            Row::Open(open) => {
+                let change = open.change.clone();
+                return self.open_open_change(change, w, cx);
+            }
             Row::Local(entry) => {
                 let entry = entry.clone();
                 return self.open_history(entry, local_history::With::File, false, w, cx);

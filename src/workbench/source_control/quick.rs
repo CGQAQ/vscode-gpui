@@ -26,11 +26,12 @@ struct Request {
     index: usize,
     count: usize,
     fallback: document::Encoding,
+    reading: repository::Reading,
 }
 
 impl Request {
     fn prepare(&self) -> Result<Update> {
-        let git = Repository::load(&self.root);
+        let git = Repository::load_as(&self.root, self.reading);
         let changes = git.changes.iter();
         let change = changes
             .filter(|change| change.path == self.path)
@@ -76,6 +77,7 @@ impl Workbench {
             index: quick.index,
             count: quick.count,
             fallback: doc.saved.format().fallback(),
+            reading: self.reading(root),
         })
     }
 
@@ -114,9 +116,9 @@ impl Workbench {
                     app.message("warn", format!("Could not stage the change. {error:#}"), cx);
                 }
             });
-            let root = request.root.clone();
+            let (root, reading) = (request.root.clone(), request.reading);
             let git = cx
-                .background_spawn(async move { Repository::load(&root) })
+                .background_spawn(async move { Repository::load_as(&root, reading) })
                 .await;
             let _ = this.update(cx, |app, cx| {
                 app.git_update = None;

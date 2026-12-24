@@ -2,7 +2,8 @@
 //! end. Git and the questions take a while, so it all runs beside the window.
 use super::*;
 use gpui::{AsyncWindowContext, WeakEntity};
-use repository::tool::{Failure, Tool};
+use repository::tool::{Failure, Reason, Tool};
+use std::sync::{Arc, atomic::AtomicBool};
 
 /// Why a command ends early.
 #[derive(Debug)]
@@ -35,6 +36,8 @@ pub(super) struct Flow {
     pub exclusive: bool,
     /// What extensions want to know about it.
     pub did: Option<&'static str>,
+    /// Whether somebody has stopped it.
+    pub stop: Option<Arc<AtomicBool>>,
 }
 
 /// A question starts with what it asks. The rest explains it.
@@ -52,6 +55,7 @@ impl Flow {
             wrote_files: false,
             exclusive: false,
             did: None,
+            stop: None,
         }
     }
 
@@ -224,21 +228,41 @@ impl Flow {
         }
         let root = self.root.clone();
         let env = self.app(|app, w, cx| app.git_env(w, cx))?;
-        let task = (self.cx).background_spawn(async move { work(&Tool::new(&root)?.asking(env)) });
-        task.await.map_err(Stop::Failed)
+        let (journal, stop) = (self.begin()?, self.stop.clone());
+        let notes = journal.clone();
+        let task = (self.cx).background_spawn(async move {
+            let git = Tool::new(&root)?.asking(env);
+            work(&git.noting(notes).stopping(stop))
+        });
+        let done = task.await.map_err(Stop::Failed);
+        self.end(&journal)?;
+        done
     }
 
     /// Read what Git says now, so that nobody decides on an old list.
     pub async fn reload(&mut self) -> Step {
         let root = self.root.clone();
-        let load = (self.cx).background_spawn(async move { Repository::load(&root) });
+        let reading = self.app(|app, _, _| app.reading(&root))?;
+        let load = (self.cx).background_spawn(async move { Repository::load_as(&root, reading) });
         let git = load.await;
         let root = self.root.clone();
         self.app(|app, _, cx| {
+            app.check_limit(&root, &git, cx);
             // The folder can be another one by now.
             if app.git_root() == root && app.git != git {
                 app.git = git;
                 app.update_git_lists(cx);
+                cx.notify();
+            }
+        })
+    }
+
+    /// Show what Git has done to these files before it says so itself.
+    pub fn foresee(&mut self, show: impl FnOnce(&mut Repository)) -> Step {
+        let root = self.root.clone();
+        self.app(|app, _, cx| {
+            if app.git_root() == root && app.git_setting_on("optimisticUpdate") {
+                show(&mut app.git);
                 cx.notify();
             }
         })
@@ -281,6 +305,7 @@ impl Workbench {
     fn report(&mut self, done: Step, cx: &mut Context<Self>) {
         match done {
             Ok(()) | Err(Stop::Quiet) => {}
+            Err(Stop::Failed(error)) if error.reason == Reason::Stopped => {}
             Err(Stop::Say(level, text)) => self.message(level, text, cx),
             Err(Stop::Failed(error)) => {
                 for text in [&error.stdout, &error.stderr] {
@@ -315,6 +340,7 @@ impl Workbench {
                 wrote_files: false,
                 exclusive: false,
                 did: None,
+                stop: None,
             };
             let done = run(&mut flow).await;
             let _ = flow.app(|app, _, cx| app.report(done, cx));
@@ -349,6 +375,7 @@ impl Workbench {
                 wrote_files: false,
                 exclusive: true,
                 did: None,
+                stop: None,
             };
             let mut done = flow.reload().await;
             if done.is_ok() {

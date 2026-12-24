@@ -114,7 +114,7 @@ mod tests {
         assert_eq!(state.upstream.as_deref(), Some("origin/main"));
         assert_eq!((state.behind, state.ahead), (1, 1));
         assert_eq!(state.upstream(), Some(("origin", "main")));
-        let shown = Repository::extension_snapshot(&root).unwrap();
+        let shown = Repository::extension_snapshot(&root, Reading::default()).unwrap();
         assert_eq!(
             shown["upstream"],
             serde_json::json!({"remote": "origin", "name": "main"})

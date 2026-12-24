@@ -176,6 +176,7 @@ impl Workbench {
         let svg;
         let label;
         let none = String::new();
+        let shows_author = *self.settings.get("git.timeline.showAuthor", "") != false;
         let (title, detail, tooltip, glyph, clickable) = match entry {
             Row::Local(entry) => {
                 label = entry.label().to_owned();
@@ -188,6 +189,17 @@ impl Workbench {
                     true,
                 )
             }
+            Row::Open(open) => {
+                label = open.title().to_owned();
+                let glyph = match open.change.staged {
+                    true => self.product_icons.get("git-commit", icons::git_commit()),
+                    false => self
+                        .product_icons
+                        .get("circle-outline", icons::drawn(local_history::GLYPH)),
+                };
+                let what = crate::workbench::source_control::changes::word(&open.change);
+                (&label, &none, format!("You • {what}"), glyph, true)
+            }
             Row::Commit(commit) => {
                 let tip = format!(
                     "{} • {} • {} • {} • Git {}",
@@ -199,7 +211,7 @@ impl Workbench {
                 );
                 (
                     &commit.subject,
-                    &commit.author,
+                    if shows_author { &commit.author } else { &none },
                     tip,
                     self.product_icons.get("git-commit", icons::git_commit()),
                     true,
@@ -258,7 +270,7 @@ impl Workbench {
                         let row = self.timeline_row_menu(row, index, cx);
                         self.timeline_commit_button(row, index, selected, cx)
                     }
-                    Row::Local(_) => self.timeline_row_menu(row, index, cx),
+                    Row::Open(_) | Row::Local(_) => self.timeline_row_menu(row, index, cx),
                 })
                 .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())

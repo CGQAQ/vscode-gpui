@@ -201,8 +201,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let root = self.git_root().to_owned();
-        let from = root.clone();
-        let load = cx.background_spawn(async move { Repository::load(&from) });
+        let (from, reading) = (root.clone(), self.reading(&root));
+        let load = cx.background_spawn(async move { Repository::load_as(&from, reading) });
         self.git_diff = Some(cx.spawn_in(w, async move |this, cx| {
             let git = load.await;
             let _ = this.update_in(cx, |app, w, cx| {

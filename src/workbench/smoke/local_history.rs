@@ -58,6 +58,7 @@ fn labels(app: &Workbench) -> Vec<String> {
     let rows = app.timeline.rows.iter().map(|row| match row {
         Row::Local(entry) => entry.label().to_owned(),
         Row::Commit(commit) => commit.subject.clone(),
+        Row::Open(open) => open.title().to_owned(),
         Row::Provider(item) => item.label.clone(),
     });
     rows.collect()

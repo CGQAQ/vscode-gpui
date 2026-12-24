@@ -69,13 +69,16 @@ fn is_on_at_first(key: &str) -> bool {
             | "enableStatusBarSync"
             | "enabled"
             | "openDiffOnClick"
+            | "optimisticUpdate"
             | "pullTags"
             | "requireGitUserConfig"
             | "showCommitInput"
             | "showInlineOpenFileAction"
+            | "showProgress"
             | "showReferenceDetails"
             | "suggestSmartCommit"
             | "terminalAuthentication"
+            | "timeline.showAuthor"
             | "useEditorAsCommitInput"
             | "useForcePushIfIncludes"
             | "useForcePushWithLease"
@@ -271,6 +274,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
     repository_settings::preferences()
         .chain(finding_settings::preferences())
         .chain(helper_settings::preferences())
+        .chain(limit_settings::preferences())
         .chain(own)
         .chain(branch_settings::preferences())
 }
@@ -330,7 +334,7 @@ impl Workbench {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 79);
+    assert_eq!(rows.len(), 89);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

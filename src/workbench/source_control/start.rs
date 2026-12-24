@@ -209,7 +209,7 @@ impl Flow {
             }
         };
         let title = format!("Cloning git repository \"{}\"...", without_password(&url));
-        let (id, stop) = self.app(|app, _, cx| app.begin_clone(title, cx))?;
+        let (id, stop) = self.app(|app, _, cx| app.begin_stoppable(title, cx))?;
         let (sender, percents) = async_channel::unbounded();
         let mut copying = Copying::new(&url, &parent, recursive);
         copying.env = self.app(|app, w, cx| app.git_env(w, cx))?;
@@ -232,7 +232,7 @@ impl Flow {
             }
         }
         let done = copy.await;
-        self.app(|app, _, cx| app.end_clone(id, cx))?;
+        self.app(|app, _, cx| app.end_stoppable(id, cx))?;
         let Some(folder) = done.map_err(Stop::Failed)? else {
             return Ok(());
         };
@@ -283,7 +283,12 @@ impl Workbench {
         id == INIT_HERE && self.start_git("git.init", &json!(true), None, w, cx)
     }
 
-    fn begin_clone(&mut self, title: String, cx: &mut Context<Self>) -> (u64, Arc<AtomicBool>) {
+    /// Something in the status bar with a button to stop it.
+    pub(super) fn begin_stoppable(
+        &mut self,
+        title: String,
+        cx: &mut Context<Self>,
+    ) -> (u64, Arc<AtomicBool>) {
         let clones = &mut self.git_folders.clones;
         clones.last += 1;
         let id = FIRST + clones.last;
@@ -303,7 +308,7 @@ impl Workbench {
         (id, stop)
     }
 
-    fn end_clone(&mut self, id: u64, cx: &mut Context<Self>) {
+    pub(super) fn end_stoppable(&mut self, id: u64, cx: &mut Context<Self>) {
         self.git_folders.clones.running.remove(&id);
         self.progress.remove(&id);
         self.end_progress(id, cx);

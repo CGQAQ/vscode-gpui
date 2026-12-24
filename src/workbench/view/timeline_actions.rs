@@ -68,7 +68,12 @@ impl Workbench {
                 cx.stop_propagation();
                 let state = &app.timeline;
                 let comparable = state.comparable_at(index);
-                let mut menu = NativeMenu::new();
+                let own = state.git_menu(index, app.timeline_commit(index));
+                let is_git = own.is_some();
+                let mut menu = own.unwrap_or_else(NativeMenu::new);
+                if is_git && comparable {
+                    menu = menu.separator();
+                }
                 if let Some(Row::Local(entry)) = state.rows.get(index) {
                     let mut entries = state.selected_entries();
                     if !state.selection.contains(index) {
@@ -79,12 +84,7 @@ impl Workbench {
                     if comparable {
                         menu = menu.separator();
                     }
-                } else if let Some(commit) = app.timeline_commit(index) {
-                    menu = menu.menu(OPEN_COMMIT, Box::new(commit));
-                    if comparable {
-                        menu = menu.separator();
-                    }
-                } else if !comparable {
+                } else if !comparable && !is_git {
                     return;
                 }
                 if comparable {

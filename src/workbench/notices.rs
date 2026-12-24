@@ -363,6 +363,7 @@ impl Workbench {
                 self.notices.closed = self.developer.card().map(|(text, _)| text);
             }
             Owner::Repositories => self.repositories.finding.note = None,
+            Owner::Limits => self.close_limit(),
             Owner::Updates => self.gallery.auto.closed = true,
             Owner::Save(editor) => self.forget_failed_save(editor),
             Owner::Progress(_) | Owner::Nobody => {}
@@ -425,6 +426,7 @@ impl Workbench {
                 self.answer_tool_card(answer, w, cx);
             }
             (Act::Repository(answer), _) => self.answer_repository_note(answer, w, cx),
+            (Act::Limit(answer), _) => self.answer_limit(answer, w, cx),
             (Act::Updates("restart"), _) => self.apply_updates(w, cx),
             (Act::Updates(_), _) => {
                 self.gallery.auto.closed = true;
@@ -1080,6 +1082,30 @@ impl Workbench {
         self.replace_notice(notice, Owner::Repositories, cx);
     }
 
+    /// A repository with too many changes.
+    fn sync_limit(&mut self, cx: &mut Context<Self>) {
+        let old = self.notices.list.owned(Owner::Limits);
+        let Some(warning) = &self.git_limits.warning else {
+            if old.is_some() {
+                self.drop_owned(Owner::Limits, cx);
+            }
+            return;
+        };
+        let text = warning.text();
+        let old = old.and_then(|id| self.notices.list.get(id));
+        if old.is_some_and(|notice| notice.text.raw == text) {
+            return;
+        }
+        let button = |answer: &&'static str| Button {
+            label: (*answer).into(),
+            act: Act::Limit(answer),
+        };
+        let buttons = warning.answers().iter().map(button).collect();
+        let mut notice = Notice::new(Level::Warning, Text::plain(text)).with_buttons(buttons);
+        notice.sticky = true;
+        self.replace_notice(notice, Owner::Limits, cx);
+    }
+
     /// Updates of extensions that wait for a restart.
     fn sync_ready_updates(&mut self, cx: &mut Context<Self>) {
         let old = self.notices.list.owned(Owner::Updates);
@@ -1110,6 +1136,7 @@ impl Workbench {
         self.sync_recommendations(cx);
         self.sync_tools(cx);
         self.sync_repository_note(cx);
+        self.sync_limit(cx);
         self.sync_ready_updates(cx);
         self.sync_failed_saves(cx);
         #[cfg(feature = "smoke")]

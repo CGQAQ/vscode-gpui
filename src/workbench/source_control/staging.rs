@@ -3,6 +3,7 @@ use super::*;
 use crate::workbench::explorer::MOVE_TO_TRASH;
 use flow::{Flow, Step, Stop};
 use groups::{CHANGES, MERGE, STAGED, UNTRACKED};
+use repository::Move;
 use std::io::BufRead;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -221,6 +222,7 @@ impl Flow {
         let paths = paths(&rest);
         let done = paths.clone();
         self.git(move |git| git.add(&paths, false)).await?;
+        self.foresee(|git| git.foresee(Move::Stage, &done))?;
         self.close_diffs(&[], &done)
     }
 
@@ -253,9 +255,13 @@ impl Flow {
     }
 
     async fn unstage(&mut self, changes: Vec<Change>) -> Step {
-        let paths = paths(&changes);
-        let done = paths.clone();
+        let done = paths(&changes);
+        // The old name of a file goes back too, or it would stay deleted.
+        let renamed = changes.iter().filter(|change| change.status == "R");
+        let old = renamed.filter_map(|change| change.from.clone());
+        let paths: Vec<_> = done.iter().cloned().chain(old).collect();
         self.git(move |git| git.unstage(Some(&paths))).await?;
+        self.foresee(|git| git.foresee(Move::Unstage, &done))?;
         self.close_diffs(&done, &[])
     }
 
@@ -296,6 +302,7 @@ impl Flow {
         })?;
         let tracked = paths(&tracked);
         self.git(move |git| git.restore(&tracked)).await?;
+        self.foresee(|git| git.foresee(Move::Discard, &done))?;
         self.close_diffs(&[], &done)
     }
 
@@ -396,6 +403,8 @@ impl Flow {
             (Act::Stage, Which::All) if !(tracked.is_empty() && new.is_empty()) => {
                 let done = [paths(&tracked), paths(&new)].concat();
                 self.git(move |git| git.add_all(!mixed)).await?;
+                let staged = if mixed { &done } else { &paths(&tracked) };
+                self.foresee(|git| git.foresee(Move::Stage, staged))?;
                 self.close_diffs(&[], &done)
             }
             (Act::Stage, Which::Tracked) => self.stage(tracked).await,
@@ -404,6 +413,7 @@ impl Flow {
             (Act::Unstage, _) => {
                 let done = paths(&some(&|group, _| group == STAGED));
                 self.git(|git| git.unstage(None)).await?;
+                self.foresee(|git| git.foresee(Move::Unstage, &done))?;
                 self.close_diffs(&done, &[])
             }
             (Act::Discard, Which::All) => {

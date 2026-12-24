@@ -132,6 +132,7 @@ impl Workbench {
         let shows = |key| self.settings.at(Some(&path), key, "") != false;
         let color = match status.filter(|_| shows("explorer.decorations.colors")) {
             Some("U" | "A") => 0x73c991,
+            Some("R" | "C") => source_control::renamed_color(cx),
             Some(_) => colors.modified,
             _ => colors.sidebar_text,
         };

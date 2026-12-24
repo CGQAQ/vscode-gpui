@@ -67,7 +67,7 @@ impl Rename {
     }
 
     pub(super) fn validate(&self, root: &Path) -> Result<()> {
-        let repo = Repository::discover(root)?;
+        let repo = Repository::discover(root, Reading::default())?;
         ensure!(
             repo.renames.get(self.primary()).map(Arc::as_ref) == Some(self),
             "Git rename information changed. Review the conflict again."

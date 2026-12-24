@@ -215,6 +215,7 @@ pub(in crate::workbench) struct Keys {
     test_results: bool,
     can_watch: bool,
     timeline_pair: bool,
+    timeline_chosen: bool,
     history_selected: bool,
     search_editor: bool,
     debug_state: Option<&'static str>,
@@ -398,6 +399,7 @@ impl Keys {
             test_results: !wb.results.runs.is_empty(),
             can_watch: wb.testing.can_watch,
             timeline_pair: wb.timeline.comparable(),
+            timeline_chosen: wb.timeline.chosen.is_some(),
             history_selected: wb.local_history.compared.is_some(),
             search_editor: matches!(tab, Some(Tab::Search(page)) if page.focused(window, cx)),
             debug_state: match wb.debug.status {
@@ -573,6 +575,7 @@ impl Keys {
             "testing.hasAnyResults" => self.test_results,
             "testing.supportsContinuousRun" => self.can_watch,
             "timelineCanCompareSelection" => self.timeline_pair,
+            "git.timeline.selectedForCompare" => self.timeline_chosen,
             "localHistoryItemSelectedForCompare" => self.history_selected,
             "inSearchEditor" => self.search_editor,
             "inDebugMode" => self.debug_state.is_some(),

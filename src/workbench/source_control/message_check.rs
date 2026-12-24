@@ -116,6 +116,14 @@ fn fixed(text: &str, fix: Fix, lengths: [usize; 2]) -> String {
 
 impl Workbench {
     pub(in crate::workbench) fn message_note(&self, cx: &gpui::App) -> Option<Note> {
+        if let Some(most) = self.git.limited {
+            return Some(Note {
+                text: format!(
+                    "Too many changes were detected. Only the first {most} changes will be shown below."
+                ),
+                fixes: vec![],
+            });
+        }
         let input = self.git_commit.input.read(cx);
         let text = input.value();
         if self.git_commit.hides_note.as_ref() == Some(&text) {

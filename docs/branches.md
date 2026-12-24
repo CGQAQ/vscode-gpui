@@ -42,6 +42,8 @@ If there are conflicts, the files are under **Merge Changes**. Resolve them and 
 | **Publish Branch…** | Creates the branch on a remote and follows it |
 | **Add Remote…**, **Remove Remote** | Changes the list of remotes |
 
+The picture in the status bar turns while commits come and go, or while another branch is checked out. With `git.supportCancellation`, a **Cancel** button in the status bar can stop the first half of a sync, which brings commits from the remote. Git may leave a merge half done then, so look at your repository afterwards.
+
 The remotes, the login and the hooks are those of Git on your computer. If Git needs a password, [the window asks for it](git.md#names-and-passwords).
 
 **Push (Force)** and **Push to… (Force)** replace commits of the remote. They are only there with `git.allowForcePush`, and ask before they start. Usually Git refuses if somebody else has pushed since your last fetch.
@@ -122,6 +124,7 @@ You can give each stash a message. If there are conflicts, the stash stays.
 | `git.autoStash` | `false` | Puts changes aside before a pull and brings them back |
 | `git.ignoreRebaseWarning` | `false` | Does not ask if a branch seems to have been rebased |
 | `git.rebaseWhenSync` | `false` | A sync rebases your commits |
+| `git.supportCancellation` | `false` | Shows a button that stops a sync before it pushes |
 | `git.followTagsWhenSync` | `false` | A sync pushes tags that have a message |
 | `git.showPushSuccessNotification` | `false` | Tells you when a push is done |
 | `git.allowForcePush` | `false` | Allows pushes that replace commits |

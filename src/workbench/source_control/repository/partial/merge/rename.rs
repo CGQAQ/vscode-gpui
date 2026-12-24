@@ -25,7 +25,7 @@ pub(in crate::workbench) struct Pair {
 
 fn snapshot(root: &Path, path: &Path, expected: &str) -> Result<PartialReview> {
     let relative = path.strip_prefix(root)?;
-    let repo = Repository::status(root, relative)?;
+    let repo = Repository::status(root, &[relative], Reading::default())?;
     let change = repo
         .changes
         .iter()

@@ -73,6 +73,14 @@ impl LanguageStatus {
     }
 }
 
+/// A picture for something that takes a while.
+pub(super) fn turning(picture: gpui::Svg) -> gpui::Svg {
+    picture.with_timed_transformation(TimedTransformation::rotation(
+        Duration::from_millis(1250),
+        Transformation::default(),
+    ))
+}
+
 impl Workbench {
     fn language_hover(&mut self, over: bool, window: &Window, cx: &mut Context<Self>) {
         self.language_status.timer = None;
@@ -97,11 +105,9 @@ impl Workbench {
         cx.notify();
     }
 
-    fn status_spinner(&self, tint: u32) -> gpui::Svg {
+    pub(super) fn status_spinner(&self, tint: u32) -> gpui::Svg {
         static LOADING: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb19}').unwrap());
-        icon(self.product_icons.get("loading", &LOADING), 14., tint).with_timed_transformation(
-            TimedTransformation::rotation(Duration::from_millis(1250), Transformation::default()),
-        )
+        turning(icon(self.product_icons.get("loading", &LOADING), 14., tint))
     }
 
     pub(super) fn language_status_items(

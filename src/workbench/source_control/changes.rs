@@ -186,7 +186,7 @@ impl Changes {
 }
 
 /// How VS Code calls the state of a file.
-fn word(change: &Change) -> &'static str {
+pub(in crate::workbench) fn word(change: &Change) -> &'static str {
     if change.conflict {
         return "Conflict";
     }
@@ -195,6 +195,8 @@ fn word(change: &Change) -> &'static str {
         ("A", true) => "Index Added",
         ("D", true) => "Index Deleted",
         ("R", true) => "Index Renamed",
+        ("C", true) => "Index Copied",
+        ("R", _) => "Intent to Rename",
         ("U", _) => "Untracked",
         ("D", _) => "Deleted",
         ("A", _) => "Intent to Add",
