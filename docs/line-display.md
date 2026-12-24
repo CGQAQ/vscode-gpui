@@ -141,7 +141,7 @@ Pictures beside the line numbers are in the column for breakpoints, so `editor.g
 
 Extensions can do the same in the cells of notebooks and in the changed file of a comparison.
 
-Right-click a line number for breakpoints and for what extensions can do with this line. The line gets selected if nothing in it is. Some extensions also show buttons over the lower right corner of a text.
+Right-click a line number for breakpoints and for what extensions can do with this line. The line gets selected if nothing in it is. Some extensions also show buttons over the lower right corner of a text, or of each side of a comparison. Others add ways to share something to **File > Share**, and ways to copy something to **Edit > Copy As**. These two menus are only there while an extension has something in them.
 
 Extensions can't hide text of the file, move its letters closer together or show it in another font or size. Pictures from the internet are not loaded.
 

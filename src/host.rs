@@ -704,6 +704,8 @@ pub struct Menus {
     /// Whether extensions add to the menu beside a line.
     #[serde(default)]
     pub lines: bool,
+    #[serde(default)]
+    pub bar: BarMenus,
     pub panel: Option<String>,
     pub notebook: Option<Box<NotebookMenu>>,
     #[serde(rename = "diffUri", alias = "virtualUri")]
@@ -727,6 +729,13 @@ pub struct Menus {
     /// What the conditions of the user's own shortcuts mean.
     #[serde(default)]
     pub rules: std::collections::HashMap<String, Answer>,
+}
+
+/// Menus of extensions inside those of the menu bar.
+#[derive(Debug, Default, Deserialize)]
+pub struct BarMenus {
+    pub share: Vec<MenuEntry>,
+    pub copy: Vec<MenuEntry>,
 }
 
 /// The states of the editor in which a condition holds, and what the window

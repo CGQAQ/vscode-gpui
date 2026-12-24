@@ -493,7 +493,7 @@ export const probes = [
   ['editor', 'DECORATION_HOVERS', 'smoke/decoration_hovers.rs',
     'Verified hovers over decorations: their order, icons, pictures, commands in links, whole lines and texts beside them.'],
   ['editor', 'EDITOR_MENUS', 'smoke/editor_menus.rs',
-    'Verified menus around an editor: the button that runs a file with its list, its Alt command and a way to hide it, the menu beside a line, and buttons over a text and in a list of files.'],
+    'Verified menus around an editor: the button that runs a file with its list, its Alt command and a way to hide it, the menu beside a line, buttons over a text, over both sides of a comparison and in a list of files, and what is in the menu bar.'],
   ['editor', 'DECORATION_PLACES', 'smoke/decoration_places.rs',
     'Verified decorations of extensions in comparisons, also after they have changed, in all cells of a page, and with thousands of ranges.'],
   ['editor', 'HINT_PARTS', 'smoke/hint_parts.rs',

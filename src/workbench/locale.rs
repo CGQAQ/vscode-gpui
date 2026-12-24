@@ -133,7 +133,7 @@ fn speak(locale: &str, packs: &[packs::Pack], cx: &mut App) -> anyhow::Result<()
     words::speak(words);
     let name = pack.map(|pack| pack.locale.clone());
     *CURRENT.lock().unwrap_or_else(|error| error.into_inner()) = name;
-    cx.set_menus(main_menu::menus(cfg!(target_os = "macos")));
+    main_menu::publish(cx);
     Ok(())
 }
 

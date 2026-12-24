@@ -1,5 +1,5 @@
 //! Terminal settings that are a text, a color or a list.
-use super::{commands::COLORS, file_commands::external::Shell, *};
+use super::{commands::COLORS, *};
 use crate::{
     host::Preference,
     terminal::{IGNORED, SCHEMES},
@@ -50,31 +50,10 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             json!("terminal"),
             None,
         ),
-        (
-            Shell::SETTING,
-            if cfg!(windows) {
-                "Terminal · External: Windows Exec"
-            } else if cfg!(target_os = "macos") {
-                "Terminal · External: Osx Exec"
-            } else {
-                "Terminal · External: Linux Exec"
-            },
-            if cfg!(windows) {
-                "The program that opens as an external terminal, such as wt.exe for Windows Terminal."
-            } else if cfg!(target_os = "macos") {
-                "The app that opens as an external terminal, such as iTerm.app."
-            } else {
-                "The program that opens as an external terminal, such as konsole."
-            },
-            json!(Shell::new(None).program),
-            None,
-        ),
     ]);
     let texts = texts.map(|mut row| {
         if row.key == "terminal.integrated.cwd" {
             row.scope = "resource".into();
-        } else if row.key == Shell::SETTING {
-            row.scope = "application".into();
         }
         row
     });

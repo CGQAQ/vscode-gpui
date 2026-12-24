@@ -36,8 +36,27 @@ pub(in crate::workbench) enum Press {
     More(String),
 }
 
-fn key(tab: &str, uri: &str) -> String {
-    format!("{tab} {uri}")
+/// `part` is a file or a side in the tab.
+fn key(tab: &str, part: &str) -> String {
+    format!("{tab} {part}")
+}
+
+/// A place for each side of a comparison. `file` is its file in a list.
+fn sides(
+    id: &str,
+    tab: &Value,
+    file: Option<&str>,
+    is_front: bool,
+    diff: &diff::DiffEditor,
+) -> Vec<Value> {
+    let place = |side: diff::buttons::Shown| {
+        let part = diff::buttons::part(file.unwrap_or_default(), side.name);
+        json!({
+            "key":key(id, &part), "name":TEXT, "tab":tab, "uri":file, "side":side.name,
+            "text":side.text, "focused":is_front && side.has_cursor
+        })
+    };
+    diff.shown_sides().map(place).collect()
 }
 
 impl Workbench {
@@ -60,6 +79,7 @@ impl Workbench {
             };
             let (tab, context) = (&self.tabs[ix], || self.tab_context(ix, cx));
             let id = tab.tab_id();
+            let is_front = group == self.groups.focused();
             match tab {
                 Tab::Doc(_) | Tab::Linked(_) | Tab::Virtual(_)
                     if texts && !self.detached_tab(ix) =>
@@ -67,19 +87,29 @@ impl Workbench {
                     places.extend(context().map(|tab| {
                         json!({
                             "key":key(&id, ""), "name":TEXT, "tab":tab,
-                            "focused":group == self.groups.focused()
+                            "focused":is_front
                         })
                     }));
                 }
-                Tab::Changes(page) if files => {
+                Tab::Diff(diff, _) if texts => {
+                    let Some(tab) = context() else {
+                        continue;
+                    };
+                    places.extend(sides(&id, &tab, None, is_front, diff));
+                }
+                Tab::Changes(page) => {
                     let Some(tab) = context() else {
                         continue;
                     };
                     let id = page.id.to_string();
-                    for uri in page.shown_files() {
+                    for uri in page.shown_files().filter(|_| files) {
                         places.push(json!({
                             "key":key(&id, uri), "name":FILE, "tab":tab, "uri":uri
                         }));
+                    }
+                    for (uri, diff, is_active) in page.shown_texts().filter(|_| texts) {
+                        let is_front = is_front && is_active;
+                        places.extend(sides(&id, &tab, Some(uri), is_front, diff));
                     }
                 }
                 _ => {}
@@ -102,7 +132,12 @@ impl Workbench {
 
     /// The buttons over a text. All groups of the menu have some.
     pub(in crate::workbench) fn text_buttons(&self, ix: usize) -> Vec<PlaceButton> {
-        let key = key(&self.tabs[ix].tab_id(), "");
+        self.buttons_in(&self.tabs[ix].tab_id(), "")
+    }
+
+    /// The same for one part of a tab, like a side of a comparison.
+    pub(in crate::workbench) fn buttons_in(&self, tab: &str, part: &str) -> Vec<PlaceButton> {
+        let key = key(tab, part);
         let entries = self.place_entries(&key).iter().enumerate();
         let entries = entries.filter(|(_, item)| title::visible(item, STATE));
         let button = |(at, item)| {

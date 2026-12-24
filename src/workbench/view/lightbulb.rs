@@ -9,10 +9,12 @@ const PREFERRED: char = '\u{eb13}';
 const WIDTH: f32 = 16.;
 
 impl Workbench {
-    /// Lines with breakpoints count from 1, rows of the editor from 0.
-    fn has_breakpoint(&self, path: &Path, row: usize) -> bool {
-        let mut points = self.debug.points.iter();
-        points.any(|point| point.path == path && point.line == row + 1)
+    /// Whether a breakpoint, the program or an extension has a picture beside
+    /// this row.
+    fn has_picture(&self, editor: &Entity<EditorState>, path: &Path, row: usize, cx: &App) -> bool {
+        let drawn = self.decorations.drawn(editor.entity_id(), cx);
+        self.debug.marked_rows(path).contains(&row)
+            || drawn.is_some_and(|drawn| drawn.needs_lane(editor.read(cx).text(), &[row]))
     }
 
     /// Where the lightbulb goes in the window.
@@ -40,7 +42,8 @@ impl Workbench {
             count: text.lines_len(),
             line: &line,
             folded: &|row| editor.row_bounds(row).is_none(),
-            taken: (doc.path.as_deref()).is_some_and(|path| self.has_breakpoint(path, cursor.row)),
+            taken: (doc.path.as_deref())
+                .is_some_and(|path| self.has_picture(&bulb.editor, path, cursor.row, cx)),
             space: space.into(),
             tab: doc.indent.tab_size,
         }

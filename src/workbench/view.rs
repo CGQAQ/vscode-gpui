@@ -2765,6 +2765,7 @@ impl Render for Workbench {
         self.sync_links(window, cx);
         self.sync_group_titles(cx);
         self.sync_places(cx);
+        self.sync_menu_bar(window, cx);
         self.follow_scrolling(cx);
         self.sync_choices(cx);
         self.sync_detection(cx);
@@ -2879,6 +2880,7 @@ impl Workbench {
             .on_action(cx.listener(Self::run_group_command))
             .on_action(cx.listener(Self::run_line_command))
             .on_action(cx.listener(Self::run_place_command))
+            .on_action(cx.listener(Self::run_bar_command))
             .on_action(cx.listener(Self::run_notebook_toolbar))
             .on_action(cx.listener(Self::run_scm_menu))
             .on_action(cx.listener(Self::commit_then))

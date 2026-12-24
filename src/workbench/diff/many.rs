@@ -422,6 +422,18 @@ impl Page {
         shown.filter_map(|(ix, _)| Some(self.list.files.get(ix)?.entry.uri()))
     }
 
+    /// The compared texts in sight, and whether the user works in them.
+    pub fn shown_texts(&self) -> impl Iterator<Item = (&str, &DiffEditor, bool)> {
+        let shown = self.list.track.shown().into_iter();
+        let files = shown.filter_map(|(ix, _)| self.list.files.get(ix));
+        files
+            .filter(|file| !file.collapsed.get())
+            .filter_map(|file| {
+                let is_active = self.list.active.get() == Some(file.id);
+                Some((file.entry.uri(), file.text()?, is_active))
+            })
+    }
+
     pub fn title(&self) -> &str {
         &self.title
     }

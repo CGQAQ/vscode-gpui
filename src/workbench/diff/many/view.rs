@@ -748,6 +748,13 @@ impl Workbench {
             let wheel = self.list_wheel(page.id, cx);
             Some(place.child(wheel).child(layer).child(controls))
         });
+        // Over the part of the file that is in sight.
+        let tab = page.id.to_string();
+        let buttons = file.text().filter(|_| height > 50.).map(|diff| {
+            let buttons = diff.button_layer(self, (&tab, file.entry.uri()), cx);
+            let place = div().absolute().left_0().w_full();
+            place.top(px(first - start)).h(px(height)).children(buttons)
+        });
         let moved = moves::layer(state, &lines.model, &lines.rows, style, false);
         let moved = moved.map(|layer| layer.top(px(before)).h(px(count as f32 * LINE)));
         body.h(px(before + count as f32 * LINE))
@@ -767,6 +774,7 @@ impl Workbench {
             )
             .children(live)
             .children(moved)
+            .children(buttons)
             .children(sash)
             .children(tracks)
             .on_children_prepainted({

@@ -17,6 +17,7 @@
       { "command": "around.link", "title": "Copy Link" },
       { "command": "around.accept", "title": "Accept Notes" },
       { "command": "around.reject", "title": "Reject Notes", "icon": "$(discard)" },
+      { "command": "around.restore", "title": "Bring Back" },
       { "command": "around.viewed", "title": "Mark as Viewed", "icon": "$(check)" },
       { "command": "around.ignore", "title": "Ignore This File" },
       { "command": "around.ask", "title": "Ask about the Notes" },
@@ -36,7 +37,13 @@
       "editor/context/share": [{ "command": "around.link" }],
       "editor/title/context/share": [{ "command": "around.link" }],
       "explorer/context/share": [{ "command": "around.link" }],
+      "file/share": [
+        { "command": "around.link", "group": "1_link" },
+        { "command": "around.ignore", "group": "2_more", "when": "editorTextFocus" }
+      ],
+      "menuBar/edit/copy": [{ "command": "around.quote", "when": "resourceExtname == .txt" }],
       "editor/content": [
+        { "command": "around.restore", "group": "navigation@3", "when": "isInDiffLeftEditor && resourceExtname == .txt" },
         { "command": "around.accept", "group": "navigation@1", "when": "resourceExtname == .txt && !around.done" },
         { "command": "around.reject", "group": "navigation@2", "when": "resourceExtname == .txt && around.asks && !around.done" }
       ],

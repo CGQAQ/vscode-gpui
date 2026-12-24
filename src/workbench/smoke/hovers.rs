@@ -551,6 +551,27 @@ pub(super) async fn exercise(
     draw(cx, "");
     assert_eq!(view.read_with(cx, |app, _| in_gutter(app)), Some(true));
     toggle(cx, 2);
+    // So does a picture of an extension.
+    let picture = json!({"gutter": {"picture": "none"}});
+    let kind = json!({"kind": "register", "key": "bulb", "whole": false, "dark": picture, "light": picture});
+    let decorate = |cx: &mut AsyncApp, update: Value| {
+        view.update(cx, |app, cx| {
+            app.decorate(serde_json::from_value(update).unwrap(), cx)
+        });
+    };
+    decorate(cx, kind);
+    for (row, is_free) in [(0, false), (1, true)] {
+        let (path, version) = view.read_with(cx, |app, _| {
+            let doc = app.tabs[app.active].text().unwrap();
+            (doc.key().unwrap().to_owned(), doc.version)
+        });
+        decorate(
+            cx,
+            json!({"kind": "set", "key": "bulb", "path": path, "version": version, "ranges": [[row, 0, row, 1]]}),
+        );
+        wait_for!(|app: &Workbench, _: &App| in_gutter(app) == Some(is_free));
+    }
+    decorate(cx, json!({"kind": "dispose", "key": "bulb"}));
 
     // Long hints are cut off, and can have space around them.
     let hints = |app: &Workbench| -> Vec<String> {

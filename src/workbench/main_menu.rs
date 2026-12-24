@@ -1,8 +1,13 @@
 //! The application menus, in the order VS Code uses. macOS draws them itself.
 //! Other systems get the menu bar in `view/menu_bar.rs`.
 use super::*;
+use crate::workbench::menus::Added;
 use gpui::{App, Menu, MenuItem};
 use gpui_kit::component::input;
+use std::sync::{LazyLock, Mutex};
+
+/// What extensions of the window in front add on macOS.
+static ADDED: LazyLock<Mutex<Added>> = LazyLock::new(Default::default);
 
 // What macOS does for every app, if its menus ask for it.
 gpui::actions!(mac, [Hide, HideOthers, ShowAll, Minimize, Zoom]);
@@ -41,7 +46,22 @@ fn line() -> MenuItem {
     MenuItem::separator()
 }
 
-pub fn menus(mac: bool) -> Vec<Menu> {
+/// Give the menus to the system.
+pub fn publish(cx: &mut App) {
+    let added = ADDED.lock().unwrap_or_else(|error| error.into_inner());
+    cx.set_menus(menus(cfg!(target_os = "macos"), &added));
+}
+
+pub(super) fn add(added: Added, cx: &mut App) {
+    let mut old = ADDED.lock().unwrap_or_else(|error| error.into_inner());
+    if *old != added {
+        *old = added;
+        drop(old);
+        publish(cx);
+    }
+}
+
+pub(super) fn menus(mac: bool, added: &Added) -> Vec<Menu> {
     let mut menus = vec![];
     if mac {
         let mut items = vec![item("About Code GPUI", frame::ABOUT)];
@@ -61,8 +81,8 @@ pub fn menus(mac: bool) -> Vec<Menu> {
         menus.push(Menu::new("Code GPUI").items(items));
     }
     menus.extend([
-        file(mac),
-        edit(),
+        file(mac, added.share()),
+        edit(added.copy()),
         selection(),
         view(mac),
         go(),
@@ -111,7 +131,7 @@ fn preferences() -> MenuItem {
     )
 }
 
-fn file(mac: bool) -> Menu {
+fn file(mac: bool, share: Option<MenuItem>) -> Menu {
     let mut items = vec![
         item("New Text File", "new"),
         item("New File…", new_file::LIST),
@@ -132,8 +152,9 @@ fn file(mac: bool) -> Menu {
         item("Save As…", "saveAs"),
         item("Save All", "saveAll"),
         line(),
-        item("Auto Save", "autoSave"),
     ];
+    items.extend(share.into_iter().flat_map(|share| [share, line()]));
+    items.push(item("Auto Save", "autoSave"));
     if !mac {
         items.push(preferences());
     }
@@ -153,13 +174,15 @@ fn file(mac: bool) -> Menu {
     Menu::new(locale::menu("File")).items(items)
 }
 
-fn edit() -> Menu {
-    Menu::new(locale::menu("Edit")).items([
+fn edit(copy: Option<MenuItem>) -> Menu {
+    let first = [
         MenuItem::action(say("Undo"), input::Undo),
         MenuItem::action(say("Redo"), input::Redo),
         line(),
         MenuItem::action(say("Cut"), input::Cut),
         MenuItem::action(say("Copy"), input::Copy),
+    ];
+    let rest = [
         MenuItem::action(say("Paste"), input::Paste),
         line(),
         MenuItem::action(say("Find"), input::Search),
@@ -176,7 +199,9 @@ fn edit() -> Menu {
         item("Quick Fix…", "codeAction"),
         item("Format Document", "format"),
         item("Format Selection", "formatSelection"),
-    ])
+    ];
+    let items = first.into_iter().chain(copy).chain(rest);
+    Menu::new(locale::menu("Edit")).items(items)
 }
 
 fn selection() -> Menu {
@@ -667,7 +692,7 @@ mod tests {
             }
         }
         for mac in [false, true] {
-            menus(mac)
+            menus(mac, &Added::default())
                 .into_iter()
                 .map(Menu::owned)
                 .for_each(|menu| check(&menu));

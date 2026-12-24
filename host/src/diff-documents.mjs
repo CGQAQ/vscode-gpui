@@ -11,7 +11,7 @@ const revisions = {
   'code-gpui-merge-base': () => ':1', 'code-gpui-merge-left': () => ':2', 'code-gpui-ours': () => ':2', 'code-gpui-merge-right': () => ':3',
 };
 
-function resource(address, side) {
+export function resource(address, side) {
   const uri = URI.parse(address, true);
   const ref = revisions[uri.scheme]?.(side, uri);
   return ref === undefined ? uri : uri.with({ scheme: 'git', query: JSON.stringify({ path: uri.fsPath, ref }) });

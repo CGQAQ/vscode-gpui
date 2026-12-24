@@ -66,6 +66,40 @@ test('copies and links have menus inside others', async t => {
   await h.stop();
 });
 
+test('the menu bar has ways to share and to copy', async t => {
+  const { h, p, menus } = await open(t);
+  // The keyboard is in no text there, which is the last of the states.
+  const shown = items => names(items.filter(item => item.visible & (1 << 12)));
+  assert.deepEqual([shown(menus.bar.share), shown(menus.bar.copy)], [['link'], ['quote']]);
+  h.send({ type: 'document', path: join(p.root, 'notes.log'), active: true, version: 1, languageId: 'log', text: 'one\n' });
+  let bar;
+  do ({ bar } = await h.next('menus')); while (bar.copy.length);
+  assert.deepEqual(shown(bar.share), ['link']);
+  await h.stop();
+});
+
+test('each side of a comparison has its own buttons', async t => {
+  const { h, p, tab } = await open(t);
+  const uri = name => pathToFileURL(join(p.root, name)).href;
+  const old = 'code-gpui-head:' + uri('new.txt').slice('file:'.length);
+  const diff = { ...tab, id: 'diff:1', kind: 'diff', path: undefined, original: old, modified: uri('new.txt') };
+  const place = (side, text, more) => ({ key: 'diff:1 ' + side, name: 'editor/content', tab: diff, side, text, focused: false, ...more });
+  const sides = [place('original', old), place('modified', uri('new.txt'))];
+  h.send({ type: 'menuPlaces', places: sides });
+  let found;
+  do found = (await h.next('menus')).places.map(place => names(place.items)); while (found.length !== 2);
+  assert.deepEqual(found, [['accept', 'restore'], ['accept']]);
+  h.send({ type: 'placeCommand', place: sides[1], command: 'around.restore' });
+  h.send({ type: 'placeCommand', place: sides[0], command: 'around.restore' });
+  assert.deepEqual(await h.message(), ['restore', 'git:new.txt']);
+  // In a list of files, the conditions are about the file.
+  const page = { ...tab, id: 'changes:1', kind: 'changes', path: undefined, files: [[old, uri('new.txt')]] };
+  const listed = place('original', old, { tab: page, uri: uri('new.txt') });
+  h.send({ type: 'placeCommand', place: listed, command: 'around.accept' });
+  assert.deepEqual(await h.message(), ['accept', 'git:new.txt']);
+  await h.stop();
+});
+
 test('buttons in editors follow what is on the screen', async t => {
   const { h, p, menus, tab } = await open(t);
   assert.deepEqual(menus.fills, ['editor/content', 'multiDiffEditor/resource/title']);
@@ -106,5 +140,6 @@ test('menus of proposals need them', async t => {
   const { h, menus } = await open(t, p.dir);
   assert.deepEqual(menus.fills, []);
   assert.deepEqual(names(menus.editor), [['Copy As', ['quote']]]);
+  assert.deepEqual([names(menus.bar.share), names(menus.bar.copy)], [[], ['quote']]);
   await h.stop();
 });

@@ -102,7 +102,7 @@ pub(super) async fn exercise(
             .unwrap()
             .contains("\"locale\": \"fr\"")
     );
-    let menus = main_menu::menus(false);
+    let menus = main_menu::menus(false, &Default::default());
     let names: Vec<_> = menus.iter().map(|menu| menu.name.to_string()).collect();
     assert_eq!(
         names[..5],

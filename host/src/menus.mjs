@@ -9,7 +9,7 @@ import { cellArguments, cellDependencies, cellTables, interactiveMenus, notebook
 import { resetsContainer } from './view-commands.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 import { extensionShortcuts } from './extension-shortcuts.mjs';
-import { buttonMenus, editorProposals, lineKeys, nestMenus } from './editor-menus.mjs';
+import { barMenus, buttonMenus, editorProposals, lineKeys, nestMenus, placeResource, sideKeys } from './editor-menus.mjs';
 import { isUntitled, resourceOf } from './texts.mjs';
 import { openBits } from './open-conditions.mjs';
 
@@ -357,7 +357,8 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     const own = contexts.map(({ getValue }) => ({ getValue, known: key => mine.has(key) || key.startsWith('config.') || custom.has(key) }));
     const answers = userRules.filter(text => expression(text)).map(text => [text, openBits(expression(text), own)]);
     send({
-      type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, lines: menus.has(lineMenu), fills: buttonMenus.filter(name => menus.has(name)),
+      type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, lines: menus.has(lineMenu),
+      bar: Object.fromEntries(Object.entries(barMenus).map(([key, name]) => [key, build(name)])), fills: buttonMenus.filter(name => menus.has(name)),
       places: placed.map(place => ({ key: place.key, items: placeItems(place) })), panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: currentTitle, modal: currentModal, create: build('file/newFile'),
       bindings: bindings.map(binding => {
@@ -369,8 +370,8 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
   }
 
   const lineItems = (tab, line) => refresh(undefined, { name: lineMenu, values: lineKeys(line) }, tab, lineMenu);
-  function placeItems({ name, tab, uri, focused = false }) {
-    const values = { editorFocus: focused, editorTextFocus: focused };
+  function placeItems({ name, tab, uri, side, focused = false }) {
+    const values = { editorFocus: focused, editorTextFocus: focused, ...sideKeys(side) };
     return buttonMenus.includes(name) ? refresh(undefined, { name, values, resource: uri && URI.parse(uri, true) }, tab, name) : [];
   }
 
@@ -425,7 +426,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     },
     placeArguments({ place, command }) {
       if (!enabledCommand(placeItems(place), command)) return;
-      return [place.uri ? URI.parse(place.uri, true) : tabResource(place.tab)];
+      return [placeResource(place)];
     },
     groupArguments({ tab, command }) {
       if (!enabledCommand(refresh(undefined, undefined, tab, 'editor/title'), command)) return;

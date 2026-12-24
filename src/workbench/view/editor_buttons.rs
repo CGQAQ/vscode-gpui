@@ -32,12 +32,22 @@ impl Workbench {
         aside: f32,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let buttons = self.text_buttons(ix);
-        let is_single = buttons.len() == 1;
-        let colors = theme::palette(cx);
         // The window has a button of its own there for workspaces.
         let path = self.text_of(ix).and_then(|doc| doc.path.as_deref());
         let has_own = path.is_some_and(projects::from_editor::is_workspace);
+        let corner = [28. + aside, if has_own { 52. } else { 18. }];
+        self.corner_tools(self.text_buttons(ix), corner, cx)
+    }
+
+    /// Buttons so far from the right and the bottom.
+    pub(in crate::workbench) fn corner_tools(
+        &self,
+        buttons: Vec<PlaceButton>,
+        [right, bottom]: [f32; 2],
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let is_single = buttons.len() == 1;
+        let colors = theme::palette(cx);
         let height = if is_single { 28. } else { 22. };
         let tools = buttons.into_iter().enumerate().map(|(at, button)| {
             let PlaceButton {
@@ -89,8 +99,8 @@ impl Workbench {
             let back = theme::color(cx, "editorWidget.background", colors.editor, colors.chrome);
             row()
                 .absolute()
-                .right(px(28. + aside))
-                .bottom(px(if has_own { 52. } else { 18. }))
+                .right(px(right))
+                .bottom(px(bottom))
                 .occlude()
                 .gap(px(4.))
                 .when(!is_single, |s| {

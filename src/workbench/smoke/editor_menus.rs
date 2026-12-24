@@ -1,5 +1,6 @@
 //! Menus around an editor that extensions fill: the button that runs a file,
-//! the menu beside a line, and buttons over a text and in a list of files.
+//! the menu beside a line, buttons over texts, also in comparisons, and in a
+//! list of files, and what is in the menu bar.
 use super::*;
 use crate::workbench::{frame::bar, view::popup_menu};
 use gpui::{
@@ -254,6 +255,43 @@ pub(super) async fn exercise(
     });
     wait_for!(|app: &Workbench, _: &App| told(app, r#"["accept","notes.txt"]"#));
 
+    // Ways to share and to copy in the menu bar. macOS draws that itself.
+    if !cfg!(target_os = "macos") {
+        for (keys, wanted) in [("s", "File > Share"), ("c", "Edit > Copy As")] {
+            let at = |app: &Workbench| app.menu_bar.path();
+            with!(cx, |app, w, c| app.focus_menus(w, c));
+            if keys == "c" {
+                key(cx, "e");
+            } else {
+                key(cx, "f");
+            }
+            for _ in 0..12 {
+                if view.read_with(cx, |app, _| at(app)) == wanted {
+                    break;
+                }
+                key(cx, if keys == "s" { "s" } else { "c" });
+            }
+            key(cx, "right");
+            let command = if keys == "s" {
+                "Copy Link"
+            } else {
+                "Copy as Quote"
+            };
+            assert_eq!(
+                view.read_with(cx, |app, _| at(app)),
+                format!("{wanted} > {command}")
+            );
+            draw(cx, &format!("editor-menus-bar-{keys}"));
+            key(cx, "enter");
+            let said = if keys == "s" {
+                r#"["link"]"#
+            } else {
+                r#"["quote"]"#
+            };
+            wait_for!(|app: &Workbench, _: &App| told(app, said));
+        }
+    }
+
     // A right click hides the button with its arrow.
     let button = place(cx, EDITOR, RUN);
     click(cx, MouseButton::Right, button.center(), false);
@@ -297,9 +335,49 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| told_last(app, r#"["run""#));
     wait_for!(|app: &Workbench, cx: &App| title(app, cx).starts_with("Run Notes"));
 
+    // Each side of a comparison has some.
+    with!(cx, |app, w, c| app.command(&Cmd(group_merge::JOIN), w, c));
+    set(
+        cx,
+        "diffEditor.useInlineViewWhenSpaceIsLimited",
+        json!(false),
+    );
+    let counts = |app: &Workbench, tab: &str, file: &str| {
+        ["original", "modified"].map(|side| {
+            let part = diff::buttons::part(file, side);
+            app.buttons_in(tab, &part).len()
+        })
+    };
+    run(cx, "around.diff");
+    wait_for!(|app: &Workbench, _: &App| {
+        // The changed file is an editor of its own in the tab.
+        let mut tabs = app.tabs.iter();
+        let tab = tabs.find(|tab| matches!(tab, Tab::Diff(..)));
+        tab.is_some_and(|tab| counts(app, &tab.tab_id(), "") == [3, 2])
+    });
+    with!(cx, |app, w, c| app.command(
+        &Cmd("notifications.hideToasts"),
+        w,
+        c
+    ));
+    draw(cx, "editor-menus-sides");
+    let old = view.read_with(cx, |app, _| {
+        let doc = app.active_comparison()?.texts().next()?;
+        Some(app.pane_of(&doc.editor)?.area())
+    });
+    let corner = old.expect("the original is on the screen").bottom_right();
+    let last = corner - point(px(14. + 4. + 12.), px(18. + 2. + 10.));
+    click(cx, MouseButton::Left, last, false);
+    wait_for!(|app: &Workbench, _: &App| told(app, r#"["restore","old.txt"]"#));
+
     // In the headers of a list of files.
     run(cx, "around.compare");
     wait_for!(|app: &Workbench, cx: &App| in_headers(app, cx) == [(1, true), (0, false)]);
+    wait_for!(|app: &Workbench, _: &App| {
+        let page = app.active_multi_diff().unwrap();
+        let count = |uri| counts(app, &page.id.to_string(), uri);
+        page.shown_files().map(count).eq([[3, 2], [0, 0]])
+    });
     draw(cx, "editor-menus-files");
     let viewed = place(cx, FILES, "around.viewed");
     click(cx, MouseButton::Left, viewed.center(), false);
@@ -308,6 +386,6 @@ pub(super) async fn exercise(
     choose(cx, "Hide 'Mark as Viewed'");
     assert_eq!(view.read_with(cx, in_headers), [(0, true), (0, false)]);
     println!(
-        "Verified menus around an editor: the button that runs a file with its list, its Alt command and a way to hide it, the menu beside a line, and buttons over a text and in a list of files."
+        "Verified menus around an editor: the button that runs a file with its list, its Alt command and a way to hide it, the menu beside a line, buttons over a text, over both sides of a comparison and in a list of files, and what is in the menu bar."
     );
 }

@@ -573,7 +573,7 @@ fn main() -> Result<()> {
             if cfg!(target_os = "macos") {
                 workbench::main_menu::bind_mac(cx);
             }
-            cx.set_menus(workbench::main_menu::menus(cfg!(target_os = "macos")));
+            workbench::main_menu::publish(cx);
             cx.on_window_closed(|cx, _| {
                 windows::closed(cx);
                 if cx.windows().is_empty() {

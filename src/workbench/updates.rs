@@ -368,7 +368,7 @@ fn set(state: State, cx: &mut App) {
     };
     let step = step.unwrap_or(STEPS.len() - 1) as u8;
     if STEP.swap(step, Relaxed) != step {
-        cx.set_menus(main_menu::menus(cfg!(target_os = "macos")));
+        main_menu::publish(cx);
     }
 }
 

@@ -1,6 +1,7 @@
 //! Read-only snapshots. One virtualized list keeps the two panes aligned,
 //! including insertions and deletions that have no row in the other file.
 mod advanced;
+pub(super) mod buttons;
 pub(super) mod cell;
 pub(super) mod colors;
 pub(super) mod commands;
@@ -590,6 +591,10 @@ impl DiffEditor {
             .children(place.as_ref().and_then(|place| {
                 let group = (place.group, false);
                 (place.workbench).compared_sash(self, &style, group, cx)
+            }))
+            .children((place.iter()).flat_map(|place| {
+                let tab = format!("diff:{}", place.tab);
+                self.button_layer(place.workbench, (&tab, ""), cx)
             }))
             .children(place.as_ref().and_then(|place| self.find_widget(place, cx)))
             .vertical_scrollbar(&state.scroll);

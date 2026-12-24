@@ -1,5 +1,6 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
 mod alternatives;
+mod bar;
 mod explorer;
 mod group_titles;
 mod line;
@@ -14,6 +15,7 @@ mod tree;
 pub(super) mod user;
 use super::*;
 pub(super) use alternatives::Choice;
+pub(super) use bar::Added;
 #[cfg(feature = "smoke")]
 pub(super) use explorer::ExplorerAction;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};

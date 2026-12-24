@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.610.0
+
+Extensions can show buttons over both sides of a comparison, also for each file in a comparison of several.
+
+**Share** in the File menu and **Copy As** in the Edit menu appear when an extension has something for them.
+
+The lightbulb also leaves the column beside the line numbers when an extension has a picture in that line. It then stands in the text, as it already does for a breakpoint.
+
 ## 0.609.0
 
 Debuggers can run your program in the terminal of your system, with `"console": "externalTerminal"`. As with the integrated terminal, you review the program first.

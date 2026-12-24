@@ -2,7 +2,7 @@
 //! not draw them. The keys are the ones VS Code uses: Alt shows and selects
 //! the bar, Alt with a letter opens a menu and arrows move through it.
 use super::*;
-use crate::workbench::{frame::bar::Controls, settings::Settings};
+use crate::workbench::{frame::bar::Controls, menus::Added, settings::Settings};
 use gpui::{
     App, ElementId, FocusHandle, KeyDownEvent, Modifiers, OwnedMenu, OwnedMenuItem, ScrollHandle,
     deferred,
@@ -248,6 +248,8 @@ fn is_from_person(down: Option<i32>, up: Option<i32>) -> bool {
 
 pub(in crate::workbench) struct MenuBar {
     menus: Rc<[OwnedMenu]>,
+    /// What extensions have in some of them.
+    added: Added,
     /// The menus with the last ones moved into one more menu.
     shown: Rc<[OwnedMenu]>,
     /// How many menus have a place of their own.
@@ -265,22 +267,24 @@ pub(in crate::workbench) struct MenuBar {
     scrolls: RefCell<BTreeMap<Vec<usize>, ScrollHandle>>,
 }
 
-fn drawn_menus() -> Rc<[OwnedMenu]> {
+fn drawn_menus(added: &Added) -> Rc<[OwnedMenu]> {
     // macOS shows the same menus at the top of the screen.
     if cfg!(target_os = "macos") {
         return Rc::default();
     }
-    let menus = main_menu::menus(false).into_iter();
+    let menus = main_menu::menus(false, added).into_iter();
     menus.map(gpui::Menu::owned).collect()
 }
 
 impl MenuBar {
     pub(in crate::workbench) fn new(cx: &mut Context<Workbench>) -> Self {
-        let menus = drawn_menus();
+        let added = Added::default();
+        let menus = drawn_menus(&added);
         Self {
             fit: menus.len(),
             shown: menus.clone(),
             menus,
+            added,
             mode: Default::default(),
             aside: false,
             trail: None,
@@ -289,6 +293,22 @@ impl MenuBar {
             focus: cx.focus_handle(),
             back: None,
             scrolls: Default::default(),
+        }
+    }
+
+    /// Make the menus again, with other texts or other items.
+    fn reload(&mut self) {
+        self.menus = drawn_menus(&self.added);
+        self.shown = self.menus.clone();
+        self.fit = self.menus.len();
+        self.trail = None;
+    }
+
+    /// Extensions have something else in them now. Open menus stay as they are.
+    pub(in crate::workbench) fn add(&mut self, added: Added) {
+        if self.added != added && self.trail.is_none() {
+            self.added = added;
+            self.reload();
         }
     }
 
@@ -412,11 +432,7 @@ fn fitting(menus: &[OwnedMenu], width: f32) -> usize {
 impl Workbench {
     /// The menus have other texts in another language.
     pub(in crate::workbench) fn reload_menus(&mut self) {
-        let bar = &mut self.menu_bar;
-        bar.menus = drawn_menus();
-        bar.shown = bar.menus.clone();
-        bar.fit = bar.menus.len();
-        bar.trail = None;
+        self.menu_bar.reload();
     }
 
     fn select_menu(&mut self, trail: Trail, w: &mut Window, cx: &mut Context<Self>) {
@@ -613,7 +629,7 @@ impl Workbench {
     fn menu_state(&self, action: &dyn gpui::Action, w: &Window) -> (bool, bool) {
         let tab = self.tabs.get(self.active);
         let Some(Cmd(id)) = action.as_any().downcast_ref() else {
-            return (tab.is_some(), false);
+            return (tab.is_some() || self.keys_in_bar(action).is_some(), false);
         };
         let set = |key: &str, value: &str| self.settings.get(key, "") == value;
         let debugging = self.debug.active_session().is_some();
@@ -970,7 +986,8 @@ impl Workbench {
                 .map(|(_, _, keys)| self.palette_shortcut(id, keys, cx))
                 .unwrap_or_default();
         }
-        bound(action, from, w, cx)
+        self.keys_in_bar(action)
+            .unwrap_or_else(|| bound(action, from, w, cx))
     }
 
     /// Closes the menus on a click anywhere else in the window.
