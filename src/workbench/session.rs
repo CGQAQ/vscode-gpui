@@ -11,9 +11,11 @@ use std::{
 };
 
 mod migration;
+mod notebooks;
 mod others;
 mod working_sets;
 pub(super) use migration::SessionMove;
+pub(super) use notebooks::{KeptNotebook, is_kept_notebook};
 pub(super) use working_sets::WorkingSets;
 
 const LIMIT: u64 = 256 * 1024 * 1024;
@@ -355,7 +357,8 @@ pub(super) fn windows_with_drafts(known: &[String]) -> Result<Vec<String>> {
                 .iter()
                 .flatten()
                 .any(|entry| entry.draft.is_some())
-        }) || !store.custom_drafts().is_ok_and(|drafts| drafts.is_empty());
+        }) || !store.custom_drafts().is_ok_and(|drafts| drafts.is_empty())
+            || store.has_notebooks();
         if drafts {
             found.push(id);
         } else if !known.contains(&id) {
@@ -476,7 +479,12 @@ impl Store {
         let custom = custom
             .iter()
             .map(|d| (d.path.display().to_string(), "custom"));
-        drafts.chain(custom).collect()
+        let books = self.kept_notebooks();
+        let books = books.iter().map(|kept| match &kept.path {
+            Some(path) => (path.display().to_string(), "notebook"),
+            None => (kept.title(), "notebook"),
+        });
+        drafts.chain(custom).chain(books).collect()
     }
 }
 
@@ -708,7 +716,7 @@ impl Workbench {
                         let tab = self.tabs.get(if inner { own } else { ix })?;
                         // Only an explicitly saved search's path is persisted.
                         // Never store query text or matching source lines here.
-                        // The unsaved text of a notebook is not kept either.
+                        // What is not saved in a notebook has files of its own.
                         let search = matches!(tab, Tab::Search(_));
                         if discard && tab.is_dirty_window() {
                             return None;
@@ -718,6 +726,9 @@ impl Workbench {
                             tab => tab.notebook_path(),
                         };
                         if let Some(path) = path {
+                            if discard && is_kept_notebook(path) {
+                                return None;
+                            }
                             slots[ix] = Some(next);
                             next += 1;
                             return Some(Entry {
@@ -1154,11 +1165,17 @@ impl Workbench {
                     (ix, ix)
                 } else if let Some(path) = entry.path.as_deref()
                     && entry.notebook
-                    && self.can_restore_notebook(path)
+                    && let Some(page) = self.page_of_draft(path).or_else(|| {
+                        let restores = self.can_restore_notebook(path);
+                        restores.then(|| path.to_owned())
+                    })
                 {
                     let why = unopened::Why::Notebook(None);
-                    let ix = self.add_unopened(path.to_owned(), why, w, cx);
+                    let ix = self.add_unopened(page, why, w, cx);
                     (ix, ix)
+                } else if entry.path.as_deref().is_some_and(is_kept_notebook) {
+                    // Without its extension, nothing can show it.
+                    continue;
                 } else if let Some(source) = entry.linked {
                     // Refer to saved slots, not compacted pane or tab indices.
                     // A missing file leaves a hole for all of its views.
@@ -1319,6 +1336,8 @@ impl Workbench {
         };
         self.start_secondary(previous.is_some());
         self.recall_shells(Some(&store), w, cx);
+        store.drop_unfinished_notebooks();
+        self.find_drafts(&store);
         if let Some(previous) = previous {
             let zen = previous.zen && self.settings.get("zenMode.restore", "") != false;
             self.restore_session(previous, w, cx);
@@ -1326,6 +1345,7 @@ impl Workbench {
                 self.set_zen(true, w, cx);
             }
         }
+        self.recall_drafts(w, cx);
         self.place_shells();
         self.attach_session(store, cx);
     }
@@ -1363,10 +1383,11 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(750))
                     .await;
-                let Ok(Some((target, snapshot))) = this.read_with(cx, |app, _| {
+                let Ok(Some((target, snapshot))) = this.update(cx, |app, _| {
                     if !attached(app) {
                         return None;
                     }
+                    app.check_drafts();
                     Some((app.session.clone()?, app.snapshot_session(false)))
                 }) else {
                     break;
@@ -1443,6 +1464,7 @@ impl Workbench {
             }
             self.store_shells(store);
             store.write_final(&snapshot, true, &paths)?;
+            self.drop_drafts(discard);
             if discard {
                 self.drop_dirty_windows();
             }
@@ -1474,6 +1496,7 @@ impl Workbench {
             && self.dirty_models().all(|tab| {
                 tab.doc().is_some()
                     || tab.is_kept()
+                    || self.takes_draft(tab)
                     || tab.binary().is_some_and(|editor| editor.backed_up)
             })
     }
@@ -1529,6 +1552,9 @@ impl Workbench {
         self.sync_window(w, cx);
         self.remember_shells(next, windows::ends(w, cx), cx);
         let (possible, silent) = self.keeps_drafts(next, w, cx);
+        if possible && self.waits_for_drafts(next, silent, w, cx) {
+            return false;
+        }
         let can_keep = possible && self.can_keep_drafts();
         if self.dirty_models().next().is_none() || (can_keep && silent) {
             if let Err(e) = self.finish_session(false) {
@@ -1637,7 +1663,7 @@ impl Workbench {
     ) {
         self.saved_as = None;
         let movable = self.can_keep_drafts()
-            && self.dirty_models().all(|tab| tab.doc().is_some())
+            && (self.dirty_models()).all(|tab| tab.doc().is_some() || tab.is_drafted())
             && self.cli_wait.is_none();
         match self.prepare_session_move(&project, false) {
             Ok(next) if movable && self.prepare_detached_quit(w, cx) => {

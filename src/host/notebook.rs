@@ -280,12 +280,14 @@ pub enum Action {
         /// It takes the place of a page.
         #[serde(default)]
         page: bool,
+        /// The file with its unsaved changes, if they came from one.
+        draft: Option<Box<PathBuf>>,
         cell: Option<usize>,
         #[serde(default)]
         selections: Vec<std::ops::Range<usize>>,
         view_type: String,
         #[serde(default)]
-        kernel: Kernel,
+        kernel: Box<Kernel>,
         address: Option<Box<Address>>,
         language: String,
         cells: Vec<Cell>,
@@ -357,5 +359,17 @@ pub enum Action {
     },
     Failed {
         message: String,
+        /// A save that failed tells whether another program was faster.
+        newer: Option<bool>,
+    },
+    /// The host has written what is not saved.
+    Drafted {
+        file: PathBuf,
+        count: u64,
+        error: Option<String>,
+    },
+    /// The notebook has what the file has.
+    Reverted {
+        revision: u64,
     },
 }

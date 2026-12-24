@@ -159,14 +159,14 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (probes, dirty) = self.reverted(&tabs);
-        let title = match probes
-            .iter()
-            .filter(|probe| probe.dirty)
-            .collect::<Vec<_>>()[..]
-        {
+        let (probes, _) = self.reverted(&tabs);
+        let (books, mut names) = self.reverted_notebooks(&tabs);
+        let texts = probes.iter().filter(|probe| probe.dirty);
+        names.extend(texts.map(|probe| name(&probe.path)));
+        let dirty = names.len();
+        let title = match &names[..] {
             [] => String::new(),
-            [probe] => format!("Revert {} to the version on disk?", name(&probe.path)),
+            [name] => format!("Revert {name} to the version on disk?"),
             _ => format!("Revert {dirty} files to the versions on disk?"),
         };
         let prompt = (dirty > 0).then(|| {
@@ -184,7 +184,10 @@ impl Workbench {
             {
                 return;
             }
-            let _ = this.update_here(cx, |app, w, cx| app.read_again(probes, w, cx));
+            let _ = this.update_here(cx, |app, w, cx| {
+                app.read_again(probes, w, cx);
+                app.revert_notebooks(books);
+            });
         })
         .detach();
     }
@@ -193,6 +196,7 @@ impl Workbench {
     pub(super) fn revert_now(&self, tabs: Vec<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let (probes, _) = self.reverted(&tabs);
         self.read_again(probes, window, cx);
+        self.revert_notebooks(self.reverted_notebooks(&tabs).0);
     }
 
     fn read_again(&self, probes: Vec<Probe>, window: &mut Window, cx: &mut Context<Self>) {

@@ -62,12 +62,9 @@ impl Workbench {
                 "Save or close edited provider files before restarting extensions.",
             ));
         }
-        // Interactive windows open again with what the host has kept.
-        if (self.tabs.iter()).any(|tab| matches!(tab, Tab::Notebook(_)) && !tab.is_kept()) {
-            return Some((
-                "warn",
-                "Close the open notebooks before restarting the extension host.",
-            ));
+        // Notebooks open again with what is in their files or beside them.
+        if let Some(why) = self.notebooks_hold_host() {
+            return Some(("warn", why));
         }
         None
     }
@@ -360,6 +357,11 @@ impl Workbench {
             }
         }
         self.reopen_windows(window, cx);
+        // Extensions may read what they could not read at the start.
+        if self.reads_notebooks() {
+            self.recall_drafts(window, cx);
+        }
+        self.tell_drafts();
         self.ask_for_notebooks(cx);
         self.ask_for_all_cells();
         if self.session.is_some() && !self.disable_extensions && !self.pending_webviews.is_empty() {

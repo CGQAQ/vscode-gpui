@@ -107,6 +107,28 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
   };
 }
 
+/** What turns the cells of a notebook into other ones. Cells that stay the same are left alone. */
+export function editsTo(book, { cells, metadata }, clean) {
+  const { transientOutputs, transientCellMetadata, transientDocumentMetadata } = book.serializer.options;
+  const about = ({ cellKind, language, source, metadata, outputs }) => JSON.stringify([
+    cellKind, language, source.replace(/\r\n|\r/g, '\n'), Object.entries(clean(metadata, transientCellMetadata)).sort(([a], [b]) => a < b ? -1 : 1),
+    transientOutputs ? [] : outputs.map(({ metadata = {}, items }) => [metadata, items.map(({ mime, valueBytes }) =>
+      [mime, Buffer.from(valueBytes.buffer).toString('base64')])])]);
+  if (book.repl) cells = cells.slice(0, -1);
+  const before = cellsAbove(book).map(about), after = cells.map(about);
+  let start = 0, end = 0;
+  const shorter = Math.min(before.length, after.length);
+  while (start < shorter && before[start] === after[start]) start++;
+  while (end < shorter - start && before.at(-1 - end) === after.at(-1 - end)) end++;
+  const edits = [];
+  const count = before.length - start - end, added = cells.slice(start, cells.length - end);
+  if (count || added.length) edits.push({ editType: Edit.Replace, index: start, count, cells: added });
+  if (!isDeepStrictEqual(clean(book.metadata, transientDocumentMetadata), clean(metadata, transientDocumentMetadata))) {
+    edits.push({ editType: Edit.DocumentMetadata, metadata: { ...metadata } });
+  }
+  return edits;
+}
+
 export function notebookEdits(context) {
   const { byUri, request, documents, selection, single, acceptSelections, notify } = context;
   return async edits => {

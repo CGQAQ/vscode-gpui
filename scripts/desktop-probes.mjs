@@ -758,6 +758,8 @@ export const probes = [
     'Verified untitled notebook creation, cancellation, Save As and close after save.'],
   ['extensions', 'NOTEBOOK_EDITS', 'smoke.rs',
     'Verified notebook WorkspaceEdit, subsequent local insertion, metadata and binary outputs.'],
+  ['extensions', 'NOTEBOOK_DRAFTS', 'windows/probe/notebooks.rs',
+    'Verified unsaved notebooks after a reload, another extension host and a restart, a page without their extension, a conflict, a revert, a limit and windows without hot exit.'],
   ['extensions', 'NOTEBOOK_FILES', 'smoke/notebook_files.rs',
     'Verified new files and notebooks, the notebook and the text of a file, and notebooks after a restart.'],
   ['extensions', 'NOTEBOOK_FIND', 'smoke/notebook_find.rs',

@@ -18,6 +18,7 @@ mod extension_sets;
 mod files;
 mod layouts;
 mod links;
+mod notebooks;
 mod options;
 mod starting;
 mod transfer;
@@ -185,6 +186,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 commands::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some() {
                 layouts::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_NOTEBOOK_DRAFTS_PROBE").is_some() {
+                notebooks::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_TERMINAL_SESSIONS_PROBE").is_some() {
                 terminals::exercise(project.path(), cx).await;
             } else {

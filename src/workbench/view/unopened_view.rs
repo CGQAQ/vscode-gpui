@@ -42,7 +42,7 @@ impl Workbench {
             _ => (icons::ERROR, "error", 0xf14c4c),
         };
         let id = page.id;
-        let buttons = page.why.buttons().into_iter().enumerate();
+        let buttons = page.buttons().into_iter().enumerate();
         let buttons = buttons.map(|(at, (text, step))| {
             let over = match at {
                 0 => colors.button_hover,
@@ -100,6 +100,13 @@ impl Workbench {
                     .text_center()
                     .text_color(rgb(colors.text)),
             )
+            .when(page.waits_with_draft(), |s| {
+                s.child(
+                    roles::said("What you did not save is still kept.")
+                        .text_size(px(12.))
+                        .text_color(rgb(colors.dim)),
+                )
+            })
             .child(row().gap(px(10.)).mt(px(4.)).children(buttons))
     }
 }

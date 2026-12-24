@@ -9,6 +9,8 @@ use std::io::ErrorKind;
 pub(in crate::workbench) const ACCEPT: &str = "workbench.files.action.acceptLocalChanges";
 pub(in crate::workbench) const DISCARD: &str = "workbench.files.action.revertLocalChanges";
 pub(in crate::workbench) const HELP: &str = "Use the actions in the editor tool bar to either undo your changes or overwrite the content of the file with your changes.";
+const NEWER: &str =
+    "The content of the file is newer. Do you want to overwrite the file with your changes?";
 const SETTING: &str = "files.saveConflictResolution";
 /// The name under which "Don't Show Again" is remembered.
 const HELP_ID: &str = "learnMoreDirtyWriteError";
@@ -130,6 +132,7 @@ impl Workbench {
     fn failed_tab(&self, editor: u64) -> Option<usize> {
         let has = |tab: &Tab| match tab {
             Tab::Virtual(doc) => key(&doc.editor) == editor,
+            Tab::Notebook(book) => book.number() == editor,
             tab => tab.doc().is_some_and(|doc| key(&doc.editor) == editor),
         };
         let ix = self.tabs.iter().position(has)?;
@@ -183,6 +186,35 @@ impl Workbench {
         let notice = Notice::new(Level::Error, text).with_buttons(buttons(fixes));
         let (editor, dirty) = (key(&doc.editor), doc.dirty());
         self.tell_failed(notice, editor, dirty, cx);
+    }
+
+    /// The file of a notebook could not be written. Notebooks can't be compared
+    /// here, so there is one question less.
+    pub(in crate::workbench) fn notebook_save_failed(
+        &mut self,
+        ix: usize,
+        error: &str,
+        newer: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Notebook(book)) = self.tabs.get(ix) else {
+            return;
+        };
+        let (why, mut fixes) = match newer {
+            true => (NEWER, vec![("Overwrite".into(), Fix::Overwrite)]),
+            false => (
+                error,
+                vec![
+                    ("Retry".into(), Fix::Retry { raw: false }),
+                    ("Save As...".into(), Fix::SaveAs),
+                ],
+            ),
+        };
+        fixes.push(("Revert".into(), Fix::Revert));
+        let text = Text::plain(format!("Failed to save '{}': {why}", book.title));
+        let notice = Notice::new(Level::Error, text).with_buttons(buttons(fixes));
+        let (number, dirty) = (book.number(), book.dirty);
+        self.tell_failed(notice, number, dirty, cx);
     }
 
     /// Another program changed a file that has edits here. The message about a
@@ -289,6 +321,11 @@ impl Workbench {
                 self.activate(ix, w, cx);
                 self.compare_conflict(w, cx);
                 self.explain_conflict(editor, Level::Info, cx);
+            }
+            Fix::Overwrite if matches!(self.tabs[ix], Tab::Notebook(_)) => {
+                if let Err(error) = self.write_notebook(ix, false, true) {
+                    self.message("error", format!("{error:#}"), cx);
+                }
             }
             Fix::Overwrite => {
                 let result = self.save_over(ix, None, document::Existing::Anything, w, cx);

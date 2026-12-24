@@ -693,22 +693,28 @@ impl Workbench {
         }
     }
 
-    /// The windows of the last extension host open again from what it has kept.
+    /// The notebooks of the last extension host open again from what is in
+    /// their files, or beside them.
     pub(in crate::workbench) fn reopen_windows(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         for ix in 0..self.tabs.len() {
             let Tab::Notebook(book) = &self.tabs[ix] else {
                 continue;
             };
-            let Some(path) = book.backup().filter(|_| book.disconnected) else {
+            let returns = book.disconnected && book.can_come_back();
+            let Some(path) = book.page().filter(|_| returns) else {
                 continue;
             };
             let path = path.to_owned();
             let had_keys = book.has_keys(w, cx);
+            self.wait_for_host(ix);
             // The page comes last, and takes the place of the window.
             let page = self.add_unopened(path, unopened::Why::Notebook(None), w, cx);
             if page + 1 == self.tabs.len() {
                 let old = self.tabs.swap_remove(ix);
                 old.release_preview_images(w, cx);
+                if let Tab::Notebook(book) = old {
+                    self.keep_notebook(*book, w, cx);
+                }
             }
             if had_keys {
                 w.focus(&self.focus, cx);

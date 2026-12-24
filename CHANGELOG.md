@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.604.0
+
+What you did not save in a notebook is there again after a restart or a crash, with the cells, their order, metadata and outputs, also in a notebook without a file. `files.hotExit` counts for notebooks as for texts. Notebooks whose outputs have more than 10 MB together are too large for this, as in VS Code, and the app tells you before the window closes.
+
+Loading, removing or turning off an extension brings open notebooks back with their unsaved changes. Their cells have to finish first.
+
+**Revert File** works in notebooks. It asks about unsaved changes and leaves the cells alone that are the same in the file.
+
+When another program changed the file of a notebook, saving asks whether to overwrite it. Before, such a notebook could not be saved at all. If the file is gone, saving makes it again.
+
+If the extension for a notebook is missing, its page tells that the unsaved changes are still kept, and **Discard Changes** forgets them.
+
 ## 0.603.0
 
 The buttons at the top of a view, of the panel and of a group of editors are one stop for Tab, and so are those in the debug toolbar and for the layout in the title bar. ← and → go from one to the next, Home and End to the first and the last one, and Tab comes back to the button that you used last. The name of the button with the keyboard is below it. Shift+F10 on every one of them that can be hidden opens its menu, and a hidden button is no stop.

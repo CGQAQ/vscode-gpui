@@ -6,7 +6,7 @@ use crate::workbench::saving::conflict;
 use untitled::QUESTION;
 
 /// The newest message, with its buttons and what its gear has.
-fn newest(app: &Workbench) -> Option<(String, Vec<String>, Vec<String>)> {
+pub(super) fn newest(app: &Workbench) -> Option<(String, Vec<String>, Vec<String>)> {
     let notice = app.notices.list.items().first()?;
     let labels = |list: &[notices::model::Button]| list.iter().map(|b| b.label.clone()).collect();
     Some((
@@ -16,7 +16,7 @@ fn newest(app: &Workbench) -> Option<(String, Vec<String>, Vec<String>)> {
     ))
 }
 
-async fn told(cx: &mut AsyncApp, item: &Item, part: &str) {
+pub(super) async fn told(cx: &mut AsyncApp, item: &Item, part: &str) {
     settled(cx, part, |cx| {
         newest(item.1.read(cx)).is_some_and(|(text, ..)| text.contains(part))
     })
@@ -24,7 +24,7 @@ async fn told(cx: &mut AsyncApp, item: &Item, part: &str) {
     draw(cx, item, "");
 }
 
-async fn quiet(cx: &mut AsyncApp, item: &Item) {
+pub(super) async fn quiet(cx: &mut AsyncApp, item: &Item) {
     for _ in 0..80 {
         draw(cx, item, "");
         if item.1.read_with(cx, |app, _| newest(app).is_none()) {
@@ -37,7 +37,7 @@ async fn quiet(cx: &mut AsyncApp, item: &Item) {
 }
 
 /// Press a button of the newest message.
-fn press(cx: &mut AsyncApp, item: &Item, label: &str) {
+pub(super) fn press(cx: &mut AsyncApp, item: &Item, label: &str) {
     with(cx, item, |app, w, cx| {
         let notice = &app.notices.list.items()[0];
         let labels: Vec<_> = notice.buttons.iter().map(|b| b.label.as_str()).collect();

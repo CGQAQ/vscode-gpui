@@ -229,6 +229,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_FILES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_ARRIVALS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_NOTEBOOK_DRAFTS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SMALL_COMMANDS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_TERMINAL_SESSIONS_PROBE").is_some()
     {

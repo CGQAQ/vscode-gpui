@@ -84,7 +84,7 @@ pub(super) struct Terminals {
     moving_to_panel: bool,
     width: f32,
     /// The answer to a question was that the window can go.
-    may_end: bool,
+    pub may_end: bool,
     /// Records a terminal now.
     tape: Option<tools::Tape>,
     sessions: sessions::Sessions,

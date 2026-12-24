@@ -17,7 +17,7 @@ impl Tab {
     /// The file that brings a notebook back, also while an extension reads it.
     pub(in crate::workbench) fn notebook_path(&self) -> Option<&Path> {
         match self {
-            Self::Notebook(book) => book.path.as_deref().or(book.backup()),
+            Self::Notebook(book) => book.page(),
             Self::Unopened(page) if matches!(page.why, Why::Notebook(_)) => Some(&page.path),
             _ => None,
         }
@@ -35,6 +35,7 @@ impl Workbench {
             && !self.disable_extensions
             && (!is_jupyter || self.builtin_languages().notebooks);
         reads
+            && !session::is_kept_notebook(path)
             && self.unopened_index(path).is_none()
             && path.is_file()
             && workspace::canonicalize(path).is_ok_and(|real| real == path)
@@ -200,7 +201,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        let path = (book.path.as_deref().or(book.backup())).map(Path::to_owned);
+        let path = book.page().map(Path::to_owned);
         self.tabs.push(Tab::Notebook(Box::new(book)));
         let mut ix = self.tabs.len() - 1;
         if let Some(path) = path.filter(|path| self.unopened_index(path).is_some()) {

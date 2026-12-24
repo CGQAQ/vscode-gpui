@@ -85,7 +85,7 @@ Opening a preview does not install or activate the extension. For search results
 
 Installed extensions live in the Code GPUI profile and load automatically when this folder reopens. Start with `--disable-extensions` to skip them. Moving a workspace or replacing its directory may require reinstalling.
 
-Changing extensions restarts the host and closes its panels and terminals. Close notebooks, save binary editors or wait for their backups, and stop tasks or debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
+Changing extensions restarts the host and closes its panels and terminals. Save binary editors or wait for their backups, and stop tasks, notebook cells and debugging before changing extensions. With no user extensions, a task or a saved JavaScript or TypeScript file starts the host on demand.
 
 ### Share an extension profile
 
@@ -499,7 +499,7 @@ Extensions can request **Save As** for an open file, notebook, custom editor or 
 
 Start Code GPUI again or reopen the same folder to restore text tabs, pins, unsaved drafts, selections, nested editor groups, divider positions and sidebar widths. Closing the last window keeps unsaved text without asking. If other windows stay open, choose **Keep and Close**. **Discard Changes** forgets those drafts. If a file has changed or disappeared, review the recovered buffer and use **Save As** to keep both versions.
 
-One window per workspace can back up edits. Code GPUI checks for text changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes, undo history and notebooks are excluded. Text custom editors reopen as text.
+One window per workspace can back up edits. Code GPUI checks for text changes every 750 ms and writes a private, unencrypted session file in its profile. Changes since the last successful backup can be lost in a crash. Dirty buffers include their original bytes to prevent overwriting external changes. Sessions are limited to 256 MiB. Terminal processes and undo history are excluded. [Notebooks](docs/notebooks.md#unsaved-changes) have files of their own beside the session. Text custom editors reopen as text.
 
 Custom text editors that support navigation can show the current heading above the editor. Click the heading or open **Go to Symbol in Editor** to preview a symbol with the arrow keys. **Enter** selects the symbol, and **Escape** restores the previous view. **Go to Line** also works in these editors.
 

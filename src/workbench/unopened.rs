@@ -46,6 +46,8 @@ pub(super) enum Step {
     Text,
     Retry,
     Logs,
+    /// Forget what is not saved in a notebook.
+    Discard,
 }
 
 pub(super) struct Page {
@@ -53,6 +55,8 @@ pub(super) struct Page {
     pub path: PathBuf,
     pub title: String,
     pub why: Why,
+    /// Unsaved changes of a notebook wait for its extension.
+    pub draft: bool,
     /// The file as text, which can't be changed.
     pub editor: Option<Entity<EditorState>>,
     /// Looks whether a missing file is there again.
@@ -64,6 +68,23 @@ impl Page {
     pub fn moved(&mut self, path: PathBuf) {
         self.title = name(&path);
         self.path = path;
+    }
+
+    /// Whether nothing could show a notebook with unsaved changes.
+    pub fn waits_with_draft(&self) -> bool {
+        self.draft && matches!(self.why, Why::Notebook(Some(_)))
+    }
+
+    pub fn buttons(&self) -> Vec<(&'static str, Step)> {
+        let mut buttons = self.why.buttons();
+        if session::is_kept_notebook(&self.path) {
+            // This file is not one of the user.
+            buttons.retain(|(_, step)| *step != Step::Text);
+        }
+        if self.waits_with_draft() {
+            buttons.push(("Discard Changes", Step::Discard));
+        }
+        buttons
     }
 }
 
@@ -329,9 +350,11 @@ impl Workbench {
             ix
         } else {
             self.unopened.last += 1;
+            let draft = self.title_of_draft(&path);
             self.tabs.push(Tab::Unopened(Box::new(Page {
                 id: self.unopened.last,
-                title: name(&path),
+                draft: draft.is_some(),
+                title: draft.unwrap_or_else(|| name(&path)),
                 path,
                 why,
                 editor: None,
@@ -430,9 +453,13 @@ impl Workbench {
                 self.pick(Picker::Encoding(encoding::Menu::open(path)), w, cx);
             }
             Step::Text => self.open_notebook_text(&path, w, cx),
+            Step::Retry if self.title_of_draft(&path).is_some() => {
+                self.open_as_notebook(path, Default::default(), w, cx);
+            }
             Step::Retry => {
                 self.open_file(&path, None, w, cx);
             }
+            Step::Discard => self.ask_to_discard_draft(path, w, cx),
             Step::Logs => self.show_bottom(Bottom::Output, w, cx),
         }
     }

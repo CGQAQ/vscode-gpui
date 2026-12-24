@@ -27,7 +27,8 @@ impl SessionMove {
                 .iter()
                 .flatten()
                 .all(|entry| entry.draft.is_none()))
-                && next.custom_drafts()?.is_empty(),
+                && next.custom_drafts()?.is_empty()
+                && !next.has_notebooks(),
             "This workspace has unsaved changes. Open it separately to recover them before changing folders."
         );
         drop(previous);
@@ -63,6 +64,11 @@ impl Replacement {
                 result = crate::document::replace(clean, &old.path)
                     .context("Could not clear the previous recovery file. It may still contain older drafts.");
             }
+            if let Err(error) = old.move_notebooks(&self.next)
+                && result.is_ok()
+            {
+                result = Err(error.context("Could not move the unsaved changes of notebooks."));
+            }
             writer.lock.take();
         }
         (self.next, result)
@@ -96,6 +102,7 @@ impl Workbench {
         let Some(replacement) = next.0 else { return };
         let (store, result) = replacement.install();
         self.attach_session(store, cx);
+        self.follow_notebook_drafts();
         if let Err(error) = result {
             self.message("error", format!("Workspace folders changed. {error:#}"), cx);
         }

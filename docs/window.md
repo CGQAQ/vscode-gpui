@@ -64,7 +64,7 @@ These settings go in your user settings:
 | `window.openWithoutArgumentsInNewWindow` | Decides what `code-gpui` without arguments does while the app runs. It opens an empty window (`on`) or brings the window you used last to the front (`off`, the default on macOS). |
 | `window.doubleClickIconToClose` | Set to `true` to close the window with two clicks on the icon at the left end of the title bar. You can then no longer drag the window by its icon. Not on macOS. |
 | `window.clickThroughInactive` | Set to `false` so that a click in a window behind others only brings it to the front. Only on macOS. |
-| `files.hotExit` | Keep unsaved text without asking when the app ends (`onExit`) or whenever a window with a folder closes (`onExitAndWindowClose`). With `off`, Code GPUI always asks. |
+| `files.hotExit` | Keep unsaved text and notebooks without asking when the app ends (`onExit`) or whenever a window with a folder closes (`onExitAndWindowClose`). With `off`, Code GPUI always asks. |
 
 `code-gpui notes.txt` uses a window that is already open: the one whose folder has the file, or the one you used last. Add `--new-window` for a window of its own.
 

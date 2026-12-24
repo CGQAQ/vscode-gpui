@@ -14,6 +14,16 @@ Set `codeGPUI.notebooks.enabled` to `false` to open these files as text. In Rest
 
 The number of the last run stands in brackets before a cell, such as `[3]`. A cell that a kernel could count but that never ran has `[ ]`.
 
+## Unsaved changes
+
+What you did not save in a notebook is there again after a restart or a crash: the cells, their order, their metadata and outputs, also in a notebook without a file. The file stays as it is until you save. Undo starts anew, and so does the kernel. `files.hotExit` decides when the app asks before it closes, see [Windows](window.md).
+
+If another program changed the file in the meantime, saving asks whether to overwrite it. **File: Revert File** goes back to what is in the file and leaves the cells alone that are the same.
+
+Notebooks whose outputs have more than 10 MB together are too large for this. The app tells you before such a window closes. `notebook.backup.sizeLimit` sets another limit in KB, or none with `0`.
+
+Extensions read notebooks, so nothing comes back in Restricted Mode or with extensions disabled. A message names the notebooks, and their changes wait. If only the extension for a notebook is missing, a page tells so. **Discard Changes** there forgets what was not saved.
+
 ## Other notebooks
 
 The [Text Notebook extension](../examples/notebook-extension) contributes a `.gpnb` serializer and an uppercase text controller using the public VS Code APIs. Its controller transforms text without evaluating it.
@@ -397,4 +407,4 @@ Static notebook preloads and scripts from the selected controller run before ren
 
 Each notebook can display up to eight webview outputs at once. A custom item and its metadata must fit in 8 MiB. Larger or unsupported outputs fall back to a native preview.
 
-Close notebook tabs before changing loaded extensions, since that restarts the host.
+Changing the loaded extensions restarts the host. Open notebooks come back with their unsaved changes, but their cells have to finish first. A new notebook without any change has to be closed or saved.

@@ -7,6 +7,7 @@ mod commands;
 pub(super) mod compare;
 mod context;
 mod cursors;
+mod drafts;
 mod drag;
 mod failures;
 mod find;
@@ -47,6 +48,7 @@ mod view;
 mod whole_output;
 pub(super) use commands::{Copied, handles};
 pub(super) use context::State;
+pub(super) use drafts::Drafts;
 #[cfg(feature = "smoke")]
 pub(super) use find::Filter;
 pub(super) use find::is_local;
@@ -152,6 +154,7 @@ pub(super) struct Notebook {
     saving_as: Option<PathBuf>,
     saving: Option<bool>, // whether to close after a successful save
     disconnected: bool,
+    draft: drafts::Draft,
 }
 
 /// Commands that the palette leaves out, as in VS Code. Their lists and menus
@@ -254,6 +257,9 @@ impl Notebook {
     /// Whether there is something new to save.
     fn soil(&mut self, dirty: bool) {
         self.dirty |= dirty && !self.is_scratch();
+        if dirty {
+            self.draft.changed();
+        }
     }
 
     fn saved(&mut self, revision: u64, clean: bool) -> bool {
@@ -621,6 +627,16 @@ impl Workbench {
     }
 
     pub(super) fn save_notebook(&mut self, ix: usize, close: bool) -> anyhow::Result<()> {
+        self.write_notebook(ix, close, false)
+    }
+
+    /// `over` is whether the file may have something new, which gets lost.
+    pub(super) fn write_notebook(
+        &mut self,
+        ix: usize,
+        close: bool,
+        over: bool,
+    ) -> anyhow::Result<()> {
         let Tab::Notebook(book) = &mut self.tabs[ix] else {
             unreachable!()
         };
@@ -632,7 +648,7 @@ impl Workbench {
             anyhow::bail!("This notebook is already being saved.");
         }
         book.saving = Some(close);
-        let event = json!({"type":"notebook","op":"save","id":book.id});
+        let event = json!({"type":"notebook","op":"save","id":book.id,"overwrite":over});
         self.send(event);
         Ok(())
     }
@@ -743,6 +759,7 @@ impl Workbench {
             source,
             reopen,
             page,
+            draft,
             cell,
             selections,
             view_type,
@@ -759,12 +776,14 @@ impl Workbench {
             {
                 *path = real;
             }
-            let kept = input.as_ref().and_then(|input| input.backup.as_ref());
+            let kept =
+                (input.as_ref().and_then(|input| input.backup.as_ref())).or(draft.as_deref());
             if page
                 && (path.as_ref().or(kept)).is_none_or(|path| self.unopened_index(path).is_none())
             {
                 // The user closed the page or chose the text editor.
-                return self.send(json!({"type":"notebook","op":"close","id":id}));
+                self.send(json!({"type":"notebook","op":"close","id":id}));
+                return self.tell_drafts();
             }
             let mut replace = None;
             let mut close = false;
@@ -809,6 +828,7 @@ impl Workbench {
                 // Deserialization is asynchronous. The user may have started editing meanwhile.
                 if self.tabs[ix].dirty() || self.detached_unsynced(ix, cx) {
                     self.send(json!({"type":"notebook","op":"close","id":id}));
+                    self.tell_drafts();
                     self.message("warn", "Save your changes before opening the notebook.", cx);
                     return;
                 }
@@ -855,7 +875,7 @@ impl Workbench {
                 path,
                 untitled_uri,
                 view_type,
-                kernel,
+                kernel: *kernel,
                 language,
                 address: home.address,
                 cells,
@@ -889,11 +909,16 @@ impl Workbench {
                 saving: None,
                 saving_as: None,
                 disconnected: false,
+                draft: drafts::Draft::new(draft.map(|path| *path), dirty),
             };
+            if let Some(file) = book.draft_file() {
+                self.draft_opened(file);
+            }
             if !dirty {
                 book.keep();
             }
             if let Some(ix) = replace {
+                self.drop_draft(ix);
                 self.tabs[ix] = Tab::Notebook(Box::new(book));
                 if close {
                     self.remove(ix, window, cx);
@@ -1060,10 +1085,21 @@ impl Workbench {
                 self.signal_asked(signals::Signal::Save, true, cx);
                 self.refresh_git(cx);
             }
-            Action::Failed { message } => {
-                book.saving_as = None;
+            Action::Failed { message, newer } => {
+                let copied = book.saving_as.take().is_some();
                 book.saving = None;
-                self.message("error", message, cx);
+                match newer.filter(|_| !copied) {
+                    Some(newer) => self.notebook_save_failed(ix, &message, newer, cx),
+                    None => self.message("error", message, cx),
+                }
+            }
+            Action::Drafted { file, count, error } => {
+                return self.drafted(ix, &file, count, error);
+            }
+            Action::Reverted { revision } => {
+                if book.revision == revision {
+                    book.keep();
+                }
             }
         }
         self.title(window);
@@ -1175,6 +1211,7 @@ mod tests {
             saving: Some(true),
             saving_as: None,
             disconnected: false,
+            draft: Default::default(),
             outline: Default::default(),
             sticky: Default::default(),
         };
