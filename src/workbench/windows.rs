@@ -332,6 +332,21 @@ fn show(
         }
         false => (launch, ask, reply, None),
     };
+    #[cfg(feature = "smoke")]
+    let options = match super::developer::startup::measured() {
+        true => {
+            // The folder and the profile belong to the measurement.
+            for folder in &launch.project.folders {
+                super::trust::trust(&folder.path).expect("the profile can be written");
+            }
+            WindowOptions {
+                focus: false,
+                show: false,
+                ..options
+            }
+        }
+        false => options,
+    };
     // A terminal waits for its window. That one never opens by itself again.
     let recorded = reply.is_none();
     gpui_kit::open_window(options, cx, move |w, cx| {

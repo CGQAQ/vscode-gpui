@@ -126,7 +126,7 @@ pub fn for_git(root: &Path) -> Result<PathBuf> {
 }
 
 /// Workflows have a folder of their own.
-fn data_for(_root: &Path) -> Result<PathBuf> {
+pub(crate) fn data_for(_root: &Path) -> Result<PathBuf> {
     #[cfg(feature = "smoke")]
     if std::env::args_os()
         .nth(1)

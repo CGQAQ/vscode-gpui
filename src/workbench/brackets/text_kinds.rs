@@ -3,14 +3,16 @@
 use super::{host, syntax_tokens};
 use gpui_kit::component::highlighter::LanguageRegistry;
 use std::{
+    cell::Cell,
     ops::{ControlFlow, Range},
-    time::{Duration, Instant},
 };
 use tree_sitter::{ParseOptions, ParseState, Parser, Query, QueryCursor, StreamingIterator, Tree};
 
 /// Enough for a few megabytes. A longer document keeps its plain brackets.
-/// Tests run without optimization and many at a time.
-const BUDGET: Duration = Duration::from_millis(if cfg!(test) { 15_000 } else { 1_500 });
+/// This counts work instead of time, because a busy computer should not change
+/// what a document shows. A parser asks once for every hundred steps, which
+/// take some 40 µs.
+const BUDGET: usize = 40_000;
 const MOST_EMBEDDED: usize = 4_096;
 
 /// A range of one language.
@@ -51,11 +53,11 @@ pub fn has_embedded(language: &str) -> bool {
     matches!(language, "html" | "markdown" | "vue" | "svelte" | "php")
 }
 
-/// None means that the time ran out.
+/// None means that this takes too long.
 pub fn parts(language: &str, text: &str) -> Option<Vec<Part>> {
-    let end = Instant::now() + BUDGET;
+    let budget = Cell::new(BUDGET);
     let whole = 0..text.len();
-    let Some((mut main, tree)) = read(language, text, whole.clone(), end)? else {
+    let Some((mut main, tree)) = read(language, text, whole.clone(), &budget)? else {
         return Some(vec![Part {
             language: language.into(),
             range: whole,
@@ -73,7 +75,7 @@ pub fn parts(language: &str, text: &str) -> Option<Vec<Part>> {
             if range.is_empty() || is_literal {
                 continue;
             }
-            let Some((part, _)) = read(name, text, range, end)? else {
+            let Some((part, _)) = read(name, text, range, &budget)? else {
                 continue;
             };
             // The text between the blocks of a document is still Markdown.
@@ -91,14 +93,14 @@ pub fn parts(language: &str, text: &str) -> Option<Vec<Part>> {
     Some(parts)
 }
 
-/// The outer None means that the time ran out, the inner one that no parser
+/// The outer None means that this takes too long, the inner one that no parser
 /// knows this language.
 #[allow(clippy::option_option)]
 fn read(
     language: &str,
     text: &str,
     range: Range<usize>,
-    end: Instant,
+    budget: &Cell<usize>,
 ) -> Option<Option<(Part, Tree)>> {
     let name = crate::document::grammar(language);
     let grammar = LanguageRegistry::singleton().language(name);
@@ -109,12 +111,15 @@ fn read(
     if parser.set_language(&grammar).is_err() {
         return Some(None);
     }
-    let mut in_time = |_: &ParseState| match Instant::now() < end {
-        true => ControlFlow::Continue(()),
-        false => ControlFlow::Break(()),
+    let mut go_on = |_: &ParseState| match budget.get().checked_sub(1) {
+        Some(left) => {
+            budget.set(left);
+            ControlFlow::Continue(())
+        }
+        None => ControlFlow::Break(()),
     };
     let inner = text.get(range.clone())?;
-    let options = ParseOptions::new().progress_callback(&mut in_time);
+    let options = ParseOptions::new().progress_callback(&mut go_on);
     let source = &mut |at: usize, _| &inner.as_bytes()[at..];
     let tree = parser.parse_with_options(source, None, Some(options))?;
     let mut part = Part {
@@ -258,15 +263,15 @@ pub enum Inside {
     String,
 }
 
-/// The kinds of some places. None means that the time ran out.
+/// The kinds of some places. None means that this takes too long.
 pub fn inside(
     language: &str,
     text: &str,
     places: &[usize],
     comments: Option<&host::CommentSyntax>,
 ) -> Option<Vec<Inside>> {
-    let end = Instant::now() + BUDGET;
-    let Some((_, tree)) = read(language, text, 0..text.len(), end)? else {
+    let budget = Cell::new(BUDGET);
+    let Some((_, tree)) = read(language, text, 0..text.len(), &budget)? else {
         let literals = guess(text, comments)?;
         let kind = |at: &usize| {
             let next = literals.partition_point(|range| range.end <= *at);
@@ -287,7 +292,7 @@ pub fn inside(
             if first == last {
                 continue;
             }
-            let Some((_, tree)) = read(full_name(&name), text, range.clone(), end)? else {
+            let Some((_, tree)) = read(full_name(&name), text, range.clone(), &budget)? else {
                 continue;
             };
             for index in first..last {

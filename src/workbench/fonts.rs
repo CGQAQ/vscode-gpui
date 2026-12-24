@@ -101,11 +101,12 @@ fn is_installed(family: &str, cx: &App) -> bool {
     let system = cx.text_system();
     let id = system.resolve_font(&gpui::font(family.to_owned()));
     // A missing family becomes the same font as any other missing one. That
-    // font can be the one asked for.
-    id != system.resolve_font(&gpui::font(MISSING))
-        || system
-            .get_font_for_id(id)
-            .is_some_and(|font| font.family.eq_ignore_ascii_case(family))
+    // font can be the one asked for. Windows reads all fonts again for each
+    // missing one, so the name comes first.
+    system
+        .get_font_for_id(id)
+        .is_some_and(|font| font.family.eq_ignore_ascii_case(family))
+        || id != system.resolve_font(&gpui::font(MISSING))
 }
 
 /// The font to use for a list of families, with the usual ones at its end.
@@ -365,7 +366,9 @@ impl Workbench {
         let list = self.settings.get("editor.fontFamily", "");
         let family = find(list.as_str().unwrap_or(""), cx).family;
         if cx.theme().mono_font_family != family {
-            Theme::update(cx, |theme| theme.mono_font_family = family);
+            // Not within the update, which would look for more fonts.
+            Theme::global_mut(cx).mono_font_family = family;
+            Theme::update(cx, |_| ());
         }
         theme::set_page_option("fonts", self.settings.page_fonts(), cx);
     }

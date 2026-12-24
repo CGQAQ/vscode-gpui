@@ -176,13 +176,6 @@ impl Tracked {
 
     /// What to tell extensions about the edits of an earlier text.
     pub fn spans(&self, old: &str, new: &str) -> Vec<Span> {
-        let units = |text: &str| {
-            if text.is_ascii() {
-                text.len()
-            } else {
-                text.encode_utf16().count()
-            }
-        };
         let (mut last, mut end) = (0, 0);
         let spans = self.0.iter().map(|edit| {
             let start = end + units(&old[last..edit.old.start]);
@@ -252,24 +245,44 @@ impl Tracked {
     }
 }
 
+/// Long texts are compared in pieces of this size, because the system compares
+/// a piece much faster than a loop does.
+const PIECE: usize = 1024;
+
+fn same_start(a: &[u8], b: &[u8]) -> usize {
+    let (left, right) = (a.as_chunks::<PIECE>().0, b.as_chunks::<PIECE>().0);
+    let pieces = left.iter().zip(right);
+    let start = pieces.take_while(|(a, b)| a == b).count() * PIECE;
+    let rest = a[start..].iter().zip(&b[start..]);
+    start + rest.take_while(|(a, b)| a == b).count()
+}
+
+fn same_end(a: &[u8], b: &[u8]) -> usize {
+    let pieces = a.rchunks_exact(PIECE).zip(b.rchunks_exact(PIECE));
+    let size = pieces.take_while(|(a, b)| a == b).count() * PIECE;
+    let (a, b) = (&a[..a.len() - size], &b[..b.len() - size]);
+    let rest = a.iter().rev().zip(b.iter().rev());
+    size + rest.take_while(|(a, b)| a == b).count()
+}
+
 // GPUI uses byte offsets. Even where changed scalars share a UTF-8 prefix
 // or suffix, never place the splice or a restored caret inside a scalar.
 /// The one replacement that leads from one text to another.
 pub fn splice(old: &str, new: &str) -> (Range<usize>, Range<usize>) {
-    let prefix = old
-        .bytes()
-        .zip(new.bytes())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let start = old.floor_char_boundary(prefix);
-    let suffix = old[start..]
-        .bytes()
-        .rev()
-        .zip(new[start..].bytes().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
+    let start = old.floor_char_boundary(same_start(old.as_bytes(), new.as_bytes()));
+    let suffix = same_end(&old.as_bytes()[start..], &new.as_bytes()[start..]);
     let end = old.ceil_char_boundary(old.len() - suffix);
     (start..end, start..new.len() - (old.len() - end))
+}
+
+/// How many UTF-16 units a text has. The first byte of a letter counts, and
+/// that of a letter with four bytes counts twice.
+pub fn units(text: &str) -> usize {
+    let count = |byte: &u8| u8::from(byte & 0xc0 != 0x80) + u8::from(*byte >= 0xf0);
+    // Small sums let the compiler look at many bytes at once.
+    let few = |bytes: &[u8]| bytes.iter().map(count).sum::<u8>();
+    let parts = text.as_bytes().chunks(120);
+    parts.map(|bytes| usize::from(few(bytes))).sum()
 }
 
 /// Find offsets that count UTF-16 units, from the first to the last.
@@ -535,10 +548,29 @@ mod tests {
     }
 
     #[test]
+    fn units_are_those_of_utf_16() {
+        let many = "😀".repeat(500);
+        for text in ["", "ab\n", "éß", "漢字", "a😀é\u{2028}", &many] {
+            assert_eq!(units(text), text.encode_utf16().count(), "{text}");
+        }
+    }
+
+    #[test]
     fn splices_never_cut_a_letter() {
         assert_eq!(splice("a😀z", "a😃bc😀z"), (1..1, 1..7));
         assert_eq!(splice("a😀z", "a😃z"), (1..5, 1..5));
         assert_eq!(splice("a😀z", "a🠀z"), (1..5, 1..5));
+        let long = "é".repeat(PIECE * 2);
+        let half = 2 * PIECE;
+        for at in [0, 2, half - 2, half, half + 2, long.len()] {
+            let new = [&long[..at], "x", &long[at..]].concat();
+            assert_eq!(splice(&long, &new), (at..at, at..at + 1));
+            assert_eq!(splice(&new, &long), (at..at + 1, at..at));
+        }
+        assert_eq!(
+            splice(&long, &long[2..]),
+            (long.len() - 2..long.len(), long.len() - 2..long.len() - 2)
+        );
         let cursors = vec![(4..8, true), (9..12, false), (0..3, false)];
         let (first, second) = ("red 🐱 foo", "red 🐶🐱 foo");
         let moved = Tracked::between(first, second).follow(&cursors);

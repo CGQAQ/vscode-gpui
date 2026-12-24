@@ -12,7 +12,7 @@ pub mod status;
 pub mod terminal;
 use crate::webview::WebTheme;
 use gpui::{App, Global, px, rgb};
-use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::component::{Theme, ThemeMode, ThemeRegistry};
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -38,6 +38,24 @@ pub const DARK: &str = "Dark 2026";
 pub const LIGHT: &str = "Light 2026";
 pub const CONTRAST_DARK: &str = "Default High Contrast";
 pub const CONTRAST_LIGHT: &str = "Default High Contrast Light";
+
+/// Stands for the font of code until the window names one.
+const ANY_FONT: gpui::SharedString = gpui::SharedString::new_static(".SystemUIFont");
+
+/// Starts the component library without its search for a font of code. It asks
+/// for fonts that never exist, and for each of them Windows reads all of its
+/// fonts again. The app finds its own font.
+pub fn init(cx: &mut App) {
+    let mut theme = Theme::default();
+    theme.mono_font_family = ANY_FONT;
+    cx.set_global(theme);
+    gpui_kit::init(cx);
+    let themes = ThemeRegistry::global(cx);
+    let light = themes.default_light_theme().clone();
+    let dark = themes.default_dark_theme().clone();
+    let theme = Theme::global_mut(cx);
+    (theme.light_theme, theme.dark_theme) = (light, dark);
+}
 
 static BUNDLED: LazyLock<Vec<ColorTheme>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../host/src/themes.json")).expect("bundled themes are valid")
@@ -468,6 +486,7 @@ impl ColorTheme {
         };
         let p = named.palette();
         let light = self.light();
+        let code = std::mem::replace(&mut Theme::global_mut(cx).mono_font_family, ANY_FONT);
         Theme::change(
             if light {
                 ThemeMode::Light
@@ -477,6 +496,7 @@ impl ColorTheme {
             None,
             cx,
         );
+        Theme::global_mut(cx).mono_font_family = code;
         Theme::update(cx, |theme| {
             let color = |value: u32| rgb(value).into();
             let on = |key, surface, usual| rgb(named.on(key, surface).unwrap_or(usual)).into();

@@ -175,7 +175,9 @@ impl Brackets {
         let Some(editor) = self.editor.upgrade() else {
             return;
         };
-        if std::mem::take(&mut self.is_suspect) && *editor.read(cx).text() != self.text {
+        if std::mem::take(&mut self.is_suspect)
+            && !document::same_text(editor.read(cx).text(), &self.text)
+        {
             self.text = editor.read(cx).text().clone();
             self.found = Found::default();
             self.reading = None;

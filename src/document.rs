@@ -117,12 +117,16 @@ pub struct Document {
 
 mod before;
 mod eol;
+mod lines;
 mod marks;
+mod same;
 mod tracked;
 pub use before::Before;
 pub use eol::EolHistory;
+pub use lines::Lines;
 pub use marks::{Cursors, Marks};
-pub use tracked::{Ranges, Span, Tracked, splice};
+pub use same::same_text;
+pub use tracked::{Ranges, Span, Tracked, splice, units};
 
 impl Document {
     pub fn tab_id(&self) -> String {
@@ -159,9 +163,16 @@ impl Document {
     }
 
     pub fn snapshot(&self, active: bool) -> serde_json::Value {
+        let mut event = self.event(active);
+        event["text"] = self.wire_text().into();
+        event
+    }
+
+    /// A `snapshot` that lacks the text.
+    pub fn event(&self, active: bool) -> serde_json::Value {
         serde_json::json!({
             "type":"document","path":self.key(),"tabId":self.tab_id(),"languageId":self.language(),"explicitLanguage":self.mode.is_some(),"version":self.version,
-            "dirty":self.dirty(),"crlf":self.crlf,"text":self.wire_text(),"active":active,
+            "dirty":self.dirty(),"crlf":self.crlf,"active":active,
             "readonly":self.readonly.is_some(), "encoding":self.format().id(), "indentation":self.indent,"lineNumbers":self.line_numbers as u8,"cursorStyle":self.cursor_style as u8,
             "anchor":self.selection.0,"activePosition":self.selection.1, "secondary": self.secondary
         })

@@ -180,7 +180,7 @@ fn main() -> Result<()> {
     gpui_kit::application()
         .with_assets(workbench::EditorAssets)
         .run(move |cx| {
-            gpui_kit::init(cx);
+            theme::init(cx);
             document::grammars::adapt();
             theme::find(theme::DARK).unwrap().apply(cx);
             for &(id, _, key) in COMMANDS {

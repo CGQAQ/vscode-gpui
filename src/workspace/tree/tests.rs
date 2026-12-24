@@ -64,6 +64,28 @@ fn open_branches_survive_and_new_files_are_revealed() {
 }
 
 #[test]
+fn rows_read_elsewhere_never_replace_newer_ones() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    write(root, "src/main.rs", "");
+    let mut ws = Workspace::new(root.to_owned());
+    ws.toggle(&root.join("src"));
+    write(root, "src/new.rs", "");
+    let mut read = ws.unread();
+    assert!(read.rows().is_empty() && !ws.swap_rows(&mut read));
+    read.refresh();
+    assert!(ws.swap_rows(&mut read));
+    assert_eq!(show(&ws), ["-src", "   main.rs", "   new.rs"]);
+    assert!(!ws.stamps().changed());
+    // Somebody closes the folder while another thread reads it.
+    let mut read = ws.unread();
+    ws.toggle(&root.join("src"));
+    read.refresh();
+    assert!(!ws.swap_rows(&mut read));
+    assert_eq!(show(&ws), ["+src"]);
+}
+
+#[test]
 fn expansion_survives_rename_and_drops_only_the_removed_subtree() {
     let project = tempfile::tempdir().unwrap();
     let root = project.path().join("project");

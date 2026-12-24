@@ -250,7 +250,8 @@ impl Marks {
 
     fn is_old(&self, cx: &App) -> bool {
         let editor = self.editor.upgrade();
-        self.is_suspect && editor.is_some_and(|editor| *editor.read(cx).text() != self.text)
+        self.is_suspect
+            && editor.is_some_and(|editor| !document::same_text(editor.read(cx).text(), &self.text))
     }
 
     /// Follow the text and the theme before the editor draws.

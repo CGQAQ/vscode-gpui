@@ -927,12 +927,12 @@ impl Workbench {
             && let Some(host) = &self.host
             && doc.key().is_some()
         {
-            let mut snapshot = doc.snapshot(text_active);
-            snapshot["spans"] = json!(spans);
+            let mut event = doc.event(text_active);
+            event["spans"] = json!(spans);
             if moved {
-                snapshot["selectionSource"] = self.selection_input.source(&doc.editor).into();
+                event["selectionSource"] = self.selection_input.source(&doc.editor).into();
             }
-            host.send(snapshot)
+            host.send_document(doc, event)
         }
         self.points_edited(cx);
         self.sync_linked(window, cx);

@@ -1,4 +1,6 @@
 //! Send the latest editor state without blocking GPUI on the extension host.
+use crate::document::{splice, units};
+use gpui::SharedString;
 use serde::Serialize;
 use serde_json::Value;
 use std::{
@@ -12,26 +14,42 @@ use std::{
 const MAX_TEXT_BYTES: usize = 128 * 1024 * 1024;
 const MAX_MESSAGES: usize = 1024;
 
+/// The text of a document beside its event. A key in a long file would
+/// otherwise wait for copies of it.
+struct Body {
+    text: SharedString,
+    crlf: bool,
+}
+
+impl Body {
+    fn wire(self) -> SharedString {
+        match self.crlf {
+            true => self.text.replace('\n', "\r\n").into(),
+            false => self.text,
+        }
+    }
+}
+
+type Message = (Value, Option<Body>);
+
 #[derive(Default)]
 struct Pending {
-    messages: VecDeque<Value>,
+    messages: VecDeque<Message>,
     text_bytes: usize,
     closed: bool,
 }
 
-fn text_bytes(value: &Value) -> usize {
-    value
-        .get("text")
-        .and_then(Value::as_str)
-        .map_or(0, str::len)
+fn text_bytes(event: &Value, body: &Option<Body>) -> usize {
+    let text = event.get("text").and_then(Value::as_str);
+    text.map_or(0, str::len) + body.as_ref().map_or(0, |body| body.text.len())
 }
 
 impl Pending {
-    fn push(&mut self, mut event: Value) -> bool {
+    fn push(&mut self, mut event: Value, body: Option<Body>) -> bool {
         // Scrolling can outpace a busy extension. Replace only consecutive
         // viewport updates from the same view of the same model.
         if event["type"] == "visibleRanges"
-            && let Some(last) = self.messages.back_mut()
+            && let Some((last, _)) = self.messages.back_mut()
             && last["type"] == "visibleRanges"
             && ["tabId", "path", "uri", "modified", "model", "version"]
                 .iter()
@@ -43,7 +61,7 @@ impl Pending {
         // A document snapshot includes its selection. Merge only at the tail
         // so commands, results, saves, tab changes and all other events are
         // guaranteed to observe the state immediately preceding them.
-        if let Some(last) = self.messages.back_mut()
+        if let Some((last, text)) = self.messages.back_mut()
             && let Some(path) = event.get("path").and_then(Value::as_str)
             && last.get("path").and_then(Value::as_str) == Some(path)
             && last.get("tabId") == event.get("tabId")
@@ -73,37 +91,37 @@ impl Pending {
                     if last["active"] == event["active"]
                         && last["languageId"] == event["languageId"] =>
                 {
-                    self.text_bytes -= text_bytes(last);
+                    self.text_bytes -= text_bytes(last, text);
                 }
                 (Some("selection"), Some("selection" | "document")) => {}
-                _ => return self.append(event),
+                _ => return self.append((event, body)),
             }
             if let Some(source) = last.get("selectionSource") {
                 event["selectionSource"] = source.clone();
             }
             self.messages.pop_back();
         }
-        self.append(event)
+        self.append((event, body))
     }
 
-    fn append(&mut self, event: Value) -> bool {
+    fn append(&mut self, (event, body): Message) -> bool {
         if self.closed {
             return false;
         }
-        self.text_bytes += text_bytes(&event);
+        self.text_bytes += text_bytes(&event, &body);
         if self.text_bytes > MAX_TEXT_BYTES || self.messages.len() >= MAX_MESSAGES {
             self.closed = true;
             self.messages.clear();
             return false;
         }
-        self.messages.push_back(event);
+        self.messages.push_back((event, body));
         true
     }
 
-    fn pop(&mut self) -> Option<Value> {
-        let event = self.messages.pop_front()?;
-        self.text_bytes -= text_bytes(&event);
-        Some(event)
+    fn pop(&mut self) -> Option<Message> {
+        let (event, body) = self.messages.pop_front()?;
+        self.text_bytes -= text_bytes(&event, &body);
+        Some((event, body))
     }
 }
 
@@ -140,11 +158,21 @@ impl Sender {
     }
 
     pub fn send(&self, value: Value) -> Result<(), ()> {
+        self.push(value, None)
+    }
+
+    /// Send a document without a text in the event. The text gets its line
+    /// ends on the way.
+    pub fn send_text(&self, event: Value, text: SharedString, crlf: bool) -> Result<(), ()> {
+        self.push(event, Some(Body { text, crlf }))
+    }
+
+    fn push(&self, event: Value, body: Option<Body>) -> Result<(), ()> {
         let mut pending = self.pending.lock().unwrap();
         if pending.closed {
             return Err(());
         }
-        if !pending.push(value) {
+        if !pending.push(event, body) {
             drop(pending);
             (self.overflow)();
             return Err(());
@@ -160,17 +188,51 @@ impl Sender {
 impl Input {
     pub(super) fn write_to(self, writer: impl Write) -> io::Result<()> {
         let mut out = BufWriter::with_capacity(64 * 1024, writer);
+        let mut last = SharedString::default();
         while self.wake.recv().is_ok() {
             loop {
                 // Never hold the queue lock while serializing or writing.
                 let next = self.pending.lock().unwrap().pop();
-                let Some(value) = next else { break };
-                value.serialize(&mut serde_json::Serializer::with_formatter(&mut out, Lines))?;
+                let Some((mut event, body)) = next else { break };
+                if let Some(text) = body.map(Body::wire).or_else(|| take_text(&mut event)) {
+                    put_text(&mut event, &last, &text);
+                    last = text;
+                }
+                event.serialize(&mut serde_json::Serializer::with_formatter(&mut out, Lines))?;
                 out.write_all(b"\n")?;
                 out.flush()?;
             }
         }
         Ok(())
+    }
+}
+
+/// The host gets a shorter text as it is.
+const LONG: usize = 16 * 1024;
+
+/// After a small change, a document only says what is new: `text` replaces the
+/// UTF-16 units of `within` in the text of the last document that was sent.
+/// `host/src/document-texts.mjs` puts it together again.
+fn put_text(event: &mut Value, last: &str, text: &str) {
+    if last.len() >= LONG && text.len() >= LONG {
+        let (old, new) = splice(last, text);
+        if new.len() <= text.len() / 2 {
+            let start = units(&last[..old.start]);
+            event["within"] = serde_json::json!([start, start + units(&last[old])]);
+            event["text"] = text[new].into();
+            return;
+        }
+    }
+    event["text"] = text.into();
+}
+
+fn take_text(event: &mut Value) -> Option<SharedString> {
+    if event["type"] != "document" {
+        return None;
+    }
+    match event.get_mut("text")?.take() {
+        Value::String(text) => Some(text.into()),
+        _ => None,
     }
 }
 
@@ -240,6 +302,72 @@ mod tests {
         let line = String::from_utf8(bytes).unwrap();
         assert!(line.contains("a\\u2028b\\u2029\\\\u2028"), "{line}");
         assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), event);
+    }
+
+    #[test]
+    fn a_small_change_of_a_long_text_is_sent_alone() {
+        let first = "é😀a\n".repeat(LONG / 8 + 1);
+        let doc = |path: &str, text: &str| json!({"type":"document","path":path,"text":text});
+        let at = LONG / 2;
+        let second = [&first[..at], "\u{2028}ü", &first[at + 2..]].concat();
+        let other = "x".repeat(LONG);
+        let save = json!({"type":"save","path":"/a","text":"y"});
+        // Another message between two texts of a file changes nothing.
+        let sent = [
+            doc("/a", &first),
+            save.clone(),
+            doc("/a", &second),
+            save.clone(),
+            doc("/a", &second),
+            save.clone(),
+            doc("/b", &other),
+            save.clone(),
+            doc("/b", "short"),
+            save.clone(),
+            doc("/b", &other),
+        ];
+        let read = drain(sent.to_vec());
+        assert_eq!(read.len(), sent.len());
+        let mut last = Vec::new();
+        for (read, sent) in read.iter().zip(&sent) {
+            if read["type"] != "document" {
+                assert_eq!(read, sent);
+                continue;
+            }
+            let part: Vec<u16> = read["text"].as_str().unwrap().encode_utf16().collect();
+            match read["within"].as_array() {
+                Some(within) => {
+                    let place = |ix: usize| within[ix].as_u64().unwrap() as usize;
+                    last.splice(place(0)..place(1), part);
+                }
+                None => last = part,
+            }
+            assert_eq!(String::from_utf16(&last).unwrap(), sent["text"]);
+        }
+        let parts = |ix: usize| read[ix].get("within").is_some();
+        assert_eq!(
+            [0, 2, 4, 6, 8, 10].map(parts),
+            [false, true, true, false, false, false]
+        );
+        assert_eq!(read[2]["text"], "\u{2028}ü");
+        assert_eq!(read[4]["text"], "");
+    }
+
+    #[test]
+    fn a_text_beside_its_event_is_the_same_message() {
+        let event = |version| json!({"type":"document","path":"/a","version":version});
+        let (sender, input) = channel(|| panic!("unexpected overflow"));
+        for version in 1..=3 {
+            let text = format!("{version}\nb").into();
+            sender.send_text(event(version), text, true).unwrap();
+        }
+        assert_eq!(sender.pending.lock().unwrap().text_bytes, 3);
+        drop(sender);
+        let mut bytes = Vec::new();
+        input.write_to(&mut bytes).unwrap();
+        let mut last = event(3);
+        last["text"] = "3\r\nb".into();
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), last);
     }
 
     #[test]

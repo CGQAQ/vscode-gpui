@@ -32,10 +32,22 @@ pub struct Marks {
     asked: bool,
 }
 
+/// `scripts/speed.mjs` starts the app to read these times. Its window stays
+/// hidden.
+#[cfg(feature = "smoke")]
+pub fn measured() -> bool {
+    std::env::var_os("CODE_GPUI_SPEED_START").is_some()
+}
+
 impl Marks {
     pub fn set(&mut self, name: &'static str) {
         if !self.marks.iter().any(|(old, _)| *old == name) {
             self.marks.push((name, now()));
+            #[cfg(feature = "smoke")]
+            if measured() {
+                let started = STARTED.get().copied().unwrap_or_default();
+                println!("speed start.{name} {:.1}", now() - started);
+            }
         }
     }
 

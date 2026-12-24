@@ -115,11 +115,14 @@ pub struct Workspace {
     /// A folder that keeps a row of its own while its name is being edited.
     apart: Option<PathBuf>,
     rows: Vec<Entry>,
+    /// Counts the changes of `rows`.
+    version: u64,
     stamps: RefCell<Stamps>,
     filter: Option<Filter>,
 }
 
 /// The matches of a search, instead of everything there is.
+#[derive(Clone)]
 struct Filter {
     shown: Shown,
     /// Folders start open here, whatever they are otherwise.
@@ -146,11 +149,41 @@ impl Workspace {
             turned: HashSet::new(),
             apart: None,
             rows: Vec::new(),
+            version: 0,
             stamps: Default::default(),
             filter: None,
         };
         workspace.refresh();
         workspace
+    }
+
+    /// The same tree without rows. Another thread can `refresh` it.
+    pub fn unread(&self) -> Self {
+        Self {
+            root: self.root.clone(),
+            project: self.project.clone(),
+            excludes: self.excludes.clone(),
+            options: self.options.clone(),
+            expanded: self.expanded.clone(),
+            turned: self.turned.clone(),
+            apart: self.apart.clone(),
+            rows: Vec::new(),
+            version: self.version,
+            stamps: Default::default(),
+            filter: self.filter.clone(),
+        }
+    }
+
+    /// Show what an `unread` tree has found. False if the rows have changed
+    /// since then.
+    pub fn swap_rows(&mut self, read: &mut Self) -> bool {
+        let fits = read.version == self.version + 1;
+        if fits {
+            self.version = read.version;
+            std::mem::swap(&mut self.rows, &mut read.rows);
+            self.stamps.swap(&read.stamps);
+        }
+        fits
     }
 
     pub fn replace_project(&mut self, project: Project) {
@@ -233,7 +266,14 @@ impl Workspace {
 
     /// The row that shows this path, also as a part of a joined row.
     pub fn position(&self, path: &Path) -> Option<usize> {
-        self.rows.iter().position(|row| row.holds(path))
+        let end = path.file_name().unwrap_or_default().as_encoded_bytes();
+        // Paths are slow to compare, and most rows have another name.
+        let fits = |part: &PathBuf| {
+            let bytes = part.as_os_str().as_encoded_bytes();
+            bytes.ends_with(end) || bytes.last().is_some_and(|c| b"/\\.".contains(c))
+        };
+        let holds = |row: &Entry| row.parts().any(|part| fits(part) && part == path);
+        self.rows.iter().position(holds)
     }
 
     pub fn parent(&self, index: usize) -> Option<usize> {
@@ -246,6 +286,7 @@ impl Workspace {
     }
 
     pub fn refresh(&mut self) {
+        self.version += 1;
         self.stamps.borrow_mut().0.clear();
         let mut rows = Vec::new();
         let multi = self.project.multi();
@@ -501,6 +542,7 @@ impl Workspace {
             };
             self.push(&root, item, row.depth, &mut rows);
         }
+        self.version += 1;
         self.rows.splice(index..end, rows);
     }
 

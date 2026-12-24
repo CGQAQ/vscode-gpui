@@ -1,10 +1,9 @@
 //! Match the active selections in a single pass over an immutable document.
 //! Keep only the pending openings and cursor answers, not a pair tree for
 //! the entire file. Offsets are UTF-8 until Document sends the selections.
+pub(in crate::workbench) use super::trees::parse;
 use super::*;
-use gpui_kit::component::highlighter::LanguageRegistry;
-use std::{ops::ControlFlow, time::Instant};
-use tree_sitter::{ParseOptions, ParseState, Parser, Tree};
+use tree_sitter::Tree;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Action {
@@ -177,27 +176,6 @@ pub(in crate::workbench) fn valid(pairs: &[[String; 2]]) -> bool {
         && pairs.iter().flatten().all(|token| {
             token.len() <= 128 && !token.trim().is_empty() && !token.contains(['\0', '\n', '\r'])
         })
-}
-
-// Parse only on explicit commands. On a large document, fall back to the
-// language's comment delimiters and quote rules rather than blocking typing.
-pub(in crate::workbench) fn parse(language: &str, text: &str) -> Option<Tree> {
-    let config = LanguageRegistry::singleton().language(crate::document::grammar(language))?;
-    let mut parser = Parser::new();
-    parser.set_language(&config.language?).ok()?;
-    let start = Instant::now();
-    let mut budget = |_: &ParseState| {
-        if start.elapsed() < Duration::from_millis(20) {
-            ControlFlow::Continue(())
-        } else {
-            ControlFlow::Break(())
-        }
-    };
-    parser.parse_with_options(
-        &mut |offset, _| &text.as_bytes()[offset..],
-        None,
-        Some(ParseOptions::new().progress_callback(&mut budget)),
-    )
 }
 
 /// Text that is not code.

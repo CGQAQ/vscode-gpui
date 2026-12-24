@@ -339,6 +339,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = window_options_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SPEED_RUN").is_some() {
+        let launch = speed_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TREES_PROBE").is_some() {
         let launch = trees_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2403,6 +2407,8 @@ pub(in crate::workbench) mod signed_registry;
 mod snippet_files_probe;
 #[path = "smoke/snooze.rs"]
 mod snooze_probe;
+#[path = "smoke/speed.rs"]
+mod speed_probe;
 #[path = "smoke/sticky.rs"]
 mod sticky_probe;
 #[path = "smoke/sticky_trees.rs"]
@@ -3077,6 +3083,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_WINDOW_OPTIONS_PROBE").is_some() {
         window_options_probe::exercise(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SPEED_RUN").is_some() {
+        speed_probe::exercise(handle, &view, cx).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TREES_PROBE").is_some() {

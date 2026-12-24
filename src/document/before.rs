@@ -1,4 +1,4 @@
-use super::{Document, Pos, selections};
+use super::{Document, Lines, Pos, selections};
 use gpui::SharedString;
 use gpui_kit::component::input::EditorState;
 use std::ops::Range;
@@ -34,23 +34,21 @@ impl Before {
 
     /// The selections as byte ranges, which takes a walk through the text.
     pub fn ranges(&self) -> Vec<(Range<usize>, bool)> {
+        let lines = Lines::new(&self.text);
+        let byte = |pos| byte(&self.text, &lines, pos);
         self.selections
             .iter()
             .map(|&(anchor, active)| {
-                let (a, b) = (byte(&self.text, anchor), byte(&self.text, active));
+                let (a, b) = (byte(anchor), byte(active));
                 (a.min(b)..a.max(b), b < a)
             })
             .collect()
     }
 }
 
-fn byte(text: &str, pos: Pos) -> usize {
-    let start = match pos.line {
-        0 => 0,
-        line => match text.match_indices('\n').nth(line - 1) {
-            Some((at, _)) => at + 1,
-            None => return text.len(),
-        },
+fn byte(text: &str, lines: &Lines, pos: Pos) -> usize {
+    let Some(start) = lines.start(pos.line) else {
+        return text.len();
     };
     let mut units = 0;
     for (at, c) in text[start..].char_indices() {
@@ -73,7 +71,8 @@ mod tests {
         let before = Before::new(&text, (at(1, 1), at(0, 3)), &[(at(2, 0), at(2, 0))]);
         assert!(before.selected());
         assert_eq!(before.ranges(), [(5..9, true), (11..11, false)]);
-        assert_eq!(byte(&text, at(0, 99)), 6);
-        assert_eq!(byte(&text, at(9, 0)), text.len());
+        let lines = Lines::new(&text);
+        assert_eq!(byte(&text, &lines, at(0, 99)), 6);
+        assert_eq!(byte(&text, &lines, at(9, 0)), text.len());
     }
 }

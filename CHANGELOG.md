@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.564.0
+
+**A faster start.** The first picture of the window comes about 80 ms sooner on Windows, because the app no longer looks for fonts that don't exist. Extensions run after about two thirds of the time: Node.js keeps the compiled code of the extension host and of extensions, and the network client only loads when an extension sends something.
+
+**Typing in long files.** A letter in a file with 200,000 lines takes 11 ms instead of 46. Extensions hear only what has changed, not the whole text for each letter.
+
+**Folders with many files.** The window no longer waits while Explorer reads folders that another program has changed.
+
 ## 0.563.0
 
 `code-gpui -` shows what comes in on standard input in an editor, also while more of it comes. In a Windows console, text in its code page becomes UTF-8.

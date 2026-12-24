@@ -27,6 +27,12 @@ fn identifiers(mut key: &str) -> Option<Vec<&str>> {
     (!ids.is_empty()).then_some(ids)
 }
 
+/// The language of a block that has only one.
+fn alone(key: &str) -> Option<&str> {
+    let id = key.strip_prefix('[')?.strip_suffix(']')?;
+    (!id.contains(['[', ']'])).then(|| id.trim())
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 96
@@ -154,6 +160,11 @@ pub(super) fn visit<'a>(
             if !name.starts_with('[') || !block.is_object() {
                 continue;
             }
+            // Every frame looks up many settings, and most blocks are for one
+            // other language.
+            if group.is_none() && alone(name).is_some_and(|id| id != language) {
+                continue;
+            }
             let Some(ids) = identifiers(name) else {
                 continue;
             };
@@ -248,6 +259,18 @@ mod tests {
             Some(&json!(8))
         );
         Ok(())
+    }
+
+    #[test]
+    fn a_block_for_one_language_is_known_without_a_list() {
+        assert_eq!(alone("[go]"), Some("go"));
+        assert_eq!(alone("[ go ]"), Some("go"));
+        for key in ["[go][rust]", "[go", "[go] x", "go"] {
+            assert_eq!(alone(key), None, "{key}");
+        }
+        let layer = json!({"[rust]": {"x": 1}, "[ go ]": {"x": 2}, "[]": {"x": 3}, "x": 4});
+        let value = |language| resolve(&[Some(&layer)], "x", language).unwrap().2.clone();
+        assert_eq!(["rust", "go", "c"].map(value), [1, 2, 4]);
     }
 
     #[test]

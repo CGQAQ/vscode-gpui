@@ -1,5 +1,6 @@
 // Both ends of the private, versioned Code - OSS RPC channel run in this
 // process. The native workbench only needs the small JSON protocol below.
+import './code-cache.mjs';
 import 'vs/workbench/api/common/extHost.common.services.js';
 import 'vs/workbench/api/node/extHost.node.services.js';
 import { ExtHostApiCommands } from 'vs/workbench/api/common/extHostApiCommands.js';
@@ -76,6 +77,7 @@ import { hideNavigator } from './navigator.mjs';
 import { resetsContainer } from './view-commands.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
+import { createDocumentTexts } from './document-texts.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createResourceLabels } from './resource-labels.mjs';
 import { transformPlaceholders } from './snippet-transforms.mjs';
@@ -1136,10 +1138,11 @@ const events = {
   completionDetails(event) { dispatch(docs.completions.details(event)); },
   snippetPrefixes(event) { dispatch(docs.completions.prefixes(event)); },
 };
+const wholeText = createDocumentTexts();
 const input = createInterface({ input: process.stdin, crlfDelay: Infinity });
 for await (const line of input) {
   try {
-    const event = JSON.parse(line);
+    const event = wholeText(JSON.parse(line));
     if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
     await events[event.type](event);
     if (['document', 'tabs', 'close', 'virtualChanged'].includes(event.type)) editorInsets.sync();

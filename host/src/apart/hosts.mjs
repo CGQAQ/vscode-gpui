@@ -4,6 +4,7 @@ import { Emitter } from 'vs/base/common/event.js';
 import { URI } from 'vs/base/common/uri.js';
 import { ExtHostContext, MainContext } from 'vs/workbench/api/common/extHost.protocol.js';
 import { RPCProtocol } from 'vs/workbench/services/extensions/common/rpcProtocol.js';
+import { hostEnvironment } from '../code-cache.mjs';
 import { saveChain } from '../save.mjs';
 import { createChannel } from './channel.mjs';
 import { createFilter, createOwners, register, route } from './routes.mjs';
@@ -22,7 +23,7 @@ const processName = ({ web, affinity }) => 'extension-host' + (web ? '-web' : ''
 /** One more extension host in a process of its own. Nothing is sent before it knows what to run. */
 function startHost(number, place, { log, answer, ended }) {
   const child = fork(process.argv[1], ['--apart', String(number), processName(place)], {
-    serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    serialization: 'advanced', stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true, env: hostEnvironment(),
     // The first host has the port of the debugger.
     execArgv: process.execArgv.filter(option => !option.startsWith('--inspect')),
   });

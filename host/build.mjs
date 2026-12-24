@@ -5,6 +5,7 @@ import { buildEmmet } from './build-emmet.mjs';
 import { buildGit } from './build-git.mjs';
 import { buildIcons } from './build-icons.mjs';
 import { buildMarkdown } from './build-markdown.mjs';
+import { buildNetwork, useNetwork } from './build-network.mjs';
 import { buildNotebooks } from './build-notebooks.mjs';
 import { buildExtensions } from './build-extensions.mjs';
 import { buildSchemas } from './build-schemas.mjs';
@@ -59,6 +60,7 @@ const license = readFileSync('CODE-OSS-LICENSE.txt', 'utf8');
 await buildEmmet(source + '/extensions/emmet', license);
 await buildTypeScript(license);
 await buildMarkdown(license);
+buildNetwork();
 await buildNotebooks(license);
 buildIcons();
 await buildExtensions(license);
@@ -98,6 +100,7 @@ await build({
     setup(build) {
       const context = countApart(build);
       mcpAdapters(context);
+      useNetwork(build);
       // The snippet suggestions only name these in types and one constant.
       // The original file reads snippets through the browser's services.
       context.onLoad({ filter: /[\\/]snippets[\\/]browser[\\/]snippetsFile\.ts$/ }, () => ({

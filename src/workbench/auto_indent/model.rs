@@ -5,7 +5,10 @@ use super::{
     rules::{Kind, Rules},
 };
 use crate::{
-    document::indentation::{Indent, leading},
+    document::{
+        Lines,
+        indentation::{Indent, leading},
+    },
     workbench::cursor_motion::columns,
 };
 use std::{borrow::Cow, ops::Range};
@@ -105,7 +108,7 @@ pub(super) trait Syntax {
 
 pub(super) struct Model<'a> {
     text: &'a str,
-    starts: Vec<usize>,
+    lines: Lines<'a>,
     rules: &'a Rules,
     pub style: Style,
     syntax: &'a dyn Syntax,
@@ -230,9 +233,7 @@ impl<'a> Model<'a> {
     ) -> Self {
         Self {
             text,
-            starts: std::iter::once(0)
-                .chain(text.match_indices('\n').map(|(at, _)| at + 1))
-                .collect(),
+            lines: Lines::new(text),
             rules,
             style: style.into(),
             syntax,
@@ -240,12 +241,11 @@ impl<'a> Model<'a> {
     }
 
     pub(super) fn row(&self, at: usize) -> usize {
-        self.starts.partition_point(|&start| start <= at) - 1
+        self.lines.row(at)
     }
 
     pub(super) fn span(&self, row: usize) -> Range<usize> {
-        let end = self.starts.get(row + 1).map_or(self.text.len(), |n| n - 1);
-        self.starts[row]..end
+        self.lines.span(row).expect("the text has this line")
     }
 
     pub(super) fn line(&self, row: usize) -> &str {

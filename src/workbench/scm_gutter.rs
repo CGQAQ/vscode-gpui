@@ -87,26 +87,31 @@ impl Session {
     /// Keep the marks at their lines until there are new ones.
     fn follow(&mut self, doc: &Document) {
         let between;
-        let edits = if doc.edits.fits(&self.text, &doc.text) {
-            &doc.edits
-        } else {
-            between = document::Tracked::between(&self.text, &doc.text);
-            &between
-        };
-        let text = Rope::from(doc.text.as_ref());
-        let marks = self.marks.iter().filter_map(|m| m.follow(edits, &text));
-        self.marks = marks.collect();
+        if !self.marks.is_empty() {
+            let edits = if doc.edits.fits(&self.text, &doc.text) {
+                &doc.edits
+            } else {
+                between = document::Tracked::between(&self.text, &doc.text);
+                &between
+            };
+            let text = Rope::from(doc.text.as_ref());
+            let marks = self.marks.iter().filter_map(|m| m.follow(edits, &text));
+            self.marks = marks.collect();
+        }
         self.text = doc.text.clone();
         self.version = doc.version;
         self.stale = true;
     }
 
     fn replace(&mut self, ranges: Vec<[usize; 4]>, cx: &mut App) {
-        let text = Rope::from(self.text.as_ref());
-        let marks = ranges
-            .into_iter()
-            .filter_map(|lines| Mark::from_lines(lines, &text));
-        self.marks = marks.collect();
+        self.marks = Rc::default();
+        if !ranges.is_empty() {
+            let text = Rope::from(self.text.as_ref());
+            let marks = ranges
+                .into_iter()
+                .filter_map(|lines| Mark::from_lines(lines, &text));
+            self.marks = marks.collect();
+        }
         self.stale = false;
         self.serial += 1;
         self.paint(cx);
@@ -403,7 +408,7 @@ impl Workbench {
             return;
         };
         let root = self.repository_of(&s.path).map(Path::to_owned);
-        if !self.trust.trusted || !self.require_trust(cx) {
+        if !self.trust.trusted {
             return;
         }
         let root = root.filter(|root| self.git_enabled(root));
@@ -429,6 +434,10 @@ impl Workbench {
             cx.background_executor()
                 .timer(Duration::from_millis(180))
                 .await;
+            // This asks the disk, so not for every key.
+            if !matches!(owner.update(cx, |app, cx| app.require_trust(cx)), Ok(true)) {
+                return;
+            }
             let found = cx
                 .background_spawn(async move {
                     let before =

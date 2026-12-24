@@ -1,5 +1,6 @@
 //! The native side of the Code - OSS bridge. Never block GPUI on an extension.
 pub mod accounts;
+mod code_cache;
 pub mod colors;
 pub mod debug;
 pub mod insets;
@@ -2844,6 +2845,9 @@ impl Host {
             command.env("CODE_GPUI_LOCALE", locale);
         }
         let root = &workspace.root;
+        if let Ok(data) = crate::installed::data_for(root) {
+            command.env("NODE_COMPILE_CACHE", code_cache::folder(&data));
+        }
         command
             .env_remove("CODE_GPUI_WORKSPACE_FOLDERS")
             .env_remove("CODE_GPUI_WORKSPACE_FILE");
@@ -3004,6 +3008,11 @@ impl Host {
 
     pub fn send(&self, value: Value) {
         let _ = self.sender.send(value);
+    }
+
+    /// The same as `send` with a document's `snapshot`, without a copy.
+    pub fn send_document(&self, doc: &crate::document::Document, event: Value) {
+        let _ = self.sender.send_text(event, doc.text.clone(), doc.crlf);
     }
 }
 

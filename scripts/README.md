@@ -82,6 +82,19 @@ node scripts/api-tests.mjs --several
 
 `--several` runs those for a workspace with several folders. The results and the questions that the app asked are in `target/api-tests`. [failing.json](api-tests/failing.json) lists the tests that fail, with the reason. The script ends with an error if any other test fails, and also if one of these passes: take it out of the list then. Deleted files go to a temporary folder in place of the Recycle Bin, and the clipboard is left alone.
 
+## Speed
+
+`scripts/speed.mjs` measures how long the app takes to start, how much the window works for a typed letter and a scrolled frame in files of 500, 10,000 and 200,000 lines, how long a folder with 100,000 files takes in Explorer, Quick Open and Search, and how much memory stays after closing 200 files.
+
+```sh
+npm run build --prefix host
+cargo build --release --locked --features smoke
+node scripts/speed.mjs --save before.json
+node scripts/speed.mjs --only large,start --against before.json
+```
+
+Save the numbers before a change and compare with them after it, on the same computer. On Windows, the work of the window is counted without that of other programs. It still grows on a busy computer, so the smallest value of several runs counts. The first run writes the files to `target/speed`. `node scripts/speed.mjs --help` lists the options.
+
 ## macOS
 
 Use Xcode command line tools, the Rust toolchain pinned in this repository, and the official standalone Node.js 24 distribution with npm on `PATH`. An installation via nvm works. From the project root, run

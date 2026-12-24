@@ -73,13 +73,29 @@ impl Workbench {
                 if !changed {
                     continue;
                 }
+                // Thousands of rows take a while to read.
+                let Ok(tree) = this.read_with(cx, |app, _| {
+                    app.tree_shown().then(|| app.workspace.unread())
+                }) else {
+                    break;
+                };
+                let Some(mut tree) = tree else {
+                    continue;
+                };
+                let mut tree = cx
+                    .background_spawn(async move {
+                        tree.refresh();
+                        tree
+                    })
+                    .await;
                 let refreshed = this.update(cx, |app, cx| {
-                    if app.tree_shown() {
-                        app.workspace.refresh();
+                    // Otherwise the next look finds the change again.
+                    if app.tree_shown() && app.workspace.swap_rows(&mut tree) {
                         app.search_names_again(cx);
                         cx.notify();
                     }
                 });
+                cx.background_spawn(async move { drop(tree) }).detach();
                 if refreshed.is_err() {
                     break;
                 }
