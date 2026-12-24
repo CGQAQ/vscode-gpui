@@ -789,6 +789,77 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Preferences: Configure Language Specific Settings...",
         "",
     ),
+    (settings::filtered::ONLINE, "Online Services Settings", ""),
+    (
+        "settings.filterUntrusted",
+        "Show untrusted workspace settings",
+        "",
+    ),
+    ("settings.switchToJSON", "Open Settings (JSON)", ""),
+    (
+        "settings.action.search",
+        "Preferences: Focus Settings Search",
+        "",
+    ),
+    (
+        "settings.action.clearSearchResults",
+        "Preferences: Clear Settings Search Results",
+        "",
+    ),
+    (
+        "settings.action.focusSettingsFile",
+        "Focus settings file",
+        "",
+    ),
+    (
+        "settings.action.focusSettingsFromSearch",
+        "Focus settings file",
+        "",
+    ),
+    (
+        "settings.action.showPreviousSearch",
+        "Show Previous Search in Settings",
+        "",
+    ),
+    (
+        "settings.action.focusSettingsFromSearchOnEnter",
+        "Focus First Setting from Search",
+        "",
+    ),
+    (
+        "settings.action.focusSearchFromSettings",
+        "Focus Settings Search from Settings",
+        "",
+    ),
+    (
+        "settings.action.focusSettingsList",
+        "Focus settings list",
+        "",
+    ),
+    (
+        settings::keys::CATEGORIES,
+        "Preferences: Focus Settings Table of Contents",
+        "",
+    ),
+    (settings::keys::CONTROL, "Focus Setting Control", ""),
+    (
+        settings::keys::MENU,
+        "Preferences: Show Setting Context Menu",
+        "",
+    ),
+    (
+        "settings.action.focusLevelUp",
+        "Preferences: Move Focus Up One Level",
+        "",
+    ),
+    ("settings.resetSetting", "Reset Setting", ""),
+    ("settings.copySettingId", "Copy Setting ID", ""),
+    ("settings.copySettingAsJSON", "Copy Setting as JSON", ""),
+    (
+        "settings.applyToAllProfiles",
+        "Apply Setting to all Profiles",
+        "",
+    ),
     (settings::filtered::EDITORS, "View: Configure Editors", ""),
     (settings::filtered::TABS, "View: Configure Tabs", ""),
     (

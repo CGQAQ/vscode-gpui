@@ -3,7 +3,7 @@ use super::*;
 use collection::Command;
 
 const USER: &str = "workbench.action.openGlobalSettings";
-const WORKSPACE: &str = "workbench.action.openWorkspaceSettings";
+pub(super) const WORKSPACE: &str = "workbench.action.openWorkspaceSettings";
 const FOLDER: &str = "workbench.action.openFolderSettings";
 const FOLDER_FILE: &str = "workbench.action.openFolderSettingsFile";
 pub(super) const APPLICATION_FILE: &str = "workbench.action.openApplicationSettingsJson";
@@ -33,7 +33,7 @@ const IDS: [&str; 12] = [
 const NO_FOLDER: &str = "Open a folder or workspace first to create workspace or folder settings.";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    IDS.contains(&id) || filtered::query(id).is_some()
+    IDS.contains(&id) || keys::handles(id) || filtered::query(id).is_some()
 }
 
 /// The lists of folders and languages.
@@ -104,7 +104,7 @@ impl Workbench {
             APPLICATION_FILE => !self.profiles.has_own(Part::Settings),
             EDIT_ITEM | REMOVE_ITEM | RESET_ITEM => true,
             menus::shortcuts::DEFINE => !self.can_define_shortcut(),
-            _ => filtered::hidden(id),
+            _ => filtered::hidden(id) || self.hides_page_command(id),
         }
     }
 
@@ -117,6 +117,9 @@ impl Workbench {
     ) {
         if let Some(query) = filtered::query(id) {
             return self.show_settings(Some(query), w, cx);
+        }
+        if keys::handles(id) {
+            return self.settings_page_command(id, w, cx);
         }
         let query = arg.as_str().or_else(|| arg["query"].as_str());
         match id {

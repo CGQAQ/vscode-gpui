@@ -45,7 +45,7 @@ impl Entry {
 
 /// The first one that applies runs.
 pub(super) fn all() -> impl Iterator<Item = &'static Entry> {
-    shortcuts::KEYS.iter()
+    shortcuts::KEYS.iter().chain(settings::keys::KEYS)
 }
 
 pub fn bind(cx: &mut App) {
@@ -104,7 +104,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let on_page = matches!(self.tabs.get(self.active), Some(Tab::Shortcuts(_)));
+        let on_page = matches!(
+            self.tabs.get(self.active),
+            Some(Tab::Shortcuts(_) | Tab::Settings(_))
+        );
         let found = on_page.then(|| self.command_of(fits, w, cx)).flatten();
         if let Some(id) = found {
             self.command(&Cmd(id), w, cx);

@@ -135,6 +135,7 @@ pub(in crate::workbench) fn collections(
                 };
                 assert!(page.draft.is_none(), "{}", page.notice);
                 assert_eq!(page.scope, Scope::Workspace);
+                w.focus(&page.focus, cx);
                 page.filter.update(cx, |s, cx| s.set_value(query, w, cx));
             })
             .unwrap();

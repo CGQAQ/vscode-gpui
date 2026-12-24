@@ -104,6 +104,8 @@ fn preferences() -> MenuItem {
                 "workbench.action.selectProductIconTheme",
             ),
             line(),
+            item("Online Services Settings", settings::filtered::ONLINE),
+            line(),
             item("Manage Workspace Trust…", "workbench.trust.manage"),
         ],
     )

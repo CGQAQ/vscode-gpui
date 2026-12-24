@@ -15,21 +15,43 @@ A search covers all categories again and counts the matches in each one. Choose 
 | `@modified` | Settings that the selected scope changes |
 | `@lang:rust` | Settings that Rust can have for itself |
 | `@ext:publisher.name` | Settings of one extension |
-| `@id:editor.tabSize` | One setting |
+| `@id:editor.tabSize`, `@id:editor.minimap.*` | One setting, or all that begin like this |
+| `@feature:terminal` | Settings of one part of the window |
 | `@tag:accessibility` | Settings that matter for [accessibility](accessibility.md) |
 | `@tag:advanced` | Settings for experts |
 | `@tag:workspaceTrust` | Settings about trust in folders |
+| `@tag:requireTrustedWorkspace` | Settings that VS Code ignores in a folder without trust. Here that is true for all settings of the folder |
+| `@tag:usesOnlineServices` | Settings that make the window ask a server, or stop it from that |
+| `@stable`, `@tag:preview`, `@tag:experimental` | Settings by how finished they are |
+
+Type `@` in the search to choose a filter from a list. After `@lang:` and `@ext:` the list has your languages and extensions. Enter or Tab takes the selected one, and Escape closes the list. Press Ctrl+Space to see all filters. With several filters for extensions, IDs or features, one of them is enough.
+
+Up in the search brings back an earlier one. Down goes to the next one, and from the newest to the list.
+
+## Use the page with the keyboard
 
 | Key | In the list | In the categories |
 | --- | --- | --- |
-| Up, Down, Home, End | Select a setting | Choose a category |
+| Up, Down, Home, End | Select a setting. Up from the first one goes to the search | Choose a category |
+| Page Up, Page Down | Go five settings up or down | |
 | Left | Go to the categories | Close the category, or go to the one around it |
 | Right | | Open the category |
 | Enter | Edit the setting | Go to the list |
+| Delete | Reset the setting after a question | |
+| Shift+F9, Shift+F10 | Open the menu of the setting | |
 | Escape | Go to the categories | Go to the search |
+| Tab | Go to the search | Go to the list |
 | Alt+Left, Alt+Right | Change the scope | |
+| Alt+M | Show only settings that the scope changes, or all again | The same |
+| Alt+L | Show the settings that a language can have for itself, or all again | The same |
+
+In the search, Enter or Down goes to the list. Escape empties the search. Ctrl+F, or ⌘F on macOS, goes back to it from anywhere on the page.
+
+The menu of a setting is also behind its gear and on a right click. It resets the setting, copies its ID, or copies it with its value for `settings.json`. With several [profiles](profiles.md), you can also apply it to all of them there.
 
 Set `workbench.settings.settingsSearchTocBehavior` to `hide` to see only the list while you search. With `filter`, the default, the categories stay.
+
+The keys belong to commands such as `settings.action.focusTOC`, so you can [change them](shortcuts.md). They work in `when` with `inSettingsEditor`, `inSettingsSearch`, `settingRowFocus`, `settingFirstRowFocus` and `settingsTocRowFocus`.
 
 **View: Configure Editors**, **View: Configure Tabs** and **Workspaces: Configure Workspace Trust Settings** open the settings with only those.
 
@@ -53,6 +75,8 @@ Settings for experts are not in the list. Search for `@tag:advanced` or for the 
 | Preferences: Open Default Keyboard Shortcuts (JSON) | All default shortcuts, and commands without one |
 
 The two folder commands are for workspaces with several folders and ask for one. You can also right-click a folder of the workspace in Explorer and choose **Open Folder Settings**. In a window with one folder this opens the workspace settings.
+
+**Open JSON** on the page opens the file of the selected scope. If you search for just one setting, the cursor goes to it. The menu **File > Preferences > Online Services Settings** shows the settings that make the window ask a server.
 
 ## Use JSON files instead of the page
 

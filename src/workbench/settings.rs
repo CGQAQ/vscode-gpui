@@ -149,6 +149,8 @@ mod defaults;
 mod editor;
 pub(super) mod files;
 pub(super) mod filtered;
+mod filters;
+pub(super) mod keys;
 mod language;
 mod others;
 pub(super) mod preferred;

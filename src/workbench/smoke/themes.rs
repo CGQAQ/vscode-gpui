@@ -261,7 +261,8 @@ pub(super) async fn exercise(
             .unwrap(),
         _ => unreachable!(),
     });
-    for name in std::iter::repeat_n("down", rows).chain(["enter"]) {
+    // The first one goes from the search to the list.
+    for name in std::iter::repeat_n("down", rows + 1).chain(["enter"]) {
         key(cx, name);
         draw(cx, "");
     }

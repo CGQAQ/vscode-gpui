@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.567.0
+
+**The Settings page works without a mouse.** Down or Enter goes from the search to the list, Left to the categories, Enter to the value, and Escape back one step at a time. The keys are those of VS Code and belong to commands, so you can change them.
+
+Type `@` in the search, or press Ctrl+Space, to choose a filter from a list: features, tags, languages and extensions. New are `@feature:`, `@stable`, `@tag:requireTrustedWorkspace`, `@tag:usesOnlineServices`, `@tag:workspaceTrust`, `@tag:preview`, `@tag:experimental`, and `@id:` with a star at the end.
+
+Earlier searches come back with Up, and all windows share them.
+
+Every setting has a menu behind its gear, on a right click and with Shift+F9: reset it, copy its ID, copy it as JSON, or apply it to all profiles.
+
+**Open JSON** goes to the setting that you searched for.
+
+**File > Preferences > Online Services Settings** shows the settings that make the window ask a server.
+
 ## 0.566.0
 
 Code GPUI can use the title bar of your system. Set `window.titleBarStyle` to `native` and start the app again. The bar with the menus and the command box then stands below it.

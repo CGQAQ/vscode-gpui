@@ -122,7 +122,13 @@ impl Workbench {
     }
 
     /// Go to a setting in the file in front. With `edit` it is added first.
-    fn reveal_setting(&mut self, key: &str, edit: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reveal_setting(
+        &mut self,
+        key: &str,
+        edit: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc) else {
             return;
         };

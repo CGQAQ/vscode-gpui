@@ -339,7 +339,7 @@ impl Workbench {
             tab.path().is_some_and(|path| file.as_deref() == Some(path))
         };
         match tab {
-            Tab::Settings(_) => Some(("settings.user", "Open Settings (JSON)")),
+            Tab::Settings(_) => Some((settings::keys::JSON, "Open Settings (JSON)")),
             Tab::Shortcuts(_) => Some(("keybindings", "Open Keyboard Shortcuts (JSON)")),
             Tab::Doc(_) if shows(profiles::Part::Keys) => {
                 Some((menus::shortcuts::OPEN, "Open Keyboard Shortcuts"))

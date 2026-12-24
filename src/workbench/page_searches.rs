@@ -14,6 +14,7 @@ const PAUSE: Duration = Duration::from_millis(800);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Field {
     Shortcuts,
+    Settings,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -21,12 +22,15 @@ pub(super) enum Field {
 struct Stored {
     #[serde(skip_serializing_if = "Texts::is_empty")]
     shortcuts: Texts,
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    settings: Texts,
 }
 
 impl Stored {
     fn of(&mut self, field: Field) -> &mut Texts {
         match field {
             Field::Shortcuts => &mut self.shortcuts,
+            Field::Settings => &mut self.settings,
         }
     }
 
@@ -41,6 +45,7 @@ impl Stored {
         ensure!(file.metadata()?.len() <= MAX_BYTES, "{FILE} is too large");
         let mut stored: Self = serde_json::from_reader(file)?;
         stored.shortcuts.check();
+        stored.settings.check();
         Ok(stored)
     }
 
@@ -145,6 +150,7 @@ impl Workbench {
                 app.searches.add(field, &text);
                 match field {
                     Field::Shortcuts => app.searched_shortcuts(cx),
+                    Field::Settings => app.searched_settings(cx),
                 }
             });
         })

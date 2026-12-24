@@ -3970,7 +3970,7 @@ fn setting_row(
             cx,
         ));
     }
-    if page.scope == Scope::User && page.language.is_empty() && app.setting_per_profile(item) {
+    if page.shares(app, item) {
         let on = app.applies_everywhere(&item.key);
         controls = controls.child(button(
             "everywhere",
@@ -4000,6 +4000,20 @@ fn setting_row(
     if !item.owner.is_empty() {
         hint.push_str(&format!("    {}", item.owner));
     }
+    let menu = {
+        let key = app.page_label(settings::keys::MENU, cx);
+        let tip = match &*key {
+            "" => "More Actions...".into(),
+            key => format!("More Actions... ({key})"),
+        };
+        let gear = app.product_icons.get("settings-gear", icons::SETTINGS_GEAR);
+        tool_button(("setting-menu", index), tip, cx)
+            .child(icon(gear, 16., p.text))
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                cx.stop_propagation();
+                app.setting_menu(index, event.position(), w, cx);
+            }))
+    };
     let title = if item.owner.is_empty() {
         format!("{}    {}", item.title, item.key)
     } else {
@@ -4017,6 +4031,7 @@ fn setting_row(
         .aria_selected(index == page.selected)
         .follows(index == page.selected, app)
         .h(px(111.))
+        .w_full()
         .min_w_0()
         .overflow_hidden()
         .gap(px(4.))
@@ -4031,6 +4046,15 @@ fn setting_row(
                 })
         })
         .hover(move |s| s.bg(over).dashed(p))
+        .group("setting")
+        .relative()
+        .on_mouse_down(
+            gpui::MouseButton::Right,
+            cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                cx.stop_propagation();
+                app.setting_menu(index, event.position, w, cx);
+            }),
+        )
         .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
             app.preference_action(
                 if event.click_count() > 1 {
@@ -4052,6 +4076,7 @@ fn setting_row(
                     p.editor,
                     p.bright,
                 )))
+                .mr(px(28.))
                 .child(title),
         )
         .child(div().truncate().text_size(px(12.)).child(item.help.clone()))
@@ -4062,6 +4087,16 @@ fn setting_row(
                 .text_size(px(11.))
                 .text_color(rgb(p.dim))
                 .child(hint),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(5.))
+                .right(px(8.))
+                .when(index != page.selected, |s| {
+                    s.invisible().group_hover("setting", |s| s.visible())
+                })
+                .child(menu),
         )
 }
 
@@ -4086,6 +4121,7 @@ impl Workbench {
         }
         let mut area = col()
             .id("preferences")
+            .key_context(page_keys::CONTEXT)
             .rows("Settings", page.rows.len())
             .track_focus(&page.focus)
             .flex_1()
@@ -4228,17 +4264,35 @@ impl Workbench {
         } else {
             page.language.clone()
         };
-        let categories = if page.contents.shown {
-            "    ·    ← categories"
-        } else {
-            ""
-        };
+        let categories =
+            (page.contents.shown).then_some((settings::keys::CATEGORIES, "categories"));
+        let keys = [
+            categories,
+            Some((settings::keys::CONTROL, "edit")),
+            Some((settings::keys::MENU, "menu")),
+        ];
+        let keys = keys.into_iter().flatten();
+        let keys = keys.map(|(id, what)| (self.page_label(id, cx), what));
+        let keys = keys.filter(|(key, _)| !key.is_empty());
+        let keys = keys.map(|(key, what)| format!("    ·    {key} {what}"));
         let alt = with_keys("⌥", "Alt+");
         let hint = format!(
-            "{count} settings    ·    ↑ ↓ select{categories}    ·    {alt}← → change scope    ·    Enter edit    ·    Delete reset"
+            "{count} settings    ·    ↑ ↓ select{}    ·    {alt}← → change scope    ·    Delete reset",
+            keys.collect::<String>()
         );
+        let app = cx.weak_entity();
+        let take = move |row, w: &mut Window, cx: &mut gpui::App| {
+            let _ = app.update(cx, |app, cx| app.take_filter(Some(row), w, cx));
+        };
+        let offers = page.offers.as_ref();
+        let offers = offers.map(|offers| offers.view("setting-filters", 32., take, cx));
         area = area
-            .child(Input::new(&page.filter).field(p).cleanable(true))
+            .child(
+                div()
+                    .relative()
+                    .child(Input::new(&page.filter).field(p).cleanable(true))
+                    .children(offers),
+            )
             .child(
                 scopes
                     .child(spacer())

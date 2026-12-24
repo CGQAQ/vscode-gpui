@@ -225,7 +225,7 @@ impl Workbench {
         self.show_row_menu(w, cx) || self.cell_menu_key(w, cx) || self.comparison_menu_key(w, cx)
     }
 
-    fn show_row_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn show_row_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((rows, row)) = self.rows_with_menu(w) else {
             return false;
         };
@@ -294,6 +294,9 @@ impl Workbench {
         if let Some(page) = self.active_shortcuts()
             && let Some(row) = page.list(w)
         {
+            return Some(row);
+        }
+        if let Some(row) = self.focused_setting(w) {
             return Some(row);
         }
         let is_open = graph.focus.is_focused(w) && self.inner_open(Inner::Graph);

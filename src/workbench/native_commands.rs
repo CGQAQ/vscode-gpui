@@ -257,6 +257,8 @@ mod tests {
         for id in ids {
             // Leaving the text of a cell is not quitting the app.
             let id = id.replace("quitEdit", "");
+            // This one only searches in the settings.
+            let id = id.replace("filterUntrusted", "");
             assert!(!id.contains("trust") && !id.contains("quit") && !id.contains("Port"));
             assert!(!id.starts_with("codeGPUI."));
         }
