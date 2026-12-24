@@ -70,6 +70,7 @@ impl DiffEditor {
             origin: state.origin.clone(),
             width: state.width.clone(),
             split: state.split.clone(),
+            icons: Cell::new(state.icons.get()),
             horizontal: state.horizontal.clone(),
             current: state.current.clone(),
             side: state.side.clone(),

@@ -177,6 +177,10 @@ pub(super) struct Decorations {
 struct EditorLayers {
     tab_id: String,
     path: PathBuf,
+    /// The text that the ranges are about.
+    text: Rope,
+    /// Cells of notebooks have no overview ruler.
+    is_cell: bool,
     layers: BTreeMap<String, Layer>,
     // Text collections have clear() but no dispose(). Reuse them across editor switches.
     spare: Vec<TextDecorationCollection>,
@@ -190,8 +194,43 @@ struct EditorLayers {
 pub(super) struct Drawing {
     pub whole: bool,
     pub order: usize,
+    pub light: bool,
     pub look: Rc<Look>,
     pub spans: Rc<Spans>,
+    /// What some of the ranges say themselves.
+    pub own: Rc<[OwnLook]>,
+}
+
+impl Drawing {
+    /// What stands beside the ranges, where it is, and whether that is behind
+    /// the range. With a part of the text, only for ranges that touch it.
+    pub(super) fn contents(
+        &self,
+        text: &Rope,
+        part: Option<Range<usize>>,
+    ) -> Vec<(usize, bool, Arc<Content>)> {
+        let usual = &self.look.beside;
+        if self.own.is_empty() && !usual.speaks() {
+            return vec![];
+        }
+        let mut found = vec![];
+        for span in self.spans.within(part.unwrap_or(0..usize::MAX)) {
+            let own = span.own.and_then(|own| self.own.get(own));
+            let beside = own.map_or(usual, |own| if self.light { &own.light } else { &own.dark });
+            if !beside.speaks() {
+                continue;
+            }
+            let range = match self.whole {
+                true => lines_of(&span.range, text),
+                false => span.range.clone(),
+            };
+            let before = beside.before.clone();
+            found.extend(before.map(|content| (range.start, false, content)));
+            let after = beside.after.clone();
+            found.extend(after.map(|content| (range.end, true, content)));
+        }
+        found
+    }
 }
 
 /// Where pictures beside the lines go.
@@ -258,46 +297,22 @@ impl Decorations {
     #[cfg(feature = "smoke")]
     pub(super) fn notes(&self, editor: &Entity<EditorState>, cx: &App) -> Vec<(usize, String)> {
         let text = editor.read(cx).text();
-        let contents = self.contents(editor.entity_id(), text, is_light(cx));
+        let contents = self.contents(editor.entity_id(), text, cx);
         contents
             .into_iter()
             .filter_map(|(at, _, content)| Some((at, content.text.as_ref()?.to_string())))
             .collect()
     }
 
-    /// What stands beside the ranges of an editor, where it is, and whether
-    /// that is behind the range.
     fn contents(
         &self,
         editor: EntityId,
         text: &Rope,
-        light: bool,
+        cx: &App,
     ) -> Vec<(usize, bool, Arc<Content>)> {
-        let mut found = vec![];
-        let layers = self.of(editor).into_iter().flat_map(|owner| &owner.layers);
-        for (key, layer) in layers {
-            let kind = &self.kinds[key];
-            let usual = &kind.look(light).beside;
-            if layer.looks.is_empty() && !usual.speaks() {
-                continue;
-            }
-            for span in layer.spans.iter() {
-                let own = span.own.and_then(|own| layer.looks.get(own));
-                let beside = own.map_or(usual, |own| if light { &own.light } else { &own.dark });
-                if !beside.speaks() {
-                    continue;
-                }
-                let range = match kind.whole {
-                    true => lines_of(&span.range, text),
-                    false => span.range.clone(),
-                };
-                let before = beside.before.clone();
-                found.extend(before.map(|content| (range.start, false, content)));
-                let after = beside.after.clone();
-                found.extend(after.map(|content| (range.end, true, content)));
-            }
-        }
-        found
+        let drawn = self.drawn(editor, cx);
+        let kinds = drawn.iter().flat_map(|drawn| drawn.kinds.iter());
+        kinds.flat_map(|kind| kind.contents(text, None)).collect()
     }
 
     /// Places with room after a letter, and how much they need.
@@ -385,8 +400,10 @@ impl Decorations {
             Drawing {
                 whole: kind.whole,
                 order: kind.order,
+                light,
                 look: kind.look(light).clone(),
                 spans: layer.spans.clone(),
+                own: layer.looks.clone(),
             }
         });
         Some(Drawn {
@@ -407,6 +424,7 @@ impl Decorations {
             return;
         };
         let text = editor.read(cx).text().clone();
+        owner.text = text.clone();
         for (key, layer) in &mut owner.layers {
             let kind = &self.kinds[key];
             Rc::make_mut(&mut layer.spans).follow(edits, kind.behavior);
@@ -459,6 +477,37 @@ impl Decorations {
                 owner.paint(editor, key.clone(), &self.kinds[&key], spans, looks, cx);
             }
             editor.update(cx, |state, cx| state.refresh(cx));
+        }
+    }
+
+    /// A comparison has read its files again, into an editor of its own. What
+    /// extensions drew stays where the text is still the same.
+    pub(super) fn inherit(
+        &mut self,
+        (tab_id, path): (&str, &Path),
+        editor: &Entity<EditorState>,
+        cx: &mut App,
+    ) {
+        let heir = editor.downgrade();
+        let old = self.editors.iter().find_map(|(handle, owner)| {
+            let is_old = *handle != heir && owner.matches(path, Some(tab_id));
+            is_old.then(|| handle.clone())
+        });
+        let Some(old) = old.and_then(|old| self.editors.remove(&old)) else {
+            return;
+        };
+        let text = editor.read(cx).text().clone();
+        let edits = spans::between(&old.text, &text);
+        let owner = self.editors.entry(heir).or_default();
+        owner.tab_id = tab_id.to_owned();
+        owner.path = path.to_owned();
+        for (key, layer) in old.layers {
+            let kind = &self.kinds[&key];
+            let mut spans = layer.spans;
+            if let Some(edits) = &edits {
+                Rc::make_mut(&mut spans).follow(edits, kind.behavior);
+            }
+            owner.paint(editor, key, kind, spans, layer.looks, cx);
         }
     }
 
@@ -572,6 +621,7 @@ impl EditorLayers {
             return;
         }
         let text = editor.read(cx).text().clone();
+        self.text = text.clone();
         let look = kind.look(is_light(cx)).clone();
         let mut layer = Layer {
             spans,
@@ -592,7 +642,7 @@ impl EditorLayers {
             });
         }
         let marks = layer.marks(kind, cx);
-        if !marks.is_empty() {
+        if !marks.is_empty() && !self.is_cell {
             layer.ruler = Some(editor.update(cx, |state, cx| {
                 state.create_overview_ruler_decorations_collection(marks, cx)
             }));
@@ -606,6 +656,30 @@ impl EditorLayers {
             spans.follow(edits, behavior);
         }
         spans
+    }
+}
+
+impl Tab {
+    /// The editor in which extensions can decorate this text, and its version.
+    fn decorated(&self, path: &Path) -> Option<(&Entity<EditorState>, u64)> {
+        match self {
+            Self::Linked(view) => {
+                (view.key.as_deref() == Some(path)).then_some((&view.editor, view.version))
+            }
+            Self::Diff(diff, _) => {
+                let is_it = Path::new(&diff.modified) == path;
+                let doc = diff.modified_text().filter(|_| is_it)?;
+                Some((&doc.editor, doc.version))
+            }
+            Self::Notebook(book) => {
+                let doc = { book.shown_texts() }.find(|doc| doc.key() == Some(path))?;
+                Some((&doc.editor, doc.version))
+            }
+            tab => {
+                let doc = tab.open_text().filter(|doc| doc.key() == Some(path))?;
+                Some((&doc.editor, doc.version))
+            }
+        }
     }
 }
 
@@ -684,6 +758,9 @@ impl Workbench {
             list.push(Room::new(at, after, label, contents));
         };
         let (known, mut fits) = rooms.borrow_mut().fits.next(&letters, height);
+        let mut contents = self.decorations.contents(editor, text, cx);
+        contents.retain(|(at, ..)| *at <= text.len());
+        contents.sort_by_key(|(at, after, _)| (*at, *after));
         let mut fit = |content: &Arc<Content>| {
             if let Some(width) = known.get(content) {
                 fits.keep(content, width);
@@ -708,9 +785,6 @@ impl Workbench {
             }
             width
         };
-        let mut contents = self.decorations.contents(editor, text, light);
-        contents.retain(|(at, ..)| *at <= text.len());
-        contents.sort_by_key(|(at, after, _)| (*at, *after));
         // Those at one place share a label, which can be a bit too wide.
         for group in contents.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)) {
             let mut width = px(0.);
@@ -760,9 +834,12 @@ impl Workbench {
 
     pub(super) fn decorate(&mut self, update: Update, cx: &mut Context<Self>) {
         let decorations = &mut self.decorations;
-        decorations
-            .editors
-            .retain(|editor, _| editor.is_upgradable());
+        let tabs = &self.tabs;
+        decorations.editors.retain(|editor, owner| {
+            // A comparison that reads its files again gets another editor soon.
+            let is_its = |tab: &Tab| matches!(tab, Tab::Diff(..)) && tab.tab_id() == owner.tab_id;
+            editor.is_upgradable() || tabs.iter().any(is_its)
+        });
         // A legacy path-only update must identify a single editor, including
         // when clearing marks on a tab that has just been hidden.
         if let Update::Set {
@@ -840,26 +917,24 @@ impl Workbench {
                     cx.notify();
                     return;
                 }
-                let Some(tab) = (0..self.groups.len())
+                let shown = (0..self.groups.len())
                     .filter_map(|group| self.groups.showing(group))
-                    .filter_map(|ix| self.tabs.get(ix))
-                    .find(|tab| {
-                        tab.view_key() == Some(path.as_path())
-                            && tab_id.as_ref().is_none_or(|id| tab.tab_id() == *id)
-                    })
-                else {
+                    .filter_map(|ix| self.tabs.get(ix));
+                let found = shown
+                    .filter(|tab| tab_id.as_ref().is_none_or(|id| tab.tab_id() == *id))
+                    .find_map(|tab| Some((tab, tab.decorated(&path)?)));
+                let Some((tab, (editor, current_version))) = found else {
                     return;
                 };
-                let (editor, current_version) = match tab {
-                    Tab::Doc(doc) => (&doc.editor, doc.version),
-                    Tab::Linked(view) => (&view.editor, view.version),
-                    Tab::Virtual(doc) => (&doc.editor, doc.version),
-                    _ => return,
-                };
+                // The lines of another comparison say nothing about this one.
+                if matches!(tab, Tab::Diff(..)) && version != current_version {
+                    return;
+                }
                 let Some(kind) = decorations.kinds.get(&key) else {
                     return;
                 };
                 let owner = decorations.editors.entry(editor.downgrade()).or_default();
+                owner.is_cell = matches!(tab, Tab::Notebook(_));
                 let view = tab.tab_id();
                 if !owner.matches(&path, Some(&view)) {
                     owner.reset(cx);

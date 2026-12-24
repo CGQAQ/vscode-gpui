@@ -209,6 +209,11 @@ impl<'a> Inks<'a> {
         }
     }
 
+    #[cfg(test)]
+    pub fn with(colors: &'a BTreeMap<String, Option<u32>>, text: Hsla) -> Self {
+        Self { colors, text }
+    }
+
     pub fn get(&self, name: &str) -> Option<Hsla> {
         color(name, self.colors)
     }
@@ -355,7 +360,7 @@ pub(crate) enum Align {
 
 impl Content {
     /// The letters of the text, next to those of the editor.
-    pub(super) fn letters(&self, editor: &Letters, cx: &App) -> Letters {
+    pub(in crate::workbench) fn letters(&self, editor: &Letters, cx: &App) -> Letters {
         let scale = Scale {
             em: editor.size,
             letter: editor.size / 2.,

@@ -27,7 +27,7 @@ function collectHovers() {
 
 // Encode only paint values. No HTML, scripts or addresses in the network reach
 // the renderer. Theme colors are resolved against the active native theme.
-export function createDecorations({ docs, fileTarget, send }) {
+export function createDecorations({ docs, target: find, send }) {
   const types = new Map();
   const painted = new Map();
   const publish = update => send({ type: 'decorations', update });
@@ -50,9 +50,9 @@ export function createDecorations({ docs, fileTarget, send }) {
   }
 
   function set(id, key, ranges, fast) {
-    const target = fileTarget(id);
+    const target = find(id);
     if (!target || !types.has(key)) return;
-    const doc = docs.get(target.path);
+    const version = target.compared ?? docs.get(target.path).version;
     const spans = [], contents = collect(types.get(key)), hovers = collectHovers();
     // Both upstream entry points use one-based UTF-16 positions. Bound each
     // publication even for an extension painting one decoration per character.
@@ -73,7 +73,7 @@ export function createDecorations({ docs, fileTarget, send }) {
     else keys.delete(key);
     if (keys.size) painted.set(id, { target, keys });
     else painted.delete(id);
-    publish({ kind: 'set', ...target, key, version: doc.version, ranges: spans, ...contents.result(), ...hovers.result() });
+    publish({ kind: 'set', ...target, key, version, ranges: spans, ...contents.result(), ...hovers.result() });
   }
 
   return {

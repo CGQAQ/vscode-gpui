@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.593.0
+
+Extensions can mark words and lines in comparisons (in the right side) and in the cells of notebooks, with the same looks as in files. In a comparison their marks stay when the file changes.
+
 ## 0.592.0
 
 Point at something that an extension has marked to read what it says about it. The card can have headings, links, icons and pictures, and links can start commands of the extension.

@@ -39,16 +39,35 @@ exports.activate = context => {
     const at = document.getText().indexOf(name);
     return new Range(document.positionAt(at), document.positionAt(at + name.length));
   };
+  const kind = name => {
+    if (!known.has(name)) known.set(name, window.createTextEditorDecorationType(types[name]));
+    return known.get(name);
+  };
   context.subscriptions.push(commands.registerCommand('looks.show', (...names) => {
     const editor = window.activeTextEditor;
     for (const name of names.length ? names : Object.keys(types)) {
-      if (!known.has(name)) known.set(name, window.createTextEditorDecorationType(types[name]));
       const place = range(editor.document, name);
-      editor.setDecorations(known.get(name), name === 'own' ? [
+      editor.setDecorations(kind(name), name === 'own' ? [
         { range: place, renderOptions: { after: { contentText: ' first' } } },
         { range: range(editor.document, 'other'), renderOptions: { after: { contentText: ' second', color: '#ffa657' } } },
       ] : [place]);
     }
+  }), commands.registerCommand('looks.everywhere', () => {
+    for (const editor of window.visibleTextEditors) {
+      const names = Object.keys(types).filter(name => editor.document.getText().includes(name));
+      for (const name of names) editor.setDecorations(kind(name), [range(editor.document, name)]);
+    }
+  }), commands.registerCommand('looks.texts', () => {
+    window.showInformationMessage(JSON.stringify(window.visibleTextEditors.map(editor => editor.document.getText())));
+  }), commands.registerCommand('looks.many', () => {
+    // A word in each sentence, and a text of its own at the end.
+    const editor = window.activeTextEditor;
+    const places = editor.document.getText().matchAll(/words of.*?ranges/g);
+    const ranges = Array.from(places, ({ index, 0: { length } }) =>
+      [index, index + 5, index + length].map(at => editor.document.positionAt(at)));
+    editor.setDecorations(kind('box'), ranges.map(([start, end]) => new Range(start, end)));
+    editor.setDecorations(kind('own'), ranges.map(([, , end], at) =>
+      ({ range: new Range(end, end), renderOptions: { after: { contentText: `  line ${at + 1}` } } })));
   }), commands.registerCommand('looks.say', () => {
     const editor = window.activeTextEditor;
     const rich = Object.assign(new MarkdownString('', true), { isTrusted: { enabledCommands: ['looks.show'] }, baseUri: file('') });

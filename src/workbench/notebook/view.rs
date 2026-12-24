@@ -1,7 +1,7 @@
 use super::*;
 use crate::workbench::view::{
-    control_layer, cursor_layer, guide_layer, hover_card, lines, notebook_button, pointer,
-    roles::Spoken, selection_layer,
+    control_layer, cursor_layer, decoration_layer, guide_layer, hover_card, lines, notebook_button,
+    pointer, roles::Spoken, selection_layer,
 };
 use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::{
@@ -497,6 +497,12 @@ impl Notebook {
                 })
             },
         };
+        let drawn = app.decorations.drawn(cell.editor.entity_id(), cx);
+        let has_icons = drawn.as_ref().is_some_and(decorations::Drawn::has_icons);
+        let icons = match has_icons {
+            true => decorations::Icons::Beside,
+            false => decorations::Icons::Hidden,
+        };
         let keys = pointer::keys(&app.pointer, &cell.editor, div());
         let keys = app.keys_of(&cell.editor, cx).all(keys);
         let pressed = cell.editor.clone();
@@ -521,6 +527,9 @@ impl Notebook {
                 }))
                 .relative()
                 .size_full()
+                .when(has_icons, |area| {
+                    area.pl(px(metrics.height * decoration_layer::COLUMN))
+                })
                 .child(lines::under(&cell.editor, look, !cursor.is_native()))
                 .child(selection_layer::layer(
                     &cell.editor,
@@ -535,6 +544,10 @@ impl Notebook {
                         follows,
                     },
                 ))
+                .children(
+                    (drawn.clone())
+                        .map(|drawn| decoration_layer::under(&cell.editor, letters.clone(), drawn)),
+                )
                 .child(hover_card::listen(&cell.editor, cx.weak_entity()))
                 .children(
                     (app.control_letters.is_shown(cell.editor.entity_id()))
@@ -566,6 +579,9 @@ impl Notebook {
                 .when(numbers, |area| {
                     area.child(lines::over(&cell.editor, look, letters.clone()))
                 })
+                .children(drawn.map(|drawn| {
+                    decoration_layer::over(&cell.editor, letters.clone(), look, icons, drawn)
+                }))
                 .child(typing::layer(&cell.editor, cx.weak_entity()))
                 .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
                 .children(app.lightbulb_layer(&cell.editor, cx))

@@ -138,6 +138,8 @@ Rest the mouse on a word or a text that an extension has marked to read what it 
 
 Pictures beside the line numbers are in the column for breakpoints, so `editor.glyphMargin` hides them too. If a line has both, the pictures get a column of their own.
 
+Extensions can do the same in the cells of notebooks and in the changed file of a comparison.
+
 Extensions can't hide text of the file, move its letters closer together or show it in another font or size. Pictures from the internet are not loaded.
 
 ## Problems in your code

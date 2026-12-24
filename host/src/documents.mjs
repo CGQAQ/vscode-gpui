@@ -304,7 +304,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   let layout;
   let legacyTextTab;
   let visible = new Map();
-  const decorations = createDecorations({ docs: texts, send, fileTarget: id => fileTarget(id) ?? textTarget(id) });
+  const decorations = createDecorations({ docs: texts, send, target: id => fileTarget(id) ?? textTarget(id) ?? comparisonTarget(id) });
   const formatting = createFormatting({
     ext, docs: texts, active: () => editorKey(active), activate, providers, edit, options, send, request, configuration,
     extensions, update: updateSetting, confirm, setFormatters, languageStatus: languageStatus.service,
@@ -390,6 +390,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   function textTarget(id) {
     const doc = visible.has(id) && !id.startsWith('diff:') && virtualEditor(id);
     return doc ? { path: keyOf(doc.uri) } : undefined;
+  }
+
+  /** The modified side of a comparison. Its version is the one of the comparison. */
+  function comparisonTarget(id) {
+    const diff = visible.has(id) && diffViews.get(id);
+    return diff?.diffVersion == null ? undefined : { path: diff.modified, tabId: diff.id, compared: diff.diffVersion };
   }
 
   function editorDocument(id) {

@@ -4,6 +4,7 @@ mod advanced;
 pub(super) mod cell;
 pub(super) mod colors;
 pub(super) mod commands;
+mod extras;
 mod hiding;
 mod inks;
 mod inline;
@@ -161,6 +162,8 @@ struct State {
     /// The part of the width that the original has, if the user chose it.
     split: Cell<Option<f32>>,
     horizontal: Cell<Pixels>,
+    /// Whether extensions have pictures beside the numbers.
+    icons: Cell<bool>,
     current: Cell<usize>,
     side: Cell<Side>,
     height: Cell<Pixels>,
@@ -301,6 +304,7 @@ impl DiffEditor {
                 width: Cell::new(px(800.)),
                 split: Cell::new(None),
                 horizontal: Cell::new(px(0.)),
+                icons: Cell::new(false),
                 current: Cell::new(0),
                 side: Cell::new(Side::New),
                 height: Cell::new(px(0.)),

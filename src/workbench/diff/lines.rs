@@ -26,6 +26,8 @@ impl State {
         let layout = self.layout();
         let gutter = if hide_line_numbers {
             px(0.)
+        } else if self.icons.get() {
+            model.gutter() + extras::ICONS
         } else {
             model.gutter()
         };
@@ -47,7 +49,7 @@ impl State {
             old_gutter: if options.hide_original_numbers {
                 px(0.)
             } else {
-                gutter
+                gutter.min(model.gutter())
             },
             indicators: options.indicators,
             empty_marks: options.empty_marks,
@@ -90,7 +92,7 @@ impl Lines {
                 return toolbar::moved(state, blocks, (self.version, style), owner, cx);
             }
         };
-        let mut line = style.line(model, i, part, wrapper, self.paint.as_ref());
+        let mut line = style.line(model, i, part, wrapper, self.paint.as_ref(), cx);
         let change = model.change_at(i, layout);
         if let Some(change) = change
             && self.revert

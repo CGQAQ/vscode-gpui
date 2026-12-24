@@ -6,7 +6,7 @@ use crate::workbench::locale::NativeMenu;
 use crate::{
     document::{Document, FileContents},
     host::{self, Problem},
-    workbench::{COMMANDS, Cmd, EditorState, Tab, layers::Spans, menu_key},
+    workbench::{COMMANDS, Cmd, EditorState, Tab, decorations::Drawn, layers::Spans, menu_key},
 };
 use gpui::{
     App, Bounds, Entity, Focusable, HighlightStyle, MouseButton, MouseDownEvent, UnderlineStyle,
@@ -47,6 +47,8 @@ pub(super) struct Marks {
     /// What Find has found, and where it is now.
     pub found: Vec<Range<usize>>,
     pub current: Option<Range<usize>>,
+    /// What extensions draw.
+    pub drawn: Option<Drawn>,
 }
 
 /// One side of a comparison in place of an editor.
@@ -229,9 +231,13 @@ impl DiffEditor {
             0x264f7840,
             0xadd6ff26,
         );
+        let marks = Side::BOTH.map(|side| app.side_marks(self, side, cx));
+        let drawn = marks.iter().filter_map(|marks| marks.drawn.as_ref());
+        let mut kinds = drawn.flat_map(|drawn| drawn.kinds.iter());
+        (self.state.icons).set(kinds.any(|kind| kind.look.gutter.is_some()));
         Paint {
             state: self.state.clone(),
-            marks: Side::BOTH.map(|side| app.side_marks(self, side, cx)),
+            marks,
             theme: cx.theme().highlight_theme.clone(),
             hover: rgba(hover).into(),
             tones: tones(cx),
@@ -355,6 +361,7 @@ impl Workbench {
             return;
         };
         let title = diff.title.clone();
+        let modified = std::path::PathBuf::from(&diff.modified);
         let sources = [diff.state.old.clone(), diff.state.new.clone()];
         let languages =
             [&diff.original, &diff.modified].map(|uri| self.comparison_language(uri).1.to_owned());
@@ -398,6 +405,15 @@ impl Workbench {
                 }
                 _ => diff.follow_change(cx),
             }
+        }
+        let shown = self.tabs.iter().find_map(|tab| match tab {
+            Tab::Diff(diff, _) if diff.version == version => {
+                Some((tab.tab_id(), diff.modified_text()?.editor.clone()))
+            }
+            _ => None,
+        });
+        if let Some((tab_id, editor)) = shown {
+            self.decorations.inherit((&tab_id, &modified), &editor, cx);
         }
     }
 
@@ -526,6 +542,7 @@ impl Workbench {
             focused,
             cursors: if focused { heads.collect() } else { Vec::new() },
             same: self.same_text(diff, side, doc, cx),
+            drawn: self.decorations.drawn(doc.editor.entity_id(), cx),
             ..Default::default()
         };
         let selected = selections.into_iter().map(|(range, _)| range);

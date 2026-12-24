@@ -8,7 +8,10 @@
   "contributes": {
     "commands": [
       { "command": "looks.show", "title": "Show decorations" },
-      { "command": "looks.say", "title": "Show hovers" }
+      { "command": "looks.say", "title": "Show hovers" },
+      { "command": "looks.everywhere", "title": "Decorate all editors" },
+      { "command": "looks.texts", "title": "Show the texts of all editors" },
+      { "command": "looks.many", "title": "Decorate every line" }
     ]
   }
 }

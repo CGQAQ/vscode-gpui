@@ -38,6 +38,26 @@ pub(in crate::workbench) struct Spans {
     reach: Vec<usize>,
 }
 
+/// The change from one text to another, or none if they are the same.
+pub(super) fn between(old: &Rope, new: &Rope) -> Option<Tracked> {
+    let same = |(a, b): &(u8, u8)| a == b;
+    let first = old.bytes().zip(new.bytes()).take_while(same).count();
+    if first == old.len() && first == new.len() {
+        return None;
+    }
+    let most = old.len().min(new.len()) - first;
+    let ends = old
+        .bytes_at(old.len())
+        .reversed()
+        .zip(new.bytes_at(new.len()).reversed());
+    let last = ends.take(most).take_while(same).count();
+    // The same bytes can be parts of different letters.
+    let first = old.floor_char_boundary(first);
+    let end = old.ceil_char_boundary(old.len() - last);
+    let length = new.len() - (old.len() - end) - first;
+    Some(Tracked::new([(first..end, length)]))
+}
+
 impl Spans {
     pub fn new(mut list: Vec<Span>) -> Self {
         list.sort_by_key(|span| span.range.start);

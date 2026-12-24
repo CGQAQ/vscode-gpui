@@ -21,7 +21,7 @@ use selection_layer::{Piece, Rows};
 use std::{ops::Range, sync::Arc};
 
 /// How wide the column for icons is, as a part of the height of a line.
-pub(super) const COLUMN: f32 = 0.8;
+pub(in crate::workbench) const COLUMN: f32 = 0.8;
 
 /// Ranges of one kind that touch each other share one box.
 fn joined(ranges: impl Iterator<Item = Range<usize>>) -> Vec<Range<usize>> {
@@ -283,6 +283,10 @@ fn badges<'a>(
 }
 
 impl Drawn {
+    pub(in crate::workbench) fn has_icons(&self) -> bool {
+        self.kinds.iter().any(|kind| kind.look.gutter.is_some())
+    }
+
     /// Whether a picture is in a line that has a mark of its own already.
     pub(in crate::workbench) fn needs_lane(&self, text: &Rope, marked: &[usize]) -> bool {
         let marked = marked.iter().copied();
@@ -457,8 +461,10 @@ mod tests {
         Drawing {
             whole: false,
             order,
+            light: false,
             look: Rc::new(serde_json::from_value(look).unwrap()),
             spans: Rc::new(Spans::new(ranges.iter().map(span).collect())),
+            own: Rc::from(vec![]),
         }
     }
 

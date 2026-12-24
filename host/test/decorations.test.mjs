@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { launch, project } from './helpers.mjs';
 
 const SOURCE = '😀ab\r\nb\r\nc';
@@ -154,5 +155,31 @@ test('hovers over ranges carry icons, sizes of pictures and the folder of their 
   assert.deepEqual(rich.commands, ['looks.show']);
   assert.match(rich.base, /^file:\/\/\/.*decoration-looks-fixture\/?$/);
   assert.deepEqual(second, { value: '*two*', commands: false });
+  await h.stop();
+});
+
+test('the modified side of a comparison can be decorated', async t => {
+  const { h, doc, next } = await fixture(t, 'decoration-looks-fixture', 'some words');
+  const original = 'memo:/a', modified = pathToFileURL(doc.path + '.new').href;
+  const show = async version => {
+    const text = 'a box\n' + version;
+    const tab = { id: 'review', kind: 'diff', title: 'Review', original, modified, diffVersion: version };
+    h.send({ type: 'diffDocument', tabId: tab.id, original, modified, version, before: 'box', text });
+    h.send({ type: 'tabs', active: 0, tabs: [tab], groups: [{ id: 1, active: 0, indices: [0] }] });
+    // The comparison becomes an editor of extensions a moment later.
+    for (let tries = 0; tries < 50; tries++) {
+      h.command('looks.texts');
+      if ((await h.message())[0] === text) break;
+    }
+    h.command('looks.everywhere');
+  };
+  await show(7);
+  const { key } = await next();
+  const box = { kind: 'set', path: modified, tabId: 'review', compared: 7, key, version: 7, ranges: [[0, 2, 0, 5]] };
+  assert.deepEqual(await next(), box);
+  await show(8);
+  assert.deepEqual(await next(), { ...box, compared: 8, version: 8 });
+  h.send({ type: 'tabs', active: -1, tabs: [], groups: [{ id: 1, active: -1, indices: [] }] });
+  assert.deepEqual(await next(), { kind: 'clear', path: modified, tabId: 'review', compared: 8 });
   await h.stop();
 });

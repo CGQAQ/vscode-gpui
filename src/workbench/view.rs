@@ -15,7 +15,7 @@ mod coverage_view;
 mod crumbs;
 pub(super) mod cursor_layer;
 mod debug;
-mod decoration_layer;
+pub(super) mod decoration_layer;
 pub(super) mod dialog;
 pub(super) mod drop_area;
 mod empty_hint_layer;
