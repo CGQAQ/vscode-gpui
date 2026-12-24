@@ -156,7 +156,9 @@ impl Workbench {
                     Some(Fix::Run(command)) => {
                         term.update(cx, |term, cx| term.run_command(command, true, cx));
                     }
-                    Some(Fix::Open(link)) => crate::external::open(&link, cx),
+                    Some(Fix::Open(link)) => {
+                        self.open_page(&link, sites::From::Elsewhere, false, w, cx);
+                    }
                     None => return,
                 }
                 w.focus(&term.focus_handle(cx), cx);

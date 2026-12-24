@@ -1180,7 +1180,7 @@ A small box in front of a **color** in the text shows how it looks. Rest the mou
 
 **Semantic highlighting** uses language extensions to color identifiers more precisely. Standard token types map to the current theme. Set `"editor.semanticHighlighting.enabled": false` to keep syntax coloring only.
 
-Hold **⌘** on macOS or **Ctrl** on Windows and click an underlined link. Hold **Alt** as well to open its file beside the current editor. You can also place the caret inside a link and choose **Open Link**. Local file URLs support selections such as `#L2,3-L4,5`. Set `"editor.links": false` to hide links. Links to web sites and mail addresses require confirmation before they open in another app.
+Hold **⌘** on macOS or **Ctrl** on Windows and click an underlined link. Hold **Alt** as well to open its file beside the current editor. You can also place the caret inside a link and choose **Open Link**. Local file URLs support selections such as `#L2,3-L4,5`. Set `"editor.links": false` to hide links. Before a link opens a website that you don't trust, the editor asks. See [Links to websites](docs/links.md) for trusted sites and the choice of a browser.
 
 Use **⌘D** to add the next occurrence or **⌘⇧L** to select all occurrences. On Windows use **Ctrl** in place of **⌘**. **Alt+Shift+I** adds cursors to selected line ends. The Selection menu also offers Add Previous Occurrence, Add Cursor Above, Add Cursor Below and Remove Secondary Cursors. These commands compare text like the find box does, and whole words if nothing is selected. A file can have 10,000 cursors. The [guide to selections and the mouse](docs/selecting.md) shows how to change both.
 

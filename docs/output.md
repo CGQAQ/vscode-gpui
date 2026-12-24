@@ -2,7 +2,7 @@
 
 Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**.
 
-Press **Ctrl+Shift+U** to open Output and press it again to close it. The box in the header names the channel. Click it to change to another one. **Code GPUI** has the messages of the app and **Tasks** says how your [tasks](tasks.md) went. The other channels belong to extensions.
+Press **Ctrl+Shift+U** to open Output and press it again to close it. The box in the header names the channel. Click it to change to another one. **Code GPUI** has the messages of the app and **Tasks** says how your [tasks](tasks.md) went. The other channels belong to extensions. **Developer: Show Window Log** goes straight to **Code GPUI**.
 
 The text can be selected and copied but not changed. **Clear Output** in the header empties the channel. It does not change the log file.
 

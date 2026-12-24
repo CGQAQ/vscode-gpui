@@ -31,7 +31,7 @@ test('Toolbar actions use localized short titles and omit unsupported icons', as
   await h.stop();
 });
 
-test('Editor group exists on activation, virtual providers open documents and only HTTPS can request approval', async t => {
+test('Editor group exists on activation, virtual providers open documents and only plain web pages can open', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture);
   h.command('test.groups');
@@ -42,7 +42,7 @@ test('Editor group exists on activation, virtual providers open documents and on
   assert.deepEqual(await h.message(), ['extension document', 'bytes', ['fixture-fs']]);
   for (const url of ['http://example.org/', 'https://secret@example.org/', 'https://example.org/']) {
     h.send({ type: 'command', id: 'test.external', args: [url] });
-    const allowed = url === 'https://example.org/';
+    const allowed = !url.includes('secret');
     if (allowed) {
       const request = await h.next('openExternal');
       assert.equal(request.url, url);

@@ -520,14 +520,19 @@ impl Panel {
         self.native.exclude_overlay(bounds);
     }
 
-    #[cfg(all(windows, feature = "smoke"))]
-    #[allow(dead_code)]
+    /// Whether the page is on the screen. Only Windows can tell.
+    #[allow(dead_code)] // The standalone example has one page only.
     pub fn visible(&self) -> bool {
-        use wry::WebViewExtWindows;
-        let mut visible = Default::default();
-        // SAFETY: Called on the UI thread with a live browser and out-parameter.
-        unsafe { self.browser.controller().IsVisible(&mut visible).unwrap() };
-        visible.as_bool()
+        #[cfg(windows)]
+        {
+            use wry::WebViewExtWindows;
+            let mut visible = Default::default();
+            // SAFETY: Called on the UI thread with a live browser and out-parameter.
+            let asked = unsafe { self.browser.controller().IsVisible(&mut visible) };
+            asked.is_ok() && visible.as_bool()
+        }
+        #[cfg(not(windows))]
+        true
     }
 
     /// Save what the page looks like, which pictures of the window leave out.
@@ -614,6 +619,25 @@ impl Panel {
         };
         self.browser.load_url(&url)?;
         Ok(())
+    }
+
+    /// Show the developer tools of this page in a window of their own.
+    #[allow(dead_code)] // The standalone example has no commands.
+    pub fn open_tools(&self) -> Result<()> {
+        #[cfg(windows)]
+        {
+            use wry::WebViewExtWindows;
+            // SAFETY: The page belongs to the UI thread, which calls this.
+            unsafe {
+                self.browser
+                    .controller()
+                    .CoreWebView2()?
+                    .OpenDevToolsWindow()?;
+            }
+            Ok(())
+        }
+        #[cfg(not(windows))]
+        anyhow::bail!("They are only available on Windows")
     }
 
     /// Load the same page again. It keeps the state that it has saved.

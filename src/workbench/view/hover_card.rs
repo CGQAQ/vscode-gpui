@@ -136,7 +136,7 @@ impl Workbench {
                         .text_color(rgb(look.link))
                         .hover(|s| s.underline())
                         .on_click(cx.listener(move |app, _, w, cx| {
-                            app.open_page(&link, false, w, cx);
+                            app.open_page(&link, sites::From::Elsewhere, false, w, cx);
                         }))
                 })
                 .child(note)

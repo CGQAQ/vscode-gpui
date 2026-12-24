@@ -309,19 +309,7 @@ impl Workbench {
         };
         let page = crate::registry::details::https_link(raw);
         if let Some(url) = page.or_else(|| browsers::local_page(raw)) {
-            let prompt = w.prompt(
-                PromptLevel::Info,
-                "Open this link?",
-                Some(&url),
-                &["Cancel", "Open Link"],
-                cx,
-            );
-            cx.spawn_in(w, async move |app, cx| {
-                if matches!(prompt.await, Ok(1)) {
-                    let _ = app.update_in(cx, |app, w, cx| app.open_page(&url, beside, w, cx));
-                }
-            })
-            .detach();
+            self.open_page(&url, sites::From::Workspace, beside, w, cx);
         } else if let Some((path, range)) = local_target(raw) {
             let placement = host::Placement {
                 column: beside.then_some(-2),

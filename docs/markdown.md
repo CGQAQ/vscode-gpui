@@ -18,7 +18,7 @@ Scroll the editor and the preview scrolls with it, and the other way round. A ba
 
 ## Links and images
 
-A click on a link to a heading scrolls to it. A link to another Markdown file opens in the same preview. Other files open in an editor. A link to a web site asks before it leaves the app.
+A click on a link to a heading scrolls to it. A link to another Markdown file opens in the same preview. Other files open in an editor. A link to a website opens in your browser. If you don't trust the folder, a [question](links.md) comes first.
 
 Images load from the folders of the workspace. If a file is outside of every folder, its images load from its own folder.
 

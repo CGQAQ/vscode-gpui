@@ -58,7 +58,7 @@ fn package_document(
             if let Some(section)=Section::from_link(url){
                 let _ = owner.update(cx,|app,cx|app.extension_section(section,w,cx));
             } else if let Some(url) = web_link(url) {
-                let _ = owner.update(cx, |app, cx| app.open_page(&url, false, w, cx));
+                let _ = owner.update(cx, |app, cx| app.open_page(&url, sites::From::Elsewhere, false, w, cx));
             }
         })
 }
@@ -74,7 +74,7 @@ fn external_link(label: &'static str, url: String, colors: theme::Palette) -> St
         .child(label)
         .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
         .tooltip_show_delay(tip_delay::delay())
-        .on_click(move |_, _, cx| external::open(&url, cx))
+        .on_click(move |_, w, cx| sites::follow(&url, sites::From::Elsewhere, w, cx))
 }
 
 fn action(label: &'static str, colors: theme::Palette) -> Stateful<Div> {

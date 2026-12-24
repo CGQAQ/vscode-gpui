@@ -150,8 +150,8 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
       ext.ExtHostWindow.$onDidChangeWindowActive(active);
     }
   }
-  // A link that the user clicked may be of more kinds than one that an
-  // extension opens. The question is the same.
+  // A link that the user clicked in a file or a page may be of more kinds than
+  // one that an extension opens. Whoever trusts the folder trusts it, too.
   async function openExternal(resource, original, clicked) {
     if (resource.scheme === 'code-gpui') return links.open(resource);
     const schemes = clicked ? ['https', 'http', 'mailto'] : ['https', 'http'];
@@ -159,9 +159,6 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
     const url = original || URI.revive(resource).toString();
     const target = URL.parse(url);
     if (target?.protocol !== resource.scheme + ':' || target.username || target.password) return false;
-    // A server that somebody works on has no certificate.
-    const local = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(target.hostname);
-    if (!clicked && target.protocol !== 'https:' && !local) return false;
     return (await request({ type: 'openExternal', url, clicked })).ok;
   }
   return {

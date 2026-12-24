@@ -124,7 +124,7 @@ Links to web pages open in your browser. The editor can show pages in a [browser
 }
 ```
 
-The editor asks you before it opens a link of a file or of an extension.
+Before a page opens in your browser, the editor [asks if you trust the site](links.md).
 
 ## Auto Attach
 

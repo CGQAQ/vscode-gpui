@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.492.0
+
+Before a link opens a website, Code GPUI shows the address and asks as VS Code does: open it, copy the address, or trust the site.
+
+Trusted sites open at once. **Manage Trusted Domains** opens their list, with rules for domains, ports, paths and wildcards.
+
+Links in files, notebooks and pages of extensions open without a question if you trust the folder. `workbench.trustedDomains.promptInTrustedWorkspace` brings the question back.
+
+**Developer: Open URL** opens an address that you type and remembers the last one.
+
+**Developer: Show Window Log** shows the log of the window in Output.
+
+Extensions can open `http` pages, too. Before, only `https` pages and pages of this computer worked.
+
 ## 0.491.0
 
 Text in a separate window now has the semantic colors and inlay hints of extensions, underlined links and marks beside changed lines.

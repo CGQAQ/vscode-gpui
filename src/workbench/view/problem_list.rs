@@ -228,7 +228,7 @@ impl Workbench {
             .tooltip_show_delay(tip_delay::delay())
             .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
-                app.open_page(&url, false, w, cx);
+                app.open_page(&url, sites::From::Elsewhere, false, w, cx);
             }))
             .child(text)
             .into_any_element()

@@ -115,8 +115,9 @@ impl Workbench {
                         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
                         .on_link_click(move |url, _, w, cx| {
                             if let Some(url) = web_link(url) {
-                                let _ =
-                                    owner.update(cx, |app, cx| app.open_page(&url, false, w, cx));
+                                let _ = owner.update(cx, |app, cx| {
+                                    app.open_page(&url, sites::From::Elsewhere, false, w, cx)
+                                });
                             }
                         }),
                 )

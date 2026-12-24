@@ -161,11 +161,8 @@ impl Workbench {
         };
         match target {
             Target::Web(url) => {
-                if browsers::tab_link(&self.settings, url).is_some() {
-                    self.open_page(url, false, w, cx);
-                } else if let Some(answer) = ask_for_page(url, false, w, cx) {
-                    answer.detach();
-                }
+                let url = url.clone();
+                self.open_page(&url, sites::From::Workspace, false, w, cx);
             }
             Target::File(name, place) => {
                 let folder = book.path.as_deref().and_then(Path::parent);
@@ -215,30 +212,20 @@ impl Workbench {
     }
 }
 
-/// Outputs can come from anywhere, so the user sees the address first.
-pub(super) fn ask_for_page(
-    url: &str,
-    here: bool,
-    w: &mut Window,
-    cx: &mut Context<Workbench>,
-) -> Option<Task<()>> {
-    let url = url::Url::parse(url).ok().filter(|url| {
-        matches!(url.scheme(), "http" | "https")
-            && url.username().is_empty()
-            && url.password().is_none()
-    });
-    let url = String::from(url?);
-    let question = match here {
-        true => "Open this link in a browser tab?",
-        false => "Open this link in your browser?",
-    };
+/// A page can send a link without a click, so the user sees the address before
+/// it opens here. The way out of the app has a question of its own.
+pub(super) fn ask_for_tab(url: &str, w: &mut Window, cx: &mut Context<Workbench>) -> Task<()> {
+    let url = url.to_owned();
+    let question = "Open this link in a browser tab?";
     let answers = ["Cancel", "Open Link"];
     let answer = w.prompt(gpui::PromptLevel::Info, question, Some(&url), &answers, cx);
-    Some(cx.spawn_in(w, async move |app, cx| {
+    cx.spawn_in(w, async move |app, cx| {
         if matches!(answer.await, Ok(1)) {
-            let _ = app.update_in(cx, |app, w, cx| app.open_page(&url, false, w, cx));
+            let _ = app.update_in(cx, |app, w, cx| {
+                app.open_page(&url, sites::From::Workspace, false, w, cx);
+            });
         }
-    }))
+    })
 }
 
 #[cfg(test)]

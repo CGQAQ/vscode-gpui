@@ -508,6 +508,7 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.browser.maxHistoryEntries'] = 200;
   defaults['workbench.browser.newTabPlacement'] = 'activeGroup';
   defaults['workbench.externalUriOpeners'] = {};
+  defaults['workbench.trustedDomains.promptInTrustedWorkspace'] = false;
   defaults['workbench.reduceMotion'] = 'auto';
   defaults['workbench.editor.openPositioning'] = 'right';
   Object.assign(defaults, {

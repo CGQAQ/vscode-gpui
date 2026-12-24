@@ -150,7 +150,9 @@ impl Workbench {
                 self.show_in_tree(&path, true);
                 w.focus(&self.explorer.focus, cx);
             }
-            Target::Address(link) => self.open_page(&link, false, w, cx),
+            Target::Address(link) => {
+                self.open_page(&link, sites::From::Elsewhere, false, w, cx);
+            }
             Target::Anchor(link) => self.open_hidden(id, link, w, cx),
             Target::Word(text, line) => self.open_word(id, &text, &line, w, cx),
         }
@@ -227,7 +229,11 @@ impl Workbench {
 
     fn open_allowed(&mut self, id: Id, link: String, w: &mut Window, cx: &mut Context<Self>) {
         if !link.starts_with("file:") {
-            return self.open_page(&link, false, w, cx);
+            // The user has allowed the other kinds of links before.
+            return match url::Url::parse(&link) {
+                Ok(url) if !matches!(url.scheme(), "http" | "https") => self.leave_for(&url, cx),
+                _ => self.open_page(&link, sites::From::Elsewhere, false, w, cx),
+            };
         }
         match Target::of_address(&link) {
             Some(target) => self.open_link_target(id, target, w, cx),

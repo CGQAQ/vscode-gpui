@@ -355,9 +355,18 @@ impl Workbench {
             return self.explorer.shown.push(url.into());
         }
         self.media.asks = true;
+        if !url.starts_with("mailto:") {
+            let opening = self.visit(&url, sites::From::Elsewhere, w, cx);
+            cx.spawn(async move |app, cx| {
+                opening.await;
+                let _ = app.update(cx, |app, _| app.media.asks = false);
+            })
+            .detach();
+            return;
+        }
         let answer = w.prompt(
             PromptLevel::Info,
-            "Do you want Code GPUI to open the external website?",
+            "Do you want Code GPUI to open this address?",
             Some(&url),
             &["Open", "Copy", "Cancel"],
             cx,

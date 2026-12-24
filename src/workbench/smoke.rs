@@ -666,6 +666,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = accounts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SITES_PROBE").is_some() {
+        let launch = sites_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_MENU_KEY_PROBE").is_some() {
         let launch = menu_key_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1987,6 +1991,8 @@ mod markdown_preview_probe;
 mod menu_key_probe;
 #[path = "smoke/merge_editor.rs"]
 mod merge_editor_probe;
+#[path = "smoke/sites.rs"]
+mod sites_probe;
 pub(super) use menu_key_probe::keeps as keeps_menu;
 #[path = "smoke/interactive.rs"]
 mod interactive_probe;
@@ -2554,6 +2560,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_ACCOUNTS_PROBE").is_some() {
         accounts_probe::exercise(handle, &view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SITES_PROBE").is_some() {
+        sites_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_MENU_KEY_PROBE").is_some() {

@@ -543,6 +543,7 @@ impl Workbench {
     pub(super) fn open_page(
         &mut self,
         url: &str,
+        from: sites::From,
         beside: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -552,17 +553,7 @@ impl Workbench {
                 self.message("error", error.to_string(), cx);
             }
         } else {
-            self.open_outside(url, cx);
-        }
-    }
-
-    /// Use the browser of the system.
-    fn open_outside(&mut self, url: &str, cx: &mut Context<Self>) {
-        if services::smoke_test() {
-            // A desktop check must not start a real browser.
-            self.message("info", format!("Open link: {url}"), cx);
-        } else {
-            external::open(url, cx);
+            self.visit(url, from, w, cx).detach();
         }
     }
 

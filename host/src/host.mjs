@@ -21,6 +21,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createShare, shareCommand } from './share.mjs';
 import { createProfiles } from './profiles.mjs';
 import { createUriOpeners } from './uri-openers.mjs';
+import { createOpenUrl, openUrl } from './open-url.mjs';
 import { createEditorInsets } from './editor-insets.mjs';
 import { createSearch } from './search/index.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
@@ -266,6 +267,12 @@ const power = createPower({
     && init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('environmentPower')),
 });
 const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log });
+const typedUrl = createOpenUrl({ ui, send, file: join(dataDir, 'state', init.workspace.id, 'last-url.json'), open(uri, original) {
+  if (uri.scheme === 'mailto') return ui.openExternal(uri, original, true);
+  if (!['http', 'https'].includes(uri.scheme)) return execute('vscode.open', [uri]);
+  return openers.open(uri, original, { allowContributedOpeners: true });
+} });
+builtinCommands.push(...typedUrl.contributions);
 const editorInsets = createEditorInsets({ docs, ext, request, send, workspace: init.workspace, extensions: init.extensions.allExtensions });
 const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const pageMenus = createPageMenus({ panels: ui.panels, menus, send, dispatch, execute });
@@ -488,6 +495,7 @@ async function execute(id, args = [], current) {
   if (profiles.commands.has(id)) return profiles.commands.get(id)();
   if (id === semanticCommand && semantic.commands.length) return semantic.run();
   if (id === compareEmbeddings && embeddings.contributions.length) return embeddings.compare();
+  if (id === openUrl) return typedUrl.run();
   if (id === searchRelated && related.contributions.length) return related.search();
   if (notebooks.commands.has(id)) return notebooks.commands.get(id)(...args);
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
@@ -745,7 +753,7 @@ const services = {
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
-      ...accounts.commands.keys(),
+      ...accounts.commands.keys(), openUrl,
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,

@@ -340,7 +340,7 @@ impl Workbench {
             HISTORY => self.list_history(w, cx),
             OUTSIDE if page.url != BLANK => {
                 let url = page.url.clone();
-                self.open_outside(&url, cx);
+                self.visit(&url, sites::From::Elsewhere, w, cx).detach();
             }
             _ => {}
         }

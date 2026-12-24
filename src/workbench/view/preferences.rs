@@ -3472,6 +3472,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         })
         .chain(file_settings::preferences())
         .chain(frame::border::preferences())
+        .chain(sites::preferences())
         .chain(terminals::profiles::preferences())
         .chain(terminals::preferences::preferences())
         .chain(fonts::preferences())

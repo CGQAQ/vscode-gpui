@@ -172,6 +172,7 @@ impl Workbench {
                     .is_some_and(|extension| self.release_available(id, &extension)))
             || id == new_file::CREATE
             || accounts::handles(id)
+            || (id == sites::TOOLS && !cfg!(windows))
             || self.window_command_hidden(id)
             || id == view::tab_strip::KEEP
             || (editor_types::handles(id) && !self.editor_type_available())

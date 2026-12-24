@@ -124,7 +124,7 @@ impl Workbench {
         let result = match act {
             Act::Open { url, behind } => self.open_beside_page(ix, url, *behind, w, cx),
             Act::Outside(url) if may_leave(url) => {
-                self.open_outside(url, cx);
+                self.visit(url, sites::From::Elsewhere, w, cx).detach();
                 Ok(())
             }
             Act::Outside(_) => Err(anyhow::anyhow!("Only web pages open in another browser.")),

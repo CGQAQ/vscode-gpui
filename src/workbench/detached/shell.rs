@@ -66,6 +66,7 @@ impl Shell {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        sites::settle(owner.clone(), w, cx);
         let weak = cx.weak_entity();
         w.on_window_should_close(cx, move |_, cx| {
             weak.update(cx, |view, cx| view.close(cx)).unwrap_or(true)

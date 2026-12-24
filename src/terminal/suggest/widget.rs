@@ -6,7 +6,7 @@ use crate::{
     theme::{self, Marks as _},
     workbench::{
         completions::layout::{self, Frame, List as Place, Panel, Placed},
-        icons,
+        icons, sites,
         suggestion_edges::{OUTER, cursor, strips},
     },
 };
@@ -485,9 +485,9 @@ impl Terminal {
                     })
                     .link(move |link, _| https_link(&link.url).map(|url| link.clone().url(url)))
                     .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
-                    .on_link_click(|url, _, _, cx| {
+                    .on_link_click(|url, _, w, cx| {
                         if let Some(url) = https_link(url) {
-                            crate::external::open(&url, cx);
+                            sites::follow(&url, sites::From::Elsewhere, w, cx);
                         }
                     }),
             )

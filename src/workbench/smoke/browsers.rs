@@ -309,7 +309,9 @@ pub(super) async fn exercise(
     let page = format!("{base}/second");
     let follow = |cx: &mut AsyncApp, url: &str| {
         view.downgrade()
-            .update_in(cx, |app, w, cx| app.open_page(url, false, w, cx))
+            .update_in(cx, |app, w, cx| {
+                app.open_page(url, sites::From::User, false, w, cx)
+            })
             .unwrap();
     };
     follow(cx, &page);

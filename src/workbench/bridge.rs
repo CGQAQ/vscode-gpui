@@ -726,20 +726,8 @@ impl Workbench {
                 url,
                 clicked,
             } => {
-                let link = match clicked {
-                    true => hovers::rules::page(&url),
-                    false => (crate::registry::details::https_link(&url))
-                        .or_else(|| browsers::local_page(&url)),
-                };
-                let Some(url) = link else {
-                    self.reply(request_id, false, json!(false));
-                    return Ok(());
-                };
                 #[cfg(feature = "smoke")]
-                if std::env::args_os()
-                    .nth(1)
-                    .is_some_and(|arg| arg == "--smoke-test")
-                {
+                if services::smoke_test() && cx.try_global::<smoke::MessageProbe>().is_none() {
                     self.reply(request_id, false, json!(false));
                     return Ok(());
                 }
@@ -747,23 +735,15 @@ impl Workbench {
                     return Ok(());
                 };
                 let sender = host.sender.clone();
-                let prompt = window.prompt(
-                    PromptLevel::Warning,
-                    match clicked {
-                        true => "Open this link outside of the app?",
-                        false => "Allow an extension to open your browser?",
-                    },
-                    Some(&url),
-                    &["Cancel", "Open Link"],
-                    cx,
-                );
-                cx.spawn_in(window, async move |_, cx| {
-                    let allowed = matches!(prompt.await, Ok(1));
-                    if allowed {
-                        let _ = cx.update(|_, cx| external::open(&url, cx));
-                    }
+                let from = match clicked {
+                    true => sites::From::Workspace,
+                    false => sites::From::Elsewhere,
+                };
+                let opening = self.visit(&url, from, window, cx);
+                cx.spawn_in(window, async move |_, _| {
+                    let opened = opening.await;
                     let _ = sender.send(
-                        json!({"type":"result","requestId":request_id,"ok":allowed,"value":allowed}),
+                        json!({"type":"result","requestId":request_id,"ok":opened,"value":opened}),
                     );
                 })
                 .detach();

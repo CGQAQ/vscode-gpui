@@ -162,6 +162,7 @@ mod shell_command;
 pub(crate) mod shifted;
 mod signals;
 mod signatures;
+pub(crate) mod sites;
 mod smart_select;
 #[cfg(feature = "smoke")]
 pub(crate) mod smoke;
@@ -4687,6 +4688,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (details::find::CLOSE, "Close Find in Extension Page", ""),
     (page_reload::RELOAD, "Developer: Reload Webviews", ""),
+    (sites::TOOLS, "Developer: Open Webview Developer Tools", ""),
+    (sites::MANAGE, "Manage Trusted Domains", ""),
+    (sites::LOG, "Developer: Show Window Log", ""),
     ("editor.action.scrollUpHover", "Scroll Up Hover", ""),
     ("editor.action.scrollDownHover", "Scroll Down Hover", ""),
     ("editor.action.scrollLeftHover", "Scroll Left Hover", ""),
@@ -6083,6 +6087,7 @@ impl Workbench {
         })
         .detach();
         let weak = cx.weak_entity();
+        sites::settle(weak.clone(), window, cx);
         let id = cx.entity_id().as_u64();
         cx.on_release(move |app, cx| {
             app.detached.release(cx);
@@ -6948,6 +6953,7 @@ impl Workbench {
             menu_key::SHOW => self.show_text_menu(window, cx),
             id if details::find::handles(id) => self.find_in_details(id, window, cx),
             page_reload::RELOAD => self.reload_pages(cx),
+            id if sites::handles(id) => self.site_command(id, window, cx),
             "codeAction" => {
                 self.code_action(code_actions::FIX, &Value::Null, cx);
             }

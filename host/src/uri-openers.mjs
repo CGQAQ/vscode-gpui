@@ -119,10 +119,10 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
       const items = choices.map(({ opener, target }, handle) => ({
         handle, label: opener.label, description: opener.owner, detail: target?.toString(),
       }));
-      if (uri.scheme === 'https') items.push({ handle: choices.length, label: 'Open in Default Browser' });
+      items.push({ handle: choices.length, label: 'Open in Default Browser' });
       const reply = await request({ type: 'pick', title: 'Open Link', placeholder: url, items }, token);
       if (!reply.ok || token.isCancellationRequested || !Number.isSafeInteger(reply.value)) return false;
-      if (uri.scheme === 'https' && reply.value === choices.length) return fallback();
+      if (reply.value === choices.length) return fallback();
       const choice = choices[reply.value];
       if (!choice || openers.get(choice.opener.id) !== choice.opener) return false;
       if (choice.opener.id === tabs) return await openTab();

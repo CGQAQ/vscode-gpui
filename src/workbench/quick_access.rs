@@ -567,7 +567,7 @@ impl Workbench {
                 let range = Some((item.symbol.start, item.symbol.end));
                 self.open_chosen(&item.path, range, how, w, cx);
             }
-            Row::Link(link) => self.open_page(&link, false, w, cx),
+            Row::Link(link) => self.open_page(&link, sites::From::User, false, w, cx),
             Row::Line(at) => {
                 if !self.reveal_modified(at, cx) {
                     self.jump(at, at, cx);

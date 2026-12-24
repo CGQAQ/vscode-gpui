@@ -10,7 +10,7 @@ The list starts as a tree of files. Each file shows its folder and the number of
 
 Click **View as Table** for one row per problem. Click a column to sort by it, click it again to turn the order around, and a third time for the usual order. A window remembers what you choose. `problems.defaultViewMode` decides how a new workspace starts.
 
-A click opens a problem in a preview tab and leaves the keyboard in the list. A double-click keeps the tab open and goes to the editor. An underlined code opens a web page about the problem.
+A click opens a problem in a preview tab and leaves the keyboard in the list. A double-click keeps the tab open and goes to the editor. An underlined code opens a web page about the problem, after a [question](links.md) if you don't trust the site.
 
 | Key in the list | Action |
 | --- | --- |

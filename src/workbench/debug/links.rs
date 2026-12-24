@@ -131,18 +131,11 @@ impl Workbench {
             Target::File(path, place) => {
                 self.open_file(path, *place, window, cx);
             }
-            // Anyone can write an address into a text, so the user sees it first.
+            // Anyone can write an address into a text.
             Target::Web(url) => {
-                let answers = ["Cancel", "Open Link"];
-                let question = "Open this link in your browser?";
-                let answer = window.prompt(PromptLevel::Info, question, Some(url), &answers, cx);
-                let url = url.clone();
-                cx.spawn(async move |_, cx| {
-                    if matches!(answer.await, Ok(1)) {
-                        cx.update(|cx| crate::external::open(&url, cx));
-                    }
-                })
-                .detach();
+                // One for this computer can have a tab here.
+                let from = sites::From::Elsewhere;
+                self.open_page(url, from, false, window, cx);
             }
         }
     }

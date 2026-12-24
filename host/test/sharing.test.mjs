@@ -131,10 +131,13 @@ test('external URI priorities, explicit opener, virtual target, default HTTPS ap
   external('https://secret@example.org/');
   assert.equal(await h.message(), false);
   external('http://example.org/', false);
+  const plain = await h.next('openExternal');
+  assert.deepEqual([plain.url, plain.clicked], ['http://example.org/', undefined]);
+  h.result(plain, false, false);
   assert.equal(await h.message(), false);
   external('http://example.org/');
   const http = await h.next('pick');
-  assert.deepEqual(http.items.map(i => i.label), ['Open main']);
+  assert.deepEqual(http.items.map(i => i.label), ['Open main', 'Open in Default Browser']);
   h.result(http, 0);
   assert.equal((await h.message()).column, -1);
   assert.equal(await h.message(), true);

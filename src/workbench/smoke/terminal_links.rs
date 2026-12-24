@@ -89,6 +89,10 @@ pub(super) async fn exercise(
             .unwrap();
         draw(cx, "");
     };
+    cx.update(answers::install);
+    let agree = |cx: &mut AsyncApp| {
+        cx.update(|cx| answers::expect(cx, sites::QUESTION, "Open"));
+    };
     view.update(cx, |app, cx| {
         app.bottom_height = 330.;
         cx.notify();
@@ -207,22 +211,18 @@ pub(super) async fn exercise(
     wait_for!(|_: &Workbench, cx: &App| shown(cx));
     hover(cx, "behind", Modifiers::none());
     assert!(!cx.update(|cx| shown(cx)));
+    agree(cx);
     click(cx, "https://example").await;
     let page = "Open link: https://example.com/a?b=c";
-    assert_eq!(
-        view.read_with(cx, |app, _| toast(app)).as_deref(),
-        Some(page)
-    );
+    wait_for!(|app: &Workbench, _: &App| toast(app).as_deref() == Some(page));
     hover(cx, "behind", Modifiers::none());
     assert_eq!(cx.update(|cx| link(cx)), hint("https://example.com/hidden"));
     wait_for!(|_: &Workbench, cx: &App| shown(cx));
     draw(cx, "terminal-links-hidden");
+    agree(cx);
     click(cx, "behind").await;
     let page = "Open link: https://example.com/hidden";
-    assert_eq!(
-        view.read_with(cx, |app, _| toast(app)).as_deref(),
-        Some(page)
-    );
+    wait_for!(|app: &Workbench, _: &App| toast(app).as_deref() == Some(page));
     click(cx, "strange").await;
     let question = view.read_with(cx, |app, _| toast(app)).unwrap();
     assert!(question.ends_with("allow opening links with the scheme foo?"));

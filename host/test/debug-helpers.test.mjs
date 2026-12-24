@@ -53,7 +53,7 @@ test('another configuration starts when a debugged server is ready', async t => 
   await h.stop();
 });
 
-test('the page of a server can open in a tab, and other addresses without a certificate stay closed', async t => {
+test('the page of a server can open in a tab, and other addresses go to the browser', async t => {
   const local = await debug(t, { action: 'openIntegratedBrowser' });
   local.print('Now listening on: http://127.0.0.1:4123/\n');
   const tab = await local.h.next('browserTab');
@@ -63,9 +63,9 @@ test('the page of a server can open in a tab, and other addresses without a cert
 
   const other = await debug(t, { pattern: 'listening on (.*)', uriFormat: '%s' });
   other.print('listening on http://example.com/\n');
-  other.print('done\n');
-  await other.until(update => update.kind === 'output' && update.text.includes('done'));
-  assert.ok(!other.h.pendingTypes().includes('openExternal'));
+  const page = await other.h.next('openExternal');
+  assert.deepEqual([page.url, page.clicked], ['http://example.com/', undefined]);
+  other.h.result(page, false, false);
   await other.h.stop();
 });
 
