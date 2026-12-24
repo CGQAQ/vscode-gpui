@@ -335,7 +335,7 @@ impl Update {
 
     // Called after the UI has rechecked trust, editor contents and selection.
     pub(in crate::workbench) fn publish(self) -> Result<Option<(FileContents, FileContents)>> {
-        self.publish_with(|lock, index| Ok(lock.persist(index)?))
+        self.publish_with(|lock, index| Ok(crate::long_path::move_to(lock, index)?))
     }
 
     fn publish_with(
@@ -371,7 +371,7 @@ impl Update {
                 STALE
             );
             let new_stamp = Stamp::new(&temp.as_file().metadata()?);
-            temp.persist(path)?;
+            crate::long_path::persist(temp, path)?;
             // For merge results, publish the locked index only after replacing
             // the file. Restore the reviewed working copy if publication fails,
             // unless another writer has already taken over the path.
@@ -384,8 +384,7 @@ impl Update {
                         && fs::read(path)? == new.as_bytes(),
                     "Result saved but not staged. The file changed during completion."
                 );
-                rollback
-                    .persist(path)
+                crate::long_path::persist(rollback, path)
                     .context("Result saved but not staged. Could not restore the conflict file.")?;
                 return Err(error);
             }

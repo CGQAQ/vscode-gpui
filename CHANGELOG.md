@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.485.0
+
+Files whose path is longer than 260 letters work on Windows. Before, they could not be saved, and the Explorer could not create, rename or move them.
+
+Extensions of a project in a deep folder can be updated. Before, this failed with "Cannot save prior VSIX".
+
 ## 0.484.0
 
 Fixed: the editor closed by itself when a text got shorter just before the light bulb looked at the cursor, such as after **Undo** or **Format Document**.

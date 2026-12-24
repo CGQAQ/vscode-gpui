@@ -30,7 +30,7 @@ fn set_pin(dir: &Path, id: &str, pinned: bool) -> anyhow::Result<Pins> {
     }
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(file.as_file_mut(), &pins)?;
-    file.persist(dir.join(PINS))?;
+    crate::long_path::persist(file, dir.join(PINS))?;
     Ok(pins)
 }
 

@@ -490,7 +490,7 @@ impl Store {
             } else {
                 let mut temp = NamedTempFile::new_in(&self.dir)?;
                 temp.write_all(data.as_bytes())?;
-                temp.persist_noclobber(&file)?;
+                crate::long_path::persist_new(temp, &file)?;
                 // Until the index is published, roll back any new snapshots
                 // on error. A repaired blob is already owned by the old index.
                 if !previous.iter().any(|entry| entry.blob() == blob) {
@@ -742,7 +742,7 @@ impl Store {
         if review.exists() {
             document::replace(output, path)?;
         } else {
-            output.persist_noclobber(path)?;
+            crate::long_path::persist_new(output, path)?;
         }
         Ok(document::FileContents::from_disk(
             saved,

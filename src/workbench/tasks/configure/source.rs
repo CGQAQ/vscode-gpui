@@ -198,9 +198,9 @@ impl Source {
             .context("Cannot read new configuration timestamp")?;
         self.check_disk()?;
         if self.existing() {
-            temp.persist(&target.path)?;
+            crate::long_path::persist(temp, &target.path)?;
         } else {
-            temp.persist_noclobber(&target.path)?;
+            crate::long_path::persist_new(temp, &target.path)?;
         }
         Ok(stamp)
     }

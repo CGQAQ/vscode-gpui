@@ -290,7 +290,7 @@ impl Store {
         ensure!(bytes.len() <= MAX_BYTES, "The window list is too large");
         let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
         std::io::Write::write_all(file.as_file_mut(), &bytes)?;
-        file.persist(path)?;
+        crate::long_path::persist(file, path)?;
         Ok(())
     }
 }

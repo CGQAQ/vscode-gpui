@@ -33,7 +33,7 @@ pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
 // Save As and native dialogs can also return paths that do not exist yet.
 pub fn normalize(path: PathBuf) -> PathBuf {
     #[cfg(windows)]
-    if let Some(name) = dunce::simplified(&path).to_str()
+    if let Some(name) = crate::long_path::simplified(&path).to_str()
         && name.as_bytes().get(1) == Some(&b':')
     {
         let mut name = name.to_owned();

@@ -211,9 +211,9 @@ impl Local {
             STALE
         );
         if self.destination.is_some() {
-            temp.persist(path)?;
+            crate::long_path::persist(temp, path)?;
         } else {
-            temp.persist_noclobber(path)?;
+            crate::long_path::persist_new(temp, path)?;
         }
         Ok((self.destination.as_ref().map(|s| s.file.clone()), saved))
     }

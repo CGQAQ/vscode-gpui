@@ -5,6 +5,7 @@ mod external;
 mod host;
 mod installed;
 mod jsonc;
+mod long_path;
 mod pattern;
 mod processes;
 mod profile_lock;

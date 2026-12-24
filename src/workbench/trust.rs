@@ -26,7 +26,7 @@ fn record(path: &Path, choice: bool) -> Result<()> {
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
     file.write_all(if choice { GRANTED } else { RESTRICTED })?;
     file.as_file().sync_all()?;
-    file.persist(path)?;
+    crate::long_path::persist(file, path)?;
     Ok(())
 }
 

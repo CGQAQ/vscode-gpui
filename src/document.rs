@@ -517,7 +517,7 @@ pub fn replace(mut file: tempfile::NamedTempFile, path: &Path) -> std::io::Resul
     let is_busy = |code| cfg!(windows) && matches!(code, Some(5 | 32 | 33));
     let until = Instant::now() + Duration::from_secs(1);
     loop {
-        match file.persist(path) {
+        match crate::long_path::persist(file, path) {
             Ok(_) => return Ok(()),
             Err(failed)
                 if is_busy(failed.error.raw_os_error())
@@ -582,7 +582,7 @@ pub fn save_with_format(
         }
         replace(file, path)?;
     } else {
-        file.persist_noclobber(path)?;
+        crate::long_path::persist_new(file, path)?;
     }
     let mut result = FileContents::from_disk(raw, format.encoding, stamp);
     // A file with one line cannot encode which EOL to use for future edits.
@@ -672,6 +672,19 @@ mod tests {
         let start = Instant::now();
         assert!(replace(tempfile::NamedTempFile::new_in(dir.path())?, dir.path()).is_err());
         assert!(start.elapsed() < Duration::from_millis(900));
+        Ok(())
+    }
+
+    #[test]
+    fn saves_files_with_long_paths() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("d".repeat(120)).join("e".repeat(120));
+        fs::create_dir_all(&dir)?;
+        let path = dir.join(format!("{}.txt", "n".repeat(90)));
+        let first = save(&path, "one", &Default::default(), true)?;
+        save(&path, "two", &first, false)?;
+        assert_eq!(read(&path)?.text, "two");
+        assert!(save(&path, "three", &first, false).is_err());
         Ok(())
     }
 

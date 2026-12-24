@@ -2,6 +2,9 @@
 //! Exercise WKWebView or WebView2 in a hidden window, without an extension host.
 
 #[cfg(any(target_os = "macos", windows))]
+#[allow(dead_code)]
+#[path = "../src/long_path.rs"]
+mod long_path;
 #[path = "../src/webview.rs"]
 mod webview;
 

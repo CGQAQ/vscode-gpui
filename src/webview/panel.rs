@@ -581,7 +581,7 @@ fn module_root(root: &Path, src: &str) -> Option<PathBuf> {
     // symlink must not redirect a deferred getRenderer() grant elsewhere.
     let canonical = root.canonicalize().ok()?;
     #[cfg(windows)]
-    let unchanged = dunce::simplified(&canonical)
+    let unchanged = crate::long_path::simplified(&canonical)
         .as_os_str()
         .eq_ignore_ascii_case(root.as_os_str());
     #[cfg(not(windows))]

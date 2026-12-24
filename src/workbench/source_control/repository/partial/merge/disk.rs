@@ -178,7 +178,7 @@ pub(in super::super) fn publish_creation(
     let path = &update.review.change.path;
     let (temp, result) = update.replacement.context(STALE)?;
     let after = Stamp::new(&temp.as_file().metadata()?).context(STALE)?;
-    temp.persist_noclobber(path)?;
+    crate::long_path::persist_new(temp, path)?;
     if let Err(error) = commit(update.lock, update.index) {
         ensure!(
             stamp(path)? == after && fs::read(path)? == result.as_bytes(),
@@ -226,7 +226,9 @@ pub(in super::super) fn publish_delete(
         commit(update.lock, update.index)
     };
     if let Err(error) = publish() {
-        if let Err(failure) = backup.persist_noclobber(path) {
+        if let Err(mut failure) = crate::long_path::move_to_new(backup, path) {
+            // The same file under a long name does not know this yet.
+            failure.path.disable_cleanup(true);
             bail!(
                 "Deletion not staged. Could not restore the file. Recover it from {}",
                 failure.path.display()

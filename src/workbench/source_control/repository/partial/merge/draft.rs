@@ -42,9 +42,9 @@ impl MergeReview {
         check_temp(&draft.temp, &draft.text, &draft.permissions)?;
         let after = Stamp::new(&draft.temp.as_file().metadata()?);
         if snap.disk.is_some() {
-            draft.temp.persist(self.path())?;
+            crate::long_path::persist(draft.temp, self.path())?;
         } else {
-            draft.temp.persist_noclobber(self.path())?;
+            crate::long_path::persist_new(draft.temp, self.path())?;
         }
         Ok((
             FileContents::from_disk(self.disk.clone(), Encoding::Utf8, snap.disk),

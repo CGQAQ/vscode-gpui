@@ -201,8 +201,7 @@ impl History {
         let mut written = Vec::new();
         let save = (|| -> Result<()> {
             for (path, file) in staged {
-                file.persist_noclobber(&path)
-                    .context("Cannot save prior VSIX")?;
+                crate::long_path::persist_new(file, &path).context("Cannot save prior VSIX")?;
                 written.push(path);
             }
             crate::document::replace(index, &cache.join("index.json"))?;

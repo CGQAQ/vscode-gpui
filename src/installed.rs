@@ -187,16 +187,14 @@ pub(super) fn inspect(file: NamedTempFile) -> Result<Staged> {
 impl Staged {
     /// Keep the package as a file that somebody asked for.
     pub fn save(self, path: &Path) -> Result<()> {
-        self.file
-            .persist_noclobber(path)
+        crate::long_path::persist_new(self.file, path)
             .with_context(|| format!("Cannot save {}", path.display()))?;
         Ok(())
     }
 
     pub fn install(self) -> Result<PathBuf> {
         let path = self.file.path().with_file_name(format!("{}.vsix", self.id));
-        self.file
-            .persist_noclobber(&path)
+        crate::long_path::persist_new(self.file, &path)
             .context("Cannot install VSIX. The installed copy may have changed.")?;
         Ok(path)
     }

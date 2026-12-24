@@ -1,4 +1,5 @@
 use super::{Path, PathBuf, Result, ensure, validate_name};
+use crate::long_path::{simplified, unlimited};
 use anyhow::Context;
 use std::{
     fs::{self, File},
@@ -98,7 +99,7 @@ fn directory(root: &Path, parent: &Path) -> Result<Vec<File>> {
     // of a protected directory, even when it predates the workspace root.
     let actual = parent.canonicalize()?;
     ensure!(
-        dunce::simplified(&actual) == dunce::simplified(parent),
+        simplified(&actual) == simplified(parent),
         "Directory changed. Refresh the Explorer."
     );
     for part in actual.components() {
@@ -138,7 +139,7 @@ fn entry(root: &Path, path: &Path) -> Result<Vec<File>> {
     ensure!(
         (meta.is_file() || meta.is_dir())
             && meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0
-            && dunce::simplified(&path.canonicalize()?) == dunce::simplified(path),
+            && simplified(&path.canonicalize()?) == simplified(path),
         "Expected a regular file or folder without links"
     );
     Ok(handles)
@@ -209,7 +210,8 @@ pub(in crate::workspace) fn move_between(
             .context("Invalid file name")?,
     )?;
 
-    let (from, to) = (HSTRING::from(path), HSTRING::from(destination));
+    let native = |path| HSTRING::from(&*unlimited(path));
+    let (from, to) = (native(path), native(destination));
     let until = Instant::now() + PATIENCE;
     loop {
         // SAFETY: both absolute paths live through the call. Omitting
@@ -339,6 +341,25 @@ mod tests {
         ] {
             assert!(entry(root, &root.join(path)).is_err(), "{path}");
         }
+        Ok(())
+    }
+
+    #[test]
+    fn moves_files_with_long_paths_without_replacing_others() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = &crate::workspace::canonicalize(temp.path())?;
+        let outer = root.join("d".repeat(120));
+        fs::create_dir(&outer)?;
+        let dir = super::create(root, &outer, &"e".repeat(120), true)?;
+        let file = super::create(root, &dir, "old.txt", false)?;
+        assert_eq!(crate::workspace::canonicalize(&file)?, file);
+        let name = "n".repeat(60);
+        fs::write(&file, "first")?;
+        let moved = super::rename(root, &file, &name)?;
+        assert!(!file.exists());
+        fs::write(&file, "second")?;
+        assert!(super::rename(root, &file, &name).is_err());
+        assert_eq!(fs::read_to_string(moved)?, "first");
         Ok(())
     }
 

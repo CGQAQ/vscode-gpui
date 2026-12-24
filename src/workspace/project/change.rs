@@ -209,7 +209,7 @@ impl FolderChange {
             .set_permissions(fs::metadata(file)?.permissions())?;
         temp.as_file().sync_all()?;
         self.validate(current)?;
-        temp.persist(file)?;
+        crate::long_path::persist(temp, file)?;
         Ok(())
     }
 }
