@@ -2597,6 +2597,7 @@ impl Workbench {
                 | Picker::Debug(_)
                 | Picker::Extension { items: None, .. }
         ) && !matches!(picker, Picker::TaskConfig(menu) if menu.is_input())
+            && !matches!(picker, Picker::Browser(menu) if menu.is_input())
             && !matches!(picker, Picker::LocalHistory(menu) if menu.is_input())
             && !matches!(picker, Picker::SnippetFiles(menu) if menu.is_input())
             && !matches!(picker, Picker::Layouts(menu) if menu.is_input())
@@ -2962,6 +2963,7 @@ impl Render for Workbench {
                             [f32::from(e.position.x), f32::from(e.position.y)],
                             window,
                         ),
+                        Resize::Device(drag) => this.pull_device(drag, e.position, window, cx),
                         Resize::Peek(drag) => {
                             this.drag_peek(drag, e.position);
                         }

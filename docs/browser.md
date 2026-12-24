@@ -43,6 +43,20 @@ Browser tabs do not come back after a restart.
 
 A page has the zoom of the window. To use another size for all pages, set `workbench.browser.pageZoom`. If you zoom a page, all pages of its site get this size, and they keep it.
 
+## Pages on a phone
+
+Choose **Device Emulation** in the menu at the end of the bar to see a page as a phone or tablet shows it. A second bar opens:
+
+- **Dimensions** is the size of the screen. An empty field takes the size of the tab. The button between the fields swaps them.
+- **DPR** says how many dots of the screen a pixel of the page has.
+- **Scale** makes the page smaller or larger in the tab. **Auto** shows all of it.
+- **Apply Preset** has an iPhone 15 Pro, an iPhone SE, a Pixel 8 and an iPad Mini.
+- **Set User Agent** changes the name of the browser that sites get. Reload the page to use it.
+- **Mobile Emulation** turns the mouse into a finger, and pages use their layout for phones.
+- **Reset** takes everything back, and **Close** also closes the bar.
+
+Drag the handles beside and below the page to change its size. Double-click one to fill the tab again. This works on Windows only.
+
 ## Find in a page
 
 Press Ctrl+F (Cmd+F on macOS) and type. On Windows the number of matches stands beside the field. Enter goes to the next one and Shift+Enter to the previous one. The button in the field is for capital letters. Escape closes the search.
@@ -106,6 +120,7 @@ If the certificate of a site is not valid, the page stays closed. The tab shows 
 | `workbench.browser.newTabPlacement` | `sideGroup` opens browser tabs in a group to the side. The group is locked, so files open elsewhere. |
 | `workbench.browser.showInTitleBar` | Show the globe in the title bar: `true`, `false`, or `whenOpen` while a browser tab is open |
 | `workbench.browser.pageZoom` | `Match Window`, or a size from `25%` to `500%` |
+| `workbench.browser.userAgent` | The name of the browser that sites get. A device can have another one. |
 | `workbench.browser.dataStorage` | Where sites [store data](#cookies-and-other-data): `default`, `global`, `workspace` or `ephemeral` |
 | `workbench.browser.autoReloadOnFileChange` | Load the page of a file again when the file changes |
 | `workbench.browser.maxHistoryEntries` | How many pages the history keeps, up to 10,000. With `0` it keeps none. |

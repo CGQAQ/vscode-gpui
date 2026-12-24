@@ -1534,6 +1534,12 @@ const SETTINGS: &[Setting] = &[
         ],
     },
     Setting {
+        key: "workbench.browser.userAgent",
+        title: "Workbench · Browser: User Agent",
+        help: "The name of the browser that browser tabs send to sites. Leave it empty for the usual one. The emulation of a device can replace it.",
+        values: &[],
+    },
+    Setting {
         key: "workbench.browser.dataStorage",
         title: "Workbench · Browser: Data Storage",
         help: "Where new browser tabs keep cookies and what else sites store: in one place for all folders, in one for each folder, or only until the tab closes. In a folder that you do not trust it is always the last.",

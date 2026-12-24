@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.511.0
+
+See a web page as a phone or tablet shows it. Choose **Device Emulation** in the menu of a browser tab, then a device or your own size, scale and number of dots. **Mobile Emulation** turns the mouse into a finger. This works on Windows.
+
+`workbench.browser.userAgent` changes the name of the browser that sites get.
+
+The history of the browser shows pages in the right order, also if you opened several in one second. It keeps the last title of a page that changes its title while the history is saved, and after a message about a certificate.
+
 ## 0.510.0
 
 [Profiles](docs/profiles.md) can have their own snippets and tasks. A new profile starts with copies, with none, or shares those of Default, as you choose for each of them.

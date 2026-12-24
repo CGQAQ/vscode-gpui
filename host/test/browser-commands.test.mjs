@@ -18,12 +18,13 @@ test('extensions read the settings of browser tabs and run their commands', asyn
   const h = await start(t, async () => {
     const names = [
       'openLocalhostLinks', 'showInTitleBar', 'searchEngine', 'maxHistoryEntries', 'newTabPlacement',
-      'pageZoom', 'dataStorage', 'autoReloadOnFileChange',
+      'pageZoom', 'dataStorage', 'autoReloadOnFileChange', 'userAgent',
     ];
     const settings = v.workspace.getConfiguration('workbench.browser');
     const all = await v.commands.getCommands(true);
     const commands = [
       'newTab', 'hardReload', 'showHistory', 'open', 'zoomIn', 'showFind', 'clearGlobalStorage', 'managePermissions',
+      'toggleDeviceEmulation', 'pickDevicePreset',
     ].map(name => 'workbench.action.browser.' + name);
     await v.window.showInformationMessage(JSON.stringify({
       defaults: names.map(name => settings.inspect(name).defaultValue),
@@ -32,10 +33,11 @@ test('extensions read the settings of browser tabs and run their commands', asyn
     for (const id of commands) await v.commands.executeCommand(id);
   });
   assert.deepEqual(await h.message(), {
-    defaults: [false, 'whenOpen', 'bing', 200, 'activeGroup', 'Match Window', 'default', true], missing: [],
+    defaults: [false, 'whenOpen', 'bing', 200, 'activeGroup', 'Match Window', 'default', true, ''], missing: [],
   });
   for (const name of [
     'newTab', 'hardReload', 'showHistory', 'open', 'zoomIn', 'showFind', 'clearGlobalStorage', 'managePermissions',
+    'toggleDeviceEmulation', 'pickDevicePreset',
   ]) {
     const request = await h.next('nativeCommand');
     assert.equal(request.id, 'workbench.action.browser.' + name);

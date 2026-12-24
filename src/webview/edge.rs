@@ -83,6 +83,24 @@ pub(super) fn ways(view: &ICoreWebView2) -> Result<(bool, bool)> {
     Ok((back.as_bool(), forward.as_bool()))
 }
 
+/// The name of this browser, as sites get it.
+pub(super) fn agent(view: &ICoreWebView2) -> Result<String> {
+    // SAFETY: The view is live on the UI thread.
+    unsafe {
+        let settings = view.Settings()?.cast::<ICoreWebView2Settings2>()?;
+        Ok(text(|out| settings.UserAgent(out))?)
+    }
+}
+
+pub(super) fn set_agent(view: &ICoreWebView2, agent: &str) -> Result<()> {
+    // SAFETY: The view is live on the UI thread.
+    unsafe {
+        let settings = view.Settings()?.cast::<ICoreWebView2Settings2>()?;
+        settings.SetUserAgent(&HSTRING::from(agent))?;
+    }
+    Ok(())
+}
+
 pub(super) fn title(view: &ICoreWebView2) -> Option<String> {
     // SAFETY: The view is live on the UI thread.
     unsafe { text(|out| view.DocumentTitle(out)).ok() }

@@ -254,6 +254,8 @@ pub(super) struct Store {
     /// The storages that go away with their tabs.
     private: Stored,
     edits: Vec<Edit>,
+    /// So many of them are being written now.
+    leaving: usize,
     /// The size and age of the file that was read.
     seen: Option<(u64, SystemTime)>,
     last: u64,
@@ -293,6 +295,7 @@ impl Store {
         if let (Edit::Visit { visit: new, .. }, Some(Edit::Visit { visit: old, .. })) =
             (&edit, self.edits.last())
             && new.id == old.id
+            && self.edits.len() > self.leaving
         {
             self.edits.pop();
         }
@@ -300,13 +303,15 @@ impl Store {
     }
 
     /// The changes to write now.
-    pub fn waiting(&self) -> Vec<Edit> {
+    pub fn waiting(&mut self) -> Vec<Edit> {
+        self.leaving = self.edits.len();
         self.edits.clone()
     }
 
     /// The first `count` changes are in the file.
     pub fn written(&mut self, count: usize, state: Stored, dir: &Path) {
         self.edits.drain(..count.min(self.edits.len()));
+        self.leaving = 0;
         self.seen = stamp(dir);
         self.settle(state);
     }
@@ -406,6 +411,13 @@ const MOST_FOUND: usize = 6;
 
 /// The visits to suggest, newest first. Without any text these are the last
 /// ones that the user asked for.
+/// Newest first. Each window adds its visits when it writes them.
+pub(super) fn newest(visits: &[Visit]) -> Vec<&Visit> {
+    let mut visits: Vec<_> = visits.iter().collect();
+    visits.sort_by_key(|visit| std::cmp::Reverse((visit.time, visit.id)));
+    visits
+}
+
 pub(super) fn suggested<'a>(visits: &'a [Visit], text: &str, current: &str) -> Vec<&'a Visit> {
     let text = text.trim().to_lowercase();
     let most = if text.is_empty() {
@@ -420,8 +432,9 @@ pub(super) fn suggested<'a>(visits: &'a [Visit], text: &str, current: &str) -> V
         }
     };
     let mut seen = BTreeSet::from([page(current)]);
-    let visits = visits.iter().rev().filter(|visit| fits(visit));
+    let visits = newest(visits).into_iter();
     visits
+        .filter(|visit| fits(visit))
         .filter(|visit| seen.insert(page(&visit.url)))
         .take(most)
         .collect()
@@ -452,6 +465,31 @@ mod tests {
 
     fn ids(visits: &[Visit]) -> Vec<u64> {
         visits.iter().map(|visit| visit.id).collect()
+    }
+
+    #[test]
+    fn a_title_that_comes_during_a_write_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::default();
+        store.change(add(visit(1, "http://a/", ""), 3));
+        let edits = store.waiting();
+        store.change(add(visit(1, "http://a/", "A"), 3));
+        let state = write(dir.path(), &edits).unwrap();
+        store.written(edits.len(), state, dir.path());
+        assert_eq!(store.visits(GLOBAL)[0].title, "A");
+        let state = write(dir.path(), &store.waiting()).unwrap();
+        assert_eq!(state.history[GLOBAL][0].title, "A");
+    }
+
+    #[test]
+    fn the_newest_visit_comes_first() {
+        let at = |id, time| Visit {
+            time,
+            ..visit(id, "http://a/", "")
+        };
+        let visits = [at(3, 2), at(4, 2), at(2, 1), at(1, 3)];
+        let order: Vec<_> = newest(&visits).iter().map(|visit| visit.id).collect();
+        assert_eq!(order, [1, 4, 3, 2]);
     }
 
     #[test]

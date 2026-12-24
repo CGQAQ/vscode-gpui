@@ -654,6 +654,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (browsers::FIND_PREVIOUS, "Browser: Find Previous", ""),
     (browsers::TOOLS, "Browser: Developer Tools", "f12"),
     (browsers::RIGHTS, "Browser: Site Permissions", ""),
+    (browsers::DEVICE, "Browser: Device Emulation", ""),
+    (browsers::MOBILE, "Browser: Toggle Mobile Emulation", ""),
+    (browsers::PRESET, "Browser: Emulate Device...", ""),
+    (browsers::USER_AGENT, "Browser: Emulate User Agent...", ""),
+    (browsers::DEVICE_RESET, "Browser: Reset Emulation", ""),
     (
         browsers::CLEAR_GLOBAL,
         "Browser: Clear Storage (Global)",
@@ -5904,6 +5909,8 @@ enum Resize {
     Results,
     /// Between two views of a container. `view_locations` has the rest.
     Pane,
+    /// A side of the device that shows a page.
+    Device(browsers::Drag),
     Minimap(minimap::Drag),
     Center(centered::Drag),
     /// Between the halves of a tab.

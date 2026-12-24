@@ -520,6 +520,7 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.browser.newTabPlacement'] = 'activeGroup';
   defaults['workbench.browser.pageZoom'] = 'Match Window';
   defaults['workbench.browser.dataStorage'] = 'default';
+  defaults['workbench.browser.userAgent'] = '';
   defaults['workbench.browser.autoReloadOnFileChange'] = true;
   defaults['workbench.externalUriOpeners'] = {};
   defaults['workbench.trustedDomains.promptInTrustedWorkspace'] = false;

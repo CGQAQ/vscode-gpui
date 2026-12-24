@@ -67,19 +67,23 @@ impl Page {
     }
 }
 
+/// How much larger the window is than usual.
+pub(super) fn of_window(w: &Window) -> f64 {
+    #[cfg(windows)]
+    return crate::webview::zoom(w);
+    #[cfg(not(windows))]
+    {
+        let _ = w;
+        1.
+    }
+}
+
 impl Workbench {
     fn standard_zoom(&self, w: &Window) -> usize {
-        #[cfg(windows)]
-        let window = crate::webview::zoom(w);
-        #[cfg(not(windows))]
-        let window = {
-            let _ = w;
-            1.
-        };
-        standard(self.settings.get(DEFAULT, "").as_str(), window)
+        standard(self.settings.get(DEFAULT, "").as_str(), of_window(w))
     }
 
-    /// Give each page the size of its site.
+    /// Give each page the size of its site, and the device that it is shown on.
     pub(in crate::workbench) fn sync_page_zoom(&mut self, w: &Window) {
         if !self.has_browsers() {
             return;
@@ -92,6 +96,7 @@ impl Workbench {
             page.zoom = own.map_or(standard, |own| nearest(f64::from(own) / 100.));
             page.browser.set_zoom(FACTORS[page.zoom]);
         }
+        self.sync_devices(w);
     }
 
     /// `None` goes back to the size that other sites have.

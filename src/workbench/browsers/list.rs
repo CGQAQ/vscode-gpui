@@ -11,6 +11,10 @@ enum Kind {
     History,
     /// What a site may use.
     Rights,
+    /// The devices that a page can be shown on.
+    Devices,
+    /// The name that sites get, which is typed.
+    Agent,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +23,7 @@ enum Target {
     New,
     Visit(u64, String),
     Right(Right, Option<bool>),
+    Device(usize),
 }
 
 /// The site of a list of permissions, and what changes when it is saved.
@@ -47,9 +52,18 @@ impl Menu {
     pub fn title(&self) -> String {
         match &self.site {
             Some(site) => format!("Permissions for {}", rights::displayed(&site.origin)),
-            None if self.kind == Kind::Tabs => "Browser Tabs".into(),
-            None => "Browser History".into(),
+            None => match self.kind {
+                Kind::Tabs => "Browser Tabs".into(),
+                Kind::Devices => "Emulate Device".into(),
+                Kind::Agent => "Emulate User Agent".into(),
+                _ => "Browser History".into(),
+            },
         }
+    }
+
+    /// Whether it has no rows, only a text to type.
+    pub fn is_input(&self) -> bool {
+        self.kind == Kind::Agent
     }
 
     pub fn prompt(&self) -> &'static str {
@@ -57,6 +71,8 @@ impl Menu {
             Kind::Tabs => "Select a browser tab",
             Kind::History => "Filter browser history",
             Kind::Rights => "Filter permissions",
+            Kind::Devices => "Select a device preset",
+            Kind::Agent => "User agent string (leave empty for the usual one)",
         }
     }
 
@@ -152,6 +168,23 @@ impl Workbench {
         self.pick(Picker::Browser(Box::new(menu)), w, cx);
     }
 
+    /// Choose a device, or type the name that sites get.
+    pub(super) fn list_devices(&mut self, agent: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if !agent {
+            return self.show_pages(Kind::Devices, w, cx);
+        }
+        let menu = Menu {
+            kind: Kind::Agent,
+            rows: vec![],
+            site: None,
+        };
+        let now = self.shown_agent().unwrap_or("").to_owned();
+        self.pick_with_query(Picker::Browser(Box::new(menu)), &now, w, cx);
+        self.query.update(cx, |query, cx| {
+            query.set_selected_range(0..query.value().len(), cx);
+        });
+    }
+
     fn show_pages(&mut self, kind: Kind, w: &mut Window, cx: &mut Context<Self>) {
         let menu = Menu {
             kind,
@@ -219,10 +252,7 @@ impl Workbench {
     fn history_rows(&self) -> Vec<Row> {
         let now = jiff::Zoned::now();
         let visits = self.browsers.store.visits(self.visits_scope());
-        // Several can have the same second. The last one of them comes first.
-        let mut visits: Vec<_> = visits.iter().rev().collect();
-        visits.sort_by_key(|visit| std::cmp::Reverse(visit.time));
-        let rows = visits.into_iter().map(|visit| Row {
+        let rows = store::newest(visits).into_iter().map(|visit| Row {
             target: Target::Visit(visit.id, visit.url.clone()),
             icon: self.visit_icon(visit),
             title: match visit.title.is_empty() {
@@ -253,6 +283,18 @@ impl Workbench {
                 Some(site) => self.right_rows(site),
                 None => vec![],
             },
+            Kind::Devices => {
+                let rows = devices::preset_rows().enumerate();
+                let rows = rows.map(|(at, (name, size))| Row {
+                    target: Target::Device(at),
+                    icon: Icon::Drawn("device-mobile", '\u{eadb}'),
+                    title: name.to_owned(),
+                    detail: size,
+                    group: String::new(),
+                });
+                rows.collect()
+            }
+            Kind::Agent => vec![],
         };
         let query = self.query.read(cx).value().to_lowercase();
         let mut group = String::new();
@@ -321,6 +363,10 @@ impl Workbench {
             // Enter saves, as the button does.
             return self.set_rights(&site.shared, &site.origin, &site.changes, cx);
         }
+        if menu.kind == Kind::Agent {
+            let agent = self.query.read(cx).value();
+            return self.use_agent(&agent, w, cx);
+        }
         let row = item.and_then(|index| menu.rows.into_iter().nth(index));
         match row.map(|row| row.target) {
             Some(Target::Tab(id)) => {
@@ -342,6 +388,7 @@ impl Workbench {
                     self.message("warn", error.to_string(), cx);
                 }
             }
+            Some(Target::Device(at)) => self.use_preset(at, w, cx),
             Some(Target::Right(..)) | None => {}
         }
     }
@@ -432,7 +479,7 @@ impl Workbench {
                     }
                 }
             }
-            Kind::Rights => {}
+            Kind::Rights | Kind::Devices | Kind::Agent => {}
             Kind::History => {
                 for tab in &mut self.tabs {
                     if let Tab::Browser(page) = tab {
@@ -487,6 +534,7 @@ impl Workbench {
         }
         let glyph = match menu.kind {
             Kind::Tabs => ("close-all", '\u{eac1}'),
+            Kind::Devices | Kind::Agent => return header,
             _ => ("trash", '\u{ea81}'),
         };
         let glyph = self.product_icons.get(glyph.0, icons::drawn(glyph.1));

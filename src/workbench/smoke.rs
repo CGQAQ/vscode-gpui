@@ -783,6 +783,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = browser_tab_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_BROWSER_DEVICE_PROBE").is_some() {
+        let launch = browser_device_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_BROWSER_SITE_PROBE").is_some() {
         let launch = browser_site_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1883,6 +1887,8 @@ mod automatic_tasks_probe;
 mod brackets_probe;
 #[path = "smoke/breakpoints.rs"]
 mod breakpoints_probe;
+#[path = "smoke/browser_device.rs"]
+mod browser_device_probe;
 #[path = "smoke/browsers.rs"]
 mod browser_probe;
 #[path = "smoke/browser_site.rs"]
@@ -3397,6 +3403,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_BROWSER_TAB_PROBE").is_some() {
         browser_tab_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_BROWSER_DEVICE_PROBE").is_some() {
+        browser_device_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_BROWSER_SITE_PROBE").is_some() {

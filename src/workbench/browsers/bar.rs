@@ -19,7 +19,7 @@ fn col() -> Div {
 }
 
 impl Workbench {
-    fn drawn(&self, (name, glyph): (&str, char), size: f32, tint: u32) -> gpui::Svg {
+    pub(super) fn drawn(&self, (name, glyph): (&str, char), size: f32, tint: u32) -> gpui::Svg {
         icon(
             self.product_icons.get(name, icons::drawn(glyph)),
             size,
@@ -119,6 +119,7 @@ impl Workbench {
             storage::Kind::Workspace => ("Clear Storage (Workspace)", CLEAR_WORKSPACE),
             storage::Kind::Ephemeral => ("Clear Storage (Ephemeral)", CLEAR_PRIVATE),
         };
+        let emulated = page.emulated.is_some();
         let follows = page.file.is_some().then(|| self.refreshes(page));
         let star = match self.is_favorite(&page.url) {
             true => "Remove from Favorites",
@@ -139,6 +140,7 @@ impl Workbench {
             .menu_with_disabled("Zoom In", !larger, run(ZOOM_IN))
             .menu_with_disabled("Zoom Out", !smaller, run(ZOOM_OUT))
             .menu_with_disabled("Reset Zoom", !shown, run(ZOOM_RESET))
+            .menu_with_check("Device Emulation", emulated, run(DEVICE))
             .separator()
             .menu("History", run(HISTORY))
             .menu_with_disabled(star, !has_url, run(FAVORITE))
@@ -445,7 +447,10 @@ impl Workbench {
                 .track_focus(&page.browser.focus_handle(cx))
                 .child(content)
                 .into_any_element(),
-            None => page.browser.element(),
+            None => match self.device_view(page, cx) {
+                Some(view) => view.into_any_element(),
+                None => page.browser.element(),
+            },
         };
         let finder = self.finder_bar(page, cx);
         area.key_context(match finder {
@@ -454,6 +459,7 @@ impl Workbench {
         })
         .on_action(cx.listener(Self::run_page_act))
         .child(bar)
+        .children(self.device_bar(page, cx))
         .children(finder)
         .child(div().flex_1().min_h_0().size_full().child(content))
     }

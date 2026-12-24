@@ -5,7 +5,7 @@ use browsers::Page;
 use gpui::AsyncApp;
 use std::{
     io::{BufRead, BufReader, Read, Write},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     process::{Child, Command, Stdio},
     sync::atomic::AtomicUsize,
 };
@@ -25,7 +25,7 @@ fn start_page(near: &str) -> String {
 <input style="top:180px" value="typed">
 <button style="top:240px" onclick="window.close()">Close</button>
 <script src="/kept.js"></script><script src="{near}"></script>
-<script>window.open('/auto'); setTimeout(() => window.open('/auto'), 200);</script>"#
+<script>window.open('/auto'); setTimeout(() => {{ window.open('/auto'); window.tried = true; }}, 200);</script>"#
     )
 }
 
@@ -169,12 +169,39 @@ pub(super) fn page(app: &Workbench) -> &Page {
 }
 
 pub(super) fn shows(title: &'static str) -> impl Fn(&Workbench, &App) -> bool {
-    move |app, _| matches!(&app.tabs[app.active], Tab::Browser(page) if page.title == title && !page.loads_now())
+    move |app, _| matches!(&app.tabs[app.active], Tab::Browser(page) if page.title == title && !page.loads_now() && page.noted())
 }
 
 pub(super) fn count(app: &Workbench) -> usize {
     let tabs = app.tabs.iter();
     tabs.filter(|tab| matches!(tab, Tab::Browser(_))).count()
+}
+
+/// Put the keyboard into the page. The window of a check is on the screen, so
+/// a click or another window can take the keyboard away during a wait.
+pub(super) fn into_page(view: &Entity<Workbench>, cx: &mut AsyncApp) {
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            if let Tab::Browser(page) = &app.tabs[app.active] {
+                w.focus(&page.browser.focus_handle(cx), cx);
+            }
+        })
+        .unwrap();
+}
+
+/// Chromium drops clicks until a page is painted, which can be after its load.
+pub(super) async fn painted(view: &Entity<Workbench>, cx: &mut AsyncApp) {
+    const PAINTED: &str = "new Promise(done => {
+        const end = performance.now() + 2000;
+        const look = () => performance.getEntriesByType('paint').length || performance.now() > end
+            ? done() : setTimeout(look, 20);
+        look();
+    })";
+    let query = json!({"expression":PAINTED,"awaitPromise":true});
+    let waits = view.read_with(cx, |app, _| {
+        page(app).browser.devtools("Runtime.evaluate", query)
+    });
+    let _ = waits.await;
 }
 
 /// What a failed check needs to say.
@@ -249,8 +276,13 @@ pub(super) async fn exercise(
             .unwrap();
         draw(cx, "");
     };
+    // For keys after a wait.
+    let press = |cx: &mut AsyncApp, name: &'static str| {
+        into_page(view, cx);
+        key(cx, name);
+    };
     let go = |cx: &mut AsyncApp, url: &str| {
-        key(cx, "cmd-l");
+        press(cx, "cmd-l");
         typed(cx, url);
         key(cx, "enter");
     };
@@ -258,6 +290,7 @@ pub(super) async fn exercise(
     let address =
         |cx: &mut AsyncApp| view.read_with(cx, |app, cx| page(app).address.read(cx).value());
     let click = async |cx: &mut AsyncApp, y: u32, button: &str| {
+        painted(view, cx).await;
         for kind in ["mousePressed", "mouseReleased"] {
             let event = json!({"type":kind,"x":20,"y":y,"button":button,"clickCount":1});
             let sent = view.read_with(cx, |app, _| {
@@ -267,6 +300,26 @@ pub(super) async fn exercise(
             });
             sent.await.unwrap();
         }
+    };
+
+    // The page has tried to open a window without a click. A click before that
+    // would allow the window.
+    let tried = async |cx: &mut AsyncApp| {
+        for _ in 0..200 {
+            let query = json!({"expression":"window.tried === true"});
+            let asked = view.read_with(cx, |app, _| {
+                page(app).browser.devtools("Runtime.evaluate", query)
+            });
+            if asked
+                .await
+                .is_ok_and(|told| told["result"]["value"] == true)
+            {
+                return;
+            }
+            let pause = Duration::from_millis(50);
+            cx.background_executor().timer(pause).await;
+        }
+        panic!("{}", view.read_with(cx, |app, _| state(app)));
     };
 
     // A file of the workspace, with its neighbors only.
@@ -298,6 +351,8 @@ pub(super) async fn exercise(
     let base = server(near.as_str());
     let start = format!("{base}/start");
     run(cx, browsers::OPEN);
+    // The field of an active window also lists recent pages.
+    key(cx, "escape");
     draw(cx, "browser-new");
     assert_eq!(rows(cx), [""; 0]);
     typed(cx, "two words");
@@ -328,18 +383,19 @@ pub(super) async fn exercise(
     assert_eq!(rows(cx), [""; 0]);
     draw(cx, "browser-page");
     let asked = SCRIPTS.load(Ordering::Relaxed);
-    key(cx, "cmd-r");
+    press(cx, "cmd-r");
     wait_for!(|app: &Workbench, _: &App| page(app).loads() == 2);
     assert_eq!(SCRIPTS.load(Ordering::Relaxed), asked);
-    key(cx, "cmd-shift-r");
+    press(cx, "cmd-shift-r");
     wait_for!(|app: &Workbench, _: &App| page(app).loads() == 3);
     assert_eq!(SCRIPTS.load(Ordering::Relaxed), asked + 1);
 
     // Links open tabs next to this one, and pages have menus.
+    tried(cx).await;
     click(cx, 10, "left").await;
     wait_for!(shows("Second page"));
     view.read_with(cx, |app, _| assert_eq!(count(app), 2));
-    key(cx, "cmd-w");
+    press(cx, "cmd-w");
     wait_for!(shows("Start here"));
     for (y, entries) in [(70, 3), (130, 2), (190, 5), (400, 1)] {
         view.update(cx, |app, _| app.forget_page_menu());
@@ -357,7 +413,7 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| assert_eq!(page(app).title, "Start here"));
     click(cx, 70, "left").await;
     wait_for!(shows("Second page"));
-    key(
+    press(
         cx,
         if cfg!(target_os = "macos") {
             "cmd-["
@@ -366,12 +422,10 @@ pub(super) async fn exercise(
         },
     );
     wait_for!(shows("Start here"));
-    // Only a tab without other pages can close itself. A click also allows the
-    // window that a timer of the page opens.
+    // Only a tab without other pages can close itself.
     run(cx, browsers::DUPLICATE);
     wait_for!(shows("Start here"));
-    let pause = Duration::from_millis(500);
-    cx.background_executor().timer(pause).await;
+    tried(cx).await;
     view.read_with(cx, |app, _| assert_eq!(count(app), 3));
     click(cx, 250, "left").await;
     wait_for!(|app: &Workbench, _: &App| count(app) == 2);
@@ -387,9 +441,11 @@ pub(super) async fn exercise(
     run(cx, browsers::STOP);
     wait_for!(shows("Start here"));
     assert_eq!(address(cx).as_str(), start);
-    let closed = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let refused = format!("http://{}/", closed.local_addr().unwrap());
-    drop(closed);
+    // Nobody listens at this end of a connection, and no other program can
+    // take its port.
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let taken = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let refused = format!("http://{}/", taken.local_addr().unwrap());
     for (url, code) in [
         (refused, "ERR_CONNECTION_REFUSED"),
         (format!("{base}/empty"), "ERR_EMPTY_RESPONSE"),
@@ -440,12 +496,22 @@ pub(super) async fn exercise(
     // The history and favorites come back in the list and in pickers.
     go(cx, &start);
     wait_for!(shows("Start here"));
-    key(cx, "cmd-d");
-    view.read_with(cx, |app, _| {
-        let facts: BTreeMap<_, _> = app.browser_facts().collect();
-        assert!(facts["browserUrlIsFavorited"] && facts["browserHasUrl"]);
-    });
-    key(cx, "cmd-t");
+    press(cx, "cmd-d");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let facts: BTreeMap<_, _> = app.browser_facts().collect();
+            assert!(
+                facts["browserUrlIsFavorited"] && facts["browserHasUrl"],
+                "active {}, page {}, address {}, in {:?}: {}",
+                w.is_window_active(),
+                page(app).browser.focus_handle(cx).is_focused(w),
+                page(app).address.focus_handle(cx).is_focused(w),
+                w.context_stack(),
+                state(app)
+            );
+        })
+        .unwrap();
+    press(cx, "cmd-t");
     draw(cx, "");
     if rows(cx).is_empty() {
         // Only an active window tells a field that it has the keyboard, and
@@ -497,7 +563,7 @@ pub(super) async fn exercise(
     key(cx, "escape");
     run(cx, browsers::DUPLICATE);
     wait_for!(shows("Second page"));
-    key(cx, "cmd-shift-a");
+    press(cx, "cmd-shift-a");
     view.read_with(cx, |app, _| {
         let expected = ["Second page", "Second page", "New Integrated Browser Tab"];
         assert_eq!(titles(app), expected);

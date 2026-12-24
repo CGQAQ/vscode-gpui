@@ -6,6 +6,13 @@ impl Page {
         self.loads
     }
 
+    /// Whether the history has the page that is shown. The browser has to say
+    /// first which page of the tab it is.
+    pub fn noted(&self) -> bool {
+        let visit = self.visit.as_ref();
+        visit.is_some_and(|(_, visit)| visit.url == self.url)
+    }
+
     /// The titles in the list below the address.
     pub fn suggested(&self) -> Vec<String> {
         let rows = self.list.iter().flat_map(|list| &list.rows);

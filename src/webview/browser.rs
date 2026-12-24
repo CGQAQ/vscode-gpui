@@ -158,6 +158,12 @@ impl Storage {
     }
 }
 
+/// The first page of a tab, and the name that sites get from it.
+pub struct Start<'a> {
+    pub url: &'a str,
+    pub agent: Option<String>,
+}
+
 /// A page can ask for more than anybody reads.
 const MOST_ASKS: usize = 16;
 
@@ -382,6 +388,13 @@ mod native {
         reporter: Reporter,
         /// Where the page is in the window.
         origin: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
+        agent: std::cell::RefCell<Option<String>>,
+        /// The name before anyone changed it.
+        #[cfg(windows)]
+        usual: std::cell::OnceCell<String>,
+        /// What the page was told, with the zoom of the window.
+        #[cfg(windows)]
+        screen: std::cell::RefCell<Option<(super::Screen, f64)>>,
         _storage: Storage,
     }
 
@@ -400,7 +413,7 @@ mod native {
 
     impl Browser {
         pub fn new(
-            url: &str,
+            start: Start<'_>,
             files: Option<Files>,
             storage: &Storage,
             trust: Rc<Trust>,
@@ -410,7 +423,7 @@ mod native {
         ) -> Result<Self> {
             let url = match &files {
                 Some(files) => files.url().to_owned(),
-                None => browser_url(url)?,
+                None => browser_url(start.url)?,
             };
             #[cfg(windows)]
             let mut context = wry::WebContext::new(Some(storage.folder.clone()));
@@ -476,19 +489,70 @@ mod native {
                 surface.reserve_find(false);
                 edge::attach(&view, files.clone(), trust, reporter)?;
             }
-            // The first page takes the place of the blank one that is there.
-            if cfg!(target_os = "macos") || url != "about:blank" {
-                view.load_url(&url)?;
-            }
-            Ok(Self {
+            let browser = Self {
                 surface,
                 view,
                 files,
                 finder: Default::default(),
                 reporter: reporter.clone(),
                 origin: Default::default(),
+                agent: Default::default(),
+                #[cfg(windows)]
+                usual: Default::default(),
+                #[cfg(windows)]
+                screen: Default::default(),
                 _storage: storage.clone(),
-            })
+            };
+            browser.set_agent(start.agent.as_deref());
+            // The first page takes the place of the blank one that is there.
+            if cfg!(target_os = "macos") || url != "about:blank" {
+                browser.view.load_url(&url)?;
+            }
+            Ok(browser)
+        }
+        /// The name that sites get from the next page on. `None` is the usual one.
+        pub fn set_agent(&self, agent: Option<&str>) {
+            if self.agent.borrow().as_deref() == agent {
+                return;
+            }
+            self.agent.replace(agent.map(str::to_owned));
+            let view = self.view.webview();
+            #[cfg(windows)]
+            {
+                let usual = (self.usual).get_or_init(|| edge::agent(&view).unwrap_or_default());
+                let _ = edge::set_agent(&view, agent.unwrap_or(usual));
+            }
+            // SAFETY: The view is live on the UI thread.
+            #[cfg(target_os = "macos")]
+            unsafe {
+                view.setCustomUserAgent(agent.map(NSString::from_str).as_deref());
+            }
+        }
+        /// Show the page as on another device. `None` is as usual.
+        pub fn emulate(&self, screen: Option<super::Screen>, zoom: f64) {
+            #[cfg(windows)]
+            {
+                let screen = screen.map(|screen| (screen, zoom));
+                if *self.screen.borrow() == screen {
+                    return;
+                }
+                let calls = match &screen {
+                    Some((screen, zoom)) => screen.calls(*zoom),
+                    None => super::Screen::end(),
+                };
+                let view = self.view.webview();
+                for (method, params) in calls {
+                    let _ = edge::tell(&view, method, &params);
+                }
+                self.screen.replace(screen);
+            }
+            #[cfg(target_os = "macos")]
+            let _ = (screen, zoom);
+        }
+        /// Chromium can forget the device when another page comes.
+        pub fn renew_device(&self) {
+            #[cfg(windows)]
+            self.screen.take();
         }
         pub fn element(&self) -> AnyElement {
             #[cfg(target_os = "macos")]
@@ -523,6 +587,12 @@ mod native {
         ) -> impl Future<Output = Result<Value>> + use<> {
             let view = self.view.webview();
             async move { edge::ask(&view, method, params).await }
+        }
+        /// The corner of the page in the window.
+        #[cfg(feature = "smoke")]
+        #[allow(dead_code)]
+        pub fn corner(&self) -> gpui::Point<gpui::Pixels> {
+            self.origin.get()
         }
         #[cfg(windows)]
         pub fn exclude_overlay(&self, bounds: gpui::Bounds<gpui::Pixels>) {

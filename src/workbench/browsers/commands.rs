@@ -34,6 +34,11 @@ pub(in crate::workbench) const CLEAR_WORKSPACE: &str =
     "workbench.action.browser.clearWorkspaceStorage";
 pub(in crate::workbench) const CLEAR_PRIVATE: &str =
     "workbench.action.browser.clearEphemeralStorage";
+pub(in crate::workbench) const DEVICE: &str = "workbench.action.browser.toggleDeviceEmulation";
+pub(in crate::workbench) const MOBILE: &str = "workbench.action.browser.toggleMobileEmulation";
+pub(in crate::workbench) const PRESET: &str = "workbench.action.browser.pickDevicePreset";
+pub(in crate::workbench) const USER_AGENT: &str = "workbench.action.browser.setUserAgent";
+pub(in crate::workbench) const DEVICE_RESET: &str = "workbench.action.browser.resetEmulation";
 /// Only the menu of the bar has this.
 pub(in crate::workbench) const FOLLOW: &str = "workbench.browser.toggleAutoReload";
 
@@ -69,8 +74,13 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
             | CLEAR_GLOBAL
             | CLEAR_WORKSPACE
             | CLEAR_PRIVATE
+            | DEVICE
+            | MOBILE
+            | PRESET
+            | USER_AGENT
+            | DEVICE_RESET
             | FOLLOW
-    )
+    ) || devices::handles(id)
 }
 
 /// Keys that a page has besides those in the list of commands.
@@ -177,6 +187,7 @@ impl Workbench {
                 page.is_some_and(|page| page.url != BLANK && page.failure.is_none())
             }
             CLEAR_GLOBAL | CLEAR_WORKSPACE => true,
+            DEVICE_RESET => page.is_some_and(|page| page.emulated.is_some()),
             CLEAR_PRIVATE => page.is_some_and(|page| page.shared.kind == storage::Kind::Ephemeral),
             // The palette of VS Code leaves them out too.
             OPEN_OR_LIST | SETTINGS | DUPLICATE | FIND_CLOSE | FIND_NEXT | FIND_PREVIOUS => false,
@@ -212,6 +223,7 @@ impl Workbench {
             ),
         ]
         .into_iter()
+        .chain(self.device_facts())
     }
 
     /// The kind of storage that the browser tab in the editor has.
@@ -385,6 +397,7 @@ impl Workbench {
             CLEAR_GLOBAL => self.clear_storage(storage::Kind::Global, w, cx),
             CLEAR_WORKSPACE => self.clear_storage(storage::Kind::Workspace, w, cx),
             CLEAR_PRIVATE => self.clear_storage(storage::Kind::Ephemeral, w, cx),
+            _ if self.device_command(id, w, cx) => return Ok(()),
             _ => {}
         }
         let Some(page) = self.shown_browser() else {

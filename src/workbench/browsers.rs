@@ -2,8 +2,8 @@
 //! metadata but must ask separately before opening a URL or attaching.
 use super::*;
 use crate::webview::{
-    Ask, Browser, DomQuery, Failure, Files, News, Phase, Reporter, Trust, browser_url, dom_reply,
-    now, page_origin,
+    Ask, Browser, DomQuery, Failure, Files, News, Phase, Reporter, Start, Trust, browser_url,
+    dom_reply, now, page_origin,
 };
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, FutureExt};
@@ -17,6 +17,7 @@ use std::{
 mod address;
 mod bar;
 mod commands;
+mod devices;
 mod failures;
 mod finder;
 pub(super) mod list;
@@ -32,6 +33,7 @@ mod zoom;
 
 pub(super) use commands::*;
 pub(crate) use commands::{keys, open_key};
+pub(super) use devices::Drag;
 
 const BLANK: &str = "about:blank";
 const LOCAL_LINKS: &str = "workbench.browser.openLocalhostLinks";
@@ -50,6 +52,8 @@ pub(super) struct State {
     /// By their key, without those of private tabs.
     storages: BTreeMap<String, Rc<storage::Shared>>,
     clearing: Option<Task<()>>,
+    /// The device and scale that the next emulated tab starts with.
+    device: (crate::webview::Device, Option<f64>),
     /// The menu that was opened last in a page.
     menu: Option<(String, Vec<menu::Act>)>,
     /// The questions of pages in a workflow, and the button for them.
@@ -74,6 +78,8 @@ pub(super) struct Page {
     /// Whether the size that was just chosen is at least the usual one.
     zoomed: Option<(bool, Task<()>)>,
     finder: Option<finder::Finder>,
+    /// The device that shows the page, while its bar is open.
+    emulated: Option<Box<devices::Emulated>>,
     questions: rights::Questions,
     /// Whether the page follows its file, if not as the setting says.
     refreshes: Option<bool>,
@@ -229,12 +235,13 @@ impl Page {
             Phase::Done => self.loading = None,
             Phase::Failed(failure) => {
                 self.loading = None;
+                // Otherwise the page is still there, below the message.
                 if !failure.kept {
                     self.icon = None;
                     self.png = None;
+                    self.visit = None;
                 }
                 self.typed = false;
-                self.visit = None;
                 self.failure = Some(failure);
             }
         }
@@ -413,7 +420,9 @@ impl Workbench {
             None => self.new_storage(cx)?,
         };
         let trust = shared.trust.clone();
-        let browser = Browser::new(&url, files, &shared.place, trust, &reporter, w, cx)?;
+        let agent = self.usual_agent();
+        let start = Start { url: &url, agent };
+        let browser = Browser::new(start, files, &shared.place, trust, &reporter, w, cx)?;
         let _file = (file.clone()).map(|path| Self::follow_file(id.clone(), path, cx));
         // WKWebView does not say that a script changed the address.
         let _location = cfg!(target_os = "macos").then(|| {
@@ -484,6 +493,7 @@ impl Workbench {
             zoom: 7,
             zoomed: None,
             finder: None,
+            emulated: None,
             questions: Default::default(),
             refreshes: None,
             icon: None,
@@ -522,6 +532,10 @@ impl Workbench {
         let searches = news.loads > 0 && page.shown_finder().is_some();
         let inspected = news.loads > 0 && !page.approved.is_empty();
         let was = page.url.clone();
+        if news.load && page.emulated.is_some() {
+            page.browser.renew_device();
+            changed = true;
+        }
         changed |= page.progress(news.phase);
         if let Some(icon) = news.icon {
             page.set_icon(icon);
@@ -761,7 +775,8 @@ impl Workbench {
                 let visit = store::Visit {
                     id: number,
                     url: page.url.clone(),
-                    time: now() * 1000,
+                    // Numbers are the time, in microseconds.
+                    time: (number / 1000) as i64,
                     explicit: page.typed,
                     ..Default::default()
                 };

@@ -18,9 +18,14 @@ pub use asks::{Download, Request, Right, Verdict, origin};
 mod browser;
 #[allow(unused_imports)]
 pub use browser::{
-    Ask, Browser, Certificate, Failure, Files, News, PageMenu, Phase, Reporter, Storage, Trust,
-    Work, browser_url, file_path, now,
+    Ask, Browser, Certificate, Failure, Files, News, PageMenu, Phase, Reporter, Start, Storage,
+    Trust, Work, browser_url, file_path, now,
 };
+#[allow(dead_code)]
+#[path = "webview/device.rs"]
+mod device;
+#[allow(unused_imports)]
+pub use device::{Device, Screen};
 #[allow(dead_code)]
 #[path = "webview/dom.rs"]
 mod dom;

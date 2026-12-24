@@ -1,7 +1,7 @@
 //! What a browser tab keeps for each site: its size, storage and permissions.
 //! Also find, downloads, and files that load again when they change.
 use super::*;
-use browser_tab_probe::{count, page, shows, state};
+use browser_tab_probe::{count, into_page, page, painted, shows, state};
 use gpui::AsyncApp;
 use std::{
     io::{Read, Write},
@@ -104,9 +104,14 @@ pub(super) async fn exercise(
         });
         draw(cx, "");
     };
+    // For keys after a wait.
+    let press = |cx: &mut AsyncApp, name: &'static str| {
+        into_page(view, cx);
+        key(cx, name);
+    };
     let go = |cx: &mut AsyncApp, url: &str| {
         let url = url.to_owned();
-        key(cx, "cmd-l");
+        press(cx, "cmd-l");
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 let field = page(app).address.clone();
@@ -118,6 +123,7 @@ pub(super) async fn exercise(
         key(cx, "enter");
     };
     let click = async |cx: &mut AsyncApp| {
+        painted(view, cx).await;
         for kind in ["mousePressed", "mouseReleased"] {
             let event = json!({"type":kind,"x":20,"y":10,"button":"left","clickCount":1});
             let sent = view.read_with(cx, |app, _| {
@@ -151,13 +157,13 @@ pub(super) async fn exercise(
     wait_for!(shows("Words"));
     let usual = measure(cx).await;
     assert_eq!(zoom(cx), "100%");
-    key(cx, "cmd-=");
+    press(cx, "cmd-=");
     assert_eq!(zoom(cx), "110%");
     draw(cx, "browser-zoom");
     let larger = measure(cx).await / usual;
     assert!((larger - 1.1).abs() < 0.02, "{larger}");
-    key(cx, "cmd--");
-    key(cx, "cmd--");
+    press(cx, "cmd--");
+    press(cx, "cmd--");
     assert_eq!(zoom(cx), "90%");
     run(cx, browsers::DUPLICATE);
     wait_for!(shows("Words"));
@@ -170,7 +176,7 @@ pub(super) async fn exercise(
     assert_eq!(zoom(cx), "100%");
     set(cx, "workbench.browser.pageZoom", json!("150%"));
     assert_eq!(zoom(cx), "150%");
-    key(cx, "cmd-w");
+    press(cx, "cmd-w");
     assert_eq!(zoom(cx), "90%", "a site keeps its own size");
     run(cx, browsers::ZOOM_RESET);
     assert_eq!(zoom(cx), "150%");
@@ -178,7 +184,7 @@ pub(super) async fn exercise(
     assert_eq!(zoom(cx), "100%");
 
     // Find counts matches and goes from one to the next.
-    key(cx, "cmd-f");
+    press(cx, "cmd-f");
     wait_for!(|app: &Workbench, _: &App| page(app).found().is_some());
     let search = |cx: &mut AsyncApp, text: &'static str| {
         view.downgrade()
@@ -317,7 +323,7 @@ pub(super) async fn exercise(
     key(cx, "escape");
     draw(cx, "browser-private");
     for _ in 0..4 {
-        key(cx, "cmd-w");
+        press(cx, "cmd-w");
     }
     view.read_with(cx, |app, _| {
         assert_eq!((count(app), app.browser_storage()), (1, "global"));

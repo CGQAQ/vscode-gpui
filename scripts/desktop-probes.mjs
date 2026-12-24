@@ -538,6 +538,8 @@ export const probes = [
   // extensions
   ['extensions', 'BROWSER', 'smoke/browsers.rs',
     'Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection, session events, disposal and links to this computer.'],
+  ['extensions', 'BROWSER_DEVICE', 'smoke/browser_device.rs',
+    'Verified devices, sizes, scales, touch and user agents of browser tabs.'],
   ['extensions', 'BROWSER_SITE', 'smoke/browser_site.rs',
     'Verified sizes, find, permissions, downloads, storage and automatic reload of browser tabs.'],
   ['extensions', 'BROWSER_TAB', 'smoke/browser_tab.rs',
