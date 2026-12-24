@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 // The key that belongs to the seed [7; 32].
 const PEM: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=\n-----END PUBLIC KEY-----\n";
 
-pub(super) struct Release {
+pub(in crate::workbench) struct Release {
     pub version: &'static str,
     pub preview: bool,
     pub signed: bool,
@@ -52,7 +52,7 @@ pub(in crate::workbench) fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
 }
 
 /// The releases and the packages of an extension come from these functions.
-pub(super) fn answer(
+pub(in crate::workbench) fn answer(
     url: &url::Url,
     releases: impl Fn(&str, &str) -> Vec<Release>,
     package: impl Fn(&str, &str, &str) -> Vec<u8>,

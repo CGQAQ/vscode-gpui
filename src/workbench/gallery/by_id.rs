@@ -11,7 +11,7 @@ const SYNC: &str = "workbench.extensions.action.toggleIgnoreExtension";
 const NOT_SYNCED: &str = "settingsSync.ignoredExtensions";
 
 pub(super) fn handles(id: &str) -> bool {
-    matches!(id, UNSIGNED | SHOW | INSTALL | SYNC)
+    matches!(id, UNSIGNED | SHOW | INSTALL | SYNC | everywhere::TOGGLE)
 }
 
 /// Settings Sync leaves these extensions alone. An ID after a minus is one
@@ -42,7 +42,7 @@ fn look_up(id: &str) -> anyhow::Result<(Choice, bool)> {
 
 impl Workbench {
     /// False if the command has nothing to do for this extension.
-    pub(super) fn named_request(
+    pub(in crate::workbench) fn named_request(
         &mut self,
         command: &str,
         id: &str,
@@ -60,6 +60,7 @@ impl Workbench {
                 self.look_up(title, id, vec![id.to_owned()], "", w, cx);
             }
             UNSIGNED => return self.install_unsigned(id, w, cx),
+            everywhere::TOGGLE => return self.toggle_everywhere(id, w, cx),
             SYNC if self.is_installed(id) => {
                 let mut ids = vec![id.to_owned()];
                 ids.extend(self.members_of(id));

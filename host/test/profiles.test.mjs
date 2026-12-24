@@ -19,12 +19,16 @@ async function start(t, env) {
   return { h, p, user };
 }
 
+// The workbench knows no extensions of the user here.
+const none = async h => h.result(await h.next('profileExtensions'), []);
+
 async function provider(h, command) {
   h.command(command);
   const picker = await h.next('pick');
   assert.deepEqual(picker.items.map(item => item.label), ['Local File', 'Test Profiles']);
   assert.equal(picker.items[1].description, 'test.profiles / fixture');
   h.result(picker, picker.items[1].handle);
+  if (command !== importProfile) await none(h);
 }
 
 async function read(h, id) {
@@ -202,6 +206,7 @@ test('local .code-profile files round-trip via native file dialogs without a pro
   assert.equal(save.operation, 'save');
   assert.deepEqual(save.filters, { Profile: ['code-profile'] });
   h.result(save, target);
+  await none(h);
   const options = await h.next('pick');
   assert.deepEqual(options.items.map(i => i.label), ['editor.tabSize']);
   h.result(options, [0]);

@@ -220,7 +220,7 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
 }
 
 /// Answer the dialog in the window with a path.
-async fn choose(cx: &mut AsyncApp, item: &Item, path: &Path) {
+pub(super) async fn choose(cx: &mut AsyncApp, item: &Item, path: &Path) {
     settled(cx, "the dialog", |cx| {
         matches!(item.1.read(cx).picker, Some(Picker::Path(_)))
     })
@@ -228,7 +228,7 @@ async fn choose(cx: &mut AsyncApp, item: &Item, path: &Path) {
     submit(cx, item, &path.to_string_lossy());
 }
 
-fn submit(cx: &mut AsyncApp, item: &Item, text: &str) {
+pub(super) fn submit(cx: &mut AsyncApp, item: &Item, text: &str) {
     with(cx, item, |app, w, cx| {
         let text = text.to_owned();
         app.query

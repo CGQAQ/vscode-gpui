@@ -219,6 +219,8 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_WINDOWS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_PROFILES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_PROFILE_EXTENSIONS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_EXTENSION_EVERYWHERE_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_PROFILE_TRANSFER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_FILES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some()
@@ -10170,8 +10172,9 @@ async fn exercise(
             assert_eq!(offered, ["test.profiles / theme", "test.profiles / count"]);
         });
         type_keys(cx, &["c", "o", "u", "n", "t"]);
-        wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
-            && app.choices[0].title == "test.profiles / count");
+        // An installed extension has these letters too.
+        wait_for!(|app: &Workbench, _: &App| app.choices.len() < 3
+            && (app.choices.first()).is_some_and(|c| c.title == "test.profiles / count"));
         key(cx, "space");
         type_keys(cx, &["backspace"; 5]);
         type_keys(cx, &word);

@@ -220,6 +220,7 @@ These commands also take an ID. They return before the user has answered:
 | `workbench.extensions.action.installRecommendedExtension` | The same, and asks whether to install it |
 | `workbench.extensions.action.installUnsigned` | Asks whether to look for the extension and install it, also if it has no signature |
 | `workbench.extensions.action.toggleIgnoreExtension` | Adds an installed extension to `settingsSync.ignoredExtensions` or removes it. Only VS Code uses this setting |
+| `workbench.extensions.action.toggleApplyToAllProfiles` | Asks whether to give an installed extension to [all profiles](profiles.md#one-extension-for-all-profiles), or ends that |
 
 | Setting | What it does |
 | --- | --- |

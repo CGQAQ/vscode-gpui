@@ -4,6 +4,7 @@ pub mod changelog;
 pub mod channels;
 pub mod details;
 pub mod enablement;
+pub mod everywhere;
 pub mod features;
 pub mod plan;
 pub mod profiles;

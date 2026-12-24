@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
 import { checkFiles, commitProfileFiles, profileFile, profileLimit } from './profile-files.mjs';
+import { decodeExtensions, encodeExtensions, installedRows, missingRows } from './profile-extensions.mjs';
 import colorThemes from './theme-rules.json' with { type: 'json' };
 import { appendShortcuts, decodeShortcuts, encodeShortcuts, shortcutRows } from './profile-shortcuts.mjs';
 
@@ -473,13 +474,16 @@ function decode(content) {
   const settings = template.settings === undefined ? null : json(template.settings).settings;
   const storage = template.globalState === undefined ? {} : object(json(template.globalState).storage);
   const shortcuts = template.keybindings === undefined ? undefined : decodeShortcuts(json(template.keybindings));
-  return { settings: settings === null ? {} : settingsObject(settings), storage, shortcuts };
+  const extensions = template.extensions === undefined ? [] : decodeExtensions(template.extensions);
+  return { settings: settings === null ? {} : settingsObject(settings), storage, shortcuts, extensions };
 }
 
 function encode(selected) {
   const profile = { name: 'Default' };
   const settings = {}, storage = new Map(), shortcuts = [];
-  for (const { id, key, value, shortcut } of selected) {
+  const extensions = selected.filter(row => row.extension);
+  for (const { id, key, value, shortcut, extension } of selected) {
+    if (extension) continue;
     if (shortcut) shortcuts.push(value);
     else if (!id) settings[key] = value;
     else {
@@ -492,6 +496,7 @@ function encode(selected) {
   if (storage.size) profile.globalState = JSON.stringify({
     storage: Object.fromEntries([...storage].map(([id, values]) => [id, JSON.stringify(values)])),
   });
+  if (extensions.length) profile.extensions = encodeExtensions(extensions);
   return JSON.stringify(profile);
 }
 
@@ -512,7 +517,7 @@ function edit(file, values, settings) {
 export function profilePlan({ settings, profileStorage }, content) {
   const incoming = content === undefined ? undefined : decode(content);
   const choices = [];
-  let shortcuts = [], omitted = 0, note = '';
+  let shortcuts = [], omitted = 0, off = 0, note = '';
   function collect(file, source, selection) {
     const { id, keys } = selection ?? {};
     const local = file.text === undefined ? {} : (id ? json : settingsObject)(file.text);
@@ -556,8 +561,18 @@ export function profilePlan({ settings, profileStorage }, content) {
   return {
     choices,
     shortcuts: shortcuts.map(row => row.value),
+    // Every export can have them, an import only if the profile has some.
+    extensions: !incoming || incoming.extensions.length > 0,
     get note() {
-      return note || (omitted ? omitted + (omitted === 1 ? ' shortcut is' : ' shortcuts are') + ' left out.' : '');
+      return [note || (omitted ? omitted + (omitted === 1 ? ' shortcut is' : ' shortcuts are') + ' left out.' : ''),
+        off ? off + (off === 1 ? ' extension is' : ' extensions are') + ' off in the profile and left out.' : '',
+      ].filter(Boolean).join(' ');
+    },
+    addExtensions(installed) {
+      if (!incoming) return void choices.push(...installedRows(installed));
+      const missing = missingRows(incoming.extensions, installed);
+      choices.push(...missing.rows);
+      off = missing.omitted;
     },
     // The workbench knows which conditions it can evaluate and what else uses
     // the same keys. A null reply marks a shortcut that would never run here.
@@ -572,13 +587,13 @@ export function profilePlan({ settings, profileStorage }, content) {
       shortcuts = [];
     },
     export(rows) {
-      checkFiles(new Set(rows.map(row => row.file)));
+      checkFiles(new Set(rows.flatMap(row => row.file ?? [])));
       checkFiles(registrations(rows));
       return encode(rows);
     },
     import(rows) {
       const changes = new Map();
-      for (const { id, file, key, value, shortcut } of rows) {
+      for (const { id, file, key, value, shortcut } of rows.filter(row => !row.extension)) {
         if (!changes.has(file)) changes.set(file, { file, id, shortcut, values: new Map() });
         const { values } = changes.get(file);
         values.set(shortcut ? values.size : key, value);

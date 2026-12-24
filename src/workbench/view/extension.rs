@@ -364,6 +364,9 @@ impl Workbench {
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim))
                     .child(self.disabled_reason(&item.id).unwrap_or_else(|| {
+                        if self.is_everywhere(&item.id) {
+                            return "Installed for all profiles".into();
+                        }
                         self.gallery.profile.name().map_or_else(
                             || "Installed for workspace".into(),
                             |name| format!("Installed in {name}"),

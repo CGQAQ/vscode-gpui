@@ -395,12 +395,31 @@ impl Selection {
         Ok(())
     }
 
+    /// Whether it takes the extensions that all profiles have. A set with an
+    /// approval only changes when the user reviews it.
+    pub fn takes_all(&self) -> bool {
+        !matches!(self.0, Set::Named(_))
+    }
+
+    /// Take the extensions that all profiles have now, and give up those that
+    /// they don't have any more. True if that changed something.
+    pub fn adopt(&self, workspace: &Path) -> Result<bool> {
+        if !self.takes_all() {
+            return Ok(false);
+        }
+        everywhere::adopt(workspace, &self.directory(workspace)?)
+    }
+
     /// Start the set of another profile with these packages, and with those
-    /// that are off.
+    /// that are off. Extensions of all profiles get there by themselves.
     pub fn copy_to(&self, workspace: &Path, to: &Path) -> Result<()> {
         let from = self.checked_dir(workspace)?;
         fs::create_dir_all(to)?;
+        let lent = everywhere::lent(&from)?;
         for path in list(&from)? {
+            if lent.contains(&identity(&path)?) {
+                continue;
+            }
             let before = crate::document::Stamp::read(&path);
             let copy = to.join(path.file_name().context("Missing package name")?);
             digest(&path, File::create_new(copy)?)?;

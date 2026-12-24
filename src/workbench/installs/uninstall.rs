@@ -57,7 +57,11 @@ impl Workbench {
             members,
         };
         let count = others.dependents.len() + others.members.len();
-        let scope = self.gallery.profile.scope();
+        let scope = self.extension_scope(&id);
+        let everywhere = match self.is_everywhere(&id) {
+            true => "Folders and profiles that had it before keep it.\n\n",
+            false => "",
+        };
         let title = match count {
             0 => format!("Uninstall {} from {scope}?", name(&path)),
             1 => format!("Uninstall {id} and another extension from {scope}?"),
@@ -72,7 +76,7 @@ impl Workbench {
             None => "",
         };
         let detail = format!(
-            "{why}{}{what}, restarts the host and closes extension panels and terminals. The original VSIX and extension settings are retained.",
+            "{why}{everywhere}{}{what}, restarts the host and closes extension panels and terminals. The original VSIX and extension settings are retained.",
             others.detail()
         );
         // A pack only names its members. They work without it.
@@ -157,6 +161,7 @@ impl Workbench {
         self.installed.retain(|path| !gone.contains(&path));
         let ids: Vec<_> = gone.iter().map(|path| id(path)).collect();
         self.forget_packages(&dir, &ids, cx);
+        self.take_from_all(&workspace, &dir, &ids, cx);
         let mut next = self.gallery.profile.with_disabled(&self.gallery.disabled);
         for id in &ids {
             next = next.without(id, &self.gallery.disabled);

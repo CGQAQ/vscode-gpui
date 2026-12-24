@@ -1,9 +1,9 @@
 //! The extensions of a profile. Default has those of each folder. Another
 //! profile shares them, or has its own, which it takes along to every folder.
 use super::*;
-use crate::installed::{enablement::Disabled, features, profiles::Selection};
+use crate::installed::{enablement::Disabled, everywhere, features, profiles::Selection};
 use document::Stamp;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How often a window looks for changes that others make.
 const WATCH: Duration = Duration::from_secs(2);
@@ -26,6 +26,8 @@ pub(in crate::workbench) struct Row {
     pub name: String,
     pub version: String,
     pub off: bool,
+    /// All profiles have it.
+    pub everywhere: bool,
 }
 
 /// What the page knows about the extensions of the profile that it shows.
@@ -41,7 +43,11 @@ pub(in crate::workbench) struct Rows {
 
 type Known = BTreeMap<PathBuf, (Option<Stamp>, String, String)>;
 
-fn rows((paths, disabled): Inventory, known: &Known) -> (Vec<Row>, Known) {
+fn rows(
+    (paths, disabled): Inventory,
+    everywhere: &BTreeSet<String>,
+    known: &Known,
+) -> (Vec<Row>, Known) {
     let mut next = Known::new();
     let mut list = vec![];
     for path in paths {
@@ -56,8 +62,10 @@ fn rows((paths, disabled): Inventory, known: &Known) -> (Vec<Row>, Known) {
             });
             (stamp, name, version)
         });
+        let key = id.to_ascii_lowercase();
         list.push(Row {
-            off: disabled.contains(&id.to_ascii_lowercase()),
+            off: disabled.contains(&key),
+            everywhere: everywhere.contains(&key),
             id,
             name: entry.1.clone(),
             version: entry.2.clone(),
@@ -104,6 +112,7 @@ impl Workbench {
         let found = project.profile().and_then(|workspace| {
             self.gallery.profile = Default::default();
             self.gallery.profile = self.extension_set(&project)?;
+            self.adopt_extensions(&workspace);
             self.gallery.profile.inventory(&workspace)
         });
         self.gallery.review_profile = false;
@@ -144,7 +153,8 @@ impl Workbench {
         }
     }
 
-    /// Follow windows with the same profile, and keep its page up to date.
+    /// Follow windows with the same profile and changes for all profiles, and
+    /// keep the page of a profile up to date.
     pub(in crate::workbench) fn watch_extension_set(&self, w: &Window, cx: &mut Context<Self>) {
         if self.disable_extensions {
             return;
@@ -153,34 +163,48 @@ impl Workbench {
             let mut last: Option<(Inventory, Vec<(String, String)>)> = None;
             let mut told = None;
             let mut known = Known::new();
+            // Extensions for all profiles arrived or left.
+            let mut took = false;
             loop {
                 cx.background_executor().timer(WATCH).await;
                 let Ok(set) = this.read_with(cx, |app, _| app.watched_set()) else {
                     return;
                 };
                 let read = set.clone();
-                let found = match set {
-                    Some((set, workspace)) => {
-                        let task = cx.background_spawn(async move {
-                            let found = set.inventory(&workspace).ok()?;
-                            let (rows, known) = rows(found.clone(), &known);
-                            let versions = rows.into_iter().map(|row| (row.id, row.version));
-                            Some(((found, versions.collect::<Vec<_>>()), known))
-                        });
-                        task.await
-                    }
-                    None => None,
-                };
-                let (found, names) = found.unzip();
-                known = names.unwrap_or_default();
+                let mut all = None;
+                let mut found = None;
+                if let Some((set, workspace)) = set {
+                    let own = set.is_of_profile();
+                    let task = cx.background_spawn(async move {
+                        // Another window may just change them. Then the next look does it.
+                        let adopted = set.adopt(&workspace).unwrap_or(false);
+                        let all = everywhere::ids(&workspace).ok();
+                        let watch = took || adopted || own;
+                        let found = (set.inventory(&workspace).ok()).filter(|_| watch);
+                        let (found, known) = match found {
+                            Some(found) => {
+                                let (rows, known) = rows(found.clone(), &BTreeSet::new(), &known);
+                                let versions = rows.into_iter().map(|row| (row.id, row.version));
+                                (Some((found, versions.collect::<Vec<_>>())), known)
+                            }
+                            None => (None, known),
+                        };
+                        (took || adopted, all, found, known)
+                    });
+                    (took, all, found, known) = task.await;
+                }
                 // Two looks have to agree, because this window changes things too.
                 let settled = found.is_some() && found == last;
                 last = found;
                 let updated = this.update_in(cx, |app, w, cx| {
                     app.load_profile_rows(w, cx);
-                    if let Some(((packages, disabled), versions)) = last.clone().filter(|_| settled)
-                        // The window may have another profile by now.
-                        && app.watched_set() == read
+                    if let Some(all) = all.filter(|all| *all != app.gallery.everywhere) {
+                        app.gallery.everywhere = all;
+                        cx.notify();
+                    }
+                    // The window may have another profile by now.
+                    let looks = settled && app.watched_set() == read;
+                    if let Some(((packages, disabled), versions)) = last.clone().filter(|_| looks)
                         && app.differs(&packages, &disabled, &versions)
                     {
                         app.installed = packages;
@@ -192,9 +216,11 @@ impl Workbench {
                         }
                         cx.notify();
                     }
+                    looks
                 });
-                if updated.is_err() {
-                    return;
+                match updated {
+                    Ok(looks) => took &= !looks,
+                    Err(_) => return,
                 }
             }
         })
@@ -205,7 +231,7 @@ impl Workbench {
     fn watched_set(&self) -> Option<(Selection, PathBuf)> {
         let idle = self.gallery.installing.is_none() && self.gallery.pending_install.is_none();
         let set = &self.gallery.profile;
-        if !idle || !set.is_of_profile() {
+        if !idle || !set.takes_all() {
             return None;
         }
         Some((set.clone(), self.workspace.project.profile().ok()?))
@@ -229,6 +255,9 @@ impl Workbench {
     }
 
     fn tell_other_extensions(&mut self, cx: &mut Context<Self>) {
+        if !self.trust.trusted {
+            return;
+        }
         let text = format!(
             "Another window changed the extensions of {}. Restart the extensions to use them. This closes their panels and terminals.",
             self.gallery.profile.scope()
@@ -258,9 +287,14 @@ impl Workbench {
         }
         let known = std::mem::take(&mut rows_now.known);
         let read = cx.background_spawn(async move {
-            let found = workspace.and_then(|dir| selection(&profile, &dir)?.inventory(&dir));
+            let found = workspace.and_then(|dir| {
+                let set = selection(&profile, &dir)?;
+                // The profile may not have been open since the last change.
+                let _ = set.adopt(&dir);
+                Ok((set.inventory(&dir)?, everywhere::ids(&dir)?))
+            });
             match found {
-                Ok(found) => (rows(found, &known), None),
+                Ok((found, all)) => (rows(found, &all, &known), None),
                 Err(error) => ((vec![], known), Some(format!("{error:#}"))),
             }
         });

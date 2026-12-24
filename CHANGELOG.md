@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.536.0
+
+**One extension for all profiles**: choose **Apply Extension to all Profiles** in the menu of an installed extension. After you agree, every profile and every folder has it, with the extensions that it needs and those of its pack. Updates reach all of them. Choose the entry again to end this.
+
+- Open windows show a message when such an extension arrives, changes or leaves, and restart their extensions when you say so.
+- The page of a profile marks these extensions with **All Profiles**.
+- Extensions still run only in folders that you trust.
+
+**Extensions in exported profiles**: **Profiles: Export Profile...** can write the names of your extensions to the `.code-profile` file, in the format of VS Code. **Profiles: Import Profile...** offers those that you don't have. It asks before it looks them up on Open VSX, and again before it installs them.
+
 ## 0.535.0
 
 **Extensions can work with single tests.** `vscode.runTestsById` runs, debugs or covers tests by their IDs, also those in groups that nobody has opened yet. `vscode.revealTest` shows a test in its file, if wanted beside the active editor. `vscode.revealTestInExplorer` selects it in **Testing**. `vscode.peekTestError` shows the last message of a test in the code, or that of the first failed test of a group.

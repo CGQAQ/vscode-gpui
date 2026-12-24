@@ -33,6 +33,8 @@ impl Target {
         let (installed, disabled) = if disabled {
             (vec![], Default::default())
         } else {
+            // If this fails, the window tries it again in the background.
+            let _ = extensions.adopt(&profile);
             extensions.inventory(&profile)?
         };
         Ok(Self {

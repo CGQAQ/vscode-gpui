@@ -338,7 +338,14 @@ impl Workbench {
             }
             menu = menu
                 .menu_with_disabled("Install Specific Version…", busy, action(Step::Versions))
-                .menu_with_disabled("Uninstall", busy, action(Step::Uninstall))
+                .menu_with_disabled(
+                    match self.is_everywhere(id) {
+                        true => "Uninstall (All Profiles)",
+                        false => "Uninstall",
+                    },
+                    busy,
+                    action(Step::Uninstall),
+                )
                 .separator();
         } else if self.is_bundled(id) {
             let toggle = match self.explicitly_disabled(id) {
@@ -377,7 +384,15 @@ impl Workbench {
         for (command, title) in &own {
             menu = menu.menu(*title, action(Step::Version(command)));
         }
-        if !own.is_empty() {
+        let everywhere = self.can_be_everywhere(id);
+        if everywhere {
+            let act = action(Step::Named(everywhere::TOGGLE));
+            menu = match busy {
+                true => menu.menu_with_disabled(everywhere::TITLE, true, act),
+                false => menu.menu_with_check(everywhere::TITLE, self.is_everywhere(id), act),
+            };
+        }
+        if !own.is_empty() || everywhere {
             menu = menu.separator();
         }
         if listed || self.local_info(id).is_some() {

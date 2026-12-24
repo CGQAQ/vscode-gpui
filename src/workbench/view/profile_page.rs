@@ -335,7 +335,7 @@ impl Workbench {
                 cx,
             ));
         if used {
-            // An export has the settings and shortcuts of the window.
+            // An export has what this window uses.
             actions = actions.child(choice(
                 ("profile-export", 0),
                 "Export…",
@@ -457,7 +457,8 @@ impl Workbench {
         for (ix, row_) in rows.list.iter().take(MAX_EXTENSIONS).enumerate() {
             let act = Act::Extension(row_.id.clone());
             let off = if row_.off { "Disabled" } else { "" };
-            let detail = [&*row_.id, &*row_.version, off];
+            let all = if row_.everywhere { "All Profiles" } else { "" };
+            let detail = [&*row_.id, &*row_.version, all, off];
             let detail = detail.into_iter().filter(|text| !text.is_empty());
             let detail = detail.collect::<Vec<_>>().join(" · ");
             area = area.child(

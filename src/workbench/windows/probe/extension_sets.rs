@@ -12,12 +12,16 @@ use crate::{
     },
 };
 
-const ALPHA: &str = "local.alpha";
-const BETA: &str = "local.beta";
+pub(super) const ALPHA: &str = "local.alpha";
+pub(super) const BETA: &str = "local.beta";
 
-fn package(name: &str) -> Vec<u8> {
-    let manifest = json!({"name":name, "publisher":"local", "version":"1.0.0",
+/// A package with more in its manifest.
+pub(super) fn archived(name: &str, version: &str, extra: Value) -> Vec<u8> {
+    let mut manifest = json!({"name":name, "publisher":"local", "version":version,
         "displayName":"%name%", "main":"./main.js", "engines":{"vscode":"*"}});
+    for (key, value) in extra.as_object().unwrap() {
+        manifest[key] = value.clone();
+    }
     let texts = json!({"name": format!("The {name}")});
     archive(&[
         ("extension/package.json", manifest.to_string().as_bytes()),
@@ -26,7 +30,7 @@ fn package(name: &str) -> Vec<u8> {
     ])
 }
 
-fn page(app: &Workbench) -> &Page {
+pub(super) fn page(app: &Workbench) -> &Page {
     let mut pages = app.tabs.iter().filter_map(|tab| match tab {
         Tab::Profiles(page) => Some(&**page),
         _ => None,
@@ -34,13 +38,13 @@ fn page(app: &Workbench) -> &Page {
     pages.next().expect("no page for profiles")
 }
 
-fn act(cx: &mut AsyncApp, item: &Item, act: Act) {
+pub(super) fn act(cx: &mut AsyncApp, item: &Item, act: Act) {
     with(cx, item, |app, w, cx| app.profile_action(act, w, cx));
     draw(cx, item, "");
 }
 
 /// The IDs of the packages of a window, with a minus if they are off.
-fn installed(app: &Workbench) -> Vec<String> {
+pub(super) fn installed(app: &Workbench) -> Vec<String> {
     let ids = app.installed.iter().map(|path| {
         let id = path.file_stem().unwrap().to_str().unwrap();
         let off = app.explicitly_disabled(id);
@@ -50,7 +54,7 @@ fn installed(app: &Workbench) -> Vec<String> {
 }
 
 /// Those that the page of a profile names.
-fn named(app: &Workbench) -> Vec<&str> {
+pub(super) fn named(app: &Workbench) -> Vec<&str> {
     let rows = page(app).extensions.list.iter();
     rows.map(|row| row.name.as_str()).collect()
 }
@@ -73,7 +77,7 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
     let (one, two) = (folder("one"), folder("two"));
     let file = |name: &str| {
         let file = base.join(format!("{name}.vsix"));
-        fs::write(&file, package(name)).unwrap();
+        fs::write(&file, archived(name, "1.0.0", json!({}))).unwrap();
         file
     };
     let own = installed::for_workspace(&one).unwrap();

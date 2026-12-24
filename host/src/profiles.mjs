@@ -134,6 +134,11 @@ export function createProfiles({ ext, activate, extensions, ui, request, send, s
         }
       }
       const plan = profilePlan({ settings, profileStorage }, content);
+      if (plan.extensions) {
+        const reply = await request({ type: 'profileExtensions' }, token);
+        if (token.isCancellationRequested) return;
+        plan.addExtensions(reply.ok ? reply.value : undefined);
+      }
       if (plan.shortcuts.length) {
         const reply = await request({ type: 'reviewShortcuts', rules: plan.shortcuts }, token);
         if (token.isCancellationRequested) return;
@@ -154,6 +159,10 @@ export function createProfiles({ ext, activate, extensions, ui, request, send, s
 
       if (importing) {
         const updates = plan.import(rows);
+        const missing = rows.flatMap(row => row.extension ?? []);
+        // This only asks the user about them.
+        if (missing.length) send({ type: 'installExtensions', ids: missing });
+        if (!updates.length) return;
         // No extension observes a partially committed import.
         const notices = await Promise.allSettled(updates.map(async ({ id, shortcut, text }) => {
           if (shortcut) return; // The workbench watches keybindings.json.

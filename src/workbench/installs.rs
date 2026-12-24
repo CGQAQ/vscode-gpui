@@ -618,6 +618,8 @@ impl Workbench {
                     self.guide_installed(root, cx);
                 }
                 self.keep_wish(&roots, wish, cx);
+                let updated = changes.iter().map(|(id, ..)| id.clone()).collect();
+                self.spread_updates(updated, cx);
                 let quiet = self.updated_itself(changes, true);
                 if let Some((id, local)) = refresh {
                     if local {

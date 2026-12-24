@@ -5,6 +5,7 @@ mod files;
 mod lists;
 mod model;
 pub(super) mod page;
+mod transfer;
 
 use super::*;
 use anyhow::{Context as _, Result, ensure};

@@ -22,6 +22,24 @@ fn dependents<'a>(gone: &[&str], all: &[&'a Extension]) -> Vec<&'a str> {
     }
 }
 
+/// An extension, then those that it needs and the members of its pack.
+fn with_needs(id: &str, all: &[&Extension]) -> Vec<String> {
+    let mut found = vec![id.to_owned()];
+    let mut at = 0;
+    while let Some(id) = found.get(at) {
+        let ext = all.iter().find(|ext| ext.id.eq_ignore_ascii_case(id));
+        let ids = ext.map(|ext| ext.dependencies.iter().chain(&ext.pack));
+        for next in ids.into_iter().flatten() {
+            let known = |own: &str| own.eq_ignore_ascii_case(next);
+            if all.iter().any(|ext| known(&ext.id)) && !found.iter().any(|id| known(id)) {
+                found.push(next.clone());
+            }
+        }
+        at += 1;
+    }
+    found
+}
+
 /// IDs that extensions need and that are nowhere.
 fn missing<'a>(all: &[&'a Extension], known: impl Fn(&str) -> bool) -> Vec<&'a str> {
     let needs = all.iter().flat_map(|ext| &ext.dependencies);
@@ -40,6 +58,10 @@ impl Workbench {
     fn installed_info(&self) -> Vec<&Extension> {
         let all = self.extensions.iter().chain(&self.gallery.inactive);
         all.filter(|ext| self.is_installed(&ext.id)).collect()
+    }
+
+    pub(super) fn needed_with(&self, id: &str) -> Vec<String> {
+        with_needs(id, &self.installed_info())
     }
 
     /// Installed extensions that stop working without this one.
@@ -135,6 +157,21 @@ mod tests {
         assert_eq!(dependents(&["a.base"], &all), ["a.middle", "a.top"]);
         assert_eq!(dependents(&["b.far"], &all), ["a.other"]);
         assert!(dependents(&["a.other"], &all).is_empty());
+    }
+
+    #[test]
+    fn an_extension_brings_what_it_needs_and_its_pack() {
+        let mut pack = extension("a.pack", &["A.base", "vscode.git"]);
+        pack.pack = vec!["a.member".to_owned(), "b.absent".to_owned()];
+        let all = [
+            pack,
+            extension("a.base", &["a.pack"]),
+            extension("a.member", &["a.base"]),
+            extension("a.other", &["a.pack"]),
+        ];
+        let all: Vec<_> = all.iter().collect();
+        assert_eq!(with_needs("a.pack", &all), ["a.pack", "A.base", "a.member"]);
+        assert_eq!(with_needs("a.far", &all), ["a.far"]);
     }
 
     #[test]

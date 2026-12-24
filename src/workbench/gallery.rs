@@ -1,6 +1,7 @@
 pub(super) mod auto;
 mod by_id;
 pub(super) mod commands;
+pub(super) mod everywhere;
 mod filter;
 pub(super) mod icons;
 mod kept;
@@ -22,11 +23,14 @@ use super::*;
 use crate::registry::{self, Listing};
 use anyhow::Context as _;
 use query::{Query, Source};
+use std::collections::BTreeSet;
 
 pub(super) struct Gallery {
     pub profile: crate::installed::profiles::Selection,
     pub review_profile: bool,
     pub disabled: crate::installed::enablement::Disabled,
+    /// Extensions that all profiles have.
+    pub everywhere: BTreeSet<String>,
     pub inactive: Vec<host::Extension>,
     /// Extensions that belong to the editor.
     pub builtins: Vec<host::Extension>,
@@ -87,6 +91,7 @@ impl Gallery {
             profile: Default::default(),
             review_profile: false,
             disabled: Default::default(),
+            everywhere: Default::default(),
             inactive: vec![],
             builtins: vec![],
             updates: Default::default(),

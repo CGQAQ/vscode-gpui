@@ -76,7 +76,7 @@ impl Workbench {
         if self.is_builtin(id) {
             card.facts.push((None, "Built-in".to_owned()));
         } else if self.is_installed(id) {
-            let scope = self.gallery.profile.scope();
+            let scope = self.extension_scope(id);
             card.facts.push((None, format!("Installed for {scope}")));
         } else if self.is_loaded(id) {
             card.facts

@@ -28,6 +28,20 @@ If two windows use the profile and you change its extensions in one of them, the
 
 Extensions still run only in folders that you trust.
 
+### One extension for all profiles
+
+Choose **Apply Extension to all Profiles** in the menu of an installed extension. After you agree, every profile and every folder has it in the same version, together with the extensions that it needs and those of its pack. Updates count for all of them. Each profile can still turn it off for itself. The page of a profile marks these extensions with **All Profiles**.
+
+A window that is already open shows a message when such an extension arrives or changes. Others get it when you open them.
+
+Choose the same entry again to end this. The extension stays in the profile or folder of this window, and wherever you had installed it before. It leaves all others. **Uninstall (All Profiles)** also removes it from this window's profile or folder.
+
+Named [extension profiles](../README.md#share-an-extension-profile) don't take part, because you approve each of their packages.
+
+### Export and import
+
+**Export…** on the page of the active profile, or **Profiles: Export Profile...**, can also write the names of your extensions to the file. **Profiles: Import Profile...** offers those that you don't have. See [Transfer profile preferences](../README.md#transfer-profile-preferences).
+
 ## Use a profile
 
 | Command | What it does |

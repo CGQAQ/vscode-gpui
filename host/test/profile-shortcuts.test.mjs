@@ -24,6 +24,7 @@ async function choose(h, paths, importing) {
   h.command('workbench.profiles.actions.' + (importing ? 'importProfile' : 'exportProfile'));
   h.result(await h.next('pick'), 0);
   h.result(await h.next('fileDialog'), importing ? [paths.profile] : paths.profile);
+  if (!importing) h.result(await h.next('profileExtensions'), []);
 }
 
 async function review(h, replies) {

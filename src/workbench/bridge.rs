@@ -1431,6 +1431,8 @@ impl Workbench {
                 self.editor_switch_command(&id, window, cx);
             }
             Event::ReviewShortcuts { request_id, rules } => self.review_shortcuts(request_id, &rules, cx),
+            Event::ProfileExtensions { request_id } => self.name_own_extensions(request_id),
+            Event::InstallExtensions { ids } => self.import_extensions(ids, window, cx),
             Event::RevealRelated { setting, key } => {
                 // A provider can suggest a filter, never invoke an action.
                 if key.is_empty() || key.len() > 256 || key.chars().any(char::is_control) {

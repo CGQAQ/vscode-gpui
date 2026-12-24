@@ -405,6 +405,12 @@ Use **Space** to select individual entries and **Enter** to review them. Nothing
 
 This covers a subset of user settings, small preferences an extension has marked for sync and keyboard shortcuts from `keybindings.json`. Workspace data, secrets, free-form strings, tasks and extension packages stay out of the transfer. A profile file can be up to 2 MiB.
 
+### Transfer extensions
+
+An export lists the installed extensions of the window. The file only gets the names of those that you select, and whether they are off. VS Code uses the same format.
+
+An import lists the extensions of the file that you don't have. If you select some, Code GPUI asks before it looks them up on Open VSX, and again before it installs them. It installs the newest stable versions, up to 12 at a time. Extensions that are off in the file are left out. An import never removes or changes the extensions that you have.
+
 ### Transfer keyboard shortcuts
 
 Each shortcut appears as its own entry with its keys, command and condition. An import also names commands that already use the same keys, including chords that start the same way. Two overlapping shortcuts may apply in different contexts, so check the conditions before selecting one.

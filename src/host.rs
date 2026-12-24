@@ -2387,6 +2387,14 @@ pub enum Event {
         request_id: u64,
         rules: Vec<Value>,
     },
+    /// An export or import of a profile asks which extensions are here.
+    ProfileExtensions {
+        request_id: u64,
+    },
+    /// Extensions of an imported profile, to ask the user about.
+    InstallExtensions {
+        ids: Vec<String>,
+    },
     RevealRelated {
         setting: bool,
         key: String,
