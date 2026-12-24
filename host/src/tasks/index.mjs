@@ -1,4 +1,5 @@
 import { slowTask, startsAnyway } from './before-debug.mjs';
+import { customize, means, taskDefinitions } from './definitions.mjs';
 import { identity, matchesTask, refreshTask, rememberTask } from './repeat.mjs';
 import { createHash } from 'node:crypto';
 import { join, relative } from 'node:path';
@@ -32,10 +33,9 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
   const completed = new Map(), repeating = new Map(), panes = new Map();
   let slow, previous, generation = 0, lastFolderToken = 0;
   const catalogs = new WeakMap();
-  const definitions = new Map(extensions.flatMap(e => e.contributes?.taskDefinitions ?? [])
-    .filter(d => typeof d?.type === 'string').map(d => [d.type, d.when]));
-  const enabled = type => menus.taskEnabled(definitions.get(type));
   const emit = event => send({ type: 'task', event });
+  const definitions = taskDefinitions(extensions, text => emit({ op: 'log', level: 'error', text }));
+  const enabled = type => menus.taskEnabled(definitions.kinds.get(type)?.when);
   const warn = error => {
     send({ type: 'message', level: 'warn', text: error.message });
     emit({ op: 'log', level: 'warning', text: error.message });
@@ -63,37 +63,43 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
     const needed = configured.some(t => t.dependencies && include(t.definition.type)) ? () => true : include;
     configured = configured.filter(t => needed(t.definition.type));
     const types = new Set(['*', ...configured.map(t => t.definition.type)]);
-    for (const type of definitions.keys()) if (needed(type) && enabled(type)) types.add(type);
+    for (const type of definitions.kinds.keys()) if (needed(type) && enabled(type)) types.add(type);
     if (filter?.type && enabled(filter.type)) types.add(filter.type);
     await Promise.all([...types].map(type => activate('onTaskType:' + type)));
     const valid = Object.fromEntries([...types, ...providers.values()].filter(enabled).map(type => [type, true]));
-    const collected = [];
+    const given = [], collected = [];
+    for (const [handle, type] of providers) {
+      if (!needed(type) || !enabled(type)) continue;
+      const provided = await api.$provideTasks(handle, valid).catch(warn);
+      for (const task of provided?.tasks ?? []) {
+        const definition = definitions.complete(task.definition);
+        if (!definition) continue;
+        task._id = fingerprint(task);
+        task.definition = definition;
+        if (definition.type === type) detected.add(task);
+        if (needed(definition.type)) given.push(task);
+      }
+    }
+    const folderOf = task => taskFolder(task, workspace) ?? (multi() ? undefined : workspace.folders[0]);
     for (let task of configured) {
       if (!task.execution && !task.compound) {
-        for (const [handle, type] of providers) {
-          if (type !== task.definition.type) continue;
-          const resolved = await api.$resolveTask(handle, task).catch(warn);
-          if (resolved) {
-            task = { ...resolved, _id: fingerprint(resolved), name: task.name, group: task.group ?? resolved.group,
-              isBackground: task.isBackground ?? resolved.isBackground,
-              runOptions: { ...resolved.runOptions, ...task.runOptions },
-              configuredMatchers: task.configuredMatchers, [inputDefinitions]: task[inputDefinitions], [folderOrigin]: task[folderOrigin],
-              detail: task.detail ?? resolved.detail, dependencies: task.dependencies, order: task.order, hidden: task.hidden };
-            break;
-          }
+        const definition = definitions.complete(task.definition);
+        if (!definition) continue;
+        task.definition = definition;
+        let resolved = given.find(other => means(task, other, folderOf));
+        for (const [handle, type] of resolved ? [] : providers) {
+          if (type === definition.type) resolved = await api.$resolveTask(handle, task).catch(error => definitions.tell(error.message));
+          if (resolved) break;
+        }
+        if (resolved) {
+          task = { ...customize(resolved, task), _id: resolved._id ?? fingerprint(resolved),
+            [inputDefinitions]: task[inputDefinitions], [folderOrigin]: task[folderOrigin] };
         }
       }
       collected.push(task);
     }
     const own = new Set(collected);
-    for (const [handle, type] of providers) {
-      if (!needed(type) || !enabled(type)) continue;
-      const provided = await api.$provideTasks(handle, valid).catch(warn);
-      for (const task of provided?.tasks ?? []) {
-        if (task.definition.type === type) detected.add(task);
-        if (needed(task.definition.type)) collected.push(task);
-      }
-    }
+    collected.push(...given);
     if (started !== generation) return [];
     const result = new Map();
     for (const task of collected) {

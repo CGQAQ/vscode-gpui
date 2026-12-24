@@ -99,6 +99,6 @@ Some settings always count for all profiles, such as proxies, updates and worksp
 
 ## What profiles share
 
-The stored data of extensions and the list of recent folders are the same in every profile. [Extension profiles](../README.md#share-an-extension-profile) are another way to use packages in several folders. They only work in Default, and in profiles that share its extensions.
+Each profile has its own memory for extensions, which is what they store with `globalState`. A new profile starts without it, and a profile from an earlier version starts with a copy of the one of Default. Files of extensions, passwords and other secrets, what extensions store for a folder, and the list of recent folders are the same in every profile. [Extension profiles](../README.md#share-an-extension-profile) are another way to use packages in several folders. They only work in Default, and in profiles that share its extensions.
 
 The windows of one app share their colors. When profiles have different color themes, all windows show the theme of the one that you switched to last.

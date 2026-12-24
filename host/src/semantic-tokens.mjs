@@ -5,6 +5,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { Range } from 'vs/editor/common/core/range.js';
 import { decodeSemanticTokensDto } from 'vs/editor/common/services/semanticTokensDto.js';
 import { EditPositions } from './text-edits.mjs';
+import { createTokenStyles } from './token-styles.mjs';
 import { documentSettings } from './settings.mjs';
 import { resourceOf } from './texts.mjs';
 
@@ -14,11 +15,21 @@ const api = new Set([
 ]);
 const maxTokens = 100_000;
 
-function nativeTokens({ legend, data }, positions, range) {
+function nativeTokens({ legend, data }, positions, range, look) {
   const names = legend.tokenTypes.slice(0, 1024).map(name =>
     typeof name === 'string' && name.length <= 128 && name.isWellFormed() && !name.startsWith('@tm/') && !/[\u0000-\u001f]/.test(name)
       ? name : '');
-  const result = [];
+  const result = [], shown = [], numbers = new Map();
+  // Tokens that look the same share a name.
+  function numberOf(type, flags) {
+    const key = type + ' ' + flags;
+    if (!numbers.has(key)) {
+      const name = look(names[type], (legend.tokenModifiers ?? []).filter((_, bit) => flags & 1 << bit));
+      const at = shown.indexOf(name);
+      numbers.set(key, at < 0 ? shown.push(name) - 1 : at);
+    }
+    return numbers.get(key);
+  }
   // Input deltas always refer to the previous *input* token. Recompute
   // the output deltas when a malformed, overlapping or out-of-range token
   // was skipped so it cannot shift later highlights.
@@ -36,12 +47,12 @@ function nativeTokens({ legend, data }, positions, range) {
       positions.offset(line + 1, column + 1);
       positions.offset(line + 1, end + 1);
     } catch { continue; } // Never split a UTF-16 surrogate pair.
-    result.push(line - lastLine, line === lastLine ? column - lastColumn : column, length, type, data[i + 4]);
+    result.push(line - lastLine, line === lastLine ? column - lastColumn : column, length, numberOf(type, data[i + 4]), data[i + 4]);
     lastLine = line;
     lastColumn = column;
     lastEnd = end;
   }
-  return { legend: names, data: result };
+  return { legend: shown, data: result };
 }
 
 /** The token that covers a UTF-16 position of an encoded document. */
@@ -64,16 +75,16 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
   const queries = editorQueries(docs, send);
   const { fresh, cancel, invalidate, dismiss } = queries;
 
-  let highlighting = true;
+  const styles = createTokenStyles();
+  const look = doc => (type, modifiers) => styles.name(type, modifiers, doc.languageId);
   function enabled(doc) {
     const value = documentSettings(configuration, doc).getValue('editor.semanticHighlighting.enabled');
-    return typeof value === 'boolean' ? value : highlighting;
+    return typeof value === 'boolean' ? value : styles.highlighting;
   }
   // Unless a setting says so, the theme decides about semantic colors.
-  function setTheme(rules, semantic, complete) {
-    const changed = highlighting !== !!semantic;
-    highlighting = !!semantic;
-    return grammars.setTheme(rules, complete) || changed;
+  function setTheme(theme, rules) {
+    const changed = styles.setTheme(theme);
+    return grammars.setTheme(rules, theme.rules) || changed;
   }
 
   const notify = () => send({ type: 'refreshSemanticTokens', enabled: grammars.enabled || legends.size > 0 });
@@ -148,7 +159,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
       enabled(doc) ? query(doc, range, CancellationToken.None) : undefined,
       grammars.tokenize(doc.languageId, doc.text),
     ]);
-    const shown = combineTokens(rows, result && nativeTokens(result, positions, range), range);
+    const shown = combineTokens(rows, result && nativeTokens(result, positions, range, look(doc)), range);
     const color = shown && tokenAt(shown, line, character);
     const token = result && tokenAt(result, line, character);
     const { tokenTypes, tokenModifiers } = result?.legend ?? {};
@@ -179,7 +190,7 @@ export function createSemanticTokens({ ext, docs, activate, providers, send, con
           documentSettings(configuration, doc).getValue('editor.maxTokenizationLineLength')),
       ]);
       if (!token.isCancellationRequested && fresh(doc)) {
-        return combineTokens(rows, result && nativeTokens(result, positions, range), range);
+        return combineTokens(rows, result && nativeTokens(result, positions, range, look(doc)), range);
       }
     }, view);
   }

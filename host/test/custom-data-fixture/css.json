@@ -1,0 +1,20 @@
+{
+  "version": 1.1,
+  "properties": [
+    {
+      "name": "wing-span",
+      "description": "How wide a bird is.",
+      "values": [
+        {
+          "name": "huge"
+        }
+      ]
+    }
+  ],
+  "atDirectives": [
+    {
+      "name": "@nest",
+      "description": "Where a bird lives."
+    }
+  ]
+}

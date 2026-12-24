@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.621.0
+
+**Semantic colors as in VS Code**: colors of a theme for semantic tokens can name a modifier or a language, and extensions can declare types, modifiers and their colors (`semanticTokenTypes`, `semanticTokenModifiers`, `semanticTokenScopes`). Your own ones go into `editor.semanticTokenColorCustomizations`.
+
+**Custom data for CSS and HTML**: extensions and the settings `css.customData` and `html.customData` add properties, tags and attributes to the completions and hovers.
+
+**Icons of languages**: a file whose icon theme has no icon for it shows the one that the extension of its language brings.
+
+**Tasks follow their definition**: an entry in `tasks.json` that means a task of an extension changes this task, and unknown properties are left out.
+
+**Short titles**: buttons of extensions show the `shortTitle` of a command, context menus the full title.
+
+**Each profile has its own memory for extensions**: what extensions store with `globalState` belongs to the profile, as in VS Code. A profile that you already have starts with a copy.
+
+**Extensions see news from other windows and from tasks**: values that another window stores arrive at once, and `getDiagnostics` has the problems that tasks find.
+
+**Sign-in with a challenge**: `getSession` takes the `WWW-Authenticate` header of a server if the provider supports that.
+
 ## 0.620.0
 
 **Settings follow their scope**: a setting for the app or the computer does nothing in the settings of a folder or in a workspace file, as in VS Code. Before, a folder from somebody else could change, for example, the path of a program. The editor itself follows the same rule, for example with `window.menuBarVisibility` or `update.mode`. Settings only offers the scopes that a setting can have.

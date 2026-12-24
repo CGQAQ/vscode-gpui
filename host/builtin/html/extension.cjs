@@ -1,5 +1,6 @@
 const v = require('vscode');
 const { join } = require('node:path');
+const createCustomData = require('../custom-data.cjs');
 const registerLanguage = require('../language.cjs');
 const stylesheetSettings = require('../css/settings.cjs');
 
@@ -51,10 +52,12 @@ function format(doc) {
 }
 
 exports.activate = context => {
+  const customData = createCustomData(v, context, 'html');
   const { selector, query, range, position } = registerLanguage(v, context, {
     languages: ['html'], triggers: ['<', '=', ' ', '/', '"', "'", ':', '.', '-'],
     workerPath: join(__dirname, 'service.mjs'), snapshot, format,
     localFeatures: true, validate: () => true, validationSettings: ['html', 'css', 'codeGPUI'],
+    prepare: async () => ({ customData: await customData.all() }), onDidChange: customData.onDidChange,
   });
   context.subscriptions.push(
     // A pure query. The workbench rechecks the version and caret before

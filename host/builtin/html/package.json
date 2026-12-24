@@ -13,6 +13,7 @@
     "configuration": {
       "scope": "resource",
       "properties": {
+        "html.customData": {"type": "array", "items": {"type": "string"}, "default": []},
         "html.validate.styles": {"type": "boolean", "default": true},
         "html.validate.scripts": {"type": "boolean", "default": true},
         "html.autoClosingTags": {"type": "boolean", "default": true},

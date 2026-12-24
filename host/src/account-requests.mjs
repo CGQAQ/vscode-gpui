@@ -1,4 +1,5 @@
 import { scopesMatch } from 'vs/base/common/oauth.js';
+import { isChallenge } from './account-challenges.mjs';
 import { getAuthenticationSessionRequestKey } from 'vs/workbench/services/authentication/common/authentication.js';
 
 // An extension that asks for a session without a question waits here. The
@@ -81,7 +82,7 @@ export function createAccountRequests({ store, sessionsFor, createSession, prefe
     // A new session can be what somebody waits for, wherever it comes from.
     async added(entry, sessions) {
       for (const [key, job] of [...signIns]) {
-        if (job.entry !== entry || !sessions.some(session => scopesMatch(session.scopes, job.scopes))) continue;
+        if (job.entry !== entry || !isChallenge(job.scopes) && !sessions.some(session => scopesMatch(session.scopes, job.scopes))) continue;
         const found = await sessionsFor(entry, job.scopes, { ...job.options, silent: true }).catch(() => []);
         if (found.length && signIns.get(key) === job) remove(signIns, key);
       }

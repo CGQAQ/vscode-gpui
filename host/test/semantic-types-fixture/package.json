@@ -1,0 +1,62 @@
+{
+  "publisher": "gpui",
+  "name": "semantic-types",
+  "version": "1.0.0",
+  "main": "./extension.cjs",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "activationEvents": [
+    "*"
+  ],
+  "contributes": {
+    "themes": [
+      {
+        "label": "Types",
+        "uiTheme": "vs-dark",
+        "path": "./theme.json"
+      }
+    ],
+    "semanticTokenTypes": [
+      {
+        "id": "bird",
+        "superType": "type",
+        "description": "A bird"
+      },
+      {
+        "id": "egg",
+        "description": "An egg"
+      },
+      {
+        "id": "no spaces",
+        "description": "This is a mistake"
+      }
+    ],
+    "semanticTokenModifiers": [
+      {
+        "id": "rare",
+        "description": "Seldom seen"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "scopes": {
+          "egg": [
+            "food.egg"
+          ],
+          "bird.rare": [
+            "markup.rare"
+          ]
+        }
+      },
+      {
+        "language": "other",
+        "scopes": {
+          "egg": [
+            "other.egg"
+          ]
+        }
+      }
+    ]
+  }
+}

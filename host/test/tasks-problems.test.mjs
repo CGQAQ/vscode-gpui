@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -41,6 +42,43 @@ test('Custom task matcher follows split ANSI output, handles stderr separately a
   assert.equal((await end()).code, 4);
   assert.deepEqual(await diagnostics(), [{ path: join(root, 'lib/a.js'), line: 1, character: 3, endLine: 1,
     endCharacter: 6, severity: 'warn', message: 'broken', source: 'checker' }]);
+  await h.stop();
+});
+
+test('extensions hear of the problems of a task, next to those of their own', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'problems-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'ear', publisher: 'local', version: '1.0.0', main: './index.js',
+    engines: { vscode: '^1.90.0' }, activationEvents: ['*'], contributes: { commands: [{ command: 'ear.tell', title: 'Tell' }] } }));
+  writeFileSync(join(dir, 'index.js'), `const v = require('vscode');
+exports.activate = () => {
+  const heard = [], own = v.languages.createDiagnosticCollection('own');
+  v.languages.onDidChangeDiagnostics(e => heard.push(...e.uris.map(uri => uri.path.split('/').pop())));
+  v.commands.registerCommand('ear.tell', () => {
+    const file = v.Uri.joinPath(v.workspace.workspaceFolders[0].uri, 'one.ts');
+    own.set(file, [new v.Diagnostic(new v.Range(0, 0, 0, 1), 'Mine')]);
+    const rows = v.languages.getDiagnostics(file).map(d => [d.message, d.source, d.severity, d.range.start.line]);
+    v.window.showInformationMessage(JSON.stringify([rows, heard.splice(0)]));
+  });
+};`);
+  const { h, start, end } = await setup(t, [
+    task('Compile', '$tsc', `const fs = require('node:fs');
+      if (!fs.existsSync('ran')) { fs.writeFileSync('ran', ''); console.log('one.ts(3,5): error TS123: First error'); }`),
+  ], dir);
+  const tell = () => { h.command('ear.tell'); return h.message(); };
+  await start();
+  await end();
+  let [rows, heard] = await tell();
+  // Changes are announced a moment later.
+  for (let i = 0; i < 40 && !heard.includes('one.ts'); i++) {
+    await new Promise(done => setTimeout(done, 25));
+    [rows, heard] = await tell();
+  }
+  assert.deepEqual(rows.sort(), [['First error', 'ts', 0, 2], ['Mine', null, 0, 0]]);
+  assert.ok(heard.includes('one.ts'));
+  await start();
+  await end();
+  assert.deepEqual((await tell())[0].map(row => row[0]), ['Mine']);
   await h.stop();
 });
 

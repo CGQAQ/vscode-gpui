@@ -1,5 +1,6 @@
 const v = require('vscode');
 const { join } = require('node:path');
+const createCustomData = require('../custom-data.cjs');
 const registerLanguage = require('../language.cjs');
 const stylesheetSettings = require('./settings.cjs');
 
@@ -20,10 +21,12 @@ function format(doc) {
 }
 
 exports.activate = context => {
+  const customData = createCustomData(v, context, 'css');
   registerLanguage(v, context, {
     languages: ['css', 'scss', 'less'], triggers: ['/', '-', ':'],
     workerPath: join(__dirname, 'worker.mjs'), format, localFeatures: true,
     snapshot: doc => ({ settings: stylesheetSettings(config(doc)) }),
     validate: doc => config(doc).get('validate', true),
+    prepare: async () => ({ customData: await customData.all() }), onDidChange: customData.onDidChange,
   });
 };

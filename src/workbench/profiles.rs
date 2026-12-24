@@ -186,7 +186,7 @@ impl Current {
                     Some(profile) => profile,
                     None => {
                         let profile = Profile::new(&name, None, Default::default());
-                        fs::create_dir_all(profile.folder(&data))?;
+                        fs::create_dir_all(profile.state(&data))?;
                         self.edit(|registry| registry.add(profile.clone()))?;
                         profile
                     }
@@ -260,11 +260,18 @@ impl Current {
         !profile.is_default() && !profile.shared.has(part)
     }
 
-    /// The files for the extension host, unless they are the usual ones.
-    pub fn host_files(&self) -> [Option<PathBuf>; 4] {
-        let other = !self.held.profile.is_default();
-        let parts = [Part::Settings, Part::Keys, Part::Snippets, Part::Tasks];
-        parts.map(|part| self.file(part).ok().filter(|_| other))
+    /// The files for the extension host, unless they are the usual ones, and
+    /// the folder for what extensions store.
+    pub fn host_files(&self) -> [Option<PathBuf>; 5] {
+        let profile = &self.held.profile;
+        if profile.is_default() {
+            return Default::default();
+        }
+        let [settings, keys, snippets, tasks] =
+            [Part::Settings, Part::Keys, Part::Snippets, Part::Tasks]
+                .map(|part| self.file(part).ok());
+        let state = settings::profile().ok().map(|data| profile.state(&data));
+        [settings, keys, snippets, tasks, state]
     }
 
     /// Where this profile keeps what only it has.
@@ -540,7 +547,7 @@ impl Workbench {
         let data = settings::profile()?;
         let application = self.preferences.iter().filter(|p| p.scope == "application");
         let application = application.map(|p| p.key.clone()).collect();
-        fs::create_dir_all(profile.folder(&data))?;
+        fs::create_dir_all(profile.state(&data))?;
         let result = (|| {
             for (part, source) in sources {
                 let from = source.file(&data, *part);

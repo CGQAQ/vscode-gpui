@@ -3049,7 +3049,7 @@ impl Host {
         extensions: &[PathBuf],
         disabled: &crate::installed::enablement::Disabled,
         builtins: BuiltinLanguages,
-        user: [Option<PathBuf>; 4],
+        user: [Option<PathBuf>; 5],
         conditions: Conditions,
         logs: Option<&Path>,
     ) -> Result<(Self, async_channel::Receiver<Event>)> {
@@ -3168,6 +3168,7 @@ impl Host {
             "CODE_GPUI_USER_KEYBINDINGS",
             "CODE_GPUI_USER_SNIPPETS",
             "CODE_GPUI_USER_TASKS",
+            "CODE_GPUI_USER_STATE",
         ];
         for (name, path) in names.into_iter().zip(user) {
             match path {

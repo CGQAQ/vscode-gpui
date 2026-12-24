@@ -6,6 +6,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from 'node:p
 import { parse } from 'vs/base/common/json.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
+import { configured } from './definitions.mjs';
 import { inputDefinitions } from './inputs.mjs';
 import { commandLine, promptLine, shellName, word } from './quoting.mjs';
 import { containingFolder, firstFolder, namedFolder } from '../workspace.mjs';
@@ -54,10 +55,10 @@ export async function workspaceTasks(workspace, warn, systems, userFile) {
       const config = source.scope === TaskScope.Workspace ? data?.tasks : data;
       if (config == null && source.scope === TaskScope.Workspace) continue;
       const platform = systems.platform(typeof source.scope === 'number' ? undefined : source.scope);
-      const configured = configuredTasks(config, source, platforms[platform] ?? platforms[process.platform],
+      const read = configuredTasks(config, source, platforms[platform] ?? platforms[process.platform],
         problem => warn(new Error(path + ': ' + problem)));
       let hash;
-      for (const task of configured) {
+      for (const task of read) {
         if (/^folderopen$/i.test(task.runOptions.runOn) && source.scope !== TaskScope.Global) {
           hash ??= digest(text);
           task[folderOrigin] = { folder, path, digest: hash, index: task.index };
@@ -117,6 +118,13 @@ function nameGroups(tasks) {
   return tasks;
 }
 
+/** What a file says about the start of a task of an extension, if there is something. */
+function shellOptions({ shell, env, ...options }) {
+  if (Object.keys(env ?? {}).length) options.env = env;
+  if (shell?.executable) Object.assign(options, { executable: shell.executable, shellArgs: shell.args });
+  return Object.keys(options).length ? options : undefined;
+}
+
 function configuredTasks(config, source, platform, problem) {
   if (!Array.isArray(config?.tasks)) throw new Error('Expected a tasks array');
   if (config.version === '0.1.0') throw new Error('Only tasks.json version 2.0.0 is supported');
@@ -144,6 +152,7 @@ function configuredTasks(config, source, platform, problem) {
     // Only matcher names belong in the upstream Task API's string array.
     if (matcher != null) dto.configuredMatchers = list(matcher);
     if (task.hide) dto.hidden = true;
+    if (!builtIn) dto[configured] = { options: shellOptions(options), named: !!label };
     if (list(task.dependsOn).length) {
       dto.dependencies = list(task.dependsOn);
       dto.order = task.dependsOrder ?? 'parallel';

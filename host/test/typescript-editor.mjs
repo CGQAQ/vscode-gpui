@@ -9,7 +9,7 @@ export const pos = (line, character) => ({ line, character });
 // answer from the syntax alone while a project loads.
 const single = { 'js/ts.tsserver.useSyntaxServer': 'never' };
 
-export async function editor(t, setup = () => {}, settings = {}) {
+export async function editor(t, setup = () => {}, settings = {}, ...extensions) {
   const p = project(t);
   mkdirSync(join(p.dir, 'state'));
   writeFileSync(join(p.dir, 'state/settings.json'), JSON.stringify({ ...single, ...settings }));
@@ -18,7 +18,7 @@ export async function editor(t, setup = () => {}, settings = {}) {
     writeFileSync(join(p.root, name), text);
   };
   setup(write, p.root, p);
-  const h = await launch(t, p, builtin);
+  const h = await launch(t, p, builtin, ...extensions);
   let active, version = 0, session = 0, issues = [];
   const tabs = [];
   // A saved file is open. Its text can differ from the one on the disk.

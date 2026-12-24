@@ -124,7 +124,7 @@ test('workbench commands and editors without a document take the native route', 
   // Approvals and unknown commands are not reachable this way.
   for (const command of ['workbench.trust.manage', 'workbench.action.quit', 'workbench.action.nope']) {
     run(command);
-    assert.match((await h.message()).error, /not found|does not exist/);
+    assert.match((await h.message()).error, /^command '.*' not found$/);
   }
   await h.stop();
 });

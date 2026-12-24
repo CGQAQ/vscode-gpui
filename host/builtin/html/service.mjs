@@ -1,6 +1,6 @@
-import { CompletionItemKind, getLanguageService } from 'vscode-html-languageservice';
+import { CompletionItemKind, getLanguageService, newHTMLDataProvider } from 'vscode-html-languageservice';
 import { embedded, markup } from './embedded.mjs';
-import { completions, hover, serve } from '../worker.mjs';
+import { addData, completions, hover, serve } from '../worker.mjs';
 
 const kinds = Object.fromEntries(Object.entries(CompletionItemKind).map(([key, value]) => [value, key]));
 const service = getLanguageService({ clientCapabilities: {
@@ -78,8 +78,12 @@ function symbols(doc, parsed, children) {
   return roots;
 }
 
+const provider = ({ version = 1, tags = [], globalAttributes = [], valueSets = [] }, i) =>
+  newHTMLDataProvider('custom' + i, { version, tags, globalAttributes, valueSets });
+
 serve(async (doc, job) => {
   const { method, params, settings } = job;
+  addData(service, job.customData, provider);
   if (method === 'format') return service.format(doc, params.range, params.options);
   if (method === 'selection') return service.getSelectionRanges(doc, params.positions);
   if (method === 'fold') {

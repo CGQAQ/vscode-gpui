@@ -165,6 +165,12 @@ impl Profile {
         folder.join(part.file())
     }
 
+    /// The folder with what extensions store in this profile. A profile from
+    /// before there was one gets it from the extension host.
+    pub fn state(&self, data: &Path) -> PathBuf {
+        self.folder(data).join("state")
+    }
+
     fn valid(&self) -> bool {
         folder_name(&self.id) && !self.name.trim().is_empty() && self.name.len() <= 1024
     }
@@ -425,7 +431,7 @@ impl Temporary {
             )
         };
         let folder = profile.folder(data);
-        fs::create_dir_all(&folder)?;
+        fs::create_dir_all(profile.state(data))?;
         let lock = ProfileLock::acquire(folder.join(IN_USE), "In use")?;
         Ok(Self {
             profile,

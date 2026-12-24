@@ -59,6 +59,9 @@ function tabKeys(tab, resource) {
 const lineMenu = 'editor/lineNumber/context';
 const tabMenu = list => list ? 'openEditors/context' : 'editor/title/context';
 
+// Buttons have the short name of a command, and menus the whole one.
+const bars = ['view/title', 'scm/title', 'testing/message/content'];
+
 function enabledCommand(items, id, mask = 0xffffffff) {
   return items.some(item => (item.visible & mask) && (item.children
     ? enabledCommand(item.children, id, mask) : [item, item.alt].some(entry => entry?.id === id && (entry.enabled & mask))));
@@ -256,6 +259,11 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     function build(name, parents = [], evaluate = mask) {
       const title = ['editor/title', 'modalEditor/editorTitle', 'file/newFile', ...buttonMenus, ...Object.values(notebookMenus), ...Object.values(interactiveMenus)].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
+      const short = title || bars.includes(parents[0] ?? name);
+      const shown = id => {
+        const { title: brief, name: full, ...icon } = viewActions.get(id) ?? {};
+        return { title: (short ? brief : full) ?? commands.get(id), ...(scope || title) && icon };
+      };
       const items = [];
       for (const entry of menus.get(name) ?? []) {
         if (!entry) continue;
@@ -268,10 +276,9 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
           if (children.length) items.push({ ...(title ? label : { title: label.title }), visible, children, split: entry.split, ...order });
         } else if (commands.has(entry.command)) {
           const id = entry.command;
-          const action = scope || title ? viewActions.get(id) : undefined;
           const other = commands.has(entry.alt) && entry.alt;
-          const alt = other ? { id: other, title: commands.get(other), ...viewActions.get(other), visible, enabled: evaluate(enablement.get(other)), group: '' } : undefined;
-          items.push({ id, title: commands.get(id), ...action, visible, enabled: evaluate(enablement.get(id)), alt, ...order });
+          const alt = other ? { id: other, ...shown(other), visible, enabled: evaluate(enablement.get(other)), group: '' } : undefined;
+          items.push({ id, ...shown(id), visible, enabled: evaluate(enablement.get(id)), alt, ...order });
         }
       }
       return items.sort(compare);

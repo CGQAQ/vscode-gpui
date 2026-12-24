@@ -57,6 +57,8 @@ The previews come from the Markdown extension in the pinned Code OSS archive. [b
 
 The local Markdown worker reads up to 512 Markdown documents, 8 MiB of disk content and 20,000 directory entries per workspace query. It skips hidden entries, dependencies, build directories and symlinks. It rejects a rename when its scan exceeds the budget. It never executes embedded markup or loads remote resources. File moves use Explorer. Run `CODE_GPUI_MARKDOWN_PROBE=1` with the native smoke build to check completion and outline selection.
 
+Extensions and the settings `css.customData` and `html.customData` add properties, tags and attributes from [files of custom data](builtin/custom-data.cjs). Changes of the files count at once.
+
 The [shared provider adapter](builtin/language.cjs) runs a separate worker for each of the JSON, stylesheet and HTML extensions. All three use version-checked UTF-16 snapshots and the same three-second and 2,097,152-code-unit limits. Use `CODE_GPUI_CSS_PROBE=1` with the desktop smoke test to check automatic SCSS activation, completion, formatting and symbol navigation.
 
 ## Compatibility
@@ -500,7 +502,7 @@ The [theme loader](src/themes.mjs) accepts theme-only packages without a JavaScr
 
 The workbench applies `workbench.colorCustomizations` and the comments, strings, numbers, keywords, types, functions and variables groups in `editor.tokenColorCustomizations`. Theme IDs support bracketed lists and leading or trailing wildcards. Each settings change starts with the original contributions.
 
-The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. The TextMate worker matches nested and direct-parent selectors in bundled and contributed grammars. It supports foreground colors, bold, italic, underline, strikethrough and explicit font resets. It accepts up to 4,096 selectors, 512 characters and 32 components per selector and 509 distinct foreground colors. Per-token backgrounds and language-specific semantic token selectors remain unsupported. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
+The [native palette](../src/theme.rs) maps common workbench surfaces and Tree-sitter captures. The TextMate worker matches nested and direct-parent selectors in bundled and contributed grammars. It supports foreground colors, bold, italic, underline, strikethrough and explicit font resets. It accepts up to 4,096 selectors, 512 characters and 32 components per selector and 509 distinct foreground colors. Per-token backgrounds remain unsupported. [Semantic tokens](src/token-styles.mjs) use the matching of VS Code with the rules of the theme and `editor.semanticTokenColorCustomizations`, also for a language or a modifier, and `semanticTokenTypes`, `semanticTokenModifiers` and `semanticTokenScopes` of extensions. Light and dark high-contrast themes inherit their corresponding base palette for omitted colors. Webviews receive validated hex colors as `--vscode-*` CSS variables, the theme class and body metadata. Switching themes updates running scripted pages without reloading them.
 
 ### Syntax queries
 

@@ -10,6 +10,14 @@ const ranged = ['parameter', 'function'];
 const data = [0, 6, 5, 0, 1, 0, 8, 5, 1, 0];
 const changed = [0, 6, 5, 1, 1, 0, 8, 5, 0, 0];
 const empty = { legend: [], data: [] };
+// How the usual theme shows these types.
+const looks = { '@tm/0/#A5D6FF': 'string', '@tm/0/#8B949E': 'comment', '@tm/0/#FFA657': 'parameter', '@tm/0/#D2A8FF': 'function' };
+/** The tokens with the numbers of the extension. */
+function plain({ legend, data }) {
+  const types = legend.map(name => looks[name] ?? name);
+  const own = types.length ? full.includes(types[0]) ? full : ranged : [];
+  return { legend: own, data: data.map((value, i) => i % 5 === 3 ? own.indexOf(types[value]) : value) };
+}
 const pos = (line, character) => ({ line, character });
 
 async function setup(t, text = sample, settings) {
@@ -46,7 +54,7 @@ async function setup(t, text = sample, settings) {
         assert.equal(reply.session, newest.session);
         assert.equal(reply.path, file.path);
         assert.equal(reply.version, file.version);
-        return { legend: reply.legend, data: reply.data };
+        return plain(reply);
       }
     }
   };

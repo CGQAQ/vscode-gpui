@@ -27,8 +27,8 @@ function related({ resource, message, ...range }) {
 // text, and leaves them out of the list of problems.
 const isPractice = uri => uri.scheme === 'walkThroughSnippet' && uri.path.startsWith('/playground/');
 
-function diagnostics(send) {
-  const byOwner = new Map();
+function diagnostics(send, ext) {
+  const byOwner = new Map(), own = new Map();
   function publish() {
     const items = [];
     for (const [owner, files] of byOwner) for (const [path, markers] of files) {
@@ -40,7 +40,7 @@ function diagnostics(send) {
     }
     send({ type: 'diagnostics', items });
   }
-  return {
+  const service = {
     $changeMany(owner, entries) {
       const files = byOwner.get(owner) ?? new Map();
       for (const [uri, markers] of entries) {
@@ -54,11 +54,33 @@ function diagnostics(send) {
     },
     $clear(owner) { byOwner.delete(owner); publish(); },
   };
+  // What the editor finds itself. Extensions only hear of this, they know the rest.
+  function tell(uris) {
+    void ext.ExtHostDiagnostics.$acceptMarkersChange(uris.map(uri => {
+      const key = keyOf(uri);
+      return [uri, [...own.keys()].flatMap(owner => byOwner.get(owner)?.get(key) ?? [])];
+    }));
+  }
+  return { service, own: {
+    $changeMany(owner, entries) {
+      if (!own.has(owner)) own.set(owner, new Map());
+      for (const [uri] of entries) own.get(owner).set(keyOf(uri), uri);
+      service.$changeMany(owner, entries);
+      tell(entries.map(([uri]) => uri));
+    },
+    $clear(owner) {
+      const uris = [...own.get(owner)?.values() ?? []];
+      own.delete(owner);
+      service.$clear(owner);
+      if (uris.length) tell(uris);
+    },
+  } };
 }
 
 export function createUI({ ext, request, send, flushOutput, log, logLevel, workspace, extensions, execute, dispatch, activate, provided, isApart, files, storage }) {
   const quick = createQuickInput({ ext, send, folders: () => workspace?.folders });
   const output = createOutput({ ext, send, flushOutput, log, base: logLevel });
+  const problems = diagnostics(send, ext);
   const native = createNativeUI({ ext, request, send, open: quick.open, files });
   const panels = createPanels({ ext, send, workspace, storage, log, files, provided, isApart });
   const status = statusBar({ ext, extensions, log, send, execute, dispatch });
@@ -95,7 +117,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
   }
   return {
     start: status.start, tips: { status: status.tip, pick: quick.tip },
-    panels, openExternal, choose: quick.choose, listsReady: quick.ready, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
+    panels, openExternal, problems: problems.own, choose: quick.choose, listsReady: quick.ready, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
     copyShare: native.copyShare, saveAsPrompt: native.saveAsPrompt, readForPaste: native.readForPaste,
     events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click, windowState },
     showView: panels.showView,
@@ -108,7 +130,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
       },
       MainThreadUrls: links.service,
       MainThreadQuickOpen: quick.service,
-      MainThreadDiagnostics: diagnostics(send),
+      MainThreadDiagnostics: problems.service,
       MainThreadMessageService: {
         async $showMessage(severity, text, options, commands) {
           const level = ['info', 'info', 'warn', 'error'][severity] || 'info';

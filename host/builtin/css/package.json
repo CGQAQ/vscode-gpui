@@ -17,6 +17,7 @@
     "configuration": {
       "scope": "resource",
       "properties": {
+        "css.customData": {"type": "array", "items": {"type": "string"}, "default": []},
         "css.validate": {"type": "boolean", "default": true},
         "css.lint": {"type": "object", "default": {}},
         "css.completion.triggerPropertyValueCompletion": {"type": "boolean", "default": true},

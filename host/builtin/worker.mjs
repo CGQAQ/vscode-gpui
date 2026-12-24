@@ -16,6 +16,17 @@ export function serve(execute) {
   });
 }
 
+const added = new Map();
+/** Gives a service the names that settings and extensions add. */
+export function addData(service, texts, provider) {
+  const last = added.get(service) ?? [];
+  if (!texts || texts.length === last.length && texts.every((text, i) => text === last[i])) return;
+  added.set(service, texts);
+  service.setDataProviders(true, texts.flatMap((text, i) => {
+    try { return [provider(JSON.parse(text), i)]; } catch { return []; }
+  }));
+}
+
 export function completions(list, doc, position, kinds) {
   // The services return all tags or properties even for a partial
   // name. Put prefix matches first for manual invocations, which retain the

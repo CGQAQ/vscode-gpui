@@ -4,6 +4,8 @@ import { parse } from 'vs/base/common/json.js';
 import { parse as parsePlist } from 'vs/workbench/services/themes/common/plistParser.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
 import { themeDocument } from './theme-document.mjs';
+import { documentSettings } from './settings.mjs';
+import { declareTokens } from './token-styles.mjs';
 import { migrateThemeSettingsId } from 'vs/workbench/services/themes/common/workbenchThemeService.js';
 import bundled from './theme-rules.json' with { type: 'json' };
 
@@ -34,7 +36,7 @@ function color(value) {
 
 // Only the flat fallback palette is published with the theme picker. Keep
 // the original ordered selectors for the host's TextMate registry.
-const selectors = new WeakMap(), highlighting = new WeakMap();
+const selectors = new WeakMap(), highlighting = new WeakMap(), semantics = new WeakMap();
 function tokenColors(rules, target, theme) {
   if (!Array.isArray(rules)) return;
   for (const rule of rules) {
@@ -128,6 +130,7 @@ function readTheme(root, file, theme, stack = [], draft) {
     if (/^[\w.-]+$/.test(key) && color(value)) theme.colors[key] = color(value);
   }
   for (const [token, value] of Object.entries(data.semanticTokenColors ?? {})) {
+    semantics.get(theme).push([token, value]);
     const role = { class: 'type', interface: 'type', method: 'function' }[token] ?? token;
     const foreground = color(value?.foreground ?? value);
     if (typeof role === 'string' && foreground) theme.tokens[role] = foreground;
@@ -145,6 +148,7 @@ function draftKind(type, colors) {
 
 export function createThemes({ extensions, ext, settings, send, semanticTokens, open }) {
   const items = [];
+  declareTokens(extensions, text => send({ type: 'output', text }));
   for (const extension of extensions) {
     const entries = extension.contributes?.themes;
     if (!Array.isArray(entries)) continue;
@@ -157,6 +161,7 @@ export function createThemes({ extensions, ext, settings, send, semanticTokens, 
         if (!kind || typeof label !== 'string' || typeof id !== 'string') throw new Error('Invalid theme contribution');
         const theme = { id, label, kind, source: extension.identifier.value, colors: Object.create(null), tokens: Object.create(null) };
         selectors.set(theme, []);
+        semantics.set(theme, []);
         readTheme(root, resolve(root, entry.path), theme);
         items.push(theme);
       } catch (error) {
@@ -180,11 +185,13 @@ export function createThemes({ extensions, ext, settings, send, semanticTokens, 
   let activeSyntaxRevision;
   let selected = preference();
   function applyRules() {
-    const theme = items.find(t => t.id === activeId);
+    const theme = items.find(t => t.id === activeId), own = theme ? undefined : bundled[activeId];
     const rules = customizedRules(theme, activeId, settings.configuration);
-    if (theme) return semanticTokens.setTheme(rules, highlighting.get(theme), rules);
-    const own = bundled[activeId];
-    return semanticTokens.setTheme(rules, own?.highlighting, [...own?.rules ?? [], ...rules]);
+    return semanticTokens.setTheme({
+      id: activeId, kind: theme?.kind ?? own?.kind, highlighting: theme ? highlighting.get(theme) : own?.highlighting,
+      rules: [...own?.rules ?? [], ...rules], semantic: semantics.get(theme) ?? Object.entries(own?.semantic ?? {}),
+      customized: documentSettings(settings.configuration, {}).getValue('editor.semanticTokenColorCustomizations'),
+    }, rules);
   }
   return {
     async initialize() {
@@ -218,6 +225,7 @@ export function createThemes({ extensions, ext, settings, send, semanticTokens, 
     preview({ path, name, text }) {
       const theme = { id: draftId, label: name, source: draftSource, colors: Object.create(null), tokens: Object.create(null) };
       selectors.set(theme, []);
+      semantics.set(theme, []);
       try {
         const folder = path ? realpathSync(dirname(path)) : resolve('/');
         const data = readTheme(parsePath(folder).root, join(folder, basename(path ?? name)), theme, [], text);

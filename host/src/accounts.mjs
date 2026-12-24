@@ -1,5 +1,6 @@
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { CancellationError } from 'vs/base/common/errors.js';
+import { findSessions, isChallenge, newSession, scopesOf } from './account-challenges.mjs';
 import { createAccountCommands } from './account-commands.mjs';
 import { createAccountRequests } from './account-requests.mjs';
 
@@ -58,7 +59,7 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
   }
   async function sessionsFor(entry, scopes, options = {}) {
     const token = entry.source.token;
-    const sessions = await auth.$getSessions(entry.id, scopes, options);
+    const sessions = await findSessions(auth, entry, scopes, options);
     check(entry, token);
     return sessions.filter(session => !options.account || options.account.id === session.account.id);
   }
@@ -116,7 +117,7 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
     publish();
     return session;
   }
-  const createSession = (entry, scopes, options) => auth.$createSession(entry.id, scopes, options).then(session => {
+  const createSession = (entry, scopes, options) => newSession(auth, entry, scopes, options).then(session => {
     check(entry);
     return session;
   });
@@ -186,9 +187,9 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
       $deletePassword: (id, key) => secret(id, { action: 'delete', key }),
     },
     MainThreadAuthentication: {
-      $registerAuthenticationProvider({ id, label, supportsMultipleAccounts }) {
+      $registerAuthenticationProvider({ id, label, supportsMultipleAccounts, supportsChallenges }) {
         if (providers.has(id)) throw new Error('Authentication provider already registered');
-        const entry = { id, label, multiple: !!supportsMultipleAccounts, accounts: [], source: new CancellationTokenSource() };
+        const entry = { id, label, multiple: !!supportsMultipleAccounts, challenges: !!supportsChallenges, accounts: [], source: new CancellationTokenSource() };
         providers.set(id, entry);
         // The provider waits for this answer before it can say who is signed in.
         void refresh(entry);
@@ -221,7 +222,7 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
       $getAccounts: accountsOf,
       $removeSession: removeSession,
       async $getSession(id, scopes, extension, name, options = {}) {
-        if (!Array.isArray(scopes)) throw new Error('Authentication challenges are unsupported');
+        if (!Array.isArray(scopes) && !isChallenge(scopes)) throw new Error('Expected a list of scopes');
         const entry = provider(id);
         const client = { id: extension.toLowerCase(), name };
         const { account, authorizationServer, silent, forceNewSession, createIfNone, clearSessionPreference } = options;
@@ -253,7 +254,7 @@ export function createAccounts({ ext, activate, request, ui, send, extensions, s
         const known = !forceNewSession && (!entry.multiple || account) ? sessions[0] : undefined;
         const shows = [forceNewSession, createIfNone].find(value => typeof value === 'object');
         const reply = await request({
-          type: 'consent', provider: entry.label, extension, name, scopes: known?.scopes ?? scopes,
+          type: 'consent', provider: entry.label, extension, name, scopes: known?.scopes ?? scopesOf(scopes),
           account: known?.account.label ?? account?.label, again: !!(forceNewSession && sessions.length),
           detail: typeof shows?.detail === 'string' ? shows.detail : undefined,
         }, token);

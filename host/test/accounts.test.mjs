@@ -56,6 +56,41 @@ test('accounts activate on demand, prompt before sharing and remember explicit c
   await h.stop();
 });
 
+test('a provider decides what the challenge of a server means', async t => {
+  const p = project(t);
+  const provider = (id, supportsChallenges) => fixture(p.dir, id, { authentication: [{ id, label: id }] }, `
+    const sessions = [];
+    context.subscriptions.push(v.authentication.registerAuthenticationProvider('${id}', '${id}', {
+      onDidChangeSessions: new v.EventEmitter().event,
+      getSessions: () => sessions,
+      createSession() { throw new Error('This needs scopes'); },
+      removeSession() {},
+      getSessionsFromChallenges: () => sessions,
+      createSessionFromChallenges({ challenges, fallbackScopes }) {
+        sessions.push({ id: 's', scopes: [challenges[0].params.scope, ...fallbackScopes], accessToken: 'dummy', account: { id: '1', label: 'Sam' } });
+        return sessions[0];
+      },
+    }, { supportsChallenges: ${supportsChallenges} }));`);
+  const client = fixture(p.dir, 'client', { commands: [{ command: 'test.challenge', title: 'Sign in' }] }, `
+    v.commands.registerCommand('test.challenge', async id => {
+      const request = { wwwAuthenticate: 'Bearer scope="birds"', fallbackScopes: ['nests'] };
+      try {
+        const session = await v.authentication.getSession(id, request, { createIfNone: true });
+        const again = await v.authentication.getSession(id, request, { silent: true });
+        v.window.showInformationMessage(JSON.stringify([session.scopes, again?.id]));
+      } catch (error) { v.window.showInformationMessage(JSON.stringify(error.message)); }
+    });`);
+  const h = await launch(t, p, provider('knows', true), provider('plain', false), client);
+  h.send({ type: 'command', id: 'test.challenge', args: ['knows'] });
+  const question = await h.next('consent');
+  assert.deepEqual(question.scopes, ['nests']);
+  h.result(question, undefined, true);
+  assert.deepEqual(await h.message(), [['birds', 'nests'], 's']);
+  h.send({ type: 'command', id: 'test.challenge', args: ['plain'] });
+  assert.match(await h.message(), /'plain' does not support getting sessions from challenges/);
+  await h.stop();
+});
+
 test('secret store APIs use the native bridge and report changes, including failure handling', async t => {
   const p = project(t);
   const client = fixture(p.dir, 'client', { commands: [{ command: 'test.secrets', title: 'Store' }] }, `

@@ -6,6 +6,7 @@ use resvg::{tiny_skia, usvg};
 use std::{fs, io::Read, sync::Arc};
 
 mod font;
+mod languages;
 mod panel;
 pub(super) use panel::{PanelIcon, artwork};
 mod product;
@@ -284,7 +285,9 @@ impl Workbench {
         let task = cx.background_spawn(async move {
             let load = |id: &str| roots.iter().find_map(|root| Theme::load(root, id));
             // An extension with the theme may be gone, or not there yet.
-            load(&id).or_else(|| load(DEFAULT))
+            let mut theme = load(&id).or_else(|| load(DEFAULT))?;
+            theme.languages = languages::load(&roots, &theme.rules);
+            Some(theme)
         });
         // The icons of before stay until the new ones are there.
         icons.loading = Some(cx.spawn(async move |this, cx| {
@@ -373,6 +376,7 @@ struct Theme {
     rules: Value,
     icons: BTreeMap<String, Art>,
     light_glyphs: BTreeMap<String, Art>,
+    languages: languages::Languages,
 }
 
 fn local(root: &Path, dir: &Path, relative: &str) -> Option<PathBuf> {
@@ -459,6 +463,7 @@ impl Theme {
             rules,
             icons,
             light_glyphs: BTreeMap::new(),
+            languages: BTreeMap::new(),
         }
     }
 
@@ -500,13 +505,16 @@ impl Theme {
 
     fn file(&self, path: &Path, language: &str, kind: &str) -> Option<&Art> {
         let name = name(path).to_lowercase();
+        let language = language.to_lowercase();
+        let dark = !matches!(kind, "light" | "hcLight");
         self.named(kind, "fileNames", path, &name)
             .or_else(|| {
                 name.match_indices('.').find_map(|(index, _)| {
                     self.named(kind, "fileExtensions", path, &name[index + 1..])
                 })
             })
-            .or_else(|| self.lookup(kind, "languageIds", Some(&language.to_lowercase())))
+            .or_else(|| self.lookup(kind, "languageIds", Some(&language)))
+            .or_else(|| Some(&self.languages.get(&language)?[usize::from(dark)]))
             .or_else(|| self.lookup(kind, "file", None))
     }
 

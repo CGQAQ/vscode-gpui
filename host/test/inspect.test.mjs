@@ -59,7 +59,8 @@ test('the token inspector names the type and the modifiers of a semantic token',
   await h.next('refreshSemanticTokens');
   await h.next('refreshSemanticTokens');
   const { color, semantic } = await at(0, 7);
-  assert.equal(color, 'string');
+  // The theme's color for strings.
+  assert.equal(color, '@tm/0/#A5D6FF');
   assert.deepEqual(semantic, { start: 6, end: 11, kind: 'string', modifiers: ['readonly'] });
   assert.equal((await at(0, 1)).semantic, undefined);
   await h.stop();

@@ -125,6 +125,7 @@ function validate(v, context, options, request, range) {
     const watcher = v.workspace.createFileSystemWatcher(watch.glob);
     context.subscriptions.push(watcher, watcher.onDidChange(changed), watcher.onDidCreate(changed), watcher.onDidDelete(changed));
   }
+  options.onDidChange?.(() => v.workspace.textDocuments.forEach(schedule), undefined, context.subscriptions);
   context.subscriptions.push(
     diagnostics,
     v.workspace.onDidOpenTextDocument(update),

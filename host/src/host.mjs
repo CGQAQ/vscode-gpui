@@ -179,7 +179,7 @@ if (!workspaceArg) throw new Error('Expected a workspace path followed by extens
 const workspace = resolve(workspaceArg);
 const mode = readMode(process.env.CODE_GPUI_RESTRICTED);
 delete process.env.CODE_GPUI_RESTRICTED;
-const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, guides, viewActions, icons, customEditors, init, configuration, languages, modes, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report, mode);
+const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, guides, viewActions, icons, customEditors, init, configuration, languages, modes, storage, settings, profileStorage, followStorage, dataDir } = await setup(workspace, roots, report, mode);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -275,6 +275,7 @@ const notebooks = createNotebooks({
 const accounts = createAccounts({ ext, activate, request, ui, send, execute, extensions: init.extensions.allExtensions,
   store: createAccountStore(join(dataDir, 'state', 'global', 'accounts.json'), join(dataDir, 'state', init.workspace.id, 'accounts.json')) });
 builtinCommands.push(...accounts.contributions);
+followStorage((id, text) => void ext.ExtHostStorage.$acceptValue(true, id, text));
 const profiles = createProfiles({ ext, activate, extensions: init.extensions.allExtensions, ui, request, send, settings, profileStorage });
 builtinCommands.push(...profiles.contributions);
 if (init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('shareProvider'))) {
@@ -365,7 +366,7 @@ const terminals = createTerminals({
 const inputs = createInputResolver({ request, execute, send,
   answers: lastAnswers(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'inputs.json')) });
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: starters,
-  diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
+  diagnostics: ui.problems, isOpen: docs.has,
   activeFile: docs.activeFile, userFile: userTasks(dataDir), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
   ownSetting: key => configuration.userLocal.getValue(key),
@@ -806,7 +807,10 @@ async function execute(id, args = [], current) {
   await activate('onCommand:' + id);
   if (current && !current()) return;
   if (needsScriptDebugger(id) && !commands.has(id)) return debugScript();
-  return ext.ExtHostCommands.$executeContributedCommand(id, ...args);
+  try { return await ext.ExtHostCommands.$executeContributedCommand(id, ...args); } catch (error) {
+    // Extensions look for this text to see whether a command is there.
+    throw error.message === `Contributed command '${id}' does not exist.` ? new Error(`command '${id}' not found`) : error;
+  }
 }
 
 const saves = workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report });

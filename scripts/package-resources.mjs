@@ -16,7 +16,7 @@ export const hostFiles = [
   'dist/notebooks/ipynb/dist/ipynbMain.node.js', 'dist/notebooks/ipynb/dist/notebookSerializerWorker.js',
   'dist/notebooks/notebook-renderers/renderer-out/index.js',
   'src/text-encoding.mjs', 'src/webview-uri.mjs',
-  'builtin/language.cjs', 'builtin/worker.mjs',
+  'builtin/language.cjs', 'builtin/worker.mjs', 'builtin/custom-data.cjs',
   ...['json', 'css', 'html'].flatMap(name =>
     ['extension.cjs', 'package.json'].map(file => 'builtin/' + name + '/' + file)),
   ...['json', 'css', 'html', 'markdown'].map(name => 'builtin/' + name + '/service.mjs'),

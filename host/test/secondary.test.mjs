@@ -21,13 +21,18 @@ test('Toolbar actions use localized short titles and omit unsupported icons', as
       commands,
       viewsContainers: { secondarySidebar: [{ id: 'sample' }] },
       views: { sample: [{ type: 'webview', id: 'sample.view', name: 'Sample' }] },
-      menus: { 'view/title': commands.map(({ command }, i) => ({ command, group: 'navigation@' + i })) },
+      menus: { 'view/title': commands.map(({ command }, i) => ({ command, group: 'navigation@' + i })), 'editor/context': [{ command: 'sample.0' }] },
     },
   }));
   const h = await launch(t, p, p.dir);
   const [sidebar] = (await h.next('secondaryViews')).views;
   assert.deepEqual(sidebar.actions, commands.map(({ command }, i) => ({ id: command, title: i ? 'Full label' : 'Short' })));
   assert.deepEqual(h.ready.extensions[0].commands[0], { id: 'sample.0', title: 'Example: Full label' });
+  // Menus have room for the whole name. The category is only for the Command Palette.
+  h.send({ type: 'document', path: p.path, version: 1, languageId: 'plaintext', text: '', active: true });
+  let menu;
+  while (!menu?.length) menu = (await h.next('menus')).editor;
+  assert.equal(menu[0].title, 'Full label');
   await h.stop();
 });
 

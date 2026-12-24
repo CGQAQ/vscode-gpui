@@ -1,0 +1,40 @@
+{
+  "type": "dark",
+  "semanticHighlighting": true,
+  "tokenColors": [
+    {
+      "scope": "entity.name.type",
+      "settings": {
+        "foreground": "#111111"
+      }
+    },
+    {
+      "scope": "food.egg",
+      "settings": {
+        "foreground": "#222222"
+      }
+    },
+    {
+      "scope": "other.egg",
+      "settings": {
+        "foreground": "#333333"
+      }
+    },
+    {
+      "scope": "markup.rare",
+      "settings": {
+        "fontStyle": "bold"
+      }
+    }
+  ],
+  "semanticTokenColors": {
+    "number:plaintext": "#444444",
+    "*.static": {
+      "underline": true
+    },
+    "comment": {
+      "foreground": "#555555",
+      "fontStyle": "italic"
+    }
+  }
+}

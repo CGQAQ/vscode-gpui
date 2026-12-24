@@ -1,7 +1,8 @@
 import {
   CompletionItemKind, DocumentHighlightKind, getCSSLanguageService, getLESSLanguageService, getSCSSLanguageService,
+  newCSSDataProvider,
 } from 'vscode-css-languageservice';
-import { completions, hover } from '../worker.mjs';
+import { addData, completions, hover } from '../worker.mjs';
 
 const factories = { css: getCSSLanguageService, scss: getSCSSLanguageService, less: getLESSLanguageService };
 const services = new Map();
@@ -34,8 +35,12 @@ function actions(service, doc, parsed, range, settings) {
   });
 }
 
-export function stylesheet(doc, { method, params, settings }) {
+const provider = ({ version = 1, properties = [], atDirectives = [], pseudoClasses = [], pseudoElements = [] }) =>
+  newCSSDataProvider({ version, properties, atDirectives, pseudoClasses, pseudoElements });
+
+export function stylesheet(doc, { method, params, settings, customData }) {
   const service = serviceFor(doc.languageId);
+  addData(service, customData, provider);
   if (method === 'format') return service.format(doc, params.range, params.options);
   if (method === 'fold') return service.getFoldingRanges(doc, { rangeLimit: 5000 });
   const parsed = service.parseStylesheet(doc);

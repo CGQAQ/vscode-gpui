@@ -23,7 +23,7 @@ import { withoutDebugger } from './script-debugger.mjs';
 import { collectSettings } from './setting-contributions.mjs';
 import { settingRegistry } from './setting-scopes.mjs';
 import { userTasks } from './standalone-settings.mjs';
-import { createStorage } from './extension-storage.mjs';
+import { createStorage, sharedState } from './extension-storage.mjs';
 import { welcomeContents } from './views-welcome.mjs';
 import { walkthroughs } from './walkthroughs.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
@@ -133,8 +133,8 @@ async function loadExtension(root, language, packs) {
   const viewActions = new Map();
   const commands = many(contributes.commands).map(({ command, title, shortTitle, category, icon }) => {
     const full = label(title) || command;
-    const plain = label(shortTitle) || full;
-    viewActions.set(command, { title: typeof plain === 'string' ? plain : command, icon });
+    const short = label(shortTitle) || full;
+    viewActions.set(command, { title: typeof short === 'string' ? short : command, name: typeof full === 'string' ? full : command, icon });
     return { id: command, title: [label(category), full].filter(Boolean).join(': ') };
   });
   for (const submenu of many(contributes.submenus)) {
@@ -358,7 +358,7 @@ export async function setup(workspace, roots, report, mode) {
   const icons = collectIcons(extensions);
   const viewActions = new Map();
   for (const entry of extensions) {
-    for (const [id, { title, icon }] of entry.viewActions) viewActions.set(id, { title, ...codicon(icon) });
+    for (const [id, { icon, ...names }] of entry.viewActions) viewActions.set(id, { ...names, ...codicon(icon) });
   }
   const defaults = Object.create(null);
   defaults['workbench.productIconTheme'] = 'Default';
@@ -984,7 +984,7 @@ export async function setup(workspace, roots, report, mode) {
   const id = hasWorkspace(layout) ? hash(layout.configuration?.fsPath ?? (layout.folders.length === 1
     ? workspace : JSON.stringify(layout.folders.map(folder => folder.uri.fsPath)))) : 'empty-window';
   const storage = join(dataDir, 'state', id);
-  const global = join(dataDir, 'state', 'global');
+  const global = sharedState(dataDir, process.env.CODE_GPUI_USER_STATE);
   for (const path of [storage, global]) mkdirSync(path, { recursive: true, mode: 0o700 });
   const levels = logLevels(dataDir);
   const logs = process.env.CODE_GPUI_LOGS_DIR || join(dataDir, 'logs', id);
@@ -996,7 +996,7 @@ export async function setup(workspace, roots, report, mode) {
     ...registry, userFile: process.env.CODE_GPUI_USER_SETTINGS, userTasks: userTasks(dataDir),
   }, report, mode);
   const allExtensions = extensions.map(entry => entry.description);
-  const { service: storageService, profile: profileStorage } = createStorage(stateFile, allExtensions);
+  const { service: storageService, profile: profileStorage, follow } = createStorage(stateFile, allExtensions);
   const views = new Map(extensions.flatMap(entry => [...entry.views]));
   const containers = new Map(extensions.flatMap(entry => [...entry.containers].map(([id, container]) =>
     [id, { ...container, art: artwork(container.icon, entry.rootIndex) }])));
@@ -1033,7 +1033,7 @@ export async function setup(workspace, roots, report, mode) {
     languages, modes,
     schemaSources: { extensions: extensions.map(({ description, label }) => ({ description, label })), defaults, languages, home: dataDir },
     configuration: settings.configuration, settings, settingDefaults, preferences: collectSettings(extensions, defaults),
-    storage: storageService, profileStorage, dataDir,
+    storage: storageService, profileStorage, followStorage: changed => follow(global, changed), dataDir,
     init: {
       version: CODE_OSS_VERSION, quality: 'stable', parentPid: process.ppid,
       environment: {

@@ -1,0 +1,23 @@
+{
+  "publisher": "gpui",
+  "name": "custom-data",
+  "version": "1.0.0",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "contributes": {
+    "css": {
+      "customData": [
+        "./css.json",
+        "../semantic-fixture/package.json",
+        5
+      ]
+    },
+    "html": {
+      "customData": [
+        "./html.json",
+        "./missing.json"
+      ]
+    }
+  }
+}
