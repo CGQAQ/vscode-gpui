@@ -353,7 +353,11 @@ impl Workbench {
             controls = controls.child(
                 div()
                     .text_size(px(12.))
-                    .text_color(rgb(colors.modified))
+                    .text_color(rgb(theme::named(
+                        cx,
+                        "editorWarning.foreground",
+                        colors.editor,
+                    )))
                     .child("Open VSX says that nobody maintains it any more."),
             );
         }

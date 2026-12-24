@@ -181,10 +181,11 @@ impl Workbench {
                         .text_size(px(12.))
                         .child(command),
                 );
+            let caution = theme::named(cx, "editorWarning.foreground", colors.panel);
             return panel
                 .child(
                     heading
-                        .child(div().text_color(rgb(colors.modified)).child(title))
+                        .child(div().text_color(rgb(caution)).child(title))
                         .child(div().flex_1().truncate().child(review.name.clone()))
                         .child(
                             button(colors, ("task-decline", id), "Cancel", false).on_click(
@@ -199,10 +200,11 @@ impl Workbench {
                 .child(details);
         }
         let status = tasks.phase.label();
+        let failed = theme::named(cx, "errorForeground", colors.panel);
         let color = match &tasks.phase {
-            Phase::Failed(_) => 0xf48771,
+            Phase::Failed(_) => failed,
             Phase::Exited(Some(0)) => colors.added,
-            Phase::Exited(Some(_)) => 0xf48771,
+            Phase::Exited(Some(_)) => failed,
             Phase::Cancelled | Phase::Exited(None) => colors.dim,
             _ => colors.link,
         };

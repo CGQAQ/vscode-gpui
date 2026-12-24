@@ -126,6 +126,25 @@ impl Workbench {
     }
 }
 
+/// What a session or a thread does. One that stopped has a background.
+fn state_label(state: &str, paused: bool, cx: &gpui::App) -> Div {
+    let colors = theme::palette(cx);
+    let kind = match state.to_lowercase().contains("exception") {
+        true => "exception",
+        false => "state",
+    };
+    let name = |part| format!("debugView.{kind}Label{part}");
+    let label = div().min_w_0().truncate().child(state.to_owned());
+    if !paused {
+        return label.text_color(rgb(colors.dim));
+    }
+    label
+        .px(px(3.))
+        .rounded(px(3.))
+        .bg(theme::line(cx, &name("Background")))
+        .text_color(rgb(theme::named(cx, &name("Foreground"), colors.sidebar)))
+}
+
 fn control(
     id: &'static str,
     content: impl IntoElement,
@@ -236,8 +255,11 @@ impl Workbench {
                     .min_w_0()
                     .truncate()
                     .text_size(px(11.))
-                    .text_color(rgb(if thread.paused { 0xcca700 } else { colors.dim }))
-                    .child(thread.reason.as_deref().unwrap_or("Running").to_owned()),
+                    .child(state_label(
+                        thread.reason.as_deref().unwrap_or("Running"),
+                        thread.paused,
+                        cx,
+                    )),
             )
             .when(
                 thread.paused && self.debug.single_thread && self.debug.supports_step_back,
@@ -660,7 +682,6 @@ impl Workbench {
                                 div()
                                     .flex_1()
                                     .truncate()
-                                    .text_color(rgb(0xcca700))
                                     .child(format!("{} · {}", self.debug.name, state)),
                             )
                             .child(icon(icons::CHEVRON_DOWN, 14., colors.sidebar_text)),
@@ -720,11 +741,7 @@ impl Workbench {
                     Status::Paused => session.reason.as_deref().unwrap_or("Paused"),
                     Status::Idle => "Stopped",
                 };
-                let color = if session.status == Status::Paused {
-                    0xcca700
-                } else {
-                    colors.dim
-                };
+                let paused = session.status == Status::Paused;
                 let id = session.id.clone();
                 let clicked = session.clone();
                 let mut names = row().flex_1().min_w_0().gap(px(3.));
@@ -767,14 +784,13 @@ impl Workbench {
                         .cursor_pointer()
                         .when(selected.is_some(), |s| s.chosen(colors))
                         .when(selected.is_none(), |s| s.hover(|s| s.hovered(colors)))
-                        .child(icon(ICON, 15., color))
+                        .child(icon(ICON, 15., colors.icon))
                         .child(names)
                         .child(
                             div()
                                 .text_size(px(11.))
                                 .truncate()
-                                .text_color(rgb(color))
-                                .child(state.to_owned()),
+                                .child(state_label(state, paused, cx)),
                         )
                         .on_mouse_down(
                             MouseButton::Right,
@@ -917,6 +933,7 @@ impl Workbench {
             .clone()
             .unwrap_or_else(|| point.label.clone());
         let failed = point.verified == Some(false);
+        let red = theme::named(cx, "errorForeground", colors.sidebar);
         let summary = point
             .message
             .clone()
@@ -953,7 +970,7 @@ impl Workbench {
                             div()
                                 .truncate()
                                 .text_size(px(11.))
-                                .text_color(rgb(if failed { 0xf14c4c } else { colors.dim }))
+                                .text_color(rgb(if failed { red } else { colors.dim }))
                                 .child(detail),
                         )
                     }),

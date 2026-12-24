@@ -813,11 +813,7 @@ impl Workbench {
         };
         let counts = file.text().map(|diff| diff.state.model());
         let counts = counts.filter(|model| !model.changes.is_empty());
-        let removed = if cx.theme().is_dark() {
-            0xf48771
-        } else {
-            0xb42318
-        };
+        let removed = theme::named(cx, "gitDecoration.deletedResourceForeground", colors.editor);
         let (page_id, id) = (page.id, file.id);
         let height = look.head - if stuck { 0. } else { look.gap() };
         let glyph = if collapsed {

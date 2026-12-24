@@ -8,23 +8,28 @@ use gpui::{App, HighlightStyle, InteractiveText, StyledText, rgba};
 const WIDE: f32 = 1_000.;
 const ROW: f32 = 22.;
 
-pub(super) fn snippet(hit: &workspace::search::Match, colors: theme::Palette) -> StyledText {
+pub(super) fn snippet(hit: &workspace::search::Match, cx: &App) -> StyledText {
     let mut code = StyledText::new(hit.text.clone());
     if !hit.highlight.is_empty() {
-        code = code.with_highlights([(hit.highlight.clone(), found(colors))]);
+        code = code.with_highlights([(hit.highlight.clone(), found(cx))]);
     }
     code
 }
 
-fn found(colors: theme::Palette) -> HighlightStyle {
+fn found(cx: &App) -> HighlightStyle {
     HighlightStyle {
-        background_color: Some(rgba(colors.modified << 8 | 0x60).into()),
+        background_color: marked(cx, "editor.findMatchHighlightBackground", 0x60),
         ..Default::default()
     }
 }
 
+/// High contrast has lines around such text. Here it gets a shade of them.
+fn marked(cx: &App, name: &str, alpha: u32) -> Option<gpui::Hsla> {
+    Some(rgba(theme::mark(cx, name, alpha)).into())
+}
+
 /// The line of a match with the old and the new text next to each other.
-fn replaced(hit: &workspace::search::Match, new: &str, colors: theme::Palette) -> StyledText {
+fn replaced(hit: &workspace::search::Match, new: &str, cx: &App) -> StyledText {
     let mut new: String = new.chars().take(250).collect();
     if new.contains('\n') {
         new = new.replace("\r\n", "↵").replace('\n', "↵");
@@ -32,7 +37,7 @@ fn replaced(hit: &workspace::search::Match, new: &str, colors: theme::Palette) -
     let (old, end) = (hit.highlight.clone(), hit.highlight.end);
     let text = format!("{}{new}{}", &hit.text[..end], &hit.text[end..]);
     let removed = HighlightStyle {
-        background_color: Some(rgba(0xf4474740).into()),
+        background_color: marked(cx, "diffEditor.removedTextBackground", 0x40),
         strikethrough: Some(gpui::StrikethroughStyle {
             thickness: px(1.),
             color: None,
@@ -40,7 +45,7 @@ fn replaced(hit: &workspace::search::Match, new: &str, colors: theme::Palette) -
         ..Default::default()
     };
     let added = HighlightStyle {
-        background_color: Some(rgba(colors.added << 8 | 0x40).into()),
+        background_color: marked(cx, "diffEditor.insertedTextBackground", 0x40),
         ..Default::default()
     };
     let parts = [(old, removed), (end..end + new.len(), added)];
@@ -555,8 +560,8 @@ impl Workbench {
             }
             Item::Hit => {
                 let code = match hit.replacement.as_ref() {
-                    Some(new) if self.search.replacing => replaced(hit, new, colors),
-                    _ => snippet(hit, colors),
+                    Some(new) if self.search.replacing => replaced(hit, new, cx),
+                    _ => snippet(hit, cx),
                 };
                 let more = hit.end.line - hit.start.line;
                 let mut place = String::new();

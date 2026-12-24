@@ -59,6 +59,7 @@ impl Workbench {
         let shows_type = self.shows_types();
         let kind = item.kind.as_ref().filter(|_| shows_type);
         let part = |id: &'static str| div().id(id).min_w_0().truncate();
+        let red = theme::named(cx, "debugTokenExpression.error", colors.sidebar);
         [
             part("name")
                 .flex_shrink_0()
@@ -74,7 +75,7 @@ impl Workbench {
             part("value")
                 .font_family(fonts::mono(cx))
                 .text_size(px(12.))
-                .when(item.failed, |s| s.text_color(rgb(0xef7777)))
+                .when(item.failed, |s| s.text_color(rgb(red)))
                 .child(item.value.clone()),
         ]
     }

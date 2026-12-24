@@ -254,7 +254,7 @@ impl Workbench {
                                             div()
                                                 .min_w_0()
                                                 .truncate()
-                                                .child(search::snippet(hit, colors)),
+                                                .child(search::snippet(hit, cx)),
                                         );
                                 }
                                 Some(line)
@@ -289,7 +289,7 @@ impl Workbench {
                 div()
                     .p(px(18.))
                     .text_color(rgb(if review.error.is_some() {
-                        colors.modified
+                        theme::named(cx, "errorForeground", colors.editor)
                     } else {
                         colors.dim
                     }))

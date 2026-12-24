@@ -451,6 +451,7 @@ impl Workbench {
             })
             .occlude()
             .children(webview_cutout(cx))
+            .children(self.grip("panel-edge", vertical, cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |app, e: &gpui::MouseDownEvent, _, cx| {

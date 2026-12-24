@@ -119,7 +119,10 @@ pub(super) async fn exercise(
             .unwrap();
         let seen: HashSet<_> = image.pixels().map(|pixel| pixel.0).collect();
         for (ix, name) in names.iter().enumerate() {
-            if !seen.contains(&(unusual(ix) << 8 | 0xff).to_be_bytes()) {
+            let color = (unusual(ix) << 8 | 0xff).to_be_bytes();
+            // Thin letters don't reach their color completely.
+            let near = |pixel: &[u8; 4]| (0..4).all(|at| pixel[at].abs_diff(color[at]) < 4);
+            if !seen.iter().any(near) {
                 missing.push(format!("{scene}: {name}"));
             }
         }
@@ -394,6 +397,59 @@ pub(super) async fn exercise(
         ],
     );
 
+    // Matches, and the text that would replace them.
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let term = app.search.query.clone();
+            term.update(cx, |term, cx| term.set_value("words", w, cx));
+            let new = app.search.replacement.clone();
+            new.update(cx, |new, cx| new.set_value("things", w, cx));
+            app.search.replacing = true;
+            app.run_search(cx);
+        })
+        .unwrap();
+    wait_until!(view, cx, |app: &Workbench, _: &App| !app.search.searching
+        && app.search.matches.len() == 2);
+    view.update(cx, |app, _| app.search.replacing = false);
+    let match_color = "editor.findMatchHighlightBackground";
+    scene(cx, "matches", &[match_color]);
+    view.update(cx, |app, _| app.search.replacing = true);
+    scene(
+        cx,
+        "replaced",
+        &[
+            "diffEditor.removedTextBackground",
+            "diffEditor.insertedTextBackground",
+        ],
+    );
+    view.update(cx, |app, _| app.search.replacing = false);
+
+    // What tests and programs do.
+    run(cx, "workbench.view.testing");
+    view.update(cx, |app, cx| {
+        let states = ["passed", "failed", "errored", "queued", "skipped", "unset"];
+        let rows = states.map(|state| {
+            json!({
+                "id": state, "label": state, "depth": 0, "expandable": false, "expanded": false,
+                "runnable": true, "error": "", "line": 0, "column": 0, "state": state,
+            })
+        });
+        app.testing.items = serde_json::from_value(json!(rows)).unwrap();
+        cx.notify();
+    });
+    draw(cx, "");
+    scene(
+        cx,
+        "tests",
+        &[
+            "testing.runAction",
+            "testing.iconPassed",
+            "testing.iconFailed",
+            "testing.iconErrored",
+        ],
+    );
+    view.update(cx, |app, _| app.testing.items.clear());
+
     // Problems in the text, and the panel.
     view.update(cx, |app, cx| {
         let path = workspace::canonicalize(root.join("main.rs")).unwrap();
@@ -510,6 +566,26 @@ pub(super) async fn exercise(
         );
     }
     view.update(cx, |app, cx| {
+        let sessions = [("Server", "breakpoint"), ("Client", "exception")];
+        let sessions = sessions.map(|(name, reason)| {
+            json!({"id": name, "name": name, "status": "paused", "reason": reason})
+        });
+        app.debug.sessions = serde_json::from_value(json!(sessions)).unwrap();
+        cx.notify();
+    });
+    draw(cx, "");
+    scene(
+        cx,
+        "stops",
+        &[
+            "debugView.stateLabelBackground",
+            "debugView.stateLabelForeground",
+            "debugView.exceptionLabelBackground",
+            "debugView.exceptionLabelForeground",
+        ],
+    );
+    view.update(cx, |app, cx| {
+        app.debug.sessions.clear();
         app.debug.points.clear();
         app.debug.frames.clear();
         app.debug.selected = None;

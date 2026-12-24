@@ -6,7 +6,7 @@ mod parts;
 mod registry;
 pub use marks::{Marks, frame};
 pub use parts::{
-    Tab, TabState, color, extension_button, field, first_line, git, line, mark, validation,
+    Tab, TabState, color, extension_button, field, first_line, git, line, mark, named, validation,
 };
 pub mod status;
 pub mod terminal;

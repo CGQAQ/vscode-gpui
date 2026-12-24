@@ -518,6 +518,10 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.secondarySideBar.forceMaximized'] = false;
   defaults['workbench.sash.size'] = 4;
   defaults['workbench.sash.hoverDelay'] = 300;
+  defaults['workbench.sash.autoHideGrippers'] = true;
+  defaults['workbench.sash.autoHideGrippersDelay'] = 2000;
+  defaults['workbench.fontAliasing'] = 'default';
+  defaults['window.systemColorTheme'] = 'default';
   defaults['workbench.hover.delay'] = mac ? 1500 : 500;
   defaults['workbench.externalBrowser'] = '';
   defaults['workbench.notifications.position'] = 'bottom-right';

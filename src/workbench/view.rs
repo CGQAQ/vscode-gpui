@@ -23,6 +23,7 @@ mod file_drop;
 mod find_row;
 pub(super) mod find_widget;
 mod gallery;
+pub(super) mod grips;
 mod guests;
 pub(super) mod guide_layer;
 mod halves_view;
@@ -800,6 +801,7 @@ impl Workbench {
                     .top_0()
                     .bottom_0()
                     .children(webview_cutout(cx))
+                    .children(self.grip("sidebar-edge", true, cx))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, _| this.resizing = Some(Resize::Primary)),
@@ -1097,7 +1099,7 @@ impl Workbench {
             Tab::Virtual(doc) if doc.debug_session.is_some() => icon(
                 self.product_icons.get("debug-alt", debug::ICON),
                 16.,
-                0xcca700,
+                colors.link,
             )
             .into_any_element(),
             Tab::Virtual(_) => icon(
@@ -1115,7 +1117,7 @@ impl Workbench {
             Tab::Notebook(_) => icon(
                 self.product_icons.get("code", icons::CODE),
                 16.,
-                colors.added,
+                colors.link,
             )
             .into_any_element(),
             Tab::Terminal(page) => self
@@ -2712,6 +2714,7 @@ impl Workbench {
 impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
+        self.smooth_letters(window, cx);
         self.sync_zoom(window, cx);
         self.sync_page_zoom(window);
         self.sync_title(window, cx);
@@ -3129,6 +3132,7 @@ impl Render for Workbench {
                 s.children(self.inline_toolbar(cx))
             })
             .children(self.accessible_panel(window, cx))
+            .child(self.grips_watch(cx))
             .when_some(self.picker.as_ref(), |s, p| s.child(self.overlay(p, cx)))
             .children(self.menu_backdrop(cx))
             .when(

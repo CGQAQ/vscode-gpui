@@ -484,7 +484,7 @@ impl Workbench {
             .px(px(6.))
             .justify_between()
             .child(emulated.scale_text())
-            .child(self.drawn(("chevron-down", '\u{eab4}'), 14., colors.text))
+            .child(self.drawn(("chevron-down", '\u{eab4}'), 14., colors.icon))
             .on_click(cx.listener(move |app, _, w, cx| {
                 if let Some(ix) = app.browser_index(&id)
                     && ix != app.active

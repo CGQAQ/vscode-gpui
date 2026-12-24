@@ -173,6 +173,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let target = Target::thread(t);
         let active = self.comments.focused == Some(t.key());
+        let done = theme::named(cx, "commentsView.resolvedIcon", colors.panel);
         let mut header = row()
             .flex_shrink_0()
             .h(px(30.))
@@ -186,7 +187,7 @@ impl Workbench {
                     .child(t.label.clone().unwrap_or_else(|| t.owner.clone())),
             )
             .when(t.resolved, |s| {
-                s.child(div().text_color(rgb(colors.added)).child("Resolved"))
+                s.child(div().text_color(rgb(done)).child("Resolved"))
             })
             .when(t.outdated, |s| {
                 s.child(div().text_color(rgb(colors.dim)).child("Outdated"))

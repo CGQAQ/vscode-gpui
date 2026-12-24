@@ -347,7 +347,7 @@ impl Workbench {
                                 .min_w_0()
                                 .flex_1()
                                 .truncate()
-                                .child(search::snippet(hit, colors)),
+                                .child(search::snippet(hit, cx)),
                         )
                         .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())

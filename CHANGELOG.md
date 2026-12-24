@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.542.0
+
+Three dots mark the edges beside the side bars and the panel, where you can drag. They fade away while the mouse rests. `workbench.sash.autoHideGrippers` and `workbench.sash.autoHideGrippersDelay` change that.
+
+`workbench.fontAliasing` gives letters grey edges instead of thin colored ones on Windows and Linux, always or only on sharp displays.
+
+`window.systemColorTheme` makes menus of Windows and macOS light or dark, or lets them follow the color theme. Without the setting they look like the rest of the system.
+
+Themes now also color matches and replacements in Search, results in Testing, the state and buttons of debuggers, removed text in comparisons, times and stop buttons in notebooks, errors in tasks, resolved comments, and deleted files in the graph.
+
 ## 0.541.0
 
 **A list of its own for fixes and refactorings.** Quick Fix, Refactor and the lightbulb open a list at the cursor. Actions are in groups with a title, such as **Quick Fix**, **Extract** and **Source Action**. Click a title, or press Left and Right, to close and open a group. Type a few letters to filter the list.

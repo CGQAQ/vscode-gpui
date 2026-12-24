@@ -17,9 +17,10 @@ impl Workbench {
                 "Debug Launch Configurations".to_owned(),
             ),
         };
+        let start_color = theme::named(cx, "debugIcon.startForeground", colors.sidebar);
         let start = tool_button("debug-launch", "Start Debugging", cx)
             .size(px(20.))
-            .child(icon(RESUME, 14., 0x89d185))
+            .child(icon(RESUME, 14., start_color))
             .on_click(cx.listener(|app, _, _, cx| {
                 cx.stop_propagation();
                 app.start_launch(cx);

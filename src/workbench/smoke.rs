@@ -655,6 +655,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = window_parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SYSTEM_LOOK_PROBE").is_some() {
+        let launch = system_look_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LANGUAGE_DETECTION_PROBE").is_some() {
         let launch = detection_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2308,6 +2312,8 @@ mod sticky_trees_probe;
 mod stops_probe;
 #[path = "smoke/suggestions.rs"]
 mod suggestions_probe;
+#[path = "smoke/system_look.rs"]
+mod system_look_probe;
 #[path = "smoke/tab_focus.rs"]
 mod tab_focus_probe;
 #[path = "smoke/tab_options.rs"]
@@ -3288,6 +3294,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PASTE_CHOICES_PROBE").is_some() {
         paste_choices_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SYSTEM_LOOK_PROBE").is_some() {
+        system_look_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WINDOW_PARTS_PROBE").is_some() {
@@ -5678,6 +5688,11 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_FIND_PROBE").is_some() {
         wait_for!(|app: &Workbench, _: &App| !app.extensions.is_empty());
+        // The messages of the fixture would cover the terminal at the right.
+        let quiet = "notifications.toggleDoNotDisturbMode";
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.notice_command(quiet, w, cx))
+            .unwrap();
         view.update(cx, |app, _| app.execute("fixture.splitPty"));
         wait_for!(|app: &Workbench, cx: &App| {
             let panes = app.terminals.visible();

@@ -289,12 +289,14 @@ With `top` and `bottom`, the [Accounts](accounts.md) button and the gear move to
 
 ### Edges and tooltips
 
-Point at the edge between two parts until it lights up, then drag it.
+Three dots mark the edges beside the side bars and the panel. Point at an edge between two parts until it lights up, then drag it. The dots fade away while the mouse rests, and come back when it moves.
 
 | Setting | What it does |
 | --- | --- |
 | `workbench.sash.size` | How many pixels wide the area is in which you can grab an edge, from 4 to 20. |
 | `workbench.sash.hoverDelay` | How many milliseconds pass before an edge lights up. |
+| `workbench.sash.autoHideGrippers` | Set to `false` to always show the dots. |
+| `workbench.sash.autoHideGrippersDelay` | How many milliseconds the mouse rests before the dots fade away. The default is 2000. |
 | `workbench.hover.delay` | How many milliseconds pass before the name of a button, a tab or another item shows. |
 
 ### Panel
@@ -402,6 +404,16 @@ The Help menu and the Command Palette lead to these pages:
 | **Help: Video Tutorials**, **Help: Tips and Tricks** | The pages of VS Code, in the browser. Not everything in them works here |
 | **Help: Search Feature Requests** | What others wish for Code GPUI, in the browser |
 | **Help: View License** | The licenses of what is inside the app, in an editor |
+
+## Edges of letters
+
+On Windows and Linux, `workbench.fontAliasing` decides how the edges of letters are made smooth.
+
+| Value | What you see |
+| --- | --- |
+| `default` | Thin colored edges, if your system uses them |
+| `antialiased` | Grey edges |
+| `auto` | Grey edges on a display with a scale of 200 % or more, otherwise as with `default` |
 
 ## Reduce motion
 

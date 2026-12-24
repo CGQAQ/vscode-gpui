@@ -37,6 +37,7 @@ Your system can decide instead. The button beside the search field of the list o
 | --- | --- | --- |
 | `window.autoDetectColorScheme` | `false` | Uses one theme while the system is dark, and another while it is light |
 | `window.autoDetectHighContrast` | `true` | Uses a high contrast theme while the system uses high contrast |
+| `window.systemColorTheme` | `default` | Menus that the system draws, such as the one of the title bar, are `light` or `dark`, or follow the color theme with `auto`. Not on Linux, and not while `window.autoDetectColorScheme` is on |
 | `workbench.preferredDarkColorTheme` | `Dark 2026` | The theme for a dark system |
 | `workbench.preferredLightColorTheme` | `Light 2026` | The theme for a light system |
 | `workbench.preferredHighContrastColorTheme` | `Default High Contrast` | The theme for a dark system with high contrast |

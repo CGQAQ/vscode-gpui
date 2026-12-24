@@ -76,12 +76,16 @@ pub(super) fn view(cell: &Cell, options: &Options, cx: &App) -> Option<impl Into
         return None;
     }
     let colors = crate::theme::palette(cx);
+    let status = |kind| {
+        let name = format!("notebookStatus{kind}Icon.foreground");
+        crate::theme::named(cx, &name, colors.editor)
+    };
     let phase = phase(cell.running, cell.success, &cell.last)?;
     let (glyph, color, title) = match phase {
-        Phase::Done => (CHECK, colors.added, "Success"),
-        Phase::Failed => (ERROR, 0xf48771, "Failed"),
+        Phase::Done => (CHECK, status("Success"), "Success"),
+        Phase::Failed => (ERROR, status("Error"), "Failed"),
         Phase::Pending => (CLOCK, colors.dim, "Pending"),
-        Phase::Running => (SYNC, colors.dim, "Executing"),
+        Phase::Running => (SYNC, status("Running"), "Executing"),
     };
     let icon = gpui::svg()
         .data(icons::drawn(glyph))

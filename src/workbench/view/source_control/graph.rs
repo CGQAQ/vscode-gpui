@@ -749,11 +749,7 @@ impl Workbench {
         } else {
             format!("{} → {}", inside(&file.before), inside(path))
         };
-        let color = match file.status.as_str() {
-            "A" => colors.added,
-            "D" => 0xef7777,
-            _ => colors.modified,
-        };
+        let color = theme::git(cx, &file.status, colors.sidebar).unwrap_or(colors.modified);
         let spoken = roles::words([&*name(path), &folder, state_word(&file.status)]);
         line.says(spoken)
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))

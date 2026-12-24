@@ -53,6 +53,15 @@ impl Workbench {
         widths(self.settings.get(SIZE, ""))[0]
     }
 
+    fn sash_is_held(&self, id: &ElementId) -> bool {
+        self.resizing.is_some() && self.sashes.held.as_ref() == Some(id)
+    }
+
+    pub(super) fn sash_is_lit(&self, id: &ElementId) -> bool {
+        let state = &self.sashes;
+        self.sash_is_held(id) || state.lit && state.over.as_ref() == Some(id)
+    }
+
     /// An edge to drag, which still needs its place. An `upright` one has
     /// something at its left and right.
     pub(in crate::workbench) fn sash(
@@ -63,9 +72,8 @@ impl Workbench {
     ) -> Stateful<Div> {
         let id = id.into();
         let [size, line] = widths(self.settings.get(SIZE, "")).map(px);
-        let state = &self.sashes;
-        let held = self.resizing.is_some() && state.held.as_ref() == Some(&id);
-        let lit = held || state.lit && state.over.as_ref() == Some(&id);
+        let held = self.sash_is_held(&id);
+        let lit = self.sash_is_lit(&id);
         let group = SharedString::from(id.to_string());
         let accent = rgb(theme::palette(cx).sash);
         let (over, pressed) = (id.clone(), id.clone());

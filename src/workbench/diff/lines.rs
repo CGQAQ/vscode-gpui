@@ -36,11 +36,11 @@ impl State {
                 .changes
                 .get(self.current.get())
                 .map(|h| h.start(layout)),
-            removed: if cx.theme().is_dark() {
-                0xf48771
-            } else {
-                0xb42318
-            },
+            removed: theme::named(
+                cx,
+                "gitDecoration.deletedResourceForeground",
+                theme::palette(cx).editor,
+            ),
             gutter,
             old_gutter: if options.hide_original_numbers {
                 px(0.)

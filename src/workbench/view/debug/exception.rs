@@ -93,6 +93,8 @@ pub(super) fn section_view(
 ) -> Div {
     let colors = theme::palette(cx);
     let mono = fonts::mono(cx);
+    let [red, yellow] = ["errorForeground", "editorWarning.foreground"]
+        .map(|name| theme::named(cx, name, colors.sidebar));
     let lines = lines(info);
     let copy = lines
         .iter()
@@ -137,13 +139,13 @@ pub(super) fn section_view(
                             .w_full()
                             .pl(px(9. * f32::from(line.depth)));
                         let row = match line.style {
-                            Style::Title => row
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(0xf48771)),
+                            Style::Title => {
+                                row.font_weight(FontWeight::SEMIBOLD).text_color(rgb(red))
+                            }
                             Style::Body => row,
                             Style::Detail => row.text_color(rgb(colors.dim)),
                             Style::Trace => row.font_family(mono.clone()).text_size(px(11.)),
-                            Style::Warning => row.text_color(rgb(0xcca700)),
+                            Style::Warning => row.text_color(rgb(yellow)),
                         };
                         row.child(line.text)
                     })),

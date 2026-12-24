@@ -11,6 +11,10 @@ use gpui_kit::component::{
 use options::{Shows, Side};
 use parts::row;
 
+fn stop_color(cx: &App) -> u32 {
+    theme::named(cx, "debugIcon.stopForeground", theme::palette(cx).editor)
+}
+
 fn action(
     command: &'static str,
     handle: Option<u64>,
@@ -112,7 +116,7 @@ impl Notebook {
             .when(show_stop, |row| {
                 row.child(
                     action("notebook.interruptExecution", None, "■  Stop", cx)
-                        .text_color(rgb(0xf48771)),
+                        .text_color(rgb(stop_color(cx))),
                 )
             })
             .when(show_variables, |row| {
@@ -288,10 +292,12 @@ impl Notebook {
                                 },
                                 cx,
                             )
-                            .text_color(rgb(if stop {
-                                0xf48771
-                            } else {
-                                colors.added
+                            .text_color(rgb(match stop {
+                                true => stop_color(cx),
+                                false => {
+                                    let name = "debugIcon.startForeground";
+                                    theme::named(cx, name, colors.editor)
+                                }
                             })),
                         )
                         .when(options.run_menu, |row| {

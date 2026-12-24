@@ -1022,7 +1022,16 @@ impl Render for Terminal {
                         .left_0()
                         .w_full()
                         .px(px(16.))
-                        .bg(rgb(0x252526))
+                        .bg(rgb(crate::theme::named(
+                            cx,
+                            "editorWidget.background",
+                            colors.bg,
+                        )))
+                        .text_color(rgb(crate::theme::named(
+                            cx,
+                            "editorWidget.foreground",
+                            colors.bg,
+                        )))
                         .child("Shell exited. Press Enter to restart."),
                 )
             });

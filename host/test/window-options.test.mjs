@@ -16,12 +16,12 @@ test('extensions read how a window starts and looks', async t => {
     const names = ['panel.opensMaximized', 'panel.showLabels', 'secondarySideBar.showLabels',
       'notifications.position', 'notifications.showInTitleBar', 'startupEditor', 'tips.enabled', 'reduceMotion',
       'welcomePage.walkthroughs.openOnInstall',
-      'namedLayouts.enabled'];
+      'namedLayouts.enabled', 'sash.autoHideGrippers', 'sash.autoHideGrippersDelay', 'fontAliasing'];
     await v.window.showInformationMessage(JSON.stringify(names.map(name => settings.inspect(name).defaultValue)));
   }).toString());
   const h = await launch(t, p, p.dir);
   assert.deepEqual(await h.message(),
-    ['preserve', true, true, 'bottom-right', true, 'welcomePage', true, 'auto', true, false]);
+    ['preserve', true, true, 'bottom-right', true, 'welcomePage', true, 'auto', true, false, true, 2000, 'default']);
   await h.stop();
 });
 

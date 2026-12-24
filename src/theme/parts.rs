@@ -7,6 +7,13 @@ pub fn color(cx: &App, name: &str, surface: u32, usual: u32) -> u32 {
     named_color(cx, name, surface).unwrap_or(usual)
 }
 
+/// A color of VS Code on a surface. High contrast has no value for some, which
+/// then look like text.
+pub fn named(cx: &App, name: &str, surface: u32) -> u32 {
+    debug_assert!(cx.global::<Active>().colors.contains_key(name), "{name}");
+    color(cx, name, surface, palette(cx).text)
+}
+
 /// A color that may be translucent, or invisible in themes without it.
 pub fn line(cx: &App, name: &str) -> Rgba {
     gpui::rgba(ink(cx, name, 0, 0))

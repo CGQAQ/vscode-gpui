@@ -396,7 +396,18 @@ fn output(
         }
         Output::Error(_, stack) => printed(stack, part, place, face, scrolls, cx),
         Output::Markdown(text) => {
-            let (styles, current) = found(text.runs().to_vec(), place, face, cx);
+            let mut runs = text.runs().to_vec();
+            // Only code has a background.
+            for (_, style) in runs
+                .iter_mut()
+                .filter(|run| run.1.background_color.is_some())
+            {
+                let colors = theme::palette(cx);
+                let front = theme::named(cx, "textPreformat.foreground", colors.editor);
+                style.color = Some(rgb(front).into());
+                style.background_color = Some(theme::line(cx, "textPreformat.background").into());
+            }
+            let (styles, current) = found(runs, place, face, cx);
             let shown = text.text();
             let text = StyledText::new(shown.clone()).with_highlights(styles);
             let mark = current.map(|at| marks_match(text.layout().clone(), at, face));

@@ -182,6 +182,7 @@ mod sticky;
 mod symbols;
 mod syntax;
 mod syntax_tokens;
+mod system_look;
 mod tab_copies;
 mod tab_focus;
 mod tab_moves;
@@ -6431,6 +6432,7 @@ pub struct Workbench {
     detection: detection::Detection,
     sashes: view::sash::Sashes,
     splits: diff::sash::Splits,
+    grips: view::grips::Grips,
     signals: signals::Signals,
     accessible: accessible_view::State,
     reading: reading::State,
@@ -6706,6 +6708,7 @@ impl Workbench {
             detection: Default::default(),
             sashes: Default::default(),
             splits: Default::default(),
+            grips: Default::default(),
             wrap: false,
             editor_zoom: 0,
             closed_editors: Default::default(),

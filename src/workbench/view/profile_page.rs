@@ -259,14 +259,14 @@ impl Workbench {
 
     fn name_and_icon(&self, chosen: Option<&str>, page: &Page, cx: &mut Context<Self>) -> [Div; 2] {
         let p = theme::palette(cx);
+        let red = theme::named(cx, "errorForeground", p.editor);
         let name = field("Name", None, p)
             .child(div().max_w(px(360.)).child(Input::new(&page.name).field(p)))
-            .children(page.problem.clone().map(|problem| {
-                div()
-                    .text_size(px(12.))
-                    .text_color(rgb(0xf48771))
-                    .child(problem)
-            }));
+            .children(
+                page.problem
+                    .clone()
+                    .map(|problem| div().text_size(px(12.)).text_color(rgb(red)).child(problem)),
+            );
         let current = hinted(
             choice(("profile-icon", 0), "Change…", Act::Icons, false, cx),
             "Click to change icon".into(),

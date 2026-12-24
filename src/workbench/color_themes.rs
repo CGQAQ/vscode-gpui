@@ -301,6 +301,7 @@ impl Workbench {
         // A theme that switches between light and dark brings its own font.
         self.refresh_fonts(cx);
         self.refresh_motion(cx);
+        self.refresh_system_look(cx);
         self.refresh_links(cx);
         self.themes = themes;
         if !previews {

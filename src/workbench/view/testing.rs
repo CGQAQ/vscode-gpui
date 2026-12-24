@@ -11,6 +11,10 @@ pub(super) const FILTER: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" vie
 const WATCH: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><path d="M6 5v6l5-3z"/></svg>"#;
 const WATCHING: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill="none" stroke="black" stroke-width="1.3" d="M13.5 6A6 6 0 1 0 14 9M10 6h4V2"/><rect x="6" y="6" width="4" height="4"/></svg>"#;
 
+fn run_color(cx: &gpui::App) -> u32 {
+    theme::named(cx, "testing.runAction", theme::palette(cx).sidebar)
+}
+
 impl Workbench {
     pub(super) fn continuous_control(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         if !self.testing.watching {
@@ -77,7 +81,7 @@ impl Workbench {
                             .when(!self.testing.running, |row| {
                                 row.child(
                                     tool_button("rerun-historical", "Rerun These Tests", cx)
-                                        .child(icon(RUN, 16., colors.added))
+                                        .child(icon(RUN, 16., run_color(cx)))
                                         .on_click(cx.listener(move |app, _, _, cx| {
                                             app.test_action("rerun", Some(&id), cx)
                                         })),
@@ -181,14 +185,16 @@ impl Workbench {
     pub(super) fn test_row(&self, ix: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let item = &self.testing.items[ix];
+        let status = |kind| theme::named(cx, &format!("testing.icon{kind}"), colors.sidebar);
         let (mark, tint) = match item.state.as_str() {
-            "passed" => ("✓", colors.added),
-            "failed" | "errored" => ("✕", 0xe8675e),
+            "passed" => ("✓", status("Passed")),
+            "failed" => ("✕", status("Failed")),
+            "errored" => ("✕", status("Errored")),
             "running" => ("●", colors.link),
-            "queued" => ("…", colors.dim),
-            "skipped" => ("⊘", colors.dim),
-            _ if !item.error.is_empty() => ("!", 0xe8675e),
-            _ => ("○", colors.dim),
+            "queued" => ("…", status("Queued")),
+            "skipped" => ("⊘", status("Skipped")),
+            _ if !item.error.is_empty() => ("!", status("Errored")),
+            _ => ("○", status("Unset")),
         };
         let id = item.id.clone();
         let toggle = item.expandable;
@@ -319,7 +325,7 @@ impl Workbench {
                         .hover(|s| s.chosen(colors))
                         .tooltip(|w, cx| Tooltip::new("Run Test").build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
-                        .child(icon(RUN, 15., colors.added))
+                        .child(icon(RUN, 15., run_color(cx)))
                         .on_click(cx.listener(move |app, _, _, cx| {
                             cx.stop_propagation();
                             app.test_action("run", Some(&id), cx);

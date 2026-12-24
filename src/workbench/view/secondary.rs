@@ -125,6 +125,7 @@ impl Workbench {
             .bottom_0()
             .map(|s| if at_left { s.right_0() } else { s.left_0() })
             .children(webview_cutout(cx))
+            .children(self.grip("secondary-edge", true, cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|app, _, _, _| app.resizing = Some(Resize::Secondary)),

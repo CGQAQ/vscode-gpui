@@ -156,7 +156,8 @@ pub(super) async fn exercise(tmp: &Path, cx: &mut AsyncApp) {
                 _ => "workbench.editor",
             };
             assert!(keys.iter().any(|key| key.starts_with(start)), "{keys:?}");
-            assert!(id != filtered::TRUST || keys.len() == 1, "{keys:?}");
+            let only = keys.iter().all(|key| key.starts_with(start));
+            assert!(id != filtered::TRUST || only, "{keys:?}");
         });
     }
 
