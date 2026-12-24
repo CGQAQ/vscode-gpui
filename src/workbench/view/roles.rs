@@ -21,7 +21,7 @@ pub(in crate::workbench) fn words<T: AsRef<str>>(parts: impl IntoIterator<Item =
 }
 
 /// "1 problem", "2 problems"
-pub(super) fn counted(count: usize, name: &str) -> String {
+pub(in crate::workbench) fn counted(count: usize, name: &str) -> String {
     match count {
         1 => format!("1 {name}"),
         2.. => format!("{count} {name}s"),
@@ -170,6 +170,9 @@ impl Workbench {
         let own = own.as_str().map(|name| words([name]));
         if let Some(own) = own.filter(|name| !name.is_empty()) {
             return Some(own);
+        }
+        if let Some(name) = self.merge_words(state) {
+            return Some(name);
         }
         let shows = |tab: &Tab| tab.editor() == Some(state);
         // Others are parts of a view, like the text beside a list of places.

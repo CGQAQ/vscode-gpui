@@ -126,13 +126,37 @@ async fn ask_for_tree(
     false
 }
 
+/// Lets a program read the window, and returns what it finds. From now on the
+/// window also says things by itself.
+pub(super) async fn read(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: &impl Fn(&mut AsyncApp, &str),
+) -> Tree {
+    view.update(cx, |app, cx| {
+        app.settings.user["editor.accessibilitySupport"] = json!("on");
+        app.apply_settings(cx);
+    });
+    assert!(ask_for_tree(view, cx, draw).await || !cfg!(windows));
+    told(view, cx, draw)
+}
+
+fn told(view: &Entity<Workbench>, cx: &mut AsyncApp, draw: &impl Fn(&mut AsyncApp, &str)) -> Tree {
+    draw(cx, "");
+    draw(cx, "");
+    let tree = view
+        .downgrade()
+        .update_in(cx, |_, w, _| w.debug_a11y_tree_json().unwrap());
+    Tree(serde_json::from_str(&tree.unwrap()).unwrap())
+}
+
 fn name_of(node: Option<&Value>) -> &str {
     let name = node.and_then(|node| node["label"].as_str());
     name.unwrap_or("nothing")
 }
 
 /// What the window told last.
-struct Tree(Value);
+pub(super) struct Tree(Value);
 
 impl Tree {
     fn all(&self) -> impl Iterator<Item = &Value> {
@@ -145,7 +169,7 @@ impl Tree {
         Some(&self.0["nodes"][id]["aria"])
     }
 
-    fn find(&self, role: &str, name: &str) -> &Value {
+    pub(super) fn find(&self, role: &str, name: &str) -> &Value {
         let mut all = self.all();
         let found = all.find(|node| node["role"] == role && node["label"] == name);
         found.unwrap_or_else(|| {
@@ -170,14 +194,14 @@ impl Tree {
         self.at("active_descendant_focus").or_else(part)
     }
 
-    fn count(&self, role: &str, name: &str) -> usize {
+    pub(super) fn count(&self, role: &str, name: &str) -> usize {
         let all = self.all();
         all.filter(|node| node["role"] == role && node["label"] == name)
             .count()
     }
 
     /// The list with the keyboard, and the row in it that is read.
-    fn row(&self) -> (&str, &str) {
+    pub(super) fn row(&self) -> (&str, &str) {
         (name_of(self.at("gpui_focus")), name_of(self.cursor()))
     }
 }
@@ -329,14 +353,7 @@ pub(super) async fn exercise(
     // The tree of the window. Two elements with the same id or two cursors in
     // one list would stop the program here.
     if ask_for_tree(view, cx, &draw).await {
-        let tree = |cx: &mut AsyncApp| {
-            draw(cx, "");
-            draw(cx, "");
-            let tree = view
-                .downgrade()
-                .update_in(cx, |_, w, _| w.debug_a11y_tree_json().unwrap());
-            Tree(serde_json::from_str(&tree.unwrap()).unwrap())
-        };
+        let tree = |cx: &mut AsyncApp| told(view, cx, &draw);
         let row = |cx: &mut AsyncApp, list: &str, name: &str| {
             let tree = tree(cx);
             assert_eq!(tree.row(), (list, name));

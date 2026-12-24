@@ -183,6 +183,13 @@ pub(super) async fn exercise(
         draw(cx, "");
     }
     draw(cx, "merge-mixed");
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    for side in ["Incoming", "Current", "Result"] {
+        found.find("MultilineTextInput", &format!("{side}, notes.txt"));
+    }
+    found.find("Button", "Accept Incoming");
+    found.find("Button", "3 Conflicts Remaining");
+    found.find("Paragraph", "No Changes Accepted");
     // Everything without a conflict is in the result, and that is no change yet.
     let start = result(cx);
     assert!(start.contains("new_way") && start.contains("fast();"));

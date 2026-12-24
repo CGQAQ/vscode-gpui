@@ -400,7 +400,14 @@ pub(super) async fn exercise(
     rest(cx, 300).await;
     command(cx, "workbench.action.compareEditor.nextChange");
     command(cx, "workbench.action.compareEditor.nextChange");
-    heard(cx, line!(), &["diffLineModified", "diffLineInserted"], &[]).await;
+    let first = "first, line 1, added";
+    heard(
+        cx,
+        line!(),
+        &["diffLineModified", "diffLineInserted"],
+        &[first, "last, line 8, added", first],
+    )
+    .await;
 
     // What a shell tells about its commands, and its bell.
     view.read_with(cx, |app, _| app.execute("signals.shell"));

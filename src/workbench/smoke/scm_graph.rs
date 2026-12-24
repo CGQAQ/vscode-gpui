@@ -162,6 +162,11 @@ pub(super) async fn exercise(
     let mut open = ALL.map(str::to_owned).to_vec();
     open.splice(2..2, files.map(str::to_owned));
     shows!(open);
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    assert_eq!(found.row(), ("Graph", "Local work, Synthetic, main"));
+    assert_eq!(found.find("Tree", "Graph")["size_of_set"], 11);
+    found.find("TreeItem", "rows.rs, src/view, Renamed");
+    found.find("Button", "History Item Reference Picker, Auto");
     hit(cx, "R rows.rs");
     wait_for!(|app: &Workbench, _: &App| title(app).starts_with("list.rs → rows.rs ("));
     assert!(in_list(cx));

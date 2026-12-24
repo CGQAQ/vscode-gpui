@@ -1,7 +1,10 @@
 use super::{paint::Pane, *};
-use crate::{theme, workbench::icons};
+use crate::{
+    theme,
+    workbench::{icons, view::roles::Spoken},
+};
 use gpui::{
-    ClickEvent, Div, FontWeight, Stateful, canvas, div, prelude::*, px, relative, rgb, svg,
+    ClickEvent, Div, FontWeight, Role, Stateful, canvas, div, prelude::*, px, relative, rgb, svg,
 };
 
 const CHECK_ALL: char = '\u{ebb1}';
@@ -44,6 +47,7 @@ fn tool(
     let colors = theme::palette(cx);
     row()
         .id((id, key as usize))
+        .named(Role::Button, title)
         .size(px(22.))
         .flex_shrink_0()
         .justify_center()
@@ -71,6 +75,8 @@ fn button(
     let colors = theme::palette(cx);
     row()
         .id((id, key as usize))
+        .named(Role::Button, title)
+        .aria_toggled(active.into())
         .h(px(22.))
         .px(px(8.))
         .flex_shrink_0()
@@ -209,6 +215,14 @@ impl MergeEditor {
         };
         let state = div()
             .id(("merge-count", key as usize))
+            .named(
+                if open > 0 {
+                    Role::Button
+                } else {
+                    Role::Paragraph
+                },
+                state.clone(),
+            )
             .flex_shrink_0()
             .text_size(px(12.))
             .text_color(rgb(colors.dim))

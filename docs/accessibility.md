@@ -12,7 +12,7 @@ While the window serves a screen reader, the status bar shows **Screen Reader Op
 
 A screen reader finds names for the tabs, the side bars, the panel, the menus, the status bar and its items, buttons, links, notifications, pictures and terminals. In lists it reads the row at the cursor, with its place, its level and whether it is open: in the menus at the top, in the views of the side bars and the panel, in views of extensions, in the list of terminals, in the notification center, in settings and keyboard shortcuts, in breadcrumbs and in the places of a peek. In a notebook it reads the chosen cell with its first line. A tab also says that the file is modified, pinned or a preview, and in which group it is.
 
-Some lists leave the keyboard in a text: the Command Palette and other lists of choices, and suggestions, also those of a terminal. There the window itself says the chosen row, such as `walk, function, 1 of 2`.
+Some lists leave the keyboard in a text: the Command Palette and other lists of choices, and suggestions, also those of a terminal. There the window itself says the chosen row, such as `walk, function, 1 of 2`. It does the same for the line at the cursor of a comparison, such as `let a = 2;, line 4, added`, for the chosen comment between the lines, and for the matches when you replace in files.
 
 **Announce Cursor Position**, **Ctrl+Alt+Shift+G**, says the line and the column. The key works while the window serves a screen reader. A new message is told when it appears.
 

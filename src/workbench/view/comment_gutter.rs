@@ -77,6 +77,10 @@ impl Workbench {
                         lane = lane.child(
                             row()
                                 .id(line)
+                                // A button on every line would be in the way of a reader.
+                                .when(thread, |s| {
+                                    s.named(Role::Button, format!("{tip}, line {}", line + 1))
+                                })
                                 .absolute()
                                 .left_0()
                                 .top(bounds.top() - area.top())

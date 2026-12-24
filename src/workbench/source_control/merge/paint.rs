@@ -7,10 +7,14 @@ use super::{
     panes::Sight,
     *,
 };
-use crate::{theme, workbench::diff::Spot};
+use crate::{
+    theme,
+    workbench::{diff::Spot, view::roles::Spoken},
+};
 use gpui::{
     AnyElement, App, AvailableSpace, BorderStyle, Bounds, ContentMask, MouseButton, Pixels, Rgba,
-    WeakEntity, canvas, div, fill, pattern_slash, point, prelude::*, px, quad, rgb, rgba, size,
+    Role, WeakEntity, canvas, div, fill, pattern_slash, point, prelude::*, px, quad, rgb, rgba,
+    size,
 };
 use gpui_kit::component::input::RopeExt;
 use std::{ops::Range, rc::Rc};
@@ -377,11 +381,16 @@ impl Pane {
                 row = row.child(div().flex_shrink_0().opacity(0.5).child("|"));
             }
             let hint = action.hint;
+            let role = match action.act {
+                Some(_) => Role::Button,
+                None => Role::Paragraph,
+            };
             let item = div()
                 .id(gpui::SharedString::from(format!(
                     "merge-{}-{}-{ix}-{n}",
                     self.key, self.ix
                 )))
+                .named(role, action.text.clone())
                 .flex_shrink_0()
                 .child(action.text)
                 .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))

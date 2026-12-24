@@ -26,13 +26,19 @@ pub(super) use model::Rules;
 pub(super) use partial::Selection;
 use std::{path::Path, sync::Arc};
 
-use super::{Workbench, icons, view::viewport::clip};
+use super::{
+    Workbench, icons,
+    view::{
+        roles::{Spoken as _, words},
+        viewport::clip,
+    },
+};
 use crate::document::Pos;
 use crate::theme::{self, Palette};
 use crate::workbench::locale::{NativeMenu, Tooltip};
 use gpui::{
-    Context, Div, Pixels, Point, ScrollStrategy, UniformListScrollHandle, div, prelude::*, px, rgb,
-    svg, uniform_list,
+    Context, Div, Pixels, Point, Role, ScrollStrategy, UniformListScrollHandle, div, prelude::*,
+    px, rgb, svg, uniform_list,
 };
 use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement};
 use inks::{Ink, Inks};
@@ -421,12 +427,13 @@ impl DiffEditor {
                 actionable,
                 owner: cx.weak_entity(),
             };
-            move |range, _, cx| {
+            move |range, w, cx| {
+                let is_read = w.is_a11y_active();
                 let mut wrapper = style
                     .wrap
                     .then(|| Wrapper::new(family.clone(), text_width, cx));
                 range
-                    .map(|index| lines.element(index, wrapper.as_mut()))
+                    .map(|index| lines.element(index, wrapper.as_mut(), is_read, cx))
                     .collect()
             }
         })
@@ -453,6 +460,8 @@ impl DiffEditor {
         let owner = cx.weak_entity();
         let body = div()
             .id(("diff-body", key))
+            .named(Role::List, words(["Comparison", &*self.title]))
+            .aria_size_of_set(count)
             .relative()
             .flex()
             .flex_col()

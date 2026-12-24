@@ -579,8 +579,9 @@ impl Workbench {
         let style = lines.style;
         let width = style.text_width(lines.state.width.get());
         let mut wrapper = (style.wrap).then(|| Wrapper::new(family.clone(), width, cx));
+        let is_read = self.reading.asked();
         let shown = (from..to)
-            .map(|index| lines.element(index, wrapper.as_mut()))
+            .map(|index| lines.element(index, wrapper.as_mut(), is_read, cx))
             .collect::<Vec<_>>();
         let notice = file.text().filter(|_| before > 0.).and_then(|diff| {
             let model = &lines.model;

@@ -1,7 +1,16 @@
 //! File and match checks alongside the same virtualized comparison used for
 //! native diffs. Only the current file is materialized.
 use super::*;
-use crate::workbench::replacement::{Action, Review};
+use crate::workbench::replacement::{Action, Review, Row};
+use gpui::accesskit::Toggled;
+
+fn toggled(count: usize, total: usize) -> Toggled {
+    match count {
+        0 => Toggled::False,
+        _ if count == total => Toggled::True,
+        _ => Toggled::Mixed,
+    }
+}
 
 pub(super) fn check(count: usize, total: usize, colors: theme::Palette) -> Div {
     row()
@@ -26,6 +35,28 @@ pub(super) fn check(count: usize, total: usize, colors: theme::Palette) -> Div {
 }
 
 impl Workbench {
+    /// "src/main.rs, 2 of 3 selected" or "let a = 1;, line 4, not selected"
+    pub(in crate::workbench) fn replacement_words(&self, review: &Review, row: Row) -> String {
+        let range = review.range(row);
+        let hit = &self.search.matches[range.start];
+        let checked = &review.checked[range.clone()];
+        if row.hit.is_some() {
+            let place = format!("line {}", hit.start.line + 1);
+            let state = if checked[0] {
+                "selected"
+            } else {
+                "not selected"
+            };
+            return roles::words([&*hit.text, &place, state]);
+        }
+        let path = self.workspace.project.relative(&hit.path);
+        let count = checked.iter().filter(|&&on| on).count();
+        roles::words([
+            path.display().to_string(),
+            format!("{count} of {} selected", range.len()),
+        ])
+    }
+
     pub(super) fn replacement_review(&self, review: &Review, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let (count, files) = review.counts();
@@ -63,6 +94,7 @@ impl Workbench {
             .child(
                 row()
                     .id("cancel-review")
+                    .named(Role::Button, "Cancel")
                     .px(px(8.))
                     .h(px(26.))
                     .rounded(px(2.))
@@ -95,7 +127,14 @@ impl Workbench {
                     |s| s.opacity(0.48).cursor_default(),
                 ),
             );
+        let all = if self.search.truncated {
+            "Shown matches only (truncated)"
+        } else {
+            "All matches"
+        };
         let sidebar = col()
+            .id("replace-review")
+            .rows("Replace in Files", review.rows.len())
             .w(relative(0.28))
             .min_w(px(235.))
             .max_w(px(440.))
@@ -109,14 +148,12 @@ impl Workbench {
                     .px(px(12.))
                     .gap(px(8.))
                     .id("review-toggle-all")
+                    .named(Role::CheckBox, all)
+                    .aria_toggled(toggled(count, review.checked.len()))
                     .cursor_pointer()
                     .hover(|s| s.hovered(colors))
                     .child(check(count, review.checked.len(), colors))
-                    .child(if self.search.truncated {
-                        "Shown matches only (truncated)"
-                    } else {
-                        "All matches"
-                    })
+                    .child(all)
                     .on_click(
                         cx.listener(|app, _, w, cx| app.replacement_action(Action::All, w, cx)),
                     ),
@@ -137,6 +174,10 @@ impl Workbench {
                                 let active = review.cursor == index;
                                 let mut line = row()
                                     .id(("review-row", index))
+                                    .named(Role::TreeItem, app.replacement_words(review, item))
+                                    .branch(usize::from(item.hit.is_some()), None)
+                                    .aria_position_in_set(index)
+                                    .aria_selected(active)
                                     .cursor_pointer()
                                     .w_full()
                                     .h(px(27.))
@@ -151,6 +192,8 @@ impl Workbench {
                                     .child(
                                         row()
                                             .id(("review-check", index))
+                                            .named(Role::CheckBox, "Include")
+                                            .aria_toggled(toggled(count, range.len()))
                                             .h_full()
                                             .flex_shrink_0()
                                             .child(check(count, range.len(), colors))

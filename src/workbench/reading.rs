@@ -2,7 +2,7 @@
 //! contrast: the chosen row of a list, the place of the cursor, watched
 //! values, lines below links and views that fade without the keyboard.
 use super::*;
-use crate::host::Preference;
+use crate::host::{Preference, review_comments::Key as CommentKey};
 use gpui::{App, EntityId, Global, WeakFocusHandle};
 use std::collections::HashMap;
 
@@ -38,6 +38,8 @@ pub(super) struct State {
     part: bool,
     /// The chosen row that was said last.
     row: Option<String>,
+    /// The conversation, and the comment in it, that was said last.
+    comment: Option<(CommentKey, Option<u64>)>,
     /// The last values of watched expressions.
     watched: HashMap<String, String>,
     /// How much is left of a view without the keyboard.
@@ -94,10 +96,17 @@ impl Workbench {
         let parts = [&parts.primary, &parts.secondary, &parts.panel];
         self.reading.part = parts.iter().any(|part| part.is_focused(w));
         self.sync_fading(w, cx);
-        let row = match self.reader_optimized() {
-            true => self.chosen_row(w, cx),
-            false => None,
+        let (row, comment) = match self.reader_optimized() {
+            true => (self.chosen_row(w, cx), self.chosen_comment()),
+            false => (None, None),
         };
+        // Not again after some other list was open.
+        if self.reading.comment != comment {
+            self.reading.comment = comment;
+            if let Some(words) = comment.and_then(|comment| self.comment_words(comment)) {
+                self.announce(words, cx);
+            }
+        }
         if self.reading.row != row {
             self.reading.row.clone_from(&row);
             if let Some(row) = row {
@@ -131,9 +140,15 @@ impl Workbench {
             ];
             return Some(row_words(&parts, self.selected, self.choices.len()));
         }
+        if let Some(review) = &self.search.review {
+            let row = self.replacement_words(review, review.rows[review.cursor]);
+            return Some(row_words(&[&row], review.cursor, review.rows.len()));
+        }
         let Some(menu) = self.completion.menu() else {
-            let terminal = self.focused_terminal(w, cx)?.read(cx);
-            let (row, index, count) = terminal.spoken_suggestion()?;
+            let Some(terminal) = self.focused_terminal(w, cx) else {
+                return self.compared_line(w);
+            };
+            let (row, index, count) = terminal.read(cx).spoken_suggestion()?;
             return Some(row_words(&[&row], index, count));
         };
         let index = menu.selected?;
@@ -147,6 +162,14 @@ impl Workbench {
             detail,
         ];
         Some(row_words(&parts, index, self.completion.rows()))
+    }
+
+    /// The line at the cursor of a comparison, which isn't an editor.
+    fn compared_line(&self, w: &Window) -> Option<String> {
+        match self.tabs.get(self.active) {
+            Some(Tab::Diff(diff, _)) if self.focus.is_focused(w) => diff.spoken_line(),
+            _ => None,
+        }
     }
 
     pub(super) fn announce_cursor(&mut self, w: &Window, cx: &mut Context<Self>) {

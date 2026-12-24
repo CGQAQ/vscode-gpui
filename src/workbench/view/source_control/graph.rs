@@ -216,13 +216,32 @@ fn badges(node: &Node, all: bool) -> Vec<(Option<Color>, RefKind, usize, Option<
     badges
 }
 
+/// "Fix the door, Ada, main, v1.0"
+fn commit_words(node: &Node) -> String {
+    let names = node.names.iter().map(|(name, _)| &*name.name);
+    let commit = [&*node.commit.subject, &*node.commit.author];
+    roles::words(commit.into_iter().chain(names))
+}
+
+fn state_word(status: &str) -> &'static str {
+    match status {
+        "A" => "Added",
+        "D" => "Deleted",
+        "R" => "Renamed",
+        "C" => "Copied",
+        _ => "Modified",
+    }
+}
+
 impl Workbench {
-    pub(super) fn graph_section(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn graph_section(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let state = &self.graph;
         let open = !state.memory.closed;
         // The title keeps the keys when it closes the graph.
         let section = col()
+            .id("graph-section")
+            .rows("Graph", if open { state.rows.len() } else { 0 })
             .key_context("ScmGraph")
             .track_focus(&state.focus)
             .border_t_1()
@@ -246,7 +265,7 @@ impl Workbench {
                 .py(px(6.))
                 .text_size(px(12.))
                 .text_color(rgb(colors.dim))
-                .child(text)
+                .child(gpui::text!(text))
         };
         if let Some(error) = &state.error {
             return body.child(note(error.clone()));
@@ -310,8 +329,12 @@ impl Workbench {
                     }));
                 }),
             );
+        let outdated = open && state.outdated;
+        let spoken = roles::words(["Graph", if outdated { "Outdated" } else { "" }]);
         let title = row()
             .id("graph-title")
+            .named(Role::Button, spoken)
+            .aria_expanded(open)
             .flex_1()
             .min_w_0()
             .h_full()
@@ -319,7 +342,7 @@ impl Workbench {
             .cursor_pointer()
             .child(icon(arrow, 16., colors.sidebar_text))
             .child(label("GRAPH").flex_shrink_0())
-            .when(open && state.outdated, |s| {
+            .when(outdated, |s| {
                 let tip = "Please refresh the graph using the refresh action.";
                 s.child(
                     div()
@@ -362,8 +385,13 @@ impl Workbench {
         let mut tools = vec![];
         if !state.nodes.is_empty() {
             let tip = state.filter().tip(state.refs());
+            let shown = state.filter().label(state.refs());
             let names = row()
                 .id("graph-names")
+                .named(
+                    Role::Button,
+                    roles::words(["History Item Reference Picker", &shown]),
+                )
                 .min_w(px(36.))
                 .overflow_hidden()
                 .h(px(20.))
@@ -380,13 +408,7 @@ impl Workbench {
                     14.,
                     colors.text,
                 ))
-                .child(
-                    div()
-                        .min_w_0()
-                        .max_w(px(100.))
-                        .truncate()
-                        .child(state.filter().label(state.refs())),
-                )
+                .child(div().min_w_0().max_w(px(100.)).truncate().child(shown))
                 .on_click(|_, w, cx| w.dispatch_action(Box::new(Cmd(graph::NAMES)), cx));
             tools.push(names);
             if state.has_head() {
@@ -469,6 +491,8 @@ impl Workbench {
         let selected = self.graph.position() == Some(ix);
         let line = list_row(ix, selected, theme::palette(cx))
             .group("commit")
+            .branch(found.depth, found.open)
+            .follows(selected, self)
             .relative()
             .text_size(px(13.));
         let line = match &found.place {
@@ -480,7 +504,8 @@ impl Workbench {
                 let color = theme::palette(cx).sidebar_text;
                 let waits = self.graph.loading()
                     || self.settings.get("scm.graph.pageOnScroll", "") != false;
-                line.pl(px(START + WIDTH * (node.below.len() + 1) as f32))
+                line.says(if waits { "Loading…" } else { "Load More..." })
+                    .pl(px(START + WIDTH * (node.below.len() + 1) as f32))
                     .child(Drawing::passing(&node.below, None, cx).element())
                     .map(|s| match waits {
                         true => s.child("Loading…").text_color(rgb(theme::palette(cx).dim)),
@@ -501,6 +526,7 @@ impl Workbench {
                         self.graph_file(line, file, cx)
                     }
                     Place::Note(text) => line
+                        .says(text.clone())
                         .text_color(rgb(theme::palette(cx).dim))
                         .child(div().min_w_0().truncate().child(text.clone())),
                     _ => line,
@@ -610,7 +636,8 @@ impl Workbench {
                 .child(icon(glyph, 12., front >> 8))
                 .children(title.map(|title| div().max_w(px(100.)).truncate().child(title)))
         });
-        line.pl(px(START + node.width()))
+        line.says(commit_words(node))
+            .pl(px(START + node.width()))
             .child(Drawing::commit(node, found.open == Some(true), behind, cx).element())
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
@@ -656,7 +683,8 @@ impl Workbench {
     ) -> Stateful<Div> {
         let open = row.open == Some(true);
         let tip = path.to_string_lossy().into_owned();
-        line.child(self.chevron(row.open, cx))
+        line.says(row.names.clone())
+            .child(self.chevron(row.open, cx))
             .children(self.file_icons.folder(path, false, open, cx))
             .child(div().min_w_0().truncate().child(row.names.clone()))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
@@ -682,7 +710,9 @@ impl Workbench {
             "D" => 0xef7777,
             _ => colors.modified,
         };
-        line.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        let spoken = roles::words([&*name(path), &folder, state_word(&file.status)]);
+        line.says(spoken)
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
             .child(self.file_icons.file(path, document::language(path), cx))
             .child(div().min_w_0().truncate().child(name(path)))
@@ -750,5 +780,8 @@ mod tests {
         node.names.truncate(1);
         assert_eq!(badges(&node, true), [tag]);
         assert!(badges(&node, false).is_empty());
+        node.commit.subject = "Fix the door".into();
+        node.commit.author = "Ada".into();
+        assert_eq!(commit_words(&node), "Fix the door, Ada, v1");
     }
 }

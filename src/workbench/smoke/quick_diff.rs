@@ -175,6 +175,10 @@ pub(super) async fn exercise(
     press(cx, "alt-f3");
     assert_eq!((state(cx), caret(cx)), (Some((1, 13)), 13));
     draw(cx, "quick-diff-changed");
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    let change = "Git Local Changes (Working Tree) - 2 of 3 changes";
+    found.find("Group", &format!("{FILE}, {change}"));
+    found.find("Button", "Revert Change");
     let body = view.read_with(cx, |app, cx| {
         let body = &app.quick_diff.as_ref().unwrap().body;
         body.editor.read(cx).value().to_string()

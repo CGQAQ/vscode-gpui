@@ -138,6 +138,21 @@ impl DiffEditor {
         }
     }
 
+    /// What a screen reader says for the line at the cursor.
+    pub(in crate::workbench) fn spoken_line(&self) -> Option<String> {
+        let state = &self.state;
+        let side = state.side.get();
+        let at = state.cursors[side.index()].get()?.line;
+        let model = state.model();
+        let layout = Layout::Unified;
+        let row = match side {
+            Side::Old => model.original_row(at, layout),
+            Side::New => model.modified_row(at, layout),
+        };
+        let row = row.filter(|&row| row < model.rows(layout))?;
+        Some(line::spoken(&model, layout, row))
+    }
+
     /// Put the cursor somewhere in one of the texts.
     fn set_cursor(&self, side: Side, offset: usize, cx: &mut App) {
         if let Some(doc) = self.text(side) {

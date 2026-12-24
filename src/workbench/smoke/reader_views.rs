@@ -83,6 +83,21 @@ pub(super) async fn exercise(
         timer.await;
         draw(cx, "");
     };
+    // On a busy machine an extension can answer too late. Then ask again.
+    macro_rules! ask {
+        ($condition:expr, $ask:expr) => {{
+            for turn in 0..900 {
+                if view.read_with(cx, $condition) {
+                    break;
+                }
+                if turn % 300 == 0 {
+                    $ask;
+                }
+                rest(cx).await;
+            }
+            wait_for!($condition);
+        }};
+    }
     macro_rules! open {
         ($name:expr) => {{
             let path = base.join($name);
@@ -176,8 +191,15 @@ pub(super) async fn exercise(
             typed.is_some_and(|typed| typed.trim_end() == text)
         });
     }
-    press(cx, &["ctrl-space"]);
-    wait_for!(|_: &Workbench, cx: &App| term.read(cx).suggestions().len() == 2);
+    ask!(
+        |_: &Workbench, cx: &App| term.read(cx).suggestions().len() == 2,
+        {
+            if term.read_with(cx, |term, _| term.suggest_state().visible) {
+                press(cx, &["escape"]);
+            }
+            press(cx, &["ctrl-space"]);
+        }
+    );
     let found = show(cx, "reader-terminal-suggestions");
     found.find("ListBox", "Suggestions");
     let said = view.update(cx, |app, _| app.signals.said());
@@ -236,8 +258,10 @@ pub(super) async fn exercise(
     found.find("Button", "main.steps, References (3)");
     found.find("TreeItem", "main.steps, 2 places");
     press(cx, &["escape", "escape"]);
-    command(cx, "editor.action.showHover");
-    wait_for!(|app: &Workbench, _: &App| app.hovers.card.is_some());
+    ask!(
+        |app: &Workbench, _: &App| app.hovers.card.is_some(),
+        command(cx, "editor.action.showHover")
+    );
     show(cx, "reader-hover").find("Group", "Hover");
     press(cx, &["escape"]);
     command(cx, crate::workbench::crumbs::PICK);
@@ -255,13 +279,21 @@ pub(super) async fn exercise(
     let found = show(cx, "reader-comparison");
     found.find("Tab", "main.steps ↔ other.steps");
     found.find("Button", "Next Change");
+    let line = "other start, line 1, added";
+    found.find("ListItem", line);
+    let list = "Comparison, main.steps ↔ other.steps";
+    assert_eq!(found.find("List", list)["size_of_set"], 4);
+    let said = view.update(cx, |app, _| app.signals.said());
+    assert!(said.iter().any(|text| text == line), "{said:?}");
     let at = Pos {
         line: 0,
         character: 7,
     };
     assert!(view.update(cx, |app, cx| app.reveal_modified(at, cx)));
-    command(cx, "editor.action.showHover");
-    wait_for!(|app: &Workbench, _: &App| app.hovers.card.is_some());
+    ask!(
+        |app: &Workbench, _: &App| app.hovers.card.is_some(),
+        command(cx, "editor.action.showHover")
+    );
     show(cx, "reader-comparison-hover").find("Group", "Hover");
     press(cx, &["escape"]);
 

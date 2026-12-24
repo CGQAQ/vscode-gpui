@@ -84,6 +84,13 @@ pub(super) async fn exercise(
     review(cx);
     wait_until!(view, cx, ready);
     draw(cx, "replacement-review");
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    assert_eq!(found.find("Tree", "Replace in Files")["size_of_set"], 8);
+    found.find("TreeItem", "old_3, line 1, selected");
+    assert_eq!(found.count("CheckBox", "Include"), 8);
+    let said = |cx: &mut AsyncApp| view.update(cx, |app, _| app.signals.said().pop());
+    let first = said(cx).unwrap_or_default();
+    assert_eq!(first, "notes.txt, 2 of 2 selected, 1 of 8");
     // Toggle the first file via its real checkbox, then cancel.
     click(cx, 19., 118.);
     view.read_with(cx, |app, _| {

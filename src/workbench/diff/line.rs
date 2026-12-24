@@ -7,7 +7,7 @@ use super::{
     sides::Marks,
     strips::{self, Strip},
 };
-use crate::theme::Palette;
+use crate::{theme::Palette, workbench::view::roles::words};
 use gpui::{
     AnyElement, App, Div, FontId, HighlightStyle, Hsla, LineFragment, LineWrapper,
     LineWrapperHandle, Pixels, SharedString, StyledText, TextLayout, UnderlineStyle, div, font,
@@ -21,6 +21,36 @@ pub(super) const SIGN: f32 = 20.;
 
 /// A part of a wrapped line and how far it is indented.
 type Part = (Range<usize>, usize);
+
+fn sides(layout: Layout, item: &Row) -> [Option<usize>; 2] {
+    match layout {
+        Layout::Split => [item.old, item.new],
+        Layout::Unified if item.changed && !item.insertion => [item.old, None],
+        Layout::Unified => [None, item.new],
+    }
+}
+
+/// What a screen reader says for a row: "let a = 1;, line 4, added"
+pub(super) fn spoken(model: &Model, layout: Layout, index: usize) -> String {
+    let item = model.row(index, layout);
+    let line = |source: &Source, line: usize, state: &str| {
+        let text = source.display(line, false);
+        let text = if text.trim().is_empty() {
+            "blank"
+        } else {
+            &text
+        };
+        words([text, &format!("line {}", line + 1), state])
+    };
+    if let (false, Some(old), Some(new)) = (item.changed, item.old, item.new) {
+        let was = format!("was line {}", old + 1);
+        return line(&model.new, new, if old == new { "" } else { &was });
+    }
+    let [old, new] = sides(layout, &item);
+    let old = old.map(|old| line(&model.old, old, "removed"));
+    let new = new.map(|new| line(&model.new, new, "added"));
+    words(old.into_iter().chain(new))
+}
 
 /// Breaks lines at words like the text editors do.
 pub(super) struct Wrapper {
@@ -235,11 +265,7 @@ impl Style {
 
     /// The sides that a row shows in this layout.
     fn sides(&self, item: &Row) -> [Option<usize>; 2] {
-        match self.layout {
-            Layout::Split => [item.old, item.new],
-            Layout::Unified if item.changed && !item.insertion => [item.old, None],
-            Layout::Unified => [None, item.new],
-        }
+        sides(self.layout, item)
     }
 
     /// Rows of the list that a wrapped line takes.
@@ -543,6 +569,29 @@ mod tests {
         let second = piece(text, &marks, Some(&(10..16, 4)));
         assert_eq!(second, ("    second".into(), vec![4..6, 4..4, 10..10]));
         assert_eq!(piece(text, &marks, None), (String::new(), vec![]));
+    }
+
+    #[test]
+    fn a_row_is_said_with_its_line_and_what_happened_to_it() {
+        let old = "first\nold\nlast".to_owned();
+        let model = Model::new(old, "\nnew\nfirst\nother\nlast".to_owned());
+        let said = |layout| -> Vec<_> {
+            let rows = 0..model.rows(layout);
+            rows.map(|row| spoken(&model, layout, row)).collect()
+        };
+        let (gone, new) = ("old, line 2, removed", "other, line 4, added");
+        let start = [
+            "blank, line 1, added",
+            "new, line 2, added",
+            "first, line 3, was line 1",
+        ];
+        let last = "last, line 5, was line 3";
+        let both = &*format!("{gone}, {new}");
+        assert_eq!(said(Layout::Split), [&start[..], &[both, last]].concat());
+        assert_eq!(
+            said(Layout::Unified),
+            [&start[..], &[gone, new, last]].concat()
+        );
     }
 
     #[test]

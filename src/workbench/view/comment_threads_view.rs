@@ -4,7 +4,7 @@ use super::*;
 use comment_threads::Action;
 use gpui::{AnyElement, AvailableSpace, StyledText, canvas, point, size};
 use gpui_kit::component::input::{EditorMode, InputModeKind, Textarea};
-use host::review_comments::{Command, Key, Thread};
+use host::review_comments::{Command, Comment, Key, Thread};
 
 #[derive(Clone, Copy)]
 struct Target {
@@ -12,6 +12,23 @@ struct Target {
     revision: u64,
     comment: Option<u64>,
 }
+
+/// "Comment by Ada, Pending, 2 hours ago, Is this right?"
+fn comment_words(comment: &Comment, time: Option<&str>) -> String {
+    let author = format!("Comment by {}", comment.author);
+    let label = comment.label.as_deref().unwrap_or_default();
+    roles::words([&*author, label, time.unwrap_or_default(), &comment.body])
+}
+
+/// "Review, 3 comments, Resolved"
+fn thread_words(t: &Thread) -> String {
+    let title = t.label.as_ref().unwrap_or(&t.owner);
+    let count = roles::counted(t.comments.len(), "comment");
+    let resolved = if t.resolved { "Resolved" } else { "" };
+    let outdated = if t.outdated { "Outdated" } else { "" };
+    roles::words([title, &*count, resolved, outdated])
+}
+
 impl Target {
     fn thread(t: &Thread) -> Self {
         Self {
@@ -38,6 +55,7 @@ impl Target {
         });
         row()
             .id(id)
+            .named(Role::Button, title.clone())
             .h(px(22.))
             .rounded(px(3.))
             .px(px(6.))
@@ -82,6 +100,25 @@ impl Target {
 }
 
 impl Workbench {
+    /// The open conversation, and the comment in it, that was chosen last.
+    pub(in crate::workbench) fn chosen_comment(&self) -> Option<(Key, Option<u64>)> {
+        let thread = self.comments.thread(self.comments.focused?)?;
+        (thread.expanded).then_some((thread.key(), self.comments.selected))
+    }
+
+    /// What a screen reader says for a conversation or a comment in it.
+    pub(in crate::workbench) fn comment_words(
+        &self,
+        (key, id): (Key, Option<u64>),
+    ) -> Option<String> {
+        let thread = self.comments.thread(key)?;
+        let Some(comment) = thread.comments.iter().find(|c| Some(c.id) == id) else {
+            return Some(thread_words(thread));
+        };
+        let time = self.comment_time(comment.timestamp.as_deref());
+        Some(comment_words(comment, time.as_deref()))
+    }
+
     fn comment_form(
         &self,
         target: Target,
@@ -109,7 +146,12 @@ impl Workbench {
                 .flex_shrink_0()
                 .gap(px(4.))
                 .pt(px(4.))
-                .child(Textarea::new(input).field(colors).h(px(40.)))
+                .child(
+                    Textarea::new(input)
+                        .aria_label("Comment")
+                        .field(colors)
+                        .h(px(40.)),
+                )
                 .child(
                     row()
                         .gap(px(4.))
@@ -164,24 +206,29 @@ impl Workbench {
         header = header.child(target.button("Collapse", Action::Hide, true, false, cx));
         let mut list = col()
             .id("comment-history")
+            .named(Role::List, "Comments")
+            .aria_size_of_set(t.comments.len())
             .min_h_0()
             .flex_1()
             .overflow_y_scroll()
             .track_scroll(&self.comments.scroll[&t.key()]);
-        for c in &t.comments {
+        for (ix, c) in t.comments.iter().enumerate() {
+            let time = self.comment_time(c.timestamp.as_deref());
+            let selected = active && self.comments.selected == Some(c.id);
             let note = Target {
                 comment: Some(c.id),
                 ..target
             };
             let mut entry = col()
                 .id(SharedString::from(format!("comment-{}", c.id)))
+                .named(Role::ListItem, comment_words(c, time.as_deref()))
+                .aria_position_in_set(ix)
+                .aria_selected(selected)
                 .flex_shrink_0()
                 .border_t_1()
                 .border_color(rgb(colors.border))
                 .py(px(4.))
-                .when(active && self.comments.selected == Some(c.id), |s| {
-                    s.chosen(colors)
-                })
+                .when(selected, |s| s.chosen(colors))
                 .child(
                     row()
                         .gap(px(5.))
@@ -195,10 +242,7 @@ impl Workbench {
                                 .child(c.author.clone()),
                         )
                         .children(c.label.clone().map(|s| div().truncate().child(s)))
-                        .children(
-                            self.comment_time(c.timestamp.as_deref())
-                                .map(|date| div().truncate().text_size(px(11.)).child(date)),
-                        )
+                        .children(time.map(|date| div().truncate().text_size(px(11.)).child(date)))
                         .child(spacer())
                         .children(note.titles(&c.actions, cx)),
                 )
@@ -220,6 +264,7 @@ impl Workbench {
                     c.reactions.iter().enumerate().map(|(i, r)| {
                         let label = format!("{} {}", r.label, r.count);
                         note.button(&label, Action::Reaction(i), r.enabled, r.active, cx)
+                            .aria_toggled(r.active.into())
                     }),
                 ));
             }
@@ -230,6 +275,7 @@ impl Workbench {
                 "review-{}-{}",
                 t.controller, t.handle
             )))
+            .named(Role::Group, thread_words(t))
             .occlude()
             .size_full()
             .overflow_hidden()

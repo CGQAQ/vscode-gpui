@@ -211,6 +211,19 @@ impl Workbench {
         self.git_merges.get(&doc.editor.entity_id().as_u64())
     }
 
+    /// What one of the texts of a merge is: "Incoming, main.rs"
+    pub(in crate::workbench) fn merge_words(&self, editor: &Entity<EditorState>) -> Option<String> {
+        let place = |merge: &MergeEditor| merge.panes.editors.iter().position(|e| e == editor);
+        let mut merges = self.git_merges.values();
+        let (merge, ix) = merges.find_map(|merge| Some((merge, place(merge)?)))?;
+        let title = match ix {
+            RESULT => "Result",
+            _ => merge.titles.get(ix).map_or("Base", |title| title),
+        };
+        let file = name(merge.review.path());
+        Some(crate::workbench::view::roles::words([title, &*file]))
+    }
+
     /// The name of the file that a document is the merged text of.
     pub(in crate::workbench) fn merge_name(&self, doc: &Document) -> Option<String> {
         Some(name(self.merge_for(doc)?.review.path()))

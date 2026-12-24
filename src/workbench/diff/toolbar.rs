@@ -3,8 +3,8 @@
 use super::{commands as ids, *};
 use crate::theme::Marks as _;
 use crate::workbench::locale::NativeMenu;
-use crate::workbench::view::roles::Spoken;
-use gpui::{AnyElement, Role, Stateful, WeakEntity};
+use crate::workbench::view::roles::{Spoken, counted};
+use gpui::{AnyElement, App, Role, Stateful, WeakEntity};
 
 pub(super) const PREVIOUS: char = '\u{eaa1}';
 pub(super) const NEXT: char = '\u{ea9a}';
@@ -391,6 +391,7 @@ pub(super) fn hidden(
     let colors = style.colors;
     let reveal = state.options.get().reveal;
     let count = state.regions.borrow().list[region].hidden().len();
+    let words = counted(count, "hidden line");
     let tool = |name: &'static str, title: &'static str, glyph, change: fn(&mut Region, usize)| {
         let (state, owner) = (state.clone(), owner.clone());
         control((name, index), title, glyph, colors).on_click(move |_, _, cx| {
@@ -404,6 +405,7 @@ pub(super) fn hidden(
     let (all, target) = (state.clone(), owner.clone());
     row()
         .id(("diff-hidden", index))
+        .named(Role::ListItem, words.clone())
         .w_full()
         .h(px(LINE))
         .pl(px(6.))
@@ -438,11 +440,7 @@ pub(super) fn hidden(
             FOLD_UP,
             Region::show_below,
         ))
-        .child(if count == 1 {
-            "1 hidden line".to_owned()
-        } else {
-            format!("{count} hidden lines")
-        })
+        .child(words)
         .into_any_element()
 }
 
@@ -525,6 +523,7 @@ pub(super) fn moved(
     (block, side): (usize, Side),
     style: Style,
     owner: &Owner,
+    cx: &App,
 ) -> AnyElement {
     let model = state.model();
     let Some(moved) = model.moves.get(block) else {
@@ -551,8 +550,7 @@ pub(super) fn moved(
                 .cursor_pointer()
                 .text_size(px(12.))
                 .text_color(rgb(colors.link))
-                .named(Role::Link, label.clone())
-                .hover(|s| s.underline())
+                .link(label.clone(), cx)
                 .child(label)
                 .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
                 .on_click(move |_, _, cx| {

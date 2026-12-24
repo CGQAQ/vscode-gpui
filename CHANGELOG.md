@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.516.0
+
+A screen reader now reads the graph of source control: a commit with its author, branches and tags, and the files of a commit with what happened to them.
+
+The merge editor tells which text is Incoming, Current, the Result or the Base, and names its buttons and the actions at conflicts.
+
+Comments between the lines are a list with authors, labels and times. The window says a conversation or a comment when it is chosen.
+
+When you replace in files, a screen reader hears each file and match with its line and whether it is selected.
+
+A comparison is a list of lines such as `let a = 2;, line 4, added`. The window says the line that you reach with the keys or with **Go to Next Change**. The small comparison at a changed line has a name that says which change it shows.
+
 ## 0.515.0
 
 The start page lists **walkthroughs** that show step by step what there is: Get Started with Code GPUI, Learn the Fundamentals and Get Started with Accessibility Features. Each step has a button for what it is about, and the commands with your own keys beside it. A step gets a check mark when you did it.

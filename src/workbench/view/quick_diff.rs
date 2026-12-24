@@ -229,6 +229,10 @@ impl Workbench {
             .child(
                 col()
                     .id("quick-diff")
+                    .named(
+                        Role::Group,
+                        roles::words([&*name(quick.file()), &quick.title()]),
+                    )
                     .occlude()
                     .size_full()
                     .overflow_hidden()

@@ -1,6 +1,7 @@
 //! The rows of a comparison as elements, with the buttons in them.
 use super::{rows::Item, *};
-use gpui::{AnyElement, App, WeakEntity};
+use crate::workbench::view::roles::Spoken;
+use gpui::{AnyElement, App, Role, WeakEntity};
 
 pub(super) struct Lines {
     pub state: Rc<State>,
@@ -57,7 +58,13 @@ impl State {
 }
 
 impl Lines {
-    pub fn element(&self, index: usize, wrapper: Option<&mut Wrapper>) -> AnyElement {
+    pub fn element(
+        &self,
+        index: usize,
+        wrapper: Option<&mut Wrapper>,
+        is_read: bool,
+        cx: &App,
+    ) -> AnyElement {
         let Self {
             state,
             model,
@@ -71,7 +78,7 @@ impl Lines {
             Item::Inset => return div().h(px(LINE)).w_full().into_any_element(),
             Item::Hidden(region) => return toolbar::hidden(state, region, index, style, owner),
             Item::Moved(block, side) => {
-                return toolbar::moved(state, (block, side), style, owner);
+                return toolbar::moved(state, (block, side), style, owner, cx);
             }
         };
         let mut line = style.line(model, i, part, wrapper, self.paint.as_ref());
@@ -87,12 +94,16 @@ impl Lines {
         if change.is_none() && part == 0 {
             line = line.children(toolbar::fold_button(state, model, i, style, owner));
         }
+        // Names cost time, and only programs read them.
+        let line = (line.id(("git-diff-line", index))).when(is_read && part == 0, |line| {
+            line.named(Role::ListItem, line::spoken(model, layout, i))
+                .aria_position_in_set(index)
+        });
         if !self.actionable || change.is_none() {
             return line.into_any_element();
         }
         let (target, owner) = (state.clone(), owner.clone());
-        line.id(("git-diff-line", index))
-            .cursor_pointer()
+        line.cursor_pointer()
             .when(state.selected.get() == Some(i), |line| {
                 line.child(
                     div()

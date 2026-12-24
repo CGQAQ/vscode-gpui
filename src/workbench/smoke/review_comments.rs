@@ -63,6 +63,11 @@ pub(super) async fn run(
     // Hit both states of the discussion glyph. The extension then explicitly
     // focuses the reply input and receives the original thread object.
     draw(cx, "review-comments");
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    found.find("Group", "Check this line, 1 comment");
+    assert_eq!(found.find("List", "Comments")["size_of_set"], 1);
+    found.find("Button", "Show Comments, line 2");
+    found.find("Button", "Agree 1");
     gutter(cx, 1);
     wait_until!(view, cx, |a: &Workbench, cx: &App| {
         !a.comments.data.threads[0].expanded && a.comment_blocks(&editor, cx).is_empty()
@@ -81,6 +86,10 @@ pub(super) async fn run(
             && a.comments.focused == Some(thread)
             && a.comments.forms.contains_key(&(thread.0, thread.1, None))
     });
+    draw(cx, "");
+    let said = view.update(cx, |a, _| a.signals.said());
+    let is_said = |text: &String| text == "Check this line, 1 comment";
+    assert!(said.iter().any(is_said), "{said:?}");
     submit(cx, thread, None, "r");
     wait_until!(view, cx, |a: &Workbench, _: &App| {
         a.comments.data.threads[0].comments.len() == 2
