@@ -18,6 +18,7 @@ const PROBES: &[(&str, &str)] = &[
         "CODE_GPUI_EXTENSION_EDITING_PROBE",
         "extension-editing,git-base",
     ),
+    ("CODE_GPUI_GIT_ASKING_PROBE", "git-base"),
     ("CODE_GPUI_NPM_SCRIPTS_PROBE", "npm"),
     ("CODE_GPUI_PHP_PROBE", "php-language-features"),
     ("CODE_GPUI_REFERENCES_VIEW_PROBE", "references-view"),

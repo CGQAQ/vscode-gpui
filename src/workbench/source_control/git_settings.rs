@@ -25,6 +25,14 @@ pub(super) fn row(key: &str, title: &str, help: &str, default: Value) -> Prefere
     }
 }
 
+/// For one that is the same in every folder of the window.
+pub(super) fn everywhere(row: Preference) -> Preference {
+    Preference {
+        scope: "window".into(),
+        ..row
+    }
+}
+
 pub(super) fn switch(key: &str, title: &str, help: &str) -> Preference {
     row(key, title, help, json!(is_on_at_first(key)))
 }
@@ -67,8 +75,11 @@ fn is_on_at_first(key: &str) -> bool {
             | "showInlineOpenFileAction"
             | "showReferenceDetails"
             | "suggestSmartCommit"
+            | "terminalAuthentication"
+            | "useEditorAsCommitInput"
             | "useForcePushIfIncludes"
             | "useForcePushWithLease"
+            | "useIntegratedAskPass"
     )
 }
 
@@ -259,6 +270,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
     ];
     repository_settings::preferences()
         .chain(finding_settings::preferences())
+        .chain(helper_settings::preferences())
         .chain(own)
         .chain(branch_settings::preferences())
 }
@@ -318,7 +330,7 @@ impl Workbench {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 74);
+    assert_eq!(rows.len(), 79);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

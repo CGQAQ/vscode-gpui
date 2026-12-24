@@ -140,6 +140,12 @@ pub(super) fn profile(_cx: &gpui::App) -> Result<PathBuf> {
 
 impl Workbench {
     pub(super) fn record_recent(&mut self, entry: Entry, cx: &mut Context<Self>) {
+        // The message of a commit is not something to come back to.
+        if let Entry::File(path) = &entry
+            && path.components().any(|part| part.as_os_str() == ".git")
+        {
+            return;
+        }
         match profile(cx).and_then(|dir| update(&dir, Some(&entry))) {
             Ok(entries) => cx.set_global(List(entries)),
             Err(err) => self.log(format!("Could not update recent items. {err}")),

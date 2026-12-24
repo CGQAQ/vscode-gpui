@@ -613,6 +613,21 @@ impl Workbench {
             let glyph = self.product_icons.get(name, glyph);
             tools = tools.child(tool(command, glyph, title, cx));
         }
+        if self.edits_message() {
+            // VS Code writes the name of this one, because it has no picture.
+            tools = tools.child(
+                tool(
+                    crate::workbench::source_control::helper::ACCEPT,
+                    &[],
+                    "Commit",
+                    cx,
+                )
+                .w_auto()
+                .px(px(6.))
+                .text_size(px(12.))
+                .child("Commit"),
+            );
+        }
         for (index, action) in self
             .editor_title_actions(width, focus, cx)
             .into_iter()

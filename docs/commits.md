@@ -28,11 +28,22 @@ The arrow beside **Commit** has three more ways:
 
 The palette also has commands to commit only what is staged or everything, to commit without changes, and to add your name with **Signed Off**. The ones with **No Verify** skip the hooks. They need `git.allowNoVerifyCommit`.
 
-If you leave the message empty, a field at the top of the window asks for it. A commit that fails keeps your message.
+If you leave the message empty, it opens in an editor. See [below](#write-the-message-in-an-editor). A commit that fails keeps your message.
 
 **Undo Last Commit** puts the message back into the field and keeps the changes staged.
 
 If the repository has a commit template, it waits in the field. **Restore Commit Template** brings it back.
+
+### Write the message in an editor
+
+Commit without a message, and the file `COMMIT_EDITMSG` opens. Lines with `#` are only for you. Two lines at the side show where the subject and the other lines should end.
+
+- **Commit** at the top of the editor saves the message and commits. Saving and closing the tab does the same.
+- **Cancel** in the **…** menu of the editor makes no commit.
+
+With `git.verboseCommit` the changes stand below the message. They do not become a part of it. With `git.useEditorAsCommitInput` turned off, a field at the top of the window asks for the message instead.
+
+Turn on `git.terminalGitEditor` to get the same for `git commit` in a new terminal of the window. Other commands that need an editor, such as `git rebase -i`, use it too.
 
 ## Settings for the list
 
@@ -71,6 +82,9 @@ If the repository has a commit template, it waits in the field. **Restore Commit
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `git.showCommitInput` | `true` | Shows the field for the message |
+| `git.useEditorAsCommitInput` | `true` | Opens an editor if the message is empty |
+| `git.verboseCommit` | `false` | Shows the changes below the message in that editor |
+| `git.terminalGitEditor` | `false` | Opens the messages of Git in new terminals in an editor as well |
 | `git.inputValidation` | `false` | Shows a note below a message with a line that is too long. Click **Hard wrap line** in it to break the line. |
 | `git.inputValidationSubjectLength` | `50` | Length of the first line |
 | `git.inputValidationLength` | `72` | Length of the other lines |

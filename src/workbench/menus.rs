@@ -563,6 +563,10 @@ impl Workbench {
                 );
             }
         }
+        if title && self.edits_message() {
+            let discard = source_control::helper::DISCARD;
+            menu = menu.menu("Cancel", Box::new(Cmd(discard))).separator();
+        }
         if title {
             menu = menu.menu("Show All Commands…", Box::new(Cmd("commands")));
             if matches!(self.tabs.get(self.active), Some(Tab::Terminal(_))) {

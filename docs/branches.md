@@ -42,7 +42,7 @@ If there are conflicts, the files are under **Merge Changes**. Resolve them and 
 | **Publish Branch…** | Creates the branch on a remote and follows it |
 | **Add Remote…**, **Remove Remote** | Changes the list of remotes |
 
-The remotes, the login and the hooks are those of Git on your computer. Git cannot ask for a password here. Set up a credential helper or an SSH key first.
+The remotes, the login and the hooks are those of Git on your computer. If Git needs a password, [the window asks for it](git.md#names-and-passwords).
 
 **Push (Force)** and **Push to… (Force)** replace commits of the remote. They are only there with `git.allowForcePush`, and ask before they start. Usually Git refuses if somebody else has pushed since your last fetch.
 
@@ -54,7 +54,7 @@ Beside it, `1↓ 2↑` means that the remote has one commit that you do not have
 
 If there is nothing to commit, the button below the message does the same: it says **Sync Changes** or **Publish Branch**. Choose the buttons that you want with `git.showActionButton`.
 
-The numbers come from your last fetch. With `git.autofetch` the editor fetches by itself while a window is in use. If the remote asks for a login that Git does not have, it stops for that repository. Turn the setting off and on again, or restart the editor, to try again.
+The numbers come from your last fetch. With `git.autofetch` the editor fetches by itself while a window is in use. It never asks for a password. If the remote wants a login that Git does not have, it stops for that repository. Turn the setting off and on again, or restart the editor, to try again.
 
 ## Protected branches
 

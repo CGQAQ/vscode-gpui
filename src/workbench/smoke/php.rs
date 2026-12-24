@@ -53,10 +53,13 @@ pub(super) async fn exercise(
         draw(cx, "");
     };
 
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+    wait_for!(|app: &Workbench, _: &App| !app.notices.list.items().is_empty());
     settle!("php-missing");
-    key(cx, "escape");
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_none());
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.notice_command("notifications.clearAll", w, cx)
+        })
+        .unwrap();
 
     go(cx, 2, 0);
     for letter in ["s", "t", "r", "_", "r", "e", "p"] {

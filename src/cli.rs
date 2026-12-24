@@ -1,4 +1,6 @@
 //! Resolve local paths before opening a window or starting any extensions.
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+pub(crate) mod helper;
 pub(crate) mod profile;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub(crate) mod routing;

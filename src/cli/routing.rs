@@ -23,7 +23,8 @@ mod unix;
 use unix as transport;
 #[cfg(windows)]
 mod win;
-use transport::Stream;
+pub(super) use transport::Stream;
+pub(super) use transport::door;
 pub(crate) use transport::{Registration, forward};
 #[cfg(windows)]
 use win as transport;

@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.472.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.473.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.473** · [Git asks in the window](docs/git.md) for names and passwords, and opens commit messages in an editor.
 - [x] **0.472** · [Extensions that update themselves](docs/extensions.md), if you want that, and pre-releases of them.
 - [x] **0.471** · [Files open at the place where you left them](docs/tabs.md), and a tab that is dragged out of the window gets its own.
 - [x] **0.470** · [The outline of a notebook](docs/notebooks.md), its breadcrumbs, and headings that stay in view.

@@ -562,7 +562,12 @@ impl Workbench {
         let key = Id::Extension(id);
         let pane = self.terminals.panes.get(&key);
         match action {
-            Action::Open { config } => {
+            Action::Open { mut config } => {
+                if !config.strict && !config.custom {
+                    for (name, value) in self.git_env_of_terminal(window, cx) {
+                        config.env.insert(name.to_owned(), Some(value));
+                    }
+                }
                 let terminal = match Terminal::open_extension(
                     &self.workspace.root,
                     &config,

@@ -1,6 +1,7 @@
 //! Windows byte-mode named pipes. Discovery, the first-window guard and
 //! replies all live in the kernel. No address files survive a process crash.
 use super::*;
+pub(in crate::cli) mod door;
 use std::{
     io::{self, Read},
     os::windows::{
@@ -51,7 +52,7 @@ use windows::{
     core::{HSTRING, Owned, PWSTR},
 };
 
-pub(super) type Stream = File;
+pub(in crate::cli) type Stream = File;
 
 // Reject UNC and device prefixes even before expanding a relative path.
 // Absolute expansion uses the current directory, without resolving links.

@@ -295,7 +295,10 @@ impl Workbench {
             .project
             .shell_folder(index)
             .context("Folder unavailable.")?;
-        let (selected, face, command) = self.resolve_shell(&folder.path, choice, cx)?;
+        let (selected, face, mut command) = self.resolve_shell(&folder.path, choice, cx)?;
+        for (name, value) in self.git_env_of_terminal(window, cx) {
+            command.env(name, value);
+        }
         let start = match start {
             Some(start) => start.to_owned(),
             None => self.usual_start(&folder.path, cx),
@@ -309,13 +312,17 @@ impl Workbench {
         cx.subscribe_in(
             &terminal,
             window,
-            move |app, term, _: &crate::terminal::Restart, _, cx| {
+            move |app, term, _: &crate::terminal::Restart, w, cx| {
+                let env = app.git_env_of_terminal(w, cx);
                 if !app.terminals.panes.contains_key(&id) {
                     return;
                 }
                 let result = app
                     .resolve_shell(&root, Some(selected.clone()), cx)
-                    .and_then(|(_, _, command)| {
+                    .and_then(|(_, _, mut command)| {
+                        for (name, value) in env {
+                            command.env(name, value);
+                        }
                         let scripts = app.shell_scripts();
                         term.update(cx, |term, cx| term.restart(command, scripts.as_deref(), cx))
                             .context("Could not restart shell.")

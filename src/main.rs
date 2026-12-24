@@ -45,6 +45,10 @@ fn bind(keys: &str, id: &'static str, context: Option<&str>, cx: &mut gpui::App)
 }
 
 fn main() -> Result<()> {
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    if let Some(code) = cli::helper::run(&env::args_os().skip(1).collect::<Vec<_>>()) {
+        std::process::exit(code);
+    }
     workbench::developer::startup::begin();
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     if let Some(done) = elevated::worker(&args) {

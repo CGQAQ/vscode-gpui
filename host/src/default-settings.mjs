@@ -7,6 +7,11 @@ const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
 const merged = (old, value) => object(old) && object(value) ? { ...old, ...value } : value;
 
+/** What the Git extension of VS Code says about commit messages. */
+export const messageDefaults = { name: 'git', contributes: { configurationDefaults: {
+  '[git-commit]': { 'editor.rulers': [50, 72], 'editor.wordWrap': 'off' },
+} } };
+
 /**
  * Extensions can give settings other defaults, in general or for languages:
  * `{ "[json]": { "editor.quickSuggestions": { "strings": true } } }`.

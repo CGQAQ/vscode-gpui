@@ -97,6 +97,11 @@ impl Workbench {
             || self.git_commit.input.read(cx).is_composing()
     }
 
+    /// Whether what Git says now would only be half of it.
+    pub(super) fn git_is_writing(&self) -> bool {
+        (self.git_update.is_some() || self.git_commit.running) && !self.git_helpers.is_editing()
+    }
+
     fn can_select_repository(&mut self, cx: &mut Context<Self>) -> bool {
         if self.repositories.all.len() <= 1 || !self.require_trust(cx) {
             return false;

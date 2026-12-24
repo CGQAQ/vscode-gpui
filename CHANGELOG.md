@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.473.0
+
+Commit with an empty message to write it in an editor, with lines at 50 and 72 characters. Save and close the file, or use the **Commit** button in the title. **Cancel** leaves everything as it was.
+
+`git.verboseCommit` shows the changes below the message. With `git.terminalGitEditor` a `git commit` in a terminal opens its message here too.
+
+Git asks for names and passwords at the top of the window, for its own commands and for a `git` in a terminal. The question names the server, and nobody can read the password while you type it.
+
+SSH asks there for the passphrase of a key, and whether a server is the right one.
+
+Passwords go only to the Git process that asked. Code GPUI writes them nowhere.
+
 ## 0.472.0
 
 Extensions can now update themselves, if you want that. Choose **Auto Update** in the menu of an extension, **Auto Update All (From Publisher)**, or run **Extensions: Enable Auto Update for Extensions** for all of them. Nothing is on at first.

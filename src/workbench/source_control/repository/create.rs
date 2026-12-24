@@ -91,6 +91,7 @@ pub(in crate::workbench) struct Copying {
     url: String,
     to: PathBuf,
     recursive: bool,
+    pub env: Vec<(&'static str, String)>,
 }
 
 impl Copying {
@@ -105,6 +106,7 @@ impl Copying {
             to: free_folder(parent, &folder_name(&url)),
             url,
             recursive,
+            env: vec![],
         }
     }
 
@@ -113,7 +115,7 @@ impl Copying {
         let parent = self.to.parent().unwrap_or(&self.to);
         fs::create_dir_all(parent).map_err(|error| failed("Could not make the folder.", error))?;
         let is_new = !self.to.exists();
-        let mut git = Tool::outside(parent).command();
+        let mut git = Tool::outside(parent).asking(self.env.clone()).command();
         git.args(["clone", "--progress"]);
         if self.recursive {
             git.arg("--recursive");

@@ -39,6 +39,16 @@ fn split(text: &str) -> (&str, &str) {
 }
 
 impl Flow {
+    /// For a question that belongs to no command of the window.
+    pub fn beside(app: WeakEntity<Workbench>, cx: AsyncWindowContext) -> Self {
+        Self {
+            app,
+            cx,
+            root: PathBuf::new(),
+            wrote_files: false,
+        }
+    }
+
     pub fn app<T>(
         &mut self,
         run: impl FnOnce(&mut Workbench, &mut Window, &mut Context<Workbench>) -> T,
@@ -101,12 +111,32 @@ impl Flow {
             ..Default::default()
         });
         state.check = check;
-        let value = self.ask_above(placeholder, value, None, state).await?;
+        let value = self
+            .ask_above(None, placeholder, value, None, state)
+            .await?;
         Ok(value.as_str().unwrap_or_default().to_owned())
+    }
+
+    /// Ask for a text that nobody else may see, if it is a secret one.
+    pub async fn input_secret(
+        &mut self,
+        prompt: Option<String>,
+        placeholder: String,
+        secret: bool,
+    ) -> Step<String> {
+        let state = quick_input::State::new(host::PickOptions {
+            prompt,
+            password: secret,
+            ignore_focus_out: true,
+            ..Default::default()
+        });
+        let value = self.ask_above(None, placeholder, String::new(), None, state);
+        Ok(value.await?.as_str().unwrap_or_default().to_owned())
     }
 
     async fn ask_above(
         &mut self,
+        title: Option<String>,
         placeholder: String,
         value: String,
         items: Option<Vec<host::PickItem>>,
@@ -116,7 +146,7 @@ impl Flow {
         state.answer = Some(answer);
         let picker = Picker::Extension {
             request_id: 0,
-            title: None,
+            title,
             placeholder: Some(placeholder),
             items,
             checked: None,
@@ -148,10 +178,32 @@ impl Flow {
         rows: Vec<host::PickItem>,
     ) -> Step<(usize, String)> {
         let state = quick_input::State::new(Default::default());
-        let value = self.ask_above(placeholder.into(), String::new(), Some(rows), state);
+        let value = self.ask_above(None, placeholder.into(), String::new(), Some(rows), state);
         let value = value.await?;
         let row = value[0].as_u64().ok_or(Stop::Quiet)? as usize;
         Ok((row, value[1].as_str().unwrap_or_default().to_owned()))
+    }
+
+    /// A short list with a title, which stays until somebody chooses.
+    pub async fn pick_titled(
+        &mut self,
+        title: String,
+        placeholder: String,
+        rows: &[&str],
+    ) -> Step<usize> {
+        let rows = rows.iter().enumerate();
+        let rows = rows.map(|(handle, label)| host::PickItem {
+            handle,
+            label: (*label).to_owned(),
+            ..Default::default()
+        });
+        let state = quick_input::State::new(host::PickOptions {
+            ignore_focus_out: true,
+            ..Default::default()
+        });
+        let rows = Some(rows.collect());
+        let value = self.ask_above(Some(title), placeholder, String::new(), rows, state);
+        Ok(value.await?[0].as_u64().ok_or(Stop::Quiet)? as usize)
     }
 
     /// An empty list says why there is nothing to choose.
@@ -178,7 +230,8 @@ impl Flow {
             return Err(Stop::Quiet);
         }
         let root = self.root.clone();
-        let task = (self.cx).background_spawn(async move { work(&Tool::new(&root)?) });
+        let env = self.app(|app, w, cx| app.git_env(w, cx))?;
+        let task = (self.cx).background_spawn(async move { work(&Tool::new(&root)?.asking(env)) });
         task.await.map_err(Stop::Failed)
     }
 
@@ -280,6 +333,10 @@ impl Workbench {
         cx: &mut Context<Self>,
         run: impl AsyncFnOnce(&mut Flow) -> Step + 'static,
     ) {
+        if self.git_is_busy(cx) && self.git_helpers.is_editing() {
+            let text = "Finish the commit message first.";
+            return self.message("info", text, cx);
+        }
         if self.git_is_busy(cx) || !self.require_trust(cx) {
             return;
         }

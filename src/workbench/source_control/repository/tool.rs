@@ -173,6 +173,10 @@ pub(in crate::workbench) struct CommitOptions {
     pub sign_off: bool,
     /// Git may not guess a name and an address.
     pub own_name: bool,
+    /// Git starts its editor for the message.
+    pub editor: bool,
+    /// The editor shows the changes below the message.
+    pub verbose: bool,
 }
 
 /// The last commit.
@@ -186,6 +190,8 @@ pub(in crate::workbench) struct Tool {
     top: PathBuf,
     /// The open folder, seen from the top.
     scope: PathBuf,
+    /// Lets Git ask in the window.
+    env: Vec<(&'static str, String)>,
 }
 
 impl Tool {
@@ -199,7 +205,8 @@ impl Tool {
             );
             let scope = root.strip_prefix(top)?.to_owned();
             let top = top.to_owned();
-            anyhow::Ok(Self { top, scope })
+            let env = vec![];
+            anyhow::Ok(Self { top, scope, env })
         };
         found().map_err(|error| Failure::new(String::new(), format!("{error:#}")))
     }
@@ -209,7 +216,13 @@ impl Tool {
         Self {
             top: folder.to_owned(),
             scope: PathBuf::new(),
+            env: vec![],
         }
+    }
+
+    /// Git can ask for a message or a password with this environment.
+    pub fn asking(self, env: Vec<(&'static str, String)>) -> Self {
+        Self { env, ..self }
     }
 
     /// The folder that the repository is in.
@@ -230,7 +243,8 @@ impl Tool {
             .env("LANG", "en_US.UTF-8")
             .env("GIT_PAGER", "cat")
             // Nobody could answer in a terminal.
-            .env("GIT_TERMINAL_PROMPT", "0");
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .envs(self.env.iter().map(|(name, value)| (name, value)));
         git
     }
 
@@ -422,11 +436,14 @@ impl Tool {
         if options.own_name {
             args.extend(["-c", "user.useConfigOnly=true"]);
         }
-        args.extend(["commit", "--quiet", "--allow-empty-message"]);
-        if message.is_some() || !options.amend {
-            args.extend(["--file", "-"]);
-        } else {
-            args.push("--no-edit");
+        args.extend(["commit", "--quiet"]);
+        if !options.editor {
+            args.push("--allow-empty-message");
+            if message.is_some() || !options.amend {
+                args.extend(["--file", "-"]);
+            } else {
+                args.push("--no-edit");
+            }
         }
         for (wanted, arg) in [
             (options.amend, "--amend"),
@@ -434,6 +451,7 @@ impl Tool {
             (options.sign, "-S"),
             (options.empty, "--allow-empty"),
             (options.no_verify, "--no-verify"),
+            (options.verbose, "--verbose"),
         ] {
             if wanted {
                 args.push(arg);

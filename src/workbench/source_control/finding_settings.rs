@@ -1,14 +1,7 @@
 //! The settings that say which repositories a window opens by itself.
 use super::*;
-use git_settings::{choices, row, switch};
+use git_settings::{choices, everywhere, row, switch};
 use host::Preference;
-
-fn everywhere(row: Preference) -> Preference {
-    Preference {
-        scope: "window".into(),
-        ..row
-    }
-}
 
 fn list(key: &str, title: &str, help: &str, default: &[&str]) -> Preference {
     Preference {

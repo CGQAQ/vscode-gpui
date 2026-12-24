@@ -953,7 +953,7 @@ When an extension registers a source control provider, select its row above the 
 
 When a provider offers comparisons, hover over a resource or right-click it and choose **Open Changes**. To compare the current editor’s unsaved text with an original version, run **Source Control: Open Changes for Active File** and pick a provider. The selected provider’s commands appear in the status bar.
 
-In a multi-folder workspace, Source Control lists every folder that is in Git and shows the repository of the file in the editor. Click another one in the list or run **Git: Select Repository…**. The [guide to repositories](docs/repositories.md) tells how to sort the list and how to keep one repository. Each repository keeps its own message until you commit it, also when you open the folder again.
+In a multi-folder workspace, Source Control lists the repositories in your folders and shows the repository of the file in the editor. Click another one in the list or run **Git: Select Repository…**. The [guide to repositories](docs/repositories.md) tells how to sort the list and how to keep one repository. Each repository keeps its own message until you commit it, also when you open the folder again.
 
 Click the branch in the status bar or run **Git: Checkout to…** to see branches and tags. Type a new name and press **Enter** to create a branch. If the checkout would overwrite your changes, a question offers to stash them, to take them along or to discard them. The [guide to branches](docs/branches.md) also covers merging, rebasing and tags.
 
@@ -1002,7 +1002,7 @@ Review the selected action in **Complete Merge**. Saving rechecks the working fi
 
 ### Sync a branch or save work in a stash
 
-Open the **…** menu in Source Control or use the Command Palette. **Git: Pull** brings new commits into the current branch, **Git: Push** sends yours, and **Git: Sync** does both. If the branch is not on the remote yet, a question offers to publish it. Git uses the remotes, the login and the hooks of your computer, but it cannot ask for a password here.
+Open the **…** menu in Source Control or use the Command Palette. **Git: Pull** brings new commits into the current branch, **Git: Push** sends yours, and **Git: Sync** does both. If the branch is not on the remote yet, a question offers to publish it. Git uses the remotes, the login and the hooks of your computer, and asks for names and passwords at the top of the window.
 
 **Git: Stash** puts changes aside. **Git: Pop Latest Stash** brings them back. Commands that delete a stash or replace commits of the remote ask first.
 

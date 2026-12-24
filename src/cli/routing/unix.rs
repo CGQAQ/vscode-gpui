@@ -1,5 +1,6 @@
 //! Local sockets in a private per-user directory.
 use super::*;
+pub(in crate::cli) mod door;
 use std::{
     fs,
     io::{self, Read},
@@ -9,7 +10,7 @@ use std::{
         net::{UnixListener, UnixStream},
     },
 };
-pub(super) type Stream = UnixStream;
+pub(in crate::cli) type Stream = UnixStream;
 fn uid() -> libc::uid_t {
     // SAFETY: geteuid has no preconditions or arguments.
     unsafe { libc::geteuid() }
@@ -65,6 +66,11 @@ pub(super) fn private(dir: &Path) -> Result<()> {
 
 fn registry(project: &Project) -> Result<PathBuf> {
     let digest = profile_key(project)?;
+    own_folder(&format!("cgp-{}-{}", uid(), &digest[..20]))
+}
+
+/// A folder for sockets that only this user can open.
+fn own_folder(name: &str) -> Result<PathBuf> {
     // AF_UNIX paths are limited to 104 bytes on macOS. Use a fixed sticky
     // system directory, not TMPDIR supplied by the launching shell.
     let base = workspace::canonicalize("/tmp")?;
@@ -73,7 +79,7 @@ fn registry(project: &Project) -> Result<PathBuf> {
         parent.is_dir() && parent.uid() == 0 && parent.mode() & 0o1000 != 0,
         "Cannot establish a private local routing directory"
     );
-    let dir = base.join(format!("cgp-{}-{}", uid(), &digest[..20]));
+    let dir = base.join(name);
     match fs::DirBuilder::new().mode(0o700).create(&dir) {
         Ok(()) => (),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => (),

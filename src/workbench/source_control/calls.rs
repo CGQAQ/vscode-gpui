@@ -7,6 +7,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
         || commits::handles(id)
         || finding::handles(id)
         || files::handles(id)
+        || helper::handles(id)
         || staging::handles(id)
         || start::handles(id)
         || worktrees::handles(id)
@@ -80,6 +81,10 @@ impl Workbench {
     ) -> bool {
         if let Some(path) = path.filter(|_| worktrees::place(id).is_some()) {
             self.worktree_command(id, Some(path.to_owned()), w, cx);
+            return true;
+        }
+        if helper::handles(id) {
+            self.editor_message_command(id, path, w, cx);
             return true;
         }
         if finding::handles(id) {

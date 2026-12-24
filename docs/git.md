@@ -18,7 +18,22 @@ In the end a question offers to open the clone. `git.openAfterClone` does so wit
 
 If you always use the same place, set `git.defaultCloneDirectory`. The list then starts with that folder.
 
-Git cannot ask for a password here. Set up a credential helper or an SSH key first.
+If the server wants to know who you are, the window asks. See [names and passwords](#names-and-passwords).
+
+## Names and passwords
+
+Git first looks for a login that it knows, for example from a credential helper. If there is none, the window asks for the user name and the password at its top. It also asks for the passphrase of an SSH key, and whether to trust a new server. Compare the fingerprint before you choose **yes**. Escape stops the command.
+
+Nobody sees a password that you type, and the editor does not keep it. It goes only to the Git that has asked. To type it once and for all, set up a credential helper.
+
+Git in a terminal of the window asks for names and passwords in the same way. SSH asks in the terminal itself.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `git.useIntegratedAskPass` | `true` | Asks in the window |
+| `git.terminalAuthentication` | `true` | Does so for Git in new terminals too |
+
+A fetch that starts by itself with `git.autofetch` never asks.
 
 ## Worktrees
 

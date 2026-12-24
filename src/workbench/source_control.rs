@@ -14,6 +14,8 @@ mod folders;
 mod git_settings;
 pub(super) mod graph;
 pub(super) mod groups;
+pub(super) mod helper;
+mod helper_settings;
 pub(super) mod merge;
 mod message;
 pub(super) mod message_check;
@@ -126,8 +128,7 @@ impl Workbench {
                     app.fetch_sometimes(cx);
                     // A branch that remembers its editors matters elsewhere too.
                     if (app.side_visible(Sidebar::Git) || app.keeps_working_sets())
-                        && app.git_update.is_none()
-                        && !app.git_commit.running
+                        && !app.git_is_writing()
                         && app.git_task.is_none()
                     {
                         app.refresh_git(cx);
@@ -150,11 +151,7 @@ impl Workbench {
     }
 
     pub(super) fn read_git(&mut self, cx: &mut Context<Self>) {
-        if self.git_update.is_some()
-            || self.git_commit.running
-            || !self.trust.trusted
-            || !self.require_trust(cx)
-        {
+        if self.git_is_writing() || !self.trust.trusted || !self.require_trust(cx) {
             return;
         }
         self.find_repositories(cx);
@@ -209,6 +206,9 @@ impl Workbench {
         }
         if command == "git.showOutput" {
             return self.files_command(command, w, cx);
+        }
+        if helper::handles(command) {
+            return self.editor_message_command(command, None, w, cx);
         }
         if self.workspace.project.is_empty() && self.repositories.all.is_empty() {
             return self.message("info", "Open a folder first.", cx);
@@ -287,6 +287,8 @@ impl Workbench {
             | "git.stageFile"
             | "git.unstageFile"
             | "git.restoreCommitTemplate"
+            | helper::ACCEPT
+            | helper::DISCARD
             // The same as the command of VS Code.
             | "git.open"
             | "git.openFile2" => false,

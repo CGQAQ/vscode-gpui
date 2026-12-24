@@ -73,6 +73,18 @@ impl Target {
         }
     }
 
+    /// One file, which opens in a moment.
+    pub(super) fn file(path: PathBuf) -> Self {
+        Self::Files(Files {
+            pending: BTreeSet::from([path]),
+            ..Default::default()
+        })
+    }
+
+    pub(super) fn has(&self, path: &Path) -> bool {
+        matches!(self, Self::Files(files) if files.pending.contains(path) || files.open.contains(path))
+    }
+
     pub(super) fn ready(&self) -> bool {
         match self {
             Self::Window => true,
@@ -147,6 +159,7 @@ impl Workbench {
     pub(super) fn sync_cli_wait(&mut self) {
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         self.routes.sync(&self.tabs);
+        self.git_helpers.sync(&self.tabs);
         if let Some(Wait {
             target: Target::Merge {
                 editor: Some(id), ..

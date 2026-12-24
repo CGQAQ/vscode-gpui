@@ -16,7 +16,7 @@ import builtinModes from './languages.json' with { type: 'json' };
 import languageDefaults from './language-defaults.json' with { type: 'json' };
 import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
-import { changedDefaults } from './default-settings.mjs';
+import { changedDefaults, messageDefaults } from './default-settings.mjs';
 import { withoutDebugger } from './script-debugger.mjs';
 import { collectSettings } from './setting-contributions.mjs';
 import { createStorage } from './extension-storage.mjs';
@@ -662,6 +662,8 @@ export async function setup(workspace, roots, report) {
     'git.autoRepositoryDetection': true, 'git.repositoryScanMaxDepth': 1, 'git.repositoryScanIgnoredFolders': ['node_modules'],
     'git.scanRepositories': [], 'git.ignoredRepositories': [], 'git.detectSubmodules': true, 'git.detectSubmodulesLimit': 10,
     'git.detectWorktrees': false, 'git.detectWorktreesLimit': 50, 'git.openRepositoryInParentFolders': 'prompt',
+    'git.useEditorAsCommitInput': true, 'git.verboseCommit': false, 'git.useIntegratedAskPass': true,
+    'git.terminalAuthentication': true, 'git.terminalGitEditor': false,
     'git.untrackedChanges': 'mixed', 'git.countBadge': 'all', 'git.openDiffOnClick': true, 'git.showInlineOpenFileAction': true,
     'git.alwaysShowStagedChangesResourceGroup': false, 'git.showCommitInput': true, 'git.closeDiffOnOperation': false,
     'git.enableSmartCommit': false, 'git.smartCommitChanges': 'all', 'git.suggestSmartCommit': true,
@@ -862,7 +864,7 @@ export async function setup(workspace, roots, report) {
   const logs = process.env.CODE_GPUI_LOGS_DIR || join(dataDir, 'logs', id);
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
   Object.assign(defaults, networkDefaults);
-  const settingDefaults = changedDefaults(extensions.map(entry => entry.description), defaults);
+  const settingDefaults = changedDefaults([messageDefaults, ...extensions.map(entry => entry.description)], defaults);
   Object.assign(defaults, settingDefaults);
   const settings = createSettings(layout, dataDir, defaults, {
     resourceKeys, applicationScope, userFile: process.env.CODE_GPUI_USER_SETTINGS,

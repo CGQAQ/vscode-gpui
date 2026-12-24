@@ -127,10 +127,13 @@ pub(super) async fn exercise(
     });
     draw(cx, "");
     click(cx, right - 38., y);
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
+    wait_for!(|app: &Workbench, _: &App| !app.notices.list.items().is_empty());
     draw(cx, "npm-debug");
-    key(cx, "escape");
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_none());
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.notice_command("notifications.clearAll", w, cx)
+        })
+        .unwrap();
 
     // The names of scripts in the file have links.
     view.downgrade()

@@ -65,3 +65,27 @@ pub(in crate::workbench) fn seed(base: &Path) -> (PathBuf, PathBuf, PathBuf) {
     );
     (root, other, origin)
 }
+
+/// Start Git as a terminal of the window does, with this to read. It knows no
+/// program that keeps passwords.
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) fn start(
+    root: &Path,
+    env: Vec<(&'static str, String)>,
+    args: &[&str],
+    input: &str,
+) -> std::process::Child {
+    use std::io::Write;
+    let mut child = git(root)
+        .envs(env)
+        .args(["-c", "credential.helper=", "-c", "core.askPass="])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut pipe = child.stdin.take().unwrap();
+    pipe.write_all(input.as_bytes()).unwrap();
+    child
+}

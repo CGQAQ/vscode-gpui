@@ -268,6 +268,7 @@ pub(super) async fn exercise(
     let signed = "Signed-off-by: Test <test@example.com>";
     assert_eq!(git(&["log", "-1", "--format=%b"]), signed);
     let old = git(&["rev-parse", "HEAD"]);
+    set(cx, "git.useEditorAsCommitInput", json!(false));
     command(cx, "git.commitAmend");
     done!();
     assert_eq!(git(&["log", "-1", "--format=%s"]), "first");

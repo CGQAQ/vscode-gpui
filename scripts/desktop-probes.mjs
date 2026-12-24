@@ -211,6 +211,8 @@ export const probes = [
     'Verified staging, discarding and committing files and lines, questions before a commit, notes about a message, hooks, a push afterwards and a template.'],
   ['git', 'GIT_FINDING', 'smoke/git_finding.rs',
     "Verified repositories below, around and beside the folder, their branches and messages, somebody else's folder, and closed ones that open again."],
+  ['git', 'GIT_ASKING', 'smoke/git_asking.rs',
+    'Verified commit messages in an editor, also for a terminal, names and passwords that Git asks for, and the trust in a server.'],
   ['git', 'GIT_START', 'smoke/git_start.rs',
     'Verified a new repository in the open folder, commands that compare, ignore, rename and delete its files, worktrees, clones, and Git turned off and on.'],
   ['git', 'GIT_SYNC', 'smoke/git_sync.rs',

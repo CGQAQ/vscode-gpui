@@ -98,14 +98,24 @@ fn data() -> Result<PathBuf> {
 }
 
 pub fn for_workspace(root: &Path) -> Result<PathBuf> {
+    directory(root, &data_for(root)?)
+}
+
+/// Small programs that Git starts.
+pub fn for_git(root: &Path) -> Result<PathBuf> {
+    Ok(data_for(root)?.join("git"))
+}
+
+/// Workflows have a folder of their own.
+fn data_for(_root: &Path) -> Result<PathBuf> {
     #[cfg(feature = "smoke")]
     if std::env::args_os()
         .nth(1)
         .is_some_and(|arg| arg == "--smoke-test")
     {
-        return directory(root, &root.with_file_name("smoke-state"));
+        return Ok(_root.with_file_name("smoke-state"));
     }
-    directory(root, &data()?)
+    data()
 }
 
 pub fn list(dir: &Path) -> Result<Vec<PathBuf>> {

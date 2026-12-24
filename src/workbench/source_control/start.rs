@@ -207,7 +207,8 @@ impl Flow {
         let title = format!("Cloning git repository \"{}\"...", without_password(&url));
         let (id, stop) = self.app(|app, _, cx| app.begin_clone(title, cx))?;
         let (sender, percents) = async_channel::unbounded();
-        let copying = Copying::new(&url, &parent, recursive);
+        let mut copying = Copying::new(&url, &parent, recursive);
+        copying.env = self.app(|app, w, cx| app.git_env(w, cx))?;
         let copy = {
             let stop = stop.clone();
             let work = async move {

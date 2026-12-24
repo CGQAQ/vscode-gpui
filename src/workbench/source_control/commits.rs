@@ -243,7 +243,7 @@ impl Flow {
         self.reload().await
     }
 
-    async fn save(&mut self, paths: &BTreeSet<PathBuf>) -> Step {
+    pub(super) async fn save(&mut self, paths: &BTreeSet<PathBuf>) -> Step {
         for path in paths {
             let ready = self.app(|app, w, cx| {
                 let is_it = |tab: &Tab| tab.path() == Some(path) && tab.dirty();
@@ -387,17 +387,21 @@ impl Flow {
             let buttons = ["OK", "OK, Don't Ask Again"];
             self.confirm("confirmNoVerifyCommit", text, buttons).await?;
         }
-        let options = CommitOptions {
+        let mut options = CommitOptions {
             amend: wish.amend,
             empty: wish.empty,
             no_verify: wish.no_verify,
             sign: self.is_on("enableCommitSigning")?,
             sign_off: wish.sign_off || self.is_on("alwaysSignOff")?,
             own_name: self.is_on("requireGitUserConfig")?,
+            ..Default::default()
         };
 
         let mut message = self.message()?;
-        if message.is_empty() {
+        if message.is_empty() && self.app(|app, w, cx| app.git_opens_editors(w, cx))? {
+            options.editor = true;
+            options.verbose = self.is_on("verboseCommit")?;
+        } else if message.is_empty() {
             let (branch, has_commits) =
                 self.app(|app, _, _| (app.git.branch.clone(), app.git.has_commits()))?;
             if !(wish.amend && has_commits) {
