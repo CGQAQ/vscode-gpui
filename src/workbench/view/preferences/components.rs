@@ -160,6 +160,8 @@ pub(super) fn render(
             }
             let mut line = row()
                 .id(("entry", i))
+                .named(Role::ListItem, roles::words([&name, &value]))
+                .aria_selected(list.selected == i)
                 .gap(px(6.))
                 .min_w_0()
                 .px(px(6.))

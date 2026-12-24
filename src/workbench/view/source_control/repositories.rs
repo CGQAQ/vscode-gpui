@@ -36,6 +36,7 @@ impl Workbench {
         };
         let mut list = col()
             .id("repositories")
+            .rows("Repositories", repos.len())
             .key_context("ScmRepositories")
             .track_focus(&self.repositories.focus)
             .track_scroll(&self.repositories.scroll)
@@ -86,7 +87,10 @@ impl Workbench {
         };
         let items = known.and_then(|known| self.repository_items(known));
         let (id, tip) = (repo.id, repo.title());
+        let count = roles::counted(repo.count as usize, "change");
         list_row(ix, shown, colors)
+            .says(roles::words([&*repo.name, &repo.note, &count]))
+            .follows(at, self)
             .flex_shrink_0()
             .pl(px(if repo.inside { 28. } else { 12. }))
             .text_size(px(13.))

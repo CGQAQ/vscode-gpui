@@ -189,7 +189,7 @@ export const nativeCommands = new Set([
   'workbench.action.holdLockedScrolling', 'editor.detectLanguage',
   'workbench.action.alignPanelLeft', 'workbench.action.alignPanelRight', 'workbench.action.alignPanelCenter',
   'workbench.action.alignPanelJustify', 'workbench.action.customizeLayout',
-  'editor.action.toggleTabFocusMode', 'editor.action.toggleScreenReaderAccessibilityMode',
+  'editor.action.toggleTabFocusMode', 'editor.action.toggleScreenReaderAccessibilityMode', 'editor.action.announceCursorPosition',
   'editor.action.accessibleView', 'editor.action.accessibilityHelp', 'editor.action.accessibleViewNext',
   'editor.action.accessibleViewPrevious', 'editor.action.accessibleViewGoToSymbol', 'editor.action.accessibleViewDisableHint',
   'editor.action.accessibleViewAcceptInlineCompletion', 'editor.action.increaseHoverVerbosityLevelFromAccessibleView',

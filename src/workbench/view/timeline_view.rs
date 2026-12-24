@@ -23,6 +23,7 @@ impl Workbench {
         let glyph = icons::drawn(local_history::GLYPH);
         let glyph = self.product_icons.get("circle-outline", glyph);
         list_row(index, true, colors)
+            .says("New name")
             .pl(px(12.))
             .child(icon(glyph, 15., colors.dim))
             .child(
@@ -38,6 +39,7 @@ impl Workbench {
                     .border_color(rgb(colors.accent))
                     .child(
                         Input::new(&self.local_history.input)
+                            .aria_label("Name of the Entry")
                             .appearance(false)
                             .bordered(false)
                             .size_full()
@@ -117,6 +119,7 @@ impl Workbench {
                     .text_color(rgb(colors.dim));
                 section = section.child(if state.more() {
                     status
+                        .named(Role::Link, "Load More")
                         .child("Load More")
                         .text_color(rgb(colors.link))
                         .cursor_pointer()
@@ -151,6 +154,7 @@ impl Workbench {
                     app.sections.point(Section::Timeline, *hovered);
                     cx.notify();
                 }))
+                .rows("Timeline", state.rows.len())
                 .track_focus(&state.focus)
                 .on_key_down(cx.listener(Self::timeline_key)),
         )
@@ -237,6 +241,12 @@ impl Workbench {
         let selected = state.selection.contains(index);
         Some(
             list_row(index, selected, colors)
+                .says(roles::words([
+                    title.as_str(),
+                    detail,
+                    &age(now, entry.timestamp()),
+                ]))
+                .follows(state.selection.focus == Some(index), self)
                 .pl(px(12.))
                 .text_size(px(12.))
                 .text_color(rgb(colors.sidebar_text))

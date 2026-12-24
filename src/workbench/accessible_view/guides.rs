@@ -16,6 +16,7 @@ The cursor is in the text of a file.
 
 - What is known about the word at the cursor: {editor.action.showHover}
 - The same as a text that you can read line by line: {editor.action.accessibleView}
+- Where the cursor is, with its line and column: {editor.action.announceCursorPosition}
 - Parameters of the function that you call: {editor.action.triggerParameterHints}
 - Next problem in this file: {editor.action.marker.next}
 - Next problem in all files: {editor.action.marker.nextInFiles}

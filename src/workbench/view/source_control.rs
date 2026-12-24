@@ -219,7 +219,7 @@ impl Workbench {
                     .px(px(15.))
                     .py(px(6.))
                     .text_size(px(12.))
-                    .child(message),
+                    .child(gpui::text!(message)),
             );
         }
         empty.child(self.change_list(cx))
@@ -271,7 +271,8 @@ impl Workbench {
             || change.status.clone(),
             |g| if g.both() { "RR".into() } else { "RD".into() },
         );
-        line.group("change")
+        line.says(roles::words([&*title, &dir, changes::word(change)]))
+            .group("change")
             .child(self.file_icons.file(path, document::language(path), cx))
             .child(
                 row()

@@ -1,7 +1,9 @@
 //! Keep the typed command arguments in the host. Each native click identifies
 //! just one lens in the current version of one visible editor.
 use super::*;
-use gpui::{AnyElement, App, AvailableSpace, MouseButton, canvas, div, point, px, rgb, size};
+use crate::workbench::locale::Tooltip;
+use crate::workbench::view::roles::Spoken;
+use gpui::{AnyElement, App, AvailableSpace, MouseButton, Role, canvas, div, point, px, rgb, size};
 use gpui_kit::component::input::{RopeExt, Spacer, SpacerProvider};
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
@@ -397,6 +399,7 @@ fn lens_action(
 ) -> impl IntoElement + use<> {
     div()
         .id(SharedString::from(format!("lens-{id}-{index}")))
+        .named(Role::Button, item.title.clone())
         .flex_shrink_0()
         .max_w(width)
         .truncate()

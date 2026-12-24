@@ -1,5 +1,6 @@
 use super::*;
-use gpui::{Div, FontWeight, div, px, relative, rgb, uniform_list};
+use crate::workbench::view::roles::{Spoken, words};
+use gpui::{Div, FontWeight, Role, div, px, relative, rgb, uniform_list};
 use gpui_kit::component::input::Input;
 
 pub(super) fn row() -> Div {
@@ -18,6 +19,7 @@ fn button(
     let p = theme::palette(cx);
     div()
         .id(label)
+        .named(Role::Button, label)
         .cursor_pointer()
         .flex_none()
         .px(px(9.))
@@ -101,6 +103,7 @@ impl Workbench {
         let wide = width >= 670.;
         let mut area = column()
             .id("keyboard-shortcuts")
+            .rows("Keyboard Shortcuts", page.filtered.len())
             .track_focus(&page.focus)
             .flex_1()
             .min_h_0()
@@ -116,6 +119,7 @@ impl Workbench {
         if !matches!(page.mode, Mode::Browse) {
             return area.child(review(page, wide, cx));
         }
+        let os = cx.platform_info().os;
         let count = page.filtered.len();
         let summary = if count == page.rows.len() {
             format!("{count} shortcuts and commands")
@@ -193,9 +197,15 @@ impl Workbench {
                         .filter_map(|i| {
                             let item = &page.rows[*page.filtered.get(i)?];
                             let selected = i == page.selected;
+                            let keys = key_text(&item.strokes, os);
                             Some(
                                 entry(item, wide, cx)
                                     .id(("shortcut", i))
+                                    .role(Role::TreeItem)
+                                    .says(words([&*item.title, &keys, &item.when, &item.source]))
+                                    .aria_position_in_set(i)
+                                    .aria_selected(selected)
+                                    .when(selected, |s| s.aria_active_descendant())
                                     .h(px(46.))
                                     .cursor_pointer()
                                     .when(selected, |s| {

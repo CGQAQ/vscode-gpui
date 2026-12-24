@@ -1008,6 +1008,8 @@ pub struct TreeRow {
     pub branch: bool,
     pub expanded: bool,
     pub checked: Option<bool>,
+    /// What a screen reader says in place of the texts.
+    pub spoken: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1454,6 +1456,8 @@ pub struct StatusEntry {
     pub parts: Vec<StatusPart>,
     pub command: Option<String>,
     pub tooltip: Option<String>,
+    /// What a screen reader says in place of the text.
+    pub spoken: Option<String>,
     pub color: Option<crate::theme::status::Color>,
     pub background: Option<String>,
     #[serde(default)]

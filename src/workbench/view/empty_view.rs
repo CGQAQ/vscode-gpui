@@ -3,6 +3,18 @@ use super::*;
 use crate::workbench::empty_view::{Item, Line, Node, Piece};
 use host::StatusPart;
 
+fn node_text(node: &Node) -> String {
+    let texts = node.parts.iter().filter_map(|part| match part {
+        StatusPart::Text { text } => Some(&**text),
+        StatusPart::Icon { .. } => None,
+    });
+    texts.collect()
+}
+
+fn node_words(node: &Node) -> String {
+    roles::words([node_text(node)])
+}
+
 impl Workbench {
     /// None if there is nothing to say about the view.
     pub(super) fn empty_view(
@@ -31,10 +43,12 @@ impl Workbench {
         for item in list {
             for line in &item.lines {
                 let line = match line.nodes.as_slice() {
-                    [node] if line.button => {
-                        self.empty_view_button(view, index, node, item.enabled, cx)
-                    }
-                    _ => self.empty_view_text(view, index, line, item.enabled, cx),
+                    [node] if line.button => (self)
+                        .empty_view_button(view, index, node, item.enabled, cx)
+                        .into_any_element(),
+                    _ => (self)
+                        .empty_view_text(view, index, line, item.enabled, cx)
+                        .into_any_element(),
                 };
                 body = body.child(line);
                 if links.enters(&format!("empty-view-{view}-{index}")) {
@@ -71,6 +85,7 @@ impl Workbench {
             &self.empty_views.glyphs,
             colors.button_text,
         );
+        let button = button.named(Role::Button, node_words(node));
         let button = self.empty_view_link(button, node, enabled, cx);
         // A wide side bar keeps the button in the middle.
         row().flex_shrink_0().justify_center().child(match enabled {
@@ -89,9 +104,14 @@ impl Workbench {
         line: &Line,
         enabled: bool,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let mut text = row().flex_shrink_0().flex_wrap();
+        let words = roles::words([line.nodes.iter().map(node_text).collect::<String>()]);
+        let mut text = row()
+            .id(("empty-view-text", index))
+            .named(Role::Paragraph, words)
+            .flex_shrink_0()
+            .flex_wrap();
         // Tab stops once at a link, however many words it has.
         let mut linked = None;
         for (at, word) in line.words().iter().enumerate() {
@@ -130,9 +150,11 @@ impl Workbench {
                     let id = SharedString::from(format!("empty-view-{view}-{index}-{ix}"));
                     let piece = match linked.replace(*ix) == Some(*ix) {
                         true => piece,
-                        false => piece.track_focus(&self.parts.links.focus(id.clone(), cx)),
+                        // It has the name of the whole link.
+                        false => (piece.named(Role::Link, node_words(node)))
+                            .track_focus(&self.parts.links.focus(id.clone(), cx)),
                     };
-                    piece.hover(|s| s.underline()).when(self.reached(&id), |s| {
+                    piece.link_line(cx).when(self.reached(&id), |s| {
                         s.underline().bg(rgb(colors.selected))
                     })
                 });

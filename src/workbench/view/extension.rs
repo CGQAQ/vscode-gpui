@@ -63,14 +63,15 @@ fn package_document(
         })
 }
 
-fn external_link(label: &'static str, url: String, colors: theme::Palette) -> Stateful<Div> {
+fn external_link(label: &'static str, url: String, cx: &gpui::App) -> Stateful<Div> {
+    let colors = theme::palette(cx);
     let tooltip = url.clone();
     div()
         .id(label)
         .text_size(px(12.))
         .text_color(rgb(colors.link))
         .cursor_pointer()
-        .hover(|s| s.underline())
+        .link(label, cx)
         .child(label)
         .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
         .tooltip_show_delay(tip_delay::delay())
@@ -80,6 +81,7 @@ fn external_link(label: &'static str, url: String, colors: theme::Palette) -> St
 fn action(label: &'static str, colors: theme::Palette) -> Stateful<Div> {
     row()
         .id(label)
+        .named(Role::Button, label)
         .h(px(25.))
         .px(px(14.))
         .rounded(px(2.))
@@ -323,7 +325,7 @@ impl Workbench {
                 .cursor_pointer()
                 .text_color(rgb(colors.link))
                 .text_size(px(12.))
-                .hover(|s| s.underline())
+                .link("Copy ID", cx)
                 .child("Copy ID")
                 .tooltip(move |w, cx| Tooltip::new(id.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())
@@ -408,6 +410,7 @@ impl Workbench {
             );
         let mut tabs = row()
             .id("extension-navigation")
+            .named(Role::TabList, "Parts of the Page")
             .overflow_x_scroll()
             .flex_shrink_0()
             .h(px(36.))
@@ -437,6 +440,7 @@ impl Workbench {
             tabs = tabs.child(
                 button
                     .id(label)
+                    .tab(label, active)
                     .h_full()
                     .cursor_pointer()
                     .text_size(px(13.))
@@ -456,7 +460,7 @@ impl Workbench {
         }
         tabs = tabs.child(spacer());
         if let Some(url) = metadata.and_then(|m| m.repository.clone()) {
-            tabs = tabs.child(external_link("Repository ↗", url, colors));
+            tabs = tabs.child(external_link("Repository ↗", url, cx));
         }
         if !page.local
             && let Some((publisher, name)) = item.id.split_once('.')
@@ -464,7 +468,7 @@ impl Workbench {
             tabs = tabs.child(external_link(
                 "Open VSX ↗",
                 format!("https://open-vsx.org/extension/{publisher}/{name}"),
-                colors,
+                cx,
             ));
         }
         let mut content = div()

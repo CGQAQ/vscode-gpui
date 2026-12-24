@@ -47,6 +47,8 @@ fn section(
     let colors = theme::palette(cx);
     row()
         .id(("debug-section", index))
+        .named(Role::Button, title)
+        .aria_expanded(!collapsed)
         .cursor_pointer()
         .on_click(cx.listener(move |app, _, _, cx| app.toggle_debug_section(index, cx)))
         .flex_shrink_0()
@@ -126,6 +128,7 @@ fn control(
     let colors = theme::palette(cx);
     row()
         .id(id)
+        .named(Role::Button, title)
         .h(px(25.))
         .px(px(7.))
         .justify_center()
@@ -160,6 +163,12 @@ impl Workbench {
         );
         row()
             .id(("debug-thread", index))
+            .role(Role::TreeItem)
+            .says(roles::words([
+                &*thread.name,
+                thread.reason.as_deref().unwrap_or("Running"),
+            ]))
+            .follows(is_chosen, self)
             .relative()
             .h(px(23.))
             .px(px(8.))
@@ -289,6 +298,8 @@ impl Workbench {
                 .unwrap_or_default();
             body = body.child(
                 list_row(i, is_selected, colors)
+                    .says(roles::words([&*frame.name, &location]))
+                    .follows(is_chosen, self)
                     .group("debug-frame")
                     .relative()
                     .flex_shrink_0()
@@ -347,6 +358,8 @@ impl Workbench {
             let is_chosen = self.debug.stack.chosen == Some(StackRow::More);
             s.child(
                 list_row(self.debug.frames.len(), false, colors)
+                    .says("Load More Stack Frames")
+                    .follows(is_chosen, self)
                     .relative()
                     .flex_shrink_0()
                     .pl(px(indent))
@@ -678,6 +691,7 @@ impl Workbench {
                     names = names.child(
                         div()
                             .id(SharedString::from(format!("debug-session-{target}")))
+                            .named(Role::Button, title.clone())
                             .min_w_0()
                             .truncate()
                             .child(member.name.clone())
@@ -693,9 +707,11 @@ impl Workbench {
                             })),
                     );
                 }
+                let spoken = roles::words([&*session.name, state]);
                 body = body.child(
                     row()
                         .id(("debug-session", index))
+                        .named(Role::Button, spoken)
                         .w_full()
                         .h(px(23.))
                         .pl(px(12. + 14. * line.depth.min(5) as f32))
@@ -787,6 +803,7 @@ impl Workbench {
         if !stack_closed {
             let mut stack = col()
                 .id("call-stack")
+                .rows("Call Stack", self.debug.frames.len())
                 .w_full()
                 .flex_shrink_0()
                 .key_context("CallStack")

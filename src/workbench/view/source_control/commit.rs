@@ -24,10 +24,11 @@ fn glyph(act: Act) -> &'static [u8] {
 }
 
 /// A part of the button below the message.
-fn part(id: &'static str, enabled: bool, cx: &gpui::App) -> Stateful<Div> {
+fn part(id: &'static str, spoken: &str, enabled: bool, cx: &gpui::App) -> Stateful<Div> {
     let colors = theme::palette(cx);
     row()
         .id(id)
+        .named(Role::Button, spoken.to_owned())
         .h(px(26.))
         .justify_center()
         .filled(colors)
@@ -67,7 +68,7 @@ impl Workbench {
                 .id(fix.title())
                 .text_color(rgb(colors.accent))
                 .cursor_pointer()
-                .hover(|s| s.underline())
+                .link(fix.title(), cx)
                 .child(fix.title())
                 .on_click(cx.listener(move |app, _, w, cx| app.fix_message(fix, w, cx)))
         });
@@ -81,7 +82,7 @@ impl Workbench {
                     col()
                         .flex_1()
                         .min_w_0()
-                        .child(note.text)
+                        .child(gpui::text!(note.text))
                         .child(row().flex_wrap().gap_x(px(10.)).children(links)),
                 ),
         )
@@ -105,7 +106,7 @@ impl Workbench {
         let enabled = self.git_update.is_none();
         Some(
             row().text_size(px(12.)).child(
-                part(id, enabled, cx)
+                part(id, &tip, enabled, cx)
                     .flex_1()
                     .min_w_0()
                     .gap(px(5.))
@@ -152,7 +153,7 @@ impl Workbench {
             .gap(px(1.))
             .text_size(px(12.))
             .child(
-                part("git.commit", enabled, cx)
+                part("git.commit", &tip, enabled, cx)
                     .flex_1()
                     .min_w_0()
                     .gap(px(5.))
@@ -174,7 +175,7 @@ impl Workbench {
             )
             .when(!goes_on, |s| {
                 s.child(
-                    part("git.commit.more", enabled, cx)
+                    part("git.commit.more", "More Actions…", enabled, cx)
                         .w(px(24.))
                         .flex_shrink_0()
                         .rounded_r(px(2.))

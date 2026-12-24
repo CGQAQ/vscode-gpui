@@ -146,12 +146,14 @@ impl Workbench {
         let border = rgb(border(cx));
         let split = self.peek_layout.split(width);
         let body = if peek.places.list.is_empty() {
-            row()
-                .size_full()
-                .justify_center()
-                .track_focus(&peek.focus)
-                .bg(rgb(result_background(cx)))
-                .child("No results")
+            row().size_full().justify_center().child(
+                (row().id("peek-empty").named(Role::Group, "No results"))
+                    .size_full()
+                    .justify_center()
+                    .track_focus(&peek.focus)
+                    .bg(rgb(result_background(cx)))
+                    .child("No results"),
+            )
         } else {
             row()
                 .size_full()
@@ -285,6 +287,14 @@ impl Workbench {
             .child(
                 row()
                     .id("peek-title")
+                    .named(
+                        Role::Button,
+                        roles::words([
+                            &*file,
+                            folder.as_deref().unwrap_or_default(),
+                            &*format!("{} ({count})", peek.title),
+                        ]),
+                    )
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -371,6 +381,7 @@ impl Workbench {
         let count = peek.rows().len();
         div()
             .id("peek-list")
+            .rows("Places", count)
             .track_focus(&peek.focus)
             .size_full()
             .bg(rgb(result_background(cx)))
@@ -422,8 +433,31 @@ impl Workbench {
             0x3399ff33,
         );
         let chosen_text = theme::tint(cx, "peekViewResult.selectionForeground", 0xffffff, 0x6c6c6c);
+        let (spoken, depth, open) = match item {
+            Row::File(ix) => {
+                let file = &peek.places.files()[ix];
+                let path = &peek.places.list[file.start].path;
+                let count = roles::counted(file.len(), "place");
+                (
+                    roles::words([&name(path), &count]),
+                    0,
+                    Some(peek.is_open(ix)),
+                )
+            }
+            Row::Place(ix) => {
+                let place = &peek.places.list[ix];
+                let at = format!("{}, line {}", name(&place.path), place.start.line + 1);
+                let text = peek.line(ix).map(|(text, _)| text.to_string());
+                (roles::words([&*text.unwrap_or_default(), &at]), 1, None)
+            }
+        };
         let line = row()
             .id(id)
+            .role(Role::TreeItem)
+            .says(spoken)
+            .branch(depth, open)
+            .aria_selected(selected)
+            .follows(selected, self)
             .w_full()
             .h(px(ROW))
             .pr(px(8.))

@@ -38,6 +38,8 @@ impl Workbench {
             .child(
                 row()
                     .id("section-heading")
+                    .named(Role::Button, section.title())
+                    .aria_expanded(!collapsed)
                     .flex_1()
                     .min_w_0()
                     .h_full()

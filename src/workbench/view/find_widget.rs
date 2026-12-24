@@ -177,6 +177,7 @@ impl Finder {
         if !enabled {
             return row()
                 .id(id)
+                .named(Role::Button, title.clone())
                 .size(px(22.))
                 .flex_shrink_0()
                 .justify_center()

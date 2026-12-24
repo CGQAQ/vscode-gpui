@@ -1,7 +1,14 @@
 //! The host only owns provider caches for cells currently on screen.
 use super::*;
-use crate::{host::notebook::StatusItem, workbench::view::status::glyphs};
-use gpui::{Div, Stateful, div, px, rgb};
+use crate::workbench::locale::Tooltip;
+use crate::{
+    host::notebook::StatusItem,
+    workbench::view::{
+        roles::{self, Spoken as _},
+        status::glyphs,
+    },
+};
+use gpui::{Div, Role, Stateful, div, px, rgb};
 
 #[derive(Clone, PartialEq)]
 struct Target {
@@ -75,6 +82,18 @@ impl Bar {
                 .px(px(4.))
                 .rounded(px(3.))
                 .overflow_hidden();
+            let words = entry.parts.iter().filter_map(|part| match part {
+                host::StatusPart::Text { text } => Some(&**text),
+                host::StatusPart::Icon { .. } => None,
+            });
+            let mut words = roles::words(words);
+            if words.is_empty() {
+                words = entry.tooltip.clone().unwrap_or_default();
+            }
+            let label = match entry.action {
+                Some(_) => label.named(Role::Button, words),
+                None => label.role(Role::Label).aria_value(words),
+            };
             app.status_label(label, &entry.parts, &self.glyphs, colors.dim)
                 .when_some(entry.tooltip.clone(), |s, tooltip| {
                     s.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))

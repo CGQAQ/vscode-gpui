@@ -113,6 +113,7 @@ impl Workbench {
             let end = slots.end;
             let mut tabs = row()
                 .id((id, group))
+                .named(Role::TabList, roles::group_words(group))
                 .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
                     app.drop_tab(drag, group, end, w, cx);
                 }))
@@ -319,6 +320,8 @@ impl Workbench {
         };
         row()
             .id(ix)
+            .tab(self.editor_words(group, ix), active)
+            .aria_position_in_set(slot)
             .group("editor-tab")
             .relative()
             .h(px(style.height))

@@ -30,6 +30,7 @@ impl Workbench {
         let label = dialog.ask.label.clone().unwrap_or_else(|| "OK".into());
         row()
             .id("path-accept")
+            .named(Role::Button, label.clone())
             .h(px(22.))
             .px(px(10.))
             .flex_shrink_0()

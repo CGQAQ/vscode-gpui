@@ -29,6 +29,10 @@ impl Shell {
             }));
         row()
             .id(("window-tab", index))
+            .tab(
+                roles::words([&*tab.title, if tab.dirty { "modified" } else { "" }]),
+                active,
+            )
             .group("window-tab")
             .relative()
             .h_full()
@@ -101,6 +105,7 @@ impl Shell {
         let link = |id: &'static str, label: &'static str, cx: &mut Context<Self>| {
             div()
                 .id(id)
+                .named(Role::Button, label)
                 .flex_shrink_0()
                 .cursor_pointer()
                 .text_size(px(12.))
@@ -124,6 +129,7 @@ impl Shell {
             .child(
                 row()
                     .id("window-tabs")
+                    .named(Role::TabList, "Editors")
                     .h_full()
                     .min_w_0()
                     .overflow_x_scroll()
@@ -165,6 +171,8 @@ impl Shell {
             let source = file.source.clone();
             row()
                 .id(("window-file", index))
+                .named(Role::ListItem, roles::words([&file.name, &file.folder]))
+                .aria_position_in_set(index)
                 .flex_shrink_0()
                 .h(px(26.))
                 .w_full()
@@ -196,6 +204,7 @@ impl Shell {
         };
         div()
             .id("window-files")
+            .named(Role::Group, heading)
             .track_focus(&self.focus)
             .flex_1()
             .min_h_0()

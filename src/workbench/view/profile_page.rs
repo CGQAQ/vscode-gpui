@@ -16,8 +16,11 @@ fn choice(
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
     let p = theme::palette(cx);
+    let title = title.into();
     div()
         .id(id)
+        .named(Role::Button, title.clone())
+        .when(on, |s| s.aria_selected(true))
         .max_w_full()
         .cursor_pointer()
         .text_size(px(12.))
@@ -29,7 +32,7 @@ fn choice(
             false => s.bg(rgb(p.input)).text_color(rgb(p.text)).lined(p.edge),
         })
         .hover(move |s| s.bg(rgb(if on { p.button_hover } else { p.hover })))
-        .child(div().truncate().child(title.into()))
+        .child(div().truncate().child(title))
         .on_click(cx.listener(move |app, _, w, cx| app.profile_action(act.clone(), w, cx)))
 }
 
@@ -74,6 +77,12 @@ fn switch(
     field(title, None, p).child(
         row()
             .id(id)
+            .named(Role::CheckBox, about)
+            .aria_toggled(if on {
+                gpui::accesskit::Toggled::True
+            } else {
+                gpui::accesskit::Toggled::False
+            })
             .gap(px(8.))
             .cursor_pointer()
             .child(
@@ -113,6 +122,13 @@ impl Workbench {
         let tint = if shown { p.active_text } else { p.text };
         row()
             .id(("profile", ix))
+            .named(
+                Role::TreeItem,
+                roles::words([&*name, if used { "Active" } else { "" }]),
+            )
+            .aria_position_in_set(ix)
+            .aria_selected(shown)
+            .follows(shown, self)
             .h(px(28.))
             .px(px(8.))
             .gap(px(8.))
@@ -156,6 +172,7 @@ impl Workbench {
         if page.draft.is_some() {
             rows.push(self.profile_row(all.len(), None, page, cx));
         }
+        let count = rows.len();
         let list = col()
             .w(px((width * 0.32).clamp(120., 260.)))
             .flex_shrink_0()
@@ -183,6 +200,7 @@ impl Workbench {
         let stored = stored.and_then(|id| all.iter().find(|profile| profile.id == *id));
         row()
             .id("profiles")
+            .rows("Profiles", count)
             .track_focus(&page.focus)
             .on_key_down(cx.listener(Self::profile_key))
             .flex_1()

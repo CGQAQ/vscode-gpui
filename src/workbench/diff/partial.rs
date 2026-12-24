@@ -2,7 +2,9 @@
 //! comparison can attach a local review and turn one into an index operation.
 use super::*;
 use crate::theme::Marks as _;
+use crate::workbench::view::roles::Spoken;
 use anyhow::{Result, ensure};
+use gpui::Role;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -163,6 +165,7 @@ impl DiffEditor {
         let command = |label: &'static str, id: &'static str, cx: &mut Context<Workbench>| {
             row()
                 .id((id, key))
+                .named(Role::Button, label)
                 .h(px(22.))
                 .px(px(6.))
                 .flex_shrink_0()

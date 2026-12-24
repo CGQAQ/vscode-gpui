@@ -134,7 +134,7 @@ impl Workbench {
                 .when_some(link, |s, link| {
                     s.cursor_pointer()
                         .text_color(rgb(look.link))
-                        .hover(|s| s.underline())
+                        .link(note.clone(), cx)
                         .on_click(cx.listener(move |app, _, w, cx| {
                             app.open_page(&link, sites::From::Elsewhere, false, w, cx);
                         }))
@@ -156,7 +156,7 @@ impl Workbench {
                         .text_color(rgb(look.link))
                         .when_some(path, |s, path| {
                             s.cursor_pointer()
-                                .hover(|s| s.underline())
+                                .link(name.clone(), cx)
                                 .on_click(cx.listener(move |app, _, w, cx| {
                                     app.show_related(path.clone(), Pos { line, character }, w, cx);
                                 }))
@@ -228,7 +228,7 @@ impl Workbench {
                 .px(px(8.))
                 .cursor_pointer()
                 .text_color(rgb(look.link))
-                .hover(|s| s.underline())
+                .link(title.clone(), cx)
                 .child(title)
         };
         let title = |title: &str, id, key| {
@@ -350,6 +350,7 @@ impl Workbench {
         }
         let element = col()
             .id("editor-hover")
+            .named(Role::Group, "Hover")
             .relative()
             .size_full()
             .min_w(px(card.narrowest()))

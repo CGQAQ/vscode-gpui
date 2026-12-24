@@ -448,6 +448,8 @@ pub(in crate::workbench) fn bar(
     bar.child(
         div()
             .id(("restore-history", key))
+            .role(gpui::Role::Button)
+            .aria_label("Restore…")
             .flex()
             .items_center()
             .h(px(22.))

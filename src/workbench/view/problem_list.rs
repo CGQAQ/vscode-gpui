@@ -45,7 +45,9 @@ impl Workbench {
         let body = body.on_children_prepainted(cx.processor(|app, bounds, _, _| {
             app.problem_view.bounds = bounds;
         }));
-        body.id("problems-panel").track_focus(&panel.focus)
+        body.id("problems-panel")
+            .rows("Problems", count)
+            .track_focus(&panel.focus)
     }
 
     /// The filter with its buttons, and what changes the list.
@@ -171,14 +173,14 @@ impl Workbench {
             .gap(px(8.))
             .text_size(px(12.))
             .text_color(rgb(colors.dim))
-            .child(div().min_w_0().truncate().child(message))
+            .child(div().min_w_0().truncate().child(gpui::text!(message)))
             .when(panel.filter.enabled(), |s| {
                 s.child(
                     div()
                         .id("reset-empty-problems")
                         .text_color(rgb(colors.link))
                         .cursor_pointer()
-                        .hover(|s| s.underline())
+                        .link("Clear Filters", cx)
                         .child("Clear Filters")
                         .on_click(
                             cx.listener(|app, _, w, cx| {
@@ -221,6 +223,7 @@ impl Workbench {
         let tip = url.clone();
         div()
             .id(("problem-code", ix))
+            .named(Role::Link, code.value.clone())
             .truncate()
             .underline()
             .text_color(rgb(theme::palette(cx).link))
@@ -244,6 +247,8 @@ impl Workbench {
             .when(cursor && (!selected || panel.tree.many()), |s| {
                 s.border_1().border_color(rgb(colors.accent))
             });
+        let line = line.follows(cursor, self);
+        let line = self.problem_named(line, &panel.tree.rows[i]);
         let (line, tooltip) =
             match panel.tree.rows[i] {
                 problems::Row::File {
@@ -303,6 +308,37 @@ impl Workbench {
             .on_click(cx.listener(move |app, event, w, cx| {
                 app.problem_clicked(generation, i, event, w, cx)
             }))
+    }
+
+    /// What a screen reader says for a row.
+    fn problem_named(&self, line: Stateful<Div>, row: &problems::Row) -> Stateful<Div> {
+        match *row {
+            problems::Row::File {
+                first,
+                count,
+                expanded,
+            } => {
+                let path = self.workspace.project.relative(&self.problems[first].path);
+                let count = roles::counted(count, "problem");
+                line.says(roles::words([&*path.to_string_lossy(), &count]))
+                    .branch(0, Some(expanded))
+            }
+            problems::Row::Marker { index, open, .. } => line
+                .says(roles::problem_words(&self.problems[index]))
+                .branch(1, open),
+            problems::Row::Line {
+                index, line: at, ..
+            } => {
+                let text = self.problems[index].message.lines().nth(at);
+                line.says(roles::words(text)).branch(2, None)
+            }
+            problems::Row::Related { index, place, .. } => {
+                let place = &self.problems[index].related[place];
+                let at = format!("{}, line {}", name(&place.path), place.line + 1);
+                line.says(roles::words([&*place.message, &at]))
+                    .branch(2, None)
+            }
+        }
     }
 
     fn problem_file_line(
@@ -497,6 +533,7 @@ impl Workbench {
             };
             self.problem_cell(column)
                 .id(("problem-column", column as usize))
+                .named(Role::Button, tip)
                 .gap(px(4.))
                 .cursor_pointer()
                 .hover(|s| s.hovered(colors))

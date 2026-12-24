@@ -17,6 +17,7 @@ pub(super) fn link(id: &'static str, text: &'static str, cx: &gpui::App) -> Stat
     let colors = theme::palette(cx);
     div()
         .id(id)
+        .named(Role::Button, text)
         .flex_none()
         .px(px(8.))
         .py(px(4.))
@@ -199,10 +200,19 @@ impl Workbench {
         tip.extend(ext.details());
         tip.extend(ext.trouble());
         let tip: SharedString = tip.join("\n").into();
+        let spoken = roles::words([
+            &*ext.name,
+            &*ext.version,
+            &*ext.time(),
+            &*ext.trouble().unwrap_or_default(),
+        ]);
         let (click, menu, open) = (ext.id.clone(), ext.id.clone(), ext.id.clone());
         Some(
             row()
                 .id(("running-extension", ix))
+                .named(Role::ListItem, spoken)
+                .aria_position_in_set(ix)
+                .aria_selected(selected)
                 .w_full()
                 .h(px(ROW))
                 .px(px(22.))
@@ -259,7 +269,12 @@ impl Workbench {
     }
 
     /// Says how long the profile has been running. A click ends it.
-    pub(super) fn profile_status(&self, bar: Div, items: &Items, cx: &mut Context<Self>) -> Div {
+    pub(super) fn profile_status(
+        &self,
+        bar: Stateful<Div>,
+        items: &Items,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let Some(since) = self.developer.running.profile.since else {
             return bar;
         };
@@ -267,7 +282,8 @@ impl Workbench {
         let press = run(|app, w, cx| app.command(&Cmd(running::STOP), w, cx));
         bar.child(
             items
-                .add("host-profile", row().child(text), press, cx)
+                .add("host-profile", row().child(text.clone()), press, cx)
+                .says(text)
                 .tooltip(|w, cx| Tooltip::new("Click to stop the profile").build(w, cx))
                 .tooltip_show_delay(tip_delay::delay()),
         )

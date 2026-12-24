@@ -3618,6 +3618,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::repl::preferences())
         .chain(crate::workbench::signals::preferences())
         .chain(crate::workbench::accessible_view::preferences())
+        .chain(crate::workbench::reading::preferences())
 }
 
 #[test]
@@ -3701,8 +3702,11 @@ fn button(
     cx: &mut Context<Workbench>,
 ) -> impl IntoElement {
     let p = theme::palette(cx);
+    let title = title.into();
     div()
         .id((id, index))
+        .named(Role::Button, title.clone())
+        .aria_selected(active)
         .min_w_0()
         .cursor_pointer()
         .text_size(px(12.))
@@ -3714,7 +3718,7 @@ fn button(
             false => s.bg(rgb(p.input)).text_color(rgb(p.text)).lined(p.edge),
         })
         .hover(move |s| s.bg(rgb(if active { p.button_hover } else { p.hover })))
-        .child(div().truncate().child(title.into()))
+        .child(div().truncate().child(title))
         .on_click(cx.listener(move |app, _, w, cx| {
             cx.stop_propagation();
             app.preference_action(action.clone(), w, cx);
@@ -3840,6 +3844,13 @@ fn setting_row(
     };
     col()
         .id(("preference", index))
+        .named(
+            Role::TreeItem,
+            roles::words([&*item.title, &label(current), &item.help]),
+        )
+        .aria_position_in_set(index)
+        .aria_selected(index == page.selected)
+        .follows(index == page.selected, app)
         .h(px(111.))
         .min_w_0()
         .overflow_hidden()
@@ -3900,6 +3911,7 @@ impl Workbench {
         }
         let mut area = col()
             .id("preferences")
+            .rows("Settings", page.rows.len())
             .track_focus(&page.focus)
             .flex_1()
             .min_h_0()

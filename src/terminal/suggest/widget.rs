@@ -11,7 +11,7 @@ use crate::{
     },
 };
 use gpui::{
-    AnyElement, App, AvailableSpace, DispatchPhase, FontWeight, HighlightStyle, MouseUpEvent,
+    AnyElement, App, AvailableSpace, DispatchPhase, FontWeight, HighlightStyle, MouseUpEvent, Role,
     SharedString, StyledText, canvas, deferred, point, relative, size, uniform_list,
 };
 use gpui_kit::{
@@ -63,6 +63,23 @@ fn symbol(kind: Option<u8>, text: u32) -> (char, &'static str, &'static str, u32
         _ => ('\u{ea93}', "", "file", plain),
     };
     (glyph, name, usual, dark, light)
+}
+
+/// "git, method, The version control system"
+fn spoken(data: &Completion) -> String {
+    let mut kind = String::new();
+    for ch in symbol(data.kind, 0).1.chars() {
+        if ch.is_uppercase() {
+            kind.push(' ');
+        }
+        kind.extend(ch.to_lowercase());
+    }
+    let suffix = data.suffix.as_deref().unwrap_or_default();
+    let note = data.note.as_deref().unwrap_or_default();
+    let label = format!("{}{suffix}", data.label);
+    let parts = [&*label, note, &*kind, &*data.detail];
+    let parts = parts.into_iter().filter(|part| !part.trim().is_empty());
+    one_line(&parts.collect::<Vec<_>>().join(", "))
 }
 
 fn one_line(text: &str) -> String {
@@ -205,6 +222,15 @@ impl Terminal {
             .into_any_element()
     }
 
+    /// The selected row, for a screen reader: its texts, its place and how many
+    /// rows there are.
+    pub fn spoken_suggestion(&self) -> Option<(String, usize, usize)> {
+        let list = self.suggest.list.as_ref()?;
+        let selected = list.selected?;
+        let words = spoken(&list.items.get(list.rows.get(selected)?.item)?.data);
+        Some((words, selected, list.rows.len()))
+    }
+
     fn suggestion_row(
         &self,
         list: &List,
@@ -265,6 +291,10 @@ impl Terminal {
         let element =
             div()
                 .id(("terminal-suggestion", ix))
+                .role(Role::ListBoxOption)
+                .aria_label(spoken(data))
+                .aria_position_in_set(ix)
+                .aria_selected(selected)
                 .flex()
                 .items_center()
                 .w_full()
@@ -323,6 +353,8 @@ impl Terminal {
              cx: &mut Context<Self>| {
                 div()
                     .id(name)
+                    .role(Role::Button)
+                    .aria_label(help)
                     .cursor_pointer()
                     .flex_shrink_0()
                     .hover(|s| s.underline())
@@ -363,6 +395,8 @@ impl Terminal {
             .flex()
             .flex_col()
             .id("terminal-suggestions")
+            .role(Role::ListBox)
+            .aria_label("Suggestions")
             .occlude()
             .children(self.suggestion_cutout())
             .w(px(frame.w))
@@ -391,7 +425,7 @@ impl Terminal {
         let Some(list) = &self.suggest.list else {
             let text = self.suggest.message.unwrap_or_default();
             return popup
-                .child(div().pl(px(22.)).child(text))
+                .child(div().pl(px(22.)).child(gpui::text!(text)))
                 .into_any_element();
         };
         let rows = uniform_list(
@@ -494,6 +528,8 @@ impl Terminal {
         });
         let close = div()
             .id("terminal-suggestion-details-close")
+            .role(Role::Button)
+            .aria_label("Close")
             .absolute()
             .top(px(6.))
             .right(px(2.))
@@ -519,6 +555,8 @@ impl Terminal {
         };
         let mut element = div()
             .id("terminal-suggestion-details")
+            .role(Role::Group)
+            .aria_label("Suggestion Details")
             .size_full()
             .relative()
             .occlude()

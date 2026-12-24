@@ -114,7 +114,9 @@ impl Workbench {
         } else {
             entry.priority
         };
-        let label = items.add_at(order, format!("status-{}", entry.id), label, press, cx);
+        let label = items
+            .add_at(order, format!("status-{}", entry.id), label, press, cx)
+            .says(entry.spoken.as_ref().unwrap_or(&entry.text).clone());
         self.status_label(label, &entry.parts, &item.glyphs, style.foreground)
             .when_some(entry.tooltip.clone(), |s, text| {
                 s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
@@ -128,7 +130,7 @@ impl Workbench {
             })
     }
 
-    pub(super) fn status_bar(&self, w: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn status_bar(&self, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = self.status_palette(cx);
         let glyph = |name, glyph, size| {
             icon(
@@ -141,6 +143,8 @@ impl Workbench {
         let items = (self.parts.status).draw(ring.unwrap_or(colors.status_text), 4., w);
         let command = |id| run(move |app, w, cx| app.command(&Cmd(id), w, cx));
         let mut status = row()
+            .id("status-bar")
+            .named(Role::Status, "Status Bar")
             .h(px(self.status_height()))
             .flex_shrink_0()
             .relative()
@@ -165,7 +169,8 @@ impl Workbench {
                 15.,
                 colors.button_text,
             ));
-        status = status.child(items.add("quick-access", remote, command("commands"), cx));
+        let remote = items.add("quick-access", remote, command("commands"), cx);
+        status = status.child(remote.says("Show All Commands"));
         if self.notice_corner() == [false, true] {
             status = status.child(self.status_bell(f64::INFINITY, &items, colors, cx));
         }
@@ -174,6 +179,7 @@ impl Workbench {
             status = status.child(
                 items
                     .add("zoom-status", item, command(frame::ZOOM_RESET), cx)
+                    .says(format!("Zoom: {label}"))
                     .tooltip(move |w, cx| {
                         Tooltip::new(format!("Zoom: {label}. Click to reset.")).build(w, cx)
                     })
@@ -189,6 +195,7 @@ impl Workbench {
             status = status.child(
                 items
                     .add("trust-status", item, press, cx)
+                    .says("Restricted Mode")
                     .tooltip(|w, cx| Tooltip::new("Manage Workspace Trust").build(w, cx))
                     .tooltip_show_delay(tip_delay::delay()),
             );
@@ -203,6 +210,7 @@ impl Workbench {
             } else {
                 branch
             };
+            let spoken = format!("Branch {label}");
             let item = row()
                 .gap(px(4.))
                 .child(match turns {
@@ -218,6 +226,7 @@ impl Workbench {
             status = status.child(
                 items
                     .add("branch", item, press, cx)
+                    .says(spoken)
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                     .tooltip_show_delay(tip_delay::delay()),
             );
@@ -248,6 +257,7 @@ impl Workbench {
         status = self.profile_status(status, &items, cx);
         if self.debug_status_item() {
             let launch = self.debug.last_launch.clone().unwrap_or_default();
+            let spoken = roles::words(["Debug", &launch]);
             let item = row()
                 .gap(px(4.))
                 .min_w_0()
@@ -257,6 +267,7 @@ impl Workbench {
             status = status.child(
                 items
                     .add("debug-status", item, command("debug.selectAndStart"), cx)
+                    .says(spoken)
                     .tooltip(|w, cx| {
                         Tooltip::new("Select and Start Debug Configuration").build(w, cx)
                     })
@@ -275,6 +286,7 @@ impl Workbench {
                 label.push_str(" · ");
                 label.push_str(&progress.message);
             }
+            let spoken = label.clone();
             let item = row()
                 .gap(px(5.))
                 .min_w_0()
@@ -303,7 +315,8 @@ impl Workbench {
                 host::ProgressPlace::View => None,
                 _ => command(notices::SHOW),
             };
-            status = status.child(items.add(format!("progress-{id}"), item, press, cx));
+            let item = items.add(format!("progress-{id}"), item, press, cx);
+            status = status.child(item.says(spoken));
         }
         status = self.status_items(status, &items, w, cx);
         if self.notice_corner() == [false, false] {
@@ -327,7 +340,8 @@ impl Workbench {
             .child(icon(glyph, 14., colors.status_text));
         let press = run(|app, w, cx| app.notice_command(notices::TOGGLE, w, cx));
         let item = items.add_at(order, "notifications", item, press, cx);
-        item.tooltip(move |w, cx| Tooltip::new(bell.tip.clone()).build(w, cx))
+        item.says(bell.tip.clone())
+            .tooltip(move |w, cx| Tooltip::new(bell.tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
     }
 
@@ -343,7 +357,9 @@ impl Workbench {
         let press = run(|app, w, cx| app.command(&Cmd(media::ZOOM_LEVEL), w, cx));
         let mut shown = vec![];
         if size.is_some() {
-            let zoom = (items.add_at(102., "image-zoom", div().child(scale), press, cx))
+            let item = div().child(scale.clone());
+            let zoom = (items.add_at(102., "image-zoom", item, press, cx))
+                .says(format!("Zoom: {scale}"))
                 .tooltip(|w, cx| Tooltip::new("Select Zoom Level").build(w, cx))
                 .tooltip_show_delay(tip_delay::delay());
             shown.push((102., zoom.into_any_element()));
@@ -358,7 +374,8 @@ impl Workbench {
         ];
         for (order, id, text) in texts {
             if let Some(text) = text {
-                let item = items.add_at(order, id, div().child(text), None, cx);
+                let item = items.add_at(order, id, div().child(text.clone()), None, cx);
+                let item = item.says(text);
                 shown.push((order, item.into_any_element()));
             }
         }
@@ -386,12 +403,19 @@ impl Workbench {
             self.status_palette(cx).status_text,
         ));
         let bulb = (items.add_at(100.15, "language-detection", bulb, press, cx))
+            .says(title.clone())
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay());
         Some((100.15, bulb.into_any_element()))
     }
 
-    fn status_items(&self, mut bar: Div, items: &Items, w: &Window, cx: &mut Context<Self>) -> Div {
+    fn status_items(
+        &self,
+        mut bar: Stateful<Div>,
+        items: &Items,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let mut right = Vec::new();
         for item in &self.status {
             let label = self.extension_status_item(item, items, cx);
@@ -403,9 +427,10 @@ impl Workbench {
         }
         right.extend(self.image_items(items, cx));
         right.extend(self.detected_language(items, w, cx));
-        let mut push = |order, id, item, tip, command, cx: &mut Context<Self>| {
+        let mut push = |order, id, item, text: &str, tip, command, cx: &mut Context<Self>| {
             let press = run(move |app, w, cx| app.command(&Cmd(command), w, cx));
             let item = (items.add_at(order, id, item, press, cx))
+                .says(text.to_owned())
                 .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay());
             right.push((order, item.into_any_element()));
@@ -415,8 +440,20 @@ impl Workbench {
                 102.,
                 "scroll-lock",
                 div().child("Scrolling Locked"),
+                "Scrolling Locked",
                 "Lock Scrolling Enabled",
                 scroll_lock::TOGGLE,
+                cx,
+            );
+        }
+        if self.reader_optimized() {
+            push(
+                100.6,
+                "status.editor.screenReaderMode",
+                div().child("Screen Reader Optimized"),
+                "Screen Reader Optimized",
+                "Toggle Screen Reader Accessibility Mode",
+                signals::TOGGLE_READER,
                 cx,
             );
         }
@@ -425,6 +462,7 @@ impl Workbench {
                 100.7,
                 "tab-focus-mode",
                 div().child("Tab Moves Focus"),
+                "Tab Moves Focus",
                 "Let Tab Type Again",
                 tab_focus::TOGGLE,
                 cx,
@@ -437,13 +475,15 @@ impl Workbench {
             let place = format!("Ln {}, Col {}", pos.line + 1, pos.character + 1);
             let place = phrase(&place).into_owned();
             let tip = "Go to Line/Column";
-            push(100.5, "cursor", div().child(place), tip, "line", cx);
+            let text = format!("Line {}, Column {}", pos.line + 1, pos.character + 1);
+            push(100.5, "cursor", div().child(place), &text, tip, "line", cx);
         }
         if let Some(indent) = self.cell_indentation() {
             push(
                 100.4,
                 "notebook-indentation",
-                div().child(indent),
+                div().child(indent.clone()),
+                &indent,
                 "Select Indentation",
                 notebook::INDENTATION,
                 cx,
@@ -471,6 +511,7 @@ impl Workbench {
                     100.8,
                     "column-selection-mode",
                     div().child("Column Selection"),
+                    "Column Selection",
                     "Disable Column Selection Mode",
                     selecting::COLUMNS,
                     cx,
@@ -484,6 +525,7 @@ impl Workbench {
                     100.5,
                     "cursor",
                     div().child(place),
+                    &format!("Line {}, Column {}", pos.line + 1, pos.character + 1),
                     "Go to Line/Column",
                     "line",
                     cx,
@@ -494,6 +536,7 @@ impl Workbench {
                     100.45,
                     "editor-input-mode",
                     div().child("OVR"),
+                    "Overtype",
                     "Enable Insert Mode",
                     typing::OVERTYPE,
                     cx,
@@ -506,7 +549,8 @@ impl Workbench {
                 push(
                     100.4,
                     "editor-indentation",
-                    div().child(indent),
+                    div().child(indent.clone()),
+                    &indent,
                     "Select Indentation",
                     "indentation",
                     cx,
@@ -526,6 +570,7 @@ impl Workbench {
                     100.3,
                     "editor-encoding",
                     encoding.child(doc.format().label()),
+                    doc.format().label(),
                     "Change File Encoding",
                     encoding::COMMAND,
                     cx,
@@ -538,11 +583,12 @@ impl Workbench {
                     14.,
                     self.status_palette(cx).status_text,
                 ))
-                .child(lang);
+                .child(lang.clone());
             push(
                 100.1,
                 "language-mode",
                 language,
+                &lang,
                 "Select Language Mode",
                 "languageMode",
                 cx,
@@ -565,6 +611,7 @@ impl Workbench {
                 100.2,
                 "editor-eol",
                 indicator.child(if crlf { "CRLF" } else { "LF" }),
+                if crlf { "CRLF" } else { "LF" },
                 "Select End of Line Sequence",
                 eol::COMMAND,
                 cx,
@@ -602,6 +649,7 @@ impl Workbench {
             let press = press.filter(|_| committed);
             let bar_item = items
                 .add_at(200., "git-blame", bar_item, press, cx)
+                .says(text.clone())
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())
                 .when(committed, |s| s.hover(|s| s.bg(gpui::rgba(0x80808030))));
@@ -625,6 +673,7 @@ impl Workbench {
             // The last one before the bell.
             let label = items
                 .add_at(f64::MIN, "quiet-output", label, press, cx)
+                .says(tip.clone())
                 .hover(move |s| s.bg(rgb(style.hover)))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay());

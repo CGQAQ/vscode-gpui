@@ -398,6 +398,7 @@ impl Workbench {
         }));
         let list = list
             .id("search-list")
+            .rows("Search Results", self.found.results.rows().len())
             .key_context("SearchResults")
             .track_focus(&self.found.focus);
         col()
@@ -440,7 +441,25 @@ impl Workbench {
         let cursor = results.cursor.as_ref() == Some(&key);
         let generation = self.search.generation;
         let group = SharedString::from(format!("search-row-{ix}"));
+        let spoken = match &found.item {
+            Item::Folder { name, files, .. } => {
+                roles::words([name.as_ref(), &roles::counted(*files, "file")])
+            }
+            Item::File => {
+                let path = self.workspace.project.relative(&hit.path);
+                let matches = match found.hits.len() {
+                    1 => "1 match".to_owned(),
+                    count => format!("{count} matches"),
+                };
+                roles::words([&*path.to_string_lossy(), &matches])
+            }
+            Item::Hit => roles::words([&*hit.text, &format!("line {}", hit.start.line + 1)]),
+        };
+        let is_branch = !matches!(found.item, Item::Hit);
         let line = list_row(ix, selected, colors)
+            .says(spoken)
+            .branch(found.depth, is_branch.then_some(found.open))
+            .follows(cursor, self)
             .relative()
             .group(group.clone())
             .h(px(ROW))

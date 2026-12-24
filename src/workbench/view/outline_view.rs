@@ -110,6 +110,7 @@ impl Workbench {
                     app.sections.point(Section::Outline, *hovered);
                     cx.notify();
                 }))
+                .rows("Outline", state.rows.len())
                 .track_focus(&state.focus),
         )
     }
@@ -139,7 +140,7 @@ impl Workbench {
                     .py(px(3.))
                     .text_size(px(12.))
                     .text_color(rgb(theme::palette(cx).dim))
-                    .child(message),
+                    .child(gpui::text!(message)),
             );
         }
         let rows = uniform_list(
@@ -276,7 +277,9 @@ impl Workbench {
             Some((count, _)) => Some(format!("{count} problems in this element")),
             None => None,
         };
-        let tip = match problems.filter(|_| options.badges) {
+        let note = problems.as_deref().unwrap_or_default();
+        let spoken = roles::words([&*title, note]);
+        let tip = match problems.as_deref().filter(|_| options.badges) {
             Some(problems) => format!("{title}\n{problems}"),
             None => title,
         };
@@ -284,6 +287,9 @@ impl Workbench {
             list_row(index, state.selected() == Some(index), colors)
                 .group("outline-row")
                 .relative()
+                .says(spoken)
+                .branch(found.depth, found.open)
+                .follows(state.selected() == Some(index), self)
                 .h(px(ROW))
                 .pl(px(10. + 12. * found.depth as f32))
                 .text_color(rgb(text))

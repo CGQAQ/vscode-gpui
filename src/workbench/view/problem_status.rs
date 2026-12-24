@@ -36,10 +36,10 @@ impl Workbench {
 
     pub(super) fn problem_status(
         &self,
-        mut bar: Div,
+        mut bar: Stateful<Div>,
         items: &Items,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let color = self.status_palette(cx).status_text;
         let glyph = |name, glyph| icon(self.product_icons.get(name, glyph), 14., color);
         let counts = self.problem_view.rows.all;
@@ -57,6 +57,7 @@ impl Workbench {
         bar = bar.child(
             items
                 .add("problem-count", label, press, cx)
+                .says(tip.clone())
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay()),
         );
@@ -66,6 +67,7 @@ impl Workbench {
             bar = bar.child(
                 items
                     .add("problem-visibility", label, press, cx)
+                    .says("Problems are turned off")
                     .tooltip(|w, cx| {
                         let text = "Problems are turned off. Click to open settings.";
                         Tooltip::new(text).build(w, cx)
@@ -100,6 +102,7 @@ impl Workbench {
         bar.child(
             items
                 .add("current-problem", label, None, cx)
+                .says(roles::problem_words(problem))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay()),
         )

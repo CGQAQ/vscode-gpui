@@ -18,6 +18,8 @@ impl Workbench {
             div()
                 .id("hierarchy-focus")
                 .track_focus(&view.focus)
+                .rows(page.title(), page.items.len())
+                .reads(self.hierarchy_current())
                 .key_context("Hierarchy"),
         );
         if let Some(root) = &page.root {
@@ -42,6 +44,7 @@ impl Workbench {
                                 let active = page.reverse == (i == 1);
                                 div()
                                     .id(command)
+                                    .tab(title, active)
                                     .py(px(5.))
                                     .text_size(px(12.))
                                     .text_color(rgb(if active {
@@ -71,7 +74,7 @@ impl Workbench {
                     .px(px(12.))
                     .pb(px(5.))
                     .text_color(rgb(colors.dim))
-                    .child("Choose a symbol"),
+                    .child(gpui::text!("Choose a symbol")),
             );
         }
         if page.items.is_empty() {
@@ -90,7 +93,7 @@ impl Workbench {
                     .px(px(16.))
                     .py(px(6.))
                     .text_color(rgb(colors.dim))
-                    .child(message),
+                    .child(gpui::text!(message)),
             );
         } else {
             body = body.child(
@@ -110,6 +113,20 @@ impl Workbench {
             );
         }
         (page.title(), body)
+    }
+
+    fn hierarchy_current(&self) -> Option<roles::Current> {
+        let view = self.hierarchy.as_ref()?;
+        let item = view.page.items.get(view.selected)?;
+        let path = self.workspace.project.relative(&item.path);
+        let place = format!("{}, line {}", path.display(), item.symbol.start.line + 1);
+        Some(roles::Current {
+            role: gpui::Role::TreeItem,
+            name: roles::words([&*item.symbol.name, &place]),
+            index: view.selected,
+            depth: 0,
+            open: None,
+        })
     }
 
     fn hierarchy_entry(
@@ -144,6 +161,9 @@ impl Workbench {
             .child(
                 row()
                     .id(("hierarchy-location", i))
+                    .role(Role::TreeItem)
+                    .says(roles::words([&*symbol.name, &detail]))
+                    .aria_selected(selected)
                     .flex_1()
                     .min_w_0()
                     .h_full()

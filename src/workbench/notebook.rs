@@ -27,6 +27,7 @@ mod renderer;
 mod repls;
 pub use repls::handles as is_repl_command;
 mod selection;
+mod spoken;
 mod status;
 mod sticky;
 mod text;

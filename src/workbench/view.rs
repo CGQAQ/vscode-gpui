@@ -57,6 +57,7 @@ mod refactor_view;
 mod repl;
 mod replace_review;
 mod report;
+pub(in crate::workbench) mod roles;
 mod row_files;
 mod running;
 pub(super) mod sash;
@@ -94,12 +95,14 @@ pub(super) use search::Link as SearchLink;
 use super::*;
 use crate::workbench::debug::Toolbar;
 use crate::workbench::empty_view::Item;
+use crate::workbench::locale::Tooltip;
 use arrangement::ActivityBar;
 use gpui::{
-    Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection, Stateful,
-    WindowControlArea, div, px, relative, rgb, uniform_list,
+    Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection, Role,
+    Stateful, WindowControlArea, div, px, relative, rgb, uniform_list,
 };
 use gpui_kit::component::input::{Editor, GutterStyle, Input, Redo, Undo};
+use roles::Spoken;
 use view_locations::{Builtin, Side};
 
 fn row() -> Div {
@@ -258,6 +261,7 @@ pub(super) fn tool_button(
     let title = title.into();
     row()
         .id(id)
+        .named(Role::Button, title.clone())
         .size(px(23.))
         .flex_shrink_0()
         .justify_center()
@@ -306,6 +310,7 @@ fn button_base(id: &'static str, text: &'static str, cx: &gpui::App) -> Stateful
     let colors = theme::palette(cx);
     row()
         .id(id)
+        .named(Role::Button, text)
         .h(px(26.))
         .px(px(10.))
         .text_size(px(12.))
@@ -316,9 +321,13 @@ fn button_base(id: &'static str, text: &'static str, cx: &gpui::App) -> Stateful
         .cursor_pointer()
         .child(say(text))
 }
+/// Give it a name with `says`, or a screen reader has nothing to read.
 fn list_row(ix: usize, selected: bool, colors: theme::Palette) -> Stateful<Div> {
     row()
         .id(ix)
+        .role(Role::TreeItem)
+        .aria_position_in_set(ix)
+        .aria_selected(selected)
         .w_full()
         .h(px(22.))
         .gap(px(5.))
@@ -372,7 +381,12 @@ impl Workbench {
         )
     }
 
-    fn title_content(&self, menus: Option<Div>, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn title_content(
+        &self,
+        menus: Option<Stateful<Div>>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let colors = theme::palette(cx);
         row()
             .h_full()
@@ -410,6 +424,10 @@ impl Workbench {
                 s.child(
                     row()
                         .id("center-command")
+                        .named(
+                            Role::Button,
+                            roles::words(["Search", &self.workspace.project.name()]),
+                        )
                         .w(relative(0.39))
                         .max_w(px(610.))
                         .mx(px(10.))
@@ -647,7 +665,7 @@ impl Workbench {
     }
 
     /// `icons` is the activity bar, if it is at the top or at the bottom.
-    fn sidebar(&self, icons: Option<Div>, cx: &mut Context<Self>) -> Div {
+    fn sidebar(&self, icons: Option<Stateful<Div>>, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let right = self.side_right();
         let (above, below) = match self.activity_bar() {
@@ -682,6 +700,8 @@ impl Workbench {
             }
         };
         col()
+            .id("side-bar")
+            .named(Role::Region, format!("Side Bar, {}", self.shown_title(cx)))
             .track_focus(&self.parts.primary)
             .capture_any_mouse_down(cx.listener(|app, _, _, _| {
                 app.note_view_focus(Side::Primary);
@@ -901,6 +921,8 @@ impl Workbench {
                         file_drop::folder_target(s, self.workspace.root.clone(), cx)
                     })
                     .track_focus(&self.explorer.focus)
+                    .rows("Files Explorer", self.workspace.rows().len())
+                    .reads(self.explorer_current().filter(|_| self.expanded))
                     .key_context("Explorer")
                     .on_action(cx.listener(|app, _: &Undo, w, cx| app.undo_files(false, w, cx)))
                     .on_action(cx.listener(|app, _: &Redo, w, cx| app.undo_files(true, w, cx)))
@@ -956,6 +978,7 @@ impl Workbench {
                 s.child(
                     row()
                         .id("cancel-explorer-copy")
+                        .named(Role::Button, "Copying files, Cancel")
                         .h(px(22.))
                         .px(px(12.))
                         .flex_shrink_0()
@@ -1147,7 +1170,8 @@ impl Workbench {
         let extent = layout.editor;
         let content = |x, width, cx: &mut Context<Self>| {
             if self.groups.maximized() || !self.groups.split() {
-                self.group_view(self.groups.main(), width, focus, cx)
+                let group = self.group_view(self.groups.main(), width, focus, cx);
+                col().flex_1().min_h_0().min_w_0().child(group)
             } else {
                 self.layout_view(
                     &self.groups.layout,
@@ -1337,10 +1361,18 @@ impl Workbench {
             )
     }
 
-    fn group_view(&self, group: usize, width: f32, focus: u16, cx: &mut Context<Self>) -> Div {
+    fn group_view(
+        &self,
+        group: usize,
+        width: f32,
+        focus: u16,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let tabs = self.tab_mode();
         let mut area = col()
+            .id(("editor-group", group))
+            .named(Role::Region, roles::group_words(group))
             .flex_1()
             .min_h_0()
             .min_w_0()
@@ -1403,7 +1435,12 @@ impl Workbench {
             area = area.child(self.tabs_view(group, width, focus, tabs == "single", cx));
         }
         let content = self.group_content(group, tab, width, cx);
-        area.child(content.relative().children(self.drop_area(group, cx)))
+        let faded = self.editor_opacity(group, tab);
+        area.child(
+            (content.relative())
+                .when_some(faded, |s, left| s.opacity(left))
+                .children(self.drop_area(group, cx)),
+        )
     }
 
     fn group_content(&self, group: usize, tab: &Tab, width: f32, cx: &mut Context<Self>) -> Div {
@@ -1446,6 +1483,10 @@ impl Workbench {
                 let panel = editor.pane.id.clone();
                 let mut crumbs = row()
                     .id("custom-breadcrumbs")
+                    .named(
+                        Role::Button,
+                        format!("{}, Go to Symbol in Editor", name(&editor.path)),
+                    )
                     .h(px(23.))
                     .flex_shrink_0()
                     .px(px(14.))
@@ -1690,7 +1731,7 @@ impl Workbench {
                     .gap(px(8.))
                     .text_color(rgb(colors.link))
                     .cursor_pointer()
-                    .hover(|s| s.underline())
+                    .link(text, cx)
                     .child(icon(symbol, 17., colors.link))
                     .child(say(text))
                     .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
@@ -1722,7 +1763,7 @@ impl Workbench {
                         .gap(px(8.))
                         .cursor_pointer()
                         .text_color(rgb(colors.link))
-                        .hover(|s| s.underline())
+                        .link(entry.label(), cx)
                         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
                         .child(div().truncate().max_w(px(156.)).child(entry.label()))
@@ -1760,6 +1801,7 @@ impl Workbench {
             shortcuts = shortcuts.child(
                 row()
                     .id(SharedString::from(format!("welcome-{id}")))
+                    .named(Role::Button, text)
                     .gap(px(16.))
                     .cursor_pointer()
                     .hover(|s| s.text_color(rgb(colors.bright)))
@@ -1840,6 +1882,7 @@ impl Workbench {
                     s.child(
                         row()
                             .id("task-run-list")
+                            .named(Role::Button, roles::words(["Task", &label]))
                             .gap(px(5.))
                             .min_w_0()
                             .max_w(px(220.))
@@ -1868,6 +1911,7 @@ impl Workbench {
                         s.child(
                             row()
                                 .id("debug-console-list")
+                                .named(Role::Button, roles::words(["Debug Console", &label]))
                                 .gap(px(5.))
                                 .min_w_0()
                                 .max_w(px(220.))
@@ -1910,6 +1954,10 @@ impl Workbench {
                 s.child(
                     row()
                         .id("channel-list")
+                        .named(
+                            Role::Button,
+                            roles::words(["Output Channel", self.channels.label()]),
+                        )
                         .gap(px(5.))
                         .min_w_0()
                         .max_w(px(220.))
@@ -1941,6 +1989,7 @@ impl Workbench {
                         s.child(
                             row()
                                 .id("output.level")
+                                .named(Role::Button, format!("{level}, Set Log Level"))
                                 .text_size(px(11.))
                                 .cursor_pointer()
                                 .child(*level)
@@ -2022,6 +2071,7 @@ impl Workbench {
                         .child(
                             row()
                                 .id("kill")
+                                .named(Role::Button, "Kill Terminal")
                                 .cursor_pointer()
                                 .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
                                 .tooltip_show_delay(tip_delay::delay())
@@ -2041,6 +2091,7 @@ impl Workbench {
     fn tab_body(&self, tab: Bottom, height: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
         match tab {
             Bottom::Terminal if self.active_terminal().is_none() => row()
+                .id("no-terminal")
                 .size_full()
                 .justify_center()
                 .child({
@@ -2067,7 +2118,7 @@ impl Workbench {
         layout: panel_position::Layout,
         w: &Window,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let actions = match (self.header_tab(), self.shown_builtin(Side::Panel)) {
             (Some(tab), _) => self.tab_actions(tab, cx),
             (None, Some(kind)) => self.sidebar_actions(kind.sidebar(), Side::Panel, cx),
@@ -2368,6 +2419,9 @@ impl Workbench {
                                     .unwrap_or_default();
                                 row()
                                     .id(ix)
+                                    .named(Role::ListBoxOption, choice.title.clone())
+                                    .aria_position_in_set(ix)
+                                    .aria_selected(active)
                                     .group("choice")
                                     .w_full()
                                     .h(px(row_height))
@@ -2631,6 +2685,7 @@ impl Render for Workbench {
         self.follow_scrolling(cx);
         self.sync_choices(cx);
         self.sync_detection(cx);
+        self.sync_reading(window, cx);
         let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();
@@ -2672,6 +2727,9 @@ impl Render for Workbench {
                 }
                 if self.offers_halves(halves::JOIN) {
                     context.add("SplitInGroup");
+                }
+                if self.reader_optimized() {
+                    context.add(crate::workbench::reading::CONTEXT);
                 }
                 context
             })

@@ -334,6 +334,8 @@ fn main() -> Result<()> {
             for (id, key) in workbench::accessible_view::keys(os) {
                 bind(key, id, Some(workbench::accessible_view::CONTEXT), cx);
             }
+            let (id, key, context) = workbench::reading::CURSOR_KEYS;
+            bind(key, id, Some(context), cx);
             if os == gpui::OperatingSystem::Linux {
                 // The desktop can have the other keys.
                 bind("alt-f1", workbench::accessible_view::HELP, None, cx);

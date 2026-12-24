@@ -59,7 +59,7 @@ function statusBar({ send, execute, dispatch }) {
     },
     service: {
       $setEntry(entryId, statusId, extension, name, text, tooltip, _provider, command,
-        color, backgroundColor, alignLeft, priority) {
+        color, backgroundColor, alignLeft, priority, accessibilityInformation) {
         const id = String(entryId);
         const placement = entries.get(id)?.placement ?? {
           left: alignLeft, priority: priority ?? 0, secondary: hash(extension ?? statusId),
@@ -71,6 +71,7 @@ function statusBar({ send, execute, dispatch }) {
         const label = statusLabel(text, name);
         send({ type: 'status', id, ...label, parts: statusParts(text, label.text),
           ...placement, revision, command: command?.id, tooltip: tooltip?.value ?? tooltip,
+          spoken: accessibilityInformation?.label,
           color: typeof color === 'string' ? color : color && { id: color.id },
           background: backgroundColor?.id });
       },

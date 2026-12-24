@@ -63,6 +63,7 @@ impl Workbench {
                     .key_context("ExplorerName")
                     .child(
                         Input::new(&self.explorer.input)
+                            .aria_label("Name of the File or Folder")
                             .appearance(false)
                             .bordered(false)
                             .size_full()
@@ -174,6 +175,8 @@ impl Workbench {
                 }))
         });
         list_row(ix, selected, colors)
+            .says(self.explorer_words(entry))
+            .branch(entry.depth, entry.branch().then_some(entry.expanded))
             .when(cut, |s| s.opacity(0.55))
             .when(
                 cursor && (!selected || explorer.selection.multiple()),
@@ -246,6 +249,7 @@ impl Workbench {
             let menu = part.clone();
             let segment = div()
                 .id(("joined-folder", index))
+                .named(Role::Button, name(part))
                 .flex_shrink_0()
                 .hover(|s| s.underline())
                 .when(cursor == Some(part), |s| s.underline())
@@ -330,6 +334,7 @@ impl Workbench {
     pub(super) fn explorer_space(&self, list: Div, cx: &mut Context<Self>) -> Stateful<Div> {
         let space = list
             .id("explorer-space")
+            .rows("Files", self.workspace.rows().len())
             .on_drag_move::<gpui::ExternalPaths>(|event, w, cx| {
                 file_drop::external_move(event, w, cx)
             });

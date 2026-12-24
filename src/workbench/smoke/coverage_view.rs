@@ -6,7 +6,8 @@ use gpui::AsyncApp;
 
 const DIVIDE: &str = "export function divide(a, b) {\n  if (b === 0) {\n    throw new Error(\"Division by zero\");\n  }\n  const round = value => Math.round(value);\n  return round(a / b);\n}\n\nexport function half(a) {\n  return divide(a, 2);\n}\n";
 
-pub(super) fn launch(root: &Path) -> Launch {
+/// The files that the extension has numbers for.
+pub(super) fn files(root: &Path) {
     let files = [
         ("src/divide.js", DIVIDE),
         (
@@ -25,6 +26,10 @@ pub(super) fn launch(root: &Path) -> Launch {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
     }
+}
+
+pub(super) fn launch(root: &Path) -> Launch {
+    files(root);
     Launch {
         project: workspace::Project::single(root.to_owned()),
         disable_extensions: false,

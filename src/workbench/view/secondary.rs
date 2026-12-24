@@ -10,7 +10,7 @@ pub(super) struct ViewAction(pub String);
 pub(super) const ICON: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="black"><rect x="1.5" y="1.5" width="13" height="13" rx="2"/><path d="M9 2v12h4l1-1V3l-1-1Z" fill="black"/></svg>"#;
 
 impl Workbench {
-    pub(super) fn secondary_sidebar(&self, w: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn secondary_sidebar(&self, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let bar = &self.secondary;
         let shown = self.shown_stack(Side::Secondary);
@@ -28,6 +28,7 @@ impl Workbench {
         };
         let mut tabs = row()
             .id("secondary-views")
+            .named(Role::TabList, "Secondary Side Bar Views")
             .track_scroll(&bar.tabs)
             .h_full()
             .flex_1()
@@ -128,6 +129,8 @@ impl Workbench {
                 cx.listener(|app, _, _, _| app.resizing = Some(Resize::Secondary)),
             );
         row()
+            .id("secondary-side-bar")
+            .named(Role::Region, "Secondary Side Bar")
             .items_stretch()
             .track_focus(&self.parts.secondary)
             .capture_any_mouse_down(cx.listener(|app, _, _, _| {
@@ -180,9 +183,12 @@ impl Workbench {
             [view] if kind.is_none() => self.view_description(view).cloned(),
             _ => None,
         };
+        let count = badge.map(|count| count.to_string());
+        let spoken = roles::words([&*label, count.as_deref().unwrap_or_default()]);
         let open = id.to_owned();
         row()
             .id(SharedString::from(format!("secondary-{id}")))
+            .tab(spoken, selected)
             .h_full()
             .max_w(relative(1.))
             .gap(px(6.))

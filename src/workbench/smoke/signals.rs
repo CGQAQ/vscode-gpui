@@ -96,7 +96,7 @@ exports.activate = context => {
 
 /// Ask for the accessibility tree as a screen reader does.
 #[cfg(windows)]
-fn ask_for_tree(w: &Window) {
+pub(super) fn ask_for_tree(w: &Window) {
     use ::windows::Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
         UI::WindowsAndMessaging::{SendMessageW, WM_GETOBJECT},
@@ -295,8 +295,10 @@ pub(super) async fn exercise(
     press(cx, &["escape"]);
 
     // The list plays each sound and saves which ones the user wants.
+    // The rows themselves are said too.
     command(cx, "signals.sounds.help");
-    heard(cx, line!(), &["break"], &[]).await;
+    let first = "Breakpoint on Line, checked, 1 of 25";
+    heard(cx, line!(), &["break"], &[first]).await;
     draw(cx, "signal-sounds");
     view.read_with(cx, |app, _| {
         let titles: Vec<_> = app.choices.iter().map(|row| row.title.as_str()).collect();
@@ -306,7 +308,7 @@ pub(super) async fn exercise(
         assert_eq!(app.picker.as_ref().unwrap().checked().unwrap().len(), 23);
     });
     press(cx, &["down"]);
-    heard(cx, line!(), &["clear"], &[]).await;
+    heard(cx, line!(), &["clear"], &["Clear, checked, 2 of 25"]).await;
     let typed = |cx: &mut AsyncApp, text: &'static str| {
         view.downgrade()
             .update_in(cx, |app, w, cx| {
@@ -325,7 +327,12 @@ pub(super) async fn exercise(
     toggle(cx);
     typed(cx, "clear");
     toggle(cx);
-    heard(cx, line!(), &["save", "clear"], &[]).await;
+    let rows = [
+        "Save (never), not checked, 1 of 1",
+        "Clear, checked, 1 of 1",
+        "Clear, not checked, 1 of 1",
+    ];
+    heard(cx, line!(), &["save", "clear"], &rows).await;
     press(cx, &["enter"]);
     view.read_with(cx, |app, _| {
         let value = |name: &str| {
@@ -347,7 +354,12 @@ pub(super) async fn exercise(
     typed(cx, "save");
     toggle(cx);
     press(cx, &["enter"]);
-    heard(cx, line!(), &[], &[]).await;
+    let rows = [
+        "Breakpoint on Line, checked, 1 of 19",
+        "Save (never), not checked, 1 of 1",
+        "Save (never), checked, 1 of 1",
+    ];
+    heard(cx, line!(), &[], &rows).await;
 
     // Saving and formatting, only when the user does it.
     let format = "accessibility.signals.format";
@@ -376,7 +388,7 @@ pub(super) async fn exercise(
         cx,
         line!(),
         &["codeActionTriggered", "codeActionApplied"],
-        &[],
+        &["Repair, 1 of 1"],
     )
     .await;
     press(cx, &["cmd-s"]);

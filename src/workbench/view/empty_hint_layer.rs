@@ -24,7 +24,7 @@ impl Workbench {
                 .flex_shrink_0()
                 .cursor_pointer()
                 .text_color(rgb(blue))
-                .hover(|link| link.underline())
+                .link(title, cx)
                 // The editor would take the click otherwise.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(title)

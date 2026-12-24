@@ -2,7 +2,9 @@
 //! notices, and the controls in the list.
 use super::{commands as ids, *};
 use crate::theme::Marks as _;
-use gpui::{AnyElement, Stateful, WeakEntity};
+use crate::workbench::locale::NativeMenu;
+use crate::workbench::view::roles::Spoken;
+use gpui::{AnyElement, Role, Stateful, WeakEntity};
 
 pub(super) const PREVIOUS: char = '\u{eaa1}';
 pub(super) const NEXT: char = '\u{ea9a}';
@@ -29,6 +31,7 @@ pub(super) fn button(
     let title = title.into();
     row()
         .id(id)
+        .named(Role::Button, title.clone())
         .size(px(size))
         .flex_shrink_0()
         .justify_center()
@@ -52,6 +55,7 @@ pub(super) fn link(
 ) -> Stateful<Div> {
     row()
         .id(id)
+        .named(Role::Button, label)
         .h(px(22.))
         .px(px(6.))
         .flex_shrink_0()
@@ -547,6 +551,7 @@ pub(super) fn moved(
                 .cursor_pointer()
                 .text_size(px(12.))
                 .text_color(rgb(colors.link))
+                .named(Role::Link, label.clone())
                 .hover(|s| s.underline())
                 .child(label)
                 .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())

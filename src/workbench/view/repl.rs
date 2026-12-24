@@ -143,6 +143,7 @@ impl Workbench {
         .size_full();
         let frame = div()
             .id("debug-console")
+            .named(Role::Group, "Debug Console")
             .track_focus(&self.repl.lines_focus)
             .flex_1()
             .min_h_0()

@@ -36,6 +36,25 @@ fn changed(snippet: &Snippet, cx: &App) -> StyledText {
         .with_highlights(parts.collect::<Vec<_>>())
 }
 
+/// "a.b, removed b, inserted c"
+fn snippet_words(snippet: &Snippet) -> String {
+    let Snippet {
+        prefix,
+        removed,
+        inserted,
+        suffix,
+    } = snippet;
+    let part = |name: &str, text: &str| match text.trim() {
+        "" => String::new(),
+        text => format!("{name} {text}"),
+    };
+    roles::words([
+        format!("{prefix}{inserted}{suffix}"),
+        part("removed", removed),
+        part("inserted", inserted),
+    ])
+}
+
 /// A button beside the one that most people want.
 fn secondary_button(id: &'static str, text: &'static str, cx: &App) -> Stateful<Div> {
     let colors = theme::palette(cx);
@@ -44,6 +63,7 @@ fn secondary_button(id: &'static str, text: &'static str, cx: &App) -> Stateful<
     let hover = color("button.secondaryHoverBackground", 0x323637ff, 0xffffffff);
     row()
         .id(id)
+        .named(Role::Button, text)
         .h(px(26.))
         .px(px(10.))
         .text_size(px(12.))
@@ -65,13 +85,14 @@ impl Workbench {
         let panel = col().size_full();
         let Some(live) = &view.live else {
             let text = "Invoke a code action, like rename, to see a preview of its changes here.";
-            return panel.id("refactor-preview").track_focus(&view.focus).child(
+            let panel = (panel.id("refactor-preview")).named(Role::Group, "Refactor Preview");
+            return panel.track_focus(&view.focus).child(
                 div()
                     .px(px(20.))
                     .py(px(10.))
                     .text_size(px(12.))
                     .text_color(rgb(colors.text))
-                    .child(text),
+                    .child(gpui::text!(text)),
             );
         };
         let generation = live.generation;
@@ -117,7 +138,9 @@ impl Workbench {
         let body = body.on_children_prepainted(cx.processor(|app, bounds, _, _| {
             app.refactor.bounds = bounds;
         }));
-        body.id("refactor-preview").track_focus(&view.focus)
+        body.id("refactor-preview")
+            .rows("Refactor Preview", live.rows.len())
+            .track_focus(&view.focus)
     }
 
     /// The button that changes the groups, if there is more than one type.
@@ -154,6 +177,8 @@ impl Workbench {
         let generation = live.generation;
         let row = live.rows[i];
         let line = list_row(i, live.at() == Some(i), colors)
+            .branch(live.depth(row), live.is_open(row))
+            .follows(live.at() == Some(i), self)
             .pl(px(8. + 16. * live.depth(row) as f32))
             .child(match live.is_open(row) {
                 Some(open) => {
@@ -189,15 +214,12 @@ impl Workbench {
                     Some(text) if !text.is_empty() => format!("{label} - {text}"),
                     _ => label.to_owned(),
                 };
+                let snippet = live.model.snippet(file, ix);
                 let line = line
+                    .says(roles::words([&*snippet_words(&snippet), &tooltip]))
                     .child(self.refactor_check(live, i, cx))
                     .children(self.refactor_icon(live, ix, colors))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(changed(&live.model.snippet(file, ix), cx)),
-                    );
+                    .child(div().min_w_0().truncate().child(changed(&snippet, cx)));
                 (line, tooltip)
             }
         };
@@ -224,6 +246,11 @@ impl Workbench {
         let count = usize::from(checked);
         replace_review::check(count, 1, theme::palette(cx))
             .id(("refactor-check", i))
+            .named(Role::CheckBox, "Include")
+            .aria_toggled(match checked {
+                true => gpui::accesskit::Toggled::True,
+                false => gpui::accesskit::Toggled::False,
+            })
             .on_click(cx.listener(move |app, _, _, cx| {
                 cx.stop_propagation();
                 let live = app.refactor.live.as_ref();
@@ -260,14 +287,11 @@ impl Workbench {
                 colors.text,
             )
         });
+        let title = Model::title(&category.label);
         let line = line
+            .says(roles::words([title, &description]))
             .children(glyph.or(plain))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .child(Model::title(&category.label).to_owned()),
-            )
+            .child(div().min_w_0().truncate().child(title.to_owned()))
             .child(
                 div()
                     .min_w_0()
@@ -313,7 +337,9 @@ impl Workbench {
             }
         };
         let path = file.place.path.clone().unwrap_or_default();
+        let place = folder.as_deref().unwrap_or_default();
         let line = line
+            .says(roles::words([&*title, details, place]))
             .child(self.file_icons.file(&path, document::language(&path), cx))
             .child(
                 div()

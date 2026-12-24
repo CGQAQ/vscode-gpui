@@ -86,6 +86,7 @@ impl Workbench {
         let editor = bulb.editor.clone();
         let element = row()
             .id("lightbulb")
+            .named(Role::Button, title.clone())
             .size_full()
             .justify_center()
             .occlude()

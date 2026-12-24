@@ -23,6 +23,8 @@ const toggles = new Set([
     'notification', 'comments', 'debug', 'sourceControl', 'find', 'emptyEditorHint'].map(name => 'accessibility.verbosity.' + name),
   'accessibility.accessibleView.closeOnKeyPress', 'accessibility.hideAccessibleView',
   'accessibility.replEditor.readLastExecutionOutput',
+  'accessibility.dimUnfocused.enabled', 'accessibility.underlineLinks', 'accessibility.windowTitleOptimized',
+  'accessibility.debugWatchVariableAnnouncements',
   'terminal.integrated.accessibleViewFocusOnCommandExecution', 'editor.screenReaderAnnounceInlineSuggestion',
   'editor.stickyTabStops', 'editor.tabFocusMode', 'editor.trimAutoWhitespace', 'editor.trimWhitespaceOnDelete',
   'editor.linkedEditing', 'editor.renameOnType',
@@ -165,7 +167,7 @@ const toggles = new Set([
   'breadcrumbs.showOperators', 'breadcrumbs.showTypeParameters',
 ]);
 const ranges = new Map([
-  ['accessibility.signalOptions.volume', [0, 100]], ['editor.multiCursorLimit', [1, 100000]], ['editor.selectionHighlightMaxLength', [0, 2147483647]],
+  ['accessibility.signalOptions.volume', [0, 100]], ['accessibility.dimUnfocused.opacity', [0.2, 1]], ['editor.multiCursorLimit', [1, 100000]], ['editor.selectionHighlightMaxLength', [0, 2147483647]],
   ['editor.lineNumbersMinChars', [1, 300]], ['editor.cursorHeight', [0, 100]],
   ['editor.cursorSurroundingLines', [0, 1000]], ['editor.padding.top', [0, 1000]], ['editor.padding.bottom', [0, 1000]],
   ['editor.scrollbar.verticalScrollbarSize', [0, 1000]], ['editor.scrollbar.horizontalScrollbarSize', [0, 1000]],
@@ -421,7 +423,8 @@ function safeSetting(key, value) {
   if (toggles.has(key)) return typeof value === 'boolean';
   if (variants.has(key)) return variants.get(key).includes(value);
   const range = ranges.get(key);
-  return !!range && Number.isInteger(value) && value >= range[0] && value <= range[1];
+  const fits = Number.isInteger(value) || key === 'accessibility.dimUnfocused.opacity' && Number.isFinite(value);
+  return !!range && fits && value >= range[0] && value <= range[1];
 }
 
 // setKeysForSync is permission to offer a choice, not permission to transfer

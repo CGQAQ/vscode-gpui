@@ -18,6 +18,14 @@ fn dim(text: impl Into<SharedString>, colors: theme::Palette) -> Div {
         .child(text.into())
 }
 
+fn replies(thread: &Thread) -> String {
+    match thread.comments.len() {
+        0 | 1 => String::new(),
+        2 => "1 reply".into(),
+        count => format!("{} replies", count - 1),
+    }
+}
+
 impl Workbench {
     pub(super) fn comment_time(&self, stamp: Option<&str>) -> Option<String> {
         let time = stamp?.parse::<jiff::Timestamp>().ok()?.as_second();
@@ -36,6 +44,7 @@ impl Workbench {
         let count = list.rows.len();
         let mut body = col()
             .id("comments-panel")
+            .rows("Comments", count)
             .size_full()
             .track_focus(&self.comments.focus);
         if list.total == 0 {
@@ -43,7 +52,7 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .text_color(rgb(colors.dim))
-                .child("There are no comments in this workspace yet.");
+                .child(gpui::text!("There are no comments in this workspace yet."));
         }
         body = body.child(self.comment_filters(cx));
         if count == 0 {
@@ -53,13 +62,13 @@ impl Workbench {
                     .gap(px(8.))
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim))
-                    .child("No comments match the filter.")
+                    .child(gpui::text!("No comments match the filter."))
                     .child(
                         div()
                             .id("clear-comment-filters")
                             .text_color(rgb(colors.link))
                             .cursor_pointer()
-                            .hover(|s| s.underline())
+                            .link("Clear Filters", cx)
                             .child("Clear Filters")
                             .on_click(
                                 cx.listener(|app, _, w, cx| app.clear_comment_filters(w, cx)),
@@ -138,7 +147,9 @@ impl Workbench {
         let line = comments.list.rows.get(ix)?;
         let pick = line.pick();
         let selected = comments.list.selected.as_ref() == Some(&pick);
-        let row = list_row(ix, selected, colors);
+        // The replies belong to the row above them, which says their number.
+        let here = selected && !matches!(line, Row::Replies(_));
+        let row = list_row(ix, selected, colors).follows(here, self);
         let row = match line {
             Row::File { first, open, .. } => {
                 self.comment_file((row, ix), comments.thread(*first)?, *open, cx)
@@ -147,16 +158,17 @@ impl Workbench {
             Row::Replies(key) => {
                 let thread = comments.thread(*key)?;
                 let last = thread.comments.last()?;
-                let count = thread.comments.len() - 1;
-                let noun = if count == 1 { "reply" } else { "replies" };
+                let count = replies(thread);
+                let last_one = format!("Last reply from {}", last.author);
+                let time = self.comment_time(last.timestamp.as_deref());
+                let when = time.as_deref().unwrap_or_default();
                 row.pl(px(46.))
+                    .says(roles::words([&*count, &*last_one, when]))
+                    .branch(2, None)
                     .child(icon(&INDENT, 14., colors.dim))
-                    .child(dim(format!("{count} {noun}"), colors).flex_shrink_0())
-                    .child(dim(format!("Last reply from {}", last.author), colors))
-                    .children(
-                        self.comment_time(last.timestamp.as_deref())
-                            .map(|time| dim(format!("· {time}"), colors).flex_shrink_0()),
-                    )
+                    .child(dim(count, colors).flex_shrink_0())
+                    .child(dim(last_one, colors))
+                    .children(time.map(|time| dim(format!("· {time}"), colors).flex_shrink_0()))
             }
         };
         Some(row.on_click(cx.listener(move |app, event, w, cx| {
@@ -189,8 +201,11 @@ impl Workbench {
             icons::CHEVRON_RIGHT
         };
         let arrow = icon(glyph, 16., colors.text);
+        let place = folder.as_deref().unwrap_or_default();
         let row = row
             .pl(px(8.))
+            .says(roles::words([&*name, place, &*thread.owner]))
+            .branch(0, Some(open))
             .child(self.fold_mark((List::Comments, ix), arrow, cx))
             .child(self.file_icons.file(&path, document::language(&path), cx))
             .child(div().min_w_0().truncate().child(name))
@@ -229,6 +244,20 @@ impl Workbench {
             (a, b) if a == b => format!("[Ln {a}]"),
             (a, b) => format!("[Ln {a}-{b}]"),
         });
+        let time = self.comment_time(note.timestamp.as_deref());
+        let place = thread.range.map(|r| match (r[0] + 1, r[2] + 1) {
+            (a, b) if a == b => format!("line {a}"),
+            (a, b) => format!("lines {a} to {b}"),
+        });
+        let spoken = roles::words([
+            &*format!("Comment by {}", note.author),
+            text,
+            place.as_deref().unwrap_or_default(),
+            time.as_deref().unwrap_or_default(),
+            state,
+            if thread.outdated { "Outdated" } else { "" },
+            &*replies(thread),
+        ]);
         let start: String = note.body.chars().take(500).collect();
         let tip = [state, &start]
             .into_iter()
@@ -237,6 +266,8 @@ impl Workbench {
             .join("\n");
         let row = row
             .pl(px(28.))
+            .says(spoken)
+            .branch(1, None)
             .child(icon(glyph, 16., theme::tint(cx, key, usual, usual)))
             .child(
                 div()
@@ -246,10 +277,7 @@ impl Workbench {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(note.author.clone()),
             )
-            .children(
-                self.comment_time(note.timestamp.as_deref())
-                    .map(|time| dim(time, colors).flex_shrink_0()),
-            )
+            .children(time.map(|time| dim(time, colors).flex_shrink_0()))
             .child(if thread.outdated {
                 (dim("Outdated", colors).flex_shrink_0())
                     .px(px(4.))

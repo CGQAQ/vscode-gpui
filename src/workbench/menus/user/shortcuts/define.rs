@@ -1,6 +1,7 @@
 //! Records a shortcut over keybindings.json and writes a rule for it.
 use super::*;
-use gpui::{Div, div, px, rgb};
+use crate::workbench::view::roles::Spoken;
+use gpui::{Div, Role, div, px, rgb};
 
 pub(in crate::workbench) const DEFINE: &str = "editor.action.defineKeybinding";
 
@@ -143,6 +144,7 @@ impl Workbench {
                 layer.right(px(28.)).bottom(px(18.)).child(
                     div()
                         .id("define-keybinding")
+                        .named(Role::Button, title.clone())
                         .occlude()
                         .cursor_pointer()
                         .px(px(12.))
@@ -170,6 +172,8 @@ impl Workbench {
         Some(
             layer.inset_0().items_center().justify_center().child(
                 div()
+                    .id("define-keys")
+                    .named(Role::Dialog, "Press the keys, then Enter")
                     .track_focus(&define.focus)
                     .occlude()
                     .w(px(422.))

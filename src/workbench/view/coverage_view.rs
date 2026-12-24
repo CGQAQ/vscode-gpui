@@ -128,6 +128,8 @@ impl Workbench {
             .child(
                 row()
                     .id("coverage-heading")
+                    .named(Role::Button, "Test Coverage")
+                    .aria_expanded(!closed)
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -180,22 +182,22 @@ impl Workbench {
                     div()
                         .px(px(10.))
                         .text_color(rgb(colors.dim))
-                        .child("No matching files."),
+                        .child(gpui::text!("No matching files.")),
                 )
             })
             .when_some(self.coverage.message.clone(), |body, msg| {
                 body.child(
-                    div()
+                    roles::said(msg)
                         .px(px(10.))
                         .truncate()
                         .text_size(px(12.))
-                        .text_color(rgb(colors.dim))
-                        .child(msg),
+                        .text_color(rgb(colors.dim)),
                 )
             })
             .child(
                 div()
                     .id("coverage-list")
+                    .rows("Test Coverage", self.coverage.tree.rows.len())
                     .flex_1()
                     .min_h_0()
                     .when_some(self.coverage.focus.as_ref(), |s, focus| {
@@ -240,6 +242,7 @@ impl Workbench {
                 .child(
                     div()
                         .id("coverage-selected-test")
+                        .named(Role::Button, title.clone())
                         .min_w_0()
                         .flex_1()
                         .truncate()
@@ -312,6 +315,9 @@ impl Workbench {
         if let Some(sums) = sums {
             tip.extend(sums.lines());
         }
+        let more = tip.iter().skip(1).map(String::as_str);
+        let task = detail.as_deref().unwrap_or_default();
+        let spoken = roles::words([&**label, task].into_iter().chain(more));
         let tip = tip.join("\n");
         let note = matches!(kind, Kind::Note);
         let chevron = div()
@@ -336,6 +342,9 @@ impl Workbench {
                 }))
             });
         let row = list_row(ix, selected, colors)
+            .says(spoken)
+            .branch(*depth, *open)
+            .follows(selected, self)
             .pl(px(4. + 12. * *depth as f32))
             .gap(px(4.))
             .child(chevron)
@@ -437,6 +446,7 @@ impl Workbench {
         let action = |id: &'static str, glyph: char, text: String, cx: &mut Context<Self>| {
             row()
                 .id(id)
+                .named(Role::Button, text.clone())
                 .h(px(22.))
                 .px(px(5.))
                 .gap(px(4.))
@@ -479,6 +489,7 @@ impl Workbench {
                 .child(
                     div()
                         .id("coverage-of-file")
+                        .named(Role::Paragraph, sums.lines().join(", "))
                         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
                         .child(self.kinds_of_coverage(&sums, cx)),
@@ -494,6 +505,7 @@ impl Workbench {
                 .children(tests.map(|tests| {
                     row()
                         .id(coverage::FILTER_EDITOR)
+                        .named(Role::Button, tests.clone())
                         .h(px(22.))
                         .px(px(5.))
                         .gap(px(4.))

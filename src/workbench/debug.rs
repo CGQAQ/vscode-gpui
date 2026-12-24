@@ -716,6 +716,9 @@ impl Workbench {
                 self.refresh_watches();
             }
             Update::Watch { context, item } => {
+                if self.debug.context.as_ref() == Some(&context) {
+                    self.watched(&item, cx);
+                }
                 self.debug.accept_watch(context, item);
                 return self.reopen_values();
             }

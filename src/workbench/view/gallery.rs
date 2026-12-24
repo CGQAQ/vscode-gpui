@@ -19,13 +19,12 @@ pub(super) fn downloads(count: u64) -> String {
 }
 
 /// A line below a title or instead of rows.
-fn hint(text: impl Into<SharedString>, colors: theme::Palette) -> Div {
-    div()
+fn hint(text: impl Into<SharedString>, colors: theme::Palette) -> Stateful<Div> {
+    roles::said(text)
         .px(px(12.))
         .pb(px(4.))
         .text_size(px(11.))
         .text_color(rgb(colors.dim))
-        .child(text.into())
 }
 
 impl Workbench {
@@ -33,7 +32,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let mut view = col().flex_1().min_h_0().text_size(px(12.));
         if self.disable_extensions {
-            return view.px(px(14.)).child("Extensions are disabled. Reopen without --disable-extensions to load or install extensions.");
+            return view.px(px(14.)).child(gpui::text!("Extensions are disabled. Reopen without --disable-extensions to load or install extensions."));
         }
 
         if self.gallery.review_profile || self.gallery.profile.name().is_some() {
@@ -50,6 +49,7 @@ impl Workbench {
                     .truncate()
                     .cursor_pointer()
                     .text_color(rgb(colors.link))
+                    .link(label.clone(), cx)
                     .child(label)
                     .on_click(cx.listener(|app, _, w, cx| app.choose_extension_profile(w, cx))),
             );
@@ -85,12 +85,11 @@ impl Workbench {
         );
         if let Some(id) = &self.gallery.installing {
             view = view.child(
-                div()
+                roles::said(format!("Checking {id}…"))
                     .px(px(12.))
                     .py(px(4.))
                     .truncate()
-                    .text_color(rgb(colors.link))
-                    .child(format!("Checking {id}…")),
+                    .text_color(rgb(colors.link)),
             );
         }
         if self.gallery.asked.is_plain() && !self.trust.trusted {
@@ -127,6 +126,8 @@ impl Workbench {
                         Some(
                             row()
                                 .id(ix)
+                                .named(Role::ListBoxOption, name.clone())
+                                .aria_selected(ix == suggest.selected)
                                 .h(px(ROW))
                                 .px(px(8.))
                                 .w_full()
@@ -174,6 +175,7 @@ impl Workbench {
             choices = choices.child(
                 row()
                     .id(name)
+                    .named(Role::Button, roles::words([name, title]))
                     .h(px(24.))
                     .gap(px(8.))
                     .cursor_pointer()
@@ -204,7 +206,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let updates = &self.gallery.updates;
         if updates.checking {
-            return hint("Checking for updates…", colors);
+            return div().child(hint("Checking for updates…", colors));
         }
         let link = div()
             .id("check-extension-updates")
@@ -212,7 +214,7 @@ impl Workbench {
             .pb(px(6.))
             .cursor_pointer()
             .text_color(rgb(colors.link))
-            .hover(|s| s.underline())
+            .link("Check for Updates", cx)
             .child("Check for Updates")
             .tooltip(|w, cx| {
                 Tooltip::new("Send the IDs of installed extensions to Open VSX").build(w, cx)

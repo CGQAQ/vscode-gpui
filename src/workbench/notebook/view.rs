@@ -1,7 +1,7 @@
 use super::*;
 use crate::workbench::view::{
     control_layer, cursor_layer, guide_layer, hover_card, lines, notebook_button, pointer,
-    selection_layer,
+    roles::Spoken, selection_layer,
 };
 use gpui::{Div, Stateful, div, px, rgb};
 use gpui_kit::component::{
@@ -415,6 +415,9 @@ impl Notebook {
                 let (copy, cut) = (run("notebook.cell.copy"), run("notebook.cell.cut"));
                 let (paste, all) = (run("notebook.cell.paste"), run(keys::ALL));
                 div()
+                    .id("notebook-list")
+                    .rows("Notebook", self.cells.len())
+                    .reads(self.current_cell(cx))
                     .key_context("NotebookList")
                     .track_focus(list)
                     .on_action(cx.listener(move |app, _: &input::Undo, w, cx| undo(app, w, cx)))
@@ -534,6 +537,7 @@ impl Notebook {
                 .child(pointer::before(&app.pointer, &cell.editor, mouse))
                 .child(
                     Editor::new(&cell.editor)
+                        .aria_label(self.name_of(cell))
                         .readonly(self.is_past(cell))
                         .context_menu(move |menu, _, cx| {
                             owner

@@ -72,6 +72,14 @@ fn letter_at(label: &str) -> usize {
     }
 }
 
+fn row_words(item: &OwnedMenuItem, enabled: bool, checked: bool) -> String {
+    roles::words([
+        label(item),
+        if checked { "checked" } else { "" },
+        if enabled { "" } else { "unavailable" },
+    ])
+}
+
 fn starts(label: &str, letter: char) -> bool {
     label[letter_at(label)..]
         .chars()
@@ -127,6 +135,13 @@ impl Trail {
         self.levels.push(None);
         let first = step(self.deepest(menus), None, false, |_| true);
         *self.levels.last_mut().expect("open level") = first;
+    }
+
+    /// The level and the row that the keys have reached. There is none while
+    /// only a title is selected.
+    fn row(&self) -> Option<(usize, usize)> {
+        let mut rows = self.levels.iter().enumerate().rev();
+        rows.find_map(|(level, row)| Some((level, (*row)?)))
     }
 
     fn sideways(&mut self, menus: &[OwnedMenu], back: bool) {
@@ -601,7 +616,7 @@ impl Workbench {
         (enabled, checked)
     }
 
-    pub(super) fn menu_bar(&mut self, w: &Window, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn menu_bar(&mut self, w: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let width = f32::from(w.viewport_size().width);
         if self.menu_bar.mode != Mode::Compact {
             self.menu_bar.arrange(fitting(&self.menu_bar.menus, width));
@@ -617,6 +632,9 @@ impl Workbench {
             .collect::<Vec<_>>();
         Some(
             row()
+                .id("menu-bar")
+                .named(gpui::Role::MenuBar, "Menu Bar")
+                .reads(self.menu_current(w))
                 .flex_shrink_0()
                 .track_focus(&self.menu_bar.focus)
                 .key_context("MenuBar")
@@ -626,7 +644,11 @@ impl Workbench {
     }
 
     /// One button for all menus, at the top of the activity bar.
-    pub(super) fn compact_menu(&mut self, w: &Window, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn compact_menu(
+        &mut self,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         if self.menu_bar.menus.is_empty() || self.menu_bar.mode != Mode::Compact {
             return None;
         }
@@ -634,6 +656,9 @@ impl Workbench {
         let menus = self.menu_bar.shown.clone();
         Some(
             row()
+                .id("menu-bar")
+                .named(gpui::Role::MenuBar, "Menu Bar")
+                .reads(self.menu_current(w))
                 .h(px(35.))
                 .justify_center()
                 .track_focus(&self.menu_bar.focus)
@@ -641,6 +666,25 @@ impl Workbench {
                 .on_key_down(cx.listener(Self::menu_key))
                 .child(self.menu_top(0, menus.first()?, w, cx)),
         )
+    }
+
+    /// The row that the keys have reached. The rows are drawn above everything
+    /// else, so a screen reader finds them outside of the bar.
+    fn menu_current(&self, w: &Window) -> Option<roles::Current> {
+        if !self.reading.asked() {
+            return None;
+        }
+        let trail = self.menu_bar.trail.as_ref()?;
+        let (level, index) = trail.row()?;
+        let item = trail.items(&self.menu_bar.shown, level).get(index)?;
+        let (enabled, checked) = self.row_state(item, w);
+        Some(roles::Current {
+            role: gpui::Role::MenuItem,
+            name: row_words(item, enabled, checked),
+            index,
+            depth: level,
+            open: matches!(item, OwnedMenuItem::Submenu(_)).then_some(false),
+        })
     }
 
     fn menu_top(
@@ -679,6 +723,11 @@ impl Workbench {
             .text_size(px(13.))
             .role(gpui::Role::MenuItem)
             .aria_label(spoken)
+            .aria_expanded(open)
+            .follows(
+                trail.is_some_and(|trail| trail.menu == ix && trail.row().is_none()),
+                self,
+            )
             .when(selected, |s| {
                 s.bg(rgb(back)).text_color(rgb(ink)).outlined(colors)
             })
@@ -738,7 +787,7 @@ impl Workbench {
                         deferred(
                             gpui::anchored()
                                 .snap_to_window_with_margin(px(4.))
-                                .child(self.menu_level(&menu.items, 0, w, cx)),
+                                .child(self.menu_level(menu, 0, w, cx)),
                         )
                         .with_priority(2),
                     ),
@@ -748,7 +797,7 @@ impl Workbench {
 
     fn menu_level(
         &self,
-        items: &[OwnedMenuItem],
+        menu: &OwnedMenu,
         level: usize,
         w: &Window,
         cx: &mut Context<Self>,
@@ -765,7 +814,7 @@ impl Workbench {
         let mut offset = PAD;
         let mut opened = None;
         let mut rows = vec![];
-        for (ix, item) in items.iter().enumerate() {
+        for (ix, item) in menu.items.iter().enumerate() {
             if matches!(item, OwnedMenuItem::Separator) {
                 rows.push(
                     row()
@@ -804,7 +853,7 @@ impl Workbench {
                     .occlude()
                     .children(webview_cutout(cx))
                     .p(px(PAD))
-                    .role(gpui::Role::Menu)
+                    .named(Role::Menu, menu.name.clone())
                     .bg(rgb(back))
                     .border_1()
                     .border_color(rgb(border.unwrap_or(colors.input_border)))
@@ -824,11 +873,24 @@ impl Workbench {
                         .child(
                             gpui::anchored()
                                 .snap_to_window_with_margin(px(4.))
-                                .child(self.menu_level(&menu.items, level + 1, w, cx)),
+                                .child(self.menu_level(menu, level + 1, w, cx)),
                         ),
                 )
             })
             .into_any_element()
+    }
+
+    /// Whether an item can run, and whether it has a check mark.
+    fn row_state(&self, item: &OwnedMenuItem, w: &Window) -> (bool, bool) {
+        match item {
+            OwnedMenuItem::Action {
+                action, disabled, ..
+            } => {
+                let (enabled, checked) = self.menu_state(action.as_ref(), w);
+                (enabled && !disabled, checked)
+            }
+            _ => (selectable(item), false),
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -843,18 +905,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let colors = theme::palette(cx);
-        let (enabled, checked, keys) = match item {
-            OwnedMenuItem::Action {
-                action, disabled, ..
-            } => {
-                let (enabled, checked) = self.menu_state(action.as_ref(), w);
-                (
-                    enabled && !disabled,
-                    checked,
-                    self.menu_keys(action.as_ref(), w, cx),
-                )
-            }
-            _ => (selectable(item), false, String::new()),
+        let (enabled, checked) = self.row_state(item, w);
+        let keys = match item {
+            OwnedMenuItem::Action { action, .. } => self.menu_keys(action.as_ref(), w, cx),
+            _ => String::new(),
         };
         let nested = matches!(item, OwnedMenuItem::Submenu(_));
         let lit = selected && enabled;
@@ -875,7 +929,9 @@ impl Workbench {
             .rounded(px(3.))
             .whitespace_nowrap()
             .role(gpui::Role::MenuItem)
-            .aria_label(SharedString::from(label(item).to_owned()))
+            .aria_label(row_words(item, enabled, checked))
+            .when(!keys.is_empty(), |s| s.aria_keyshortcuts(keys.clone()))
+            .when(nested, |s| s.aria_expanded(selected))
             .text_color(rgb(color))
             .when(!enabled, |s| s.opacity(0.45))
             .when(lit, |s| s.bg(rgb(back)).outlined(colors))
@@ -1099,11 +1155,14 @@ mod tests {
         trail.sideways(&menus, false);
         assert_eq!((trail.menu, trail.levels.len()), (1, 0));
         trail.sideways(&menus, false);
+        assert_eq!(trail.row(), None);
         trail.enter(&menus);
         assert_eq!(trail.levels, [Some(0)]);
+        assert_eq!(trail.row(), Some((0, 0)));
         trail.levels = vec![Some(2)];
         trail.enter(&menus);
         assert_eq!(trail.levels, [Some(2), Some(0)]);
+        assert_eq!(trail.row(), Some((1, 0)));
         assert_eq!(label(trail.selected(&menus).unwrap()), "Theme");
         trail.sideways(&menus, true);
         assert_eq!((trail.menu, &trail.levels[..]), (1, &[Some(0)][..]));

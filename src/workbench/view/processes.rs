@@ -95,11 +95,21 @@ impl Workbench {
             megabytes(process.memory),
             id.to_string(),
         ];
+        let [load, memory, _] = &numbers;
+        let spoken = roles::words([
+            &*item.name,
+            &*format!("{load} percent"),
+            &*format!("{memory} megabytes"),
+            &*format!("process {id}"),
+        ]);
         let tip: SharedString = process.command.clone().into();
         let folds = item.open.is_some();
         Some(
             line(name, numbers)
                 .id(("process", u64::from(id)))
+                .named(Role::TreeItem, spoken)
+                .branch(item.depth, item.open)
+                .aria_selected(selected)
                 .cursor_pointer()
                 .when(selected, |s| s.bg(rgb(colors.selected)))
                 .when(!selected, |s| s.hover(move |s| s.bg(rgb(colors.hover))))

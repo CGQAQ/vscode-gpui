@@ -524,6 +524,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = accessible_view_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_SCREEN_READER_PROBE").is_some() {
+        let launch = screen_reader_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SIGNALS_PROBE").is_some() {
         let launch = signals_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2150,6 +2154,8 @@ mod saved_search_probe;
 mod saving_probe;
 #[path = "smoke/scm_graph.rs"]
 mod scm_graph;
+#[path = "smoke/screen_reader.rs"]
+mod screen_reader_probe;
 #[path = "smoke/scrolling.rs"]
 mod scrolling_probe;
 #[path = "smoke/search_editor_options.rs"]
@@ -3021,6 +3027,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_ACCESSIBLE_VIEW_PROBE").is_some() {
         accessible_view_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_SCREEN_READER_PROBE").is_some() {
+        screen_reader_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SIGNALS_PROBE").is_some() {

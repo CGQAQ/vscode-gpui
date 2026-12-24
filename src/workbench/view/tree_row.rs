@@ -125,6 +125,9 @@ impl Workbench {
                 }))
         });
         list_row(row, selected, colors)
+            .says(roles::tree_words(item))
+            .branch(item.depth as usize, item.branch.then_some(item.expanded))
+            .follows(marks.cursor == Some(row), self)
             .when(cursor, |s| s.border_1().border_color(rgb(colors.accent)))
             .pl(px(8. + 12. * item.depth as f32))
             .child(branch)

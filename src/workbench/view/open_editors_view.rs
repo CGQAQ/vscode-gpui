@@ -23,6 +23,10 @@ impl Workbench {
                 s.child(
                     label(format!("{unsaved} unsaved"))
                         .id("unsaved-editors")
+                        .named(
+                            Role::Button,
+                            format!("{unsaved} unsaved, Open Unsaved Editor"),
+                        )
                         .flex_shrink_0()
                         .px(px(6.))
                         .rounded(px(3.))
@@ -65,7 +69,8 @@ impl Workbench {
                 ))
             });
         let rows = self.open_editor_rows();
-        let height = self.open_editors_height(rows.len());
+        let rows_count = rows.len();
+        let height = self.open_editors_height(rows_count);
         let section = col()
             .flex_shrink_0()
             .max_h(relative(0.6))
@@ -102,6 +107,7 @@ impl Workbench {
                     app.sections.point(Section::OpenEditors, *hovered);
                     cx.notify();
                 }))
+                .rows("Open Editors", rows_count)
                 .track_focus(&state.focus),
         )
     }
@@ -124,7 +130,13 @@ impl Workbench {
             || self.open_editors.chosen.keys.contains(&key);
         let menu = key.clone();
         let clicked = key.clone();
+        let spoken = match row {
+            Row::Group(group) => roles::group_words(group),
+            Row::Editor { group, ix } => self.editor_words(group, ix),
+        };
         let base = list_row(index, selected, colors)
+            .says(spoken)
+            .follows(self.open_editors.selected.as_ref() == Some(&key), self)
             .group("open-editor")
             .relative()
             .h(px(ROW))
@@ -264,6 +276,7 @@ impl Workbench {
         let center = || row().absolute().inset_0().items_center().justify_center();
         div()
             .id("close-open-editor")
+            .named(Role::Button, if pinned { "Unpin" } else { "Close" })
             .relative()
             .size(px(20.))
             .flex_shrink_0()

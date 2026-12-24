@@ -8,13 +8,17 @@ use super::{
 use crate::{
     document::Stamp,
     theme,
-    workbench::{clipboard, locale::NativeMenu},
+    workbench::{
+        clipboard,
+        locale::NativeMenu,
+        view::roles::{Spoken as _, said, words},
+    },
 };
 use gpui::{
     App, Bounds, ClickEvent, ClipboardItem, ContentMask, Context, Div, EventEmitter, FocusHandle,
     Focusable, InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent,
-    MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollEvent, SharedString, Size, Styled,
-    Task, Window, canvas, div, point, prelude::*, px, rgb, rgba, size,
+    MouseUpEvent, ParentElement, Pixels, Point, Render, Role, ScrollEvent, SharedString, Size,
+    Styled, Task, Window, canvas, div, point, prelude::*, px, rgb, rgba, size,
 };
 use gpui_kit::{
     base::{Scrollbar, ScrollbarHandle},
@@ -549,6 +553,19 @@ impl Viewer {
         }
     }
 
+    /// "a.png, 40x30, 100%"
+    fn spoken(&self) -> String {
+        let path = self.source.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let size = self.size().map(|(w, h)| format!("{w}x{h}"));
+        let scale = size.is_some().then(|| self.scale().label());
+        words([
+            &*name,
+            size.as_deref().unwrap_or_default(),
+            scale.as_deref().unwrap_or_default(),
+        ])
+    }
+
     fn page(&self, trouble: Trouble, cx: &mut Context<Self>) -> Div {
         let open = cx.listener(|_, _, _, cx| {
             cx.stop_propagation();
@@ -701,6 +718,11 @@ impl Render for Viewer {
             .size_full()
             .overflow_hidden()
             .bg(rgb(colors.editor))
+            .role(match self.trouble {
+                Some(_) => Role::Group,
+                None => Role::Image,
+            })
+            .aria_label(self.spoken())
             .key_context("ImagePreview")
             .track_focus(&self.focus)
             .on_action(cx.listener(|viewer, _: &Copy, _, cx| viewer.copy(cx)));
@@ -738,13 +760,13 @@ pub fn message_page(
         .p(px(16.))
         .text_size(px(14.))
         .text_color(rgb(colors.text))
-        .child(div().max_w(px(450.)).text_center().child(text))
+        .child(said(text).max_w(px(450.)).text_center())
         .child(
             div()
                 .id("open-as-text")
                 .text_color(rgb(colors.link))
                 .cursor_pointer()
-                .hover(|s| s.underline())
+                .link("Open in Text Editor", cx)
                 .child("Open in Text Editor")
                 .on_click(open),
         )

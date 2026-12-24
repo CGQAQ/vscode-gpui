@@ -56,6 +56,7 @@ impl Workbench {
             let crumb = self.crumb(group, pane, (ix, part), title, more, cx);
             line = line.child(crumb.when(ix == 0, |s| s.ml(px(14.))));
         }
+        let current = self.crumb_current(pane, title);
         let line = line
             .children(more.unwrap_or_default())
             .when(pane.parts.is_empty(), |s| {
@@ -65,8 +66,10 @@ impl Workbench {
                 div()
                     .flex_shrink_0()
                     .w(px(10.))
+                    .id("crumbs-focus")
+                    .named(Role::Group, "Breadcrumbs")
                     .when(self.groups.focused() == group, |s| {
-                        s.track_focus(&self.crumbs.focus)
+                        s.reads(current).track_focus(&self.crumbs.focus)
                     }),
             )
             .children(self.title_bars().bar(Row::Crumbs, group, &pane.scroll, cx));
@@ -97,6 +100,7 @@ impl Workbench {
         Some(
             row()
                 .id(("editor-kind", group))
+                .named(Role::Button, hint.clone())
                 .flex_shrink_0()
                 .h(px(23.))
                 .pl(px(8.))
@@ -138,6 +142,51 @@ impl Workbench {
         )
     }
 
+    /// What the keys of the breadcrumbs are at: a row of the open list, or
+    /// else one of the parts.
+    fn crumb_current(&self, pane: &Pane, title: &str) -> Option<roles::Current> {
+        let row = |list: &List| {
+            let index = list.selected?;
+            let (name, depth, open) = match &list.rows {
+                Rows::Files { rows, .. } => {
+                    let row = rows.get(index)?;
+                    (name(&row.path), row.depth, row.open)
+                }
+                Rows::Symbols { rows, .. } => {
+                    let row = rows.get(index)?;
+                    let symbol = &pane.tree.item(row.item).symbol;
+                    let name = roles::words([&*symbol.name, symbol.kind_label()]);
+                    (name, row.depth, row.open)
+                }
+            };
+            Some(roles::Current {
+                role: gpui::Role::TreeItem,
+                name,
+                index,
+                depth,
+                open,
+            })
+        };
+        let part = || {
+            let index = self.crumbs.at?;
+            let name = match pane.parts.get(index)? {
+                Part::Folder { name, .. } => name.clone(),
+                Part::File(_) => title.to_owned(),
+                Part::Symbol(item) => pane.tree.item(*item).symbol.name.clone(),
+                Part::Symbols => "Symbols".to_owned(),
+            };
+            Some(roles::Current {
+                role: gpui::Role::TreeItem,
+                name,
+                index,
+                depth: 0,
+                open: None,
+            })
+        };
+        let list = self.crumbs.list.as_ref();
+        list.and_then(row).or_else(part)
+    }
+
     fn crumb(
         &self,
         group: usize,
@@ -169,6 +218,7 @@ impl Workbench {
         };
         row()
             .id(("crumb", ix))
+            .named(Role::Button, text.clone())
             .relative()
             .flex_shrink_0()
             .whitespace_nowrap()
@@ -209,6 +259,7 @@ impl Workbench {
                 gpui::anchored().snap_to_window_with_margin(px(4.)).child(
                     div()
                         .id("crumb-list")
+                        .rows("Breadcrumbs", list.len())
                         .occlude()
                         .children(webview_cutout(cx))
                         .mt(px(2.))
@@ -252,6 +303,7 @@ impl Workbench {
                     }))
             });
             list_row(index, list.selected == Some(index), colors)
+                .branch(depth, open)
                 .pl(px(8. + 12. * depth as f32))
                 .map(|s| match chevron {
                     Some(chevron) => s.child(chevron),
@@ -281,6 +333,7 @@ impl Workbench {
                     false => name(&row.path),
                 };
                 line(row.depth, row.open, cx)
+                    .says(title.clone())
                     .children(image)
                     .child(text(title))
             }
@@ -290,7 +343,9 @@ impl Workbench {
                 let symbol = &pane.tree.item(row.item).symbol;
                 let icons = self.settings.get("outline.icons", "") != false;
                 let glyph = symbol.glyph().unwrap_or(icons::INFO);
+                let detail = symbol.detail.as_deref().unwrap_or_default();
                 line(row.depth, row.open, cx)
+                    .says(roles::words([&*symbol.name, symbol.kind_label(), detail]))
                     .when(icons, |s| {
                         s.child(icon(glyph, 16., symbol.color(colors.sidebar_text, cx)))
                     })

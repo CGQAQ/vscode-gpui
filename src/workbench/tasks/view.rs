@@ -1,6 +1,7 @@
 use super::*;
+use crate::workbench::view::roles::Spoken;
 use gpui::{
-    ClipboardItem, Div, ListHorizontalSizingBehavior, Stateful, div, px, rgb, uniform_list,
+    ClipboardItem, Div, ListHorizontalSizingBehavior, Role, Stateful, div, px, rgb, uniform_list,
 };
 
 fn button(
@@ -11,6 +12,7 @@ fn button(
 ) -> Stateful<Div> {
     div()
         .id(id)
+        .named(Role::Button, label)
         .px(px(10.))
         .py(px(4.))
         .rounded(px(3.))
@@ -78,7 +80,9 @@ impl Workbench {
                         div()
                             .flex_1()
                             .text_color(rgb(colors.dim))
-                            .child("Choose a task from your workspace or a loaded extension."),
+                            .child(gpui::text!(
+                                "Choose a task from your workspace or a loaded extension."
+                            )),
                     )
                     .child(button(colors, "task-pick", "Run Task…", true).on_click(
                         cx.listener(|this, _, w, cx| this.task_command("runTask", w, cx)),

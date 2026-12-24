@@ -286,6 +286,8 @@ impl Terminal {
             }
             let button = div()
                 .id(action)
+                .role(gpui::Role::Button)
+                .aria_label(title)
                 .size(px(22.))
                 .flex_shrink_0()
                 .flex()

@@ -166,6 +166,7 @@ impl Workbench {
                     let selected = pane.frame.borrow().selected.min(headers.len() - 1);
                     let mut layer = div()
                         .id(("sticky", target))
+                        .named(Role::Group, "Sticky Scroll")
                         .track_focus(&pane.focus)
                         .relative()
                         .w(area.size.width)

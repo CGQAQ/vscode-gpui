@@ -3,10 +3,16 @@
 use super::*;
 use crate::{
     theme::{self, Palette},
-    workbench::{type_ahead::TypeAhead, view},
+    workbench::{
+        type_ahead::TypeAhead,
+        view::{
+            self,
+            roles::{Spoken, words},
+        },
+    },
 };
 use gpui::{
-    ClickEvent, FocusHandle, KeyDownEvent, ScrollStrategy, SharedString, Stateful, TextRun,
+    ClickEvent, FocusHandle, KeyDownEvent, Role, ScrollStrategy, SharedString, Stateful, TextRun,
     UniformListScrollHandle, uniform_list,
 };
 use gpui_kit::component::ActiveTheme;
@@ -460,6 +466,7 @@ impl Workbench {
             );
         div()
             .id("terminal-list")
+            .rows("Terminals", count)
             .key_context("TerminalTabs")
             .track_focus(&list.focus)
             .relative()
@@ -494,8 +501,13 @@ impl Workbench {
                     cx.processor(move |app, range: Range<usize>, w: &mut Window, cx| {
                         let focused = app.terminals.list.focus.is_focused(w);
                         let rows = rows(&app.terminals.layout);
+                        let first = range.start;
                         let rows = rows.get(range).unwrap_or_default().iter();
-                        rows.map(|(id, line)| app.terminal_row(*id, line, focused, cx))
+                        rows.enumerate()
+                            .map(|(ix, (id, line))| {
+                                app.terminal_row(*id, line, focused, cx)
+                                    .aria_position_in_set(first + ix)
+                            })
                             .collect()
                     }),
                 )
@@ -509,6 +521,18 @@ impl Workbench {
         let (name, icon) = pane.sign()?;
         let icon = self.product_icons.get(name, icon);
         Some(view::icon(icon, 14., colors.text))
+    }
+
+    /// "PowerShell, src, bell"
+    pub(super) fn terminal_words(&self, id: Id, line: &str) -> String {
+        let pane = &self.terminals.panes[&id];
+        let label = &pane.face.label;
+        words([
+            &*label.title,
+            &*label.detail,
+            if line.is_empty() { "" } else { "split" },
+            if pane.bell.is_some() { "bell" } else { "" },
+        ])
     }
 
     fn terminal_row(
@@ -530,6 +554,9 @@ impl Workbench {
         let sign = self.terminal_sign(pane, colors);
         let row = div()
             .id(("terminal-row", pane.terminal.entity_id().as_u64()))
+            .named(Role::TreeItem, self.terminal_words(id, line))
+            .aria_selected(active)
+            .follows(here, self)
             .group("terminal-row")
             .relative()
             .h(px(ROW))
@@ -682,6 +709,7 @@ impl Workbench {
         let tip = pane.tip(label.to_string());
         div()
             .id("terminal-active")
+            .named(Role::Button, self.terminal_words(id, ""))
             .flex()
             .items_center()
             .gap(px(5.))
@@ -730,6 +758,7 @@ impl Workbench {
             let active = self.terminals.layout.selected == Some(id);
             div()
                 .id(("terminal-tab", pane.terminal.entity_id().as_u64()))
+                .tab(self.terminal_words(id, line), active)
                 .rounded(px(3.))
                 .px(px(6.))
                 .py(px(3.))
@@ -764,6 +793,7 @@ impl Workbench {
         div().flex().min_w_0().child(
             div()
                 .id("terminal-tabs")
+                .named(Role::TabList, "Terminals")
                 .flex()
                 .gap(px(3.))
                 .overflow_x_scroll()

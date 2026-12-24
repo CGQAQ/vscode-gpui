@@ -27,6 +27,7 @@ impl Workbench {
         .track_scroll(&self.changes.scroll);
         div()
             .id("change-list")
+            .rows("Changes", self.changes.rows.len())
             .flex_1()
             .min_h_0()
             .key_context("ScmChanges")
@@ -59,7 +60,10 @@ impl Workbench {
             groups.find(|other| other.handle == group)
         });
         let selected = self.changes.selected.as_ref() == Some(&key);
-        let line = list_row(ix, selected, theme::palette(cx)).text_size(px(13.));
+        let line = list_row(ix, selected, theme::palette(cx))
+            .branch(found.depth, found.open)
+            .follows(selected, self)
+            .text_size(px(13.));
         let line = match &key {
             Key::Group(_) => {
                 if let (Some(target), Some(group)) = (&mut target, provided) {
@@ -167,7 +171,8 @@ impl Workbench {
     ) -> Stateful<Div> {
         let (title, count) = self.change_group(row.key.group());
         let shown = self.shows_actions(Some(&row.key));
-        line.pl(px(4.))
+        line.says(roles::words([&*title, &roles::counted(count, "change")]))
+            .pl(px(4.))
             .child(self.fold_mark((List::Changes, ix), self.chevron(row.open, cx), cx))
             .child(label(title.to_uppercase()))
             .child(spacer())
@@ -188,6 +193,7 @@ impl Workbench {
         let open = row.open == Some(true);
         let tip = path.to_string_lossy().into_owned();
         let line = line
+            .says(row.names.clone())
             .pl(px(4. + STEP * row.depth as f32))
             .child(self.fold_mark((List::Changes, ix), self.chevron(row.open, cx), cx))
             .children(self.file_icons.folder(path, false, open, cx))
@@ -206,6 +212,7 @@ impl Workbench {
         let path = &resource.path;
         let tip = resource.tooltip.clone();
         let tree = self.changes.is_tree();
+        let line = line.says(roles::words([&*resource.name, &resource.folder, &tip]));
         self.tip(line, (List::Changes, ix), tip, cx)
             .when(resource.faded, |s| s.opacity(0.65))
             .child(self.file_icons.file(path, document::language(path), cx))

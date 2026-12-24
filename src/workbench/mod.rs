@@ -123,6 +123,7 @@ mod projects;
 mod quick_access;
 pub mod quick_diff;
 mod quick_input;
+pub(crate) mod reading;
 mod readonly;
 pub(crate) use blame::age;
 pub(crate) use browsers::{keys as browser_keys, open_key as browser_open_key};
@@ -3614,6 +3615,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Terminal: Scroll to Accessible View Top",
         "",
     ),
+    (reading::CURSOR, "Announce Cursor Position", ""),
     (signals::SOUNDS, "Help: List Signal Sounds", ""),
     (signals::TEXTS, "Help: List Signal Announcements", ""),
     (
@@ -6053,6 +6055,7 @@ pub struct Workbench {
     sashes: view::sash::Sashes,
     signals: signals::Signals,
     accessible: accessible_view::State,
+    reading: reading::State,
     finders: finder::Finders,
     goto: goto::Goto,
     peek: Option<peek::Peek>,
@@ -6332,6 +6335,7 @@ impl Workbench {
             tab_focus: Default::default(),
             signals: Default::default(),
             accessible: Default::default(),
+            reading: Default::default(),
             finders: finder::Finders::new(cx),
             goto: Default::default(),
             peek: None,
@@ -7060,6 +7064,7 @@ impl Workbench {
             typing::OVERTYPE => self.toggle_overtype(cx),
             tab_focus::TOGGLE => self.toggle_tab_focus(cx),
             signals::TOGGLE_READER => self.toggle_reader(cx),
+            reading::CURSOR => self.announce_cursor(window, cx),
             signals::SOUNDS | signals::TEXTS => {
                 self.list_signals(cmd.0 == signals::SOUNDS, window, cx);
             }

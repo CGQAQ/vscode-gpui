@@ -15,12 +15,15 @@ impl Workbench {
             Pane::Variables => ("variable-list", "Variables"),
             Pane::Watch => ("watch-list", "Watch"),
         };
-        let rows = self.debug.value_rows(pane).into_iter().enumerate();
+        let rows = self.debug.value_rows(pane);
+        let count = rows.len();
+        let rows = rows.into_iter().enumerate();
         let rows: Vec<_> = rows
             .map(|(index, row)| self.value_row(pane, index, &row, cx))
             .collect();
         col()
             .id(id)
+            .rows(context, count)
             .w_full()
             .flex_shrink_0()
             .key_context(context)
@@ -94,6 +97,11 @@ impl Workbench {
         let menu = trail.clone();
         let mut line = row()
             .id(("variable", index))
+            .role(Role::TreeItem)
+            .says(roles::words([&*item.name, &item.value]))
+            .branch(trail.len() - 1, expands.then_some(*is_open))
+            .aria_position_in_set(index)
+            .follows(is_chosen, self)
             .group("debug-value")
             .relative()
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))

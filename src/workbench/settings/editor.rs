@@ -133,8 +133,9 @@ fn group_query(query: &str, group: &str) -> String {
 }
 
 /// Built-in settings that VS Code marks as important for accessibility.
-const ACCESSIBLE: [&str; 4] = [
+const ACCESSIBLE: [&str; 5] = [
     signals::READER,
+    reading::LABEL,
     "editor.screenReaderAnnounceInlineSuggestion",
     "window.zoomLevel",
     "window.zoomPerWindow",

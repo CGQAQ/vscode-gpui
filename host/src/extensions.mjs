@@ -755,6 +755,12 @@ export async function setup(workspace, roots, report) {
   defaults['accessibility.replEditor.readLastExecutionOutput'] = true;
   defaults['accessibility.replEditor.autoFocusReplExecution'] = 'input';
   defaults['accessibility.hideAccessibleView'] = false;
+  defaults['accessibility.dimUnfocused.enabled'] = false;
+  defaults['accessibility.dimUnfocused.opacity'] = 0.75;
+  defaults['accessibility.underlineLinks'] = false;
+  defaults['accessibility.windowTitleOptimized'] = true;
+  defaults['accessibility.debugWatchVariableAnnouncements'] = true;
+  defaults['editor.ariaLabel'] = '';
   defaults['terminal.integrated.accessibleViewPreserveCursorPosition'] = false;
   defaults['terminal.integrated.accessibleViewFocusOnCommandExecution'] = false;
   defaults['editor.screenReaderAnnounceInlineSuggestion'] = true;

@@ -84,6 +84,18 @@ fn scroll_with(handle: ScrollHandle) -> impl IntoElement {
     .size_full()
 }
 
+fn state_words(state: Option<State>) -> &'static str {
+    match state {
+        Some(State::Errored) => "errored",
+        Some(State::Failed) => "failed",
+        Some(State::Passed) => "passed",
+        Some(State::Queued) => "queued",
+        Some(State::Skipped) => "skipped",
+        Some(State::Running) => "running",
+        Some(State::Unset) | None => "",
+    }
+}
+
 impl Workbench {
     fn state_mark(&self, state: State, cx: &gpui::App) -> gpui::Svg {
         let colors = theme::palette(cx);
@@ -116,7 +128,9 @@ impl Workbench {
                 .size_full()
                 .justify_center()
                 .text_color(rgb(colors.dim))
-                .child("No test results yet. Run a test to see its output here.");
+                .child(gpui::text!(
+                    "No test results yet. Run a test to see its output here."
+                ));
         }
         let content = div()
             .min_w_0()
@@ -225,6 +239,10 @@ impl Workbench {
                         s.child(
                             div()
                                 .id("rest-of-message")
+                                .named(
+                                    Role::Button,
+                                    format!("{}. Open in Editor", more(screen.more)),
+                                )
                                 .px(px(16.))
                                 .pb(px(4.))
                                 .text_color(rgb(colors.link))
@@ -327,7 +345,9 @@ impl Workbench {
             .border_t_1()
             .border_color(rgb(colors.border))
             .when(known, |s| {
-                s.cursor_pointer()
+                s.named(Role::Button, frame.label.clone())
+                    .aria_expanded(frame.open)
+                    .cursor_pointer()
                     .on_click(cx.listener(move |app, _, _, cx| app.toggle_frame(spot, ix, cx)))
                     .child(icon(
                         if frame.open {
@@ -390,6 +410,8 @@ impl Workbench {
                     );
                     row()
                         .id(("frame-line", offset))
+                        .named(Role::ListItem, format!("{} {text}", line + 1))
+                        .aria_selected(own)
                         .h(px(CODE))
                         .w_full()
                         .flex_shrink_0()
@@ -433,6 +455,7 @@ impl Workbench {
         };
         div()
             .id(("test-results", spot as usize))
+            .rows("Test Results", tree.rows.len())
             .size_full()
             .track_focus(focus)
             .on_key_down(cx.listener(move |app, event: &gpui::KeyDownEvent, w, cx| {
@@ -516,6 +539,9 @@ impl Workbench {
         let menu_key = key.clone();
         Some(
             list_row(ix, selected, colors)
+                .says(roles::words([&*label, &description, state_words(state)]))
+                .branch(row.depth, row.open)
+                .follows(selected, self)
                 .group("result-row")
                 .pl(px(6. + 12. * row.depth as f32))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
@@ -770,6 +796,7 @@ impl Workbench {
         Some(
             col()
                 .id("test-peek")
+                .named(Role::Region, "Test Results")
                 .occlude()
                 .size_full()
                 .overflow_hidden()

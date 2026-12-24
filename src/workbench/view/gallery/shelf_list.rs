@@ -175,6 +175,14 @@ impl Workbench {
             Shelf::Outdated | Shelf::Deprecated => self.gallery.updates.checked || count > 0,
             _ => true,
         };
+        let detail = self.shelf_detail(shelf);
+        let number = if known {
+            count.to_string()
+        } else {
+            String::new()
+        };
+        let more = detail.as_deref().unwrap_or_default();
+        let spoken = roles::words([shelf.title(), more, &number]);
         row()
             .h(px(HEADER))
             .flex_shrink_0()
@@ -186,6 +194,8 @@ impl Workbench {
             .child(
                 row()
                     .id("shelf-heading")
+                    .named(Role::Button, spoken)
+                    .aria_expanded(open)
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -198,7 +208,7 @@ impl Workbench {
                     }))
                     .child(icon(arrow, 16., colors.sidebar_text))
                     .child(label(shelf.title().to_uppercase()).min_w_0().truncate())
-                    .children(self.shelf_detail(shelf).map(|detail| {
+                    .children(detail.map(|detail| {
                         div()
                             .ml(px(4.))
                             .truncate()
@@ -289,7 +299,7 @@ impl Workbench {
         notes: Vec<gpui::AnyElement>,
         footer: Option<Stateful<Div>>,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let state = &self.gallery.shelves;
         // Another search starts at the top again.
         let name = format!("{}-{}", shelf.id(), self.gallery.asked.text);
@@ -297,15 +307,20 @@ impl Workbench {
             SharedString::from(name),
             count,
             cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                let first = range.start;
                 let ids = app.shelf_ids(shelf);
                 let ids = ids.get(range).unwrap_or_default().iter();
-                ids.map(|id| app.shelf_row(shelf, id, cx)).collect()
+                let rows = ids.zip(first..);
+                rows.map(|(id, ix)| app.shelf_row(shelf, id, cx).aria_position_in_set(ix))
+                    .collect()
             }),
         )
         .track_scroll(state.scroll(shelf))
         .flex_1()
         .min_h_0();
         col()
+            .id("shelf-rows")
+            .rows(shelf.title(), count)
             .flex_1()
             .min_h_0()
             .track_focus(&state.focus(shelf).body)
@@ -336,7 +351,7 @@ impl Workbench {
                 } else if let Some(error) = &state.error {
                     vec![self.registry_error(error)]
                 } else if !state.loaded {
-                    let link = shelf_link("popular-load", "Show Popular Extensions", colors);
+                    let link = shelf_link("popular-load", "Show Popular Extensions", cx);
                     let link = link.on_click(cx.listener(|app, _, _, cx| {
                         app.load_popular(false, cx);
                     }));
@@ -399,11 +414,10 @@ impl Workbench {
             .gap(px(6.))
             .child(severity("error"))
             .child(
-                div()
+                roles::said(error.to_owned())
                     .flex_1()
                     .min_w_0()
-                    .line_clamp(5)
-                    .child(error.to_owned()),
+                    .line_clamp(5),
             )
             .into_any_element()
     }
@@ -427,7 +441,7 @@ impl Workbench {
             ("load", "Load Extension Directory…"),
             (installs::PROFILES, "Switch Extension Profile…"),
         ] {
-            let link = shelf_link(id, title, colors)
+            let link = shelf_link(id, title, cx)
                 .on_click(cx.listener(move |app, _, w, cx| app.command(&Cmd(id), w, cx)));
             notes.push(link.into_any_element());
         }
@@ -446,6 +460,7 @@ impl Workbench {
         more.then(|| {
             row()
                 .id("gallery-more")
+                .named(Role::Button, "Show More")
                 .h(px(FOOTER))
                 .flex_shrink_0()
                 .justify_center()
@@ -477,13 +492,13 @@ impl Workbench {
     }
 }
 
-fn shelf_link(id: &'static str, title: &'static str, colors: theme::Palette) -> Stateful<Div> {
+fn shelf_link(id: &'static str, title: &'static str, cx: &gpui::App) -> Stateful<Div> {
     div()
         .id(id)
         .px(px(12.))
         .py(px(2.))
         .cursor_pointer()
-        .text_color(rgb(colors.link))
-        .hover(|s| s.underline())
+        .text_color(rgb(theme::palette(cx).link))
+        .link(title, cx)
         .child(title)
 }

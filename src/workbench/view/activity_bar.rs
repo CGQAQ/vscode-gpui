@@ -53,6 +53,11 @@ impl Art<'_> {
 }
 
 impl Workbench {
+    /// The name of the view in the primary side bar.
+    pub(super) fn shown_title(&self, cx: &App) -> String {
+        self.container_look(&self.shown_container(), cx).title
+    }
+
     /// A container has a picture of its own. So does a view that was moved.
     pub(super) fn stack_look(&self, id: &str, cx: &App) -> Look<'_> {
         let layout = &self.view_locations;
@@ -210,6 +215,7 @@ impl Workbench {
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let Look { title, art, badge } = self.container_look(&container, cx);
+        let spoken = look_words(&title, badge);
         let active = self.sidebar_visible && container == self.shown_container();
         let tint = if active {
             colors.activity_text
@@ -276,6 +282,7 @@ impl Workbench {
         };
         let item = items
             .add(id, item, press, cx)
+            .tab(spoken, active)
             .hover(|s| s.text_color(rgb(colors.activity_text)))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
@@ -307,7 +314,11 @@ impl Workbench {
     }
 
     /// The icons at the top or at the bottom of the primary side bar.
-    pub(super) fn activity_row(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn activity_row(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         let containers = self.containers();
         if !self.activity_bar().inside() || self.hides_bar(containers.len()) {
             return None;
@@ -320,6 +331,8 @@ impl Workbench {
             .collect();
         let row = self
             .icon_row(Side::Primary, cx)
+            .id("activity-bar")
+            .named(Role::TabList, "Activity Bar")
             .map(|row| self.bar_keys(row, Side::Primary, cx))
             .child(
                 row()
@@ -359,12 +372,14 @@ impl Workbench {
                 Container::Views(id) => shown.as_ref() == Some(id),
             };
             let Look { title, art, badge } = self.container_look(&view, cx);
+            let spoken = look_words(&title, badge);
             let art = art.draw(16., if active { inks.active } else { inks.dim }, active);
             let id = self.container_id(&view);
             let place = bars::container_id(&view);
             let open = view.clone();
             let item = icon_tab(art, active, badge, &inks, colors)
                 .id(SharedString::from(format!("secondary-{id}")))
+                .tab(spoken, active)
                 .cursor_pointer()
                 .flex_shrink_0()
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
@@ -381,6 +396,7 @@ impl Workbench {
         }
         row()
             .id("secondary-icons")
+            .named(Role::TabList, "Secondary Side Bar Views")
             .h_full()
             .flex_1()
             .min_w_0()
@@ -492,11 +508,13 @@ impl Workbench {
         self.open_menu(about, menu, w, cx);
     }
 
-    pub(super) fn activities(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn activities(&mut self, window: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         self.mark_shown(window);
         let small = self.compact_icons();
         let rail = col()
+            .id("activity-bar")
+            .named(Role::TabList, "Activity Bar")
             .w(px(self.activity_width()))
             .flex_shrink_0()
             .relative()
@@ -547,6 +565,7 @@ impl Workbench {
         let add = |id: &'static str, item, hint: String, cx: &mut Context<Self>| {
             let press = run(move |app, w, cx| app.account_command(id, w, cx));
             (items.add(id, item, press, cx))
+                .says(hint.clone())
                 .hover(|s| s.text_color(rgb(colors.activity_text)))
                 .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())
@@ -594,6 +613,12 @@ impl Workbench {
             .children(self.bar_rest(Side::Primary, cx));
         (rail.child(views).children(people).child(manage)).children(items.finish())
     }
+}
+
+/// "Source Control, 3"
+fn look_words(title: &str, badge: Option<u64>) -> String {
+    let count = badge.map(|count| count.to_string());
+    roles::words([title, count.as_deref().unwrap_or_default()])
 }
 
 /// An icon in a row, with a line below the one that is shown.

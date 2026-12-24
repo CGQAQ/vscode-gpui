@@ -5,7 +5,7 @@ use crate::workbench::notices::{
     model::{self, Control, Level, Notice},
 };
 use gpui::{
-    Animation, AnimationExt, App, HighlightStyle, InteractiveText, Role, StyledText, TextRun, rgba,
+    Animation, AnimationExt, App, HighlightStyle, InteractiveText, StyledText, TextRun, rgba,
 };
 use gpui_kit::component::ActiveTheme as _;
 
@@ -118,7 +118,7 @@ fn button(id: u64, ix: usize, label: String, cx: &App) -> Stateful<Div> {
                 .text_color(usual("button.secondaryForeground", colors.text))
                 .hover(move |s| s.bg(hover)),
         })
-        .role(Role::Button)
+        .named(Role::Button, label.clone())
         .child(div().truncate().child(label))
 }
 
@@ -179,7 +179,7 @@ impl Workbench {
         Some(area.child(content))
     }
 
-    fn toasts(&self, width: f32, room: f32, w: &Window, cx: &mut Context<Self>) -> Div {
+    fn toasts(&self, width: f32, room: f32, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = Colors::of(cx);
         let border = theme::named_color(cx, "notificationToast.border", colors.back);
         let border = border.unwrap_or(theme::palette(cx).input_border);
@@ -192,6 +192,7 @@ impl Workbench {
         let toasts = toasts.into_iter().take(count).map(|notice| {
             let id = notice.id;
             self.notice(notice, width, &colors, w, cx)
+                .role(Role::Alert)
                 .rounded(px(4.))
                 .border_1()
                 .border_color(rgb(border))
@@ -210,12 +211,20 @@ impl Workbench {
         });
         let toasts: Vec<_> = toasts.collect();
         col()
+            .id("toasts")
+            .named(Role::Group, "Notifications")
             .gap(px(8.))
             .track_focus(&self.notices.focus)
             .children(toasts)
     }
 
-    fn notice_center(&self, width: f32, height: f32, w: &Window, cx: &mut Context<Self>) -> Div {
+    fn notice_center(
+        &self,
+        width: f32,
+        height: f32,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let colors = Colors::of(cx);
         let items = self.notices.list.items();
         let border = theme::named_color(cx, "notificationCenter.border", colors.back);
@@ -249,7 +258,7 @@ impl Workbench {
             .bg(rgb(colors.header))
             .text_color(rgb(colors.header_text))
             .capture_any_mouse_down(|_, w, _| w.prevent_default())
-            .child(div().flex_1().text_size(px(11.)).child(title))
+            .child(div().flex_1().text_size(px(11.)).child(gpui::text!(title)))
             .child(
                 tool(
                     "notices-clear",
@@ -286,10 +295,13 @@ impl Workbench {
         let rows: Vec<_> = (items.iter().enumerate())
             .map(|(ix, notice)| {
                 self.notice(notice, width - 2., &colors, w, cx)
+                    .aria_position_in_set(ix)
                     .when(ix < last, |s| s.border_b_1().border_color(rgb(colors.line)))
             })
             .collect();
         col()
+            .id("notification-center")
+            .named(Role::Group, "Notifications")
             .max_h(px(height))
             .overflow_hidden()
             .rounded(px(4.))
@@ -304,8 +316,8 @@ impl Workbench {
             .child(
                 col()
                     .id("notices")
-                    .role(Role::List)
-                    .aria_label("Notifications List")
+                    .named(Role::List, "Notifications List")
+                    .aria_size_of_set(items.len())
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
@@ -374,8 +386,8 @@ impl Workbench {
             .px(px(5.))
             .bg(rgb(colors.back))
             .text_color(rgb(colors.text))
-            .role(Role::ListItem)
-            .aria_label(spoken)
+            .named(Role::ListItem, spoken)
+            .follows(focused && control.is_none(), self)
             .child(main)
             .when(notice.expanded, |s| {
                 s.children(self.notice_details(notice, control, colors, cx))
@@ -464,9 +476,8 @@ impl Workbench {
             let button = tool_button(("notice-tool", id * 32 + ix as u64), title, cx)
                 .size(px(TOOL))
                 .relative()
-                .role(Role::Button)
-                .aria_label(title)
                 .child(icon(glyph, 16., colors.text))
+                .follows(control == Some(tool), self)
                 .when(control == Some(tool), |s| s.child(ring(colors.ring)))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
@@ -501,6 +512,7 @@ impl Workbench {
         let buttons: Vec<_> = (notice.buttons.iter().enumerate())
             .map(|(ix, own)| {
                 button(id, ix, own.label.clone(), cx)
+                    .follows(control == Some(Control::Button(ix)), self)
                     .when(control == Some(Control::Button(ix)), |s| {
                         // Beside the button, which may have the same color.
                         s.child(ring(colors.ring).inset(px(-4.)))

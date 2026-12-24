@@ -155,6 +155,7 @@ impl Workbench {
         let id = known.map_or(0, |known| known.details.id as usize);
         let close = row()
             .id("suggestion-details-close")
+            .named(Role::Button, "Close")
             .absolute()
             .top(px(6.))
             .right(px(2.))

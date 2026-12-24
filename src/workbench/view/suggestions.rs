@@ -52,6 +52,17 @@ fn symbol(kind: Option<u32>, text: u32) -> (char, &'static str, u32, u32) {
     (glyph, name, dark, light)
 }
 
+/// The same for a screen reader.
+pub(in crate::workbench) fn kind_words(kind: Option<u32>) -> &'static str {
+    match kind {
+        Some(16) => "enumerator member",
+        Some(22) => "color",
+        Some(24) => "type parameter",
+        Some(_) => symbol(kind, 0).1,
+        None => "",
+    }
+}
+
 const COLOR: u32 = 19;
 const FILE: u32 = 20;
 const FOLDER: u32 = 23;
@@ -338,6 +349,7 @@ impl Workbench {
             let title = key.map_or(title.to_owned(), |key| format!("{title} ({key})"));
             div()
                 .id(id)
+                .named(Role::Button, title.clone())
                 .cursor_pointer()
                 .hover(|s| s.underline())
                 .child(title)

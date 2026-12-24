@@ -391,6 +391,8 @@ impl Workbench {
                         "terminal-pane",
                         self.terminals.panes[&id].terminal.entity_id().as_u64(),
                     ))
+                    .role(gpui::Role::Group)
+                    .aria_label(self.terminal_words(id, ""))
                     .h_full()
                     .w(relative(slot.width))
                     .min_w_0()
@@ -403,6 +405,10 @@ impl Workbench {
                             this.show_bottom(Bottom::Terminal, w, cx);
                         }
                     }))
+                    .when_some(
+                        self.terminal_opacity(self.terminals.panes[&id].terminal.entity_id()),
+                        |s, left| s.opacity(left),
+                    )
                     .child(self.terminals.panes[&id].terminal.clone())
                     .children(self.terminal_wheel(cx).into_iter().flatten()),
             );

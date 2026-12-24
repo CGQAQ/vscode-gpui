@@ -228,6 +228,7 @@ impl Workbench {
         }));
         section
             .id(("search-editor", id))
+            .named(Role::Group, "Search Results")
             .key_context("SearchEditor")
             .track_focus(&page.focus)
     }
@@ -325,6 +326,13 @@ impl Workbench {
                 line.child(
                     row()
                         .id(("search-editor-hit", i))
+                        .named(
+                            Role::ListItem,
+                            roles::words([&*hit.text, &format!("line {}", hit.start.line + 1)]),
+                        )
+                        .aria_position_in_set(i)
+                        .aria_selected(page.selected == Some(i))
+                        .follows(page.selected == Some(i), self)
                         .size_full()
                         .gap(px(10.))
                         .cursor_pointer()

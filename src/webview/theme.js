@@ -47,6 +47,7 @@
         }
         keys = Object.keys(vars);
         for (const key of keys) root.setProperty("--vscode-" + key, vars[key]);
+        root.setProperty("--text-link-decoration", current.links ? "underline" : "none");
         root.colorScheme = current.kind === "light" || current.kind === "hcLight" ? "light" : "dark";
         const body = document.body;
         if (!body) return;
@@ -72,6 +73,7 @@
         :where(body) { margin: 0; padding: 0 20px; color: var(--vscode-editor-foreground);
             background: var(--vscode-editor-background); font: var(--vscode-font-size) var(--vscode-font-family); }
         :where(a) { color: var(--vscode-textLink-foreground); }
+        :where(p > a) { text-decoration: var(--text-link-decoration); }
         :where(code, pre) { font-family: var(--vscode-editor-font-family); }
     `;
         document.head.prepend(style);

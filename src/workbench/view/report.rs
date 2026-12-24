@@ -94,6 +94,12 @@ impl Workbench {
             let check = &*icons::CHECK;
             row()
                 .id(part.title())
+                .named(Role::CheckBox, part.title())
+                .aria_toggled(if on {
+                    gpui::accesskit::Toggled::True
+                } else {
+                    gpui::accesskit::Toggled::False
+                })
                 .gap(px(8.))
                 .py(px(2.))
                 .cursor_pointer()

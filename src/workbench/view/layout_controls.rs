@@ -9,7 +9,7 @@ const EYE_CLOSED: char = '\u{eae7}';
 const DISCARD: char = '\u{eae2}';
 
 /// The editors, with the side bars that end where the panel starts.
-pub(super) fn beside([left, right]: [Option<Div>; 2], editors: Div) -> Div {
+pub(super) fn beside([left, right]: [Option<Stateful<Div>>; 2], editors: Div) -> Div {
     if left.is_none() && right.is_none() {
         return editors;
     }

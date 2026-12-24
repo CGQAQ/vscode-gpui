@@ -1,9 +1,12 @@
 //! The outputs of a cell, and what the menu of an output does.
 use super::*;
-use crate::workbench::view::tool_button;
+use crate::workbench::view::{
+    roles::{Spoken, said, words},
+    tool_button,
+};
 use base64::prelude::*;
 use gpui::{
-    Div, HighlightStyle, InteractiveText, MouseButton, Stateful, StyledText, UnderlineStyle,
+    Div, HighlightStyle, InteractiveText, MouseButton, Role, Stateful, StyledText, UnderlineStyle,
     combine_highlights, div, px, rgb,
 };
 use options::Options;
@@ -93,6 +96,17 @@ impl Place {
 }
 
 impl Part {
+    /// What a screen reader says before it reads the output.
+    fn spoken(&self, index: usize) -> String {
+        let kind = match &self.output {
+            Output::Error(..) => "error",
+            Output::Page(page) if !page.is_picture() => "web page",
+            _ if self.is_picture() => "picture",
+            _ => "",
+        };
+        words([&*format!("Output {}", index + 1), kind])
+    }
+
     fn is_picture(&self) -> bool {
         match &self.output {
             Output::Raster(_) => true,
@@ -151,11 +165,12 @@ fn link(id: SharedString, label: impl Into<SharedString>, cx: &App) -> Stateful<
     let link = div();
     #[cfg(feature = "smoke")]
     let link = link.relative().child(mark);
+    let label = label.into();
     link.id(id)
         .cursor_pointer()
         .text_color(rgb(crate::theme::palette(cx).link))
-        .hover(|s| s.underline())
-        .child(label.into())
+        .link(label.clone(), cx)
+        .child(label)
 }
 
 /// A link that opens all of an output in an editor.
@@ -230,7 +245,9 @@ fn lines(
     let (styles, current) = found(styles, place, face, cx);
     let text = StyledText::new(shown.text.clone()).with_highlights(styles);
     let mark = current.map(|at| marks_match(text.layout().clone(), at, face));
-    let text = if ranges.is_empty() {
+    // A text with links tells a screen reader about itself.
+    let plain = ranges.is_empty();
+    let text = if plain {
         text.into_any_element()
     } else {
         let (app, shown) = (cx.weak_entity(), shown.clone());
@@ -243,6 +260,9 @@ fn lines(
     };
     let lines = (face.printed.clone())
         .style(div().id(place.id("printed")))
+        .when(plain, |s| {
+            s.role(Role::Label).aria_value(shown.text.clone())
+        })
         .child(text)
         .children(mark);
     if face.options.wraps {
@@ -344,7 +364,7 @@ fn short_error(
     let font = face.printed.clone();
     let head = font.style(row()).flex_wrap().gap_x(px(12.));
     div()
-        .child(head.children(origin).child(header.clone()))
+        .child(head.children(origin).child(said(header.clone())))
         .child(row().py(px(4.)).text_size(px(12.)).child(details))
         .when(part.open, |column| {
             column.child(lines(&stack.shown(DETAILS), place, face, cx))
@@ -375,11 +395,14 @@ fn output(
         Output::Error(_, stack) => printed(stack, part, place, face, scrolls, cx),
         Output::Markdown(text) => {
             let (styles, current) = found(text.runs().to_vec(), place, face, cx);
-            let text = StyledText::new(text.text()).with_highlights(styles);
+            let shown = text.text();
+            let text = StyledText::new(shown.clone()).with_highlights(styles);
             let mark = current.map(|at| marks_match(text.layout().clone(), at, face));
-            (face.markup.clone().style(div()))
+            let markup = div().id(place.id("markup")).role(Role::Label);
+            let text = (face.markup.clone().style(markup.aria_value(shown)))
                 .child(text)
-                .children(mark)
+                .children(mark);
+            div().child(text)
         }
         Output::Raster(raster) => {
             let scale = ((face.width - MARGIN) / raster.width).clamp(0.01, 1.);
@@ -437,6 +460,7 @@ pub(super) fn area(cell: &Cell, face: &Face, cx: &mut Context<Workbench>) -> Div
         });
         div()
             .id(group.clone())
+            .named(Role::Group, part.spoken(index))
             .group(group)
             .relative()
             .pl(px(MARGIN))

@@ -1,6 +1,6 @@
 //! A bar of items that the keyboard can reach one by one.
 use super::*;
-use gpui::{Div, Stateful, div, px, rgb};
+use gpui::{Div, Role, Stateful, div, px, rgb};
 use std::{cell::RefCell, rc::Rc};
 
 pub(in crate::workbench) type Run =
@@ -102,7 +102,8 @@ impl Items<'_> {
         self.add_at(f64::INFINITY, id, item, run, cx)
     }
 
-    /// Items with a higher order come first, whenever they were added.
+    /// Items with a higher order come first, whenever they were added. Give
+    /// each a name, or a screen reader has nothing to read.
     pub fn add_at(
         &self,
         order: f64,
@@ -121,7 +122,14 @@ impl Items<'_> {
             id: id.clone(),
             run: run.clone(),
         });
+        let role = match run {
+            Some(_) => Role::Button,
+            // The name of a `Label` would be its value.
+            None => Role::Paragraph,
+        };
         item.id(id)
+            .role(role)
+            .when(ring.is_some(), |item| item.aria_active_descendant())
             .when_some(run, |item, run| {
                 item.cursor_pointer()
                     .on_click(cx.listener(move |app, _, w, cx| run(app, w, cx)))
@@ -129,7 +137,8 @@ impl Items<'_> {
             .when_some(ring, |item, color| item.relative().child(outline(color)))
     }
 
-    /// An item with its own click. `run` does the same for Enter.
+    /// An item with its own click. `run` does the same for Enter. It needs a
+    /// role and a name, too.
     pub fn known(
         &self,
         id: impl Into<SharedString>,
@@ -143,7 +152,8 @@ impl Items<'_> {
             id,
             run,
         });
-        item.when_some(ring, |item, color| item.relative().child(outline(color)))
+        item.when(ring.is_some(), |item| item.aria_active_descendant())
+            .when_some(ring, |item, color| item.relative().child(outline(color)))
     }
 
     /// Call this after the last item. The frame shows that the bar itself has

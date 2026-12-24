@@ -10,6 +10,8 @@ struct Row<'a> {
     about: &'a str,
     /// The publisher and the version, or why it doesn't run.
     state: String,
+    /// What is known about it if there is no button.
+    known: &'static str,
     /// The time that it took to start, or how many use it.
     corner: Option<(gpui::Svg, String)>,
     action: Option<gpui::AnyElement>,
@@ -43,21 +45,25 @@ impl Workbench {
         let installed = self.is_installed(id);
         let installing = self.gallery.installing.as_deref() == Some(id);
         let update = self.can_update(item);
-        let action = if ((installed || self.is_loaded(id)) && !update) || installing {
-            let text = if installing {
-                "Checking…"
-            } else if installed && self.disabled_reason(id).is_some() {
-                "Disabled"
-            } else if installed {
-                "Installed"
-            } else {
-                "Loaded"
-            };
+        let known = if installing {
+            "Checking…"
+        } else if update {
+            ""
+        } else if installed && self.disabled_reason(id).is_some() {
+            "Disabled"
+        } else if installed {
+            "Installed"
+        } else if self.is_loaded(id) {
+            "Loaded"
+        } else {
+            ""
+        };
+        let action = if !known.is_empty() {
             let text = div()
                 .flex_shrink_0()
                 .text_size(px(11.))
                 .text_color(rgb(colors.dim))
-                .child(text);
+                .child(known);
             text.into_any_element()
         } else {
             let listing = item.clone();
@@ -71,6 +77,7 @@ impl Workbench {
             name: &item.display_name,
             about: &item.description,
             state: format!("{publisher}  v{}", item.version),
+            known,
             corner: Some((icon(DOWNLOAD, 12., colors.dim), downloads(item.downloads))),
             action: Some(action),
             dim: false,
@@ -123,6 +130,7 @@ impl Workbench {
             name: info.map_or(id, |ext| &ext.name),
             about: info.map_or("", |ext| &ext.description),
             state,
+            known: "",
             corner,
             action,
             dim: off,
@@ -141,6 +149,7 @@ impl Workbench {
         let busy = self.gallery.installing.is_some();
         row()
             .id("row-button")
+            .named(Role::Button, title)
             .h(px(18.))
             .px(px(7.))
             .flex_shrink_0()
@@ -177,6 +186,9 @@ impl Workbench {
             .gap(px(10.))
             .overflow_hidden()
             .cursor_pointer()
+            .role(Role::TreeItem)
+            .aria_selected(chosen)
+            .follows(chosen, self)
             .when(chosen, |s| s.chosen(colors))
             .hover(|s| s.hovered(colors))
             .tooltip(Self::show_card(self.extension_card(shelf, id)))
@@ -223,6 +235,12 @@ impl Workbench {
             }));
         let small = || div().text_size(px(11.)).text_color(rgb(colors.dim));
         self.row_base(shelf, item.id, cx)
+            .says(roles::words([
+                item.name,
+                &item.state,
+                item.known,
+                item.about,
+            ]))
             .when(width >= 230., |s| {
                 s.child(
                     row()
@@ -280,6 +298,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let (publisher, name) = id.split_once('.').unwrap_or(("", id));
         self.row_base(shelf, id, cx)
+            .says(roles::words([name, publisher]))
             .child(icon(icons::EXTENSIONS, 22., colors.dim))
             .child(
                 col()

@@ -15,8 +15,8 @@ use crate::{
 };
 use gpui::{
     App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div,
-    prelude::FluentBuilder as _, rgb,
+    IntoElement, ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Task, Window, div, prelude::FluentBuilder as _, rgb,
 };
 use serde_json::{Value, json};
 use std::{
@@ -533,7 +533,11 @@ impl Render for Player {
             // A browser can't start while the window is drawn.
             cx.defer_in(w, Self::load);
         }
+        let name = self.path.file_name().unwrap_or_default();
         let root = div()
+            .id("player")
+            .role(Role::Group)
+            .aria_label(name.to_string_lossy().into_owned())
             .size_full()
             .bg(rgb(theme::palette(cx).editor))
             .track_focus(&self.focus)

@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.507.0
+
+A screen reader now finds names for tabs, side bars, the panel, the menus, the status bar, buttons, links, notifications and terminals. In the views of the side bars and the panel, in views of extensions, settings, keyboard shortcuts, breadcrumbs, peeks and lists of terminals it follows the cursor and reads the row, with its place, its level and whether it is open. In a notebook it reads the chosen cell. Names that extensions give to rows and status bar items are read too.
+
+In the menus at the top it reads the row that the keys have reached, with its keys and its check mark.
+
+In the Command Palette, other lists of choices and suggestions, also those of a terminal, a screen reader hears the chosen row.
+
+A new message is told as an alert, and the notification center is a list where a screen reader follows the messages and their buttons.
+
+**Announce Cursor Position** (Ctrl+Alt+Shift+G while the window serves a screen reader) says the line and the column. The status bar shows **Screen Reader Optimized**, and a click there switches this off.
+
+The debugger says watched expressions when their values change, and the title of the window ends with the state of the file, such as Modified. `accessibility.debugWatchVariableAnnouncements` and `accessibility.windowTitleOptimized` turn that off.
+
+`accessibility.dimUnfocused.enabled` lets editors and terminals without the keyboard fade, and `accessibility.dimUnfocused.opacity` says how much.
+
+`accessibility.underlineLinks` shows a line below links all the time, also in pages of extensions.
+
 ## 0.506.0
 
 **View: Split Editor in Group** (Ctrl+K Ctrl+Shift+\) shows a file twice in the same tab. Both halves have their own cursor, selection and place in the file, and share the text and its undo history. Drag the line between them, or double-click it for equal halves. `workbench.editor.splitInGroupLayout` puts them beside or below each other.

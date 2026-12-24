@@ -178,6 +178,7 @@ impl Workbench {
         let close = self.product_icons.get("close", icons::CLOSE);
         col()
             .id("exception-box")
+            .named(Role::Group, "Exception")
             .key_context("ExceptionBox")
             .track_focus(&shown.focus)
             .occlude()

@@ -198,6 +198,8 @@ impl Workbench {
             .child(
                 row()
                     .id(SharedString::from(format!("pane-head-{view}")))
+                    .named(Role::Button, title.clone())
+                    .aria_expanded(open)
                     .flex_1()
                     .min_w_0()
                     .h_full()
@@ -258,6 +260,8 @@ impl Workbench {
         let [click, keys, menu] = [0; 3].map(|_| view.to_owned());
         col()
             .id(SharedString::from(format!("pane-head-{view}")))
+            .named(Role::Button, title.clone())
+            .aria_expanded(false)
             .size_full()
             .items_center()
             .pt(px(2.))
@@ -381,20 +385,29 @@ impl Workbench {
             .panes
             .focus(view)
             .map(|focus| &focus.body);
-        if let Some(tab) = Bottom::of_view(view) {
-            return self
-                .tab_pane(tab, cx)
+        let named = |body: Div| {
+            let body = (body.id(SharedString::from(format!("pane-{view}"))))
+                .named(Role::Group, self.view_title(view))
                 .when_some(focus, |s, focus| s.track_focus(focus));
+            col().flex_1().min_h_0().min_w_0().child(body)
+        };
+        if let Some(tab) = Bottom::of_view(view) {
+            return named(self.tab_pane(tab, cx));
         }
         match self.loaded_view(view) {
             Some(Loaded::Page(ix)) => body.child(self.views[ix].panel.element()),
             Some(Loaded::Tree(ix)) => {
                 let tree = self.extension_tree(ix, cx);
-                body.when_some(focus.cloned(), |s, focus| {
-                    s.track_focus(&focus)
-                        .capture_any_mouse_down(move |_, w, cx| w.focus(&focus, cx))
-                })
-                .child(tree)
+                let rows = &self.trees[ix].0.rows;
+                let pane = body
+                    .id(SharedString::from(format!("pane-{view}")))
+                    .rows(self.view_title(view), rows.len())
+                    .when_some(focus.cloned(), |s, focus| {
+                        s.track_focus(&focus)
+                            .capture_any_mouse_down(move |_, w, cx| w.focus(&focus, cx))
+                    })
+                    .child(tree);
+                col().flex_1().min_h_0().min_w_0().child(pane)
             }
             None => {
                 let failed = self.view_locations.failed.contains(view);
@@ -405,12 +418,10 @@ impl Workbench {
                     && tree
                     && let Some(text) = self.empty_view(view, &[], cx)
                 {
-                    return body
-                        .when_some(focus, |s, focus| s.track_focus(focus))
-                        .child(text);
+                    return named(body.child(text));
                 }
-                body.when_some(focus, |s, focus| s.track_focus(focus))
-                    .child(
+                named(
+                    body.child(
                         col()
                             .px(px(16.))
                             .py(px(8.))
@@ -428,7 +439,7 @@ impl Workbench {
                                     .id(SharedString::from(format!("retry-{view}")))
                                     .text_color(rgb(colors.link))
                                     .cursor_pointer()
-                                    .hover(|s| s.underline())
+                                    .link("Retry", cx)
                                     .child("Retry")
                                     .on_click(
                                         cx.listener(move |app, _, _, cx| app.retry_view(&id, cx)),
@@ -437,7 +448,8 @@ impl Workbench {
                                 s.child(self.reachable(format!("retry-{view}"), retry, cx))
                                     .child(self.reachable(format!("output-{view}"), output, cx))
                             }),
-                    )
+                    ),
+                )
             }
         }
     }

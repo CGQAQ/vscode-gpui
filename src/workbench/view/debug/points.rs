@@ -133,6 +133,7 @@ impl Workbench {
     pub(super) fn point_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut list = col()
             .id("breakpoint-list")
+            .rows("Breakpoints", self.debug.rows().len())
             .w_full()
             .flex_shrink_0()
             .key_context("Breakpoints")
@@ -141,28 +142,44 @@ impl Workbench {
                 s.track_focus(focus)
             });
         let mut index = 0;
-        let mut add = |list: Stateful<Div>, row, inner, cx: &mut Context<Self>| {
+        let mut add = |list: Stateful<Div>, row, name: String, inner, cx: &mut Context<Self>| {
             index += 1;
-            list.child(self.point_row(index, row, inner, cx))
+            let is_chosen = self.debug.list.chosen.as_ref() == Some(&row);
+            let open = match &row {
+                Row::File(path) => Some(self.debug.is_open(path)),
+                _ => None,
+            };
+            let depth = usize::from(self.debug.is_tree && matches!(row, Row::Source(_)));
+            let line = self.point_row(index, row, inner, cx);
+            let line = line.role(Role::TreeItem).says(name).branch(depth, open);
+            list.child(line.aria_selected(is_chosen).follows(is_chosen, self))
         };
         for (i, point) in self.debug.exceptions.iter().enumerate() {
             let row = Row::Exception(point.filter.clone());
             let mode = self.debug.mode_label(point.mode.as_deref());
-            list = add(list, row, Self::exception_row(i, point, mode, cx), cx);
+            let name = spoken_point(&point.label, mode.unwrap_or_default(), point.enabled);
+            let inner = Self::exception_row(i, point, mode, cx);
+            list = add(list, row, name, inner, cx);
         }
         for (i, point) in self.debug.functions.iter().enumerate() {
             let row = Row::Function(point.id.clone());
             let inner = Self::function_row(i, point, self.debug.is_inactive, cx);
-            list = add(list, row, inner, cx);
+            let name = spoken_point(&point.function_name, "", point.enabled);
+            list = add(list, row, name, inner, cx);
         }
         for (i, point) in self.debug.data.iter().enumerate() {
             let row = Row::Data(point.id.clone());
             let inner = Self::data_row(i, point, self.debug.is_inactive, cx);
-            list = add(list, row, inner, cx);
+            let name = spoken_point(&point.label, "", point.enabled);
+            list = add(list, row, name, inner, cx);
         }
         for point in &self.debug.instructions {
             let row = Row::Instruction(point.id.clone());
-            list = add(list, row, self.instruction_point(point, cx), cx);
+            let inner = self.instruction_point(point, cx);
+            let place = format!("Instruction at {}", point.address);
+            let more = point.message.as_deref().unwrap_or_default();
+            let name = spoken_point(&place, more, point.enabled);
+            list = add(list, row, name, inner, cx);
         }
         for point in &self.debug.generated {
             let row = Row::Generated(point.id.clone());
@@ -174,6 +191,8 @@ impl Workbench {
                 summary.push_str(&format!("Requested line {}", point.requested));
             }
             let binding = &point.binding;
+            let place = format!("{}, line {}", point.title, binding.line);
+            let name = spoken_point(&place, &summary, binding.enabled);
             let works = binding.enabled && binding.verified != Some(false);
             let inner = self.source_row(
                 &row,
@@ -187,13 +206,14 @@ impl Workbench {
                 format!("Debug source · {}:{}", point.title, binding.line),
                 cx,
             );
-            list = add(list, row, inner, cx);
+            list = add(list, row, name, inner, cx);
         }
         for row in self.debug.file_rows() {
             let point = match &row {
                 Row::File(path) => {
                     let inner = self.file_row(path, cx);
-                    list = add(list, row, inner, cx);
+                    let name = self.point_file_words(path);
+                    list = add(list, row, name, inner, cx);
                     continue;
                 }
                 Row::Source(id) => self.debug.point(id),
@@ -203,11 +223,6 @@ impl Workbench {
                 continue;
             };
             let (marker, works) = point.mark(self.debug.is_inactive);
-            let place = match point.column {
-                Some(column) => format!("{}:{column}", point.line),
-                None => point.line.to_string(),
-            };
-            let place = badge(self.debug.mode_label(point.mode.as_deref()), place);
             let title = match self.debug.is_tree {
                 true => self.point_text(point, cx),
                 false => name(&point.path),
@@ -223,12 +238,26 @@ impl Workbench {
                 }
                 summary.push_str(&format!("After {}:{}", name(&other.path), other.line));
             }
+            let mode = self.debug.mode_label(point.mode.as_deref());
+            let place = place_words(point.line, point.column);
+            let spoken = match self.debug.is_tree {
+                // The row above has the name of the file.
+                true => roles::words([&*place, &title]),
+                false => roles::words([&*title, &place]),
+            };
+            let more = roles::words([mode.unwrap_or_default(), &summary]);
+            let spoken = spoken_point(&spoken, &more, point.enabled);
             let help = if summary.is_empty() {
                 point.path.display().to_string()
             } else {
                 format!("{}\n{summary}", point.path.display())
             };
             let is_tree = self.debug.is_tree;
+            let place = match point.column {
+                Some(column) => format!("{}:{column}", point.line),
+                None => point.line.to_string(),
+            };
+            let place = badge(mode, place);
             let inner = self.source_row(
                 &row,
                 (glyph(marker), works, point.enabled),
@@ -238,9 +267,24 @@ impl Workbench {
                 help,
                 cx,
             );
-            list = add(list, row, inner.when(is_tree, |s| s.pl(px(28.))), cx);
+            let inner = inner.when(is_tree, |s| s.pl(px(28.)));
+            list = add(list, row, spoken, inner, cx);
         }
         list
+    }
+
+    /// "a.rs, 2 breakpoints, disabled, src"
+    fn point_file_words(&self, path: &Path) -> String {
+        let points = self.debug.points_in(path);
+        let state = match tree::state(&points) {
+            Some(true) => "",
+            Some(false) => "disabled",
+            None => "some disabled",
+        };
+        let count = roles::counted(points.len(), "breakpoint");
+        let relative = self.workspace.project.relative(path);
+        let folder = relative.parent().unwrap_or(Path::new("")).to_string_lossy();
+        roles::words([&*name(path), &*count, state, &*folder])
     }
 
     /// The row above the breakpoints of a file.
@@ -418,6 +462,18 @@ impl Workbench {
                     })),
             )
     }
+}
+
+fn place_words(line: usize, column: Option<usize>) -> String {
+    match column {
+        Some(column) => format!("line {line}, column {column}"),
+        None => format!("line {line}"),
+    }
+}
+
+fn spoken_point(what: &str, more: &str, enabled: bool) -> String {
+    let state = if enabled { "" } else { "disabled" };
+    roles::words([what, more, state])
 }
 
 pub(super) fn enable_title(enabled: bool) -> &'static str {

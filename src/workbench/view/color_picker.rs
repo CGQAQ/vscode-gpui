@@ -323,6 +323,7 @@ impl Workbench {
         let (next, reset) = (picker.clone(), picker.clone());
         let picked = row()
             .id("color-picked")
+            .named(Role::Button, format!("{}, change format", model.label()))
             .h_full()
             .justify_center()
             .overflow_hidden()
@@ -340,6 +341,7 @@ impl Workbench {
             .child(div().mx(px(5.)).child(model.label().to_owned()));
         let original = div()
             .id("color-original")
+            .named(Role::Button, "Original Color")
             .h_full()
             .cursor_pointer()
             .bg(rgba(model.original.ink()))
@@ -352,6 +354,7 @@ impl Workbench {
             let hover = theme::named_color(cx, "toolbar.hoverBackground", look.back);
             row()
                 .id("color-close")
+                .named(Role::Button, "Close")
                 .h_full()
                 .w(px(CLOSE_WIDTH))
                 .justify_center()
@@ -381,6 +384,7 @@ impl Workbench {
             let colors = theme::palette(cx);
             row()
                 .id("color-insert")
+                .named(Role::Button, title)
                 .absolute()
                 .right(px(PADDING))
                 .bottom(px(PADDING))
@@ -439,6 +443,7 @@ impl Workbench {
         let font = self.standalone_letters(cx).size;
         let element = col()
             .id("color-picker")
+            .named(Role::Group, "Color Picker")
             .w(px(rules::WITH_COLOR + 2.))
             .occlude()
             .children(webview_cutout(cx))

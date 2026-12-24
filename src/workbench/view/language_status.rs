@@ -162,6 +162,7 @@ impl Workbench {
         });
         let button = items
             .add_at(100.15, "language-status", button, press, cx)
+            .says("Language Status")
             .hover(move |s| s.bg(rgb(hover)))
             .on_hover(cx.listener(|this, over: &bool, w, cx| this.language_hover(*over, w, cx)));
         right.push((100.15, button.into_any_element()));
@@ -198,6 +199,7 @@ impl Workbench {
                     press,
                     cx,
                 )
+                .says(title.clone())
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())
                 .when(item.command.is_some(), |s| {
@@ -348,7 +350,7 @@ impl Workbench {
                                 .truncate()
                                 .cursor_pointer()
                                 .text_color(rgb(colors.link))
-                                .hover(|s| s.underline())
+                                .link(command.clone(), cx)
                                 .child(command)
                                 .when_some(item.tooltip.clone(), |s, tooltip| {
                                     s.tooltip(move |w, cx| {

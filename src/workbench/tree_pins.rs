@@ -6,6 +6,7 @@ use gpui::{
     point, px, rgb, size,
 };
 use list_commands::List;
+use view::roles::Spoken as _;
 
 const ENABLED: &str = "workbench.tree.enableStickyScroll";
 const MOST: &str = "workbench.tree.stickyScrollMaxItemCount";
@@ -98,6 +99,8 @@ pub(super) struct Pins {
     focus: Vec<(List, FocusHandle)>,
     /// The one with the keyboard, counted from the top.
     at: usize,
+    /// These rows are in the list a second time.
+    pub drawing: bool,
 }
 
 impl Pins {
@@ -253,6 +256,7 @@ impl Workbench {
         let look = self.pin_look(list, cx);
         let mut layer = div()
             .id("tree-pins")
+            .rows("Rows at the Top", pins.len())
             .h(height)
             .block_mouse_except_scroll()
             .track_focus(&focus)
@@ -261,6 +265,7 @@ impl Workbench {
             .bg(rgb(look.back))
             .shadow_sm()
             .when_some(look.edge, |s, edge| s.border_b_1().border_color(rgb(edge)));
+        self.lists.pins.drawing = true;
         // The outer rows cover the last one while it leaves.
         for (ix, pin) in pins.iter().enumerate().rev() {
             let marked = focused && self.lists.pins.at == ix;
@@ -272,7 +277,10 @@ impl Workbench {
                     .w_full()
                     .h(px(room.row))
                     .bg(rgb(look.back))
-                    .children(self.pinned_row(list, pin.row, w, cx))
+                    .children(
+                        self.pinned_row(list, pin.row, w, cx)
+                            .map(|row| row.when(marked, |s| s.aria_active_descendant())),
+                    )
                     .when(marked, |s| {
                         s.child(
                             div()
@@ -284,6 +292,7 @@ impl Workbench {
                     }),
             );
         }
+        self.lists.pins.drawing = false;
         Some(layer)
     }
 

@@ -8,6 +8,30 @@ Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl**.
 
 On Windows, Code GPUI notices when a screen reader runs. On macOS and Linux it notices when one reads the window. Sounds and announcements that are set to `auto` are then on. Press **Shift+Alt+F1**, or **Shift+Alt+F4** on Linux, to switch this on or off yourself. The choice is kept in `editor.accessibilitySupport`: `on`, `off` or `auto`.
 
+While the window serves a screen reader, the status bar shows **Screen Reader Optimized**. Click it to switch this off.
+
+A screen reader finds names for the tabs, the side bars, the panel, the menus, the status bar and its items, buttons, links, notifications, pictures and terminals. In lists it reads the row at the cursor, with its place, its level and whether it is open: in the menus at the top, in the views of the side bars and the panel, in views of extensions, in the list of terminals, in the notification center, in settings and keyboard shortcuts, in breadcrumbs and in the places of a peek. In a notebook it reads the chosen cell with its first line. A tab also says that the file is modified, pinned or a preview, and in which group it is.
+
+Some lists leave the keyboard in a text: the Command Palette and other lists of choices, and suggestions, also those of a terminal. There the window itself says the chosen row, such as `walk, function, 1 of 2`.
+
+**Announce Cursor Position**, **Ctrl+Alt+Shift+G**, says the line and the column. The key works while the window serves a screen reader. A new message is told when it appears.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `accessibility.windowTitleOptimized` | `true` | Ends the title of the window with what Git or an extension says about the file, such as `Modified`. This only happens for a screen reader, and only if `window.title` doesn't have `${activeEditorState}` already |
+| `accessibility.debugWatchVariableAnnouncements` | `true` | Says a watched expression when the program stops and its value is another one |
+| `editor.ariaLabel` | empty | The name of every editor for a screen reader. Without it an editor has the name of its file. A language can have its own value |
+
+A terminal gives a screen reader its name, not its text. Open the [Accessible View](#read-something-line-by-line) to read it.
+
+## See where the keyboard is
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `accessibility.dimUnfocused.enabled` | `false` | Editors and terminals without the keyboard fade. Web pages and custom editors stay as they are |
+| `accessibility.dimUnfocused.opacity` | `0.75` | How much is left of them, from 0.2 to 1 |
+| `accessibility.underlineLinks` | `false` | Links have a line all the time, not only below the pointer. Web pages of extensions get it for links in a paragraph |
+
 ## Sounds and announcements
 
 A signal tells about something that is easy to miss without looking. It can play a sound and it can let a screen reader say a short text.

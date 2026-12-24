@@ -79,6 +79,9 @@ impl Workbench {
         }
         let count = state.read(cx).text().lines_len();
         let editor = Editor::new(state)
+            .when_some(self.text_words(state, path, language), |s, name| {
+                s.aria_label(name)
+            })
             .readonly(readonly)
             .context_menu(move |menu, _, cx| {
                 owner

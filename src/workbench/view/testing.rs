@@ -159,11 +159,11 @@ impl Workbench {
             .px(px(14.))
             .gap(px(8.))
             .text_color(rgb(colors.dim))
-            .child(if file {
+            .child(gpui::text!(if file {
                 "No tests were found in this file."
             } else {
                 "No tests match the filter."
-            })
+            }))
             .when(file, |s| {
                 s.child(
                     button_base("show-workspace-tests", "Show Workspace Tests", cx).on_click(
@@ -193,8 +193,19 @@ impl Workbench {
         } else {
             item.error.clone()
         };
+        let note = item.description.as_deref().unwrap_or_default();
+        let state = Some(&*item.state).filter(|&state| state != "unset");
+        let spoken = roles::words([
+            &*item.label,
+            note,
+            state.unwrap_or("not yet run"),
+            &item.error,
+        ]);
         row()
             .id(("test", ix))
+            .role(Role::TreeItem)
+            .says(spoken)
+            .branch(item.depth, toggle.then_some(item.expanded))
             .group("test-row")
             .w_full()
             .h(px(24.))
@@ -293,6 +304,7 @@ impl Workbench {
                 s.child(
                     row()
                         .id(("run-test", ix))
+                        .named(Role::Button, "Run Test")
                         .size(px(20.))
                         .flex_shrink_0()
                         .justify_center()

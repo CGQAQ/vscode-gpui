@@ -31,14 +31,8 @@ pub(super) fn scripts(home: &Path) -> PathBuf {
     dir
 }
 
-pub(super) fn launch(root: &Path) -> Launch {
-    let base = root.with_file_name("suggest");
-    for folder in ["source", "sounds", "other/deep"] {
-        fs::create_dir_all(base.join(folder)).unwrap();
-    }
-    for file in ["notes.txt", "source/main.rs", "other/two words.txt"] {
-        fs::write(base.join(file), "text\n").unwrap();
-    }
+/// A profile whose shells keep away from the history of the user.
+pub(super) fn shells(root: &Path) {
     let profile = root.with_file_name("terminal-suggest-profile");
     let home = profile.join("home");
     fs::create_dir_all(&home).unwrap();
@@ -61,6 +55,17 @@ pub(super) fn launch(root: &Path) -> Launch {
     });
     fs::write(profile.join("settings.json"), settings.to_string()).unwrap();
     profiles::probe::PROFILE.set(profile).unwrap();
+}
+
+pub(super) fn launch(root: &Path) -> Launch {
+    let base = root.with_file_name("suggest");
+    for folder in ["source", "sounds", "other/deep"] {
+        fs::create_dir_all(base.join(folder)).unwrap();
+    }
+    for file in ["notes.txt", "source/main.rs", "other/two words.txt"] {
+        fs::write(base.join(file), "text\n").unwrap();
+    }
+    shells(root);
     Launch {
         project: workspace::Project::open(vec![base.clone()]).unwrap(),
         files: vec![base.join("notes.txt").into()],

@@ -141,6 +141,18 @@ impl Workbench {
         (count > 0).then_some(count)
     }
 
+    /// The name of a tab with what is drawn beside it.
+    fn panel_words(&self, tab: &PanelTab) -> String {
+        let count = self.panel_tab_badge(tab).unwrap_or_default() as usize;
+        let count = match tab {
+            PanelTab::Own(Bottom::Problems) => roles::counted(count, "problem"),
+            PanelTab::Own(Bottom::Tasks) if self.tasks.busy() => "busy".to_owned(),
+            _ if count > 0 => count.to_string(),
+            _ => String::new(),
+        };
+        roles::words([self.panel_tab_name(tab), count])
+    }
+
     fn panel_tab_look(&self, tab: &PanelTab, cx: &App) -> Look<'_> {
         let id = match tab {
             PanelTab::Views(id) => {
@@ -203,9 +215,12 @@ impl Workbench {
         }
     }
 
-    fn panel_tabs(&self, compact: bool, w: &Window, cx: &mut Context<Self>) -> Div {
+    fn panel_tabs(&self, compact: bool, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let tabs = (row().relative().flex_1().min_w_0().overflow_hidden()).child(self.strip_room());
+        let tabs = (row().relative().flex_1().min_w_0().overflow_hidden())
+            .id("panel-bar")
+            .named(Role::TabList, "Panel Views")
+            .child(self.strip_room());
         let tabs = self.bar_keys(tabs, Side::Panel, cx);
         let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
         let items = self.parts.tabs.draw(ring, 0., w);
@@ -229,6 +244,10 @@ impl Workbench {
                     place,
                     row()
                         .id("select-panel-view")
+                        .named(
+                            Role::Button,
+                            format!("{}, Switch Panel View", self.panel_words(&shown)),
+                        )
                         .when(marked, |s| s.relative().child(self.parts.links.mark()))
                         .h(px(24.))
                         .gap(px(6.))
@@ -279,6 +298,7 @@ impl Workbench {
             };
             let item = row()
                 .id(SharedString::from(id))
+                .tab(self.panel_words(&tab), selected)
                 .h(px(24.))
                 .flex_shrink_0()
                 .gap(px(6.))
@@ -399,7 +419,7 @@ impl Workbench {
         header: Div,
         body: gpui::AnyElement,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let vertical = layout.position.vertical();
         let edge = self
@@ -425,7 +445,10 @@ impl Workbench {
                     app.resizing = Some(Resize::Panel(layout.drag(pointer)));
                 }),
             );
+        let name = self.panel_words(&self.shown_panel_tab());
         col()
+            .id("panel-region")
+            .named(Role::Region, format!("Panel, {name}"))
             .track_focus(&self.parts.panel)
             .capture_any_mouse_down(cx.listener(|app, _, _, _| {
                 if app.bottom == Bottom::Views {

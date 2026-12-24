@@ -34,10 +34,16 @@ pub(in crate::workbench) fn bar(
             .text_color(rgb(text))
             .text_size(px(12.))
             .child(icon(warning, 16., color("banner.iconForeground", info)))
-            .child(div().min_w_0().truncate().child(crowd.message()))
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .child(gpui::text!(crowd.message())),
+            )
             .child(
                 div()
                     .id("letter-banner-link")
+                    .named(Role::Link, title)
                     .flex_shrink_0()
                     .pl(px(9.))
                     .underline()

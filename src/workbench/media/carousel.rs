@@ -8,15 +8,15 @@ use crate::{
     theme,
     workbench::{
         icons,
-        view::{icon, tool_button},
+        view::{icon, roles::Spoken as _, tool_button},
     },
     workspace::tree::plain_key,
 };
 use gpui::{
     Bounds, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, InteractiveElement,
-    IntoElement, KeyDownEvent, ParentElement, Pixels, Render, RenderImage, ScrollEvent, Stateful,
-    StatefulInteractiveElement, Styled, Subscription, Window, canvas, div, img, prelude::*, px,
-    relative, rgb, rgba,
+    IntoElement, KeyDownEvent, ParentElement, Pixels, Render, RenderImage, Role, ScrollEvent,
+    Stateful, StatefulInteractiveElement, Styled, Subscription, Window, canvas, div, img,
+    prelude::*, px, relative, rgb, rgba,
 };
 use image::Frame;
 use std::{
@@ -368,10 +368,10 @@ impl Carousel {
         let color = |key, dark, light| rgba(theme::ink(cx, key, dark, light));
         let back = color("toolbar.hoverBackground", 0x5a5d5e50, 0xb8b8b850);
         let press = color("toolbar.activeBackground", 0x63666750, 0xa6a6a650);
-        let (id, glyph) = if forward {
-            ("next-picture", '\u{eab6}')
+        let (id, title, glyph) = if forward {
+            ("next-picture", "Next Image", '\u{eab6}')
         } else {
-            ("previous-picture", '\u{eab5}')
+            ("previous-picture", "Previous Image", '\u{eab5}')
         };
         let ends = if forward {
             self.current + 1 == self.files.len()
@@ -380,6 +380,7 @@ impl Carousel {
         };
         let button = div()
             .id(id)
+            .named(Role::Button, title)
             .absolute()
             .top(relative(0.5))
             .mt(px(-16.))
@@ -416,8 +417,13 @@ impl Carousel {
         let colors = theme::palette(cx);
         let ring = rgb(colors.accent);
         let active = index == self.current;
+        let name = self.files[index].file_name().unwrap_or_default();
+        let name = name.to_string_lossy().into_owned();
         let frame = div()
             .id(("small-picture", index))
+            .named(Role::ListBoxOption, name)
+            .aria_position_in_set(index)
+            .aria_selected(active)
             .absolute()
             .left(px(index as f32 * STEP - self.offset))
             .size(px(SMALL))
@@ -445,7 +451,7 @@ impl Carousel {
         }
     }
 
-    fn row(&mut self, cx: &mut Context<Self>) -> Div {
+    fn row(&mut self, cx: &mut Context<Self>) -> Stateful<Div> {
         let seen = self.in_sight();
         self.fill(&seen, cx);
         let (row, this) = (self.row.clone(), cx.weak_entity());
@@ -464,6 +470,9 @@ impl Carousel {
             |_, (), _, _| {},
         );
         div()
+            .id("small-pictures")
+            .named(Role::ListBox, "Images")
+            .aria_size_of_set(self.files.len())
             .relative()
             .mt(px(4.))
             .w(px(self.width()))
@@ -527,7 +536,7 @@ impl Render for Carousel {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(counter.opacity(0.7).child(count))
+                            .child(counter.opacity(0.7).child(gpui::text!(count)))
                             .child(save),
                     )
                     .child(row),

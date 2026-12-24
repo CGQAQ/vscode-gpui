@@ -183,6 +183,10 @@ pub(super) struct State {
 }
 
 impl State {
+    pub(super) fn is_open(&self) -> bool {
+        self.shown.is_some()
+    }
+
     /// The text itself, also while the help about it is above it.
     fn text(&self) -> Option<&Shown> {
         let shown = self.shown.as_deref()?;
@@ -472,6 +476,7 @@ impl Workbench {
         };
         let [with_keys, without] = [0, 1].map(|ix| is(&|s| !s.commands[ix].is_empty()));
         vec![
+            ("accessibilityModeEnabled", self.reader_optimized()),
             ("accessibleViewIsShown", is(&|s| !s.help)),
             ("accessibilityHelpIsShown", is(&|s| s.help)),
             (

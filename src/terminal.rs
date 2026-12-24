@@ -858,6 +858,8 @@ impl Render for Terminal {
                 |this, bounds: Vec<Bounds<Pixels>>, window, cx| this.resize(bounds[0], window, cx),
             ))
             .id("terminal-surface")
+            .role(gpui::Role::Terminal)
+            .aria_label("Terminal")
             .cursor(CursorStyle::IBeam)
             .when(link.is_some(), |el| el.cursor_pointer())
             .on_hover(cx.listener(|this, over: &bool, _, cx| {

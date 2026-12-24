@@ -4,10 +4,10 @@ use parts::{Items, run};
 impl Workbench {
     pub(in crate::workbench::view) fn scm_status_bar(
         &self,
-        mut bar: Div,
+        mut bar: Stateful<Div>,
         items: &Items,
         cx: &mut Context<Self>,
-    ) -> Div {
+    ) -> Stateful<Div> {
         let Some(handle) = self.scm.active else {
             return bar;
         };
@@ -32,6 +32,7 @@ impl Workbench {
             bar = bar.child(
                 items
                     .add(format!("scm-status-{index}"), label, press, cx)
+                    .says(item.text.clone())
                     .hover(|s| s.hovered(colors))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                     .tooltip_show_delay(tip_delay::delay()),
@@ -104,6 +105,7 @@ impl Workbench {
                     controls.child(
                         row()
                             .id("scm-accept")
+                            .named(Role::Button, title.clone())
                             .h(px(26.))
                             .px(px(6.))
                             .justify_center()

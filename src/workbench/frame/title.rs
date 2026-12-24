@@ -122,9 +122,7 @@ impl Workbench {
             "focusedView" => self.focused_view(w, cx),
             "activeRepositoryName" if !self.git.branch.is_empty() => self.git_folder_name(),
             "activeRepositoryBranchName" => self.git.branch.clone(),
-            "activeEditorState" => path
-                .and_then(|path| self.file_decorations.entries.get(path)?.tooltip.clone())
-                .unwrap_or_default(),
+            "activeEditorState" => path.map(|path| self.state_words(path)).unwrap_or_default(),
             _ => String::new(),
         }
     }
@@ -168,9 +166,11 @@ impl Workbench {
     /// The title of a window that shows this editor.
     pub(in crate::workbench) fn window_title(&self, ix: usize, w: &Window, cx: &App) -> String {
         let template = self.settings.get("window.title", "");
+        let template = template.as_str().unwrap_or(DEFAULT);
+        let longer = self.title_for_reader(template);
         let separator = self.settings.get("window.titleSeparator", "");
         let title = fill(
-            template.as_str().unwrap_or(DEFAULT),
+            longer.as_deref().unwrap_or(template),
             separator.as_str().unwrap_or(SEPARATOR),
             |name| self.title_value(name, ix, w, cx),
         );

@@ -15,7 +15,9 @@ impl Workbench {
                         .px(px(14.))
                         .text_size(px(12.))
                         .text_color(rgb(colors.dim))
-                        .child("Not a text file. It is shown as text and can't be changed here."),
+                        .child(gpui::text!(
+                            "Not a text file. It is shown as text and can't be changed here."
+                        )),
                 )
                 .child(
                     div()
@@ -48,6 +50,7 @@ impl Workbench {
             };
             row()
                 .id(text)
+                .named(Role::Button, text)
                 .h(px(26.))
                 .px(px(12.))
                 .text_size(px(12.))
@@ -91,12 +94,11 @@ impl Workbench {
             .bg(rgb(colors.editor))
             .child(icon(self.product_icons.get(name, glyph), 48., color))
             .child(
-                div()
+                roles::said(page.why.text())
                     .max_w(px(450.))
                     .text_size(px(14.))
                     .text_center()
-                    .text_color(rgb(colors.text))
-                    .child(page.why.text()),
+                    .text_color(rgb(colors.text)),
             )
             .child(row().gap(px(10.)).mt(px(4.)).children(buttons))
     }

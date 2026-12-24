@@ -131,6 +131,13 @@ impl EditorWindow {
         input
     }
 
+    fn name(&self) -> String {
+        let name = self.path.as_deref().and_then(Path::file_name);
+        name.map_or("Untitled".into(), |name| {
+            name.to_string_lossy().into_owned()
+        })
+    }
+
     fn title(&mut self, doc: &Document) {
         self.path.clone_from(&doc.path);
         self.readonly = doc.readonly.is_some();
@@ -467,6 +474,7 @@ impl Render for EditorWindow {
                 .child(lookups::no_popover(input))
                 .child(
                     Editor::new(input)
+                        .aria_label(self.name())
                         .readonly(self.readonly)
                         .appearance(false)
                         .bordered(false)

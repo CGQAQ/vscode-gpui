@@ -711,6 +711,7 @@ impl Workbench {
 
     fn symbol_status(&mut self, text: String) {
         self.update_status(host::StatusEntry {
+            spoken: None,
             id: STATUS.into(),
             text,
             parts: vec![],

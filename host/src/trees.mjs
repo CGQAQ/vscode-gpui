@@ -109,7 +109,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
       const result = await api.$getChildren(tree.id, parent ? [parent] : undefined);
       for (const item of result?.[0]?.slice(1) ?? []) {
         if (revision !== tree.revision || trees.get(tree.id) !== tree) return;
-        const { handle, resourceUri, collapsibleState, description, tooltip, checkbox } = item;
+        const { handle, resourceUri, collapsibleState, description, tooltip, checkbox, accessibilityInformation } = item;
         if (items.has(handle)) continue;
         items.set(handle, item);
         const branch = !!collapsibleState;
@@ -120,6 +120,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
           icon: picture(item),
           description: typeof description === 'string' ? description : undefined,
           tooltip: typeof tooltip === 'string' ? tooltip : tooltip?.value,
+          spoken: accessibilityInformation?.label,
         });
         if (expanded) await walk(handle, depth + 1);
       }

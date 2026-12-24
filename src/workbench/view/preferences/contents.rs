@@ -8,6 +8,7 @@ pub(super) fn render(page: &Page, cx: &mut Context<Workbench>) -> impl IntoEleme
     let p = theme::palette(cx);
     div()
         .id("settings-contents")
+        .rows("Categories", page.contents.entries.len())
         .track_focus(&page.contents_focus)
         .w(px(200.))
         .flex_shrink_0()
@@ -69,6 +70,12 @@ fn entry_row(
     }
     row()
         .id(("category", index))
+        .role(Role::TreeItem)
+        .says(entry.label.clone())
+        .branch(entry.depth, entry.open)
+        .aria_position_in_set(index)
+        .aria_selected(chosen)
+        .follows(chosen && focused, app)
         .h(px(ROW))
         .w_full()
         .min_w_0()
