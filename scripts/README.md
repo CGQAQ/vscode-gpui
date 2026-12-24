@@ -27,7 +27,7 @@ node scripts/package-windows.mjs
 & '.\dist\Code GPUI\bin\code-gpui.exe' .
 ```
 
-Packaging uses the local npm and Cargo caches. If a dependency is missing, repeat the corresponding build step with network access before packaging again. Use `cargo build --locked` and `node scripts/package-windows.mjs --debug` for debug builds.
+Packaging takes packages from the npm and Cargo caches and downloads those that are missing. The lock files have their checksums. Use `cargo build --locked` and `node scripts/package-windows.mjs --debug` for debug builds.
 
 Keep the generated `dist\Code GPUI` folder together. It includes the editor, Node.js, the extension host and third-party notices. Open `bin\code-gpui-window.exe` to start the editor without a console window. In a terminal, use `bin\code-gpui.exe`. The folder is unsigned and uses the system WebView2 Runtime. The build checks executable architecture, versions, bundled files and host behavior before publishing. The SHA-256 inventory helps detect accidental changes. If the output has changed, move it aside before rebuilding. The verification command needs the checkout for test fixtures. It does not exercise the desktop UI.
 

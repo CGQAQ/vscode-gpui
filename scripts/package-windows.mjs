@@ -1,5 +1,6 @@
-// Build the native editor and pinned host first. Packaging uses the local
-// npm and Cargo caches and does not install a system runtime on the target.
+// Build the native editor and pinned host first. Packaging takes packages from
+// the npm and Cargo caches, and downloads those that are missing. The lock files
+// have their checksums. The target needs no system runtime.
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -46,7 +47,7 @@ function build(profile) {
   const built = resolve(repo, process.env.CARGO_TARGET_DIR || 'target', selected || '', profile);
   checkPE(runtime, arch);
   for (const name of programs) checkPE(join(built, name), arch);
-  const metadata = run('cargo.exe', ['metadata', '--locked', '--offline', '--format-version', '1',
+  const metadata = run('cargo.exe', ['metadata', '--locked', '--format-version', '1',
     '--filter-platform', target]);
   return publish(dist, root => {
     for (const name of programs) copyAsset(join(built, name), join(root, 'bin', name));
@@ -57,8 +58,8 @@ function build(profile) {
       { input: metadata }).trim();
     if (version !== pkg.version) throw new Error('Cargo and host package versions differ.');
     // Invoke the official distribution's npm directly, without cmd.exe,
-    // install scripts, bin shims, development dependencies or network access.
-    run(runtime, [npm, 'ci', '--offline', '--omit=dev', '--ignore-scripts', '--no-bin-links',
+    // install scripts, bin shims or development dependencies.
+    run(runtime, [npm, 'ci', '--prefer-offline', '--omit=dev', '--ignore-scripts', '--no-bin-links',
       '--no-audit', '--no-fund', '--no-update-notifier'], { cwd: join(resources, 'host') });
     const expected = { version, arch, node: process.version };
     seal(root, expected);

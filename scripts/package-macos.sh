@@ -27,8 +27,8 @@ if otool -L "$node_bin" | tail -n +2 | grep -Ev '^[[:space:]]+(/usr/lib/|/System
     fail "Use a standalone Node.js 24 distribution. External libraries are listed above."
 fi
 arch=$(uname -m)
-lipo -verify_arch "$arch" "$binary"
-lipo -verify_arch "$arch" "$node_bin"
+lipo "$binary" -verify_arch "$arch" || fail "$binary is not for $arch."
+lipo "$node_bin" -verify_arch "$arch" || fail "$node_bin is not for $arch."
 
 mkdir -p dist
 out="$PWD/dist/Code GPUI.app"
@@ -60,7 +60,7 @@ install -m 755 "$node_bin" "$macos/node"
 )
 
 target=$(rustc -vV | awk '/^host: / { print $2 }')
-version=$(cargo metadata --locked --offline --format-version 1 --filter-platform "$target" |
+version=$(cargo metadata --locked --format-version 1 --filter-platform "$target" |
     node scripts/notices.mjs "$notices")
 plist="$app/Contents/Info.plist"
 cp scripts/Info.plist "$plist"
