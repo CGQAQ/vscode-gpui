@@ -1,0 +1,249 @@
+//! Extensions draw and move in every text on the screen: in the output, in the
+//! file of a peek, in both sides of comparisons with Git and in a list of
+//! files, and in the results of a Search Editor.
+use super::*;
+use gpui::AsyncApp;
+use gpui_kit::component::input::RopeExt;
+use source_control::git_fixture::run as git;
+
+const WORD: &str = "alpha";
+
+fn folder(root: &Path) -> PathBuf {
+    root.with_file_name("seen")
+}
+
+/// Some lines have the word.
+fn text(count: usize, with: &[usize]) -> String {
+    let line = |at: usize| match with.contains(&at) {
+        true => format!("{WORD} {at}\n"),
+        false => format!("line {at}\n"),
+    };
+    (0..count).map(line).collect()
+}
+
+pub(super) fn launch(root: &Path) -> Launch {
+    let base = folder(root);
+    fs::create_dir(&base).unwrap();
+    let write = |name: &str, text: String| fs::write(base.join(name), text).unwrap();
+    write("notes.txt", text(12, &[2, 5]));
+    write("other.txt", text(60, &[1, 30, 50]));
+    git(&base, &["init", "--template=", "-b", "main"]);
+    git(&base, &["add", "."]);
+    git(&base, &["commit", "-m", "base"]);
+    write("notes.txt", text(13, &[2, 6, 7]));
+    git(&base, &["add", "."]);
+    write("one.old", text(6, &[1]));
+    write("one.new", text(6, &[1, 3]));
+    write("two.old", text(80, &[4, 70]));
+    write("two.new", text(80, &[4, 12, 20, 28, 36, 44, 52, 60, 70]));
+    let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    Launch {
+        files: vec![base.join("notes.txt").into()],
+        project: workspace::Project::open(vec![base]).unwrap(),
+        disable_extensions: false,
+        extensions: vec![here.join("host/test/seen-editors-fixture")],
+    }
+}
+
+pub(super) async fn exercise(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    root: &Path,
+    draw: impl Fn(&mut AsyncApp, &str),
+) {
+    let base = workspace::canonicalize(folder(root)).unwrap();
+    macro_rules! wait_for {
+        ($condition:expr) => {{
+            for _ in 0..200 {
+                draw(cx, "");
+                if view.read_with(cx, $condition) {
+                    break;
+                }
+                let pause = Duration::from_millis(40);
+                cx.background_executor().timer(pause).await;
+            }
+            wait_until!(view, cx, $condition)
+        }};
+    }
+    macro_rules! with {
+        (|$app:ident, $w:ident, $c:ident| $what:expr) => {{
+            let result = view
+                .downgrade()
+                .update_in(cx, |$app: &mut Workbench, $w, $c| $what)
+                .unwrap();
+            draw(cx, "");
+            result
+        }};
+    }
+    // What the extension does, and what it says about that.
+    macro_rules! ask {
+        ($what:expr) => {{
+            let what: Value = $what;
+            with!(|app, w, c| {
+                app.command(&Cmd("notifications.clearAll"), w, c);
+                app.send(json!({"type":"command", "id":"seen.run", "args":what}));
+            });
+            wait_for!(|app: &Workbench, _: &App| !app.notices.list.items().is_empty());
+            view.read_with(cx, |app, _| {
+                let notice = app.notices.list.items().first();
+                notice.unwrap().text.shown.to_string()
+            })
+        }};
+    }
+    // How many words are marked in the editors with such a name.
+    let marks = |app: &Workbench, name: &str, cx: &App| {
+        let editors = app.more_marks(cx).into_iter();
+        let editors = editors.filter(|(id, _)| id.contains(name));
+        let count = |words: Vec<String>| words.iter().filter(|word| *word == WORD).count();
+        editors.map(|(_, words)| count(words)).collect::<Vec<_>>()
+    };
+    let picture = async |cx: &mut AsyncApp, name: &str| {
+        // Texts between the letters come a bit later.
+        for _ in 0..10 {
+            let pause = Duration::from_millis(40);
+            cx.background_executor().timer(pause).await;
+            draw(cx, "");
+        }
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                app.command(&Cmd("notifications.clearAll"), w, cx);
+                app.toast = None;
+            })
+            .unwrap();
+        draw(cx, "");
+        draw(cx, &format!("more-editors-{name}"));
+    };
+    wait_for!(|app: &Workbench, _: &App| app.is_loaded("test.seen"));
+
+    // A text that grows in the output.
+    ask!(json!(["mark", WORD]));
+    ask!(json!(["write", format!("{WORD} one\nbeta\n{WORD} two\n")]));
+    ask!(json!(["show"]));
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "output", cx) == [2]);
+    ask!(json!(["write", format!("and {WORD} three\n")]));
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "output", cx) == [3]);
+    picture(cx, "output").await;
+    ask!(json!(["write", text(100, &[90])]));
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "output", cx) == [4]);
+    let name = view.read_with(cx, |app, _| {
+        let id = app.channels.selected.as_deref().unwrap();
+        format!("output:{}", id.rsplit('/').next().unwrap())
+    });
+    let output = view.read_with(cx, |app, _| app.channels.editor.clone().unwrap());
+    ask!(json!(["select", name, [0, 0, 0, 5]]));
+    wait_for!(|_: &Workbench, cx: &App| output.read(cx).selected_range() == (0..5));
+    ask!(json!(["reveal", name, 0, 3]));
+    wait_for!(|_: &Workbench, cx: &App| {
+        output
+            .read(cx)
+            .visible_row_range()
+            .is_some_and(|rows| rows.start == 0)
+    });
+    assert!(ask!(json!(["ranges", name])).starts_with("[[0,0,"));
+    assert_eq!(ask!(json!(["selections", name])), "[[0,0,0,5]]");
+    assert!(ask!(json!(["insert", name, "x"])).contains("false"));
+    with!(|app, w, c| app.command(&Cmd("panel"), w, c));
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "output", cx).is_empty());
+
+    // Another file in a peek.
+    with!(|app, w, c| app.focus_editor(w, c));
+    let other = base.join("other.txt");
+    ask!(json!(["peek", other, 30, 0, 5]));
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "peek", cx) == [3]);
+    picture(cx, "peek").await;
+    ask!(json!(["reveal", "other.txt", 50, 3]));
+    wait_for!(|app: &Workbench, cx: &App| {
+        let preview = app.peek.as_ref().unwrap().preview.as_ref().unwrap();
+        let rows = preview.editor.read(cx).visible_row_range();
+        rows.is_some_and(|rows| rows.contains(&50) && !rows.contains(&30))
+    });
+    with!(|app, w, c| app.close_peek(w, c));
+
+    // What is staged and what was committed.
+    view.update(cx, |app, cx| app.refresh_git(cx));
+    let notes = base.join("notes.txt");
+    let staged = |app: &Workbench| {
+        let mut changes = app.git.changes.iter();
+        changes.find(|change| change.path == notes).cloned()
+    };
+    wait_for!(|app: &Workbench, _: &App| staged(app).is_some());
+    with!(|app, w, c| {
+        let change = staged(app).unwrap();
+        app.compare_change(change, false, w, c);
+    });
+    wait_for!(|app: &Workbench, cx: &App| {
+        let [old, new] = [" old", " new"].map(|side| marks(app, side, cx));
+        (old, new) == (vec![2], vec![3])
+    });
+    picture(cx, "sides").await;
+    let list = ask!(json!(["list"]));
+    assert!(list.contains(r#"["git:notes.txt@"#), "{list}");
+
+    // Two files in a list. The second one is longer than the window.
+    let file = |name: &str| base.join(name);
+    let pairs = ["one", "two"].map(|name| ["old", "new"].map(|end| file(&format!("{name}.{end}"))));
+    ask!(json!(["changes", "Two Files", pairs[0], pairs[1]]));
+    wait_for!(|app: &Workbench, cx: &App| {
+        marks(app, " old ", cx) == [1, 2] && marks(app, " new ", cx) == [2, 9]
+    });
+    picture(cx, "files").await;
+    ask!(json!(["select", "two.old", [4, 0, 4, 5]]));
+    assert_eq!(ask!(json!(["selections", "two.old"])), "[[4,0,4,5]]");
+    ask!(json!(["reveal", "two.new", 60, 1]));
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "/one.new", cx).is_empty());
+    picture(cx, "files-end").await;
+    let ranges = ask!(json!(["ranges", "two.new"]));
+    let ranges: Vec<[usize; 4]> = serde_json::from_str(&ranges).unwrap();
+    assert!(ranges[0][0] > 4 && ranges[0][2] > 60, "{ranges:?}");
+
+    // What an extension types there shows in the list, with its marks.
+    let typed = ask!(json!(["insert", "two.new", format!("{WORD} new\n")]));
+    assert_eq!(typed, "true");
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "/two.new", cx).contains(&10));
+    picture(cx, "files-typed").await;
+
+    // The results of a search are one text.
+    with!(|app, w, c| {
+        let query = workspace::search::Query {
+            term: WORD.into(),
+            ..Default::default()
+        };
+        app.open_search_editor(query, 1, w, c);
+    });
+    wait_for!(|app: &Workbench, cx: &App| {
+        marks(app, "search", cx)
+            .first()
+            .is_some_and(|count| *count > 10)
+    });
+    picture(cx, "results").await;
+    let active = ask!(json!(["active"]));
+    let results = active.trim_matches('"').to_owned();
+    assert!(results.starts_with("search-editor:"), "{results}");
+    let shown = ask!(json!(["text", results]));
+    assert!(shown.contains("results - "), "{shown}");
+    // The first match, below the count, the file and a line before it.
+    ask!(json!(["select", results, [4, 0, 4, 0]]));
+    wait_for!(|app: &Workbench, _: &App| {
+        matches!(app.tabs.get(app.active), Some(Tab::Search(page)) if page.selected == Some(2))
+    });
+    assert_eq!(ask!(json!(["selections", results])), "[[4,5,4,5]]");
+    let last = view.read_with(cx, |app, cx| {
+        app.more_editor("search")
+            .unwrap()
+            .read(cx)
+            .text()
+            .lines_len()
+            - 1
+    });
+    ask!(json!(["reveal", results, last - 1, 0]));
+    wait_for!(|app: &Workbench, _: &App| {
+        let Some(Tab::Search(page)) = app.tabs.get(app.active) else {
+            return false;
+        };
+        search_editor::visible_rows(&page.scroll, page.rows.len()).end == page.rows.len()
+    });
+    picture(cx, "results-end").await;
+    println!(
+        "Verified marks of extensions in every editor on the screen: the output while it grows, a peek, the staged and the committed text in a comparison, both sides in a list of files, and the results in a Search Editor, with what is selected and in sight there."
+    );
+}

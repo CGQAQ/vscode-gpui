@@ -311,14 +311,27 @@ impl Workbench {
         Some(rx)
     }
 
-    pub(super) fn attach_layers(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
-        let provider = Rc::new(Provider {
+    fn provider(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) -> Rc<Provider> {
+        Rc::new(Provider {
             owner: cx.weak_entity(),
             editor: editor.entity_id(),
             syntax: editor.update(cx, |state, cx| {
                 state.create_decorations_collection(Vec::new(), cx)
             }),
+        })
+    }
+
+    /// For texts that belong to no document. Extensions draw between their
+    /// letters, too.
+    pub(super) fn attach_hints(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
+        let provider = self.provider(editor, cx);
+        editor.update(cx, |state, _| {
+            state.lsp_mut().inlay_hint_provider = Some(provider);
         });
+    }
+
+    pub(super) fn attach_layers(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
+        let provider = self.provider(editor, cx);
         editor.update(cx, |state, _| {
             state.lsp_mut().semantic_tokens_provider = Some(provider.clone());
             state.lsp_mut().document_color_provider = Some(provider.clone());

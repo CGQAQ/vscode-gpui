@@ -139,7 +139,7 @@ Rest the mouse on a word or a text that an extension has marked to read what it 
 
 Pictures beside the line numbers are in the column for breakpoints, so `editor.glyphMargin` hides them too. If a line has both, the pictures get a column of their own.
 
-Extensions can do the same in the cells of notebooks and in the changed file of a comparison.
+Extensions can do the same wherever a text is on the screen: in the cells of notebooks, on both sides of comparisons (also of staged and committed versions, and in comparisons of several files), in the small editor of a peek, in the output, and in the results of a Search Editor. They can also select something there and scroll to it.
 
 Right-click a line number for breakpoints and for what extensions can do with this line. The line gets selected if nothing in it is. Some extensions also show buttons over the lower right corner of a text, or of each side of a comparison. Others add ways to share something to **File > Share**, and ways to copy something to **Edit > Copy As**. These two menus are only there while an extension has something in them.
 

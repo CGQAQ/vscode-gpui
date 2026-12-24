@@ -1,5 +1,12 @@
 # Milestones
 
+## 0.635.0
+
+- Extensions can color and annotate text wherever it is on the screen, as in VS Code: in the output, in the small editor of a peek, on both sides of comparisons, in comparisons of several files, in staged and committed versions from Git, and in the results of a Search Editor.
+- They also know what is selected and visible there, and can select something or scroll to it.
+- `window.visibleTextEditors` lists these editors, and `window.activeTextEditor` is the one with the keyboard, for example the output.
+- Extensions can edit the changed file in a comparison of several files. The output, Git versions and search results stay read-only for them.
+
 ## 0.634.0
 
 With **Auto Save** on, a window saves its files before it closes or loads again.

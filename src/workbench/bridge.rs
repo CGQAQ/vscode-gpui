@@ -454,6 +454,7 @@ impl Workbench {
         self.reset_hierarchy(window, cx);
         self.last_tabs = None;
         self.viewports.clear();
+        self.more = Default::default();
         self.forget_host_progress();
         self.forget_host_notices();
         self.watch_progress(cx);
@@ -663,7 +664,19 @@ impl Workbench {
                 self.receive_scm_gutter(session, ranges, label, original, origin, cx);
             }
             Event::NavigateScmChange { previous } => self.navigate_scm_change(previous, cx),
-            Event::Decorations { update } => self.decorate(update, cx),
+            Event::MoreReveal { id, version, start, end, kind } => {
+                if start <= end && kind <= 3 {
+                    self.reveal_more(&id, version, (start, end), kind, cx);
+                }
+            }
+            Event::MoreSelect { id, version, selections } => {
+                self.select_more(&id, version, &selections, window, cx)
+            }
+            Event::Decorations { update } => {
+                if let Some(update) = self.ready_more(update, window, cx) {
+                    self.decorate(update, cx);
+                }
+            }
             Event::FileDecorationProviders { enabled } => {
                 self.file_decorations.enable(enabled);
                 self.sync_file_decorations(f32::from(window.viewport_size().height));

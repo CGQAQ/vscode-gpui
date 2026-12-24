@@ -3098,6 +3098,7 @@ impl Workbench {
                                 |app, _: Vec<gpui::Bounds<gpui::Pixels>>, window, cx| {
                                     app.observe_sticky(window, cx);
                                     app.sync_editor_viewports(cx);
+                                    app.sync_more_editors(window, cx);
                                 },
                             ))
                             .when(self.bottom_visible, |s| {

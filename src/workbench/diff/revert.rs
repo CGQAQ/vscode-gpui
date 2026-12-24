@@ -54,6 +54,7 @@ impl DiffEditor {
         let model = Arc::new(model);
         let next = State {
             viewport: Cell::new(state.viewport.get()),
+            sight: Cell::new(state.sight.get()),
             rows: RefCell::new(state.rows.borrow().clone()),
             old: model.old.clone(),
             new: model.new.clone(),

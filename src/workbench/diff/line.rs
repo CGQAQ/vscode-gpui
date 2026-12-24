@@ -11,14 +11,17 @@ use super::{
 };
 use crate::{
     theme::Palette,
-    workbench::{decorations::look::Content, view::roles::words},
+    workbench::{
+        decorations::{self, Drawn, look::Content},
+        view::roles::words,
+    },
 };
 use gpui::{
     AnyElement, App, Div, FontId, HighlightStyle, Hsla, LineFragment, LineWrapper,
     LineWrapperHandle, Pixels, SharedString, StrikethroughStyle, StyledText, TextLayout,
     UnderlineStyle, div, font, pattern_slash, prelude::*, px, rgb, rgba,
 };
-use gpui_kit::component::highlighter::HighlightTheme;
+use gpui_kit::component::{highlighter::HighlightTheme, input::Rope};
 use std::{ops::Range, rc::Rc, sync::Arc};
 
 pub(super) const TEXT: f32 = 13.;
@@ -808,6 +811,60 @@ fn code(
         start = stop;
     }
     (elements, pieces)
+}
+
+/// A line of a text that is in no comparison, with what extensions draw there.
+/// `at` says which of its letters the shown text has, and where that begins.
+pub(in crate::workbench) fn listed(
+    text: String,
+    drawn: &Drawn,
+    source: &Rope,
+    line: &Range<usize>,
+    at: (Range<usize>, usize),
+    found: Vec<Colored>,
+    cx: &App,
+) -> (Vec<Hsla>, Vec<AnyElement>) {
+    let mut extras = extras::line(drawn, source, line, &decorations::look::Inks::new(cx));
+    let (shown, start) = at;
+    let place = |byte: usize| {
+        let byte = byte.clamp(shown.start, shown.end) - shown.start + start;
+        text.floor_char_boundary(byte.min(text.len()))
+    };
+    let moved = |range: &Range<usize>| place(range.start)..place(range.end);
+    for layer in &mut extras.letters {
+        for (range, _) in layer.iter_mut() {
+            *range = moved(range);
+        }
+        layer.retain(|(range, _)| !range.is_empty());
+    }
+    extras
+        .frames
+        .iter_mut()
+        .for_each(|(range, _)| *range = moved(range));
+    extras.frames.retain(|(range, _)| !range.is_empty());
+    extras
+        .notes
+        .iter_mut()
+        .for_each(|note| note.at = place(note.at));
+    let behind = std::mem::take(&mut extras.behind);
+    let mut layers = vec![found];
+    layers.append(&mut extras.letters);
+    let look = Look {
+        styles: merge(&layers),
+        extras,
+        ..Default::default()
+    };
+    let chip = |content: &_| extras::chip(content, cx);
+    let (elements, _) = code(
+        text,
+        vec![],
+        vec![],
+        look,
+        Ink::default(),
+        Hsla::default(),
+        chip,
+    );
+    (behind, elements)
 }
 
 fn cursor(color: Hsla) -> Div {

@@ -5,17 +5,32 @@ impl Workbench {
     pub(super) fn output_panel(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let text = self.channels.editor.as_ref().map(|editor| {
-            Editor::new(editor)
+            let (letters, height) = output::letters(cx);
+            let text = Editor::new(editor)
                 .context_menu(text_menu(editor))
                 .aria_label(format!("Output, {}", self.channels.label()))
                 .readonly(true)
                 .appearance(false)
                 .bordered(false)
                 .size_full()
-                .font_family(fonts::mono(cx))
+                .font(letters.font.clone())
                 .text_color(rgb(colors.text))
-                .text_size(px(12.))
-                .line_height(px(18.))
+                .text_size(letters.size)
+                .line_height(height);
+            let drawn = self.decorations.drawn(editor.entity_id(), cx);
+            let lines = self.settings.lines(None, "log", true);
+            let icons = decorations::Icons::Hidden;
+            div()
+                .relative()
+                .size_full()
+                .children(
+                    (drawn.clone())
+                        .map(|drawn| decoration_layer::under(editor, letters.clone(), drawn)),
+                )
+                .child(text)
+                .children(
+                    drawn.map(|drawn| decoration_layer::over(editor, letters, lines, icons, drawn)),
+                )
         });
         col()
             .id("output-body")

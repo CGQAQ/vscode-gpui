@@ -826,6 +826,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = editor_menus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MORE_EDITORS_PROBE").is_some() {
+        let launch = more_editors_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DECORATION_PLACES_PROBE").is_some() {
         let launch = decoration_places_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2518,6 +2522,8 @@ mod markdown_preview_probe;
 mod menu_key_probe;
 #[path = "smoke/merge_editor.rs"]
 mod merge_editor_probe;
+#[path = "smoke/more_editors.rs"]
+mod more_editors_probe;
 #[path = "smoke/own_folds.rs"]
 mod own_folds_probe;
 #[path = "smoke/placed_cursors.rs"]
@@ -3920,6 +3926,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EDITOR_MENUS_PROBE").is_some() {
         editor_menus_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MORE_EDITORS_PROBE").is_some() {
+        more_editors_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DECORATION_PLACES_PROBE").is_some() {

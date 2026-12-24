@@ -1973,6 +1973,19 @@ pub enum Event {
         end: Pos,
         kind: u8,
     },
+    /// The same for an editor that is no tab.
+    MoreReveal {
+        id: String,
+        version: u64,
+        start: Pos,
+        end: Pos,
+        kind: u8,
+    },
+    MoreSelect {
+        id: String,
+        version: u64,
+        selections: Vec<(Pos, Pos)>,
+    },
     VirtualReveal {
         uri: String,
         start: Pos,

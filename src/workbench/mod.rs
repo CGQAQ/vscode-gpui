@@ -107,6 +107,7 @@ mod menus;
 mod metered;
 mod minimap;
 pub(crate) mod modal;
+mod more_editors;
 mod multi_cursor;
 mod native_commands;
 mod navigation;
@@ -7082,6 +7083,7 @@ pub struct Workbench {
     app_links: app_links::Links,
     last_tabs: Option<Value>,
     viewports: BTreeMap<String, view::viewport::Measurement>,
+    more: more_editors::MoreEditors,
     saves: saving::Saves,
     settings: settings::Settings,
     profiles: profiles::Current,
@@ -7404,6 +7406,7 @@ impl Workbench {
             app_links: app_links::Links::new(),
             last_tabs: None,
             viewports: Default::default(),
+            more: Default::default(),
             saves: Default::default(),
             settings: Default::default(),
             profiles,

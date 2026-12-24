@@ -464,6 +464,12 @@ impl Page {
             })
     }
 
+    /// The address of the file with this comparison.
+    pub fn name_of(&self, version: u64) -> Option<&str> {
+        let is_it = |file: &&File| file.text().is_some_and(|diff| diff.version == version);
+        Some(self.list.files.iter().find(is_it)?.entry.uri())
+    }
+
     pub fn title(&self) -> &str {
         &self.title
     }

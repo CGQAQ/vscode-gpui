@@ -17,7 +17,7 @@ export function resource(address, side) {
   return ref === undefined ? uri : uri.with({ scheme: 'git', query: JSON.stringify({ path: uri.fsPath, ref }) });
 }
 
-const plain = text => text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
+export const plain = text => text.includes('\r') ? text.replace(/\r\n?/g, '\n') : text;
 
 // A file comparison can outlive every normal editor for its modified side.
 // Keep the immutable snapshots outside the live model map used by edits,
@@ -29,8 +29,10 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
   // What languages can be asked about, by the key of the side.
   const sides = new Map();
   let shown = [];
+  // What other editors show, like the output.
+  let shared = [];
 
-  function snapshot(side, address, text, { version, encoding }) {
+  function snapshot(side, address, text, { version, encoding, languageId }) {
     if (typeof address !== 'string' || !address || typeof text !== 'string' || Buffer.byteLength(text) > 16 * 1024 * 1024
       || !text.isWellFormed() || text.includes('\0')) return;
     if (address.startsWith('file:') && (!address.startsWith('file:///') || /[?#]|%2f/i.test(address))) return;
@@ -43,7 +45,7 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
     }
     const path = keyOf(uri);
     return {
-      side, address, path, uri, version, text, languageId: languageOf(uri.path, text),
+      side, address, path, uri, version, text, languageId: languageId ?? languageOf(uri.path, text),
       dirty: false, crlf: text.includes('\r\n'), encoding: openEncoding(encoding) ?? 'utf8',
     };
   }
@@ -69,7 +71,6 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
   // Code OSS has one TextDocument per URI: a real model always takes priority,
   // then the newest remaining comparison, including hidden tabs.
   async function sync(views, delta) {
-    retained.clear();
     shown = [...views.values()];
     for (const view of shown) {
       const staged = pending.get(view.id);
@@ -78,11 +79,28 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
         // The editor of a comparison shows its modified file.
         if (view.uri.scheme === 'file') view.snapshot ??= staged.sides[1];
       }
-      for (const snapshot of view.sides ?? []) {
-        if (snapshot && (retained.get(snapshot.path)?.version ?? -1) <= snapshot.version) retained.set(snapshot.path, snapshot);
-      }
     }
     pending.clear();
+    await settle(delta);
+    refresh();
+  }
+
+  /** The texts of editors that are no tabs. Those that stay keep their snapshot. */
+  async function share(texts, delta) {
+    const last = new Map(shared.map(text => [text.id, text]));
+    shared = texts.map(({ id, side, address, text, version, languageId }) => {
+      const same = last.get(id);
+      if (same?.version === version && same.address === address) return same;
+      return { id, address, version, snapshot: snapshot(side ?? 'new', address, text, { version, languageId }) };
+    });
+    await settle(delta);
+  }
+
+  async function settle(delta) {
+    retained.clear();
+    for (const snapshot of [...shared.map(text => text.snapshot), ...shown.flatMap(view => view.sides ?? [])]) {
+      if (snapshot && (retained.get(snapshot.path)?.version ?? -1) <= snapshot.version) retained.set(snapshot.path, snapshot);
+    }
     for (const [path, prev] of models) {
       const next = retained.get(path);
       if (next === prev) continue;
@@ -97,7 +115,6 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
       }
     }
     for (const path of retained.keys()) restore(path, delta);
-    refresh();
   }
 
   function take(path) {
@@ -143,7 +160,7 @@ export function createDiffDocuments({ docs, quiet, provided, add, update, send }
     for (const path of gone) sides.delete(path);
   }
 
-  return { stage, sync, restore, take, refresh, get: path => models.get(path), side: path => sides.get(path),
+  return { stage, sync, share, restore, take, refresh, get: path => models.get(path), side: path => sides.get(path),
     /** The languages of the sides of a comparison. */
     languages: view => (view?.sides ?? []).flatMap(side => side && live(side)?.languageId || []) };
 }

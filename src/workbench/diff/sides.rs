@@ -350,7 +350,7 @@ impl Workbench {
     }
 
     /// Make the documents of a comparison, if it has none.
-    pub(super) fn make_compared_texts(
+    pub(in crate::workbench) fn make_compared_texts(
         &mut self,
         version: u64,
         w: &mut Window,
@@ -415,6 +415,7 @@ impl Workbench {
         if let Some((tab_id, editor)) = shown {
             self.decorations.inherit((&tab_id, &modified), &editor, cx);
         }
+        self.inherit_more(version, cx);
     }
 
     /// The extension host tells which sides it knows.

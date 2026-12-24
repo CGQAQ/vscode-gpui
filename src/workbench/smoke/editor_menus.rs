@@ -372,11 +372,11 @@ pub(super) async fn exercise(
 
     // In the headers of a list of files.
     run(cx, "around.compare");
-    wait_for!(|app: &Workbench, cx: &App| in_headers(app, cx) == [(1, true), (0, false)]);
+    wait_for!(|app: &Workbench, cx: &App| in_headers(app, cx) == [(0, false), (1, true)]);
     wait_for!(|app: &Workbench, _: &App| {
         let page = app.active_multi_diff().unwrap();
         let count = |uri| counts(app, &page.id.to_string(), uri);
-        page.shown_files().map(count).eq([[3, 2], [0, 0]])
+        page.shown_files().map(count).eq([[0, 0], [3, 2]])
     });
     draw(cx, "editor-menus-files");
     let viewed = place(cx, FILES, "around.viewed");
@@ -384,7 +384,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| told(app, r#"["viewed","new.txt"]"#));
     click(cx, MouseButton::Right, viewed.center(), false);
     choose(cx, "Hide 'Mark as Viewed'");
-    assert_eq!(view.read_with(cx, in_headers), [(0, true), (0, false)]);
+    assert_eq!(view.read_with(cx, in_headers), [(0, false), (0, true)]);
     println!(
         "Verified menus around an editor: the button that runs a file with its list, its Alt command and a way to hide it, the menu beside a line, buttons over a text, over both sides of a comparison and in a list of files, and what is in the menu bar."
     );

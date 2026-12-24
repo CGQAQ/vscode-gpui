@@ -5,7 +5,8 @@ pub(super) mod buttons;
 pub(super) mod cell;
 pub(super) mod colors;
 pub(super) mod commands;
-mod extras;
+pub(super) mod editors;
+pub(super) mod extras;
 mod hiding;
 mod inks;
 mod inline;
@@ -37,6 +38,7 @@ mod strips;
 mod toolbar;
 pub(super) mod viewer;
 pub(super) use advanced::{Hunk, Mark, Spot};
+pub(super) use line::listed;
 pub(super) use model::Rules;
 pub(super) use partial::Selection;
 use std::{path::Path, sync::Arc};
@@ -145,6 +147,8 @@ pub(super) struct Viewport {
 
 struct State {
     viewport: Cell<Option<Viewport>>,
+    /// The same for a file in a list, which scrolls its rows itself.
+    sight: Cell<Option<Viewport>>,
     rows: RefCell<Rc<Rows>>,
     old: Arc<Source>,
     new: Arc<Source>,
@@ -311,6 +315,7 @@ impl DiffEditor {
             waiting: None,
             state: Rc::new(State {
                 viewport: Cell::new(None),
+                sight: Cell::new(None),
                 rows: RefCell::new(Rc::new(Rows::plain(model.clone(), Layout::Split))),
                 old: model.old.clone(),
                 new: model.new.clone(),
@@ -404,31 +409,7 @@ impl DiffEditor {
     }
 
     pub(super) fn reveal(&self, start: Pos, end: Pos, kind: u8) {
-        let state = &self.state;
-        let layout = state.layout();
-        let model = state.model();
-        let Some(last) = model.new.len().checked_sub(1) else {
-            return;
-        };
-        // A trailing newline has a final caret position but no separate diff row.
-        let lines = [start.line.min(last), end.line.min(last)];
-        regions::reveal(&mut state.regions.borrow_mut().list, lines);
-        let row = |p: Pos| model.modified_row(p.line.min(last), layout);
-        let (Some(first), Some(last)) = (row(start), row(end)) else {
-            return;
-        };
-        let visible = self.viewport().filter(|v| v.layout == layout);
-        let (row, strategy) = match kind {
-            3 => (first, ScrollStrategy::Top),
-            0 | 2 if visible.is_some_and(|v| v.first <= first && last < v.end) => return,
-            _ if visible.is_some_and(|v| last - first >= v.end - v.first) => {
-                (first, ScrollStrategy::Top)
-            }
-            1 | 2 => (first.midpoint(last), ScrollStrategy::Center),
-            _ if visible.is_some_and(|v| first < v.first) => (first, ScrollStrategy::Top),
-            _ => (last, ScrollStrategy::Bottom),
-        };
-        state.scroll_to(row, strategy);
+        self.reveal_in(true, start, end, kind);
     }
 
     pub(super) fn navigate(&self, next: bool) {

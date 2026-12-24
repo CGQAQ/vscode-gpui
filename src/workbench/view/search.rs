@@ -16,7 +16,7 @@ pub(super) fn snippet(hit: &workspace::search::Match, cx: &App) -> StyledText {
     code
 }
 
-fn found(cx: &App) -> HighlightStyle {
+pub(super) fn found(cx: &App) -> HighlightStyle {
     HighlightStyle {
         background_color: marked(cx, "editor.findMatchHighlightBackground", 0x60),
         ..Default::default()

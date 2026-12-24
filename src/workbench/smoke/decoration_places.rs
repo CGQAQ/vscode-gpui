@@ -94,7 +94,9 @@ pub(super) async fn exercise(
     };
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("gpui.decoration-looks-test"));
 
-    // The modified side of a comparison is an editor of extensions.
+    // The modified side of a comparison is an editor of extensions, also where
+    // nobody can type.
+    view.update(cx, |app, _| app.read_comparisons_only(true));
     compare(cx);
     wait_for!(|app: &Workbench, _: &App| {
         diff(app).is_some_and(|diff| diff.known() == [true, true])

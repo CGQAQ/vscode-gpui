@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.634.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.635.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.635** · [Extensions in every editor on the screen](docs/line-display.md), also in the output, peeks, comparisons and search results.
 - [x] **0.634** · [Windows that save before they close](docs/saving.md), checked with the steps of VS Code's own smoke test.
 - [x] **0.633** · [Pages, stylesheets and Git for extensions](docs/languages.md) as VS Code's own tests ask for.
 - [x] **0.632** · [Windows that come in front, files from Finder and an entry in the menu of Linux](docs/window.md).

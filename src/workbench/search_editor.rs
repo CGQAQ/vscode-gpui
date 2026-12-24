@@ -9,6 +9,7 @@ mod saved;
 use crate::workspace::search::{EditorOptions, Match, Query, SourceLine};
 use search::Search;
 
+pub(super) use format::{Part, body};
 pub(super) use opening::{Prior, opens};
 pub(super) use results::{CLEAN, REMOVE};
 
@@ -111,6 +112,27 @@ fn next_row(rows: &[Row], current: Option<usize>, backwards: bool, wrap: bool) -
             .find(hit)
             .or_else(|| if wrap { all.find(hit) } else { current })
     }
+}
+
+/// The rows on the screen, also those of which only a part is there.
+pub(super) fn visible_rows(
+    scroll: &UniformListScrollHandle,
+    count: usize,
+) -> std::ops::Range<usize> {
+    let state = scroll.0.borrow();
+    let Some(size) = state.last_item_size else {
+        return 0..0;
+    };
+    let list = &state.base_handle;
+    let height = size.contents.height / count.max(1) as f32;
+    if height <= gpui::px(0.) {
+        return 0..0;
+    }
+    let row = |y: gpui::Pixels| y / height;
+    let top = -list.offset().y;
+    let first = row(top).max(0.).floor() as usize;
+    let end = row(top + list.bounds().size.height).ceil().max(0.) as usize;
+    first.min(count)..end.min(count)
 }
 
 fn title(query: &str) -> String {

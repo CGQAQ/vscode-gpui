@@ -998,6 +998,7 @@ pub(super) async fn split_editor(
                     key: MARK.into(),
                     path: path.clone(),
                     version,
+                    size: None,
                     ranges: vec![range],
                     own: vec![],
                     looks: vec![],

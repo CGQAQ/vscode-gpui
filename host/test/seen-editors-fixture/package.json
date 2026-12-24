@@ -1,0 +1,13 @@
+{
+  "publisher": "test",
+  "name": "seen",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["*"],
+  "contributes": {
+    "commands": [
+      { "command": "seen.run", "title": "Do Something with an Editor" }
+    ]
+  }
+}

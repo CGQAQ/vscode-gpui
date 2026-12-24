@@ -256,6 +256,17 @@ impl Workbench {
             .px(px(14.))
             .gap(px(7.))
             .overflow_hidden();
+        let marks = self.row_marks(page, i, cx);
+        // What an extension draws there, or the usual text without it.
+        let show = |text: &str, found: Option<_>| {
+            let (behind, code) = marks?.show(text.to_owned(), found, cx);
+            Some((behind, row().min_w_0().overflow_hidden().children(code)))
+        };
+        let behind = |line: Div, colors: Vec<gpui::Hsla>| {
+            let bands = colors.into_iter();
+            let bands = bands.map(|color| div().absolute().inset_0().bg(color));
+            line.relative().children(bands)
+        };
         let element = match *page.rows.get(i)? {
             Row::File { first, count } => {
                 let path = &page.search.matches[first].path;
@@ -265,15 +276,13 @@ impl Workbench {
                     .relative(path)
                     .to_string_lossy()
                     .into_owned();
-                line.bg(rgb(colors.line))
+                let (bands, name) = match show(&display, None) {
+                    Some((bands, code)) => (bands, code),
+                    None => (vec![], div().min_w_0().truncate().child(display)),
+                };
+                behind(line.bg(rgb(colors.line)), bands)
                     .child(self.file_icons.file(path, document::language(path), cx))
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(display),
-                    )
+                    .child(name.font_weight(FontWeight::SEMIBOLD))
                     .child(
                         div()
                             .text_size(px(11.))
@@ -284,7 +293,13 @@ impl Workbench {
             Row::Snapshot { start, end } => {
                 let text = page.snapshot_line(start, end)?;
                 let header = !text.starts_with(' ') && text.ends_with(':');
-                line.font_family(cx.theme().mono_font_family.clone())
+                let text = text.chars().take(1024).collect::<String>();
+                let (bands, code) = match show(&text, None) {
+                    Some(shown) => shown,
+                    None => (vec![], div().min_w_0().truncate().child(text.clone())),
+                };
+                behind(line, bands)
+                    .font_family(cx.theme().mono_font_family.clone())
                     .when(header, |s| {
                         s.bg(rgb(colors.line)).font_weight(FontWeight::SEMIBOLD)
                     })
@@ -297,16 +312,17 @@ impl Workbench {
                                 .is_some_and(|(n, _)| n.parse::<usize>().is_ok()),
                         |s| s.text_color(rgb(colors.dim)),
                     )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(text.chars().take(1024).collect::<String>()),
-                    )
+                    .child(code)
             }
             Row::Context(index) => {
                 let source = page.lines.get(index)?;
-                line.font_family(cx.theme().mono_font_family.clone())
+                let text = source.text.chars().take(1024).collect::<String>();
+                let (bands, code) = match show(&text, None) {
+                    Some(shown) => shown,
+                    None => (vec![], div().min_w_0().truncate().child(text)),
+                };
+                behind(line, bands)
+                    .font_family(cx.theme().mono_font_family.clone())
                     .text_color(rgb(if source.matched {
                         colors.editor_text
                     } else {
@@ -320,18 +336,21 @@ impl Workbench {
                             .text_color(rgb(colors.line_number))
                             .child((source.number + 1).to_string()),
                     )
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .child(source.text.chars().take(1024).collect::<String>()),
-                    )
+                    .child(code)
             }
             Row::Hit(index) => {
                 let hit = &page.search.matches[index];
                 let location = format!("{}:{}", hit.start.line + 1, hit.start.character + 1);
                 let tooltip = format!("{}:{location}", hit.path.display());
-                line.child(
+                let found = (hit.highlight.clone(), search::found(cx));
+                let (bands, code) = match show(&hit.text, Some(found)) {
+                    Some((bands, code)) => (bands, code.flex_1()),
+                    None => {
+                        let code = div().min_w_0().flex_1().truncate();
+                        (vec![], code.child(search::snippet(hit, cx)))
+                    }
+                };
+                behind(line, bands).child(
                     row()
                         .id(("search-editor-hit", i))
                         .named(
@@ -356,13 +375,7 @@ impl Workbench {
                                 .text_color(rgb(colors.line_number))
                                 .child(location),
                         )
-                        .child(
-                            div()
-                                .min_w_0()
-                                .flex_1()
-                                .truncate()
-                                .child(search::snippet(hit, cx)),
-                        )
+                        .child(code)
                         .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
                         .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {

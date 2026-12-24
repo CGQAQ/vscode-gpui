@@ -128,11 +128,39 @@ pub(super) fn serialize(
         writeln!(out, "# ContextLines: {}", options.context)?;
     }
     out.push('\n');
+    out.push_str(&body(matches, lines, project, truncated)?.0);
+    ensure!(
+        out.len() <= crate::document::MOST,
+        "This result set exceeds the 50 MiB editor limit"
+    );
+    Ok(out)
+}
+
+/// What a line of the text stands for.
+#[derive(Clone, Copy)]
+pub(in crate::workbench) enum Part {
+    Other,
+    /// The file of this match.
+    File(usize),
+    /// A line of a file by its number in the list, and how long the text in
+    /// front of it is.
+    Source(usize, usize),
+}
+
+/// The text without the search itself.
+pub(in crate::workbench) fn body(
+    matches: &[Match],
+    lines: &[SourceLine],
+    project: &workspace::Project,
+    truncated: bool,
+) -> Result<(String, Vec<Part>)> {
+    let mut out = String::new();
     let files = lines.chunk_by(|a, b| a.file == b.file).count();
     if matches.is_empty() {
         out.push_str("No Results\n");
-        return Ok(out);
+        return Ok((out, vec![Part::Other]));
     }
+    let mut parts = vec![Part::Other];
     ensure!(files != 0, "This result set is too large to save");
     let count = matches.len();
     writeln!(
@@ -143,10 +171,13 @@ pub(super) fn serialize(
     )?;
     if truncated {
         out.push_str("The result set only contains a subset of all matches. Be more specific in your search to narrow down the results.\n");
+        parts.push(Part::Other);
     }
+    let mut index = 0;
     for file in lines.chunk_by(|a, b| a.file == b.file) {
         let path = &matches[file[0].file].path;
         writeln!(out, "\n{}:", label(project, path)?)?;
+        parts.extend([Part::Other, Part::File(file[0].file)]);
         let last_match = file
             .iter()
             .rev()
@@ -158,19 +189,24 @@ pub(super) fn serialize(
         for line in file {
             if !line.matched && previous.is_some_and(|prev| line.number != prev + 1) {
                 out.push('\n');
+                parts.push(Part::Other);
             }
             let number = line.number + 1;
             let marker = if line.matched { ':' } else { ' ' };
             let width = if line.number > last_match { 0 } else { width };
-            writeln!(out, "  {number:>width$}{marker} {}", line.text)?;
+            let start = out.len();
+            write!(out, "  {number:>width$}{marker} ")?;
+            parts.push(Part::Source(index, out.len() - start));
+            writeln!(out, "{}", line.text)?;
             previous = Some(line.number);
+            index += 1;
         }
         ensure!(
             out.len() <= crate::document::MOST,
             "This result set exceeds the 50 MiB editor limit"
         );
     }
-    Ok(out)
+    Ok((out, parts))
 }
 
 #[cfg(test)]

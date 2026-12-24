@@ -321,7 +321,9 @@ impl Workbench {
         let editor = preview.editor.clone();
         let edits = document::Tracked::between(&preview.text, &text);
         let ranges = edits.follow(&editor.read(cx).selections());
+        let version = doc.map_or(0, |doc| doc.version);
         self.edit_text(&editor, &edits, &text, ranges, tracked::Keep::Top, w, cx);
+        self.decorations.follow(&editor, &edits, version, cx);
         let peek = self.peek.as_mut().unwrap();
         let preview = peek.preview.as_mut().unwrap();
         preview.text = text.clone();
@@ -486,6 +488,7 @@ impl Workbench {
             });
             state.create_decorations_collection(marks.collect(), cx)
         });
+        self.attach_hints(&editor, cx);
         Preview {
             path,
             language,

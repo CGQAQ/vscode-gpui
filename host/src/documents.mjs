@@ -19,6 +19,7 @@ import { createTexts, isFile, isUntitled, keyOf, rank, resourceOf } from './text
 import { createDiffDocuments } from './diff-documents.mjs';
 import { createQuietDocuments } from './quiet-documents.mjs';
 import { createDecorations } from './decorations.mjs';
+import { createMoreEditors } from './more-editors.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { describedChanges, trackedSpans } from './tracked-edits.mjs';
 import { editSequences, singleTextResource } from './edit-sequence.mjs';
@@ -255,15 +256,15 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const { folders } = workspace;
   const docs = new Map();
   const quiet = createQuietDocuments({
-    known: path => docs.has(path) || !!diffDocuments.get(path), add: addDocument, update: updateDocument, language: activateLanguage, encodingAt: path => encodingAt(path), usualCrlf: (path, languageId) => usualCrlf(path, languageId),
+    known: path => docs.has(path) || !!diffDocuments.get(path), shown: path => more.shows(path), add: addDocument, update: updateDocument, language: activateLanguage, encodingAt: path => encodingAt(path), usualCrlf: (path, languageId) => usualCrlf(path, languageId),
     announce: delta => ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta),
     inWorkspace: path => !!containingFolder(folders, path), log: error => console.error(error),
   });
-  const diffDocuments = createDiffDocuments({ docs, quiet, add: addDocument, update: updateDocument, send,
-    provided(key) {
-      const doc = virtual.get(key);
-      return doc?.expired ? undefined : doc;
-    } });
+  const provided = key => {
+    const doc = virtual.get(key);
+    return doc?.expired ? undefined : doc;
+  };
+  const diffDocuments = createDiffDocuments({ docs, quiet, provided, add: addDocument, update: updateDocument, send });
   const snippetContext = (positions, path, ...offsets) => {
     const { languageId, indentation } = texts.get(path) ?? {}, context = positions.snippetContext(path, ...offsets);
     const currentWord = lookup.word(languageId, context.currentLine, context.column)?.word;
@@ -285,6 +286,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const editorKey = id => id?.startsWith('virtual:') ? id.slice(8) : id;
   const virtualEditor = id => id ? virtual.get(editorKey(id)) : undefined;
   const texts = createTexts(docs, virtual, diffDocuments.side);
+  const diffId = (tabId, modified) => 'diff:' + JSON.stringify([tabId, modified]);
   const cells = createCellTexts({ docs, added: known, changed(last, next) {
     completions.changed(next.path, () => modelChanges(last, next));
     if (last.languageId !== next.languageId && next.path === active) languageStatus.select(next);
@@ -293,6 +295,9 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   // a particular view of that model, even when several panes show one file.
   let active = null;
   let activeEditor = null;
+  // What extensions were told. The keyboard can be in an editor that is none
+  // of a tab, while commands still work with the one in the tab.
+  let announced = null;
   const fileViews = new Map();
   const virtualTabs = new Map();
   let diffViews = new Map();
@@ -301,11 +306,24 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const editorTabId = id => fileViews.get(id)?.tabId ?? virtualTabs.get(id) ?? diffViews.get(id)?.id;
   const comparisonOf = id => diffViews.get(id) ?? diffViews.get(editable.get(id));
   const viewports = new Map();
+  /** Where the cursors in editors without a document of their own were. */
+  const cursors = new Map();
   const pendingViewports = new WeakMap();
   let layout;
   let legacyTextTab;
   let visible = new Map();
-  const decorations = createDecorations({ docs: texts, send, target: id => fileTarget(id) ?? textTarget(id) ?? comparisonTarget(id) });
+  const more = createMoreEditors({
+    quiet, compared: diffDocuments, modifiedId: diffId, moved: editorMoved,
+    find: key => docs.get(key) ?? provided(key) ?? diffDocuments.get(key) ?? quiet.get(key),
+    async focus(delta) {
+      if (!layout) return;
+      await focus(activeEditor, delta);
+      const languageIds = more.places().map(([id]) => more.document(id)?.languageId).filter(Boolean);
+      for (const id of new Set(languageIds)) await known(id);
+    },
+  });
+  const decorations = createDecorations({ docs: texts, send,
+    target: id => moreTarget(id) ?? fileTarget(id) ?? textTarget(id) ?? comparisonTarget(id) });
   const formatting = createFormatting({
     ext, docs: texts, active: () => editorKey(active), activate, providers, edit, options, send, request, configuration,
     extensions, update: updateSetting, confirm, setFormatters, languageStatus: languageStatus.service,
@@ -364,7 +382,6 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   }
 
   const fileId = (path, tabId) => JSON.stringify([tabId, path]);
-  const diffId = (tabId, modified) => 'diff:' + JSON.stringify([tabId, modified]);
   function fileView(path, tabId, targeted = false) {
     // Save As can reuse a tab for a new model. Never rebind a live
     // TextEditor to a different TextDocument, even if its column is unchanged.
@@ -399,11 +416,21 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return diff?.diffVersion == null ? undefined : { path: diff.modified, tabId: diff.id, compared: diff.diffVersion };
   }
 
+  function moreTarget(id) {
+    if (!visible.has(id) || !more.has(id)) return;
+    // The window can still show an earlier text of a file.
+    const { version } = more.target(id), size = more.get(id).text === undefined ? more.length(id) : undefined;
+    return { path: id, compared: version, size };
+  }
+
   function editorDocument(id) {
+    if (more.has(id)) return more.document(id);
     if (!id.startsWith('diff:')) return virtualEditor(id) ?? docs.get(fileViews.get(id)?.path ?? id);
     const diff = diffViews.get(id);
     if (!diff) return;
-    if (diff.uri.scheme !== 'file') return docs.get(diff.modified) ?? virtual.get(diff.modified);
+    if (diff.uri.scheme !== 'file') {
+      return docs.get(diff.modified) ?? virtual.get(diff.modified) ?? diffDocuments.get(diff.sides?.[1]?.path);
+    }
     if (diff.uri.authority || diff.uri.query || diff.uri.fragment) return;
     // A local comparison can display a file that already has a live model.
     // Reuse its URI without giving the read-only editor a writable file ID.
@@ -418,10 +445,11 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     for (const { id, notebookId } of layout?.notebooks ?? []) {
       for (const path of shownCells(notebookId)) if (docs.has(path)) positions.set(fileView(path, id), undefined);
     }
+    if (layout) for (const [id, column] of more.places()) positions.set(id, column);
     const selected = layout ? layout.selected : editor;
     const next = new Map();
     const moved = Object.create(null);
-    const removedPaths = delta.removedDocuments && new Set(delta.removedDocuments.map(uri => uri.fsPath));
+    const removedKeys = delta.removedDocuments && new Set(delta.removedDocuments.map(keyOf));
     for (const [id, editorPosition] of positions) {
       const doc = editorDocument(id);
       if (!doc) continue;
@@ -431,11 +459,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       const tabId = editorTabId(id);
       // A TextEditor is bound to one document instance. When restoring
       // a comparison after closing its live file, replace both atomically.
-      const rebind = diff?.uri.scheme === 'file' && removedPaths?.has(diff.uri.fsPath);
+      const extra = more.get(id);
+      const rebind = (diff || extra) && removedKeys?.has(keyOf(doc.uri ?? resourceOf(doc.path)));
       const replaced = visible.has(id) && (rebind || viewports.get(id)?.tabId !== tabId);
       if (replaced) {
         (delta.removedEditors ??= []).push(id);
-        if (selected === id) delta.newActiveEditor = id;
+        if (announced === id) delta.newActiveEditor = id;
       }
       if (!visible.has(id) || replaced) {
         if (view) {
@@ -448,25 +477,29 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         // Live panes start empty until layout has measured them. Legacy
         // path-only and unversioned diff editors do not publish measurements.
         const cached = rebind && viewports.get(id)?.ranges;
-        const measured = pending && pending.tabId === tabId && measuredRanges(diff?.snapshot ?? doc, pending, diff);
-        const live = view ? view.targeted || layout?.paths.get(doc.path)?.shared : diff ? diff.diffVersion != null : tabId;
+        const measured = extra ? measuredRanges(doc, { ...doc, ranges: extra.ranges })
+          : pending && pending.tabId === tabId && measuredRanges(diff?.snapshot ?? doc, pending, diff);
+        const live = extra ? true : view ? view.targeted || layout?.paths.get(doc.path)?.shared : diff ? diff.diffVersion != null : tabId;
         const ranges = measured || cached || (live ? [] : [new PositionOffsetTransformer(doc.text).textLength.toRange()]);
         viewports.set(id, { tabId, ranges });
         (delta.addedEditors ??= []).push({
-          id, documentUri: doc.uri ?? resourceOf(doc.path), options: editorOptions(doc), editorPosition,
-          selections: selections(view?.cursor ?? doc), visibleRanges: ranges,
+          id, documentUri: doc.uri ?? resourceOf(doc.path), options: editorOptions({ ...doc, ...extra?.lineNumbers !== undefined && { lineNumbers: extra.lineNumbers } }),
+          editorPosition, selections: selections(view?.cursor ?? more.cursor(id) ?? doc), visibleRanges: ranges,
         });
+        cursors.set(id, more.cursor(id));
       } else if (visible.get(id) !== editorPosition) moved[id] = editorPosition;
     }
     for (const id of visible.keys()) {
       if (next.has(id)) continue;
       viewports.delete(id);
+      cursors.delete(id);
       decorations.clear(id);
       (delta.removedEditors ??= []).push(id);
     }
     visible = next;
-    const focused = next.has(selected) ? selected : null;
-    if (focused !== activeEditor) delta.newActiveEditor = activeEditor = focused;
+    const focused = activeEditor = next.has(selected) ? selected : null;
+    const front = next.has(more.front()) ? more.front() : focused;
+    if (front !== announced) delta.newActiveEditor = announced = front;
     const view = fileViews.get(focused);
     const left = active;
     active = view?.path ?? focused;
@@ -595,6 +628,22 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     viewport.ranges = next;
     await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, {
       selections: null, options: null, visibleRanges: next,
+    });
+  }
+
+  /** The cursor or the part in sight has changed in one of the other editors. */
+  async function editorMoved({ id, cursor: current, ranges, source }) {
+    const doc = visible.has(id) && editorDocument(id);
+    if (!doc) return;
+    const next = selections(current), last = cursors.get(id);
+    const viewport = viewports.get(id);
+    const measured = ranges && !sameRanges(viewport.ranges, ranges) ? measuredRanges(doc, { ...doc, ranges }) : undefined;
+    const moved = !sameSelections(selections(last ?? { }), next);
+    if (!moved && !measured) return;
+    cursors.set(id, current);
+    if (measured) viewport.ranges = measured;
+    await ext.ExtHostEditors.$acceptEditorPropertiesChanged(id, {
+      selections: moved ? { selections: next, source: selectionSources.get(source) } : null, visibleRanges: measured ?? null, options: null,
     });
   }
 
@@ -839,7 +888,20 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   function editEditor(id, version, edits, opts) {
     if (virtualEditor(id)) return edit(id, version, edits, opts);
     const target = fileTarget(id);
-    return target ? edit(target.path, version, edits, { ...opts, tabId: target.tabId }) : false;
+    return target ? edit(target.path, version, edits, { ...opts, tabId: target.tabId }) : editShown(id, version, edits, opts);
+  }
+
+  // The file in a peek or in a list changes, wherever its text is.
+  async function editShown(id, version, edits, opts) {
+    const doc = visible.has(id) && more.document(id);
+    if (!doc || doc.version !== version) return false;
+    const path = doc.path;
+    if (docs.get(path) === doc) return edit(path, version, edits, opts);
+    if (quiet.get(path) !== doc) return false;
+    return applyEdits(edits.map(({ range, text, template, keepWhitespace }) => ({
+      resource: URI.file(path), versionId: version,
+      textEdit: template === undefined ? { range, text } : { range, text: template, insertAsSnippet: true, keepWhitespace },
+    }))).then(Boolean);
   }
 
   async function edit(path, version, edits, opts = {}) {
@@ -1174,7 +1236,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     opens, placeTexts, owns: uri => !!ownKey(uri), has: path => docs.has(path), isDirty: path => docs.get(path)?.dirty,
     activeFile: () => isFile(active) ? docs.get(active)?.path : undefined,
     events: {
-      document, diffDocument: diffDocuments.stage, selection: acceptSelection, visibleRanges: acceptVisibleRanges,
+      document, diffDocument: diffDocuments.stage, moreEditors: more.accept, selection: acceptSelection, visibleRanges: acceptVisibleRanges,
       async editorOptions({ path, version, indentation, lineNumbers, cursorStyle: cursor }) {
         const doc = docs.get(path) ?? virtual.get(path);
         if (!doc || doc.version !== version) return;
@@ -1199,6 +1261,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
           const delta = { removedDocuments: [resourceOf(path)] };
           diffDocuments.restore(path, delta);
           await focus(path === active ? null : activeEditor, delta);
+          more.reread();
         }
       },
       async save({ path }) {
@@ -1263,9 +1326,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
           const diff = diffViews.get(id);
           const doc = virtualEditor(id);
           const target = fileTarget(id);
-          if (!target && !doc && diff?.diffVersion == null) return;
+          const extra = moreTarget(id) && more.target(id);
+          if (!target && !doc && !extra && diff?.diffVersion == null) return;
           send({
-            ...(diff ? { type: 'diffReveal', tabId: diff.id, modified: diff.modified, version: diff.diffVersion }
+            ...(extra ? { type: 'moreReveal', ...extra } : diff ? { type: 'diffReveal', tabId: diff.id, modified: diff.modified, version: diff.diffVersion }
               : doc ? { type: 'virtualReveal', uri: doc.uri.toString() } : { type: 'revealRange', ...target }),
             kind,
             start: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
@@ -1274,6 +1338,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
         },
         $trySetSelections(id, [first, ...others]) {
           const target = fileTarget(id);
+          const extra = visible.has(id) && more.target(id);
+          if (extra && first) return send({ type: 'moreSelect', ...extra, selections: [first, ...others].map(endpoints) });
           const doc = target ? docs.get(target.path) : virtualEditor(id);
           if (!doc || !visible.has(id) || !first) return;
           const [anchor, activePosition] = endpoints(first);

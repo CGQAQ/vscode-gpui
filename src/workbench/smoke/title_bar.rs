@@ -251,6 +251,7 @@ pub(super) async fn exercise(
                 capslock: Default::default(),
             };
             send(cx, event.to_platform_input());
+            wait_for!(|app: &Workbench, _: &App| !app.menu_bar.alt_is_short());
         }
         assert_eq!(shown(cx), None);
         assert!(view.read_with(cx, |app, _| app.menu_bar.active()));

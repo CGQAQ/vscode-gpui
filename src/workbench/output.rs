@@ -124,6 +124,8 @@ pub(super) struct Channels {
     marks: Option<TextDecorationCollection>,
     /// Where the app put the cursor. Elsewhere the user did.
     placed: Range<usize>,
+    /// Counts the texts in the editor.
+    pub version: u64,
     files: Option<files::Files>,
     defaults: Defaults,
     /// The level of logs without one of their own.
@@ -174,6 +176,7 @@ impl Channels {
             filter: Default::default(),
             marks: None,
             placed: 0..0,
+            version: 0,
             files,
             defaults,
             base,
@@ -209,6 +212,10 @@ impl Channels {
     /// The channel that shows, which is the log of the app without another.
     fn shown(&self) -> &Channel {
         self.active().unwrap_or(&self.own)
+    }
+
+    pub fn language(&self) -> Option<&str> {
+        self.shown().language.as_deref()
     }
 
     fn find(&self, id: Option<&str>) -> Option<&Channel> {
@@ -331,6 +338,15 @@ impl Channels {
     }
 }
 
+/// How the text looks.
+pub(super) fn letters(cx: &App) -> (fonts::Letters, gpui::Pixels) {
+    let letters = fonts::Letters {
+        font: gpui::font(fonts::mono(cx)),
+        size: gpui::px(12.),
+    };
+    (letters, gpui::px(18.))
+}
+
 impl Workbench {
     pub(super) fn choose_output(
         &mut self,
@@ -387,7 +403,9 @@ impl Workbench {
         let log = self.channels.is_log();
         let (content, found) = self.channels.filter.apply(text, log);
         let len = content.len();
+        self.channels.version += 1;
         if let Some(editor) = &self.channels.editor {
+            let old = editor.read(cx).text().clone();
             editor.update(cx, |s, cx| {
                 let selection = s.selected_range();
                 let y = s.scroll_y_f64();
@@ -401,6 +419,8 @@ impl Workbench {
                 }
                 self.channels.placed = s.selected_range();
             });
+            let version = self.channels.version;
+            self.decorations.replaced(editor, &old, version, cx);
         } else {
             let language = self.channels.shown().language.as_deref();
             let language = document::highlighter(language.unwrap_or("plaintext")).to_owned();
@@ -415,6 +435,7 @@ impl Workbench {
                 state
             });
             cx.observe(&editor, Self::output_cursor_moved).detach();
+            self.attach_hints(&editor, cx);
             self.channels.placed = len..len;
             self.channels.marks = None;
             self.channels.editor = Some(editor);

@@ -55,6 +55,8 @@ pub(crate) enum Update {
         key: String,
         path: PathBuf,
         version: u64,
+        /// How long the text is that the ranges are about.
+        size: Option<usize>,
         ranges: Vec<[usize; 4]>,
         /// What some of the ranges say themselves, as numbers of a range and
         /// of a look.
@@ -76,6 +78,23 @@ pub(crate) enum Update {
         tab_id: Option<String>,
         path: PathBuf,
     },
+}
+
+impl Update {
+    /// Whether nothing of an earlier one stays.
+    pub(super) fn replaces(&self, last: &Self) -> bool {
+        let Self::Set {
+            path: editor, key, ..
+        } = last
+        else {
+            return false;
+        };
+        match self {
+            Self::Set { path, key: own, .. } => path == editor && own == key,
+            Self::Register { key: own, .. } | Self::Dispose { key: own } => own == key,
+            Self::Clear { path, .. } => path == editor,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -515,6 +534,36 @@ impl Decorations {
         }
     }
 
+    /// Whether extensions have drawn something in one of the other editors.
+    pub(super) fn marks(&self, id: &Path) -> bool {
+        let mut owners = self.editors.values();
+        owners.any(|owner| owner.matches(id, Some("")) && !owner.layers.is_empty())
+    }
+
+    /// One of the other editors was closed.
+    pub(super) fn leave(&mut self, id: &Path, cx: &mut App) {
+        let owners = self.editors.values_mut();
+        for owner in owners.filter(|owner| owner.matches(id, Some(""))) {
+            owner.reset(cx);
+            owner.path = PathBuf::new();
+        }
+    }
+
+    /// The app has put another text into this editor.
+    pub(super) fn replaced(
+        &mut self,
+        editor: &Entity<EditorState>,
+        old: &Rope,
+        version: u64,
+        cx: &mut App,
+    ) {
+        if self.of(editor.entity_id()).is_some()
+            && let Some(edits) = spans::between(old, editor.read(cx).text())
+        {
+            self.follow(editor, &edits, version, cx);
+        }
+    }
+
     fn remove_type(&mut self, key: &str, cx: &mut App) {
         let needed_room = self.kinds.remove(key).is_some_and(|kind| kind.needs_room());
         for (handle, owner) in &mut self.editors {
@@ -837,7 +886,9 @@ impl Workbench {
 
     /// The letters of an editor and the height of its lines.
     fn letters_of(&self, editor: EntityId, cx: &App) -> Option<(fonts::Letters, Pixels)> {
-        let doc = self.text_behind(editor)?;
+        let Some(doc) = self.text_behind(editor) else {
+            return self.more_letters(editor, cx);
+        };
         let (path, language) = (doc.path.as_deref(), doc.language());
         let height = px(self.metrics(path, language).height);
         Some((self.letters(path, language, cx), height))
@@ -862,12 +913,16 @@ impl Workbench {
     }
 
     pub(super) fn decorate(&mut self, update: Update, cx: &mut Context<Self>) {
+        let more = match &update {
+            Update::Set { path, version, .. } => self.more_drawn(path, *version),
+            _ => None,
+        };
         let decorations = &mut self.decorations;
         let tabs = &self.tabs;
         decorations.editors.retain(|editor, owner| {
             // A comparison that reads its files again gets another editor soon.
             let is_its = |tab: &Tab| matches!(tab, Tab::Diff(..)) && tab.tab_id() == owner.tab_id;
-            editor.is_upgradable() || tabs.iter().any(is_its)
+            editor.is_upgradable() || tabs.iter().any(is_its) || self.more.has(&owner.path)
         });
         // A legacy path-only update must identify a single editor, including
         // when clearing marks on a tab that has just been hidden.
@@ -925,6 +980,7 @@ impl Workbench {
                 key,
                 path,
                 version,
+                size: _,
                 ranges,
                 own,
                 looks,
@@ -952,19 +1008,23 @@ impl Workbench {
                 let found = shown
                     .filter(|tab| tab_id.as_ref().is_none_or(|id| tab.tab_id() == *id))
                     .find_map(|tab| Some((tab, tab.decorated(&path)?)));
-                let Some((tab, (editor, current_version))) = found else {
+                // The lines of another comparison say nothing about this one.
+                let found = found
+                    .filter(|(tab, (_, now))| !matches!(tab, Tab::Diff(..)) || version == *now);
+                let found = match &more {
+                    Some((editor, now)) => Some((editor, *now, false, String::new())),
+                    None => found.map(|(tab, (editor, now))| {
+                        (editor, now, matches!(tab, Tab::Notebook(_)), tab.tab_id())
+                    }),
+                };
+                let Some((editor, current_version, is_cell, view)) = found else {
                     return;
                 };
-                // The lines of another comparison say nothing about this one.
-                if matches!(tab, Tab::Diff(..)) && version != current_version {
-                    return;
-                }
                 let Some(kind) = decorations.kinds.get(&key) else {
                     return;
                 };
                 let owner = decorations.editors.entry(editor.downgrade()).or_default();
-                owner.is_cell = matches!(tab, Tab::Notebook(_));
-                let view = tab.tab_id();
+                owner.is_cell = is_cell;
                 if !owner.matches(&path, Some(&view)) {
                     owner.reset(cx);
                     owner.path = path;
@@ -1021,6 +1081,21 @@ mod tests {
         assert_eq!(whole([2, 0, usize::MAX, 0]), Some(8..10));
         assert_eq!(bytes([4, 0, 5, 0], &text), None);
         assert_eq!(bytes([0, 4, 0, 2], &text), None);
+    }
+
+    #[test]
+    fn a_later_update_stands_for_earlier_ones_of_its_kind_and_editor() {
+        let read = |update: serde_json::Value| serde_json::from_value::<Update>(update).unwrap();
+        let set = |path: &str, key: &str| {
+            read(json!({"kind":"set", "path":path, "key":key, "version":1, "size":3, "ranges":[]}))
+        };
+        let last = set("a", "k");
+        assert!(set("a", "k").replaces(&last));
+        assert!(!set("a", "l").replaces(&last) && !set("b", "k").replaces(&last));
+        assert!(read(json!({"kind":"dispose", "key":"k"})).replaces(&last));
+        assert!(!read(json!({"kind":"dispose", "key":"l"})).replaces(&last));
+        assert!(read(json!({"kind":"clear", "path":"a", "size":3})).replaces(&last));
+        assert!(!last.replaces(&read(json!({"kind":"clear", "path":"a"}))));
     }
 
     #[test]

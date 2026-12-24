@@ -734,6 +734,15 @@ impl Workbench {
         let to = (row(end).ceil() as usize).min(count).max(from);
         let view = page.list.track.view.get();
         let corner = point(px(look.left + look.edge()), px(first_y));
+        let whole = super::super::clip(row(top), (end - first_y) / LINE, count);
+        lines.state.sight.set((!whole.is_empty()).then(|| {
+            let shown = lines.rows.source(whole);
+            Viewport {
+                layout: lines.style.layout,
+                first: shown.start,
+                end: shown.end,
+            }
+        }));
         lines.state.origin.set(view.origin + corner);
         lines.state.select.frame.set(view);
         let tracks = file.text().map(|diff| diff.track_drag(cx));

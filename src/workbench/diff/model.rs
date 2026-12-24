@@ -658,7 +658,7 @@ impl Model {
     // Number of modified lines strictly before a display-row boundary. This
     // stays flat through unified deletions (even those with a highlight pair)
     // and split fillers, without walking every row of a large deleted hunk.
-    fn modified_before(&self, row: usize, layout: Layout) -> usize {
+    pub(super) fn modified_before(&self, row: usize, layout: Layout) -> usize {
         let count = self.changes.partition_point(|h| h.start(layout) <= row);
         let Some(h) = self.changes[..count].last() else {
             return row.saturating_sub(self.shift[1]).min(self.new.len());
@@ -673,24 +673,53 @@ impl Model {
         }
     }
 
+    /// The same for lines of the original.
+    fn original_before(&self, row: usize, layout: Layout) -> usize {
+        let count = self.changes.partition_point(|h| h.start(layout) <= row);
+        let Some(h) = self.changes[..count].last() else {
+            return row.saturating_sub(self.shift[0]).min(self.old.len());
+        };
+        if row >= h.end(layout) {
+            (h.old.end + (row - h.end(layout))).min(self.old.len())
+        } else {
+            h.old.start + (row - h.start(layout)).min(h.old.len())
+        }
+    }
+
     /// Visible modified text, in zero-based UTF-16 document coordinates.
     pub(super) fn modified_range(&self, rows: Range<usize>, layout: Layout) -> Option<Range<Pos>> {
+        let before = |row| self.modified_before(row, layout);
+        self.new.span(self.lines_in(rows, layout, before)?)
+    }
+
+    pub(super) fn original_range(&self, rows: Range<usize>, layout: Layout) -> Option<Range<Pos>> {
+        let before = |row| self.original_before(row, layout);
+        self.old.span(self.lines_in(rows, layout, before)?)
+    }
+
+    fn lines_in(
+        &self,
+        rows: Range<usize>,
+        layout: Layout,
+        before: impl Fn(usize) -> usize,
+    ) -> Option<Range<usize>> {
         let end = rows.end.min(self.rows(layout));
-        if rows.start >= end {
+        (rows.start < end).then(|| before(rows.start)..before(end))
+    }
+}
+
+impl Source {
+    /// Whole lines, from the first letter to the last one.
+    fn span(&self, lines: Range<usize>) -> Option<Range<Pos>> {
+        if lines.is_empty() {
             return None;
         }
-        let first = self.modified_before(rows.start, layout);
-        let past = self.modified_before(end, layout);
-        if first == past {
-            return None;
-        }
-        let last = past - 1;
+        let (first, last) = (lines.start, lines.end - 1);
         let character = self
-            .new
             .long_line_lengths
             .get(&last)
             .copied()
-            .unwrap_or_else(|| self.new.line(last).0.encode_utf16().count());
+            .unwrap_or_else(|| self.line(last).0.encode_utf16().count());
         Some(
             Pos {
                 line: first,
@@ -701,7 +730,9 @@ impl Model {
             },
         )
     }
+}
 
+impl Model {
     /// Display row of a represented modified line, excluding a trailing
     /// newline's implicit empty line and anything beyond the preview limit.
     pub(super) fn modified_row(&self, line: usize, layout: Layout) -> Option<usize> {
@@ -910,6 +941,9 @@ mod tests {
                 } else {
                     assert_eq!(model.modified_range(i..i + 1, mode), None);
                 }
+                let old = row.old.filter(|_| mode == Split || !row.insertion);
+                let shown = model.original_range(i..i + 1, mode);
+                assert_eq!(shown.map(|range| range.start.line), old);
             }
             assert_eq!((a, b), (model.old.len(), model.new.len()));
             assert_eq!(model.modified_row(b, mode), None);

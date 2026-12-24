@@ -8,7 +8,7 @@ import { decodeText, mostText } from './text-encoding.mjs';
 // them, and like in Code - OSS they are let go after a while.
 const life = 3 * 60_000, most = 50;
 
-export function createQuietDocuments({ known, add, update, announce, language, encodingAt, usualCrlf, inWorkspace, log }) {
+export function createQuietDocuments({ known, shown, add, update, announce, language, encodingAt, usualCrlf, inWorkspace, log }) {
   const held = new Map(), opening = new Map();
   const uriOf = path => URI.file(path);
 
@@ -43,19 +43,27 @@ export function createQuietDocuments({ known, add, update, announce, language, e
   }
 
   function release(path) {
+    const entry = held.get(path);
+    // An editor beside those of the tabs still has it.
+    if (entry && shown(path)) return entry.timer = later(path);
     if (take(path)) announce({ removedDocuments: [uriOf(path)] }).catch(log);
   }
 
-  function keep(path, doc) {
+  function later(path) {
     const timer = setTimeout(release, life, path);
     timer.unref();
-    const entry = { doc, timer };
+    return timer;
+  }
+
+  function keep(path, doc) {
+    const entry = { doc, timer: later(path) };
     if (!inWorkspace(path)) {
       entry.outside = () => refresh(path).catch(log);
       watchFile(path, { interval: 2000, persistent: false }, entry.outside);
     }
     held.set(path, entry);
-    if (held.size > most) release(held.keys().next().value);
+    const oldest = held.size > most && [...held.keys()].find(path => !shown(path));
+    if (oldest) release(oldest);
   }
 
   async function load(path) {

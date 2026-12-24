@@ -166,7 +166,7 @@ impl Workbench {
         }
     }
 
-    pub(super) fn comparison_language(&self, uri: &str) -> (Option<PathBuf>, &str) {
+    pub(in crate::workbench) fn comparison_language(&self, uri: &str) -> (Option<PathBuf>, &str) {
         let path = place(uri);
         let open = path
             .as_deref()
