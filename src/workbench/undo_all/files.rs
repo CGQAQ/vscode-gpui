@@ -146,7 +146,7 @@ impl Workbench {
         cx: &App,
     ) -> std::result::Result<(), Obstacle> {
         let reason = |error: anyhow::Error| Obstacle::Reason(format!("{error:#}"));
-        if !self.trust.trusted {
+        if !self.edits_files() {
             return Err(Obstacle::Reason("Restricted workspace".into()));
         }
         let ops = steps.ops(undo);
@@ -211,7 +211,7 @@ impl Workbench {
         let Some(steps) = change.and_then(|change| change.files.as_ref()) else {
             return Ok(());
         };
-        anyhow::ensure!(self.trust.trusted, "Restricted workspace");
+        anyhow::ensure!(self.edits_files(), "Restricted workspace");
         let (ops, other) = (steps.ops(undo).to_vec(), steps.ops(!undo).to_vec());
         let paths: BTreeSet<_> = steps
             .touched(undo)

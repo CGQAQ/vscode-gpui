@@ -82,4 +82,4 @@ If several extensions tell what can be folded, all of them count. To listen to o
 
 ## Colors
 
-The window colors C, C++, CSS, Go, HTML, JavaScript, JSON, Markdown, Python, Rust, shell scripts, TOML, TypeScript and YAML itself. The grammars of VS Code color the other languages, with the same colors as in VS Code. They need the extension host, so files stay plain in Restricted Mode.
+The window colors C, C++, CSS, Go, HTML, JavaScript, JSON, Markdown, Python, Rust, shell scripts, TOML, TypeScript and YAML itself. The grammars of VS Code color the other languages, with the same colors as in VS Code. They work in Restricted Mode, too.

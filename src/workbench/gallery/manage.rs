@@ -161,7 +161,7 @@ impl Workbench {
     fn request_all(&mut self, enabled: bool, w: &mut Window, cx: &mut Context<Self>) {
         if self.disable_extensions
             || self.gallery.installing.is_some()
-            || !self.can_restart_host(cx)
+            || !self.can_turn_extensions(cx)
         {
             return;
         }

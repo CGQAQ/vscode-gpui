@@ -440,7 +440,7 @@ impl Workbench {
         let exists = old.temporary || self.profiles.registry.get(&old.id).is_some();
         let others = self.other_extensions(&held.profile);
         let runs = reads && self.host.is_some();
-        let restarts = runs && self.can_restart_host(cx);
+        let restarts = runs && self.can_turn_extensions(cx);
         if runs && !restarts && exists {
             return self.keep_association(cx);
         }
@@ -460,7 +460,7 @@ impl Workbench {
             self.contributions
                 .follow_keys(keys, self.profiles.revision, w, cx);
             self.refresh_shortcuts(cx);
-            let starts = others && self.host.is_none() && self.trust.trusted;
+            let starts = others && self.host.is_none();
             if restarts || starts && !self.installed.is_empty() {
                 self.start_host(w, cx);
             }

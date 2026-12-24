@@ -301,7 +301,7 @@ impl Workbench {
         };
         match action {
             TabAction::Extension(_, command, list) => {
-                if self.require_trust(cx)
+                if self.may_use_extensions(cx)
                     && let Some(tab) = self.tab_context(ix, cx)
                 {
                     self.send(

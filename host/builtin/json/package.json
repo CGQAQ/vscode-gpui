@@ -5,6 +5,7 @@
   "description": "Local validation, schemas, IntelliSense and formatting for JSON and JSON with Comments.",
   "version": "1.0.0",
   "engines": { "vscode": "^1.100.0" },
+  "capabilities": { "virtualWorkspaces": true, "untrustedWorkspaces": { "supported": true } },
   "main": "./extension.cjs",
   "activationEvents": ["onLanguage:json", "onLanguage:jsonc", "onLanguage:snippets"],
   "contributes": {

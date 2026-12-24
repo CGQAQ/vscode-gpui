@@ -75,7 +75,7 @@ impl Workbench {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.require_trust(cx) {
+        if !self.may_use_extensions(cx) {
             return;
         }
         let Some(tree) = self.visible_tree(&action.target.id) else {

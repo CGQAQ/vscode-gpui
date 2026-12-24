@@ -672,6 +672,8 @@ export const probes = [
     'Verified extension activation, the running extensions page and host startup timings.'],
   ['extensions', 'EXTENSION_LIMITS', 'smoke/extension_limits.rs',
     'Verified extensions that need trust or files on a disk, and recommendations for the files of a window.'],
+  ['extensions', 'RESTRICTED_EXTENSIONS', 'smoke/restricted_extensions.rs',
+    'Verified extensions in Restricted Mode: only those that say so run, without settings, terminals or programs of the folder, until the user trusts it.'],
   ['extensions', 'WEB_EXTENSIONS', 'smoke/web_extensions.rs',
     'Verified extensions for the web and moved extensions in processes of their own, and the end of one of them.'],
   ['extensions', 'EXTENSION_VERSIONS', 'smoke/versions.rs',

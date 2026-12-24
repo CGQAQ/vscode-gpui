@@ -110,7 +110,10 @@ impl Workbench {
             let text = "Open VSX says that nobody maintains it any more.";
             card.notes.push((WARNING, text.to_owned()));
         }
-        if let Some(reason) = self.disabled_reason(id) {
+        let limits = self.restricted_limits(id);
+        let limits = limits.filter(|_| !self.explicitly_disabled(id));
+        let about = limits.map(|limits| limits.about());
+        if let Some(reason) = about.or_else(|| self.disabled_reason(id)) {
             card.notes.push((INFO, reason));
         }
         card.notes

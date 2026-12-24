@@ -10,7 +10,7 @@ To run cells, load an extension that has a kernel for Jupyter. The app has none 
 
 **View: Reopen Editor With…** switches between the notebook and the text of its file. After a restart, a notebook opens as a notebook again.
 
-Set `codeGPUI.notebooks.enabled` to `false` to open these files as text. In Restricted Mode they open as text too, because no extension runs there. A search result or a link with a line number also opens the text.
+Set `codeGPUI.notebooks.enabled` to `false` to open these files as text. In Restricted Mode they open as text too. A search result or a link with a line number also opens the text.
 
 The number of the last run stands in brackets before a cell, such as `[3]`. A cell that a kernel could count but that never ran has `[ ]`.
 

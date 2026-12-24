@@ -73,7 +73,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged }) {
+export function createMenus({ contributedCommands, init, mode = { trusted: true }, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged }) {
   const custom = new Map();
   let taskContext, workbenchContext;
   let terminalProcessSupported = false;
@@ -178,7 +178,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer, explorerViewletVisible: !!explorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
         explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,
-        workspaceFolderCount: init.workspace.folders.length, isWorkspaceTrusted: true,
+        workspaceFolderCount: init.workspace.folders.length, isWorkspaceTrusted: mode.trusted,
         workbenchState: init.workspace.configuration || init.workspace.folders.length > 1 ? 'workspace'
           : init.workspace.folders.length ? 'folder' : 'empty',
       };

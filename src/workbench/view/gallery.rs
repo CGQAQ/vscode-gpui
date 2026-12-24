@@ -93,7 +93,7 @@ impl Workbench {
             );
         }
         if self.gallery.asked.is_plain() && !self.trust.trusted {
-            view = view.child(self.restricted_panel("Extension loading", cx));
+            view = view.children(self.restricted_extensions(cx));
         }
         if self.gallery.asked.source() == Source::Help {
             return view.child(self.filter_help(cx));

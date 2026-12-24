@@ -254,7 +254,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        ensure!(self.trust.trusted, "Restricted workspace");
+        ensure!(self.edits_files(), "Restricted workspace");
         let plan = Plan::prepare(&self.workspace.project, &snapshots, &operations)?;
         for snapshot in &snapshots {
             if snapshot.directory.is_some() {

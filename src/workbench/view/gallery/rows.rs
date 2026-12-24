@@ -93,7 +93,10 @@ impl Workbench {
         let state = if self.explicitly_disabled(id) {
             format!("{publisher}  Disabled")
         } else if off {
-            format!("{publisher}  Blocked")
+            let limits = self.restricted_limits(id);
+            let trust = limits.is_some_and(|limits| limits.off.is_some());
+            let state = if trust { "Restricted" } else { "Blocked" };
+            format!("{publisher}  {state}")
         } else {
             match info {
                 Some(ext) => format!("{publisher}  v{}", ext.version),

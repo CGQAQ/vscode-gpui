@@ -1,5 +1,5 @@
-// Native Restricted Mode controls the lifetime of the extension host. Any
-// additional resource approvals here apply only to this host session.
+// The window decides whether its workspace is trusted. Any additional
+// resource approvals here apply only to this host session.
 import { lstat, realpath, stat } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
@@ -38,7 +38,7 @@ async function identify(resource) {
   } catch { return undefined; }
 }
 
-export async function workspaceTrust({ workspace, ext, modalMessage }) {
+export async function workspaceTrust({ workspace, ext, modalMessage, mode, ask }) {
   const grants = new Map();
   let roots = new Map(), file;
   async function rebind(folders) {
@@ -54,10 +54,12 @@ export async function workspaceTrust({ workspace, ext, modalMessage }) {
     return changed;
   }
   await rebind(workspace.folders);
+  const holds = item => [...roots.values(), file].some(root => root && (root.path === item.path || isWithin(root.path, item.path)));
   async function trusted(item) {
-    if (!item) return false;
+    // Nothing else can vouch for a workspace that is not trusted itself.
+    if (!item || !mode.trusted && holds(item)) return false;
     const snapshot = roots;
-    for (const grant of [...snapshot.values(), file, ...grants.values()]) {
+    for (const grant of [...mode.trusted ? [...snapshot.values(), file] : [], ...grants.values()]) {
       if (!grant?.identity) continue;
       if (grant.path !== item.path && !(grant.directory && isWithin(grant.path, item.path))) continue;
       const current = await identify(URI.file(grant.path));
@@ -67,13 +69,22 @@ export async function workspaceTrust({ workspace, ext, modalMessage }) {
     return false;
   }
 
+  /** Whether the workspace is still the one that the user trusts. */
+  async function current() {
+    if (!mode.trusted) return false;
+    // The workbench already prompted before launch. Never extend its
+    // original approval to a workspace folder replaced during this session.
+    const snapshot = roots;
+    for (const path of snapshot.keys()) if (!await trusted(await identify(URI.file(path)))) return false;
+    return snapshot === roots;
+  }
+
   const service = {
     async $requestWorkspaceTrust() {
-      // The workbench already prompted before launch. Never extend its
-      // original approval to a workspace folder replaced during this session.
-      const snapshot = roots;
-      for (const path of snapshot.keys()) if (!await trusted(await identify(URI.file(path)))) return false;
-      return snapshot === roots;
+      if (mode.trusted) return current();
+      // The extensions start again if the user says yes, so nobody waits for the answer.
+      ask();
+      return undefined;
     },
     async $isResourceTrusted(resource) {
       return trusted(await identify(resource));
@@ -82,6 +93,7 @@ export async function workspaceTrust({ workspace, ext, modalMessage }) {
       const item = await identify(uri);
       if (await trusted(item)) return true;
       if (!item?.identity) return false;
+      if (!mode.trusted && holds(item)) return service.$requestWorkspaceTrust();
       const reason = typeof message === 'string' && message.trim()
         ? '\n\nExtension message\n' + message.trim().slice(0, 500) : '';
       const reply = await modalMessage('warn',
@@ -95,5 +107,5 @@ export async function workspaceTrust({ workspace, ext, modalMessage }) {
       return true;
     },
   };
-  return { service, rebind };
+  return { service, rebind, current };
 }

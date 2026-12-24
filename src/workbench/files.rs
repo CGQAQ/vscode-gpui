@@ -1352,7 +1352,10 @@ impl Workbench {
                         let path=workspace::canonicalize(&path).unwrap_or(path);
                         let count = this.extension_paths.len();
                         if !this.extension_paths.contains(&path) { this.extension_paths.push(path); }
-                        if !this.start_host(window,cx) { this.extension_paths.truncate(count); }
+                        // It is new here, so it needs trust even if it says that it doesn't.
+                        if !this.can_restart_host(cx) || !this.start_host(window,cx) {
+                            this.extension_paths.truncate(count);
+                        }
                         this.show_side(Sidebar::Extensions,window,cx);
                     }
                 });

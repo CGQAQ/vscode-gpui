@@ -24,6 +24,7 @@ import { createStorage } from './extension-storage.mjs';
 import { welcomeContents } from './views-welcome.mjs';
 import { walkthroughs } from './walkthroughs.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
+import { restrict } from './restricted.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
 const texts = value => many(value).filter(text => typeof text === 'string');
@@ -256,7 +257,7 @@ export function logLevels(dataDir, asked = process.env.CODE_GPUI_LOG_LEVELS) {
   return { base: base < 0 ? 3 : base, extensions: own.filter(([, level]) => level >= 0) };
 }
 
-export async function setup(workspace, roots, report) {
+export async function setup(workspace, roots, report, mode) {
   const appLanguage = hostLanguage();
   const builtins = [];
   if (process.env.CODE_GPUI_BUILTIN_TYPESCRIPT === '1') builtins.push(resolve(import.meta.dirname, 'typescript'));
@@ -321,15 +322,17 @@ export async function setup(workspace, roots, report) {
       if (!blocked.has(next)) blocked.set(next, reason);
     }
   }
+  const kept = restrict(candidates, mode);
   const inactive = [];
   const extensions = [];
   const off = [];
   let activeRoot = 0;
   for (const item of candidates) {
     const id = item.info.id.toLowerCase();
+    const limits = item.info.restricted = kept.get(id);
     if (item.description.isBuiltin) {
       // The list of built-in extensions keeps the ones that are turned off.
-      if (disabled.includes(id)) {
+      if (disabled.includes(id) || limits?.off) {
         delete activationEvents[id];
         off.push(item);
         continue;
@@ -338,7 +341,7 @@ export async function setup(workspace, roots, report) {
       // Report the original launch slot for staged VSIX validation. Native
       // icon lookups instead index only the compacted list of active roots.
       item.info.root = item.rootIndex;
-      if (blocked.has(id)) {
+      if (blocked.has(id) || limits?.off) {
         delete activationEvents[id];
         inactive.push({ ...item.info, commands: [], blockedBy: blocked.get(id) });
         continue;
@@ -498,6 +501,7 @@ export async function setup(workspace, roots, report) {
   defaults['extensions.webWorker'] = 'auto';
   defaults['extensions.experimental.affinity'] = {};
   defaults['extensions.supportVirtualWorkspaces'] = {};
+  defaults['extensions.supportUntrustedWorkspaces'] = {};
   defaults['extensions.experimental.deferredStartupFinishedActivation'] = false;
   defaults['extensions.showRecommendationsOnlyOnDemand'] = false;
   defaults['workbench.list.defaultFindMode'] = 'highlight';
@@ -976,7 +980,7 @@ export async function setup(workspace, roots, report) {
   Object.assign(defaults, settingDefaults);
   const settings = createSettings(layout, dataDir, defaults, {
     resourceKeys, applicationScope, userFile: process.env.CODE_GPUI_USER_SETTINGS,
-  }, report);
+  }, report, mode);
   const allExtensions = extensions.map(entry => entry.description);
   const { service: storageService, profile: profileStorage } = createStorage(stateFile, allExtensions);
   const views = new Map(extensions.flatMap(entry => [...entry.views]));

@@ -9,6 +9,7 @@ pub mod power;
 pub mod queue;
 pub use queue::Sender;
 pub mod refactor;
+pub mod restricted;
 pub mod review_comments;
 pub mod scm;
 pub mod secrets;
@@ -751,6 +752,8 @@ pub struct Conditions {
     pub plain: bool,
     /// The connection costs by volume.
     pub metered: bool,
+    /// How extensions run in a folder that nobody trusts. None trusts it.
+    pub restricted: Option<restricted::Mode>,
 }
 
 /// What grammars and extensions say about the text at one place.
@@ -863,6 +866,8 @@ pub struct Extension {
     pub root: usize,
     #[serde(rename = "blockedBy")]
     pub blocked_by: Option<String>,
+    /// What Restricted Mode takes away from it.
+    pub restricted: Option<restricted::Limits>,
     pub id: String,
     pub name: String,
     pub version: String,
@@ -2721,6 +2726,8 @@ pub enum Event {
     Terminal {
         event: terminals::TerminalEvent,
     },
+    /// An extension would like the user to trust the folder.
+    RequestTrust,
     Stopped,
 }
 
@@ -2816,6 +2823,20 @@ impl Host {
                 command.env("DEVICE_CASE", "root");
             }
         }
+        match &conditions.restricted {
+            Some(mode) => {
+                command.env("CODE_GPUI_RESTRICTED", serde_json::to_string(mode)?);
+                // The app itself can have started in the folder. A program that
+                // an extension calls by name must not come from there.
+                command.current_dir(&builtin_root);
+                if let Some(data) = env::var_os("CODE_GPUI_DATA_DIR") {
+                    command.env("CODE_GPUI_DATA_DIR", std::path::absolute(data)?);
+                }
+            }
+            None => {
+                command.env_remove("CODE_GPUI_RESTRICTED");
+            }
+        }
         command.env("CODE_GPUI_TASK_TERMINALS", "1");
         command.env(
             "CODE_GPUI_NATIVE_POWER",
@@ -2878,7 +2899,7 @@ impl Host {
         ];
         for (name, path) in names.into_iter().zip(user) {
             match path {
-                Some(path) => command.env(name, path),
+                Some(path) => command.env(name, std::path::absolute(path)?),
                 None => command.env_remove(name),
             };
         }
@@ -2920,7 +2941,7 @@ impl Host {
             said = text;
         }
         match logs {
-            Some(folder) => command.env("CODE_GPUI_LOGS_DIR", folder),
+            Some(folder) => command.env("CODE_GPUI_LOGS_DIR", std::path::absolute(folder)?),
             None => command.env_remove("CODE_GPUI_LOGS_DIR"),
         };
         // The UI smoke test changes the preferred theme. Keep its settings
@@ -2972,7 +2993,7 @@ impl Host {
                 archives.push(dir);
                 root
             } else {
-                path.clone()
+                std::path::absolute(path)?
             };
             ensure!(
                 extension.join("package.json").is_file(),

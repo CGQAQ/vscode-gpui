@@ -46,7 +46,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<bool> {
-        ensure!(self.trust.trusted, "Restricted workspace");
+        ensure!(self.edits_files(), "Restricted workspace");
         if from == to {
             return Ok(false);
         }
@@ -90,7 +90,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let planned = (|| {
-            ensure!(self.trust.trusted, "Restricted workspace");
+            ensure!(self.edits_files(), "Restricted workspace");
             self.check_tabs(&path, true)?;
             let stamp = document::Stamp::read(&path);
             let lost = self.unsaved_below(&path, cx);

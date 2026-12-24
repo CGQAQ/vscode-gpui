@@ -109,6 +109,7 @@ import { createWalkthroughs } from './walkthroughs.mjs';
 import { windowCommands } from './window-commands.mjs';
 import { locationCommands, showLocations } from './locations.mjs';
 import { sharedWorkspace } from './workspace.mjs';
+import { createGate, readMode } from './restricted.mjs';
 
 // The same file is also the program of the extension hosts beside this one.
 if (own) await serve();
@@ -166,7 +167,9 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, guides, viewActions, icons, customEditors, init, configuration, languages, modes, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
+const mode = readMode(process.env.CODE_GPUI_RESTRICTED);
+delete process.env.CODE_GPUI_RESTRICTED;
+const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, guides, viewActions, icons, customEditors, init, configuration, languages, modes, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report, mode);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -184,6 +187,9 @@ const hosts = createHosts({ rpc, places, log, answer: (message, reply) => ({
   decision: () => decide(message),
 })[message.type]?.(), ended: host => runtime.ended(host, () => execute('workbench.action.restartExtensionHost')) });
 const ext = hosts.ext;
+const gate = createGate(mode, { ext, send });
+// Those whose tasks, debuggers and the like may start.
+const starters = gate.restricted ? [] : init.extensions.allExtensions;
 const decide = shareRules(message => hosts.tell(message));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, send, report, hosts, idle,
@@ -193,14 +199,14 @@ if (!nodeNavigator) hideNavigator(log);
 const profiler = createProfiler({ extensions: init.extensions.allExtensions, send, log, stuck: runtime.stuck,
   folder: URI.revive(init.logsLocation).fsPath });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
-  home: process.env.CODE_GPUI_USER_SNIPPETS || join(dataDir, 'snippets'), folders: () => init.workspace.folders.map(folder => folder.uri.fsPath),
+  home: process.env.CODE_GPUI_USER_SNIPPETS || join(dataDir, 'snippets'), folders: () => mode.trusted ? init.workspace.folders.map(folder => folder.uri.fsPath) : [],
 }, languageSnippets);
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send, language => lookup.changed(language));
 const lookup = createLanguageLookup(syntax, ext.ExtHostLanguageFeatures);
 const fileChoice = createFileChoice(join(dataDir, 'state', 'global', 'file-changes.json'));
 builtinCommands.push({ id: resetChoice, title: "File: Reset choice for 'File operation needs preview'" });
-const docs = createDocuments({ fileChoice, trusted: () => trust.service.$requestWorkspaceTrust(), comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
+const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted || await trust.current(), comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
   labels: createResourceLabels({ extensions: init.extensions.allExtensions, storage, log }),
   cellDocument: uri => notebooks.cellDocument(uri), shownCells: id => notebooks.shownCells(id), saveNotebook: uri => saves.$save(uri),
   setCellLanguage: (uri, languageId) => notebooks.setCellLanguage(uri, languageId), extensions: init.extensions.allExtensions,
@@ -217,11 +223,11 @@ const encodings = workspaceEncodings({ init, docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id),
   files: () => docs.services.MainThreadFileSystem });
-const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.service.$requestWorkspaceTrust() });
+const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.current() });
 const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, configuration,
-  extensions: init.extensions.allExtensions, newSource: parent => new CancellationTokenSource(parent) });
-const managed = createManagedSockets({ ext, request, send, ui, extensions: init.extensions.allExtensions,
-  trusted: () => trust.service.$requestWorkspaceTrust() });
+  extensions: starters, newSource: parent => new CancellationTokenSource(parent) });
+const managed = createManagedSockets({ ext, request, send, ui, extensions: starters,
+  trusted: () => trust.current() });
 builtinCommands.push(...managed.commands);
 const embeddings = createEmbeddings({ ext, extensions: init.extensions.allExtensions, activate, request, send, ui, report });
 builtinCommands.push(...embeddings.contributions);
@@ -245,7 +251,7 @@ const notebooks = createNotebooks({
   execute, saveAsPrompt: ui.saveAsPrompt,
   menusChanged: () => menus.changed(), putCell: docs.putCell, syncCells: docs.syncCells,
   variableMenu: values => menus.scm('notebook/variables/context', values), isDebugging: () => debug.isActive(),
-  ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions, configuration,
+  ext, activate, send, request, report, dispatch, extensions: starters, configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args),
   kernelFile: join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'notebook-kernels.json'),
   setContext: (key, value) => menus.setContext(key, value),
@@ -276,8 +282,8 @@ const speech = createSpeech({
 });
 builtinCommands.push(...speech.commands);
 const mcp = createMcp({
-  ext, extensions: init.extensions.allExtensions, workspace: init.workspace, configuration, activate,
-  request, send, ui, accounts, enabled: when => menus.taskEnabled(when), trusted: () => trust.service.$requestWorkspaceTrust(),
+  ext, extensions: starters, workspace: init.workspace, configuration, activate,
+  request, send, ui, accounts, enabled: when => menus.taskEnabled(when), trusted: () => trust.current(),
 });
 builtinCommands.push(...mcp.commands);
 builtinCommands.push(...testingProfileCommands);
@@ -292,7 +298,7 @@ const menus = createMenus({
     const panel = ui.panels.activeEditor();
     return panel?.path ? { ...panel, languageId: docs.editorDocument(panel.path)?.languageId } : panel;
   },
-  contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, containers, welcome, viewActions,
+  contributedCommands, init, mode, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, containers, welcome, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(),
   toolsChanged(context, policy) {
@@ -330,10 +336,10 @@ const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate
 const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
-  report, activate, request, extensions: init.extensions.allExtensions,
+  report, activate, request, extensions: starters,
 });
 const inputs = createInputResolver({ request, execute, send });
-const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: init.extensions.allExtensions,
+const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: starters,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, userFile: process.env.CODE_GPUI_USER_TASKS || join(dataDir, 'tasks.json'), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
@@ -344,7 +350,7 @@ const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposa
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, multiDiff, request, watchEditors });
 const testing = createTesting({ ext, activate, send, dispatch, request, menus, storage, execute, choose: ui.choose });
 const debug = createDebug({
-  ext, init, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
+  ext, init: { ...init, extensions: { ...init.extensions, allExtensions: starters } }, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
   resolveInputs: inputs.resolve, runDebugTask: tasks.runDebugTask,
   saveAll: () => saves.$saveAll(false),
   async saveDraft() {
@@ -465,6 +471,11 @@ const whitespaceCommands = new Set([
 const terminalFind = new Set(['focusFind', 'findNext', 'findPrevious', 'hideFind',
   'toggleFindCaseSensitive', 'toggleFindWholeWord', 'toggleFindRegex'].map(op => 'workbench.action.terminal.' + op));
 
+const shellCommands = new Map([
+  ['workbench.action.terminal.showQuickFixes', () => terminals.quickFixes()],
+  ['workbench.action.terminal.newWithProfile', () => terminals.chooseProfile()],
+]);
+
 const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine']
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
@@ -538,8 +549,20 @@ async function showContributedView({ viewId, extensionId, tree }) {
   }
 }
 
+/** Which closed part of Restricted Mode a command belongs to. */
+function closedPart(id, args) {
+  if (tunnels.commands.has(id)) return 'ports';
+  if (tasks.commands.has(id)) return 'tasks';
+  if (debug.commands.has(id)) return 'debug';
+  if (testing.commands.has(id)) return 'tests';
+  if (notebooks.commands.has(id) || notebooks.takesPlace(id, args[0])) return 'notebooks';
+  if (terminalFind.has(id) || shellCommands.has(id)) return 'terminals';
+}
+
 async function execute(id, args = [], current) {
   walkthroughs.ran(id);
+  const part = gate.restricted && closedPart(id, args);
+  if (part) return gate.refuse(part);
   if (id === checkManaged) return;
   // Only explicit native requests can begin or control microphone sessions.
   if (speech.handles(id) || mcp.handles(id)) return;
@@ -712,8 +735,7 @@ async function execute(id, args = [], current) {
   }
   if (id === 'registerWindowTitleVariable') return titleVariables.register(...args);
   if (terminalFind.has(id)) return terminals.find(id);
-  if (id === 'workbench.action.terminal.showQuickFixes') return terminals.quickFixes();
-  if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
+  if (shellCommands.has(id)) return shellCommands.get(id)();
   if (tasks.commands.has(id)) return tasks.commands.get(id)(args[0]);
   const takesPlace = id === 'editor.action.linkedEditing' || id === 'editor.action.rename';
   if (takesPlace && args[0]?.[0]?.scheme === 'file' && args[0][1]?.lineNumber) {
@@ -757,10 +779,11 @@ async function execute(id, args = [], current) {
 const saves = workspaceSaves({ docs, notebooks, custom, saveAsPrompt: ui.saveAsPrompt, report });
 const search = createSearch({ workspace: init.workspace, configuration, docs, ext, semantic });
 const workspaceReady = Promise.withResolvers();
-const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage });
+const trust = await workspaceTrust({ workspace: init.workspace, ext, modalMessage: ui.modalMessage, mode,
+  ask: () => send({ type: 'requestTrust' }) });
 const network = workspaceNetwork(configuration);
 const proxyAuth = createProxyAuth({
-  configuration, network, ui, request, cancelProxy, trusted: () => trust.service.$requestWorkspaceTrust(),
+  configuration, network, ui, request, cancelProxy, trusted: () => trust.current(),
 });
 const downloads = createDownloads({ ui, trusted: uri => trust.service.$isResourceTrusted(uri) });
 const watchers = createWatchers({ folders: init.workspace.folders, ext, log, virtual: docs.virtual, quiet: docs.quiet, configuration });
@@ -824,7 +847,7 @@ const services = {
       ...accounts.commands.keys(), openUrl, resetChoice,
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
-      'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,
+      ...shellCommands.keys(), ...terminalFind,
       'editor.action.formatDocument', 'editor.action.formatDocument.multiple', 'editor.action.formatDocument.none',
       'editor.action.formatSelection', 'editor.action.formatSelection.multiple', 'editor.action.formatChanges', 'editor.action.format', 'workbench.action.editor.changeEOL', 'workbench.action.editor.changeEncoding',
       ...indentationCommands, ...cursorCommands, ...movementCommands, ...editorPickers, ...editorZoom, ...whitespaceCommands, ...editorViewCommands,
@@ -867,7 +890,7 @@ const services = {
   MainThreadTerminalService: terminals.service,
   MainThreadTerminalShellIntegration: terminals.shellService,
 };
-for (const [name, service] of Object.entries(services)) hosts.set(name, service);
+for (const [name, service] of Object.entries(services)) hosts.set(name, gate.service(name, service));
 
 const firstInit = { ...init, workspace: sharedWorkspace(init.workspace) };
 hosts.start(firstInit, { navigator: nodeNavigator });
@@ -891,7 +914,7 @@ await ext.ExtHostConfiguration.$initializeConfiguration(configuration);
 // the extension side to register and configure its receiver first.
 const dataChannels = createDataChannels({ activate, configuration, docs, ext,
   extensions: init.extensions.allExtensions, log, storage });
-hosts.set('MainThreadDataChannels', dataChannels.service);
+hosts.set('MainThreadDataChannels', gate.service('MainThreadDataChannels', dataChannels.service));
 // Extensions may wait for the active editor group during activation, before
 // the workbench has opened its first document.
 await tabs.initialize();
@@ -922,7 +945,7 @@ await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 lookup.publish();
 // Any text can have colors, even without an extension.
 docs.documentColors.refresh();
-await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, true);
+await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, mode.trusted);
 workspaceReady.resolve();
 power.start();
 metered.start();
@@ -937,7 +960,7 @@ runtime.announce();
 send({ type: 'editorTypes', types: editorTypes(customEditors, notebooks.types) });
 menus.refresh();
 walkthroughs.start().catch(report);
-debug.refreshLanguages();
+if (!gate.restricted) debug.refreshLanguages();
 themes.publish();
 typing.publish();
 
@@ -946,7 +969,7 @@ function dispatch(task) {
   pending.add(task);
   task.catch(report).finally(() => pending.delete(task));
 }
-dispatch(gitExtension.start());
+if (!gate.restricted) dispatch(gitExtension.start());
 profiler.watch();
 // From here on, an error that an extension does not catch counts for the
 // extension. It does not end the host for all others.
@@ -963,11 +986,20 @@ function menuCommand(resolve) {
   };
 }
 
+/** The user trusts the folder, but these extensions can't start again yet. */
+async function trusted() {
+  if (mode.trusted) return;
+  mode.trusted = true;
+  await settings.rebind();
+  await ext.ExtHostWorkspace.$onDidGrantWorkspaceTrust();
+}
+
 const events = {
   browserTabs: browsers.sync,
   power: power.changed,
   metered: metered.changed,
   workspaceChanged: folderChanges.accept,
+  trusted,
   editorInset: editorInsets.event,
   ...docs.events, ...ui.events, ...dataChannels.events,
   windowState(event) {
@@ -1056,7 +1088,7 @@ const events = {
   command({ id, args, resource, resourceUri }) {
     // Only native actions enter the manual flow. Requests made through
     // workspace.openTunnel always carry the requesting extension's identity.
-    if (tunnels.commands.has(id)) return dispatch(tunnels.commands.get(id)());
+    if (tunnels.commands.has(id) && !gate.restricted) return dispatch(tunnels.commands.get(id)());
     if (id === checkManaged && managed.commands.length) return dispatch(managed.run());
     if (speech.handles(id)) return dispatch(speech.run(id));
     if (mcp.handles(id)) return dispatch(mcp.run(id));
@@ -1154,16 +1186,17 @@ for await (const line of input) {
   try {
     const event = wholeText(JSON.parse(line));
     if (!Object.hasOwn(events, event.type)) throw new Error('Unknown workbench event ' + event.type);
+    if (gate.drops(event.type)) continue;
     await events[event.type](event);
     if (['document', 'tabs', 'close', 'virtualChanged'].includes(event.type)) editorInsets.sync();
     if (['document', 'tabs', 'close', 'blur', 'save', 'panelFocus'].includes(event.type)) custom.invalidate();
     if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
-    if (event.type === 'save') debug.saved(event.path);
+    if (event.type === 'save' && !gate.restricted) debug.saved(event.path);
     speech.observe();
     share.observe();
     reviews.observe();
     menus.changed();
-    debug.refreshLanguages();
+    if (!gate.restricted) debug.refreshLanguages();
   } catch (error) { report(error); }
 }
 // Commands already dispatched may finish without a client, but outstanding

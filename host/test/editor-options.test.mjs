@@ -430,11 +430,11 @@ test('settings of the Extensions view are quiet by default', async t => {
       'autoCheckUpdates', 'closeExtensionDetailsOnViewChange', 'ignoreRecommendations', 'showRecommendationsOnlyOnDemand',
       'autoUpdate', 'autoUpdateDelay', 'confirmedUriHandlerExtensionIds',
       'supportNodeGlobalNavigator', 'experimental.deferredStartupFinishedActivation', 'webWorker', 'experimental.affinity',
-      'supportVirtualWorkspaces',
+      'supportVirtualWorkspaces', 'supportUntrustedWorkspaces',
     ];
     await v.window.showInformationMessage(JSON.stringify(names.map(name => config.inspect(name).defaultValue)));
   });
-  assert.deepEqual(await h.message(), [false, false, false, false, 'off', 12, [], false, false, 'auto', {}, {}]);
+  assert.deepEqual(await h.message(), [false, false, false, false, 'off', 12, [], false, false, 'auto', {}, {}, {}]);
 });
 
 test('the app only looks for a new version when somebody asks it to', async t => {

@@ -1,6 +1,6 @@
 # Markdown
 
-Open a Markdown file in a trusted workspace. The editor suggests links and headings, and a preview shows the finished page.
+Open a Markdown file. The editor suggests links and headings, and a preview shows the finished page. In Restricted Mode your own style sheets are off, and pasting or dropping a file doesn't add a link.
 
 ## Previews
 

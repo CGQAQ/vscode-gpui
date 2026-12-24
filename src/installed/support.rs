@@ -13,7 +13,7 @@ pub enum Level {
 }
 
 impl Level {
-    fn parse(value: &Value) -> Option<Self> {
+    pub fn parse(value: &Value) -> Option<Self> {
         match value {
             Value::Bool(true) => Some(Self::Full),
             Value::Bool(false) => Some(Self::Off),
@@ -26,6 +26,9 @@ impl Level {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Support {
     pub id: String,
+    pub version: String,
+    /// Themes and the like have no code.
+    pub runs: bool,
     pub untrusted: Level,
     pub virtual_folders: Level,
     /// The extensions that it needs. It can't do more than they do.
@@ -44,7 +47,6 @@ impl Support {
         let says = &manifest["capabilities"];
         let level =
             |value: &Value| Level::parse(value).or_else(|| Level::parse(&value["supported"]));
-        // Themes and the like run nothing.
         let runs = ["main", "browser"]
             .iter()
             .any(|entry| manifest[entry].is_string());
@@ -53,6 +55,8 @@ impl Support {
         let name = |key: &str| manifest[key].as_str().unwrap_or_default();
         Self {
             id: format!("{}.{}", name("publisher"), name("name")).to_ascii_lowercase(),
+            version: name("version").to_owned(),
+            runs,
             untrusted: match runs {
                 true => {
                     Level::parse(&says["untrustedWorkspaces"]["supported"]).unwrap_or(Level::Off)

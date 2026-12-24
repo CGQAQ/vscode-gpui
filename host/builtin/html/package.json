@@ -5,6 +5,7 @@
   "description": "Local IntelliSense, paired tag editing and formatting for HTML.",
   "version": "1.0.0",
   "engines": { "vscode": "^1.100.0" },
+  "capabilities": { "virtualWorkspaces": true, "untrustedWorkspaces": { "supported": true } },
   "main": "./extension.cjs",
   "activationEvents": ["onLanguage:html"],
   "contributes": {

@@ -524,7 +524,7 @@ impl Workbench {
 
     /// Ask the extensions for the views on the screen that have no content yet.
     pub(in crate::workbench) fn load_views(&mut self) {
-        if self.host.is_none() || !self.trust.trusted {
+        if self.host.is_none() {
             return;
         }
         for view in Side::ALL.map(|side| self.open_views(side)).concat() {
@@ -557,7 +557,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn retry_view(&mut self, view: &str, cx: &mut Context<Self>) {
-        if self.require_trust(cx) {
+        if self.may_use_extensions(cx) {
             self.view_locations.failed.remove(view);
             self.request_view(view, false);
             cx.notify();
@@ -615,9 +615,11 @@ impl Workbench {
         }
     }
 
-    /// Views of extensions need trust in the folder.
+    /// Views of extensions need trust in the folder, or an extension that can do without.
     pub(in crate::workbench) fn may_show(&mut self, view: &str, cx: &mut Context<Self>) -> bool {
-        Bottom::of_view(view).is_some() || Inner::of_view(view).is_some() || self.require_trust(cx)
+        Bottom::of_view(view).is_some()
+            || Inner::of_view(view).is_some()
+            || self.may_use_extensions(cx)
     }
 
     pub(in crate::workbench) fn stack_named(&self, id: &str) -> Option<Stack> {

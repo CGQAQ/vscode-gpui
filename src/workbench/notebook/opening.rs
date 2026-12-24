@@ -121,7 +121,7 @@ impl Workbench {
     ) -> usize {
         let ix = self.show_unopened(path.clone(), Why::Notebook(None), placement, w, cx);
         if self.host.is_some() {
-            self.ask_for_notebook(&path);
+            self.ask_for_notebook(&path, cx);
         } else if !self.start_host(w, cx) {
             let error = "The extension host did not start.".into();
             self.notebook_failed(&path, error, cx);
@@ -129,12 +129,17 @@ impl Workbench {
         ix
     }
 
-    fn ask_for_notebook(&self, path: &Path) {
+    fn ask_for_notebook(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if !self.trust.trusted {
+            // No extension answers there.
+            let why = "Notebooks stay text in Restricted Mode.".into();
+            return self.notebook_failed(path, why, cx);
+        }
         self.send(json!({"type":"notebook", "op":"open", "path":path, "page":true}));
     }
 
     /// A new extension host reads the notebooks that are still missing.
-    pub(in crate::workbench) fn ask_for_notebooks(&mut self) {
+    pub(in crate::workbench) fn ask_for_notebooks(&mut self, cx: &mut Context<Self>) {
         let mut paths = vec![];
         for tab in &mut self.tabs {
             if let Tab::Unopened(page) = tab
@@ -145,7 +150,7 @@ impl Workbench {
             }
         }
         for path in paths {
-            self.ask_for_notebook(&path);
+            self.ask_for_notebook(&path, cx);
         }
         if let Some(event) = self.unopened.first.take() {
             self.send(event);

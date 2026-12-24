@@ -17,9 +17,10 @@ impl Workbench {
     }
 
     pub(super) fn can_restart_host(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.require_trust(cx) {
-            return false;
-        }
+        self.require_trust(cx) && self.host_is_idle(cx)
+    }
+
+    pub(super) fn host_is_idle(&mut self, cx: &mut Context<Self>) -> bool {
         if self.gallery.pending_install.is_some() {
             self.message(
                 "info",
@@ -75,15 +76,27 @@ impl Workbench {
         true
     }
 
+    /// The languages and other parts of the editor that work here.
     pub(super) fn builtin_languages(&self) -> host::BuiltinLanguages {
+        let mut found = self.wanted_builtins();
+        if !self.trust.trusted {
+            found.git = false;
+            found.typescript = false;
+            found.notebooks = false;
+        }
+        found
+    }
+
+    /// Those that the user has not turned off. In Restricted Mode the
+    /// extension host leaves out some, and says so.
+    fn wanted_builtins(&self) -> host::BuiltinLanguages {
         // The full smoke suite supplies its own deterministic providers.
         let smoke = cfg!(feature = "smoke")
             && std::env::args_os()
                 .nth(1)
                 .is_some_and(|arg| arg == "--smoke-test");
         let enabled = |setting: &str, probe: &str| {
-            self.trust.trusted
-                && !self.disable_extensions
+            !self.disable_extensions
                 && (!smoke || std::env::var_os(probe).is_some())
                 && self.settings.get(setting, "") != false
         };
@@ -171,8 +184,7 @@ impl Workbench {
             return true;
         }
         let known = |doc: &Document| doc.key().is_some();
-        if self.trust.trusted
-            && !self.disable_extensions
+        if !self.disable_extensions
             && self.tabs.iter().filter_map(Tab::doc).any(known)
             && self.has_own_snippets()
         {
@@ -245,7 +257,12 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if !self.can_restart_host(cx) {
+        // Something new only runs where the user trusts the folder.
+        let ready = match trial {
+            Some(_) => self.can_restart_host(cx),
+            None => self.can_turn_extensions(cx),
+        };
+        if !ready {
             return false;
         }
         let mut paths = Vec::new();
@@ -284,11 +301,14 @@ impl Workbench {
         off.extend(self.developer.hidden().iter().cloned());
         off.extend(crate::cli::session().without.iter().cloned());
         let metered = self.metered_for_host();
+        let mut builtins = self.wanted_builtins();
+        // Notebooks stay text in Restricted Mode.
+        builtins.notebooks &= self.trust.trusted;
         let (host, events) = match Host::start(
             &self.workspace,
             &paths,
             &off,
-            self.builtin_languages(),
+            builtins,
             self.profiles.host_files(),
             host::Conditions {
                 focused: window.is_window_active(),
@@ -296,6 +316,7 @@ impl Workbench {
                 theme: self.chosen_theme(cx),
                 plain: self.developer.is_plain(),
                 metered,
+                restricted: self.restricted_mode(&paths),
             },
             self.channels.extension_logs().as_deref(),
         ) {
@@ -336,14 +357,14 @@ impl Workbench {
             }
         }
         self.reopen_windows(window, cx);
-        self.ask_for_notebooks();
+        self.ask_for_notebooks(cx);
         self.ask_for_all_cells();
+        if self.session.is_some() && !self.disable_extensions && !self.pending_webviews.is_empty() {
+            self.send(json!({"type":"restoreWebviews", "panels":self.pending_webviews}));
+        }
         if self.trust.trusted
             && let Some(store) = &self.session
         {
-            if !self.disable_extensions && !self.pending_webviews.is_empty() {
-                self.send(json!({"type":"restoreWebviews", "panels":self.pending_webviews}));
-            }
             match store.custom_drafts() {
                 Ok(drafts) => {
                     let drafts: Vec<_> = drafts
@@ -521,7 +542,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
+        if self.refuses(&event) {
+            return Ok(());
+        }
         match event {
+            Event::RequestTrust => self.ask_for_trust(window, cx),
             Event::BrowserTab(request) => self.handle_browser(request,window,cx),
             Event::ReviewComments(data) => self.receive_comments(*data, window, cx),
             Event::EditorInset(request) => self.handle_inset(*request, window, cx)?,

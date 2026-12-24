@@ -4,7 +4,7 @@ A folder from the internet can contain settings and tasks that run a program whe
 
 In Restricted Mode these things are off:
 
-- Extensions
+- Extensions that don't say that they [support Restricted Mode](extensions.md#extensions-in-restricted-mode), and those that the folder brings along
 - Tasks and debugging
 - Git
 - The settings of the folder
@@ -13,7 +13,7 @@ In Restricted Mode these things are off:
 
 Choose **Trust Workspace** in the question at the start if you know who wrote the files. To change your answer, click **Manage** in the [bar below the title](window.md#know-that-a-window-is-restricted), click **Restricted Mode** in the status bar, or run **Workspaces: Manage Workspace Trust**. The page shows what works and what doesn't. Click **Trust**, or press Ctrl+Enter on Windows and Linux or ⌘Enter on macOS. The same keys take the trust away again.
 
-Taking it away stops the extensions of the window and closes their panels. Your text stays. Other windows with this folder follow at once.
+Taking it away starts the extensions of the window again and closes their panels. Only those that support Restricted Mode stay. Your text stays. Other windows with this folder follow at once.
 
 The decision belongs to the folder itself, not only to its path. If somebody puts another folder in its place, that one starts in Restricted Mode.
 

@@ -160,6 +160,7 @@ mod reload;
 pub(crate) mod reopen;
 mod repl;
 mod replacement;
+mod restricted;
 mod review;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod routing;
@@ -7221,8 +7222,7 @@ impl Workbench {
         {
             this.record_recent(entry, cx);
         }
-        if this.trust.trusted
-            && !this.disable_extensions
+        if !this.disable_extensions
             && (!this.extension_paths.is_empty()
                 || !this.installed.is_empty()
                 || this.has_script_tabs())

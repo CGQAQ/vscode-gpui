@@ -919,6 +919,12 @@ const SETTINGS: &[Setting] = &[
         values: &[],
     },
     Setting {
+        key: "extensions.supportUntrustedWorkspaces",
+        title: "Extensions · Support Untrusted Workspaces",
+        help: "Say yourself whether an extension runs in Restricted Mode, for example { \"publisher.name\": { \"supported\": true, \"version\": \"1.0.0\" } }. \"limited\" and false are possible, too, and without a version it counts for all of them. Only your user settings count. This applies after the extension host restarts.",
+        values: &[],
+    },
+    Setting {
         key: "extensions.supportVirtualWorkspaces",
         title: "Extensions · Support Virtual Workspaces",
         help: "Say yourself whether an extension works without files on a disk, for example { \"publisher.name\": false }. The search @workspaceUnsupported:virtual lists those that don't.",
@@ -3720,6 +3726,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                 {
                     "window"
                 } else if setting.key.starts_with("extensions.auto")
+                    || setting.key == crate::host::restricted::SUPPORT
                     || setting.key.starts_with("security.workspace.trust.")
                     || setting.key == metered::SETTING
                 {
@@ -3789,6 +3796,9 @@ fn native_settings_keep_exclusion_maps_and_editor_choices_in_their_scopes() {
     for key in ["autoCheckUpdates", "autoUpdate", "autoUpdateDelay"] {
         assert_eq!(get(&format!("extensions.{key}")).scope, "application");
     }
+    // Nor can it decide what runs before it is trusted.
+    let support = get(crate::host::restricted::SUPPORT);
+    assert_eq!(support.scope, "application");
     for key in ["files.exclude", "search.exclude"] {
         assert_eq!(get(key).kind, "object");
         assert_eq!(

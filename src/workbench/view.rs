@@ -68,6 +68,7 @@ pub(super) mod release_notes;
 mod repl;
 mod replace_review;
 mod report;
+mod restricted_view;
 pub(in crate::workbench) mod roles;
 mod row_files;
 mod running;

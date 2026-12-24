@@ -416,7 +416,8 @@ impl Workbench {
                                 .child(item.description.clone()),
                         )
                     })
-                    .child(controls),
+                    .child(controls)
+                    .children(self.restriction_note(&item.id, cx)),
             );
         let mut tabs = row()
             .id("extension-navigation")

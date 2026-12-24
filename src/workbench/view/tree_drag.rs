@@ -168,7 +168,7 @@ pub(super) fn target<T: InteractiveElement>(
             if app
                 .visible_tree(&file_id)
                 .is_none_or(|tree| tree.version != version)
-                || !app.require_trust(cx)
+                || !app.may_use_extensions(cx)
             {
                 return;
             }

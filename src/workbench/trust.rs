@@ -384,13 +384,13 @@ impl Workbench {
         }
     }
 
-    fn ask_for_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn ask_for_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         if self.trust.prompting || self.trust.trusted || self.folder_changes.pending {
             return;
         }
         let folder = self.workspace.project.description();
         let detail = format!(
-            "{folder}\n\nTrust allows extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code.\n\nChange this later with Manage Workspace Trust."
+            "{folder}\n\nTrust allows all extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code. Only extensions that say they support it run there.\n\nChange this later with Manage Workspace Trust."
         );
         let prompt = w.ask(
             PromptLevel::Warning,
@@ -558,14 +558,6 @@ impl Workbench {
         self.reload_settings(cx);
         if trusted {
             self.refresh_git(cx);
-            if !self.disable_extensions
-                && (!self.installed.is_empty()
-                    || !self.extension_paths.is_empty()
-                    || self.has_script_tabs())
-            {
-                self.start_host(w, cx);
-            }
-            self.start_host_soon(w, cx);
         } else {
             self.git_task = None;
             self.git_diff = None;
@@ -575,6 +567,7 @@ impl Workbench {
             self.host_task = None;
             self.clear_host(w, cx);
         }
+        self.follow_trust(w, cx);
         cx.notify();
     }
 }
@@ -619,7 +612,7 @@ pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
     view.update(cx, |app, cx| {
         assert!(
             !app.trust.trusted
-                && app.host.is_none()
+                && app.host.is_some()
                 && app.active_terminal().is_none()
                 && app.git_task.is_none()
         );
@@ -631,7 +624,7 @@ pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
         assert!(app.tabs[0].dirty());
         app.task_command("buildTask", w, cx);
         app.debug_action("start", w, cx);
-        assert!(app.host.is_none());
+        assert!(app.debug.status == host::debug::Status::Idle && !app.tasks.busy());
         assert!(app.settings.workspace.get("files.autoSave").is_none());
         assert!(!app.has_script_tabs());
         app.set_trust(true, w, cx);
@@ -640,7 +633,7 @@ pub(super) fn exercise(w: &mut Window, cx: &mut gpui::App) {
         assert!(app.settings.workspace.get("files.autoSave").is_some());
         app.set_trust(false, w, cx);
         assert_eq!(decision(&key).unwrap(), Some(false));
-        assert!(app.host.is_none() && app.tabs.len() == 1 && app.git_task.is_none());
+        assert!(app.host.is_some() && app.tabs.len() == 1 && app.git_task.is_none());
         assert!(app.settings.workspace.get("files.autoSave").is_none());
         assert!(app.tabs[0].dirty());
         assert_eq!(app.tabs[0].doc().unwrap().text.as_ref(), "work in progress");

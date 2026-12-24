@@ -407,7 +407,7 @@ impl Workbench {
                 vec![note(text.to_owned())]
             }
             Shelf::Limited if count > 0 => {
-                let text = "These support Restricted Mode in part. They don't run there yet.";
+                let text = "These run in Restricted Mode too, but can do less there.";
                 vec![note(text.to_owned())]
             }
             Shelf::Virtual | Shelf::VirtualLimited if count > 0 => {

@@ -274,6 +274,9 @@ impl Workbench {
                 |name| format!("Disabled in {name}"),
             ));
         }
+        if let Some(reason) = self.restricted_limits(id).and_then(|it| it.reason()) {
+            return Some(reason);
+        }
         let dependency = self
             .gallery
             .inactive

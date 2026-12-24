@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.570.0
+
+Extensions that say that they support Restricted Mode run in folders that you don't trust. All others stay off until you trust the folder, and so do extensions that need one of those and extensions that come with the folder itself.
+
+The Extensions view shows how many extensions are off in Restricted Mode, with a link that lists them. The card and the page of an extension say why it is off, or what it can't do there.
+
+The user setting `extensions.supportUntrustedWorkspaces` decides for one extension, or for one version of it, whether it runs in Restricted Mode.
+
+Extensions see in `workspace.isTrusted` whether you trust the folder, hear from `onDidGrantWorkspaceTrust` when you do, and can ask you for it with `requestWorkspaceTrust`.
+
+JSON, CSS, HTML and Markdown support, Emmet, the snippets of languages and your own snippets work in Restricted Mode, and languages that the window doesn't color itself have colors there.
+
+Tasks, tests, debugging, terminals, notebooks, browser tabs and forwarded ports of extensions stay closed in Restricted Mode, and a message says so when an extension asks for one.
+
+You can turn an extension off or on and uninstall it in Restricted Mode. Installing and updating still waits for trust.
+
 ## 0.569.0
 
 Extensions can now give words and lines all looks of VS Code: colors, bold and italic letters, lines below and through them, boxes with round corners, dashed frames, more room between letters, and faded text.

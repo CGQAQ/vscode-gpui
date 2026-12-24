@@ -45,7 +45,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.gallery.installing.is_some() || !self.can_restart_host(cx) {
+        if self.gallery.installing.is_some() || !self.can_turn_extensions(cx) {
             return;
         }
         let id = id(&path).to_owned();
@@ -105,7 +105,7 @@ impl Workbench {
                 if app.gallery.installing.is_some()
                     || app.folder_changes.revision != revision
                     || app.gallery.profile != profile
-                    || !app.can_restart_host(cx)
+                    || !app.can_turn_extensions(cx)
                     || !files.iter().all(|(path, _)| app.installed.contains(path))
                 {
                     return;

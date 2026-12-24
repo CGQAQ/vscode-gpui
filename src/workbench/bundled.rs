@@ -48,7 +48,7 @@ fn names() -> &'static str {
 impl Workbench {
     /// The extensions that the next extension host brings along.
     pub(super) fn bundled_extensions(&self) -> &'static str {
-        if self.trust.trusted && !self.disable_extensions {
+        if !self.disable_extensions {
             names()
         } else {
             ""
@@ -85,7 +85,7 @@ impl Workbench {
         cx.spawn_in(w, async move |owner, cx| {
             let _ = answer.recv().with_timeout(limit, &executor).await;
             let _ = owner.update_here(cx, |app, w, cx| {
-                if app.host.is_some() || !app.trust.trusted {
+                if app.host.is_some() {
                     return;
                 }
                 if let Some(problem) = shell_env::problem() {

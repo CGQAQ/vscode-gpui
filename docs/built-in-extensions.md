@@ -1,6 +1,6 @@
 # Extensions that come with the editor
 
-Code GPUI includes some of the small extensions of VS Code. They are the same code and have the same IDs. Search for `@builtin` in the Extensions view to see them. They run in trusted folders. They load after the window is open, and most of them only when you need them.
+Code GPUI includes some of the small extensions of VS Code. They are the same code and have the same IDs. Search for `@builtin` in the Extensions view to see them. Most of them also run in [Restricted Mode](extensions.md#extensions-in-restricted-mode). They load after the window is open, and most of them only when you need them.
 
 To turn one off, right-click it in the list and choose **Disable**, or open its page and use the button there. This counts for the workspace or for your named profile. The extension stays in the list, and **Enable** brings it back.
 

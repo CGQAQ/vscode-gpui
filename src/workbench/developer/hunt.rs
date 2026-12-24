@@ -213,7 +213,7 @@ impl Workbench {
     }
 
     fn ask_to_hunt(&mut self, trouble: bool, w: &mut Window, cx: &mut Context<Self>) {
-        if !self.can_restart_host(cx) {
+        if !self.can_turn_extensions(cx) {
             return;
         }
         let loaded = self.extensions.iter().map(|ext| ext.id.to_lowercase());
@@ -311,7 +311,7 @@ impl Workbench {
             Next::Ask(next) => {
                 self.set_hunt(Some(next), w, cx);
             }
-            Next::Done(end) if self.can_restart_host(cx) => self.finish_hunt(hunt, end, w, cx),
+            Next::Done(end) if self.can_turn_extensions(cx) => self.finish_hunt(hunt, end, w, cx),
             Next::Done(_) => {}
         }
     }

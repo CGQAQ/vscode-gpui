@@ -41,7 +41,7 @@ These filters list what is on your computer. They send nothing.
 | --- | --- |
 | `@installed` | Packages of this workspace or profile. Words after it also search the descriptions |
 | `@enabled` | Extensions that are loaded, including those you opened for this session |
-| `@disabled` | Extensions that you disabled, or that need a disabled one |
+| `@disabled` | Extensions that you disabled, that need a disabled one, or that are off in Restricted Mode |
 | `@builtin` | Extensions that are [part of the editor](built-in-extensions.md) |
 | `@outdated` | Extensions with a newer version, after a check for updates |
 | `@recentlyUpdated` | Packages that replaced another version within the last week |
@@ -248,12 +248,32 @@ Restart the extensions after a change. In these processes an extension can't sig
 
 ## Extensions that need more than any folder
 
-An extension says in its manifest whether it works in Restricted Mode, where you look at files that you don't trust. **Extensions: Show Extensions Unsupported By Workspace** lists your extensions in two views:
+### Extensions in Restricted Mode
+
+In Restricted Mode you look at files that you don't trust. An extension says in its manifest whether it can work there. Only those that say so run, with all of their work or with a part. The others stay off until you trust the folder. So do extensions that need one of those, and extensions that come with the folder itself.
+
+The Extensions view shows how many are off. Point at an extension or open its page to see why it is off, or what it can't do. **Extensions: Show Extensions Unsupported By Workspace** lists your extensions in two views:
 
 - **Disabled in Restricted Mode** has those that need a trusted workspace, and those that need such an extension.
-- **Limited in Restricted Mode** has those that can do a part of their work without. In Code GPUI no extension runs in Restricted Mode yet, so these don't run either.
+- **Limited in Restricted Mode** has those that can do a part of their work without.
 
 Add `:untrusted` or `:untrustedPartial` to `@workspaceUnsupported` to see only one of them.
+
+Extensions that run in Restricted Mode can show views and pages, help with languages and change files. The settings and snippets of the folder don't count for them. They can't run tasks or tests, start debugging, open terminals, notebooks or browser tabs, or forward ports. Installing and updating extensions waits for trust, too. You can still turn one off or uninstall it.
+
+When you trust the folder, the extensions start again and all of them run. If something keeps them from it, such as an unsaved custom editor, a message says so. Then run **Restart Extension Host** afterwards.
+
+Do you know better than the manifest? Say so in your user settings. `supported` can be `true`, `false` or `"limited"`. With a `version` it only counts for that one. The settings of a folder can't change this.
+
+```json
+"extensions.supportUntrustedWorkspaces": {
+  "publisher.name": { "supported": true, "version": "1.2.3" }
+}
+```
+
+Restart the extensions after a change. Extensions are programs with the rights of your account, so Restricted Mode doesn't lock them in. It relies on what they say about themselves.
+
+### Extensions that need files on a disk
 
 Some extensions also need files on a disk. `@workspaceUnsupported:virtual` lists the ones that don't work in virtual workspaces, whose files are somewhere else, and `:virtualPartial` the ones that can do a part there. Code GPUI can't open such a workspace yet, so this is only for information. If you know better than the manifest, say so in `extensions.supportVirtualWorkspaces`, for example `{ "publisher.name": false }`.
 

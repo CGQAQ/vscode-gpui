@@ -21,7 +21,7 @@ impl Workbench {
             Filter::Updates => self.newer_version(id).is_some() || self.recently_updated(id),
             Filter::Disabled => self.disabled_reason(id).is_some(),
             Filter::Enabled => {
-                self.is_loaded(id) || self.is_builtin(id) && !self.explicitly_disabled(id)
+                self.is_loaded(id) || self.is_builtin(id) && self.disabled_reason(id).is_none()
             }
             Filter::Builtin => true,
             limit => self.limited(id, limit),

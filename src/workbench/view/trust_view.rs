@@ -66,7 +66,7 @@ impl Workbench {
     /// What works, or what does not.
     fn trust_side(&self, trusted: bool, wide: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let count = self.installed.len() + self.extension_paths.len();
+        let count = self.count_restricted();
         let side = page::side(self.trust_scope(), trusted, count);
         let is_now = self.trust.trusted == trusted;
         let edge = match is_now {
@@ -96,7 +96,11 @@ impl Workbench {
                         0 => "Extensions".to_owned(),
                         _ => roles::counted(*count, "extension"),
                     };
-                    let verb = if *count == 1 { "is" } else { "are" };
+                    let what = match count {
+                        0 => "only run if they support Restricted Mode",
+                        1 => "is disabled",
+                        _ => "are disabled",
+                    };
                     let list = div()
                         .id("trust-extensions")
                         .link(name.clone(), cx)
@@ -110,7 +114,7 @@ impl Workbench {
                         .flex_wrap()
                         .gap(px(4.))
                         .child(self.reachable("trust-extensions", list, cx))
-                        .child(format!("{verb} disabled"))
+                        .child(say(what))
                         .into_any_element()
                 }
             };

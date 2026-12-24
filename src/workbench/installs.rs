@@ -523,6 +523,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
+        // The answer to a question can come after the folder lost its trust.
+        if !self.can_restart_host(cx) {
+            return Ok(());
+        }
         // Host::start extracts each staged file into a private temporary directory.
         // Keep the installed list unchanged until the host reports the expected set.
         let paths = plan.testing_paths()?;
@@ -676,7 +680,7 @@ impl Workbench {
     ) {
         if self.disable_extensions
             || self.gallery.installing.is_some()
-            || !self.can_restart_host(cx)
+            || !self.can_turn_extensions(cx)
         {
             return;
         }
@@ -761,7 +765,7 @@ impl Workbench {
     ) -> Result<()> {
         if self.disable_extensions
             || self.gallery.installing.is_some()
-            || !self.can_restart_host(cx)
+            || !self.can_turn_extensions(cx)
         {
             return Ok(());
         }

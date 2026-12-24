@@ -22,7 +22,7 @@ export function createGitExtension({ workspace, extensions, ext, trust, request,
     ? createRequire(join(provider.extensionLocation.fsPath, 'extension.cjs'))('./bridge.cjs') : undefined;
   const handles = new Map(), runs = new Map();
   let generation = 0, pending, again, timer, closed = false, awake = false, offered, count = 0;
-  const allowed = () => trust.service.$requestWorkspaceTrust();
+  const allowed = () => trust.current();
   const live = version => !closed && version === generation;
   const ask = call => request({ type: 'git', call });
 

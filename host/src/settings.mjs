@@ -77,7 +77,7 @@ export function documentSettings({ defaults, userLocal, workspace, folders }, { 
   return defaults.merge(userLocal, workspace, ...(folder ? [folder.model] : [])).override(languageId);
 }
 
-export function createSettings(workspace, dataDir, defaults, { resourceKeys, applicationScope = [], userFile }, report) {
+export function createSettings(workspace, dataDir, defaults, { resourceKeys, applicationScope = [], userFile }, report, mode = { trusted: true }) {
   const sharedFile = join(dataDir, 'settings.json');
   const ownFile = userFile || sharedFile;
   const always = new Set([...applicationKeys, EVERYWHERE, ...applicationScope]);
@@ -86,13 +86,15 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
   let folders;
   const folderSettings = folder => join(folder.uri.fsPath, '.vscode', 'settings.json');
   // A plain folder supplies workspace settings. A saved workspace supplies
-  // its own settings plus one resource-specific layer per folder.
+  // its own settings plus one resource-specific layer per folder. In
+  // Restricted Mode nobody reads or writes them.
   const paths = new Map();
   function bindPaths() {
     folders = file || workspace.folders.length > 1 ? workspace.folders : [];
     paths.clear();
     paths.set('userLocal', ownFile);
     if (ownFile !== sharedFile) paths.set('application', sharedFile);
+    if (!mode.trusted) return;
     if (file) paths.set('workspace', file);
     else if (workspace.folders.length === 1) paths.set('workspace', folderSettings(workspace.folders[0]));
     for (const folder of folders) paths.set(folder.index, folderSettings(folder));
@@ -225,6 +227,7 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
       scope = folder.index;
     }
     const path = paths.get(scope);
+    if (!path && !mode.trusted && shown) throw new Error('The settings of a workspace can\'t change in Restricted Mode.');
     if (!path) throw new Error(shown ? 'Save the workspace to a file first.' : 'Open a folder to give it settings of its own.');
     if (scope === 'workspace' && file && !existsSync(file)) throw new Error('Missing workspace file');
     const { text, raw } = read(path);

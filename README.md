@@ -151,9 +151,9 @@ A folder launch starts in its own folder by default. A workspace launch starts n
 
 ## Workspace trust
 
-New folders start in **Restricted Mode**. You can browse and edit files and recover drafts. Extensions, including the bundled script service, workspace settings, Git operations, tasks and debugging wait for approval. A local shell you start yourself still runs as your user. Only choose **Trust Workspace** for folders whose authors you trust.
+New folders start in **Restricted Mode**. You can browse and edit files and recover drafts. Workspace settings, Git operations, tasks, debugging and the bundled script service wait for approval, and so do extensions that don't say that they [support Restricted Mode](docs/extensions.md#extensions-in-restricted-mode). A local shell you start yourself still runs as your user. Only choose **Trust Workspace** for folders whose authors you trust.
 
-Click **Restricted Mode** in the status bar or run **Workspaces: Manage Workspace Trust** to change your choice, and to see [everything you trust](docs/trust.md). The decision belongs to the workspace and its folder identities and lives in the Code GPUI profile, outside the project. Switching back closes extension panels, the host and its terminals in this window. It preserves text tabs. Other windows for this folder follow at once.
+Click **Restricted Mode** in the status bar or run **Workspaces: Manage Workspace Trust** to change your choice, and to see [everything you trust](docs/trust.md). The decision belongs to the workspace and its folder identities and lives in the Code GPUI profile, outside the project. Switching back restarts the extension host and closes its panels and terminals in this window. It preserves text tabs. Other windows for this folder follow at once.
 
 Try [the browser worker example](examples/browser-worker) with **Extensions: Load Extension Directory…**. Select some text and run **GPUI: Count Words in Browser Worker** or **GPUI: Count Words in Blob Worker**. With an empty selection the command counts the whole document.
 

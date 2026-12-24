@@ -1,12 +1,13 @@
 //! Extensions that need a trusted workspace, or files on a disk. They say so
-//! in their manifests. In Restricted Mode no extension runs that could tell,
-//! so their packages are read here.
+//! in their manifests. The extension host only knows about those that it was
+//! started with, so the packages are read here.
 use super::{
     query::{Filter, Source},
     *,
 };
 use crate::{
     document::Stamp,
+    host::restricted::SUPPORT,
     installed::support::{Level, Support},
 };
 
@@ -22,17 +23,26 @@ pub(in crate::workbench) struct Limits {
 }
 
 impl Limits {
-    fn untrusted(&self, id: &str) -> Option<Level> {
-        Some(self.known.get(id)?.untrusted)
+    /// The user can know better than the manifest, for all versions or for one.
+    fn untrusted(&self, id: &str, wishes: &Value) -> Option<Level> {
+        let own = self.known.get(id)?;
+        let mut wishes = wishes.as_object().into_iter().flatten();
+        let wish = wishes.rfind(|(name, _)| own.runs && name.eq_ignore_ascii_case(id));
+        let wish = wish.filter(|(_, wish)| {
+            let version = wish.get("version");
+            version.is_none_or(|version| *version == *own.version)
+        });
+        let level = wish.and_then(|(_, wish)| Level::parse(wish.get("supported")?));
+        Some(level.unwrap_or(own.untrusted))
     }
 
     /// Whether it, or something that it needs, only runs in a trusted workspace.
-    fn needs_trust(&self, id: &str) -> bool {
+    fn needs_trust(&self, id: &str, wishes: &Value) -> bool {
         let (mut ids, mut at) = (vec![id], 0);
         while let Some(support) = ids.get(at).map(|id| self.known.get(*id)) {
             at += 1;
             let Some(support) = support else { continue };
-            if support.untrusted == Level::Off {
+            if self.untrusted(&support.id, wishes) == Some(Level::Off) {
                 return true;
             }
             for need in &support.needs {
@@ -56,12 +66,12 @@ impl Limits {
         })
     }
 
-    fn passes(&self, id: &str, filter: Filter, overrides: &Value) -> bool {
-        let untrusted = |level| self.untrusted(id) == Some(level);
+    fn passes(&self, id: &str, filter: Filter, wishes: &Value, overrides: &Value) -> bool {
+        let untrusted = |level| self.untrusted(id, wishes) == Some(level);
         let on_disk = |level| self.virtual_folders(id, overrides) == Some(level);
         match filter {
-            Filter::Unsupported => untrusted(Level::Limited) || self.needs_trust(id),
-            Filter::Untrusted => self.needs_trust(id),
+            Filter::Unsupported => untrusted(Level::Limited) || self.needs_trust(id, wishes),
+            Filter::Untrusted => self.needs_trust(id, wishes),
             Filter::UntrustedPartly => untrusted(Level::Limited),
             Filter::Virtual => on_disk(Level::Off),
             Filter::VirtualPartly => on_disk(Level::Limited),
@@ -77,7 +87,8 @@ impl Workbench {
             || !self.explicitly_disabled(id);
         let overrides = self.settings.get(OVERRIDES, "");
         let limits = &self.gallery.limits;
-        on && limits.passes(&id.to_ascii_lowercase(), filter, overrides)
+        let wishes = &self.settings.user[SUPPORT];
+        on && limits.passes(&id.to_ascii_lowercase(), filter, wishes, overrides)
     }
 
     /// Read the packages while a search asks for limits, and again when one of them changes.
@@ -135,6 +146,8 @@ mod tests {
             let needs = needs.iter().map(|id| (*id).to_owned()).collect();
             let support = Support {
                 id: id.to_owned(),
+                version: "1.0.0".into(),
+                runs: id != "a.theme",
                 untrusted,
                 virtual_folders,
                 needs,
@@ -158,24 +171,39 @@ mod tests {
         }
     }
 
-    fn found(filter: Filter, overrides: &Value) -> Vec<String> {
+    fn found(filter: Filter, wishes: &Value, overrides: &Value) -> Vec<String> {
         let limits = limits();
         let ids = limits.known.keys().cloned();
-        ids.filter(|id| limits.passes(id, filter, overrides))
+        ids.filter(|id| limits.passes(id, filter, wishes, overrides))
             .collect()
     }
 
     #[test]
     fn an_extension_can_do_no_more_than_those_that_it_needs() {
-        assert_eq!(found(Filter::Untrusted, &Value::Null), ["a.needy", "a.off"]);
-        assert_eq!(found(Filter::UntrustedPartly, &Value::Null), ["a.some"]);
-        let all = found(Filter::Unsupported, &Value::Null);
-        assert_eq!(all, ["a.needy", "a.off", "a.some"]);
-        assert!(!limits().passes("a.gone", Filter::Unsupported, &Value::Null));
+        let found = |filter| found(filter, &Value::Null, &Value::Null);
+        assert_eq!(found(Filter::Untrusted), ["a.needy", "a.off"]);
+        assert_eq!(found(Filter::UntrustedPartly), ["a.some"]);
+        assert_eq!(found(Filter::Unsupported), ["a.needy", "a.off", "a.some"]);
+        let none = &Value::Null;
+        assert!(!limits().passes("a.gone", Filter::Unsupported, none, none));
+    }
+
+    #[test]
+    fn the_user_can_say_which_extensions_need_no_trust() {
+        let off = |wishes: Value| found(Filter::Untrusted, &wishes, &Value::Null);
+        assert_eq!(off(json!({"A.Off": {"supported": true}})), [""; 0]);
+        let one = |version| json!({"a.off": {"supported": "limited", "version": version}});
+        assert_eq!(off(one("1.0.0")), [""; 0]);
+        assert_eq!(off(one("2.0.0")), ["a.needy", "a.off"]);
+        assert_eq!(off(json!({"a.off": true})), ["a.needy", "a.off"]);
+        // It works the other way round, too. A theme has nothing to turn off.
+        let fewer = json!({"a.some": {"supported": false}, "a.theme": {"supported": false}});
+        assert_eq!(off(fewer), ["a.needy", "a.off", "a.some", "a.theme"]);
     }
 
     #[test]
     fn the_setting_wins_over_the_manifest() {
+        let found = |filter, own: &Value| found(filter, &Value::Null, own);
         assert_eq!(found(Filter::Virtual, &Value::Null), ["a.some"]);
         assert_eq!(found(Filter::VirtualPartly, &Value::Null), ["a.needy"]);
         let own = json!({"A.some": true, "a.theme": false, "a.needy": "yes"});

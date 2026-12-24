@@ -251,7 +251,8 @@ impl Workbench {
     pub(super) fn has_own_snippets(&self) -> bool {
         let home = self.profiles.file(profiles::Part::Snippets);
         let own = |ext: &str| ext == "json" || ext == SHARED;
-        home.is_ok_and(|home| !files(&home, own).is_empty()) || !self.shared_snippets().is_empty()
+        home.is_ok_and(|home| !files(&home, own).is_empty())
+            || self.trust.trusted && !self.shared_snippets().is_empty()
     }
 
     /// Whether the command list has this command. Surrounding needs a
@@ -274,7 +275,7 @@ impl Workbench {
         if self.active_key().is_none() {
             return self.message("info", "Open a file before you insert a snippet.", cx);
         }
-        if !self.require_trust(cx) {
+        if !self.may_use_extensions(cx) {
             return;
         }
         if self.host.is_none() {

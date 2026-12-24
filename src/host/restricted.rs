@@ -1,0 +1,176 @@
+//! Extensions in a folder that the user does not trust. The app says how the
+//! extension host starts, and the host says what this means for each of them.
+use crate::workspace::canonicalize;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+/// The user can know better than the manifest of an extension.
+pub const SUPPORT: &str = "extensions.supportUntrustedWorkspaces";
+
+/// How an extension host starts in Restricted Mode.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Mode {
+    support: Value,
+    /// Which of the extensions lie in the folder itself. They never run.
+    inside: Vec<usize>,
+}
+
+impl Mode {
+    /// `user` has the settings of the user. Nothing that the folder says counts.
+    pub fn new(user: &Value, folders: &[PathBuf], extensions: &[PathBuf]) -> Self {
+        let support = Some(&user[SUPPORT]).filter(|value| value.is_object());
+        let real: Vec<_> = folders.iter().map(|dir| canonicalize(dir).ok()).collect();
+        let within = |path: &Path| {
+            let holds = |dir: &PathBuf| path.starts_with(dir);
+            folders.iter().chain(real.iter().flatten()).any(holds)
+        };
+        // One that nobody can find may be anywhere.
+        let is_inside = |path: &PathBuf| {
+            std::path::absolute(path).map_or(true, |path| within(&path))
+                || canonicalize(path).map_or(true, |path| within(&path))
+        };
+        let inside = extensions.iter().enumerate();
+        Self {
+            support: support.cloned().unwrap_or_else(|| json!({})),
+            inside: (inside.filter(|(_, path)| is_inside(path)))
+                .map(|(ix, _)| ix)
+                .collect(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Off {
+    /// It doesn't say that it can do without trust.
+    Trust,
+    /// It lies in the folder.
+    Folder,
+    /// It needs one that is off.
+    Dependency,
+}
+
+/// What Restricted Mode takes away from an extension.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Limits {
+    /// Without this it runs, but can do less.
+    pub off: Option<Off>,
+    by: Option<String>,
+    /// What the extension says about it.
+    text: Option<String>,
+}
+
+impl Limits {
+    /// Why the extension is off, in a few words.
+    pub fn reason(&self) -> Option<String> {
+        Some(match (self.off?, &self.by) {
+            (Off::Dependency, Some(id)) => format!("Requires {id}, which is off here"),
+            (Off::Folder, _) => "Comes with a folder that you don't trust".into(),
+            _ => "Off in Restricted Mode".into(),
+        })
+    }
+
+    /// The whole story, in the words of the extension if it has some.
+    pub fn about(&self) -> String {
+        let text = self.text.as_deref().map_or("", str::trim);
+        if !text.is_empty() {
+            return text.to_owned();
+        }
+        let usual = match (self.off, &self.by) {
+            (Some(Off::Dependency), Some(id)) => {
+                return format!("This extension needs {id}, which is off in Restricted Mode.");
+            }
+            (Some(Off::Folder), _) => {
+                "This extension comes with the folder, so it runs when you trust the folder."
+            }
+            (Some(_), _) => {
+                "This extension has been disabled because the current workspace is not trusted."
+            }
+            (None, _) => {
+                "This extension has limited features because the current workspace is not trusted."
+            }
+        };
+        usual.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn inside(folders: &[PathBuf], extensions: &[PathBuf]) -> Vec<usize> {
+        Mode::new(&Value::Null, folders, extensions).inside
+    }
+
+    #[test]
+    fn extensions_of_the_folder_are_known_by_every_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = canonicalize(dir.path()).unwrap();
+        let folder = home.join("work");
+        for name in ["work/own/deep", "work-tools", "other"] {
+            fs::create_dir_all(home.join(name)).unwrap();
+        }
+        fs::write(folder.join("packed.vsix"), "").unwrap();
+        let paths = [
+            folder.join("own/deep"),
+            home.join("work-tools"),
+            folder.join("packed.vsix"),
+            home.join("other/../work/own"),
+            home.join("other"),
+            folder.clone(),
+            home.join("gone"),
+        ];
+        let folders = [folder];
+        assert_eq!(inside(&folders, &paths), [0, 2, 3, 5, 6]);
+        assert_eq!(inside(&[], &paths), [6]);
+        // The folder can be known by a name that isn't its own.
+        let around = [home.join("other/../work")];
+        assert_eq!(inside(&around, &paths), [0, 2, 3, 5, 6]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_lead_neither_into_nor_out_of_the_folder() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let home = canonicalize(dir.path()).unwrap();
+        fs::create_dir_all(home.join("work/own")).unwrap();
+        fs::create_dir_all(home.join("other")).unwrap();
+        symlink(home.join("work/own"), home.join("in")).unwrap();
+        symlink(home.join("other"), home.join("work/out")).unwrap();
+        let paths = [home.join("in"), home.join("work/out"), home.join("other")];
+        assert_eq!(inside(&[home.join("work")], &paths), [0, 1]);
+    }
+
+    #[test]
+    fn only_a_list_of_the_user_counts() {
+        let support = |value| Mode::new(&json!({SUPPORT: value}), &[], &[]).support;
+        let own = json!({"a.b": {"supported": true}});
+        assert_eq!(support(own.clone()), own);
+        for other in [json!(true), json!("a.b"), json!([own]), Value::Null] {
+            assert_eq!(support(other), json!({}));
+        }
+        let text = serde_json::to_string(&Mode::new(&Value::Null, &[], &[])).unwrap();
+        assert_eq!(text, r#"{"support":{},"inside":[]}"#);
+    }
+
+    #[test]
+    fn every_extension_says_why_it_is_off_or_what_it_lacks() {
+        let limits = |value| serde_json::from_value::<Limits>(value).unwrap();
+        let limited = limits(json!({"text": "No remote schemas."}));
+        assert_eq!(limited.reason(), None);
+        assert_eq!(limited.about(), "No remote schemas.");
+        let off = limits(json!({"off": "trust", "text": " "}));
+        assert_eq!(off.reason().unwrap(), "Off in Restricted Mode");
+        assert!(off.about().contains("has been disabled"));
+        let needs = limits(json!({"off": "dependency", "by": "a.b"}));
+        assert_eq!(needs.reason().unwrap(), "Requires a.b, which is off here");
+        assert!(needs.about().contains("a.b"));
+        let own = limits(json!({"off": "folder"}));
+        assert!(own.reason().unwrap().contains("don't trust"));
+        assert!(serde_json::from_value::<Limits>(json!({"off": "maybe"})).is_err());
+    }
+}
