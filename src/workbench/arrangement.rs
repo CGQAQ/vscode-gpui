@@ -22,6 +22,9 @@ const OPENS: &str = "workbench.panel.opensMaximized";
 const NOTICES: &str = "workbench.notifications.position";
 const PANEL_LABELS: &str = "workbench.panel.showLabels";
 const SECONDARY_LABELS: &str = "workbench.secondarySideBar.showLabels";
+/// Names in the files of profiles.
+const ALIGNMENT: &str = "workbench.panel.alignment";
+const ACCOUNTS: &str = "workbench.activity.showAccounts";
 
 pub(super) const TOGGLE_ACTIVITY: &str = "workbench.action.toggleActivityBarVisibility";
 pub(super) const ICONS_DEFAULT: &str = "workbench.action.activityBar.size.default";
@@ -424,6 +427,39 @@ impl Workbench {
             }
         }
         cx.notify();
+    }
+
+    /// What all windows share, by the names that VS Code has for it.
+    pub(super) fn add_arrangement(&self, look: &mut profiles::Look) {
+        let stored = &self.arrangement.stored;
+        let accounts = stored.accounts().to_string();
+        look.insert(ALIGNMENT.into(), stored.alignment.key().into());
+        look.insert(ACTIVITY.into(), stored.activity_bar().into());
+        look.insert(ACCOUNTS.into(), accounts);
+    }
+
+    /// Take it from an imported profile.
+    pub(super) fn take_arrangement(&mut self, look: &profiles::Look, cx: &mut Context<Self>) {
+        let key = look.get(ALIGNMENT);
+        let alignment = Alignment::MENU.iter().map(|entry| entry.2);
+        let alignment = alignment
+            .into_iter()
+            .find(|it| key.is_some_and(|key| key == it.key()));
+        let place = look.get(ACTIVITY).filter(|place| *place != "hidden");
+        let accounts = look.get(ACCOUNTS).map(|shown| shown != "false");
+        if alignment.is_none() && place.is_none() && accounts.is_none() {
+            return;
+        }
+        self.change_arrangement(
+            |stored| {
+                stored.alignment = alignment.unwrap_or(stored.alignment);
+                if let Some(place) = place {
+                    stored.set_activity_bar(place);
+                }
+                stored.set_accounts(accounts.unwrap_or(stored.accounts()));
+            },
+            cx,
+        );
     }
 
     pub(super) fn show_accounts(&mut self, shown: bool, cx: &mut Context<Self>) {

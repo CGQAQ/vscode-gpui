@@ -5,10 +5,13 @@ mod files;
 mod lists;
 mod model;
 pub(super) mod page;
+pub(super) mod share;
+mod template;
 mod transfer;
 
 use super::*;
 use anyhow::{Context as _, Result, ensure};
+pub(super) use extensions::Rows;
 pub(crate) use extensions::named_set;
 pub(super) use files::{EVERYWHERE, Files, is_application};
 use gpui::App;
@@ -17,6 +20,7 @@ pub(super) use model::{Part, Profile};
 use model::{Registry, Temporary};
 use recent::Entry;
 use std::{fs, rc::Rc};
+pub(super) use template::Look;
 
 pub(super) const MANAGE: &str = "workbench.profiles.actions.manageProfiles";
 pub(super) const NEW_WINDOW: &str = "workbench.profiles.actions.newWindowWithProfile";
@@ -28,10 +32,28 @@ pub(super) const TEMPORARY: &str = "workbench.profiles.actions.createTemporaryPr
 pub(super) const CLEAN_UP: &str = "workbench.profiles.actions.cleanupProfiles";
 pub(super) const RESET: &str = "workbench.profiles.actions.resetWorkspaces";
 pub(super) const HELP: &str = "workbench.profiles.actions.help";
+pub(super) const EXPORT: &str = PROFILE_EXPORT;
+pub(super) const IMPORT: &str = PROFILE_IMPORT;
+/// These carry single values from one profile to another.
+pub(super) const EXPORT_SOME: &str = "codeGPUI.profiles.exportPreferences";
+pub(super) const IMPORT_SOME: &str = "codeGPUI.profiles.importPreferences";
 pub(super) const NEW_WINDOWS: &str = "window.newWindowProfile";
 
-const IDS: [&str; 10] = [
-    MANAGE, NEW_WINDOW, SWITCH, CREATE, SAVE_AS, DELETE, TEMPORARY, CLEAN_UP, RESET, HELP,
+const IDS: [&str; 14] = [
+    MANAGE,
+    NEW_WINDOW,
+    SWITCH,
+    CREATE,
+    SAVE_AS,
+    DELETE,
+    TEMPORARY,
+    CLEAN_UP,
+    RESET,
+    HELP,
+    EXPORT,
+    IMPORT,
+    EXPORT_SOME,
+    IMPORT_SOME,
 ];
 
 pub(super) fn handles(id: &str) -> bool {
@@ -577,10 +599,22 @@ impl Workbench {
     pub(super) fn profiles_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         match id {
             MANAGE => self.show_profiles(None, w, cx),
-            CREATE => self.new_profile(None, w, cx),
+            CREATE => self.new_profile(page::Origin::Nothing, w, cx),
+            EXPORT => {
+                let current = self.profiles.id().to_owned();
+                self.show_profiles(Some(current), w, cx);
+                self.profile_action(page::Act::Export, w, cx);
+            }
+            IMPORT => self.import_profile(w, cx),
+            EXPORT_SOME | IMPORT_SOME => {
+                // The extension host reads the values that it knows.
+                if self.require_trust(cx) && (self.host.is_some() || self.start_host(w, cx)) {
+                    self.execute(if id == EXPORT_SOME { EXPORT } else { IMPORT });
+                }
+            }
             SAVE_AS => {
                 let current = self.profiles.held.profile.clone();
-                self.new_profile(Some(current), w, cx);
+                self.new_profile(page::Origin::Profile(current), w, cx);
             }
             SWITCH | NEW_WINDOW | DELETE => {
                 let menu = match id {

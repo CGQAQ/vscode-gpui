@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.617.0
+
+**Take a whole profile to another computer.** Export a profile to a `.code-profile` file with its settings, keyboard shortcuts, tasks, snippets, UI state and the names of its extensions, and uncheck what you want to leave out. The file has the format of VS Code.
+
+**Import a profile** from such a file. See what is in it, choose its parts, or let it replace the profile with the same name. The page of the new profile lists the extensions that are missing, and asks before it looks them up.
+
+**Export…** and **Import Profile…** are on the Profiles page. The two commands that move only some settings are now called **Profiles: Export Single Preferences...** and **Profiles: Import Single Preferences...**.
+
 ## 0.616.0
 
 A file that is open in two groups keeps its colors, inlay hints, links, color boxes and folding ranges in both of them, also after an edit. Before, the group without the focus lost them. The same goes for the halves of **Split Editor in Group**.

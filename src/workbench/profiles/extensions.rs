@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const WATCH: Duration = Duration::from_secs(2);
 
 /// Whose extensions a window with this profile has.
-fn selection(profile: &Profile, workspace: &Path) -> Result<Selection> {
+pub(super) fn selection(profile: &Profile, workspace: &Path) -> Result<Selection> {
     if profile.is_default() || profile.shared.has(Part::Extensions) {
         return Selection::read(workspace);
     }
@@ -58,6 +58,8 @@ pub(in crate::workbench) struct Row {
 pub(in crate::workbench) struct Rows {
     profile: Option<String>,
     pub list: Vec<Row>,
+    /// Names from an imported file that the profile doesn't have.
+    pub wanted: Vec<String>,
     pub problem: Option<String>,
     /// Names and versions of packages that were read already.
     known: Known,
@@ -97,6 +99,20 @@ fn rows(
     }
     list.sort_by_cached_key(|row| (row.name.to_lowercase(), row.id.clone()));
     (list, next)
+}
+
+/// Whether an extension comes with the app.
+pub(super) fn built_in(id: &str) -> bool {
+    id.get(..7)
+        .is_some_and(|start| start.eq_ignore_ascii_case("vscode."))
+}
+
+/// The extensions of a profile, and those of the app that are off in it.
+pub(super) fn own(set: &Selection, workspace: &Path) -> Result<(Vec<Row>, Vec<String>)> {
+    let found = set.inventory(workspace)?;
+    let off = found.1.iter().filter(|id| built_in(id)).cloned().collect();
+    let all = everywhere::ids(workspace)?;
+    Ok((rows(found, &all, &Known::new()).0, off))
 }
 
 /// The packages of a new profile, which are copied before it exists.
@@ -295,6 +311,7 @@ impl Workbench {
         if rows_now.profile.as_deref() != Some(&profile.id) {
             rows_now.profile = Some(profile.id.clone());
             rows_now.list.clear();
+            rows_now.wanted.clear();
             rows_now.problem = None;
             rows_now.task = None;
         }
@@ -303,24 +320,31 @@ impl Workbench {
         }
         let known = std::mem::take(&mut rows_now.known);
         let read = cx.background_spawn(async move {
+            let data = settings::profile();
+            let wanted = data.map(|data| share::wanted(&profile.folder(&data)));
             let found = workspace.and_then(|dir| {
                 let set = selection(&profile, &dir)?;
                 // The profile may not have been open since the last change.
                 let _ = set.adopt(&dir);
                 Ok((set.inventory(&dir)?, everywhere::ids(&dir)?))
             });
-            match found {
+            let (found, problem) = match found {
                 Ok((found, all)) => (rows(found, &all, &known), None),
                 Err(error) => ((vec![], known), Some(format!("{error:#}"))),
-            }
+            };
+            let mut wanted = wanted.unwrap_or_default();
+            wanted.retain(|id| !found.0.iter().any(|row| row.id.eq_ignore_ascii_case(id)));
+            (found, problem, wanted)
         });
         rows_now.task = Some(cx.spawn_in(w, async move |this, cx| {
-            let ((list, known), problem) = read.await;
+            let ((list, known), problem, wanted) = read.await;
             let _ = this.update(cx, |app, cx| {
                 if let Some(page) = app.profile_page() {
                     let rows = &mut page.extensions;
-                    let changed = rows.list != list || rows.problem != problem;
+                    let changed =
+                        rows.list != list || rows.problem != problem || rows.wanted != wanted;
                     (rows.list, rows.known, rows.problem) = (list, known, problem);
+                    rows.wanted = wanted;
                     rows.task = None;
                     if changed {
                         cx.notify();

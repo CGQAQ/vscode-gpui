@@ -723,6 +723,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (PROFILE_IMPORT, "Profiles: Import Profile...", ""),
     (PROFILE_EXPORT, "Profiles: Export Profile...", ""),
+    (
+        profiles::IMPORT_SOME,
+        "Profiles: Import Single Preferences...",
+        "",
+    ),
+    (
+        profiles::EXPORT_SOME,
+        "Profiles: Export Single Preferences...",
+        "",
+    ),
     (profiles::MANAGE, "Preferences: Open Profiles (UI)", ""),
     (profiles::SWITCH, "Profiles: Switch Profile...", ""),
     (profiles::CREATE, "Profiles: New Profile...", ""),
@@ -7889,11 +7899,6 @@ impl Workbench {
             }
             id if accounts::handles(id) => self.account_command(id, window, cx),
             id if profiles::handles(id) => self.profiles_command(id, window, cx),
-            PROFILE_IMPORT | PROFILE_EXPORT => {
-                if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
-                    self.execute(cmd.0);
-                }
-            }
             "settings.user" | "settings.workspace" | "keybindings" => {
                 self.open_preference_file(cmd.0, window, cx)
             }

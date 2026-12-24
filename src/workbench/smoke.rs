@@ -234,6 +234,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_ARRIVALS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NOTEBOOK_DRAFTS_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_PROFILE_FILES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SMALL_COMMANDS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_TERMINAL_SESSIONS_PROBE").is_some()
     {
@@ -10806,9 +10807,9 @@ async fn exercise(
         };
         let word = ["s", "h", "o", "r", "t", "c", "u", "t"];
         key(cx, "cmd-shift-p");
-        type_keys(cx, &["e", "x", "p", "o", "r", "t", "p", "r", "o", "f"]);
+        type_keys(cx, &["e", "x", "p", "o", "r", "t", "p", "r", "e", "f"]);
         wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
-            && app.choices[0].title == "Profiles: Export Profile...");
+            && app.choices[0].title == "Profiles: Export Single Preferences...");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.choices.len() == 2
             && app.choices[1].title == "Test Profiles");
@@ -10849,9 +10850,9 @@ async fn exercise(
             .iter()
             .any(|line| line.contains("Profile exported. ID exported")));
         key(cx, "cmd-shift-p");
-        type_keys(cx, &["i", "m", "p", "o", "r", "t", "p", "r", "o", "f"]);
+        type_keys(cx, &["i", "m", "p", "o", "r", "t", "p", "r", "e", "f"]);
         wait_for!(|app: &Workbench, _: &App| app.choices.len() == 1
-            && app.choices[0].title == "Profiles: Import Profile...");
+            && app.choices[0].title == "Profiles: Import Single Preferences...");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| app.choices.len() == 2
             && app.choices[1].title == "Test Profiles");

@@ -860,6 +860,8 @@ export const probes = [
     'Verified an extension and its pack for all profiles after a question, in another folder and in a new profile, an update for all, and how both end.'],
   ['extensions', 'EXTENSION_CLI', 'windows/probe/command_line.rs',
     'Verified commands that list, install, update and remove extensions for all profiles, a folder and a profile in processes of their own, a wrong signature, and an open window that follows them.'],
+  ['settings', 'PROFILE_FILES', 'windows/probe/profile_files.rs',
+    'Verified a profile in a file with the parts that the user chose, a file with more parts, the names of its extensions, and a file in place of a profile.'],
   ['extensions', 'PROFILE_TRANSFER', 'windows/probe/transfer.rs',
     'Verified an exported profile with the chosen extensions, and an import that asks before it looks anything up and before it installs.'],
   ['extensions', 'BULK_UPDATES', 'smoke/bulk.rs',

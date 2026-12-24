@@ -2,7 +2,8 @@
 use super::*;
 use profiles::{
     Part, Profile,
-    page::{Act, Draft, GEAR, ICONS, Page, Source, glyph},
+    page::{Act, Draft, GEAR, ICONS, Origin, Page, Source, glyph},
+    share::{Export, Piece},
 };
 
 const MAX_FOLDERS: usize = 200;
@@ -65,6 +66,51 @@ fn field(title: &'static str, about: Option<&'static str>, colors: theme::Palett
         }))
 }
 
+/// A line below something that says more about it.
+fn small(text: impl Into<SharedString>, p: theme::Palette) -> Div {
+    div()
+        .text_size(px(12.))
+        .text_color(rgb(p.dim))
+        .child(text.into())
+}
+
+fn check(
+    id: impl Into<gpui::ElementId>,
+    title: impl Into<SharedString>,
+    about: Option<SharedString>,
+    act: Act,
+    on: bool,
+    cx: &mut Context<Workbench>,
+) -> Stateful<Div> {
+    let p = theme::palette(cx);
+    let title = title.into();
+    let name = roles::words([&*title, about.as_deref().unwrap_or("")]);
+    row()
+        .id(id)
+        .named(Role::CheckBox, name)
+        .aria_toggled(if on {
+            gpui::accesskit::Toggled::True
+        } else {
+            gpui::accesskit::Toggled::False
+        })
+        .gap(px(8.))
+        .cursor_pointer()
+        .child(
+            row()
+                .size(px(16.))
+                .flex_shrink_0()
+                .justify_center()
+                .rounded(px(3.))
+                .border_1()
+                .border_color(rgb(p.dim))
+                .text_size(px(12.))
+                .when(on, |s| s.filled(p).child("✓")),
+        )
+        .child(div().flex_shrink_0().child(title))
+        .children(about.map(|about| small(about, p).min_w_0().truncate()))
+        .on_click(cx.listener(move |app, _, w, cx| app.profile_action(act.clone(), w, cx)))
+}
+
 /// A field that is on or off.
 fn switch(
     id: &'static str,
@@ -75,31 +121,7 @@ fn switch(
     cx: &mut Context<Workbench>,
 ) -> Div {
     let p = theme::palette(cx);
-    field(title, None, p).child(
-        row()
-            .id(id)
-            .named(Role::CheckBox, about)
-            .aria_toggled(if on {
-                gpui::accesskit::Toggled::True
-            } else {
-                gpui::accesskit::Toggled::False
-            })
-            .gap(px(8.))
-            .cursor_pointer()
-            .child(
-                row()
-                    .size(px(16.))
-                    .flex_shrink_0()
-                    .justify_center()
-                    .rounded(px(3.))
-                    .border_1()
-                    .border_color(rgb(p.dim))
-                    .text_size(px(12.))
-                    .when(on, |s| s.filled(p).child("✓")),
-            )
-            .child(div().min_w_0().child(about))
-            .on_click(cx.listener(move |app, _, w, cx| app.profile_action(act.clone(), w, cx))),
-    )
+    field(title, None, p).child(check(id, about, None, act, on, cx))
 }
 
 impl Workbench {
@@ -185,6 +207,19 @@ impl Workbench {
                     button_base("new-profile", "New Profile", cx)
                         .w_full()
                         .on_click(cx.listener(|app, _, w, cx| app.profile_action(Act::New, w, cx))),
+                ),
+            )
+            .child(
+                row().px(px(12.)).pb(px(12.)).child(
+                    choice(
+                        ("import-profile", 0),
+                        "Import Profile…",
+                        Act::Import,
+                        false,
+                        cx,
+                    )
+                    .w_full()
+                    .text_center(),
                 ),
             )
             .child(
@@ -312,6 +347,9 @@ impl Workbench {
         page: &Page,
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
+        if let Some(export) = &page.export {
+            return self.export_details(export, page, cx);
+        }
         let p = theme::palette(cx);
         let used = self.profiles.id() == profile.id;
         let mut parts = vec![self.profile_heading(
@@ -333,17 +371,14 @@ impl Workbench {
                 Act::Duplicate,
                 false,
                 cx,
-            ));
-        if used {
-            // An export has what this window uses.
-            actions = actions.child(choice(
+            ))
+            .child(choice(
                 ("profile-export", 0),
                 "Export…",
                 Act::Export,
                 false,
                 cx,
             ));
-        }
         if !profile.is_default() {
             actions = actions.child(choice(
                 ("profile-delete", 0),
@@ -408,7 +443,7 @@ impl Workbench {
             };
             let open =
                 open.map(|title| choice(("profile-open", ix), title, Act::Open(part), false, cx));
-            contents = contents.child(self.content_row(part, sources.children(open), cx));
+            contents = contents.child(self.content_row(part.title(), sources.children(open), cx));
         }
         parts.push(contents);
         parts.push(self.profile_extensions(profile, page, cx));
@@ -416,17 +451,69 @@ impl Workbench {
         parts
     }
 
-    fn content_row(&self, part: Part, sources: Div, cx: &gpui::App) -> Div {
+    /// What the file of an exported profile gets.
+    fn export_details(&self, export: &Export, page: &Page, cx: &mut Context<Self>) -> Vec<Div> {
+        let p = theme::palette(cx);
+        let profile = &export.profile;
+        let heading = format!("Export {}", profile.name);
+        let mut parts = vec![self.profile_heading(heading, None, cx)];
+        if profile.is_default() {
+            parts.push(
+                field("Name", Some("Name the profile"), p)
+                    .child(div().max_w(px(360.)).child(Input::new(&page.name).field(p))),
+            );
+        }
+        let mut contents = field(
+            "Contents",
+            Some("Anyone who gets the file can read what you choose here"),
+            p,
+        );
+        for (ix, row_) in export.rows.iter().enumerate() {
+            let about = Some(row_.about.clone().into());
+            contents = contents.child(check(
+                ("profile-piece", ix),
+                row_.piece.title(),
+                about,
+                Act::Pick(row_.piece),
+                row_.on,
+                cx,
+            ));
+        }
+        parts.push(contents);
+        let problem = self.export_problem(page, cx);
+        let mut buttons = choices().child(
+            choice(("profile-save", 0), "Export…", Act::Save, true, cx)
+                .when(problem.is_some(), |s| s.opacity(0.5)),
+        );
+        if self.profiles.id() == profile.id {
+            // It has what this window uses.
+            buttons = buttons.child(hinted(
+                choice(
+                    ("profile-some", 0),
+                    "Single Preferences…",
+                    Act::SaveSome,
+                    false,
+                    cx,
+                ),
+                "Choose single settings, shortcuts and extensions, or send them to an extension"
+                    .into(),
+            ));
+        }
+        parts.push(
+            col()
+                .gap(px(6.))
+                .children(problem.map(|problem| small(problem, p)))
+                .child(buttons.child(choice(("profile-back", 0), "Cancel", Act::Back, false, cx))),
+        );
+        parts
+    }
+
+    fn content_row(&self, title: &'static str, sources: Div, cx: &gpui::App) -> Div {
         let p = theme::palette(cx);
         row()
             .flex_wrap()
             .gap(px(8.))
-            .child(
-                div()
-                    .w(px(150.))
-                    .text_color(rgb(p.text))
-                    .child(part.title()),
-            )
+            .child(div().w(px(150.)).text_color(rgb(p.text)).child(title))
             .child(sources)
     }
 
@@ -496,6 +583,45 @@ impl Workbench {
                 .text_color(rgb(p.dim))
                 .child(format!("{rest} more are not shown"))
         }))
+        .children((!rows.wanted.is_empty()).then(|| self.wanted_extensions(profile, rows, cx)))
+    }
+
+    /// Extensions that the file of the profile names.
+    fn wanted_extensions(
+        &self,
+        profile: &Profile,
+        rows: &profiles::Rows,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let p = theme::palette(cx);
+        let used = self.profiles.id() == profile.id;
+        let mut about = format!(
+            "The imported file also names these: {}.",
+            rows.wanted.join(", ")
+        );
+        if !used {
+            about += " Use this profile for the current window to install them.";
+        }
+        let mut buttons = choices();
+        if used {
+            buttons = buttons.child(choice(
+                ("profile-look-up", 0),
+                "Install…",
+                Act::LookUp,
+                false,
+                cx,
+            ));
+        }
+        col()
+            .gap(px(5.))
+            .child(small(about, p))
+            .child(buttons.child(choice(
+                ("profile-forget", 0),
+                "Forget",
+                Act::ForgetWanted,
+                false,
+                cx,
+            )))
     }
 
     fn profile_folders(&self, profile: &Profile, cx: &mut Context<Self>) -> Div {
@@ -572,22 +698,21 @@ impl Workbench {
         let p = theme::palette(cx);
         let mut parts = vec![self.profile_heading(draft.name.clone(), None, cx)];
         parts.extend(self.name_and_icon(draft.icon.as_deref(), page, cx));
-        let from = draft.from.as_ref().map(|profile| &profile.id);
-        let mut origins = choices().child(choice(
-            ("profile-from", 0),
-            "None",
-            Act::From(None),
-            from.is_none(),
-            cx,
-        ));
-        for (ix, profile) in all.iter().enumerate() {
-            origins = origins.child(choice(
-                ("profile-from", ix + 1),
-                profile.name.clone(),
-                Act::From(Some(profile.clone())),
-                from == Some(&profile.id),
-                cx,
-            ));
+        let file = draft.file.iter().map(|file| Origin::File(file.clone()));
+        let every = [Origin::Nothing].into_iter().chain(file);
+        let every = every.chain(all.iter().cloned().map(Origin::Profile));
+        let mut origins = choices();
+        for (ix, from) in every.enumerate() {
+            let on = match (&from, &draft.from) {
+                (Origin::Profile(a), Origin::Profile(b)) => a.id == b.id,
+                (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+            };
+            let name = from.name().unwrap_or("None").to_owned();
+            let button = choice(("profile-from", ix), name, Act::From(from.clone()), on, cx);
+            origins = origins.child(match from {
+                Origin::File(_) => hinted(button, "The file that you chose".into()),
+                _ => button,
+            });
         }
         parts.push(
             field(
@@ -601,12 +726,14 @@ impl Workbench {
         for part in Part::ALL {
             let title = part.title();
             let mut sources = choices();
-            let copy = draft.from.as_ref().map(|from| {
-                (
-                    Source::Copy,
-                    format!("{} (Copy)", from.name),
-                    format!("Copy {title} from the {} profile", from.name),
-                )
+            let copy = draft.from.name().filter(|_| draft.from.has(part));
+            let copy = copy.map(|name| {
+                let label = match draft.from.is_file() {
+                    true => name.to_owned(),
+                    false => format!("{name} (Copy)"),
+                };
+                let hint = format!("Copy {title} from the {name} profile");
+                (Source::Copy, label, hint)
             });
             let rest = [
                 (
@@ -628,13 +755,37 @@ impl Workbench {
                     hint,
                 ));
             }
-            contents = contents.child(self.content_row(part, sources, cx));
+            if let Origin::File(file) = &draft.from
+                && file.has(part)
+            {
+                sources = sources.child(small(file.about(Piece::Part(part)), p));
+            }
+            contents = contents.child(self.content_row(title, sources, cx));
+        }
+        if let Origin::File(file) = &draft.from {
+            if file.has_look() {
+                let title = Piece::Look.title();
+                let hint = "All profiles share it, so this changes every window";
+                let mut sources = choices();
+                for (at, on, name) in [(0, true, &*file.name), (1, false, "None")] {
+                    let act = Act::Look(on);
+                    let button = choice((title, at), name.to_owned(), act, draft.look == on, cx);
+                    sources = sources.child(button);
+                }
+                contents =
+                    contents.child(self.content_row(title, sources.child(small(hint, p)), cx));
+            }
+            if file.has_servers() {
+                contents = contents.child(small("The MCP servers of the file are left out.", p));
+            }
         }
         parts.push(contents);
         let ready = page.problem.is_none() && !draft.is_busy();
-        let create = match draft.is_busy() {
-            true => "Copying Extensions…",
-            false => "Create",
+        let taken = draft.from.is_file() && all.iter().any(|old| old.name == draft.name.trim());
+        let create = match (draft.is_busy(), taken) {
+            (true, _) => "Copying Extensions…",
+            (_, true) => "Replace",
+            _ => "Create",
         };
         parts.push(
             choices()

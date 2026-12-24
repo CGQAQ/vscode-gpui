@@ -20,6 +20,7 @@ mod layouts;
 mod links;
 mod notebooks;
 mod options;
+mod profile_files;
 mod starting;
 mod transfer;
 
@@ -184,6 +185,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 arrivals::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_SMALL_COMMANDS_PROBE").is_some() {
                 commands::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_PROFILE_FILES_PROBE").is_some() {
+                profile_files::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some() {
                 layouts::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_NOTEBOOK_DRAFTS_PROBE").is_some() {

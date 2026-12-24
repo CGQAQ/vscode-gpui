@@ -401,7 +401,9 @@ This supports anonymous HTTPS GET and HEAD requests through Node’s global fetc
 
 ## Transfer profile preferences
 
-In a trusted window, run **Profiles: Export Profile...** or **Profiles: Import Profile...**. Choose **Local File** for a `.code-profile` file, or choose an installed profile provider. For a provider import, enter the provider’s ID for the profile or a URI without credentials, query or fragment. Review which extension will receive the reference before approving the read.
+This moves single values. To move a whole profile, see [Take a profile to another computer](docs/profiles.md#take-a-profile-to-another-computer).
+
+In a trusted window, run **Profiles: Export Single Preferences...** or **Profiles: Import Single Preferences...**. Choose **Local File** for a `.code-profile` file, or choose an installed profile provider. For a provider import, enter the provider’s ID for the profile or a URI without credentials, query or fragment. Review which extension will receive the reference before approving the read.
 
 Use **Space** to select individual entries and **Enter** to review them. Nothing starts selected. Check the destination and each value before confirming. A provider may send the selected data to its own service. Imports merge the selected values into the current profile and preserve unrelated settings and comments.
 

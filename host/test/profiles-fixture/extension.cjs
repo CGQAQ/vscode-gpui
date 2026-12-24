@@ -9,7 +9,7 @@ const shortcuts = JSON.stringify({ name: 'Shortcuts', keybindings: JSON.stringif
   platform: { darwin: 1, linux: 2, win32: 3 }[process.platform],
   keybindings: JSON.stringify([
     { key: 'ctrl+k ctrl+g', command: 'editor.action.toggleWordWrap', when: 'editorTextFocus' },
-    { key: 'ctrl+k ctrl+q', command: 'demo.unavailable', when: 'demo.unknownContext' },
+    { key: 'ctrl+k ctrl+q', command: 'demo.unavailable', when: 'demo.unknownContext &&' },
   ]),
 }) });
 

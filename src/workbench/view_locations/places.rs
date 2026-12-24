@@ -4,6 +4,8 @@ use super::*;
 use anyhow::Result;
 use std::{fs, path::Path};
 
+mod stored;
+
 const FILE: &str = "view-places.json";
 /// Containers that someone made by moving a view to a place of its own.
 const MADE: &str = "workbench.views.service.";

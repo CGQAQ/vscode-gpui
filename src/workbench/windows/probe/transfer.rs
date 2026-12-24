@@ -14,8 +14,8 @@ use crate::{
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-const EXPORT: &str = "workbench.profiles.actions.exportProfile";
-const IMPORT: &str = "workbench.profiles.actions.importProfile";
+const EXPORT: &str = "codeGPUI.profiles.exportPreferences";
+const IMPORT: &str = "codeGPUI.profiles.importPreferences";
 static REQUESTS: AtomicUsize = AtomicUsize::new(0);
 
 fn press(cx: &mut AsyncApp, item: &Item, key: &'static str) {

@@ -42,7 +42,7 @@ Named [extension profiles](../README.md#share-an-extension-profile) don't take p
 
 ### Export and import
 
-**Export…** on the page of the active profile, or **Profiles: Export Profile...**, can also write the names of your extensions to the file. **Profiles: Import Profile...** offers those that you don't have. See [Transfer profile preferences](../README.md#transfer-profile-preferences).
+A profile file can name the extensions of a profile. See [Take a profile to another computer](#take-a-profile-to-another-computer).
 
 ## Use a profile
 
@@ -72,6 +72,24 @@ A profile from before it could have its own snippets, tasks or extensions shares
 **Folders & Workspaces** lists the folders that use the profile. Add folders here, open one in a new window, move it to another profile or remove it.
 
 **Delete** asks first. It deletes the settings, shortcuts, snippets, tasks and extensions of the profile. Its windows and folders go back to the profile for new windows, which is usually Default.
+
+## Take a profile to another computer
+
+A `.code-profile` file holds a whole profile, in the format of VS Code.
+
+**Export…** on the page of a profile lists what the file can have: settings, keyboard shortcuts, snippets, tasks, the UI state and extensions. Uncheck what you want to leave out, click **Export…** and choose a file. What the profile shares with Default is unchecked at first. The Default profile needs a name for the file. **Profiles: Export Profile...** does the same for the profile of the window.
+
+- Settings go into the file with their comments, but without those that only make sense on one computer, such as `git.path`. Read the rest before you give the file to someone. Settings and tasks can have names, addresses or passwords in them.
+- The UI state says where the views are and which ones are hidden.
+- The file has the names of the extensions, not the extensions themselves.
+
+**Import Profile…** below **New Profile**, or **Profiles: Import Profile...**, reads such a file. A new profile starts with its name, its icon and all of its parts. For each part you can still choose **Default** or **None**. Then click **Create**. If a profile has the same name already, the button is called **Replace**, and it asks first.
+
+- All profiles share one UI state here. It stays as it is unless you choose the one of the file, and then all windows change.
+- The page of the new profile lists the extensions that are missing. Use the profile for the current window and click **Install…** to look them up and check them before anything is installed. **Forget** drops the list. Extensions that are off in the file are left out.
+- MCP servers in the file are left out.
+
+To move only some settings, shortcuts or extensions, click **Single Preferences…** or run **Profiles: Export Single Preferences...** and **Profiles: Import Single Preferences...**. They can also use a place that an extension offers. See [Transfer profile preferences](../README.md#transfer-profile-preferences).
 
 ## Share one setting between profiles
 

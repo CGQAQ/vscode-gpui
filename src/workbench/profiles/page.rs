@@ -1,5 +1,9 @@
 //! The editor that manages profiles.
-use super::*;
+use super::{
+    share::{Export, Piece},
+    template::Template,
+    *,
+};
 
 /// The icons that a profile can have. Without one it shows the settings gear.
 pub(in crate::workbench) const ICONS: &[(&str, char)] = &[
@@ -103,6 +107,44 @@ pub(in crate::workbench) enum Source {
     Copy,
 }
 
+/// What a new profile copies from.
+#[derive(Clone, Default)]
+pub(in crate::workbench) enum Origin {
+    #[default]
+    Nothing,
+    Profile(Profile),
+    /// An exported profile.
+    File(Rc<Template>),
+}
+
+impl Origin {
+    pub fn is_file(&self) -> bool {
+        matches!(self, Self::File(_))
+    }
+
+    /// The name and the icon that a copy starts with.
+    fn look(&self) -> Option<(&str, Option<&String>)> {
+        match self {
+            Self::Nothing => None,
+            Self::Profile(profile) => Some((&profile.name, profile.icon.as_ref())),
+            Self::File(file) => Some((&file.name, file.icon.as_ref())),
+        }
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.look().map(|look| look.0)
+    }
+
+    /// Whether there is something to copy.
+    pub fn has(&self, part: Part) -> bool {
+        match self {
+            Self::Nothing => false,
+            Self::Profile(_) => true,
+            Self::File(file) => file.has(part),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(in crate::workbench) enum Act {
     /// Nothing means the profile that isn't created yet.
@@ -115,12 +157,25 @@ pub(in crate::workbench) enum Act {
     Use,
     NewWindows,
     Take(Part, Source),
-    From(Option<Profile>),
+    From(Origin),
+    /// Take the places of views from the file, too.
+    Look(bool),
     Open(Part),
     /// Show one of its extensions.
     Extension(String),
     Duplicate,
+    /// Show what a file with this profile can have.
     Export,
+    /// Put a part into the file or leave it out.
+    Pick(Piece),
+    Save,
+    /// Export single values.
+    SaveSome,
+    /// Leave the profile without a file.
+    Back,
+    Import,
+    LookUp,
+    ForgetWanted,
     Delete,
     Window,
     AddFolder,
@@ -133,7 +188,11 @@ pub(in crate::workbench) enum Act {
 pub(in crate::workbench) struct Draft {
     pub name: String,
     pub icon: Option<String>,
-    pub from: Option<Profile>,
+    pub from: Origin,
+    /// The file that it started with, to go back to.
+    pub file: Option<Rc<Template>>,
+    /// Whether the window takes the places of views from the file.
+    pub look: bool,
     /// For `Part::ALL`.
     pub sources: [Source; model::PARTS],
     suggested: String,
@@ -142,10 +201,11 @@ pub(in crate::workbench) struct Draft {
 }
 
 impl Draft {
-    fn new(from: Option<Profile>, registry: &Registry) -> Self {
+    pub(super) fn new(from: Origin, registry: &Registry) -> Self {
         let name = match &from {
-            Some(profile) => format!("{} (Copy)", profile.name),
-            None => {
+            Origin::Profile(profile) => format!("{} (Copy)", profile.name),
+            Origin::File(file) => file.name.clone(),
+            Origin::Nothing => {
                 let all = registry.all();
                 let numbers = all.iter().filter_map(|profile| {
                     let (_, rest) = profile.name.split_once("Untitled ")?;
@@ -158,12 +218,16 @@ impl Draft {
         Self {
             suggested: name.clone(),
             name,
-            icon: from.as_ref().and_then(|profile| profile.icon.clone()),
-            sources: [if from.is_some() {
-                Source::Copy
-            } else {
-                Source::Own
-            }; model::PARTS],
+            icon: from.look().and_then(|look| look.1.cloned()),
+            sources: Part::ALL.map(|part| match from.has(part) {
+                true => Source::Copy,
+                false => Source::Own,
+            }),
+            file: match &from {
+                Origin::File(file) => Some(file.clone()),
+                _ => None,
+            },
+            look: false,
             from,
             copying: None,
         }
@@ -174,21 +238,22 @@ impl Draft {
     }
 
     /// Copy from another profile, but keep what the user has changed.
-    fn copy_from(&mut self, from: Option<Profile>, registry: &Registry) {
+    fn copy_from(&mut self, from: Origin, registry: &Registry) {
         let old = std::mem::replace(self, Self::new(from, registry));
         if old.name != old.suggested {
             self.name = old.name;
         }
-        if old.icon != old.from.and_then(|profile| profile.icon) {
+        if old.icon.as_ref() != old.from.look().and_then(|look| look.1) {
             self.icon = old.icon;
         }
+        self.file = old.file;
     }
 
     pub fn source(&self, part: Part) -> Source {
         self.sources[part as usize]
     }
 
-    fn shared(&self) -> model::Shared {
+    pub(super) fn shared(&self) -> model::Shared {
         let mut shared = model::Shared::default();
         for part in Part::ALL {
             shared.set(part, self.source(part) == Source::Default);
@@ -203,6 +268,7 @@ pub(in crate::workbench) struct Page {
     /// The profile that is shown, unless it is the draft.
     pub chosen: Option<String>,
     pub draft: Option<Draft>,
+    pub export: Option<Export>,
     pub picks_icon: bool,
     pub problem: Option<String>,
     pub extensions: extensions::Rows,
@@ -223,6 +289,7 @@ impl Page {
             name,
             chosen: None,
             draft: None,
+            export: None,
             picks_icon: false,
             problem: None,
             extensions: Default::default(),
@@ -277,7 +344,12 @@ impl Workbench {
     }
 
     /// Show one profile in the page, or the one that isn't created yet.
-    fn show_profile(&mut self, id: Option<String>, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_profile(
+        &mut self,
+        id: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let stored = id.and_then(|id| self.profiles.registry.get(&id));
         let Some(page) = self.profile_page() else {
             return;
@@ -291,6 +363,7 @@ impl Workbench {
             (None, draft) => draft.as_ref().map(|d| d.name.clone()).unwrap_or_default(),
         };
         page.save = None;
+        page.export = None;
         page.picks_icon = false;
         page.chosen = profile.map(|profile| profile.id);
         (page.name.clone()).update(cx, |input, cx| input.set_value(name, w, cx));
@@ -310,7 +383,12 @@ impl Workbench {
                 .get(id)
                 .filter(|profile| !profile.is_default())
                 .and_then(|profile| registry.problem(&name, profile.shared, Some(id))),
-            (None, Some(draft)) => registry.problem(&name, draft.shared(), None),
+            (None, Some(draft)) => {
+                // A file can replace a profile with the same name.
+                let old = registry.named(&name).filter(|_| draft.from.is_file());
+                let old = old.as_ref().map(|profile| profile.id.as_str());
+                registry.problem(&name, draft.shared(), old)
+            }
             _ => None,
         };
         cx.notify();
@@ -383,12 +461,7 @@ impl Workbench {
         self.load_profile_rows(w, cx);
     }
 
-    pub(super) fn new_profile(
-        &mut self,
-        from: Option<Profile>,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn new_profile(&mut self, from: Origin, w: &mut Window, cx: &mut Context<Self>) {
         self.show_profiles(None, w, cx);
         self.save_profile_name(w, cx);
         if self.profile_page().is_none_or(|page| page.draft.is_none()) {
@@ -409,7 +482,7 @@ impl Workbench {
         .detach();
     }
 
-    fn start_draft(&mut self, from: Option<Profile>, w: &mut Window, cx: &mut Context<Self>) {
+    fn start_draft(&mut self, from: Origin, w: &mut Window, cx: &mut Context<Self>) {
         let draft = Draft::new(from, &self.profiles.registry);
         let Some(page) = self.profile_page() else {
             return;
@@ -424,12 +497,18 @@ impl Workbench {
         let Some(draft) = self.profile_page().and_then(|page| page.draft.as_ref()) else {
             return;
         };
+        if draft.from.is_file() {
+            return self.finish_import(w, cx);
+        }
         let profile = Profile::new(&draft.name, draft.icon.clone(), draft.shared());
         let copies = Part::ALL
             .into_iter()
             .filter(|&part| draft.source(part) == Source::Copy);
         let sources: Vec<_> = copies
-            .filter_map(|part| Some((part, draft.from.clone()?)))
+            .filter_map(|part| match &draft.from {
+                Origin::Profile(from) => Some((part, from.clone())),
+                _ => None,
+            })
             .collect();
         if draft.is_busy() {
             return;
@@ -517,7 +596,8 @@ impl Workbench {
                 self.show_profile(id, w, cx);
                 self.focus_editor(w, cx);
             }
-            (Act::New, _) => self.new_profile(None, w, cx),
+            (Act::New, _) => self.new_profile(Origin::Nothing, w, cx),
+            (Act::Import, _) => self.import_profile(w, cx),
             (Act::Create, None) => self.finish_draft(w, cx),
             (Act::Cancel, None) => {
                 page.draft = None;
@@ -553,6 +633,11 @@ impl Workbench {
                 }
                 self.show_profile(None, w, cx);
             }
+            (Act::Look(on), None) => {
+                if let Some(draft) = &mut page.draft {
+                    draft.look = on;
+                }
+            }
             (Act::Use, Some(profile)) => {
                 let used = self.profiles.id() == profile.id;
                 let next = if used { Profile::default() } else { profile };
@@ -583,8 +668,19 @@ impl Workbench {
                     self.profile_failed(result, cx);
                 }
             }
-            (Act::Duplicate, Some(profile)) => self.new_profile(Some(profile), w, cx),
-            (Act::Export, Some(_)) => self.command(&Cmd(PROFILE_EXPORT), w, cx),
+            (Act::Duplicate, Some(profile)) => self.new_profile(Origin::Profile(profile), w, cx),
+            (Act::Export, Some(profile)) => self.start_export(profile, w, cx),
+            (Act::Pick(piece), Some(_)) => {
+                let rows = page.export.iter_mut().flat_map(|export| &mut export.rows);
+                for row in rows.filter(|row| row.piece == piece) {
+                    row.on = !row.on;
+                }
+            }
+            (Act::Save, Some(_)) => self.finish_export(w, cx),
+            (Act::SaveSome, Some(_)) => self.command(&Cmd(EXPORT_SOME), w, cx),
+            (Act::Back, Some(profile)) => self.show_profile(Some(profile.id), w, cx),
+            (Act::LookUp, Some(_)) => self.look_up_wanted(w, cx),
+            (Act::ForgetWanted, Some(_)) => self.forget_wanted(w, cx),
             (Act::Window, Some(profile)) => self.window_with_profile(Ask::Id(profile.id), cx),
             (Act::Delete, Some(profile)) => self.ask_to_delete_profile(profile, w, cx),
             (Act::AddFolder, Some(profile)) => self.add_profile_folders(profile.id, w, cx),
@@ -721,23 +817,24 @@ mod tests {
     #[test]
     fn a_draft_has_the_names_of_vs_code() -> Result<()> {
         let mut registry = Registry::default();
-        assert_eq!(Draft::new(None, &registry).name, "Untitled 1");
+        let nothing = || Origin::Nothing;
+        assert_eq!(Draft::new(nothing(), &registry).name, "Untitled 1");
         let icon = Some("rocket".to_owned());
         let first = Profile::new("Untitled 3", icon.clone(), Default::default());
         registry.add(first.clone())?;
-        let mut draft = Draft::new(None, &registry);
+        let mut draft = Draft::new(nothing(), &registry);
         assert_eq!(draft.name, "Untitled 4");
         assert_eq!(draft.sources, [Source::Own; model::PARTS]);
         draft.sources[Part::Keys as usize] = Source::Default;
         assert!(draft.shared().has(Part::Keys) && !draft.shared().has(Part::Settings));
 
-        draft.copy_from(Some(first.clone()), &registry);
+        draft.copy_from(Origin::Profile(first.clone()), &registry);
         assert_eq!(draft.name, "Untitled 3 (Copy)");
         assert_eq!(draft.icon, icon);
         assert_eq!(draft.sources, [Source::Copy; model::PARTS]);
         // What the user has typed stays.
         draft.name = "Mine".into();
-        draft.copy_from(None, &registry);
+        draft.copy_from(nothing(), &registry);
         assert_eq!((draft.name.as_str(), draft.icon), ("Mine", None));
         Ok(())
     }

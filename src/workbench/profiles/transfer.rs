@@ -51,7 +51,7 @@ impl Workbench {
         let rest = match ids.len() {
             0..=MOST => String::new(),
             all => format!(
-                "These are the first {MOST} of {all}. Import the profile again for the others.\n\n"
+                "These are the first {MOST} of {all}. Do the same again for the others.\n\n"
             ),
         };
         ids.truncate(MOST);

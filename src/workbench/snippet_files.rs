@@ -79,10 +79,15 @@ fn files(folder: &Path, accepts: impl Fn(&str) -> bool) -> Vec<PathBuf> {
     found
 }
 
+/// The user's own files in a folder.
+pub(super) fn own(folder: &Path) -> Vec<PathBuf> {
+    files(folder, |ext| ext == "json" || ext == SHARED)
+}
+
 /// Copies the user's own files to another profile.
 pub(super) fn copy(from: &Path, to: &Path) -> Result<()> {
     fs::create_dir_all(to)?;
-    for file in files(from, |ext| ext == "json" || ext == SHARED) {
+    for file in own(from) {
         fs::copy(&file, to.join(file_name(&file)))
             .with_context(|| format!("Cannot copy {}", file.display()))?;
     }
