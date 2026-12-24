@@ -303,9 +303,18 @@ impl Workbench {
             }
             TO_MAIN => self.leave_modal(w, cx),
             TO_WINDOW => {
+                let Some(group) = self.groups.above() else {
+                    return;
+                };
+                let tabs = self.groups.indices(group).to_vec();
+                if tabs.iter().all(|&ix| self.roams(ix)) {
+                    self.modal.previous = None;
+                    let look = self.look_near(w, false, cx);
+                    return self.tabs_to_new_window(tabs, look, w, cx);
+                }
                 let Some(ix) = self.modal_tab() else { return };
                 if !self.detachable_file(ix) {
-                    let text = "Only text files can open in another window.";
+                    let text = "This editor can't open in another window yet.";
                     return self.message("info", text, cx);
                 }
                 let id = self.tabs[ix].tab_id();

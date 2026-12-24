@@ -254,8 +254,13 @@ impl Workbench {
                 "Move Terminal into Panel",
                 Box::new(TabAction::MoveTerminalToPanel(id.clone())),
             );
-            let action = TabAction::Window(id.clone(), detached::MOVE);
-            menu = menu.menu("Move into New Window", Box::new(action));
+        }
+        if self.roams(ix) {
+            let action = |command| Box::new(TabAction::Window(id.clone(), command));
+            menu = menu.menu("Move into New Window", action(detached::MOVE));
+            if self.can_duplicate(ix) {
+                menu = menu.menu("Copy into New Window", action(detached::COPY));
+            }
         }
         if self.detachable_file(ix) {
             let (title, command) = if self.detached_tab(ix) {
@@ -381,7 +386,9 @@ impl Workbench {
     ) -> usize {
         let quiet = placement.background || placement.preserve_focus;
         let away = self.turn_to_main(ix);
+        let before = self.groups.let_roam(self.roams(ix));
         let ix = self.place_tab_in_front(ix, placement, w, cx);
+        self.groups.let_roam(before);
         if let Some(tab) = away.filter(|_| quiet) {
             self.turn_back(&tab);
         }

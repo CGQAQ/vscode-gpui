@@ -29,10 +29,17 @@ impl Slot {
     }
 
     fn restore(self, groups: &mut groups::Groups, ix: usize) {
-        if let Some(layout) = self.layout {
+        // It opened in the window in front, and its group is of another one.
+        let elsewhere = groups
+            .group_of(ix)
+            .filter(|&group| groups.window_of(group) != groups::MAIN);
+        if elsewhere.is_none()
+            && let Some(layout) = self.layout
+        {
             groups.restore_split(ix, self.group, layout);
         }
-        let group = self.group.min(groups.groups_in(groups::MAIN).end - 1);
+        let last = groups.groups_in(groups::MAIN).end - 1;
+        let group = elsewhere.unwrap_or(self.group.min(last));
         groups.set_pinned(ix, self.pinned);
         // insert_at takes a gap before removing the source tab.
         let strip = groups.indices(group);
@@ -564,6 +571,34 @@ mod tests {
         assert_eq!(groups.indices(1), [0]);
         assert!(groups.is_pinned(1));
         assert_eq!(groups.focused(), 0);
+    }
+
+    #[test]
+    fn a_page_reopens_in_the_window_in_front() {
+        let mut groups = groups::Groups::default();
+        groups.sync(2, 1);
+        groups.split_tab(1, true);
+        groups.sync(3, 2);
+        let slot = Slot::capture(&groups, 0).unwrap();
+        assert!(slot.layout.is_some());
+        groups.removed(0);
+
+        let other = groups.add_window(7);
+        assert!(groups.insert_at(1, other, 0));
+        groups.let_roam(true);
+        groups.sync(3, 2);
+        slot.restore(&mut groups, 2);
+        assert_eq!(groups.window_of(groups.group_of(2).unwrap()), 7);
+        assert_eq!((groups.indices(0), groups.len()), (&[0][..], 2));
+        // One that has to be in the main window goes back to its place.
+        groups.let_roam(false);
+        groups.sync(4, 3);
+        slot_of_main().restore(&mut groups, 3);
+        assert_eq!(groups.indices(0), [0, 3]);
+    }
+
+    fn slot_of_main() -> Slot {
+        Slot { group: 5, ..slot() }
     }
 
     #[test]

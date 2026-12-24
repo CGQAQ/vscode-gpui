@@ -5,6 +5,7 @@
 //! be any of them. The calls here have the same names with `here` and keep the
 //! window they were given. The main window takes over if it is closed by then,
 //! since a file that was being saved from it has to be finished all the same.
+//! What a part of a tab tells is heard in the window that has the tab now.
 use super::Workbench;
 use anyhow::{Context as _, Result};
 use gpui::{
@@ -17,7 +18,12 @@ thread_local! {
     /// The main window of each workbench. The workbench itself can't be asked
     /// while it is busy.
     static MAINS: RefCell<HashMap<EntityId, AnyWindowHandle>> = RefCell::default();
+    /// Where the parts of tabs are, for each workbench. A tab can be in
+    /// another window by now than the one in which it was made.
+    static HOMES: RefCell<HashMap<EntityId, Homes>> = RefCell::default();
 }
+
+pub(super) type Homes = HashMap<EntityId, AnyWindowHandle>;
 
 /// Remember the window that a new workbench belongs to.
 pub(super) fn settle(window: &Window, cx: &mut Context<Workbench>) {
@@ -25,8 +31,19 @@ pub(super) fn settle(window: &Window, cx: &mut Context<Workbench>) {
     MAINS.with_borrow_mut(|mains| mains.insert(id, window.window_handle()));
     cx.on_release(move |_, _| {
         MAINS.with_borrow_mut(|mains| mains.remove(&id));
+        HOMES.with_borrow_mut(|homes| homes.remove(&id));
     })
     .detach();
+}
+
+/// Remember where the parts of the tabs of a workbench are now.
+pub(super) fn house(workbench: EntityId, homes: Homes) {
+    HOMES.with_borrow_mut(|all| all.insert(workbench, homes));
+}
+
+/// The window of something that belongs to a tab.
+fn home(part: EntityId) -> Option<AnyWindowHandle> {
+    HOMES.with_borrow(|all| all.values().find_map(|homes| homes.get(&part)).copied())
 }
 
 /// The main window of a workbench.
@@ -47,6 +64,7 @@ pub(super) fn enter<T: 'static, C: AppContext, R>(
     run: impl FnOnce(&mut T, &mut Window, &mut Context<T>) -> R,
 ) -> Result<R> {
     let id = entity.entity_id();
+    let started = home(id).or(started);
     let mut run = Some(run);
     for window in places(started, main_window(id)) {
         let outcome = cx.update_window(window, |_, w, cx| {
@@ -148,6 +166,7 @@ impl<T: 'static> Here<T> for Context<'_, T> {
         let (this, window) = (self.weak_entity(), window.window_handle());
         App::observe(self, observed, move |observed, cx| {
             if let Some(this) = this.upgrade() {
+                let window = home(observed.entity_id()).unwrap_or(window);
                 let _ = enter(&this, Some(window), cx, |this, w, cx| {
                     notified(this, observed, w, cx);
                 });
@@ -164,6 +183,7 @@ impl<T: 'static> Here<T> for Context<'_, T> {
         let (this, window) = (self.weak_entity(), window.window_handle());
         App::subscribe(self, emitter, move |emitter, event, cx| {
             if let Some(this) = this.upgrade() {
+                let window = home(emitter.entity_id()).unwrap_or(window);
                 let _ = enter(&this, Some(window), cx, |this, w, cx| {
                     heard(this, &emitter, event, w, cx);
                 });

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 const RATE: u32 = 44_100;
 
 /// Silence for so many seconds.
-fn silence(seconds: u32) -> Vec<u8> {
+pub(super) fn silence(seconds: u32) -> Vec<u8> {
     let format = [
         &[1, 0, 2, 0][..],
         &RATE.to_le_bytes(),
@@ -62,7 +62,7 @@ fn active<'a>(app: &'a Workbench, cx: &'a App) -> Option<&'a Entity<Player>> {
 }
 
 /// What a script finds in the page.
-async fn ask(view: &Entity<Workbench>, cx: &mut AsyncApp, js: &str) -> Value {
+pub(super) async fn ask(view: &Entity<Workbench>, cx: &mut AsyncApp, js: &str) -> Value {
     let (tell, told) = async_channel::bounded(1);
     let asked = view.read_with(cx, |app, cx| {
         let panel = active(app, cx).and_then(|player| player.read(cx).panel());

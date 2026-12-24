@@ -741,18 +741,10 @@ impl Workbench {
                                 ..Default::default()
                             });
                         }
-                        if let Tab::Image(page) = tab {
+                        if let Some(entry) = self.saved_media(group, slot, ix) {
                             slots[ix] = Some(next);
                             next += 1;
-                            return Some(Entry {
-                                path: Some(page.path.clone()),
-                                image: Some(page.view()),
-                                media: Some(page.kind).filter(|kind| *kind != Default::default()),
-                                selected: self.groups.selected(group) == Some(ix),
-                                pinned: slot < self.groups.pinned_count(group),
-                                preview: self.groups.preview(group) == Some(ix),
-                                ..Default::default()
-                            });
+                            return Some(entry);
                         }
                         if let Tab::Changes(page) = tab {
                             if refactor::is_preview(page) {
@@ -1153,15 +1145,10 @@ impl Workbench {
                         continue;
                     };
                     (ix, ix)
-                } else if let Some(view) = entry.image {
-                    let Some(path) = entry.path.clone().filter(|path| {
-                        path.is_file()
-                            && workspace::canonicalize(path).is_ok_and(|same| same == *path)
-                    }) else {
+                } else if entry.image.is_some() {
+                    let Some(ix) = self.recall_media(&entry, w, cx) else {
                         continue;
                     };
-                    let kind = entry.media.unwrap_or_default();
-                    let ix = self.add_media(path, kind, view, w, cx);
                     (ix, ix)
                 } else if let Some(path) = entry.path.as_deref()
                     && entry.notebook

@@ -199,6 +199,8 @@ impl Workbench {
             if self.groups.front_window() != id && !self.groups.groups_in(id).is_empty() {
                 self.focus_group_at(self.groups.chosen_in(id), w, cx);
             }
+        } else {
+            self.leave_shortcuts(w, cx);
         }
         self.report_focus(w);
         cx.notify();
@@ -218,21 +220,31 @@ impl Workbench {
         }
     }
 
-    /// The main window has the keyboard again. Its editor is the active one if
-    /// it took the keyboard, but not if a list or a question has it.
+    /// The main window has the keyboard again, and its groups are the active
+    /// ones. A list or a question there still asks about the other window.
     pub(in crate::workbench) fn main_window_activated(
         &mut self,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.close_list(|asked| asked != MAIN, w, cx);
-        let parts = &self.parts;
-        let elsewhere = (parts.primary.contains_focused(w, cx))
-            || parts.secondary.contains_focused(w, cx)
-            || parts.panel.contains_focused(w, cx)
-            || self.picker.is_some();
-        if self.groups.front_window() != MAIN && !elsewhere {
-            self.focus_group_at(self.groups.chosen_in(MAIN), w, cx);
+        if self.groups.front_window() == MAIN || self.picker.is_some() {
+            return;
         }
+        let group = self.groups.chosen_in(MAIN);
+        let parts = &self.parts;
+        let parts = [&parts.primary, &parts.secondary, &parts.panel];
+        if !parts.iter().any(|part| part.contains_focused(w, cx)) {
+            return self.focus_group_at(group, w, cx);
+        }
+        // The view keeps the keyboard, and what it shows stays where it is.
+        self.groups.select_group(group);
+        self.active = self.groups.selected(group).unwrap_or(NO_EDITOR);
+        self.promote_linked(self.active, w, cx);
+        self.sync_panels();
+        self.request_custom_outline();
+        self.tell_active();
+        self.refresh_highlights(true, cx);
+        cx.notify();
     }
 }

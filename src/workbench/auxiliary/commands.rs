@@ -18,7 +18,7 @@ pub(super) fn about_frame(id: &str) -> bool {
 
 impl Workbench {
     /// A window near `w` that hides none of the others.
-    fn look_near(&self, w: &Window, compact: bool, cx: &App) -> Look {
+    pub(in crate::workbench) fn look_near(&self, w: &Window, compact: bool, cx: &App) -> Look {
         let near = Placement::capture(w, cx);
         let others = self.auxiliary.windows.iter().map(|peer| &peer.placement);
         let others: Vec<_> = others.chain(self.detached.placements()).cloned().collect();
@@ -29,7 +29,7 @@ impl Workbench {
     }
 
     /// Move tabs to a new window. The first one with the focus keeps it.
-    pub(super) fn tabs_to_new_window(
+    pub(in crate::workbench) fn tabs_to_new_window(
         &mut self,
         tabs: Vec<usize>,
         look: Look,
@@ -49,6 +49,22 @@ impl Workbench {
         }
         self.activate(shown, w, cx);
         cx.notify();
+    }
+
+    /// Copies of tabs, which are in no group so far. A page that exists only
+    /// once stands for itself, so it moves.
+    pub(super) fn copies_of(
+        &mut self,
+        tabs: Vec<usize>,
+        copies: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<usize> {
+        let copy = |ix| match copies && self.can_duplicate(ix) {
+            true => self.add_copy(ix, w, cx),
+            false => ix,
+        };
+        tabs.into_iter().map(copy).collect()
     }
 
     /// Put a tab into a group, also one that was in none so far.
@@ -104,11 +120,12 @@ impl Workbench {
     ) -> bool {
         let front = self.groups.front_window();
         match id {
-            // There is only one tab of each terminal, so a copy moves it.
             detached::MOVE | detached::COPY if self.roams(ix) => {
-                if !self.has_own_window(ix) {
+                let copies = id == detached::COPY && self.can_duplicate(ix);
+                if copies || !self.has_own_window(ix) {
                     let look = self.look_near(w, false, cx);
-                    self.tabs_to_new_window(vec![ix], look, w, cx);
+                    let tabs = self.copies_of(vec![ix], copies, w, cx);
+                    self.tabs_to_new_window(tabs, look, w, cx);
                 }
             }
             detached::MOVE_GROUP | detached::COPY_GROUP => {
@@ -116,8 +133,11 @@ impl Workbench {
                 if tabs.is_empty() || !tabs.iter().all(|&ix| self.roams(ix)) {
                     return false;
                 }
-                if front == MAIN || self.groups.groups_in(front).len() > 1 {
+                let copies =
+                    id == detached::COPY_GROUP && tabs.iter().any(|&ix| self.can_duplicate(ix));
+                if copies || front == MAIN || self.groups.groups_in(front).len() > 1 {
                     let look = self.look_near(w, false, cx);
+                    let tabs = self.copies_of(tabs, copies, w, cx);
                     self.tabs_to_new_window(tabs, look, w, cx);
                 }
             }

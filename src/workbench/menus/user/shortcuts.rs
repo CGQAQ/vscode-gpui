@@ -113,15 +113,11 @@ impl Page {
                     cx.notify();
                 }
             }),
-            cx.on_blur(&focus, window, |app, _, cx| {
-                let on_list = |mode: &Mode| matches!(mode, Mode::Capture { .. } | Mode::Review(_));
-                app.leave_mode(on_list, cx);
-            }),
+            cx.on_blur(&focus, window, |app, _, cx| app.leave_shortcut_list(cx)),
             cx.on_blur(&field, window, |app, w, cx| app.stop_listening(w, cx)),
             cx.observe_window_activation(window, |app, w, cx| {
                 if !w.is_window_active() {
-                    app.stop_listening(w, cx);
-                    app.leave_mode(|_| true, cx);
+                    app.leave_shortcuts(w, cx);
                 }
             }),
         ];
@@ -178,6 +174,11 @@ impl Page {
 
     fn target(&self) -> Option<&Row> {
         self.filtered.get(self.selected).map(|&i| &self.rows[i])
+    }
+
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn records(&self) -> bool {
+        !matches!(self.mode, Mode::Browse)
     }
 
     #[cfg(feature = "smoke")]
@@ -280,6 +281,18 @@ impl Workbench {
             Tab::Shortcuts(page) => Some(page.as_mut()),
             _ => None,
         })
+    }
+
+    /// The window of the page lost the keyboard.
+    pub(in crate::workbench) fn leave_shortcuts(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.stop_listening(w, cx);
+        self.leave_mode(|_| true, cx);
+    }
+
+    /// The list lost the keyboard.
+    pub(in crate::workbench) fn leave_shortcut_list(&mut self, cx: &mut Context<Self>) {
+        let on_list = |mode: &Mode| matches!(mode, Mode::Capture { .. } | Mode::Review(_));
+        self.leave_mode(on_list, cx);
     }
 
     /// Something else has the keyboard, so keys mean something else.

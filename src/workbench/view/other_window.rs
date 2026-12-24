@@ -70,8 +70,13 @@ impl Workbench {
                 })
             });
             let asked = app.asked_view(id, cx);
-            (app.root(cx).child(editors).children(tools).children(asked))
+            (app.root(cx))
+                .child(app.motion.start(app.settings.list_wheel()))
+                .child(editors)
+                .children(tools)
+                .children(asked)
                 .children(popup_menu::sync(app.frame.menus, w, cx))
+                .child(app.motion.finish())
                 .into_any_element()
         });
         self.focused = focused;

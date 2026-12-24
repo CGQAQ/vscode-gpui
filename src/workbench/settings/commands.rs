@@ -30,6 +30,11 @@ const IDS: [&str; 12] = [
     RESET_ITEM,
 ];
 
+/// Whether a command is about the page or something on it.
+pub(in crate::workbench) fn about_page(id: &str) -> bool {
+    [EDIT_ITEM, REMOVE_ITEM, RESET_ITEM].contains(&id) || keys::handles(id)
+}
+
 const NO_FOLDER: &str = "Open a folder or workspace first to create workspace or folder settings.";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {

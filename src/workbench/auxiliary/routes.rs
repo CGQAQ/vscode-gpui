@@ -1,5 +1,5 @@
-//! Which window a command works in. The main window has the lists, questions
-//! and views, and so far every file. Commands for the tabs and groups in front
+//! Which window a command works in. The main window has the views, and so far
+//! every file with its questions. Commands for the tabs and groups in front
 //! belong to the window that shows them.
 use super::*;
 
@@ -34,6 +34,23 @@ fn in_main(name: &str) -> bool {
         )
 }
 
+/// Commands for the page in front, or for what has the keyboard in it.
+fn about_page(id: &str) -> bool {
+    id.starts_with("imagePreview.")
+        || media::search::handles(id)
+        || details::find::handles(id)
+        || settings::commands::about_page(id)
+        || menus::shortcuts::handles(id)
+}
+
+/// Commands for pages that open beside the active editor.
+fn opens_page(id: &str) -> bool {
+    matches!(
+        id,
+        "settings" | settings::files::PAGE | menus::shortcuts::OPEN | profiles::MANAGE
+    )
+}
+
 /// `panel` says that commands for terminals mean one of the panel.
 fn place(id: &str, panel: bool) -> Place {
     if let Some(name) = id.strip_prefix("workbench.action.terminal.") {
@@ -48,11 +65,15 @@ fn place(id: &str, panel: bool) -> Place {
         || id == windows::CLOSE
         || id == "more"
         || quick_access::keys::list_only(id)
+        || id.starts_with("list.")
+        || Workbench::opens_quick(id)
         || window_focus::handles(id);
     if here {
         return Place::Here;
     }
-    let front = matches!(id, "close" | "next" | "previous")
+    let front = about_page(id)
+        || opens_page(id)
+        || matches!(id, "close" | "next" | "previous")
         || id.starts_with("group.")
         || linked::is_split(id)
         || closing::handles(id)
@@ -152,7 +173,11 @@ mod tests {
             ("workbench.action.closeWindow", false, Here),
             ("workbench.action.toggleCompactAuxiliaryWindow", false, Here),
             ("workbench.action.zoomIn", false, Quiet),
-            ("commands", false, Main),
+            ("commands", false, Here),
+            ("list.focusDown", false, Here),
+            ("imagePreview.zoomIn", false, Front),
+            ("settings.action.search", false, Front),
+            ("keybindings.editor.focusKeybindings", false, Front),
             ("save", false, Main),
         ] {
             assert_eq!(place(id, panel), wanted, "{id}");

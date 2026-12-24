@@ -52,7 +52,8 @@ impl Workbench {
     fn saved_group(&self, group: usize, slots: &mut [Option<usize>]) -> (Vec<Entry>, Vec<usize>) {
         let mut pane = vec![];
         for (slot, &ix) in self.groups.indices(group).iter().enumerate() {
-            let Some(entry) = self.saved_terminal(group, slot, ix) else {
+            let entry = self.saved_terminal(group, slot, ix);
+            let Some(entry) = entry.or_else(|| self.saved_media(group, slot, ix)) else {
                 continue;
             };
             slots[ix] = Some(pane.len());
@@ -73,10 +74,42 @@ impl Workbench {
         })
     }
 
+    /// A picture, sound, video or PDF file.
+    pub(super) fn saved_media(&self, group: usize, slot: usize, ix: usize) -> Option<Entry> {
+        let Some(Tab::Image(page)) = self.tabs.get(ix) else {
+            return None;
+        };
+        Some(Entry {
+            path: Some(page.path.clone()),
+            image: Some(page.view()),
+            media: Some(page.kind).filter(|kind| *kind != Default::default()),
+            selected: self.groups.selected(group) == Some(ix),
+            pinned: slot < self.groups.pinned_count(group),
+            preview: self.groups.preview(group) == Some(ix),
+            ..Default::default()
+        })
+    }
+
+    /// None if the file is gone, or is another one now.
+    pub(super) fn recall_media(
+        &mut self,
+        entry: &Entry,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let path = entry.path.clone()?;
+        let same = workspace::canonicalize(&path).is_ok_and(|same| same == path);
+        if !path.is_file() || !same {
+            return None;
+        }
+        let kind = entry.media.unwrap_or_default();
+        Some(self.add_media(path, kind, entry.image?, w, cx))
+    }
+
     pub(super) fn restore_windows(
         &mut self,
         windows: Vec<Saved>,
-        w: &Window,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         for saved in windows {
@@ -84,7 +117,7 @@ impl Workbench {
         }
     }
 
-    fn restore_window(&mut self, saved: Saved, w: &Window, cx: &mut Context<Self>) {
+    fn restore_window(&mut self, saved: Saved, w: &mut Window, cx: &mut Context<Self>) {
         let state = saved.editors;
         let Some(placement) = saved.placement else {
             return;
@@ -96,8 +129,12 @@ impl Workbench {
         let mut panes = vec![];
         for pane in state.panes {
             let tabs = pane.into_iter().map(|entry| {
-                let ix = self.recall_terminal_editor(entry.terminal?)?;
-                Some((ix, entry.pinned, entry.selected))
+                let ix = match entry.image {
+                    Some(_) => self.recall_media(&entry, w, cx)?,
+                    None => self.recall_terminal_editor(entry.terminal?)?,
+                };
+                let preview = entry.preview && !entry.pinned;
+                Some((ix, entry.pinned, preview, entry.selected))
             });
             panes.push(tabs.collect::<Vec<_>>());
         }
@@ -112,9 +149,12 @@ impl Workbench {
         self.groups.arrange(first, layout, state.stacked);
         for (at, pane) in panes.iter_mut().enumerate() {
             let group = first + at;
-            for &(ix, pinned, _) in pane.iter().flatten() {
+            for &(ix, pinned, preview, _) in pane.iter().flatten() {
                 self.groups.restore_tab(group, ix);
                 self.groups.set_pinned(ix, pinned);
+                if preview {
+                    self.groups.preview_tab(ix);
+                }
             }
             let shown = pane.iter().flatten().find(|(.., selected)| *selected);
             let shown = shown.or(pane.iter().flatten().next()).copied();

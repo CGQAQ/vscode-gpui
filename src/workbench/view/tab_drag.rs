@@ -14,7 +14,12 @@ pub(in crate::workbench) struct TabDrag {
 
 // Like VS Code's tab strip, always move single-instance editors and
 // reorder within a group, even if the copy modifier is held.
-fn copies_tab(modifiers: gpui::Modifiers, source: usize, target: usize, can_copy: bool) -> bool {
+pub(in crate::workbench) fn copies_tab(
+    modifiers: gpui::Modifiers,
+    source: usize,
+    target: usize,
+    can_copy: bool,
+) -> bool {
     let copy = if cfg!(target_os = "macos") {
         modifiers.alt
     } else {
@@ -227,7 +232,11 @@ impl Workbench {
             return;
         };
         if !self.may_go(ix, group) {
-            return self.message("info", "Only terminals can go to this window.", cx);
+            return self.message(
+                "info",
+                "Text files and pages of extensions can't go to this window yet.",
+                cx,
+            );
         }
         // Read the modifier on release so it can change during the drag.
         let can_copy = self.can_duplicate(ix);

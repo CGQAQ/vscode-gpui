@@ -17,7 +17,7 @@ use crate::{
 use gpui::{
     App, AppContext as _, Context, EventEmitter, FocusHandle, Focusable, InteractiveElement,
     IntoElement, ParentElement, Render, Role, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Task, Window, div, prelude::FluentBuilder as _, rgb,
+    Subscription, Task, Window, WindowId, div, prelude::FluentBuilder as _, rgb,
 };
 use serde_json::{Value, json};
 use std::{
@@ -107,6 +107,8 @@ pub struct Player {
     files: Vec<PathBuf>,
     options: Options,
     panel: Option<Panel>,
+    /// The window that has the page.
+    window: Option<WindowId>,
     #[cfg(windows)]
     finder: Option<Finder>,
     /// The number of the current match, and how many there are.
@@ -147,6 +149,7 @@ impl Player {
             path,
             options,
             panel: None,
+            window: None,
             #[cfg(windows)]
             finder: None,
             found: None,
@@ -187,6 +190,11 @@ impl Player {
     }
 
     #[cfg(feature = "smoke")]
+    pub fn window(&self) -> Option<WindowId> {
+        self.window
+    }
+
+    #[cfg(feature = "smoke")]
     pub fn trouble(&self) -> Option<&str> {
         self.trouble.as_deref()
     }
@@ -210,6 +218,19 @@ impl Player {
         self.path = path;
         (self.trouble, self.asked) = (None, false);
         (self.load, self.watch) = (None, None);
+        cx.notify();
+    }
+
+    /// The tab is in this window now. The system can't move a page, so it is
+    /// read again.
+    pub fn enter(&mut self, window: WindowId, cx: &mut Context<Self>) {
+        if self.window.is_none_or(|shown| shown == window) {
+            return;
+        }
+        self.close();
+        (self.window, self.asked) = (None, false);
+        (self.load, self.watch) = (None, None);
+        self._follow.clear();
         cx.notify();
     }
 
@@ -402,6 +423,7 @@ impl Player {
         }
         let waits = self.focus.is_focused(w);
         self.panel = Some(panel);
+        self.window = Some(w.window_handle().window_id());
         let focus = self.focus_handle(cx);
         // A click in the page does not reach the window.
         self._follow = vec![cx.on_focus(&focus, w, |_, _, cx| cx.emit(Event::Used))];

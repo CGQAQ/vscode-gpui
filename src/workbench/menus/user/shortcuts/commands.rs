@@ -355,7 +355,7 @@ impl Workbench {
         }
     }
 
-    pub(super) fn stop_listening(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn stop_listening(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(page) = self.shortcut_page().filter(|page| page.listens()) else {
             return;
         };

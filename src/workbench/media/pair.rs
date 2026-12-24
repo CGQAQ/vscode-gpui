@@ -94,6 +94,10 @@ impl Sides {
         }
     }
 
+    pub fn shown(&self) -> impl Iterator<Item = &Entity<Viewer>> {
+        self.viewers.iter().flatten()
+    }
+
     /// The side that was used last.
     pub fn viewer(&self) -> Option<&Entity<Viewer>> {
         self.viewers[self.used].as_ref()

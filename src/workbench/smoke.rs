@@ -655,6 +655,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = editor_windows_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PAGE_WINDOWS_PROBE").is_some() {
+        let launch = page_windows_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_LIMITS_PROBE").is_some() {
         let launch = extension_limits_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2543,6 +2547,8 @@ mod offline_rollback;
 mod output_views;
 #[path = "smoke/page_rights.rs"]
 mod page_rights_probe;
+#[path = "smoke/page_windows.rs"]
+mod page_windows_probe;
 #[path = "smoke/pairs.rs"]
 mod pairs_probe;
 #[path = "smoke/panel_containers.rs"]
@@ -3648,6 +3654,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EDITOR_WINDOWS_PROBE").is_some() {
         editor_windows_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_WINDOWS_PROBE").is_some() {
+        page_windows_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_REPORT_PROBE").is_some() {

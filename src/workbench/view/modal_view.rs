@@ -14,14 +14,14 @@ fn cutout(cx: &Context<Workbench>) -> Option<gpui::AnyElement> {
         let workbench = cx.weak_entity();
         Some(
             gpui::canvas(
-                move |bounds, _, cx| {
+                move |bounds, w, cx| {
                     let Some(workbench) = workbench.upgrade() else {
                         return;
                     };
                     let app = workbench.read(cx);
                     app.insets.exclude_overlay(bounds);
                     let shown = app.modal_tab();
-                    for (ix, tab) in app.tabs.iter().enumerate() {
+                    for (ix, tab) in app.tabs_near(w) {
                         if Some(ix) == shown {
                             continue;
                         }

@@ -54,17 +54,26 @@ Windows with moved editors come back with their files, size and position, and st
 
 If the text changes in two windows at the same moment, the changes of the other window go into an untitled document, so nothing is lost.
 
-## Terminals
+## Pictures, media, settings and terminals
 
-Terminals have [windows of their own](terminal.md#give-a-terminal-its-own-window). They leave no tab in the main window, and their windows can have several groups. Files and terminals can't share a window yet.
+Pictures, sounds, videos, PDF files, comparisons of pictures, the settings, keyboard shortcuts, profiles, pages about extensions, tools for developers and [terminals](terminal.md#give-a-terminal-its-own-window) use the same commands, but their windows work like a part of the main window:
+
+- Nothing stays behind when you move a tab. Closing it there closes it.
+- Drag tabs from any window to any other one. At an edge a tab gets a group of its own.
+- Split, join and switch groups with the usual commands and shortcuts.
+- Quick Open and the Command Palette open in the window that you type in. A picture or media file that you choose there opens in it, a text file in the main window.
+
+Pictures and media files can also be copied, with their zoom. There is only one page of each other kind, so copying moves it. Sounds, videos and PDF files are read again in the new window and begin at the start. The button that shows a video large only works in the main window.
+
+These windows come back after a restart with their pictures, media files and terminals. Text files can't go to them yet.
 
 ## Differences from VS Code
 
-- Only text files and terminals can open in another window. Notebooks, comparisons and editors of extensions stay.
-- A moved editor keeps a tab in the main window. Closing it in the other window returns it instead of closing the file.
+- Notebooks, comparisons of texts and editors of extensions can't open in another window.
+- A moved text file keeps a tab in the main window. Closing it in the other window returns it instead of closing the file.
 - Closing a file in the main window also closes its copies.
-- The other windows have no suggestions, quick fixes, code lenses, color boxes, comments or test coverage. A click on a changed line doesn't compare it.
+- Windows with text files have no suggestions, quick fixes, code lenses, color boxes, comments or test coverage. A click on a changed line doesn't compare it.
 - Commands in hovers don't run there. Links to web pages work.
-- Windows with files have no groups, and you can't drag tabs into them. Quick Open and the Command Palette are only in the main window.
+- Windows with text files have no groups, no Quick Open and no Command Palette.
 - Compact mode hides the tabs, but not the title bar of the system.
 - Close the other windows before you add or remove workspace folders.

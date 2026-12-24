@@ -104,6 +104,12 @@ impl Menu {
         }
     }
 
+    /// A text is asked for, and there is no list.
+    pub fn is_input(&self) -> bool {
+        use Kind::{Columns, Name, Rows, Sequence, SignalName};
+        matches!(self.kind, Name | Sequence | Columns | Rows | SignalName)
+    }
+
     pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
         for (ix, row) in self.rows.iter().enumerate() {
             add(ix, &row.title, &row.detail);

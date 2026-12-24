@@ -326,7 +326,12 @@ impl Workbench {
         match event {
             player::Event::Active => self.note_activity(cx),
             player::Event::OpenAsText => self.image_as_text(ix, w, cx),
-            player::Event::Large => self.toggle_video(ix, w, cx),
+            player::Event::Large => {
+                // The box above the editors is only in the main window.
+                if self.window_of_tab(ix) == groups::MAIN {
+                    self.toggle_video(ix, w, cx);
+                }
+            }
             player::Event::OpenOutside => {
                 let player = self.tabs[ix].player(cx);
                 let path = player.map(|player| player.read(cx).path().to_owned());
@@ -555,6 +560,14 @@ impl Workbench {
         };
         let slot = self.groups.indices(group).iter().position(|&ix| ix == old);
         let pinned = self.groups.is_pinned(old);
+        // Its text can only be shown in the main window.
+        let (group, slot) = match self.may_go(new, group) {
+            true => (group, slot),
+            false => {
+                let group = self.groups.chosen_in(groups::MAIN);
+                (group, Some(self.groups.open_slot(group)))
+            }
+        };
         self.groups.sync(self.tabs.len(), self.active);
         self.groups.set_pinned(new, pinned);
         self.groups.insert_at(new, group, slot.unwrap_or(0));

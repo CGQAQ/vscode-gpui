@@ -163,11 +163,14 @@ pub(super) fn cutout(_workbench: gpui::WeakEntity<Workbench>) -> Option<gpui::An
     {
         Some(
             gpui::canvas(
-                move |bounds, _, cx| {
+                move |bounds, w, cx| {
                     if let Some(workbench) = _workbench.upgrade() {
                         let app = workbench.read(cx);
-                        app.insets.exclude_overlay(bounds);
-                        for tab in &app.tabs {
+                        let main = app.number_of(w).is_none();
+                        if main {
+                            app.insets.exclude_overlay(bounds);
+                        }
+                        for (_, tab) in app.tabs_near(w) {
                             if let Tab::Notebook(book) = tab {
                                 book.exclude_overlay(bounds);
                             } else if let Tab::Browser(page) = tab {
@@ -176,11 +179,9 @@ pub(super) fn cutout(_workbench: gpui::WeakEntity<Workbench>) -> Option<gpui::An
                                 player.read(cx).exclude_overlay(bounds);
                             }
                         }
-                        for pane in app
-                            .views
-                            .iter()
-                            .chain(app.tabs.iter().filter_map(Tab::pane))
-                        {
+                        let views = app.views.iter().filter(|_| main);
+                        let pages = app.tabs_near(w).filter_map(|(_, tab)| tab.pane());
+                        for pane in views.chain(pages) {
                             pane.panel.exclude_overlay(bounds);
                         }
                     }
@@ -2622,6 +2623,7 @@ impl Workbench {
             && !matches!(picker, Picker::LocalHistory(menu) if menu.is_input())
             && !matches!(picker, Picker::SnippetFiles(menu) if menu.is_input())
             && !matches!(picker, Picker::Layouts(menu) if menu.is_input())
+            && !matches!(picker, Picker::Terminal(menu) if menu.is_input())
         {
             let message = match picker {
                 Picker::WorkspaceSymbols {

@@ -149,8 +149,7 @@ impl Workbench {
             doc.preloaded = false;
         }
         self.choose_part(self.active, &mut None, window, cx);
-        self.groups.position_new(self.active, self.tabs.len());
-        self.groups.sync(self.tabs.len(), self.active);
+        self.show_tab(self.active);
         self.active = self.coalesce_views(self.active, window, cx);
         self.groups.visited(self.active);
         self.sync_panels();
@@ -180,24 +179,11 @@ impl Workbench {
             let path = page.path.clone();
             self.reveal_active(&path);
         }
-        if let Some(doc) = self.tabs.get(self.active).and_then(Tab::doc)
-            && doc.key().is_some()
-        {
-            if let Some(path) = doc.path.clone() {
-                self.reveal_active(&path);
-            }
-            let doc = self.tabs[self.active].doc().unwrap();
-            if let Some(host) = &self.host {
-                if matches!(self.tabs[self.active], Tab::Custom(_)) {
-                    host.send(doc.snapshot(false));
-                    self.send(json!({"type":"blur"}));
-                } else {
-                    host.send(doc.snapshot(true));
-                }
-            }
-        } else {
-            self.send(json!({"type":"blur"}));
+        let doc = self.tabs.get(self.active).and_then(Tab::doc);
+        if let Some(path) = doc.and_then(|doc| doc.path.clone()) {
+            self.reveal_active(&path);
         }
+        self.tell_active();
         self.refresh_highlights(true, cx);
         self.relink_names(cx);
         self.sync_coverage(cx);
@@ -205,6 +191,19 @@ impl Workbench {
         self.note_place_later(cx);
         self.settle_modal(window, cx);
         cx.notify()
+    }
+
+    /// Extensions learn which text is the active one.
+    pub(super) fn tell_active(&self) {
+        let tab = self.tabs.get(self.active);
+        let doc = tab.and_then(Tab::doc).filter(|doc| doc.key().is_some());
+        let custom = matches!(tab, Some(Tab::Custom(_)));
+        if let (Some(doc), Some(host)) = (doc, &self.host) {
+            host.send(doc.snapshot(!custom));
+        }
+        if doc.is_none() || custom {
+            self.send(json!({"type":"blur"}));
+        }
     }
 
     pub(super) fn open_text(

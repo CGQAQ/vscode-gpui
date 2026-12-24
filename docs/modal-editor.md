@@ -25,7 +25,7 @@ All windows of a [profile](profiles.md) use the same size and place, also after 
 | View: Close Modal Editor | Close all editors in the box |
 | View: Maximize Modal Editor | Fill the window, or go back to the size before |
 | View: Open Modal Editor in Main Window | Move the editors into a tab each |
-| View: Open Modal Editor in New Window | Move a text file into [another window](editor-windows.md) |
+| View: Open Modal Editor in New Window | Move the editors into [another window](editor-windows.md) |
 
 The buttons in the header do the same. Right-click the header for a menu with all of them.
 
@@ -48,6 +48,6 @@ The API shows the box as one more tab group after the others. Extensions can add
 - The title bar stays usable while the box is open.
 - If one of these pages is already open in a tab, that tab is shown.
 - The editor in the box can't be split.
-- Only text files can move into another window.
+- Notebooks, comparisons of texts and pages of extensions can't move into another window. A text file moves alone.
 - There is no side bar in the box. VS Code only has one for agent sessions.
 - Editors in the box don't open again after a restart. Files with unsaved changes come back in a tab.

@@ -2,7 +2,8 @@
 //! the side bars, the panel and what asks questions. A tab that moves takes
 //! all of its state along, since it is still the same tab.
 //!
-//! So far only terminals can go there. Files open in the windows of `detached`.
+//! Text files and pages of extensions can't go there so far. Files open in the
+//! windows of `detached`.
 use super::*;
 use crate::terminal::Wish;
 use gpui::{AnyWindowHandle, App, EntityId, Subscription, WeakEntity, WindowId, px, size};
@@ -11,6 +12,7 @@ use placement::Placement;
 
 mod commands;
 mod dragging;
+mod pages;
 mod routes;
 mod window;
 pub(super) use commands::*;
@@ -27,6 +29,9 @@ pub(super) struct State {
     /// The terminals that are not in the main window, and what tells when they
     /// get the keyboard there.
     entered: BTreeMap<terminals::Id, (u64, Subscription)>,
+    fields: pages::Fields,
+    /// Another window was there, so that some pages can be bound to it.
+    used: bool,
 }
 
 pub(super) struct Peer {
@@ -155,7 +160,17 @@ impl Workbench {
 
     /// Whether a tab can be in any window.
     pub(super) fn roams(&self, ix: usize) -> bool {
-        matches!(self.tabs.get(ix), Some(Tab::Terminal(_)))
+        let tab = self.tabs.get(ix);
+        tab.is_some_and(|tab| matches!(tab, Tab::Terminal(_)) || pages::roams(tab))
+    }
+
+    /// Make a tab the shown one of its group. A new one gets its place in the
+    /// window in front, if it can be there.
+    pub(super) fn show_tab(&mut self, ix: usize) {
+        let before = self.groups.let_roam(self.roams(ix));
+        self.groups.position_new(ix, self.tabs.len());
+        self.groups.sync(self.tabs.len(), ix);
+        self.groups.let_roam(before);
     }
 
     pub(super) fn may_go(&self, ix: usize, group: usize) -> bool {
@@ -250,6 +265,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.groups.front_window() != MAIN {
+            // The box over the editors is in the main window.
+            self.choose_part(ix, &mut None, w, cx);
+        }
         let group = match self.groups.group_of(ix) {
             Some(group) => group,
             None if ix == NO_EDITOR || self.roams(ix) => self.groups.focused(),
@@ -261,8 +280,7 @@ impl Workbench {
         }
         // The rest can wait, but nobody may see an editor that is gone.
         self.active = ix;
-        self.groups.position_new(ix, self.tabs.len());
-        self.groups.sync(self.tabs.len(), ix);
+        self.show_tab(ix);
         self.title(w);
         cx.notify();
         let tab = self.tabs.get(ix).map(Tab::tab_id);
@@ -356,9 +374,10 @@ impl Workbench {
         true
     }
 
-    /// Windows without groups go, and terminals follow their tabs.
+    /// Windows without groups go, and what is in the tabs follows them.
     pub(super) fn settle_windows(&mut self, cx: &mut Context<Self>) {
-        if !self.auxiliary.busy() && self.auxiliary.entered.is_empty() {
+        self.auxiliary.used |= self.auxiliary.busy();
+        if !self.auxiliary.used {
             return;
         }
         self.groups.widen_compact();
@@ -368,6 +387,7 @@ impl Workbench {
             self.auxiliary.drop_window(id, true, cx);
         }
         self.settle_terminals(cx);
+        self.settle_pages(cx);
     }
 
     /// Hear what a terminal wishes in the window that shows it by then.

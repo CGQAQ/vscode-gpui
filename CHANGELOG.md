@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.615.0
+
+Pictures, sounds, videos, PDF files, comparisons of pictures, the settings, keyboard shortcuts, profiles, pages about extensions and tools for developers can go to a window of their own: **Move into New Window**, **Copy into New Window**, or drag the tab out.
+
+These windows can have several tabs and groups, and share them with terminals. Nothing stays behind in the main window.
+
+Quick Open and the Command Palette open in the window that you type in.
+
+These windows come back after a restart.
+
+**View: Open Modal Editor in New Window** takes all editors of the box over the editors along, not only a text file.
+
+The list of tabs (Ctrl+Tab) and other lists without a text field show their rows from the start, without "No matching results" before.
+
 ## 0.614.0
 
 Code that you copy brings its colors along, for programs that show formatted text, such as a mail or a document. This works in editors, comparisons, separate windows and notebook cells. `editor.copyWithSyntaxHighlighting` turns it off.

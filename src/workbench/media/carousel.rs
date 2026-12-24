@@ -208,6 +208,11 @@ impl Carousel {
         self.player.is_none().then_some(&self.viewer)
     }
 
+    /// The part that shows a picture. It stays when another one is shown.
+    pub fn stage(&self) -> &Entity<Viewer> {
+        &self.viewer
+    }
+
     pub fn player(&self) -> Option<&Entity<Player>> {
         self.player.as_ref().map(|(player, _)| player)
     }

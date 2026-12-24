@@ -761,6 +761,28 @@ impl Workbench {
     }
 
     /// Commands that work on the open list. Every other command closes it.
+    /// Whether a command opens the list with files, commands or places.
+    pub(super) fn opens_quick(id: &str) -> bool {
+        matches!(
+            id,
+            "quick"
+                | "commands"
+                | "line"
+                | "gotoSymbol"
+                | "showAllSymbols"
+                | "recent"
+                | keys::RECENT
+                | lines::OFFSET
+                | text::SHOW
+                | views::OPEN
+                | views::QUICK
+                | views::TERMINALS
+                | "workbench.action.quickOpenWithModes"
+                | "workbench.action.openPreviousEditorFromHistory"
+                | "workbench.action.quickOpenPreviousEditor"
+        )
+    }
+
     pub(super) fn quick_command(
         &mut self,
         id: &str,

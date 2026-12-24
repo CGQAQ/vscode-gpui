@@ -1,7 +1,7 @@
 //! Tabs that are dragged from one window to another. The pointer belongs to
 //! the window where the drag began, so the others only hear of it from here.
 use super::*;
-use crate::workbench::view::drop_area::Target;
+use crate::workbench::view::{drop_area::Target, tab_drag::copies_tab};
 use gpui::{Modifiers, Pixels, Point};
 
 /// The top left corner of a new window, so that the pointer is on its title.
@@ -84,8 +84,10 @@ impl Workbench {
         let marked = self.marks_elsewhere(w);
         let target = self.drop_target.take().filter(|_| marked);
         cx.notify();
+        let copies = self.roams(ix) && copies_tab(w.modifiers(), 0, 1, self.can_duplicate(ix));
         if let Some(target) = target {
             let (group, slot) = self.group_beside(target.group(), target.side());
+            let ix = self.copies_of(vec![ix], copies, w, cx)[0];
             self.put_tab(ix, group, slot);
             self.auto_lock(ix);
             self.activate(ix, w, cx);
@@ -96,7 +98,7 @@ impl Workbench {
         }
         // Some other part of a window takes no tabs.
         if self.window_at(at, w, cx).is_some()
-            || self.has_own_window(ix)
+            || self.has_own_window(ix) && !copies
             || !detached::opens_window(self.settings.get(detached::DRAG_OPENS, ""), w.modifiers())
         {
             return true;
@@ -105,7 +107,8 @@ impl Workbench {
             placement: Placement::under(at, GRIP, SIZE, cx),
             compact: false,
         };
-        self.tabs_to_new_window(vec![ix], look, w, cx);
+        let tabs = self.copies_of(vec![ix], copies, w, cx);
+        self.tabs_to_new_window(tabs, look, w, cx);
         true
     }
 }
