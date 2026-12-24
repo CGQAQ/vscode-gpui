@@ -53,7 +53,11 @@ impl Workbench {
         for (ix, tab) in self.tabs.iter().enumerate() {
             match tab {
                 Tab::Notebook(book) => texts.extend(book.texts().map(|doc| (&doc.editor, doc))),
-                tab => texts.extend(tab.editor().zip(self.text_of(ix))),
+                tab => {
+                    let other = self.mirrored(ix).map(|view| &view.editor);
+                    let editors = tab.editor().into_iter().chain(other);
+                    texts.extend(editors.filter_map(|editor| Some((editor, self.text_of(ix)?))));
+                }
             }
         }
         for (editor, doc) in texts {

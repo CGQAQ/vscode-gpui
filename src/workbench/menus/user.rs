@@ -359,6 +359,7 @@ impl Keys {
                 .chain(wb.modal_context(window, cx))
                 .chain(wb.browser_facts())
                 .chain(wb.page_finder_facts(window, cx))
+                .chain(wb.halves_context())
                 .collect(),
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),
@@ -829,6 +830,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
             || arrangement::named::handles(id)
             || detached::handles(id)
             || modal::handles(id)
+            || halves::handles(id)
             || notebook::handles(id) =>
         {
             return COMMANDS

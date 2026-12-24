@@ -809,6 +809,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   return {
+    types,
     typesOf: path => typesOf(path).map(viewType => ({ viewType,
       displayName: types.find(({ type }) => type === viewType)?.displayName })),
     isOpen: path => !!byPath(path)?.attached,

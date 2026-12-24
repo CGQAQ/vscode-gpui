@@ -55,7 +55,7 @@ test('extensions read what breadcrumbs show', async t => {
     await v.window.showInformationMessage(JSON.stringify([...values, kinds.length]));
   }).toString());
   const h = await launch(t, p, p.dir);
-  assert.deepEqual(await h.message(), [true, 'on', 'on', 'position', true, '.', false, 26]);
+  assert.deepEqual(await h.message(), [true, 'on', 'on', 'position', true, '.', false, 27]);
   await h.stop();
 });
 

@@ -207,6 +207,12 @@ const SETTINGS: &[Setting] = &[
         values: &[],
     },
     Setting {
+        key: "workbench.editor.hiddenEditorTypes",
+        title: "Workbench · Hidden Editor Types",
+        help: "Leave editors out of the list beside the breadcrumbs, by their IDs. The one in use stays.",
+        values: &[],
+    },
+    Setting {
         key: "workbench.diffEditorAssociations",
         title: "Workbench · Diff Editor Associations",
         help: "Choose the editor for comparisons of files by their names, for example { \"*.svg\": \"default\" } for the text editor. Without a match, Editor Associations decide.",
@@ -586,6 +592,12 @@ const SETTINGS: &[Setting] = &[
         title: "Breadcrumbs · Show In Untitled Files",
         help: "Show the symbols around the cursor in new files that you have not saved too.",
         values: &["false", "true"],
+    },
+    Setting {
+        key: "breadcrumbs.showEditorType",
+        title: "Breadcrumbs · Show Editor Type",
+        help: "Show the name of the editor beside the breadcrumbs if a file has several. Click it to use another one.",
+        values: &["true", "false"],
     },
     crumb_kind!("breadcrumbs.showFiles", "Files"),
     crumb_kind!("breadcrumbs.showModules", "Modules"),
@@ -1154,6 +1166,12 @@ const SETTINGS: &[Setting] = &[
         title: "Workbench · Restore Editors",
         help: "Open the editors of the last session at the start. Turn off to bring back only those with unsaved changes.",
         values: &["true", "false"],
+    },
+    Setting {
+        key: halves::DIRECTION,
+        title: "Workbench · Split In Group Layout",
+        help: "Put the halves of an editor that is split in its group beside each other, or one above the other.",
+        values: &["horizontal", "vertical"],
     },
     Setting {
         key: "workbench.editor.navigationScope",

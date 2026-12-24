@@ -243,20 +243,22 @@ impl Workbench {
         let tabs = tabs.filter(|&ix| matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_)));
         let here = tabs.filter_map(|ix| {
             let doc = self.model_index(ix).and_then(|ix| self.tabs[ix].doc())?;
-            Some((doc, self.tabs[ix].editor()?))
+            let other = self.mirrored(ix).map(|view| &view.editor);
+            Some((doc, self.tabs[ix].editor()?, other))
         });
-        for (doc, editor) in here.chain(self.window_texts()) {
+        let windows = (self.window_texts()).map(|(doc, editor)| (doc, editor, None));
+        for (doc, editor, other) in here.chain(windows) {
             let Some(path) = &doc.path else {
                 continue;
             };
             if let Some(file) = files.iter_mut().find(|file| file.path == path) {
-                file.editors.push(editor);
+                file.editors.extend(std::iter::once(editor).chain(other));
             } else if let Some(look) = Look::read(&self.settings, path, doc.language()) {
                 files.push(Shown {
                     doc,
                     path,
                     look,
-                    editors: vec![editor],
+                    editors: std::iter::once(editor).chain(other).collect(),
                 });
             }
         }

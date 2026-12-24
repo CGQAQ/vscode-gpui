@@ -1510,6 +1510,26 @@ pub struct FolderEdit {
     pub additions: Vec<FolderAddition>,
 }
 
+/// An editor or a kind of notebook that an extension brings, and the files
+/// it is for.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditorType {
+    pub id: String,
+    pub label: String,
+    /// The extension, unless it is a built-in one.
+    #[serde(default)]
+    pub from: Option<String>,
+    /// It only opens when somebody chooses it.
+    #[serde(default)]
+    pub optional: bool,
+    #[serde(default)]
+    pub notebook: bool,
+    pub include: Vec<String>,
+    #[serde(default)]
+    pub exclude: Vec<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(
     tag = "type",
@@ -1752,6 +1772,10 @@ pub enum Event {
         /// The language of the system, such as `de-de`.
         #[serde(default)]
         locale: String,
+    },
+    /// The kinds of editors that extensions bring for files.
+    EditorTypes {
+        types: Vec<EditorType>,
     },
     /// Editor commands that an extension registered over the built-in ones.
     TypingOverrides {

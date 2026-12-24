@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.506.0
+
+**View: Split Editor in Group** (Ctrl+K Ctrl+Shift+\) shows a file twice in the same tab. Both halves have their own cursor, selection and place in the file, and share the text and its undo history. Drag the line between them, or double-click it for equal halves. `workbench.editor.splitInGroupLayout` puts them beside or below each other.
+
+The halves come back after a restart, and a tab keeps them when you move, copy or split it.
+
+`workbench.settings.useSplitJSON` shows the **default settings beside your own** `settings.json` in one tab. Before, it opened two groups.
+
+Files with several editors, such as pictures that are also text, show the **name of the editor** at the right above the file. Click it to choose another one, for this file or for all files like it. `breadcrumbs.showEditorType` hides the name.
+
+`workbench.editor.hiddenEditorTypes` leaves editors out of such lists.
+
+Fixed: breakpoints were missing in the second view of a file, and its text moved sideways when it got the keyboard. A second view of a file that you had never seen on the screen started at its first line.
+
 ## 0.505.0
 
 Prefer files to pages? Set `workbench.settings.editor` to `json`, and **Ctrl+,** (⌘, on macOS) opens `settings.json`. The commands for user, workspace, folder and language settings follow. A search still opens the page, and so does **Preferences: Open Settings (UI)**.

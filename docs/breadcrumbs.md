@@ -42,6 +42,12 @@ These keys work in a list:
 
 Ctrl+Shift+. was the key of **Replace with Next Value**. As in VS Code, that command now needs a key of your own in files with breadcrumbs.
 
+## Use another editor for a file
+
+Some files have several editors. An SVG file opens as a picture or as text, and extensions bring editors for other files. The name of the editor is then on the right above the file. Click it to use another one, or to choose which one opens files like this from now on. That choice goes to [`workbench.editorAssociations`](images.md#other-editors).
+
+`workbench.editor.hiddenEditorTypes` leaves editors out of the list by their IDs, and `breadcrumbs.showEditorType` hides the name.
+
 ## Choose what the row shows
 
 **View: Toggle Breadcrumbs** hides the row or shows it. The View menu has it under **Editor Appearance**.
@@ -54,6 +60,7 @@ Ctrl+Shift+. was the key of **Replace with Next Value**. As in VS Code, that com
 | `breadcrumbs.symbolSortOrder` | Sort the list of symbols by `position`, `name` or `type` |
 | `breadcrumbs.icons` | Icons in front of files and symbols |
 | `breadcrumbs.symbolPathSeparator` | The text between names that **Copy Breadcrumbs Path** copies |
+| `breadcrumbs.showEditorType` | Whether the name of the editor is on the right, for files that have several |
 | `breadcrumbs.showInUntitledFiles` | Whether new files that you have not saved show symbols too. It is off at first. |
 | `breadcrumbs.showClasses`, `breadcrumbs.showMethods` and so on | Which kinds of symbols the row and its lists show. Hiding a kind also hides what is in it |
 

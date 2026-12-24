@@ -182,6 +182,12 @@ impl Workbench {
         let ruler = theme::ink(cx, "debugIcon.breakpointForeground", 0xe51400ff, 0xe51400ff);
         let mut open = HashSet::new();
         let mut asks = vec![];
+        for view in self.linked_views() {
+            let path = view.path.as_deref();
+            let icons = self.settings.has_icon_column(path, &view.language);
+            let points = self.debug.markers(path, icons);
+            view.debug_lines.set_provider(points, cx);
+        }
         for tab in &self.tabs {
             let Some(editor) = tab.editor() else {
                 continue;

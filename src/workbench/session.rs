@@ -77,6 +77,9 @@ struct Entry {
     pinned: bool,
     #[serde(default)]
     preview: bool,
+    /// The other half of a split editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    half: Option<halves::Saved>,
 }
 
 /// The groups of editors, without anything else of the window.
@@ -728,6 +731,7 @@ impl Workbench {
                             selected: self.groups.selected(group) == Some(ix),
                             pinned: slot < self.groups.pinned_count(group),
                             preview: self.groups.preview(group) == Some(ix),
+                            half: self.saved_half(ix),
                             selection,
                             secondary,
                             mode: if linked.is_none() && !doc.guessed {
@@ -1068,6 +1072,9 @@ impl Workbench {
                     models.insert((group, slot), ix);
                     (ix, ix)
                 };
+                if let Some(half) = &entry.half {
+                    self.restore_half(ix, half, w, cx);
+                }
                 if !entry.search
                     && self.tabs[model].doc().is_some_and(|doc| !doc.disk_warning)
                     && let Some(placement) = entry.detached
@@ -1893,6 +1900,7 @@ mod tests {
             image: None,
             media: None,
             changes: None,
+            half: None,
         }
     }
 

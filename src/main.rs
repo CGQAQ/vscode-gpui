@@ -178,7 +178,9 @@ fn main() -> Result<()> {
                     } else if id == "workbench.action.collapseVisibleComments" {
                         // The key is only taken while a comment is visible.
                         Some("CommentWidget > CodeTextEditor > Input")
-                    } else if let Some(context) = workbench::diff_key_context(id) {
+                    } else if let Some(context) =
+                        workbench::diff_key_context(id).or(workbench::halves::key_context(id))
+                    {
                         Some(context)
                     } else if let Some(context) = workbench::multi_diff_key_context(id) {
                         Some(context)

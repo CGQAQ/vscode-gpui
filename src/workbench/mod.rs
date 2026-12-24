@@ -67,6 +67,7 @@ mod group_navigation;
 mod group_sizing;
 mod groups;
 mod guides;
+pub(crate) mod halves;
 mod help;
 mod hierarchy;
 mod highlights;
@@ -3707,6 +3708,29 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("split", "View: Split Editor", "cmd-\\"),
     ("split.down", "View: Split Editor Down", ""),
+    (
+        halves::SPLIT,
+        "View: Split Editor in Group",
+        "cmd-k cmd-shift-\\",
+    ),
+    (
+        halves::JOIN,
+        "View: Join Editor in Group",
+        "cmd-k cmd-shift-\\",
+    ),
+    (halves::TOGGLE, "View: Toggle Split Editor in Group", ""),
+    (
+        halves::LAYOUT,
+        "View: Toggle Layout of Split Editor in Group",
+        "",
+    ),
+    (halves::FIRST, "View: Focus First Side in Active Editor", ""),
+    (
+        halves::SECOND,
+        "View: Focus Second Side in Active Editor",
+        "",
+    ),
+    (halves::OTHER, "View: Focus Other Side in Active Editor", ""),
     ("group.toggleLayout", "View: Toggle Editor Group Layout", ""),
     (
         "workbench.action.focusLeftGroup",
@@ -5819,6 +5843,8 @@ enum Resize {
     Pane,
     Minimap(minimap::Drag),
     Center(centered::Drag),
+    /// Between the halves of a tab.
+    Halves(u64),
     DebugToolbar {
         offset_x: f32,
         offset_y: f32,
@@ -6018,6 +6044,8 @@ pub struct Workbench {
     unopened: unopened::State,
     media: media::State,
     modal: modal::Modal,
+    halves: Vec<halves::Half>,
+    editor_types: Vec<host::EditorType>,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
     scroll_lock: scroll_lock::ScrollLock,
@@ -6298,6 +6326,8 @@ impl Workbench {
             unopened: Default::default(),
             media: Default::default(),
             modal: modal::Modal::new(cx),
+            halves: vec![],
+            editor_types: vec![],
             navigation: Default::default(),
             tab_focus: Default::default(),
             signals: Default::default(),
@@ -6672,7 +6702,10 @@ impl Workbench {
             cx.propagate();
             return;
         }
-        if self.chosen_command(cmd.0, window, cx) || self.modal_refuses(cmd.0) {
+        if self.chosen_command(cmd.0, window, cx)
+            || self.modal_refuses(cmd.0)
+            || self.defaults_refuse(cmd.0)
+        {
             return;
         }
         self.signal_command(cmd.0, cx);
@@ -6838,6 +6871,7 @@ impl Workbench {
             }
             id if closing::handles(id) => self.close_editors(id, None, window, cx),
             id if modal::handles(id) => self.modal_command(id, window, cx),
+            id if halves::handles(id) => self.halves_command(id, window, cx),
             id if group_merge::handles(id) => self.group_merge_command(id, window, cx),
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, &Value::Null, window, cx);

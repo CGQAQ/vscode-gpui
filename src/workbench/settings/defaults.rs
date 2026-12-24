@@ -110,12 +110,16 @@ impl Workbench {
         self.virtual_document(event, w, cx);
     }
 
-    pub(super) fn show_default_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn default_settings(&self) -> String {
         let mut items: Vec<_> = view::preferences::native()
             .chain(self.preferences.iter().cloned())
             .collect();
         toc::sort(&mut items, "");
-        let text = settings(&items);
+        settings(&items)
+    }
+
+    pub(super) fn show_default_settings(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let text = self.default_settings();
         self.show_text(SETTINGS, "defaultSettings.jsonc", "jsonc", text, w, cx);
     }
 

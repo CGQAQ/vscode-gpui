@@ -205,9 +205,12 @@ impl Workbench {
             if self.groups.hides(group) {
                 continue;
             }
-            let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {
+            let selected = self.groups.selected(group);
+            let Some(tab) = selected.and_then(|ix| self.tabs.get(ix)) else {
                 continue;
             };
+            let other = selected.and_then(|ix| self.other_half(ix));
+            let other = other.map(|(editor, ..)| editor.clone());
             let editors: Vec<_> = match tab {
                 Tab::Doc(doc) => vec![doc.editor.clone()],
                 Tab::Linked(view) => vec![view.editor.clone()],
@@ -215,7 +218,7 @@ impl Workbench {
                 Tab::Notebook(book) => book.texts().map(|doc| doc.editor.clone()).collect(),
                 _ => continue,
             };
-            for editor in editors {
+            for editor in editors.into_iter().chain(other) {
                 self.sync_spacers_of(editor, &mut previous, cx);
             }
         }

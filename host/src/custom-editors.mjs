@@ -183,6 +183,23 @@ function customDocument({ api, uri, viewType, id, send, editable, recovery, requ
   } };
 }
 
+const patterns = list => list.filter(pattern => typeof pattern === 'string' && pattern);
+
+// The window shows which editors fit a file, so it needs to know them all.
+export function editorTypes(contributions, notebooks) {
+  return [
+    ...contributions.map(editor => ({
+      id: editor.viewType, label: editor.displayName, from: editor.from, optional: rank(editor) < 3,
+      include: patterns((editor.selector ?? []).map(({ filenamePattern }) => filenamePattern)),
+    })),
+    ...notebooks.map(({ type, displayName, selector = [] }) => ({
+      id: type, label: displayName || type, notebook: true,
+      include: patterns(selector.map(s => typeof s === 'string' ? s : s.filenamePattern ?? s.include ?? s.pattern)),
+      exclude: patterns(selector.map(s => s.excludeFileNamePattern ?? s.exclude)),
+    })),
+  ].filter(editor => editor.include.length);
+}
+
 export function createCustomEditors({ ext, activate, request, send, docs, panels, contributions, folders, storage, notebooks }) {
   const api = ext.ExtHostCustomEditors;
   const navigation = createCustomNavigation({ api, docs, panels, send });

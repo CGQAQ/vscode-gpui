@@ -57,6 +57,21 @@ test('automatic selector activates a custom text editor over the live document',
   await h.stop();
 });
 
+test('the window knows the editors for files', async t => {
+  const p = project(t);
+  p.env = { CODE_GPUI_BUILTIN_NOTEBOOKS: '1' };
+  const h = await launch(t, p, extension);
+  const { types } = await h.next('editorTypes');
+  const own = types.filter(type => type.from === 'Checklist and Hex Editors');
+  assert.deepEqual(own.map(({ label, optional, include }) => [label, optional, include]), [
+    ['Checklist', false, ['*.checklist']], ['Checklist', true, ['*.md']],
+    ['Hex Editor', false, ['*.bytegrid']],
+  ]);
+  const book = types.find(type => type.id === 'jupyter-notebook');
+  assert.deepEqual([book.notebook, book.include, book.from], [true, ['*.ipynb'], undefined]);
+  await h.stop();
+});
+
 test('priority option contributes to Reopen Editor With and vscode.openWith', async t => {
   const { h, path, doc } = await setup(t, 'sample.md');
   h.send({ type: 'openEditor', path, auto: true });

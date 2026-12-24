@@ -56,20 +56,85 @@ impl Workbench {
             let crumb = self.crumb(group, pane, (ix, part), title, more, cx);
             line = line.child(crumb.when(ix == 0, |s| s.ml(px(14.))));
         }
+        let line = line
+            .children(more.unwrap_or_default())
+            .when(pane.parts.is_empty(), |s| {
+                s.child(div().ml(px(14.)).child("no elements"))
+            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .w(px(10.))
+                    .when(self.groups.focused() == group, |s| {
+                        s.track_focus(&self.crumbs.focus)
+                    }),
+            )
+            .children(self.title_bars().bar(Row::Crumbs, group, &pane.scroll, cx));
+        let Some(kind) = self.editor_kind(group, cx) else {
+            return Some(line);
+        };
         Some(
-            line.children(more.unwrap_or_default())
-                .when(pane.parts.is_empty(), |s| {
-                    s.child(div().ml(px(14.)).child("no elements"))
-                })
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .w(px(10.))
-                        .when(self.groups.focused() == group, |s| {
-                            s.track_focus(&self.crumbs.focus)
-                        }),
-                )
-                .children(self.title_bars().bar(Row::Crumbs, group, &pane.scroll, cx)),
+            row()
+                .id(("crumbs-and-kind", group))
+                .flex_shrink_0()
+                .child(line.flex_1().min_w_0())
+                .child(kind),
+        )
+    }
+
+    /// The name of the editor that shows a file, when there are others.
+    pub(super) fn editor_kind(
+        &self,
+        group: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        let ix = self.groups.selected(group)?;
+        let choice = self.editor_choice(ix)?;
+        let colors = theme::palette(cx);
+        let label = choice.label().to_owned();
+        let hint = format!("Editor: {label}");
+        let glyph = (self.product_icons).get("chevron-down", icons::CHEVRON_DOWN);
+        Some(
+            row()
+                .id(("editor-kind", group))
+                .flex_shrink_0()
+                .h(px(23.))
+                .pl(px(8.))
+                .pr(px(14.))
+                .gap(px(3.))
+                .text_size(px(12.))
+                .text_color(rgb(colors.dim))
+                .cursor_pointer()
+                .hover(move |s| s.text_color(rgb(colors.text)))
+                .child(label)
+                .child(icon(glyph, 14., colors.dim))
+                .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    if app.groups.selected(group) == Some(ix) {
+                        app.show_editor_choice(ix, w, cx);
+                    }
+                })),
+        )
+    }
+
+    /// Pages for a file without a text have this row only for the choice.
+    pub(super) fn page_kind(
+        &self,
+        group: usize,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let colors = theme::palette(cx);
+        let kind = self.editor_kind(group, cx)?;
+        let title = div().flex_1().min_w_0().truncate().pl(px(14.));
+        Some(
+            row()
+                .flex_shrink_0()
+                .text_size(px(12.))
+                .text_color(rgb(colors.dim))
+                .child(title.child(name(path)))
+                .child(kind),
         )
     }
 

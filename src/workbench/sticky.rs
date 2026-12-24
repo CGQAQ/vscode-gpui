@@ -163,48 +163,11 @@ impl Workbench {
             let Some(tab) = self.tabs.get(ix) else {
                 continue;
             };
-            let Some(editor) = tab.editor().filter(|_| tab.pane().is_none()) else {
-                continue;
-            };
-            let Some(doc) = self.text_of(ix) else {
-                continue;
-            };
-            let (language, version) = (doc.language(), doc.version);
-            let Some(options) = Options::read(
-                &self.settings,
-                doc.path.as_deref(),
-                language,
-                doc.indent.tab_size,
-            ) else {
-                continue;
-            };
-            if let Some(index) = old.iter().position(|pane| {
-                &pane.editor == editor
-                    && pane.version == version
-                    && pane.language == language
-                    && pane.path.as_deref() == doc.key()
-                    && pane.options == options
-            }) {
-                self.sticky.panes.push(old.swap_remove(index));
-                continue;
+            let other = self.mirrored(ix).map(|view| view.editor.clone());
+            let own = tab.editor().filter(|_| tab.pane().is_none()).cloned();
+            for editor in own.into_iter().chain(other) {
+                self.sync_sticky_lines(ix, &editor, &mut old, cx);
             }
-            let pane = Pane {
-                session: self.sticky.next + 1,
-                editor: editor.clone(),
-                focus: cx.focus_handle(),
-                frame: Default::default(),
-                source: Default::default(),
-                outline: Default::default(),
-                options,
-                path: doc.key().map(Path::to_owned),
-                version,
-                language: language.to_owned(),
-                text: doc.text.clone(),
-                task: None,
-                observing: false,
-            };
-            self.sticky.next += 1;
-            self.sticky.panes.push(pane);
         }
         for pane in old {
             if pane.observing
@@ -213,6 +176,54 @@ impl Workbench {
                 host.send(json!({"type":"dismissStickyOutline","session":pane.session}));
             }
         }
+    }
+
+    fn sync_sticky_lines(
+        &mut self,
+        ix: usize,
+        editor: &Entity<EditorState>,
+        old: &mut Vec<Pane>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.text_of(ix) else {
+            return;
+        };
+        let (language, version) = (doc.language(), doc.version);
+        let Some(options) = Options::read(
+            &self.settings,
+            doc.path.as_deref(),
+            language,
+            doc.indent.tab_size,
+        ) else {
+            return;
+        };
+        if let Some(index) = old.iter().position(|pane| {
+            pane.editor == *editor
+                && pane.version == version
+                && pane.language == language
+                && pane.path.as_deref() == doc.key()
+                && pane.options == options
+        }) {
+            self.sticky.panes.push(old.swap_remove(index));
+            return;
+        }
+        let pane = Pane {
+            session: self.sticky.next + 1,
+            editor: editor.clone(),
+            focus: cx.focus_handle(),
+            frame: Default::default(),
+            source: Default::default(),
+            outline: Default::default(),
+            options,
+            path: doc.key().map(Path::to_owned),
+            version,
+            language: language.to_owned(),
+            text: doc.text.clone(),
+            task: None,
+            observing: false,
+        };
+        self.sticky.next += 1;
+        self.sticky.panes.push(pane);
     }
 
     pub(super) fn observe_sticky(&mut self, w: &mut Window, cx: &mut Context<Self>) {

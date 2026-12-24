@@ -95,7 +95,9 @@ impl Workbench {
             window.focus(&pane.panel.focus_handle(cx), cx);
             return;
         }
-        if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
+        let editor = self.defaults_in_front(self.active);
+        let own = self.tabs.get(self.active).and_then(Tab::editor);
+        if let Some(editor) = editor.or(own) {
             window.focus(&editor.focus_handle(cx), cx)
         } else if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
             book.focus(&self.focus, window, cx)

@@ -844,6 +844,10 @@ impl Workbench {
                 }
                 self.brackets.forget_rules();
             }
+            Event::EditorTypes { types } => {
+                self.editor_types = types;
+                cx.notify();
+            }
             Event::TypingOverrides { ids } => {
                 self.typing.set(ids);
                 cx.notify();

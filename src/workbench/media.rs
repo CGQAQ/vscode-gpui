@@ -74,12 +74,21 @@ impl Kind {
         }
     }
 
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Picture => "Image Preview",
+            Self::Audio => "Audio Preview",
+            Self::Video => "Video Preview",
+            Self::Pdf => "PDF Preview",
+        }
+    }
+
     pub fn named(id: &str) -> Option<Self> {
         let mut all = [Self::Picture, Self::Audio, Self::Video, Self::Pdf].into_iter();
         all.find(|kind| kind.id() == id)
     }
 
-    fn of(path: &Path) -> Option<Self> {
+    pub fn of(path: &Path) -> Option<Self> {
         match path {
             _ if is_image(path) => Some(Self::Picture),
             _ if has_extension(path, &["mp4", "webm"]) => Some(Self::Video),
@@ -90,25 +99,28 @@ impl Kind {
     }
 }
 
-fn is_drawing(path: &Path) -> bool {
+pub(super) fn is_drawing(path: &Path) -> bool {
     has_extension(path, &["svg"])
+}
+
+/// Whether a pattern for the name or the path of a file fits.
+pub(super) fn fits(pattern: &str, path: &Path) -> bool {
+    let whole = path.to_string_lossy().replace('\\', "/");
+    let name = whole.rsplit('/').next().unwrap_or_default();
+    let target = if pattern.contains('/') { &whole } else { name };
+    pattern.len() <= 4096
+        && GlobBuilder::new(pattern)
+            .literal_separator(true)
+            .case_insensitive(true)
+            .build()
+            .is_ok_and(|glob| glob.compile_matcher().is_match(target))
 }
 
 /// The editor that the settings name for a file. The longest pattern wins.
 fn associated(rules: &serde_json::Map<String, Value>, path: &Path) -> Option<String> {
-    let whole = path.to_string_lossy().replace('\\', "/");
-    let name = whole.rsplit('/').next().unwrap_or_default();
     let mut found: Vec<_> = (rules.iter())
         .filter_map(|(pattern, id)| Some((pattern, id.as_str()?)))
-        .filter(|(pattern, _)| {
-            let target = if pattern.contains('/') { &whole } else { name };
-            pattern.len() <= 4096
-                && GlobBuilder::new(pattern)
-                    .literal_separator(true)
-                    .case_insensitive(true)
-                    .build()
-                    .is_ok_and(|glob| glob.compile_matcher().is_match(target))
-        })
+        .filter(|(pattern, _)| fits(pattern, path))
         .collect();
     found.sort_by_key(|(pattern, _)| std::cmp::Reverse(pattern.len()));
     found.first().map(|(_, id)| (*id).to_owned())
@@ -507,7 +519,9 @@ impl Workbench {
 
     pub(super) fn add_copy(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) -> usize {
         let Tab::Image(page) = &self.tabs[ix] else {
-            return self.add_linked_view(ix, w, cx);
+            let copy = self.add_linked_view(ix, w, cx);
+            self.copy_half(ix, copy, w, cx);
+            return copy;
         };
         let (path, kind, view) = (page.path.clone(), page.kind, page.view());
         self.add_media(path, kind, view, w, cx)

@@ -395,6 +395,7 @@ impl Workbench {
                                     minimap::drag(app, drag, event.position.y, cx);
                                 }
                                 Some(Resize::Peek(drag)) => app.drag_peek(drag, event.position),
+                                Some(Resize::Halves(tab)) => app.drag_halves(tab, event.position),
                                 _ => return,
                             }
                             cx.notify();

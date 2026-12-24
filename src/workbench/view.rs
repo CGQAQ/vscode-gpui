@@ -24,6 +24,7 @@ pub(super) mod find_widget;
 mod gallery;
 mod guests;
 pub(super) mod guide_layer;
+mod halves_view;
 mod hierarchy_view;
 mod hints;
 pub(super) mod hover_card;
@@ -1430,12 +1431,17 @@ impl Workbench {
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
             Tab::Image(_) if self.is_large_video(tab) => area,
-            Tab::Image(page) => area.child(page.element()),
+            Tab::Image(page) => area
+                .children(self.page_kind(group, &page.path, cx))
+                .child(col().flex_1().min_h_0().child(page.element())),
             Tab::Images(pair) => area.child(pair.sides.clone()),
             Tab::Carousel(page) => area.child(page.carousel.clone()),
             Tab::Custom(editor) => {
                 let Some(nav) = editor.navigation.as_ref() else {
-                    return area.child(editor.view(self.web_page(&editor.pane, cx), cx));
+                    let page = editor.view(self.web_page(&editor.pane, cx), cx);
+                    return area
+                        .children(self.page_kind(group, &editor.path, cx))
+                        .child(div().flex_1().min_h_0().child(page));
                 };
                 let panel = editor.pane.id.clone();
                 let mut crumbs = row()
@@ -1477,8 +1483,12 @@ impl Workbench {
                         .child(div().truncate().child(item.name.clone()));
                 }
                 let page = self.web_page(&editor.pane, cx);
-                area.child(crumbs)
-                    .child(div().flex_1().min_h_0().child(editor.view(page, cx)))
+                area.child(
+                    row()
+                        .child(crumbs.flex_1().min_w_0())
+                        .children(self.editor_kind(group, cx)),
+                )
+                .child(div().flex_1().min_h_0().child(editor.view(page, cx)))
             }
             Tab::Notebook(book) => area
                 .children(self.crumbs_view(group, &book.title, vec![], cx))
@@ -1611,6 +1621,8 @@ impl Workbench {
                         })
                 };
                 let path = doc.path.as_deref();
+                let room = width;
+                let width = self.half_width(ix, room);
                 let aside = if merge.is_some() {
                     0.
                 } else {
@@ -1623,6 +1635,10 @@ impl Workbench {
                     width
                 };
                 let text = self.with_finder(editor, (width, aside), text, cx);
+                let text = match merge {
+                    Some(_) => text,
+                    None => self.with_half(ix, text, room, cx),
+                };
                 self.with_merge(merge, area, text, cx)
             }
         }
@@ -2654,6 +2670,9 @@ impl Render for Workbench {
                 if self.modal_trail().is_some() {
                     context.add("ModalNavigation");
                 }
+                if self.offers_halves(halves::JOIN) {
+                    context.add("SplitInGroup");
+                }
                 context
             })
             .map(|s| self.watch_dragged_tab(s, cx))
@@ -2672,6 +2691,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::sign_action))
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::point_action))
+            .on_action(cx.listener(Self::choose_editor_type))
             .on_action(cx.listener(Self::edit_function))
             .on_action(cx.listener(Self::edit_data))
             .on_action(cx.listener(Self::memory_action))
@@ -2772,6 +2792,7 @@ impl Render for Workbench {
                     }
                     match side {
                         Resize::Minimap(drag) => minimap::drag(this, drag, e.position.y, cx),
+                        Resize::Halves(tab) => this.drag_halves(tab, e.position),
                         Resize::Center(mut drag) => {
                             this.centered.state = drag.update(
                                 f32::from(e.position.x),

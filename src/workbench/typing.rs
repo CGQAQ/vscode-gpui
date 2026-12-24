@@ -121,7 +121,8 @@ impl Workbench {
         w: &Window,
         cx: &App,
     ) -> Option<Entity<EditorState>> {
-        let editor = self.tabs.get(self.active).and_then(Tab::editor)?;
+        let own = self.tabs.get(self.active).and_then(Tab::editor);
+        let editor = self.defaults_in_front(self.active).or(own)?;
         (editor.entity_id() == target
             && editor.focus_handle(cx).is_focused(w)
             && !editor.read(cx).is_composing())

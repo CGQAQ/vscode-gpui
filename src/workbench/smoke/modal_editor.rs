@@ -281,7 +281,7 @@ pub(super) async fn exercise(
     assert_eq!(names(cx), ["Settings", "settings.json"]);
     draw(cx, "modal-editor-two");
     write(cx, "{ \"editor.tabSize\": 3 }\n");
-    let question = "Save changes to settings.json?";
+    let question = "Do you want to save the changes you made to settings.json?";
     cx.update(|cx| answers::expect(cx, question, "Cancel"));
     press(cx, "escape");
     wait_for!(|_: &Workbench, cx: &App| answers::done(cx));
@@ -421,7 +421,13 @@ pub(super) async fn exercise(
             });
         })
         .unwrap();
-    cx.update(|cx| answers::expect(cx, "Save changes to two.txt?", "Don't Save"));
+    cx.update(|cx| {
+        answers::expect(
+            cx,
+            "Do you want to save the changes you made to two.txt?",
+            "Don't Save",
+        )
+    });
     run(cx, modal::CLOSE);
     wait_for!(|app: &Workbench, _: &App| app.tabs.is_empty());
 

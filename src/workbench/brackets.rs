@@ -445,8 +445,8 @@ impl Workbench {
         self.brackets.editors.retain(|_, item| is_open(item));
         let mut shown = vec![];
         for group in 0..self.groups.len() {
-            let tab = self.groups.selected(group);
-            let Some(tab) = tab.and_then(|index| self.tabs.get(index)) else {
+            let selected = self.groups.selected(group);
+            let Some(tab) = selected.and_then(|index| self.tabs.get(index)) else {
                 continue;
             };
             let tab_size =
@@ -455,6 +455,10 @@ impl Workbench {
                 let setup = self.bracket_setup(path, language, tab_size);
                 shown.push((editor.clone(), setup));
             };
+            let other = selected.and_then(|index| self.other_half(index));
+            if let Some((editor, path, language)) = other {
+                add(editor, path, language, tab_size(path, language));
+            }
             match tab {
                 Tab::Linked(view) => {
                     let path = view.path.as_deref();

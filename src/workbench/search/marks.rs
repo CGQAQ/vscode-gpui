@@ -117,6 +117,10 @@ impl Workbench {
                 Tab::Linked(view) => Some((&view.editor, view.path.as_deref()?)),
                 _ => None,
             })
+            .chain((self.halves.iter()).filter_map(|half| match &half.other {
+                halves::Other::View(view) => Some((&view.editor, view.path.as_deref()?)),
+                halves::Other::Defaults(_) => None,
+            }))
             .collect();
         let state = State {
             generation: self.search.generation,

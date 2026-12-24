@@ -3,15 +3,15 @@
 //! focus, while the tab id, selections, decorations and scroll stay in the pane.
 use super::*;
 use editor_layout::Direction;
+use gpui::App;
 use std::ops::Range;
 
 pub(super) struct View {
     pub view_id: u64,
     pub owner: Entity<EditorState>,
     pub occurrences: Option<gpui_kit::component::input::TextDecorationCollection>,
+    pub debug_lines: gpui_kit::component::input::LineDecorationCollection,
     pub editor: Entity<EditorState>,
-    /// The scroll position for its first frame.
-    start: (gpui::Point<gpui::Pixels>, f64),
     pub title: String,
     pub path: Option<PathBuf>,
     /// How requests name the text, also if it is not a file.
@@ -23,9 +23,12 @@ pub(super) struct View {
     pub language: String,
     indent: document::indentation::Indent,
     text: SharedString,
+    /// Where it starts. The editor only knows this once it is drawn.
+    start: Position,
     _selection: gpui::Subscription,
 }
 
+#[derive(Clone)]
 pub(super) struct Position {
     ranges: Vec<(Range<usize>, bool)>,
     offset: gpui::Point<gpui::Pixels>,
@@ -35,8 +38,13 @@ pub(super) struct Position {
 impl View {
     /// The place that its new editor gets before anyone sees it.
     pub(super) fn begin(&mut self, left: f32, top: f64, cx: &gpui::App) {
-        self.start = (gpui::point(gpui::px(left), gpui::px(0.)), top);
-        (self.selection, self.secondary) = document::selections(self.editor.read(cx));
+        let editor = self.editor.read(cx);
+        self.start = Position {
+            ranges: editor.selections(),
+            offset: gpui::point(gpui::px(left), gpui::px(0.)),
+            y: top,
+        };
+        (self.selection, self.secondary) = document::selections(editor);
     }
 }
 
@@ -46,20 +54,6 @@ impl Position {
             ranges: editor.selections(),
             offset: editor.scroll_offset(),
             y: editor.scroll_y_f64(),
-        }
-    }
-
-    /// Where a new editor will be. Until it is drawn, it only knows its
-    /// selections.
-    fn upcoming(editor: &EditorState, start: (gpui::Point<gpui::Pixels>, f64)) -> Self {
-        let now = Self::capture(editor);
-        match editor.visible_row_range() {
-            Some(_) => now,
-            None => Self {
-                offset: start.0,
-                y: start.1,
-                ..now
-            },
         }
     }
 
@@ -81,6 +75,57 @@ impl Position {
         state.set_selections(self.ranges, cx);
         state.set_scroll_offset(self.offset, cx);
         state.set_scroll_y_f64(self.y, cx);
+    }
+}
+
+/// What changed in a text, and where the selections are afterwards.
+type Change = (
+    Entity<EditorState>,
+    document::Tracked,
+    Vec<(Range<usize>, bool)>,
+);
+
+impl View {
+    pub(super) fn position(&self, cx: &App) -> Position {
+        let editor = self.editor.read(cx);
+        let now = Position::capture(editor);
+        match editor.visible_row_range() {
+            Some(_) => now,
+            None => self.start.clone().with(now.ranges),
+        }
+    }
+
+    /// Take over what the document knows. The text of the editor changes
+    /// afterwards, with what this returns.
+    pub(super) fn follow(&mut self, doc: &Document, cx: &mut App) -> Option<Change> {
+        self.version = doc.version;
+        self.dirty = doc.dirty();
+        if self.path != doc.path {
+            self.path.clone_from(&doc.path);
+        }
+        if self.key.as_deref() != doc.key() {
+            self.key = doc.key().map(Path::to_owned);
+        }
+        if self.title != doc.title {
+            self.title.clone_from(&doc.title);
+        }
+        if self.language != doc.language() || self.indent != doc.indent {
+            self.editor.update(cx, |state, cx| {
+                if self.language != doc.language() {
+                    state.set_highlighter(document::highlighter(doc.language()).to_owned(), cx);
+                }
+                state.set_tab_size(doc.indent.editor(), cx);
+            });
+            self.language = doc.language().to_owned();
+            self.indent = doc.indent;
+        }
+        if self.text == doc.text {
+            return None;
+        }
+        let edits = doc.latest_edits(&self.text);
+        let ranges = edits.follow(&self.editor.read(cx).selections());
+        self.text = doc.text.clone();
+        Some((self.editor.clone(), edits, ranges))
     }
 }
 
@@ -154,12 +199,40 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
+        let ix = self.tabs.len();
+        let view = self.linked_view(source, w, cx);
+        self.tabs.push(Tab::Linked(Box::new(view)));
+        self.sync_diagnostics(cx);
+        ix
+    }
+
+    /// Every view that only shows the text of a document.
+    pub(super) fn linked_views(&self) -> impl Iterator<Item = &View> {
+        let tabs = self.tabs.iter().filter_map(|tab| match tab {
+            Tab::Linked(view) => Some(view.as_ref()),
+            _ => None,
+        });
+        tabs.chain((self.halves.iter()).filter_map(|half| match &half.other {
+            halves::Other::View(view) => Some(view.as_ref()),
+            halves::Other::Defaults(_) => None,
+        }))
+    }
+
+    /// Another view of the text in a tab, at the same place.
+    pub(super) fn linked_view(
+        &self,
+        source: usize,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> View {
         let owner_ix = self.model_index(source).unwrap();
         let doc = self.tabs[owner_ix].doc().unwrap();
         // Duplicating a group can copy a background view. Use its own
         // cursor and scroll, even when the writable editor is elsewhere.
         let position = Position::capture(self.tabs[source].editor().unwrap().read(cx));
-        let start = (position.offset, position.y);
+        let path = doc.path.as_deref();
+        let icons = self.settings.has_icon_column(path, doc.language());
+        let points = self.debug.markers(path, icons);
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
                 .language(document::highlighter(doc.language()))
@@ -169,8 +242,12 @@ impl Workbench {
                 .tab_size(doc.indent.editor())
                 .default_value(doc.text.clone());
             state.set_readonly(true, cx);
-            position.restore(&mut state, cx);
+            position.clone().restore(&mut state, cx);
             state
+        });
+        // Its text stays in place when it gets the keyboard.
+        let debug_lines = editor.update(cx, |state, cx| {
+            state.create_line_decorations_collection(points, cx)
         });
         let (selection, secondary) = document::selections(editor.read(cx));
         let subscription = cx.observe_in(&editor, w, |app, editor, _, cx| {
@@ -179,6 +256,7 @@ impl Workbench {
                 .iter_mut()
                 .find(|tab| matches!(tab, Tab::Linked(v) if v.editor == editor))
             else {
+                app.half_moved(&editor, cx);
                 return;
             };
             let (first, others) = document::selections(editor.read(cx));
@@ -199,27 +277,25 @@ impl Workbench {
                 }));
             }
         });
-        let ix = self.tabs.len();
-        self.tabs.push(Tab::Linked(Box::new(View {
+        View {
             view_id: editor.entity_id().as_u64(),
             owner: doc.editor.clone(),
             occurrences: None,
+            debug_lines,
             editor,
-            start,
             title: doc.title.clone(),
             path: doc.path.clone(),
             key: doc.key().map(Path::to_owned),
             version: doc.version,
             text: doc.text.clone(),
+            start: position,
             dirty: doc.dirty(),
             selection,
             secondary,
             language: doc.language().to_owned(),
             indent: doc.indent,
             _selection: subscription,
-        })));
-        self.sync_diagnostics(cx);
-        ix
+        }
     }
 
     pub(super) fn sync_linked(&mut self, w: &mut Window, cx: &mut Context<Self>) {
@@ -235,40 +311,17 @@ impl Workbench {
             else {
                 unreachable!()
             };
-            view.version = doc.version;
-            view.dirty = doc.dirty();
+            let changed = view.follow(doc, cx);
             if view.dirty {
                 self.groups.keep(ix);
             }
-            if view.path != doc.path {
-                view.path.clone_from(&doc.path);
+            if let Some((editor, edits, ranges)) = changed {
+                let text = doc.text.clone();
+                self.edit_text(&editor, &edits, &text, ranges, tracked::Keep::Top, w, cx);
+                self.decorations.edited_view(&editor, cx);
             }
-            if view.key.as_deref() != doc.key() {
-                view.key = doc.key().map(Path::to_owned);
-            }
-            if view.title != doc.title {
-                view.title.clone_from(&doc.title);
-            }
-            if view.language != doc.language() || view.indent != doc.indent {
-                view.editor.update(cx, |state, cx| {
-                    if view.language != doc.language() {
-                        state.set_highlighter(document::highlighter(doc.language()).to_owned(), cx);
-                    }
-                    state.set_tab_size(doc.indent.editor(), cx);
-                });
-                view.language = doc.language().to_owned();
-                view.indent = doc.indent;
-            }
-            if view.text == doc.text {
-                continue;
-            }
-            let edits = doc.latest_edits(&view.text);
-            let ranges = edits.follow(&view.editor.read(cx).selections());
-            view.text = doc.text.clone();
-            let (editor, text) = (view.editor.clone(), doc.text.clone());
-            self.edit_text(&editor, &edits, &text, ranges, tracked::Keep::Top, w, cx);
-            self.decorations.edited_view(&editor, cx);
         }
+        self.sync_halves(w, cx);
     }
 
     pub(super) fn promote_linked(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
@@ -282,8 +335,8 @@ impl Workbench {
             unreachable!()
         };
         let old = Position::capture(doc.editor.read(cx));
-        let next = Position::upcoming(view.editor.read(cx), view.start);
-        view.start = (old.offset, old.y);
+        let next = view.position(cx);
+        view.start = old.clone();
         doc.editor.update(cx, |state, cx| next.restore(state, cx));
         view.editor.update(cx, |state, cx| old.restore(state, cx));
         self.decorations

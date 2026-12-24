@@ -72,6 +72,11 @@ impl Workbench {
         if self.detached_tab(ix) {
             return None;
         }
+        if let Some(editor) = self.defaults_in_front(ix) {
+            let line = self.metrics(None, "jsonc").height;
+            let rules = Rules::read(&self.settings, None, "jsonc", line);
+            return Some((editor, rules));
+        }
         Some((self.tabs.get(ix)?.editor()?, self.find_rules(ix)?))
     }
 
@@ -193,8 +198,8 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn go_to_match(&mut self, number: usize, cx: &mut Context<Self>) {
-        let editor = self.tabs.get(self.active).and_then(Tab::editor);
-        if let Some(finder) = editor.and_then(|editor| of(editor.entity_id(), cx)) {
+        let place = self.find_place(self.active);
+        if let Some(finder) = place.and_then(|(editor, _)| of(editor.entity_id(), cx)) {
             finder.update(cx, |finder, cx| finder.go_to(number, cx));
         }
     }
@@ -224,7 +229,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn active_finder<'a>(&self, cx: &'a App) -> Option<&'a Finder> {
-        let editor = self.tabs.get(self.active)?.editor()?;
+        let (editor, _) = self.find_place(self.active)?;
         let finder = of(editor.entity_id(), cx)?;
         let finder = finder.entity_id();
         let mut finders = self.finders.all.iter();

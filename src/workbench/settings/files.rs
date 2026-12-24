@@ -1,14 +1,12 @@
 //! Settings and shortcuts as JSON, alone or beside all of their defaults.
 use super::*;
+use halves::{SHOW_DEFAULT_KEYS as DEFAULT_KEYS, SHOW_DEFAULTS as DEFAULTS, SPLIT_JSON as SPLIT};
 use host::Preference;
 use std::ops::Range;
 
 /// The page, whatever the settings say.
 pub(in crate::workbench) const PAGE: &str = "workbench.action.openSettings2";
 const EDITOR: &str = "workbench.settings.editor";
-const DEFAULTS: &str = "workbench.settings.openDefaultSettings";
-const SPLIT: &str = "workbench.settings.useSplitJSON";
-const DEFAULT_KEYS: &str = "workbench.settings.openDefaultKeybindings";
 pub(super) const ADVANCED: &str = "workbench.settings.alwaysShowAdvancedSettings";
 
 /// Where the name of a setting starts, and where its value is.
@@ -174,21 +172,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        let on = |key| self.settings.get(key, "") == true;
         let keys = path.ends_with(Part::Keys.file());
-        let beside = if keys {
-            on(DEFAULT_KEYS)
-        } else {
-            !path.ends_with("tasks.json") && (on(DEFAULTS) || on(SPLIT))
-        };
-        if !beside {
+        if !keys || self.settings.get(DEFAULT_KEYS, "") != true {
             return self.open_or_create(path, w, cx);
         }
-        if keys {
-            self.show_default_keys(w, cx);
-        } else {
-            self.show_default_settings(w, cx);
-        }
+        self.show_default_keys(w, cx);
         let placement = host::Placement {
             column: Some(-2),
             preview: Some(false),

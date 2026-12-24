@@ -909,3 +909,27 @@ test('extensions see the settings for colors and can use the color picker', asyn
   h.result(request);
   await h.stop();
 });
+
+test('split editors in a group have the settings and commands of VS Code', async t => {
+  const expected = {
+    'editor.splitInGroupLayout': 'horizontal', 'settings.useSplitJSON': false,
+    'settings.openDefaultSettings': false, 'settings.openDefaultKeybindings': false,
+  };
+  const p = project(t);
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration('workbench');
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const ids = ['splitEditorInGroup', 'joinEditorInGroup', 'toggleSplitEditorInGroup', 'toggleSplitEditorInGroupLayout',
+      'focusFirstSideEditor', 'focusSecondSideEditor', 'focusOtherSideEditor'].map(id => 'workbench.action.' + id);
+    const commands = new Set(await v.commands.getCommands());
+    await v.window.showInformationMessage(JSON.stringify({ defaults, missing: ids.filter(id => !commands.has(id)) }));
+    await v.commands.executeCommand('workbench.action.splitEditorInGroup');
+  });
+  assert.deepEqual(await h.message(), { defaults: expected, missing: [] });
+  const request = await h.next('nativeCommand');
+  assert.equal(request.id, 'workbench.action.splitEditorInGroup');
+  h.result(request);
+  await h.stop();
+});

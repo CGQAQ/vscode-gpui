@@ -276,7 +276,11 @@ pub(super) async fn exercise(
     press(cx, &["2", "enter"]);
     wait_for!(|app: &Workbench, _: &App| printed(app) == ["text: sum 2"]);
     view.read_with(cx, |app, _| assert!(app.tabs[app.active].dirty()));
-    expect(cx, "Save changes to Sums?", "Cancel");
+    expect(
+        cx,
+        "Do you want to save the changes you made to Sums?",
+        "Cancel",
+    );
     run(cx, "close");
     wait_until!(view, cx, |_: &Workbench, cx: &App| answers::done(cx));
     assert_eq!(sketch(cx), ["> code 2"]);

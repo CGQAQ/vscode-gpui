@@ -459,8 +459,8 @@ impl Workbench {
     pub(super) fn shown_editors(&self) -> Vec<(Entity<EditorState>, Option<PathBuf>, String)> {
         let mut shown = vec![];
         for group in 0..self.groups.len() {
-            let tab = self.groups.selected(group);
-            let Some(tab) = tab.and_then(|index| self.tabs.get(index)) else {
+            let selected = self.groups.selected(group);
+            let Some(tab) = selected.and_then(|index| self.tabs.get(index)) else {
                 continue;
             };
             let mut add = |editor: &Entity<EditorState>, path: Option<&Path>, language: &str| {
@@ -470,6 +470,10 @@ impl Workbench {
                     language.to_owned(),
                 ));
             };
+            let other = selected.and_then(|index| self.other_half(index));
+            if let Some((editor, path, language)) = other {
+                add(editor, path, language);
+            }
             match tab {
                 Tab::Linked(view) => add(&view.editor, view.path.as_deref(), &view.language),
                 Tab::Virtual(doc) => add(&doc.editor, None, &doc.language),

@@ -77,7 +77,7 @@ import languageSnippets from './language-snippets.json' with { type: 'json' };
 import { associate } from './modes.mjs';
 import { createTimeline, timelineCommands } from './timeline.mjs';
 import { createTrees } from './trees.mjs';
-import { createCustomEditors } from './custom-editors.mjs';
+import { createCustomEditors, editorTypes } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { isCell } from './cell-texts.mjs';
 import { createTerminals } from './terminals.mjs';
@@ -868,6 +868,7 @@ process.on('uncaughtException', error => { if (error?.code !== 'EPIPE') log(erro
 send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, icons, languages: [...languages], modes,
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
   rules: syntax.snapshot('rules'), locale: hostLanguage() });
+send({ type: 'editorTypes', types: editorTypes(customEditors, notebooks.types) });
 menus.refresh();
 debug.refreshLanguages();
 themes.publish();

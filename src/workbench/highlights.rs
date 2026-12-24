@@ -59,6 +59,18 @@ fn target(items: &[Highlight], caret: Pos, previous: bool) -> Option<Pos> {
 
 impl Workbench {
     fn highlight_peers(&self) -> Vec<Peer> {
+        let peer = |view: &linked::View| {
+            Some(Peer {
+                path: view.key.clone()?,
+                version: view.version,
+                editor: view.editor.entity_id(),
+                language: view.language.clone(),
+            })
+        };
+        let shown = (0..self.groups.len())
+            .filter(|&group| !self.groups.hides(group))
+            .filter_map(|group| self.groups.selected(group));
+        let halves = shown.filter_map(|ix| self.mirrored(ix)).filter_map(peer);
         (0..self.groups.len())
             .filter_map(|group| {
                 if self.groups.hides(group) {
@@ -77,15 +89,11 @@ impl Workbench {
                             language: doc.language().to_owned(),
                         })
                     }),
-                    Tab::Linked(view) => Some(Peer {
-                        path: view.key.clone()?,
-                        version: view.version,
-                        editor: view.editor.entity_id(),
-                        language: view.language.clone(),
-                    }),
+                    Tab::Linked(view) => peer(view),
                     _ => None,
                 }
             })
+            .chain(halves)
             .take(64)
             .collect()
     }
@@ -276,7 +284,14 @@ impl Workbench {
         let write = color("editor.wordHighlightStrongBackground");
         let peers = self.highlights.peers.as_deref().unwrap_or_default();
         let mut layers = Vec::new();
-        for (ix, tab) in self.tabs.iter_mut().enumerate() {
+        let halves = self
+            .halves
+            .iter_mut()
+            .filter_map(|half| match &mut half.other {
+                halves::Other::View(view) => Some((None, &view.editor, &mut view.occurrences)),
+                halves::Other::Defaults(_) => None,
+            });
+        let tabs = (self.tabs.iter_mut().enumerate()).filter_map(|(ix, tab)| {
             let (editor, occurrences) = match tab {
                 Tab::Doc(doc) => (&doc.editor, &mut doc.occurrences),
                 Tab::Virtual(tab) => {
@@ -284,9 +299,12 @@ impl Workbench {
                     (&doc.editor, &mut doc.occurrences)
                 }
                 Tab::Linked(view) => (&view.editor, &mut view.occurrences),
-                _ => continue,
+                _ => return None,
             };
-            let items = if ix == self.active {
+            Some((Some(ix), editor, occurrences))
+        });
+        for (ix, editor, occurrences) in tabs.chain(halves) {
+            let items = if ix == Some(self.active) {
                 &items
             } else if let Some(peer) = peers.iter().find(|p| p.editor == editor.entity_id()) {
                 if peer.path == path && peer.version == version {

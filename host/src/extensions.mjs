@@ -357,6 +357,8 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.editor.focusRecentEditorAfterClose'] = true;
   defaults['workbench.editor.openSideBySideDirection'] = 'right';
   defaults['workbench.editor.useModal'] = 'some';
+  defaults['workbench.editor.splitInGroupLayout'] = 'horizontal';
+  defaults['workbench.editor.hiddenEditorTypes'] = [];
   const tabs = {
     'enablePreviewFromCodeNavigation': false, 'revealIfOpen': false, 'closeOnFileDelete': false,
     'showTabs': 'multiple', 'editorActionsLocation': 'default', 'tabSizing': 'fit', 'tabSizingFixedMinWidth': 50,
@@ -414,7 +416,7 @@ export async function setup(workspace, roots, report) {
   Object.assign(defaults, {
     'breadcrumbs.enabled': true, 'breadcrumbs.filePath': 'on', 'breadcrumbs.symbolPath': 'on',
     'breadcrumbs.symbolSortOrder': 'position', 'breadcrumbs.icons': true, 'breadcrumbs.symbolPathSeparator': '.',
-    'breadcrumbs.showInUntitledFiles': false,
+    'breadcrumbs.showInUntitledFiles': false, 'breadcrumbs.showEditorType': true,
   });
   defaults['files.enableTrash'] = true;
   defaults['terminal.explorerKind'] = 'integrated';
@@ -953,7 +955,8 @@ export async function setup(workspace, roots, report) {
     builtins: [...extensions.filter(entry => entry.description.isBuiltin), ...off]
       .map(entry => ({ ...entry.info, commands: [], path: entry.description.extensionLocation.fsPath })),
     builtinCommands: extensions.filter(entry => entry.description.isBuiltin).flatMap(entry => entry.info.commands),
-    customEditors: extensions.flatMap(entry => entry.customEditors),
+    customEditors: extensions.flatMap(entry => entry.customEditors.map(editor => (
+      { ...editor, from: entry.description.isBuiltin ? undefined : entry.info.name }))),
     views, containers: [...containers.values()].map(({ id, title, art, location }) => ({ id, title, art, location })),
     welcome: extensions.flatMap(entry => entry.welcome),
     viewActions, icons,

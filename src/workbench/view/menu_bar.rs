@@ -586,6 +586,7 @@ impl Workbench {
             | detached::MOVE_GROUP
             | detached::COPY_GROUP => tab.is_some(),
             detached::RESTORE => !self.window_command_hidden(id),
+            id if halves::handles(id) => self.offers_halves(id),
             "reopenClosed" => self.can_reopen(),
             "debug.stop"
             | "debug.pause"

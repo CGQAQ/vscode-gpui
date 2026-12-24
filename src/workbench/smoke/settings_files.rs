@@ -132,6 +132,7 @@ pub(super) async fn exercise(
         "{after}"
     );
     run(cx, "undo", Value::Null);
+    run(cx, "close", Value::Null);
 
     // The defaults are beside the file.
     let sides = |cx: &mut AsyncApp| {
@@ -145,9 +146,16 @@ pub(super) async fn exercise(
     set(cx, "workbench.settings.openDefaultSettings", json!(true));
     run(cx, "settings", Value::Null);
     draw(cx, "settings-files-defaults");
-    assert_eq!(sides(cx), ["defaultSettings.jsonc", "settings.json"]);
+    let halved = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, _| {
+            assert!(app.half(app.active).is_some());
+        });
+    };
+    assert_eq!(sides(cx), ["settings.json"]);
+    halved(cx);
     run(cx, "settings", Value::Null);
-    assert_eq!(sides(cx), ["defaultSettings.jsonc", "settings.json"]);
+    assert_eq!(sides(cx), ["settings.json"]);
+    halved(cx);
     set(cx, "workbench.settings.openDefaultKeybindings", json!(true));
     run(cx, "keybindings", Value::Null);
     draw(cx, "settings-files-keys");

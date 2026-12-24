@@ -296,6 +296,7 @@ impl Workbench {
         items.retain(|p| !p.owner.is_empty() && seen.insert(p.key.clone()));
         items.sort_by_cached_key(|p| (p.owner.to_lowercase(), p.key.to_lowercase()));
         self.preferences = items;
+        self.outdate_defaults();
         // An extension can bring settings of the whole application.
         if self.profiles.has_own(Part::Settings) {
             self.reload_settings(cx);

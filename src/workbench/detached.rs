@@ -63,7 +63,7 @@ struct Link {
     _source_composition: Subscription,
 }
 
-fn view_id(tab: &Tab) -> Option<u64> {
+pub(super) fn view_id(tab: &Tab) -> Option<u64> {
     match tab {
         Tab::Doc(doc) => Some(doc.view_id),
         Tab::Linked(view) => Some(view.view_id),

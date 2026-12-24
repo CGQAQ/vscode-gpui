@@ -58,11 +58,11 @@ Set `workbench.settings.editor` to `json` to open `settings.json` with Ctrl+, (â
 | Setting | What it does |
 | --- | --- |
 | `workbench.settings.editor` | `ui` opens the page, `json` the file |
-| `workbench.settings.openDefaultSettings` | Shows all default settings beside a file with settings |
-| `workbench.settings.useSplitJSON` | Does the same |
+| `workbench.settings.useSplitJSON` | Shows all default settings beside your own, in the same tab |
+| `workbench.settings.openDefaultSettings` | Does the same |
 | `workbench.settings.openDefaultKeybindings` | Shows all default shortcuts beside `keybindings.json` |
 
-The defaults and the file are in two groups next to each other.
+Your `settings.json`, or that of the workspace, opens on the right and all defaults on the left. Click the defaults and press Ctrl+F, or Cmd+F on macOS, to search them. Shortcuts have a group of their own next to the defaults.
 
 The documents with defaults are read-only. Run the command again to update them after you install an extension.
 

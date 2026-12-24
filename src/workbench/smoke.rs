@@ -582,6 +582,14 @@ pub(crate) fn run(cx: &mut App) {
         let launch = detection_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EDITOR_KIND_PROBE").is_some() {
+        let launch = editor_kind_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_HALVES_PROBE").is_some() {
+        let launch = halves_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {
         let launch = control_letters_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2053,6 +2061,10 @@ mod sites_probe;
 pub(super) use menu_key_probe::keeps as keeps_menu;
 #[path = "smoke/detection.rs"]
 mod detection_probe;
+#[path = "smoke/editor_kind.rs"]
+mod editor_kind_probe;
+#[path = "smoke/halves.rs"]
+mod halves_probe;
 #[path = "smoke/interactive.rs"]
 mod interactive_probe;
 #[path = "smoke/minimap.rs"]
@@ -3068,6 +3080,17 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LANGUAGE_DETECTION_PROBE").is_some() {
         detection_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EDITOR_KIND_PROBE").is_some() {
+        editor_kind_probe::exercise(&view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_HALVES_PROBE").is_some() {
+        let drag = |cx: &mut gpui::AsyncApp, from: [f32; 2], to: [f32; 2]| {
+            drag(cx, from[0], from[1], to[0], to[1]);
+        };
+        halves_probe::exercise(&view, cx, &root, draw, key, click_count, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {

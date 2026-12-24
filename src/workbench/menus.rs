@@ -640,17 +640,19 @@ impl Workbench {
                 )
                 .submenu(
                     "Editor Layout",
-                    NativeMenu::new()
-                        .menu("Split Up", Box::new(Cmd("workbench.action.splitEditorUp")))
-                        .menu("Split Down", Box::new(Cmd("split.down")))
-                        .menu(
-                            "Split Left",
-                            Box::new(Cmd("workbench.action.splitEditorLeft")),
-                        )
-                        .menu(
-                            "Split Right",
-                            Box::new(Cmd("workbench.action.splitEditorRight")),
-                        ),
+                    self.halves_menu(
+                        NativeMenu::new()
+                            .menu("Split Up", Box::new(Cmd("workbench.action.splitEditorUp")))
+                            .menu("Split Down", Box::new(Cmd("split.down")))
+                            .menu(
+                                "Split Left",
+                                Box::new(Cmd("workbench.action.splitEditorLeft")),
+                            )
+                            .menu(
+                                "Split Right",
+                                Box::new(Cmd("workbench.action.splitEditorRight")),
+                            ),
+                    ),
                 );
             if !self.tabs.is_empty() {
                 if self.groups.is_preview(self.active) {

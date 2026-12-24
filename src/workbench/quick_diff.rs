@@ -300,6 +300,34 @@ impl Body {
     }
 }
 
+/// Whether a command works at the cursor of the active editor.
+pub(super) fn acts_on_text(id: &str) -> bool {
+    line_commands::is_command(id)
+        || editor_commands::handles(id)
+        || multi_cursor::is_command(id)
+        || indentation::handles(id)
+        || folding::is_command(id)
+        || matches!(
+            id,
+            "hover"
+                | "definition"
+                | "declaration"
+                | "typeDefinition"
+                | "implementation"
+                | "references"
+                | "renameSymbol"
+                | "codeAction"
+                | "complete"
+                | "signature"
+                | "inline.trigger"
+                | "format"
+                | "formatSelection"
+                | "formatChanges"
+                | "expandSelection"
+                | "shrinkSelection"
+        )
+}
+
 impl Workbench {
     fn quick_pane(&self) -> Option<usize> {
         let quick = self.quick_diff.as_ref()?;
@@ -338,31 +366,7 @@ impl Workbench {
     /// Commands for the text around the comparison must not change it from
     /// inside, where the cursor is somewhere else.
     pub(super) fn quick_diff_refuses(&self, id: &str, w: &Window, cx: &App) -> bool {
-        self.is_in_quick_diff(w, cx)
-            && (line_commands::is_command(id)
-                || editor_commands::handles(id)
-                || multi_cursor::is_command(id)
-                || indentation::handles(id)
-                || folding::is_command(id)
-                || matches!(
-                    id,
-                    "hover"
-                        | "definition"
-                        | "declaration"
-                        | "typeDefinition"
-                        | "implementation"
-                        | "references"
-                        | "renameSymbol"
-                        | "codeAction"
-                        | "complete"
-                        | "signature"
-                        | "inline.trigger"
-                        | "format"
-                        | "formatSelection"
-                        | "formatChanges"
-                        | "expandSelection"
-                        | "shrinkSelection"
-                ))
+        self.is_in_quick_diff(w, cx) && acts_on_text(id)
     }
 
     pub(super) fn quick_diff_context(&self) -> impl Iterator<Item = (&'static str, bool)> {

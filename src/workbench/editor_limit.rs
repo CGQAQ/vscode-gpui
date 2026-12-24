@@ -28,6 +28,7 @@ impl Workbench {
         cx.defer_in(w, move |app, w, cx| {
             if let Some(ix) = app.tabs.iter().position(|tab| tab.tab_id() == id) {
                 app.auto_lock(ix);
+                app.show_defaults_beside(ix, w, cx);
                 app.close_surplus(&id, w, cx);
             }
         });
