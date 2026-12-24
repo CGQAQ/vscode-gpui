@@ -197,7 +197,7 @@ const syntax = await createLanguageSyntax(init.extensions.allExtensions, languag
 const lookup = createLanguageLookup(syntax, ext.ExtHostLanguageFeatures);
 const fileChoice = createFileChoice(join(dataDir, 'state', 'global', 'file-changes.json'));
 builtinCommands.push({ id: resetChoice, title: "File: Reset choice for 'File operation needs preview'" });
-const docs = createDocuments({ fileChoice, comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
+const docs = createDocuments({ fileChoice, trusted: () => trust.service.$requestWorkspaceTrust(), comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
   labels: createResourceLabels({ extensions: init.extensions.allExtensions, storage, log }),
   cellDocument: uri => notebooks.cellDocument(uri), shownCells: id => notebooks.shownCells(id), saveNotebook: uri => saves.$save(uri),
   setCellLanguage: (uri, languageId) => notebooks.setCellLanguage(uri, languageId), extensions: init.extensions.allExtensions,
@@ -206,9 +206,11 @@ const docs = createDocuments({ fileChoice, comments: syntax, lookup, languageSta
   confirm: (...args) => ui.modalMessage(...args),
   setFormatters: values => menus.setFormatters(values),
   updateSetting: settings.service.$updateConfigurationOption,
+  encodingOf: (...args) => encodings.read(...args),
   openLink: (uri, beside, token) => uri.scheme === 'mailto' ? ui.openExternal(uri, encodeURI(uri.toString(true)), true)
     : openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside, clicked: true }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });
+const encodings = workspaceEncodings({ init, docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id) });
 const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.service.$requestWorkspaceTrust() });
@@ -661,7 +663,7 @@ async function execute(id, args = [], current) {
   if (inside) return inside.place ? void send({ type: 'showViews', id: inside.place }) : openView(inside);
   if (id === 'workbench.action.files.save') {
     const editor = custom.focused();
-    return editor?.model ? editor.model.run('save') : docs.save(editor?.path);
+    return editor?.model ? editor.model.run('save') : docs.save(editor?.path, true);
   }
   if (id === 'workbench.action.browser.open' && args[0] && Object.keys(args[0]).length) {
     if (hasTabs) return browsers.open(args[0]);
@@ -827,7 +829,7 @@ const services = {
   MainThreadWorkspace: {
     ...search.methods,
     ...folderChanges.service,
-    ...workspaceEncodings({ init, docs, configuration }),
+    ...encodings.service,
     ...saves,
     ...trust.service,
     ...identity.service,

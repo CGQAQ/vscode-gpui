@@ -57,6 +57,20 @@ test('stable findFiles honors files.exclude, scoped globs, opt-outs and cancella
   await h.stop();
 });
 
+test('findFiles searches a folder outside of the workspace', async t => {
+  const p = project(t);
+  mkdirSync(join(p.dir, 'elsewhere', 'deep'), { recursive: true });
+  for (const name of ['a.js', 'deep/b.js', 'c.txt']) writeFileSync(join(p.dir, 'elsewhere', name), '');
+  const h = await fixture(t, p, async (v, w) => {
+    const base = v.Uri.joinPath(w.workspaceFolders[0].uri, '..', 'elsewhere');
+    const files = async (...args) => (await w.findFiles(...args)).map(u => u.path.slice(base.path.length)).sort();
+    return [await files(new v.RelativePattern(base, '**/*.js')), await files(new v.RelativePattern(base, '**/*'), '**/deep/**')];
+  });
+  h.command('test.run');
+  assert.deepEqual(await h.message(), [['/a.js', '/deep/b.js'], ['/a.js', '/c.txt']]);
+  await h.stop();
+});
+
 test('findFiles2 applies ignore files, exclude globs and case options', async t => {
   const p = project(t);
   for (const name of ['ignored.js', 'other.JS', 'custom.js']) writeFileSync(join(p.root, name), '');

@@ -62,7 +62,7 @@ pub(super) enum Reason {
 }
 
 impl Reason {
-    fn name(self) -> &'static str {
+    pub(super) fn name(self) -> &'static str {
         match self {
             Self::Delay => "afterDelay",
             Self::Blur => "focusChange",

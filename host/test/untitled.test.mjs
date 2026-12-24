@@ -152,7 +152,7 @@ test('named drafts refuse occupied paths, preserve encoding and never write with
   assert.equal(doc.dirty, true);
   const { open } = await show(h);
   assert.equal(open.title, 'future.js');
-  assert.deepEqual(open.draft, { associated: true, encoding: 'utf16be' });
+  assert.deepEqual(open.draft, { associated: true, encoding: 'utf16be', path: open.uri.startsWith('untitled:') && name });
   assert.equal(existsSync(name), false);
   await h.stop();
 });

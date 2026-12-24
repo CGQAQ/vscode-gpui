@@ -208,6 +208,7 @@ impl Workbench {
             || (crumbs::handles(id) && !self.offers_crumbs(id))
             || !self.snippets_available(id)
             || id.starts_with("workbench.statusBar.")
+            || id.starts_with("workbench.banner.")
             || (self.trust.off && matches!(id, trust::MANAGE | settings::filtered::TRUST))
             || keys::list_only(id)
             || action_list::handles(id)

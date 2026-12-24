@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.558.0
+
+**Extensions can change all files, as in VS Code**: a `WorkspaceEdit` now creates, moves, replaces and deletes whole folders, files outside of the workspace and files in file systems of extensions, together with edits of texts and notebooks. The order, the events and the errors are those of VS Code. Editors go along with a moved file and keep unsaved text and undo steps.
+
+**Change of behavior, fewer questions**: an edit of an extension that deletes or replaces files no longer asks if they go to the Recycle Bin or the Trash. You can undo it in the Explorer. Code GPUI still asks before anything gets lost: for files with unsaved changes, for a deletion without the Recycle Bin, for files in file systems of extensions, and if the extension wants a question. In Restricted Mode nothing changes.
+
+**`workspace.fs` copies, moves and deletes folders** and works everywhere on the disk, for example from the folder of the extension. What it replaces, and what it deletes with `useTrash`, goes to the Recycle Bin or the Trash.
+
+**Files in file systems of extensions** open in the encoding that the extension asks for, run code actions, formatting and `onWillSaveTextDocument` when you save, and follow the extension's own spelling of names.
+
+**A new text with a path**, such as `untitled:/folder/a.txt`, is saved there without a question if nothing has this name.
+
+**More like VS Code**: several content providers for one scheme are asked in turn, positions outside of a text move to its nearest end, `findFiles` searches folders outside of the workspace, and the command **Save** writes a file of an extension even without changes.
+
+**The tests that VS Code has for its extension API** run in Code GPUI with `node scripts/api-tests.mjs`. 245 pass, 58 fail, and a list says why.
+
 ## 0.557.0
 
 **Old versions follow a file that another program renames or moves**, such as Git, a terminal or a file manager. Its entries in the Timeline and in Local History go with it, as long as it is certain which file it is now: the same file for the system, or the only new file with exactly the text of the last entry. If two files could be the one, the entries stay where they are.

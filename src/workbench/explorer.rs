@@ -3,6 +3,7 @@
 use super::*;
 use anyhow::{Context as _, Result, anyhow, ensure};
 use workspace::{operations, transfer};
+pub(super) mod by_extension;
 mod deletion;
 mod find;
 pub(super) mod naming;
@@ -880,6 +881,11 @@ impl Workbench {
                 "a terminal"
             }
         );
+        self.check_tabs(path, delete)
+    }
+
+    /// Only texts can go along with a file.
+    fn check_tabs(&self, path: &Path, delete: bool) -> Result<()> {
         for tab in &self.tabs {
             if entry_path(tab).is_some_and(|p| p.starts_with(path)) {
                 let text = matches!(tab, Tab::Doc(_));

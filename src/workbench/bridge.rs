@@ -535,6 +535,23 @@ impl Workbench {
             Event::VirtualDocument(event) => self.virtual_document(*event, window, cx),
             Event::VirtualLabels { labels } => self.virtual_labels(labels, window, cx),
             Event::Playground { texts } => self.pieces_known(texts, cx),
+            Event::VirtualEncoding { request_id, uri, model, encoding } => {
+                let draft = self.tabs.iter_mut().find_map(|tab| match tab {
+                    Tab::Virtual(doc) if doc.uri == uri && doc.model == model => doc.draft.as_mut(),
+                    _ => None,
+                });
+                let ok = draft.is_some();
+                if let Some(draft) = draft {
+                    draft.encoding = encoding;
+                    cx.notify();
+                }
+                self.reply(request_id, ok, Value::Null);
+            }
+            Event::VirtualMove { request_id, uri, model, version, to, language_id, writable } => {
+                let to = to.map(|label| (label, language_id, writable));
+                let ok = self.virtual_move((&uri, model, version), to, window, cx);
+                self.reply(request_id, ok, Value::Null);
+            }
             Event::VirtualSaveRequest {request_id, uri, model, version} => {
                 if let Some(i) = self.tabs.iter().position(|tab| matches!(tab, Tab::Virtual(doc)
                     if doc.uri == uri && doc.model == model && doc.version == version && doc.writable)) {
@@ -542,6 +559,14 @@ impl Workbench {
                 } else {
                     self.reply(request_id, false, Value::Null);
                 }
+            }
+            Event::VirtualPrepared { request_id, uri, session, version } => {
+                let doc = self.tabs.iter_mut().find_map(|tab| match tab {
+                    Tab::Virtual(doc) if doc.uri == uri => Some(doc),
+                    _ => None,
+                });
+                let ok = doc.is_some_and(|doc| doc.prepared(session, version, cx));
+                self.reply(request_id, ok, Value::Null);
             }
             Event::VirtualWritten {uri, model, version, session, error} => {
                 if let Some(ix) = self.tabs.iter().position(|tab| matches!(tab, Tab::Virtual(doc)
@@ -1111,6 +1136,12 @@ impl Workbench {
             Event::FileOperationReview {session} => self.explorer.review(session),
             Event::FileOperationReady {session,changes,error} => {
                 self.finish_file_operation(session, changes, error, window, cx)?;
+            }
+            Event::MoveFile { request_id, path, new_path } => {
+                self.move_for_extension(request_id, &path, &new_path, window, cx);
+            }
+            Event::DiscardFile { request_id, path, trash } => {
+                self.discard_for_extension(request_id, path, trash, window, cx);
             }
             Event::ResourceEdit { request_id, title, snapshots, operations, changes } => {
                 let result = self.titled(title, |app| {

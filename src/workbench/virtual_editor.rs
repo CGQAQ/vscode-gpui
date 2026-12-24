@@ -125,6 +125,19 @@ impl ProviderTab {
     pub(super) fn saving(&self) -> bool {
         self.pending.is_some()
     }
+    /// The save in progress writes this version instead.
+    pub(super) fn prepared(&mut self, session: u64, version: u64, cx: &gpui::App) -> bool {
+        let current = self.version == version && self.editor.read(cx).value() == self.text;
+        let (text, crlf) = (self.text.clone(), self.crlf);
+        match &mut self.pending {
+            Some(job) if job.session == session && current => {
+                (job.version, job.text, job.crlf) = (version, text, crlf);
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn pending_write(&self, session: u64, version: u64) -> bool {
         self.pending
             .as_ref()
@@ -217,6 +230,57 @@ impl Workbench {
             self.title(window);
             cx.notify();
         }
+    }
+
+    /// The file has another address, or is gone if there is none.
+    pub(super) fn virtual_move(
+        &mut self,
+        (uri, model, version): (&str, u64, u64),
+        to: Option<(host::VirtualLabel, String, bool)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let taken = to
+            .as_ref()
+            .is_some_and(|(label, ..)| self.virtual_editor(&label.uri).is_some());
+        let found = self
+            .tabs
+            .iter_mut()
+            .enumerate()
+            .find_map(|(ix, tab)| match tab {
+                Tab::Virtual(doc)
+                    if doc.uri == uri && doc.model == model && doc.version == version =>
+                {
+                    (!taken && !doc.saving()).then_some((ix, doc))
+                }
+                _ => None,
+            });
+        let Some((ix, doc)) = found else {
+            return false;
+        };
+        let Some((label, language, writable)) = to else {
+            doc.save_point(doc.text.clone(), doc.crlf);
+            let id = self.tabs[ix].tab_id();
+            return self.close_tabs(&[id], true, w, cx);
+        };
+        doc.address = Some(label.uri.clone().into());
+        doc.uri = label.uri;
+        doc.model = label.model;
+        doc.version = 1;
+        doc.title = label.title;
+        doc.resource_label = label.resource_label;
+        doc.description = label.description;
+        doc.writable = writable;
+        let changed = doc.language != language;
+        (doc.editor).update(cx, |state, cx| state.set_readonly(!writable, cx));
+        if changed {
+            self.set_mode(ix, language, false, cx);
+        }
+        self.sync_diagnostics(cx);
+        self.sync_tabs();
+        self.title(w);
+        cx.notify();
+        true
     }
 
     pub(super) fn virtual_document(
@@ -554,8 +618,9 @@ impl Workbench {
             return;
         };
         doc.delay = None;
-        if doc.draft.is_some() {
+        if let Some(draft) = &doc.draft {
             let target = host::SaveTarget::Virtual {
+                path: draft.path.clone(),
                 uri: doc.uri.clone(),
                 version: doc.version,
                 model: doc.model,
@@ -574,7 +639,9 @@ impl Workbench {
             && !doc.saving()
             && doc.editor.read(cx).value() == doc.text
             && self.host.is_some();
-        if !ready || !doc.dirty() {
+        // The command writes a file even if nothing changed.
+        let asked = matches!(reason, Reason::Manual | Reason::Extension(_));
+        if !ready || (!asked && !doc.dirty()) {
             if let Reason::Extension(id) = reason {
                 self.reply(id, ready, Value::Null);
             }
@@ -592,7 +659,7 @@ impl Workbench {
                 .await;
             let _ = this.update_here(cx, |app, w, cx| {
                 if let Some(i) = app.tabs.iter().position(
-                    |tab| matches!(tab,Tab::Virtual(d) if d.pending_write(session,version)),
+                    |tab| matches!(tab, Tab::Virtual(d) if d.pending.as_ref().is_some_and(|job| job.session == session)),
                 ) {
                     app.virtual_written(
                         i,
@@ -611,7 +678,8 @@ impl Workbench {
             crlf: doc.crlf,
             _timeout: timeout,
         });
-        let event = json!({"type":"virtualWrite","uri":doc.uri,"model":doc.model,"version":version,"session":session});
+        let wanted = (reason != Reason::Raw).then(|| reason.name());
+        let event = json!({"type":"virtualWrite","uri":doc.uri,"model":doc.model,"version":version,"session":session,"reason":wanted});
         self.send(event);
         cx.notify();
     }

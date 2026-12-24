@@ -1,43 +1,40 @@
 import { FilePermission, FileSystemProviderCapabilities as Capabilities } from 'vs/platform/files/common/files.js';
 import { VSBuffer } from 'vs/base/common/buffer.js';
-import { decodeText } from './text-encoding.mjs';
+import { detectEncodingByBOMFromBuffer, toNodeEncoding } from 'vs/workbench/services/textfile/common/encoding.js';
+import { importAMDNodeModule } from './codec-loader.mjs';
+import { decodeText, evenLines, openEncoding } from './text-encoding.mjs';
 
 const limit = 16 * 1024 * 1024;
 const checkSize = bytes => {
   if (bytes.byteLength > limit) throw new Error('Provider file exceeds 16 MiB');
 };
 
-// The proposed fsChunks capability permits short reads and writes. Bound
-// both the wire buffers and the number of retries from a broken provider.
+// The proposed fsChunks capability permits short reads. Bound both the wire
+// buffers and the number of retries from a broken provider.
 const chunkSize = 64 * 1024;
 const maxChunks = 4096;
 
-export async function writeProviderFile(call, caps, uri, stat, bytes) {
-  // open({create:true}) cannot express overwrite:false or create:false.
-  // Use descriptors only for large new files that may also be overwritten.
-  // Existing targets and editor saves retain their single-write semantics.
-  if (stat || bytes.byteLength <= chunkSize || bytes.byteLength > limit ||
-      !(caps & Capabilities.FileOpenReadWriteClose)) {
-    return call('$writeFile', uri, bytes, { create: true, overwrite: true });
-  }
-  const fd = await call('$open', uri, { create: true });
-  try {
-    let pos = 0;
-    for (let n = 0; pos < bytes.byteLength; n++) {
-      if (n >= maxChunks) throw new Error('Too many partial provider writes');
-      const data = bytes.slice(pos, pos + chunkSize);
-      const written = await call('$write', fd, pos, data);
-      if (!Number.isSafeInteger(written) || written <= 0 || written > data.byteLength) {
-        throw new Error('Invalid byte count from provider write');
-      }
-      pos += written;
-    }
-  } finally {
-    await call('$close', fd);
-  }
+const codecs = () => importAMDNodeModule('@vscode/iconv-lite-umd');
+const marked = encoding => encoding === 'utf8bom' || encoding.startsWith('utf16');
+
+async function decode(bytes, encoding) {
+  if (openEncoding(encoding)) return decodeText(bytes, encoding, encoding).text;
+  const text = (await codecs()).decode(bytes, toNodeEncoding(encoding));
+  if (text.includes('\0')) throw new Error('Binary file');
+  return text;
 }
 
-export function providerFiles(ext) {
+async function encode(text, encoding) {
+  if (encoding === 'utf8' || marked(encoding)) {
+    const bytes = Buffer.from((marked(encoding) ? '\uFEFF' : '') + text, encoding.startsWith('utf16') ? 'utf16le' : 'utf8');
+    return encoding === 'utf16be' ? bytes.swap16() : bytes;
+  }
+  const codec = await codecs(), id = toNodeEncoding(encoding), bytes = codec.encode(text, id);
+  if (codec.decode(bytes, id) !== text) throw new Error('The encoding ' + encoding + ' does not have all characters of this text.');
+  return bytes;
+}
+
+export function providerFiles(ext, encodingOf) {
   const capabilities = new Map();
   const api = ext.ExtHostFileSystem;
   async function writable(handle, uri) {
@@ -70,22 +67,19 @@ export function providerFiles(ext) {
     }
   }
 
-  async function load(handle, uri) {
+  async function load(handle, uri, requested) {
     const canWrite = await writable(handle, uri);
     const data = await read(handle, uri);
     // Keep a private snapshot. Some in-memory providers reuse their buffers.
     const original = Buffer.from(data.buffer);
-    const { text, encoding } = decodeText(original);
-    const bom = encoding || original.subarray(0, 3).equals(Buffer.from([0xef, 0xbb, 0xbf]));
-    return { handle, original, text, crlf: text.includes('\r\n'), encoding: encoding ?? (bom ? 'utf8bom' : 'utf8'), writable: canWrite };
+    const encoding = await encodingOf(uri, requested, detectEncodingByBOMFromBuffer(VSBuffer.wrap(original), original.length) ?? undefined);
+    return { handle, original, requested, encoding, writable: canWrite, ...evenLines(await decode(original, encoding)) };
   }
 
   async function write(doc, current) {
     const { file, uri, text, crlf } = doc;
     if (!file?.writable || !(await writable(file.handle, uri))) throw new Error('Provider file is read-only.');
-    const utf16 = file.encoding.startsWith('utf16');
-    const bytes = Buffer.from((file.encoding === 'utf8' ? '' : '\uFEFF') + text, utf16 ? 'utf16le' : 'utf8');
-    if (file.encoding === 'utf16be') bytes.swap16();
+    const bytes = await encode(text, file.encoding);
     checkSize(bytes);
     const disk = await read(file.handle, uri);
     if (!file.original.equals(disk.buffer)) {

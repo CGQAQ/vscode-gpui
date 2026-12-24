@@ -42,7 +42,7 @@ export function saveActions(setting, manual) {
 }
 
 export function createSavePipeline({
-  ext, docs, providers, activate, configuration, actionProviders, applyEdits, execute, formatting, request, send, report,
+  ext, texts, providers, activate, configuration, actionProviders, applyEdits, execute, formatting, request, send, report,
 }) {
   const features = ext.ExtHostLanguageFeatures;
   const pending = new Map();
@@ -107,7 +107,7 @@ export function createSavePipeline({
       }
       // The editor knows its cursors and can do this without an extension
       // host. It removed trailing whitespace before asking for this save.
-      if (['files.insertFinalNewline', 'files.trimFinalNewlines'].some(key => settings.getValue(key) === true)) {
+      if (isFile(path) && ['files.insertFinalNewline', 'files.trimFinalNewlines'].some(key => settings.getValue(key) === true)) {
         state.current();
         const { ok, value } = await request({ type: 'tidySave', session: state.session, path }, state.token);
         state.tidied(ok && value);
@@ -118,15 +118,16 @@ export function createSavePipeline({
     });
   }
 
-  async function prepare({ path, version, session, reason }) {
+  /** Lets extensions change a text before it is saved. Returns its version then. */
+  async function join({ path, version, session, reason }) {
     pending.get(path)?.cancel();
     const source = new CancellationTokenSource();
     const { promise, reject } = Promise.withResolvers();
-    let expected = docs.get(path);
+    let expected = texts.get(path);
     const state = {
       session, token: source.token,
       current() {
-        const doc = docs.get(path);
+        const doc = texts.get(path);
         if (pending.get(path) !== state || source.token.isCancellationRequested || !doc || doc.version !== version ||
             doc.text !== expected?.text || doc.languageId !== expected.languageId) {
           throw new Error('Document changed during save');
@@ -134,7 +135,7 @@ export function createSavePipeline({
         return doc;
       },
       edited(text, crlf) {
-        const doc = docs.get(path);
+        const doc = texts.get(path);
         if (!doc || doc.text !== text || (crlf !== undefined && doc.crlf !== crlf)
           || doc.version <= version || doc.languageId !== expected.languageId) {
           throw new Error('Document changed during save');
@@ -143,7 +144,7 @@ export function createSavePipeline({
         version = doc.version;
       },
       tidied(next) {
-        const doc = docs.get(path);
+        const doc = texts.get(path);
         if (!Number.isInteger(next) || next < version || doc?.version !== next || doc.languageId !== expected.languageId) {
           throw new Error('Document changed during save');
         }
@@ -158,26 +159,34 @@ export function createSavePipeline({
     pending.set(path, state);
     running.set(session, state);
     const timer = setTimeout(() => state.cancel('Save participants timed out'), 8000);
-    const reply = { type: 'preparedSave', session, path };
     try {
       if (!reasons.has(reason)) throw new Error('Unknown save reason');
       await Promise.race([participate(state, reasons.get(reason)), promise]);
       state.current();
-    } catch (error) {
-      reply.error = error?.message || 'Could not prepare save';
+      return version;
     } finally {
       clearTimeout(timer);
       if (pending.get(path) === state) pending.delete(path);
       if (running.get(session) === state) running.delete(session);
       source.dispose(true);
-      send({ ...reply, version });
     }
+  }
+
+  async function prepare(event) {
+    const { path, session, version } = event;
+    const reply = { type: 'preparedSave', session, path, version };
+    try {
+      reply.version = await join(event);
+    } catch (error) {
+      reply.error = error?.message || 'Could not prepare save';
+    }
+    send(reply);
   }
 
   // A delayed save skips code actions, because the user may still be typing.
   // They can run once the user has left the editor instead.
   async function focusLost(path) {
-    const doc = docs.get(path);
+    const doc = texts.get(path);
     if (!doc || !isFile(path) || pending.has(path)) return;
     const settings = documentSettings(configuration, doc);
     const setting = settings.getValue('editor.codeActionsOnSave');
@@ -186,7 +195,7 @@ export function createSavePipeline({
     const source = new CancellationTokenSource();
     const gone = new Error('The document was closed or is being saved');
     const current = () => {
-      const open = docs.get(path);
+      const open = texts.get(path);
       if (!open || pending.has(path)) throw gone;
       return open;
     };
@@ -199,7 +208,7 @@ export function createSavePipeline({
   }
 
   return {
-    runActions, prepare, focusLost: path => { focusLost(path); }, participant: () => scope.getStore(),
+    runActions, prepare, join, focusLost: path => { focusLost(path); }, participant: () => scope.getStore(),
     cancel({ path, session }) {
       const state = pending.get(path);
       if (state && (session === undefined || state.session === session)) state.cancel();

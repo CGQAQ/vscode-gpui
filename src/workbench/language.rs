@@ -351,7 +351,7 @@ impl Workbench {
         discarded: Vec<workspace::resource::Backup>,
         cx: &mut Context<Self>,
     ) {
-        for event in events {
+        for event in explorer::by_extension::grouped(events) {
             self.send(event);
         }
         let trash = self.settings.get("files.enableTrash", "") != false;

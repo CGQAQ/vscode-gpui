@@ -12,7 +12,7 @@ pub(super) struct Deletion {
     pub items: Vec<Doomed>,
     pub trash: bool,
     /// Unsaved text that the user agreed to lose, with the path of its file.
-    lost: Vec<(PathBuf, gpui::SharedString)>,
+    pub lost: Vec<(PathBuf, gpui::SharedString)>,
 }
 
 const NAMES: usize = 10;
@@ -49,8 +49,8 @@ fn outermost(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 pub(super) struct Question {
-    title: String,
-    detail: String,
+    pub title: String,
+    pub detail: String,
     /// Offers to stop asking.
     optional: bool,
 }
@@ -178,7 +178,11 @@ impl Workbench {
         Ok(Deletion { items, trash, lost })
     }
 
-    fn unsaved_below(&self, path: &Path, cx: &gpui::App) -> Vec<(PathBuf, gpui::SharedString)> {
+    pub(super) fn unsaved_below(
+        &self,
+        path: &Path,
+        cx: &gpui::App,
+    ) -> Vec<(PathBuf, gpui::SharedString)> {
         self.tabs
             .iter()
             .filter_map(|tab| match tab {
@@ -227,7 +231,7 @@ impl Workbench {
         None
     }
 
-    fn deletion_question(&self, plan: &Deletion) -> Option<Question> {
+    pub(super) fn deletion_question(&self, plan: &Deletion) -> Option<Question> {
         let items = &plan.items;
         let what = described(items);
         if let Some(question) = self.loss_question(plan) {
@@ -288,8 +292,12 @@ impl Workbench {
                 name(&item.path)
             );
         }
-        // Typing goes on while extensions answer. Only the text that the
-        // question was about may be lost.
+        self.check_lost(plan)
+    }
+
+    /// Typing goes on while extensions answer. Only the text that the
+    /// question was about may be lost.
+    pub(super) fn check_lost(&self, plan: &Deletion) -> Result<()> {
         for tab in &self.tabs {
             if let Tab::Doc(doc) = tab
                 && doc.dirty()
@@ -458,6 +466,26 @@ impl Workbench {
             .cloned()
     }
 
+    pub(super) fn ask_without_bin(
+        &self,
+        left: &[Doomed],
+        error: &anyhow::Error,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> impl Future<Output = bool> + use<> {
+        let answer = w.ask(
+            PromptLevel::Warning,
+            &format!(
+                "{} could not go to the {BIN}. Delete permanently instead?",
+                described(left)
+            ),
+            Some(&format!("{error:#}\nThis skips the {BIN}.")),
+            &["Delete Permanently", "Cancel"],
+            cx,
+        );
+        async { matches!(answer.await, Ok(0)) }
+    }
+
     fn deletion_failed(
         &mut self,
         left: Vec<Doomed>,
@@ -471,18 +499,9 @@ impl Workbench {
         if !trash {
             return self.message("error", format!("{error:#}"), cx);
         }
-        let prompt = w.ask(
-            PromptLevel::Warning,
-            &format!(
-                "{} could not go to the {BIN}. Delete permanently instead?",
-                described(&left)
-            ),
-            Some(&format!("{error:#}\nThis skips the {BIN}.")),
-            &["Delete Permanently", "Cancel"],
-            cx,
-        );
+        let prompt = self.ask_without_bin(&left, &error, w, cx);
         cx.spawn_in(w, async move |this, cx| {
-            let yes = matches!(prompt.await, Ok(0));
+            let yes = prompt.await;
             let _ = this.update_here(cx, |app, w, cx| {
                 if !yes {
                     return app.explorer.history.put_back(origin);

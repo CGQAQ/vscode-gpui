@@ -153,11 +153,13 @@ test('TextEditor.insertSnippet resolves selection variables per range and keeps 
   await h.stop();
 });
 
-test('a direct snippet cannot split an emoji or insert outside the file', async t => {
-  const { h } = await setup(t, '😀');
-  for (const where of [[0, 1], [0, 3], [1, 0]]) {
-    h.send({ type: 'command', id: 'test.insertTemplate', args: ['new', [where]] });
-    assert.match(await h.message(), /Invalid UTF-16 edit position/);
+test('a snippet does not split an emoji, and a place after the text is its end', async t => {
+  const { h, insert } = await setup(t, '😀');
+  for (const [where, expected] of [[[0, 1], 'new😀'], [[0, 3], '😀new'], [[1, 0], '😀new']]) {
+    const edit = await insert('new', [where]);
+    assert.equal(edit.text, expected);
+    h.result(edit, undefined, false);
+    assert.equal(await h.message(), false);
   }
   await h.stop();
 });

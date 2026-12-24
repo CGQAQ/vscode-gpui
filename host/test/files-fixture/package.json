@@ -1,0 +1,9 @@
+{
+  "name": "files",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onCommand:test.files", "onFileSystem:mem"],
+  "contributes": { "commands": [{ "command": "test.files", "title": "Files" }] }
+}

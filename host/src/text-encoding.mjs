@@ -20,6 +20,17 @@ export function matchesEncoding(requested, actual) {
     || (requested === 'utf8bom' && actual === 'utf8');
 }
 
+/** The line ends that most lines have. As in VS Code, all lines then get them. */
+export function evenLines(text, usual = false) {
+  let ends = 0, returns = 0;
+  for (const [end] of text.matchAll(/\r\n|\r|\n/g)) {
+    ends++;
+    if (end[0] === '\r') returns++;
+  }
+  const crlf = ends ? returns > ends / 2 : usual;
+  return { crlf, text: text.replace(/\r\n|\r|\n/g, crlf ? '\r\n' : '\n') };
+}
+
 const labels = {
   utf8: 'utf-8', utf8bom: 'utf-8', utf16le: 'utf-16le', utf16be: 'utf-16be',
   macroman: 'macintosh', koi8r: 'koi8-r', koi8u: 'koi8-u', big5hkscs: 'big5',

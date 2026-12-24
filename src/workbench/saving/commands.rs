@@ -16,6 +16,7 @@ impl Tab {
                 uri: doc.uri.clone(),
                 model: doc.model,
                 version: doc.version,
+                path: None,
             }),
             Self::Notebook(book) if book.path.is_none() => Some(SaveTarget::Notebook {
                 path: None,

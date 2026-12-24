@@ -486,6 +486,8 @@ pub struct DraftHistory {
 pub struct Untitled {
     pub encoding: String,
     pub associated: bool,
+    /// Where the first save goes.
+    pub path: Option<PathBuf>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1538,6 +1540,8 @@ pub enum SaveTarget {
         uri: String,
         model: u64,
         version: u64,
+        /// Nobody has to choose a place that is free.
+        path: Option<PathBuf>,
     },
     Notebook {
         path: Option<PathBuf>,
@@ -1662,10 +1666,36 @@ pub enum Event {
     Playground {
         texts: Vec<PlaygroundText>,
     },
+    /// The first save of a new text uses it.
+    VirtualEncoding {
+        request_id: u64,
+        uri: String,
+        model: u64,
+        encoding: String,
+    },
+    /// Without `to` the file is gone.
+    VirtualMove {
+        request_id: u64,
+        uri: String,
+        model: u64,
+        version: u64,
+        to: Option<VirtualLabel>,
+        #[serde(default)]
+        language_id: String,
+        #[serde(default)]
+        writable: bool,
+    },
     VirtualSaveRequest {
         request_id: u64,
         uri: String,
         model: u64,
+        version: u64,
+    },
+    /// Extensions have changed the text that is about to be written.
+    VirtualPrepared {
+        request_id: u64,
+        uri: String,
+        session: u64,
         version: u64,
     },
     VirtualWritten {
@@ -1945,6 +1975,16 @@ pub enum Event {
         session: u64,
         changes: Option<Vec<Change>>,
         error: Option<String>,
+    },
+    MoveFile {
+        request_id: u64,
+        path: PathBuf,
+        new_path: PathBuf,
+    },
+    DiscardFile {
+        request_id: u64,
+        path: PathBuf,
+        trash: bool,
     },
     ResourceEdit {
         request_id: u64,

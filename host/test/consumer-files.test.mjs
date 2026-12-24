@@ -45,7 +45,6 @@ async function fixture(t, ...schemes) {
       const provider = {
         onDidChangeFile: emitter.event, watch() {},
         stat(uri) {
-          if (scheme === 'retired' && uri.path === '/one') registration.dispose();
           const entry = read(uri);
           return { type: entry ? FileType.File : FileType.Directory, ctime: 1, mtime: 2, size: entry?.length ?? 0,
             permissions: uri.path === '/locked' ? FilePermission.Readonly : undefined };
@@ -99,7 +98,7 @@ test('lazy filesystem providers serve stat, listings, bytes, recursive mkdir, wr
 });
 
 test('provider transfer uses one handle, preserves targets on error and supports byte-copy fallback', async t => {
-  const { h, run } = await fixture(t, 'move', 'clone', 'basic', 'retired');
+  const { h, run } = await fixture(t, 'move', 'clone', 'basic');
   assert.equal(await run('rename', 'move:/one', 'move:/folder/destination'), true);
   assert.deepEqual(await run('readFile', 'move:/folder/destination'), [0, 1, 255]);
   assert.equal(await run('readFile', 'move:/one'), 'FileNotFound');
@@ -112,52 +111,60 @@ test('provider transfer uses one handle, preserves targets on error and supports
   assert.deepEqual(await run('readFile', 'clone:/two'), [2]);
   assert.equal(await run('copy', 'basic:/one', 'basic:/two', { overwrite: true }), true);
   assert.deepEqual(await run('readFile', 'basic:/two'), [0, 1, 255]);
-  assert.equal(await run('rename', 'retired:/one', 'retired:/dest'), 'Unavailable');
   await h.stop();
 });
 
-test('provider mutations respect read-only registration, file permissions, Trash and scheme boundaries', async t => {
+test('provider mutations respect read-only registration, file permissions, Trash and files that are there', async t => {
   const { h, p, run } = await fixture(t, 'readonly', 'locked');
   for (const args of [['writeFile', 'readonly:/one', [4]], ['createDirectory', 'readonly:/new'], ['delete', 'readonly:/one'],
     ['rename', 'readonly:/one', 'readonly:/new'], ['copy', 'readonly:/one', 'readonly:/new'],
-    ['rename', 'locked:/locked', 'locked:/new'], ['copy', 'locked:/one', 'locked:/locked', { overwrite: true }],
-    ['rename', 'locked:/one', 'locked:relative'], ['copy', 'locked:/one', 'locked:/folder/../two', { overwrite: true }],
-    ['rename', 'locked://first/one', 'locked://second/new'], ['copy', 'locked:/one', fileUri(p.path), { overwrite: true }],
-    ['rename', fileUri(p.path), 'locked:/one'], ['copy', 'locked:/one', 'readonly:/new']]) {
+    ['copy', 'locked:/one', 'locked:/locked', { overwrite: true }], ['copy', 'locked:/one', 'readonly:/new']]) {
     assert.equal(await run(...args), 'NoPermissions', JSON.stringify(args));
   }
-  assert.equal(await run('delete', 'locked:/one', { useTrash: true }), 'Unavailable');
-  assert.equal(await run('delete', 'locked:/one', { useTrash: 'true' }), 'Unavailable');
+  assert.equal(await run('rename', fileUri(p.path), 'locked:/one'), 'FileExists');
+  assert.equal(await run('copy', 'locked:/one', fileUri(p.path)), 'FileExists');
+  assert.equal(await run('delete', 'locked:/one', { useTrash: true }), 'Unknown');
+  assert.equal(await run('delete', 'locked:/one', { useTrash: 'true' }), 'Unknown');
   assert.deepEqual(await run('readFile', 'locked:/one'), [0, 1, 255]);
   assert.deepEqual(await run('readFile', 'readonly:/one'), [0, 1, 255]);
   assert.equal(readFileSync(p.path, 'utf8'), 'source');
   await h.stop();
 });
 
-test('local copy and rename wait on the checked resource transaction and preserve dirty source contents', async t => {
+test('files go from one file system to another', async t => {
+  const { h, p, run } = await fixture(t, 'here', 'there');
+  assert.equal(await run('copy', 'here:/one', 'there:/folder/new'), true);
+  assert.deepEqual(await run('readFile', 'there:/folder/new'), [0, 1, 255]);
+  assert.equal(await run('rename', 'here:/two', 'there:/one', { overwrite: true }), true);
+  assert.deepEqual([await run('readFile', 'here:/two'), await run('readFile', 'there:/one')], ['FileNotFound', [2]]);
+  const file = join(p.root, 'new', 'file');
+  assert.equal(await run('copy', 'here:/one', fileUri(file)), true);
+  assert.deepEqual([...readFileSync(file)], [0, 1, 255]);
+  await h.stop();
+});
+
+test('local copies come from the disk, and the window moves and deletes files', async t => {
   const { h, p, send, run } = await fixture(t);
   const from = fileUri(p.path), to = join(p.root, 'copy.js');
   h.send({ type: 'document', path: p.path, text: 'unsaved', languageId: 'javascript', version: 4, dirty: true, active: true });
   send('copy', from, fileUri(to));
-  const copy = await h.next('resourceEdit');
-  assert.deepEqual(copy.operations, [{ operation: 'create', path: to, contents: Buffer.from('source').toString('base64') }]);
-  assert.deepEqual(copy.snapshots.map(s => [s.path, s.version]), [[p.path, 4], [to, undefined]]);
-  assert.match(copy.snapshots[0].digest, /^[0-9a-f]{64}$/);
-  h.result(copy, null);
   assert.equal(await h.message(), true);
-  send('rename', from, fileUri(to));
-  const move = await h.next('resourceEdit');
-  assert.deepEqual(move.operations, [{ operation: 'rename', path: p.path, newPath: to }]);
-  h.result(move, null, false);
+  assert.equal(readFileSync(to, 'utf8'), 'source');
+  const other = join(p.root, 'other.js');
+  send('rename', from, fileUri(other));
+  const move = await h.next('moveFile');
+  assert.deepEqual([move.path, move.newPath], [p.path, other]);
+  h.result(move, 'No.', false);
   assert.equal(await h.message(), 'NoPermissions');
-  assert.equal(await run('delete', from, { useTrash: true }), 'NoPermissions');
-  assert.equal(await run('rename', fileUri(to), from), 'FileNotFound');
-  assert.equal(await run('copy', from, fileUri(join(p.dir, 'outside'))), 'NoPermissions');
+  assert.equal(await run('rename', from, fileUri(to)), 'FileExists');
+  assert.equal(await run('rename', fileUri(other), fileUri(join(p.root, 'new.js'))), 'FileNotFound');
+  assert.equal(await run('copy', from, fileUri(join(p.dir, 'outside'))), true);
+  assert.equal(readFileSync(join(p.dir, 'outside'), 'utf8'), 'source');
   assert.equal(readFileSync(p.path, 'utf8'), 'source');
   await h.stop();
 });
 
-test('Trash and overwrite require confirmation before any disk mutation', async t => {
+test('what is deleted or replaced goes to the Recycle Bin first', async t => {
   const { h, p, run, send } = await fixture(t);
   const source = fileUri(p.path), target = join(p.root, 'keep.js');
   writeFileSync(target, 'keep');
@@ -165,18 +172,11 @@ test('Trash and overwrite require confirmation before any disk mutation', async 
   for (const args of [['copy', source, fileUri(target), { overwrite: true }],
     ['rename', source, fileUri(target), { overwrite: true }], ['delete', source, { useTrash: true }]]) {
     send(...args);
-    const prompt = await h.next('pick');
-    assert.equal(prompt.title, 'Confirm Workspace Edit');
-    h.result(prompt, 0);
+    const request = await h.next('discardFile');
+    assert.deepEqual([request.path, request.trash], [args[0] === 'delete' ? p.path : target, true]);
+    h.result(request, 'Canceled', false);
     assert.equal(await h.message(), 'NoPermissions');
-    assert.ok(!h.pendingTypes().includes('resourceEdit'));
   }
-  send('delete', source, { useTrash: true });
-  h.result(await h.next('pick'), 1);
-  const request = await h.next('resourceEdit');
-  assert.deepEqual(request.operations, [{ operation: 'delete', path: p.path, replaced: false }]);
-  h.result(request, null);
-  assert.equal(await h.message(), true);
   assert.equal(readFileSync(p.path, 'utf8'), 'source');
   assert.equal(readFileSync(target, 'utf8'), 'keep');
   await h.stop();

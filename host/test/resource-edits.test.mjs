@@ -49,33 +49,39 @@ test('folder renames carry staged child edits and snapshot late edits under the 
   assert.deepEqual(request.snapshots.filter(s => s.digest).map(s => s.path), [join(src, 'a.txt'), join(src, 'b.txt')]);
   h.result(request, null, false);
   assert.equal((await h.message()).resourceEdit, false);
-  for (const mode of ['replaceFolder', 'deleteFolder']) {
-    run(mode);
-    assert.equal((await h.message()).resourceEdit, false);
-  }
+  // A folder goes as a whole, which the window does.
+  run('deleteFolder');
+  const whole = await h.next('discardFile');
+  assert.deepEqual([whole.path, whole.trash], [src, true]);
+  h.result(whole, 'Canceled', false);
+  assert.equal((await h.message()).resourceEdit, false);
   await h.stop();
 });
 
-test('file collisions, missing files and out-of-root edits are decided before mutation', async t => {
-  const { h, run, generated } = await fixture(t);
+test('collisions and missing files are found before anything changes, and deleted files go to the bin', async t => {
+  const { h, p, run, generated, moved } = await fixture(t);
   writeFileSync(generated, 'keep');
-  for (const mode of ['outside', 'conflict', 'ignore']) {
+  for (const mode of ['conflict', 'ignore']) {
     run(mode);
     assert.equal((await h.message()).resourceEdit, mode === 'ignore');
   }
   run('confirm');
   h.result(await h.next('refactorPreview'), null, false);
   assert.equal((await h.message()).resourceEdit, false);
-  for (const mode of ['delete', 'deleteMoved', 'overwrite']) {
+  // The unsaved text of the editor goes along, wherever the file goes.
+  run('outside');
+  const out = await h.next('moveFile');
+  assert.deepEqual([out.path, out.newPath], [p.path, join(p.dir, 'escape')]);
+  h.result(out, 'No.', false);
+  assert.equal((await h.message()).resourceEdit, false);
+  for (const [mode, path] of [['delete', generated], ['deleteMoved', moved]]) {
     run(mode);
-    const prompt = await h.next('pick');
-    assert.equal(prompt.items[0].label, 'Cancel');
-    if (mode === 'deleteMoved') assert.ok(prompt.items[1].label.startsWith('Delete ' + generated));
-    h.result(prompt, 0);
+    const request = await h.next('resourceEdit');
+    assert.deepEqual(request.operations.at(-1), { operation: 'delete', path, replaced: false });
+    h.result(request, null, false);
     assert.equal((await h.message()).resourceEdit, false);
   }
   run('overwrite');
-  h.result(await h.next('pick'), 1);
   const request = await h.next('resourceEdit');
   assert.deepEqual(request.operations, [
     { operation: 'delete', path: generated, replaced: true },

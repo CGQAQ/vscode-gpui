@@ -1,4 +1,5 @@
-//! Save As requests from extensions. Only the native picker supplies paths.
+//! Save As requests from extensions. The native picker supplies paths, except
+//! for a new text that was opened with one.
 //! Re-find the original model after every await, even for inactive editors.
 use super::*;
 use crate::workbench::file_dialogs::{Ask, Kind};
@@ -14,6 +15,7 @@ fn matches_target(target: &SaveTarget, tab: &Tab) -> bool {
             uri,
             model,
             version,
+            ..
         } => matches!(tab, Tab::Virtual(d)
             if &d.uri == uri && d.model == *model && d.version == *version && !d.saving()),
         SaveTarget::Notebook { path, id, revision } => matches!(tab, Tab::Notebook(b)
@@ -135,7 +137,17 @@ impl Workbench {
                     {
                         return None;
                     }
-                    Some(app.workspace_destination(&source, w, cx))
+                    let known = match &target {
+                        SaveTarget::Virtual { path, .. } => path.clone(),
+                        _ => None,
+                    };
+                    let free = |path: &PathBuf| {
+                        path.is_absolute()
+                            && path.parent().is_some_and(Path::is_dir)
+                            && std::fs::symlink_metadata(path).is_err()
+                    };
+                    let known = known.filter(|path| app.trust.trusted && free(path));
+                    Some(app.workspace_destination(&source, known, w, cx))
                 });
                 let Ok(Some(picker)) = picker else {
                     value = None;
@@ -209,9 +221,13 @@ impl Workbench {
     fn workspace_destination(
         &mut self,
         source: &Source,
+        known: Option<PathBuf>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> std::pin::Pin<Box<dyn Future<Output = Option<PathBuf>>>> {
+        if known.is_some() {
+            return Box::pin(std::future::ready(known));
+        }
         #[cfg(feature = "smoke")]
         if services::smoke_test() && !self.simple_dialogs() {
             return Box::pin(std::future::ready(

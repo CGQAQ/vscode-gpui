@@ -852,6 +852,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (trust::MANAGE, "Workspaces: Manage Workspace Trust", ""),
     (parts::banner::SHOW, "View: Focus Banner", ""),
+    ("workbench.banner.focusBanner", "Banner: Focus Banner", ""),
+    (
+        "workbench.banner.focusNextAction",
+        "Banner: Focus Next Action",
+        "",
+    ),
+    (
+        "workbench.banner.focusPreviousAction",
+        "Banner: Focus Previous Action",
+        "",
+    ),
     (metered::CONFIGURE, "Configure Metered Connection", ""),
     ("quickInput.next", "Quick Input: Next Item", ""),
     ("quickInput.previous", "Quick Input: Previous Item", ""),

@@ -250,6 +250,22 @@ pub fn rename(_: &Path, _: &Path, _: &str) -> Result<PathBuf> {
     anyhow::bail!("Exclusive rename is unavailable on this platform")
 }
 
+/// Workflows throw files into this folder.
+#[cfg(feature = "smoke")]
+pub static KEEP: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+#[cfg(all(feature = "smoke", any(target_os = "macos", windows)))]
+fn keep(path: &Path) -> Option<Result<()>> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let folder = KEEP.get()?;
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
+    let name = path.file_name()?.to_string_lossy();
+    let to = folder.join(format!("{count}-{name}"));
+    let moved = std::fs::create_dir_all(folder).and_then(|()| std::fs::rename(path, to));
+    Some(moved.context("Could not keep this item"))
+}
+
 #[cfg(target_os = "macos")]
 fn trash_target(root: &Path, path: &Path) -> Result<objc2::rc::Retained<objc2_foundation::NSURL>> {
     use objc2_foundation::NSURL;
@@ -284,6 +300,10 @@ fn trash_target(root: &Path, path: &Path) -> Result<objc2::rc::Retained<objc2_fo
 
 #[cfg(target_os = "macos")]
 pub fn trash(root: &Path, path: &Path) -> Result<()> {
+    #[cfg(feature = "smoke")]
+    if let Some(kept) = keep(path) {
+        return kept;
+    }
     objc2::rc::autoreleasepool(|_| {
         let url = trash_target(root, path)?;
         objc2_foundation::NSFileManager::defaultManager()

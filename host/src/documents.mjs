@@ -1,5 +1,7 @@
 import { raceTimeout } from 'vs/base/common/async.js';
-import { applyResources, prepareExplorer } from './resource-edits.mjs';
+import { applyResources, confirmEdits, joinOperation, prepareExplorer } from './resource-edits.mjs';
+import { createFileEdits } from './file-edits.mjs';
+import { createFileService } from './file-service.mjs';
 import { createDocumentLinks } from './document-links.mjs';
 import { createTransferEdits } from './transfer-edits.mjs';
 import { createRefactorPreview, wantsReview } from './refactor-preview.mjs';
@@ -191,8 +193,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
     // TextEditorEdit.delete sends null and an end-of-line edit has no text.
     text ??= '';
     if (eol !== undefined) endOfLine = eol;
-    const start = positions.offset(range.startLineNumber, range.startColumn);
-    const end = positions.offset(range.endLineNumber, range.endColumn);
+    const [start, end] = positions.span(range);
     if (end < start) throw new Error('Invalid extension edit range');
     if (template !== undefined) {
       const context = snippetContext(positions, path, start, end, reversed ? start : end);
@@ -249,7 +250,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
 }
 
 export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, shownCells, saveNotebook, setCellLanguage, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
-  confirm, setFormatters, updateSetting, fileChoice }) {
+  confirm, setFormatters, updateSetting, fileChoice, trusted, encodingOf }) {
   const { folders } = workspace;
   const docs = new Map();
   const quiet = createQuietDocuments({
@@ -270,7 +271,9 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const editTransaction = (source, edits, eol, path, currentCrlf, tracking) =>
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf, tracking);
   const activating = new Set();
-  const virtual = createVirtualDocuments({ ext, activate, change, modelChanges, send, request, applyEdits, labels,
+  const disk = createFileService({ ext, activate, request, trusted });
+  const virtual = createVirtualDocuments({ ext, activate, change, modelChanges, send, request, disk, labels, encodingOf,
+    joinSave: event => saves.join(event),
     configuration, languages, activateLanguage, saveAsPrompt, compared: diffDocuments, invalidate() {
       diffDocuments.refresh();
       apiQueries.invalidate();
@@ -816,21 +819,23 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   async function edit(path, version, edits, opts = {}) {
     const participant = saves.participant();
-    if (participant && participant.current().path !== path) return false;
     const provider = virtualEditor(path);
     path = editorKey(path);
+    if (participant && participant.current().path !== path) return false;
     const doc = provider ?? docs.get(path);
     if (!doc || doc.version !== version || (provider && (!provider.writable || !provider.displayed))) return false;
     const { text, tabstops, crlf, spans } = editTransaction(doc.text, edits, opts.setEndOfLine, path, doc.crlf,
       { format: opts.format, minimal: opts.format || opts.minimal });
     if (text === doc.text && !tabstops && (crlf === undefined || crlf === doc.crlf)) return true;
     if (provider && !tabstops && !opts.selection && !opts.format) {
-      return (await request({
+      const { ok } = await request({
         type: 'workspaceEdit', changes: [], virtualChanges: [virtual.edit(provider, text, crlf, spans)],
-      })).ok;
+      }, participant?.token);
+      if (ok) participant?.edited(text, crlf);
+      return ok;
     }
     const result = await request({
-      type: 'edit', path, version, text, crlf, tabstops, spans, format: opts.format, selection: opts.selection, saveSession: participant?.session,
+      type: 'edit', path, version, text, crlf, tabstops, spans, format: opts.format, selection: opts.selection, saveSession: provider ? undefined : participant?.session,
       tabId: opts.tabId ?? (path === active && (tabstops || opts.selection) ? fileTarget(activeEditor)?.tabId : undefined),
     }, participant?.token);
     if (participant) {
@@ -901,12 +906,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return matches.sort((a, b) => b[1] - a[1]).map(([handle]) => handle);
   }
 
-  async function save(path = active) {
+  // `force` writes text that is saved already, as the command does.
+  async function save(path = active, force = false) {
     if (saves.participant() || diffDocuments.get(path)) return false;
     if (quiet.get(path)) return true;
-    if (virtualEditor(path)) return virtual.save(virtualEditor(path));
+    if (virtualEditor(path)) return virtual.save(virtualEditor(path), force);
     if (isCell(path)) return saveNotebook(docs.get(path)?.notebook.uri);
     if (isUntitled(path)) return !!docs.has(path) && (await saveAsPrompt({ kind: 'text', path, version: docs.get(path).version })).ok;
+    if (!force && isFile(path) && docs.get(path)?.dirty === false) return true;
     return !!path && !path.startsWith('diff:') && (await request({ type: 'saveRequest', path })).ok;
   }
 
@@ -919,8 +926,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return Number.isFinite(value) && value >= 0 ? Math.min(value, 12000) : 5000;
   }
   const resourceContext = versions => ({
-    docs, versions, active, folders, request, send, ext, filePath, editTransaction, encodingAt, participantTimeout,
-    fileChoice,
+    docs, versions, active, folders, request, send, ext, editTransaction, encodingAt, participantTimeout,
+    fileChoice, applyEdits, applyInOrder, trashes,
+  });
+  const trashes = () => documentSettings(configuration, {}).getValue('files.enableTrash') !== false;
+  const applyInOrder = createFileEdits({
+    ext, disk, documents: virtual, trusted, usesTrash: trashes, confirm: labels => confirmEdits(labels, request),
+    applyText: edits => makeEdits(edits, versionsOfDocuments(), undefined, { reviewed: true }),
+    participate: (kind, pairs) => joinOperation(kind, pairs, resourceContext(versionsOfDocuments())),
   });
 
   // A file without an editor is changed from what is on the disk. That has to
@@ -979,7 +992,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     // A comparison is not an unopened disk file. Reject even unversioned
     // text edits instead of applying stale coordinates to the disk contents.
     if (edits.some(e => e.textEdit && e.resource?.scheme === 'file' && diffDocuments.get(filePath(e.resource)))) return false;
-    if (edits.some(e => e.cellEdit)) return !saves.participant() && applyNotebookEdits(edits);
+    if (edits.some(e => e.cellEdit)) {
+      if (saves.participant()) return false;
+      return edits.every(e => e.cellEdit) ? applyNotebookEdits(edits) : applyInOrder(edits).catch(() => false);
+    }
     if (edits.some(e => e.oldResource || e.newResource || e.metadata?.needsConfirmation)) {
       if (saves.participant()) return false;
       try {
@@ -994,7 +1010,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       if (!e.textEdit || e.metadata?.needsConfirmation || !e.resource?.scheme) return false;
       const path = ownKey(e.resource);
       if (!path) {
-        const doc = virtual.get(URI.revive(e.resource).toString());
+        const doc = await virtual.present(URI.revive(e.resource)).catch(() => undefined);
         if (!doc?.writable || (!doc.displayed && !doc.draft) || (e.versionId != null && e.versionId !== doc.version)) return false;
         if (!providerGroups.has(doc)) providerGroups.set(doc, []);
         providerGroups.get(doc).push(e.textEdit);
@@ -1007,8 +1023,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     const participant = saves.participant();
     if (participant) {
       const { path, version } = participant.current();
+      const own = providerGroups.size === 1 && !groups.size && virtual.get(path);
+      if (own && providerGroups.has(own)) return edit('virtual:' + path, version, providerGroups.get(own));
       if (providerGroups.size || groups.size !== 1 || !groups.has(path)) return false;
       return edit(path, version, groups.get(path), { minimal: path === active });
+    }
+    if (providerGroups.size === 1 && !groups.size) {
+      const [[doc, group]] = providerGroups, id = 'virtual:' + doc.uri;
+      if (doc.displayed && id === activeEditor) return edit(id, doc.version, group, { minimal: true });
     }
     const virtualChanges = [];
     const draftChanges = [];
@@ -1061,7 +1083,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
   queries.push(apiQueries, transfers, renameSuggestions, codeActions, editorFeatures);
-  const saves = createSavePipeline({ ...context, actionProviders, applyEdits, execute, formatting, request, report });
+  const saves = createSavePipeline({ ...context, texts, actionProviders, applyEdits, execute, formatting, request, report });
 
   return {
     async saveAll() {

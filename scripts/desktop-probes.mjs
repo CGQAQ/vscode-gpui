@@ -172,6 +172,8 @@ export const probes = [
     'Verified Explorer, parent folder and editor tab decoration requests, refresh and disposal.'],
   ['explorer', 'FILE_DROP', 'smoke.rs',
     'Verified Explorer and platform file drops, Shift-drop at a UTF-16 position and native provider edits.'],
+  ['explorer', 'FILE_EDITS', 'smoke/file_edits.rs',
+    'Verified edits of extensions in their own file systems, for whole folders and outside of the workspace, with unsaved text, questions, the bin and undo.'],
   ['explorer', 'FILE_EVENTS', 'smoke.rs',
     'Verified pre-rename extension edits, inspection, cancellation, stale guard and native dirty tab.'],
   ['explorer', 'LIVE_ROOTS', 'smoke.rs',

@@ -13,9 +13,9 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
       const provider = local && (notebooks.saveTarget(path) ?? custom.saveTarget(path));
       try {
         if (notebooks.untitled(uri)) return await notebooks.saveUntitled(uri);
-        if (uri.scheme === 'untitled' && !local) return await docs.virtual.saveDraft(docs.editorDocument(path));
+        if (uri.scheme === 'untitled' && !local) return await docs.virtual.saveDraft(docs.editorDocument(path), options?.saveAs);
         if (!options?.saveAs && !isUntitled(path)) {
-          const ok = provider ? await provider.save() : await docs.save(path);
+          const ok = provider ? await provider.save() : await docs.save(path, true);
           return ok ? uri : undefined;
         }
         const doc = docs.editorDocument(path);

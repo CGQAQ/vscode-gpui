@@ -110,10 +110,10 @@ function terminate(child) {
   child.kill('SIGKILL');
 }
 
-export async function isolated(binary, args, { timeoutMs, signal, verbose, flag }) {
+export async function isolated(binary, args, { timeoutMs, signal, verbose, flag, vars }) {
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'gpui-'));
   try {
-    const env = await environment(dir, flag);
+    const env = { ...await environment(dir, flag), ...vars };
     signal?.throwIfAborted();
     return await new Promise((resolveRun, reject) => {
       const child = spawn(binary, args, { env, cwd: dir, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });

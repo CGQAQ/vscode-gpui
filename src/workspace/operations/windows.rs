@@ -272,6 +272,10 @@ fn recycle(root: &Path, path: &Path) -> Result<()> {
 }
 
 pub fn trash(root: &Path, path: &Path) -> Result<()> {
+    #[cfg(feature = "smoke")]
+    if let Some(kept) = super::keep(path) {
+        return kept;
+    }
     // The workbench calls from a shared background pool, which may already
     // use a different apartment model. Give the Shell its own STA.
     std::thread::scope(|scope| {

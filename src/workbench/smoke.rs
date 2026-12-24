@@ -199,7 +199,9 @@ The code span `<sub>` stays literal.
 
 pub(crate) fn run(cx: &mut App) {
     std::thread::spawn(|| {
-        let timeout = if std::env::var_os("CODE_GPUI_LIVE_REGISTRY").is_some() {
+        let timeout = if std::env::var_os("CODE_GPUI_API_TESTS").is_some() {
+            3600
+        } else if std::env::var_os("CODE_GPUI_LIVE_REGISTRY").is_some() {
             360 // search and details each have an additional 30-second wait
         } else {
             300 // Allow for full-frame captures on slower macOS runners.
@@ -595,6 +597,14 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_LIMITS_PROBE").is_some() {
         let launch = extension_limits_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_FILE_EDITS_PROBE").is_some() {
+        let launch = file_edits::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_API_TESTS").is_some() {
+        let launch = api_tests::launch(cx);
         return open_probe(project, root, file, launch, cx);
     }
     if std::env::var_os("CODE_GPUI_WEB_EXTENSIONS_PROBE").is_some() {
@@ -2006,6 +2016,8 @@ mod accessible_view_probe;
 mod accounts_probe;
 #[path = "smoke/action_list.rs"]
 mod action_list_probe;
+#[path = "smoke/api_tests.rs"]
+mod api_tests;
 #[path = "smoke/arrange.rs"]
 mod arrange_probe;
 #[path = "smoke/auto_indent.rs"]
@@ -2146,6 +2158,8 @@ mod extension_updates_probe;
 mod extension_views_probe;
 #[path = "smoke/file_dialogs.rs"]
 mod file_dialogs_probe;
+#[path = "smoke/file_edits.rs"]
+mod file_edits;
 #[path = "smoke/find.rs"]
 mod find_probe;
 #[path = "smoke/fonts.rs"]
@@ -3324,6 +3338,14 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_LIMITS_PROBE").is_some() {
         extension_limits_probe::exercise(&view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_FILE_EDITS_PROBE").is_some() {
+        file_edits::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_API_TESTS").is_some() {
+        api_tests::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WEB_EXTENSIONS_PROBE").is_some() {

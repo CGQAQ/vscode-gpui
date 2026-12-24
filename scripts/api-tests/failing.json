@@ -1,0 +1,123 @@
+[
+  {
+    "why": "The clipboard is left alone while the tests run.",
+    "tests": [
+      "editor.test.ts > vscode API - editors > insert snippet with clipboard variables"
+    ]
+  },
+  {
+    "why": "The tests run without the extensions of VS Code that these need.",
+    "tests": [
+      "env.test.ts > vscode API - env > env.remoteName",
+      "languages.test.ts > vscode API - languages > folding command"
+    ]
+  },
+  {
+    "why": "A setting without a default is undefined. VS Code gives the empty value of its type.",
+    "tests": [
+      "configuration.test.ts > vscode API - configuration > configuration, defaults"
+    ]
+  },
+  {
+    "why": "The app has no addresses of its own for an extension without a handler for them.",
+    "tests": [
+      "env.test.ts > vscode API - env > env.uiKind",
+      "env.test.ts > vscode API - env > env.asExternalUri - with env.uriScheme"
+    ]
+  },
+  {
+    "why": "Notebooks can only be files on the disk, and only an extension can make an untitled one.",
+    "tests": [
+      "interactiveWindow.test.ts > Notebook API tests > notebook open",
+      "interactiveWindow.test.ts > Notebook API tests > multiple tabs: different editors with same document",
+      "interactiveWindow.test.ts > Notebook API tests > #106657. Opening a notebook from markers view is broken ",
+      "interactiveWindow.test.ts > Notebook API tests > Opening an untitled notebook with content will open a dirty document.",
+      "interactiveWindow.test.ts > Notebook API tests > Cannot open notebook from cell-uri with vscode.open-command",
+      "interactiveWindow.test.ts > Notebook API tests > #97830, #97764. Support switch to other editor types",
+      "interactiveWindow.test.ts > Notebook API tests > #207742 - New Untitled notebook failed if previous untilted notebook is modified",
+      "interactiveWindow.test.ts > Notebook API tests > (after all)",
+      "interactiveWindow.test.ts > Notebook & LiveShare > command: vscode.executeDataToNotebook",
+      "interactiveWindow.test.ts > Notebook & LiveShare > command: vscode.executeNotebookToData",
+      "notebook.document.test.ts > Notebook Document > document basics",
+      "notebook.document.test.ts > Notebook Document > notebook open/close, notebook ready when cell-document open event is fired",
+      "notebook.document.test.ts > Notebook Document > notebook open/close, all cell-documents are ready",
+      "notebook.document.test.ts > Notebook Document > workspace edit API (replaceCells)",
+      "notebook.document.test.ts > Notebook Document > workspace edit API (replaceCells, event)",
+      "notebook.document.test.ts > Notebook Document > workspace edit API (replaceMetadata)",
+      "notebook.document.test.ts > Notebook Document > workspace edit API (replaceMetadata, event)",
+      "notebook.document.test.ts > Notebook Document > workspace edit API (notebookMetadata)",
+      "notebook.document.test.ts > Notebook Document > setTextDocumentLanguage when notebook editor is not open",
+      "notebook.document.test.ts > Notebook Document > dirty state - serializer",
+      "notebook.document.test.ts > Notebook Document > (after all)",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > cell execute command takes arguments",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > cell execute command takes arguments 2",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > document execute command takes arguments",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > cell execute and select kernel",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > Output changes are applied once the promise resolves",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > copying a running cell preserves copied output when saved",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > executionSummary",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > initialize executionSummary",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > executes after resetting supported languages with undefined",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > executes after resetting supported languages with an empty array",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > execution cancelled when delete while executing",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > appendOutput to different cell",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > replaceOutput to different cell",
+      "notebook.kernel.test.ts > Notebook Kernel API tests > (after all)",
+      "window.test.ts > vscode API - window > Tabs - Ensure tabs getter is correct"
+    ]
+  },
+  {
+    "why": "Items that an extension selects or that the keyboard moves to don't send all events.",
+    "tests": [
+      "quickInput.test.ts > vscode API - quick input > createQuickPick, focus second",
+      "quickInput.test.ts > vscode API - quick input > createQuickPick, select first and second",
+      "quickInput.test.ts > vscode API - quick input > createQuickPick, selection events",
+      "quickInput.test.ts > vscode API - quick input > createQuickPick, continue after first accept",
+      "window.test.ts > vscode API - window > showQuickPick, select first two"
+    ]
+  },
+  {
+    "why": "An item takes no label and no description from resourceUri.",
+    "tests": [
+      "quickInput.test.ts > vscode API - quick input > createQuickPick, match item by label derived from resourceUri",
+      "quickInput.test.ts > vscode API - quick input > createQuickPick, match item by description derived from resourceUri"
+    ]
+  },
+  {
+    "why": "A list that still loads, or that is behind another one, does not close with it.",
+    "tests": [
+      "window.test.ts > vscode API - window > showQuickPick, canceled by input",
+      "window.test.ts > vscode API - window > showQuickPick, never resolve promise and cancel - #22453"
+    ]
+  },
+  {
+    "why": "Terminals don't tell what the user typed or selected.",
+    "tests": [
+      "terminal.test.ts > vscode API - terminal > Terminal > onDidChangeTerminalState should fire with isInteractedWith after writing to a terminal",
+      "terminal.test.ts > vscode API - terminal > Terminal > selection > should be defined after selecting all content",
+      "terminal.test.ts > vscode API - terminal > Terminal > selection > should be undefined after clearing a selection"
+    ]
+  },
+  {
+    "why": "The status bar ignores entries of package.json.",
+    "tests": [
+      "window.test.ts > vscode API - window > createStatusBar - static",
+      "window.test.ts > vscode API - window > createStatusBar - static, CANNOT change some props"
+    ]
+  },
+  {
+    "why": "The configuration `tasks` is not what tasks.json has.",
+    "tests": [
+      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > accepted workbench custom task survives provider disposal during dependency wait (exit: 0)",
+      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > accepted workbench custom task survives provider disposal during dependency wait (exit: 1)",
+      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > concurrent workbench custom instances open both delayed terminals independently",
+      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > A task can be fetched with default task group information"
+    ]
+  },
+  {
+    "why": "Variables in the definition of a custom task are not replaced.",
+    "tests": [
+      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > main-thread startup survives provider disposal before the extension host observes the start"
+    ]
+  }
+]

@@ -50,7 +50,7 @@ export function workspaceEncodings({ init, docs, configuration }) {
     return { value, validated, read };
   }
 
-  return {
+  const service = {
     async $resolveEncoding(resource, options) {
       const encoding = await policy(resource).validated(options?.encoding);
       return { encoding, addBOM: [UTF8_with_bom, UTF16le, UTF16be].includes(encoding) };
@@ -68,4 +68,5 @@ export function workspaceEncodings({ init, docs, configuration }) {
       return policy(resource).read(options?.encoding, detected);
     },
   };
+  return { service, read: (resource, explicit, detected) => policy(resource).read(explicit, detected) };
 }

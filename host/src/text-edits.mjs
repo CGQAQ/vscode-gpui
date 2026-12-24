@@ -26,6 +26,18 @@ export class EditPositions extends PositionOffsetTransformer {
     throw new Error('Invalid UTF-16 ' + kind + ' position');
   }
 
+  /** What an extension changes. As in VS Code, a place outside of the text is
+   * the nearest one in it, and half of a pair of surrogates takes the rest along. */
+  span({ startLineNumber, startColumn, endLineNumber, endColumn }) {
+    const last = this.textLength.lineCount + 1;
+    const place = (lineNumber, column) => lineNumber < 1 ? 0 : lineNumber > last ? this.text.length
+      : this.getOffset({ lineNumber, column: Math.max(1, Math.min(column, this.getLineLength(lineNumber) + 1)) });
+    const within = at => at > 0 && /[\uDC00-\uDFFF]/.test(this.text[at]) && /[\uD800-\uDBFF]/.test(this.text[at - 1]);
+    const start = place(startLineNumber, startColumn), end = place(endLineNumber, endColumn);
+    if (![start, end].every(Number.isInteger)) throw new Error('Invalid range');
+    return [within(start) ? start - 1 : start, within(end) ? end + (end > start) - (end === start) : end];
+  }
+
   snippetContext(path, start, end = start, active = end) {
     const { lineNumber, column } = this.getPosition(active);
     const first = active - column + 1;

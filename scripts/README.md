@@ -70,6 +70,18 @@ node scripts/desktop-checks.mjs --report $report
 
 Keep the report with the tested release and review failed, skipped and unrun checks. To repeat just the window checks, use `node scripts/desktop-checks.mjs --probe ROUTING,WAIT,DETACH,DETACH_RESTORE --verbose`. Use the [Windows checklist](../ROADMAP.md#windows-verification) for the remaining manual checks. The release executable built above omits the desktop probes.
 
+## Tests of the extension API
+
+`scripts/api-tests.mjs` runs the tests that VS Code has for its extension API inside the app. They come from the pinned archive of Code - OSS that the host is built from, so nothing is downloaded. Build the host and the app with the `smoke` feature first. Without arguments, the script runs all tests for one folder in about five minutes. Both arguments are regular expressions, for files and for the names of tests.
+
+```sh
+node scripts/api-tests.mjs
+node scripts/api-tests.mjs "^workspace.test" "applyEdit"
+node scripts/api-tests.mjs --several
+```
+
+`--several` runs those for a workspace with several folders. The results and the questions that the app asked are in `target/api-tests`. [failing.json](api-tests/failing.json) lists the tests that fail, with the reason. The script ends with an error if any other test fails, and also if one of these passes: take it out of the list then. Deleted files go to a temporary folder in place of the Recycle Bin, and the clipboard is left alone.
+
 ## macOS
 
 Use Xcode command line tools, the Rust toolchain pinned in this repository, and the official standalone Node.js 24 distribution with npm on `PATH`. An installation via nvm works. From the project root, run

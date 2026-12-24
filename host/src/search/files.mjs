@@ -103,8 +103,8 @@ export async function* localFiles(workspace, configuration, folder, options, tok
     if (token.isCancellationRequested) return;
     if (root.scheme !== 'file') continue;
     const base = resolve(root.fsPath);
-    const owner = containingFolder(workspace.folders, base);
-    if (!owner) continue;
+    // A pattern can name a folder anywhere.
+    const owner = containingFolder(workspace.folders, base) ?? { uri: root };
     const canonical = await realpath(base).catch(() => undefined);
     if (!canonical || !isWithin(owner.uri.fsPath, canonical)) continue;
     const config = settings(configuration, owner, options);

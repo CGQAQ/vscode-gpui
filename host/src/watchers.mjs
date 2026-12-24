@@ -34,10 +34,8 @@ export function fileOperation(ext, event) {
   return ext.ExtHostFileSystemEventService.$onDidRunFileOperation(kind, files.map(([, pair]) => pair));
 }
 
-// Keep the participant asynchronous. A listener may itself request information
-// from the UI, so the main document and result queue must continue to drain.
-export async function fileParticipants(ext, operations, timeout = 5000) {
-  if (!timeout) return;
+/** Operations of one kind that follow each other are one event. */
+export function fileGroups(operations) {
   const groups = [];
   for (const operation of operations) {
     if (operation.replaced) continue;
@@ -45,6 +43,13 @@ export async function fileParticipants(ext, operations, timeout = 5000) {
     if (groups.at(-1)?.kind !== kind) groups.push({ kind, pairs: [] });
     groups.at(-1).pairs.push(pair);
   }
+  return groups;
+}
+
+// Keep the participant asynchronous. A listener may itself request information
+// from the UI, so the main document and result queue must continue to drain.
+export async function fileParticipants(ext, groups, timeout = 5000) {
+  if (!timeout) return;
   const source = new CancellationTokenSource();
   const timer = setTimeout(() => source.cancel(), timeout);
   const names = new Set(), edits = [];
