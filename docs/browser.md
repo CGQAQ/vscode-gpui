@@ -2,6 +2,8 @@
 
 A browser tab shows a web page next to your files. Run **Browser: Open Integrated Browser**, or press Ctrl+Alt+/ (Cmd+Option+/ on macOS). The browser of the system draws the page: WebView2 on Windows and WebKit on macOS.
 
+On macOS browser tabs can do less. What works on Windows only says so below.
+
 ## Go to a page
 
 Type into the address bar and press Enter.
@@ -31,9 +33,9 @@ While a page loads, the reload button stops it. A click on that button with Alt 
 
 ## Tabs
 
-A link that wants a new window gets a tab next to its page. Ctrl+click a link to open it behind the page. A page can open tabs only when you click.
+A link that wants a new window gets a tab next to its page. On Windows, Ctrl+click a link to open it behind the page. A page can open tabs only when you click.
 
-Right-click a page for its menu: open or copy links and pictures, and cut, copy and paste in fields. Right-click a browser tab to duplicate it or to close all browser tabs of the group.
+On Windows, right-click a page for its menu: open or copy links and pictures, and cut, copy and paste in fields. On macOS WebKit shows a menu of its own. Right-click a browser tab to duplicate it or to close all browser tabs of the group.
 
 **Quick Open Browser Tab…** lists all browser tabs with buttons to close them. The globe in the title bar does the same.
 
@@ -85,9 +87,11 @@ The setting is for new tabs. A tab that opens from a page shares the data of thi
 
 The history, permissions and accepted certificates belong to the data too. **Clear Storage** in the menu at the end of the bar removes all of it. The palette has a command for each place.
 
-On macOS sites always lose their data when the tab closes.
+On macOS each tab has data of its own and loses it when it closes, whatever the setting says.
 
 ## Permissions
+
+This works on Windows only. On macOS a page never gets your camera or microphone.
 
 A page has to ask before it uses your location, camera, microphone or clipboard, or shows notifications. **Allow** and **Block** count for the whole site from then on. **Cancel** says no until you load the page again.
 
@@ -97,7 +101,7 @@ Pages can't use devices such as USB, serial ports or Bluetooth.
 
 ## Downloads
 
-When a page wants to save a file, Code GPUI asks you first, with the name, size and site. Then you choose the place. A message tells you when the file is there.
+When a page wants to save a file, Code GPUI asks you first, with the name, size and site. Then you choose the place. A message tells you when the file is there. This works on Windows only.
 
 ## History and favorites
 
@@ -107,9 +111,11 @@ The history has the pages and files that you opened in browser tabs. Each [place
 
 ## Pages that don't load
 
+This works on Windows only. On macOS the tab does not say why a page can't be loaded.
+
 If a page can't be loaded, the tab shows the reason and its code, such as `ERR_CONNECTION_REFUSED (-102)`.
 
-If the certificate of a site is not valid, the page stays closed. The tab shows the certificate. **Proceed anyway (unsafe)** accepts it for this site for a week. The address bar then says **Not Secure**. Click that and choose **Revoke and Close** to take it back. This works on Windows only.
+If the certificate of a site is not valid, the page stays closed. The tab shows the certificate. **Proceed anyway (unsafe)** accepts it for this site for a week. The address bar then says **Not Secure**. Click that and choose **Revoke and Close** to take it back.
 
 ## Settings
 
@@ -122,11 +128,11 @@ If the certificate of a site is not valid, the page stays closed. The tab shows 
 | `workbench.browser.pageZoom` | `Match Window`, or a size from `25%` to `500%` |
 | `workbench.browser.userAgent` | The name of the browser that sites get. A device can have another one. |
 | `workbench.browser.dataStorage` | Where sites [store data](#cookies-and-other-data): `default`, `global`, `workspace` or `ephemeral` |
-| `workbench.browser.autoReloadOnFileChange` | Load the page of a file again when the file changes |
+| `workbench.browser.autoReloadOnFileChange` | Load the page of a file again when the file changes (Windows only) |
 | `workbench.browser.maxHistoryEntries` | How many pages the history keeps, up to 10,000. With `0` it keeps none. |
 
 VS Code can also open browser tabs in a window of their own. That is not available.
 
 ## What a page can't do
 
-A page has no access to the editor, to extensions or to files. It can't open windows without a click, and it can't save files without a question. The [guide to pages in tabs](built-in-extensions.md#pages-in-a-tab) shows how to choose what opens an address.
+A page has no access to the editor, to extensions or to files. It can't open windows without a click, and it can't save files without a question. On macOS it can't save files at all. The [guide to pages in tabs](built-in-extensions.md#pages-in-a-tab) shows how to choose what opens an address.

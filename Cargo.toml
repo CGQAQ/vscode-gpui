@@ -51,7 +51,7 @@ webpki-roots = "1"
 zeroize = "1"
 objc2 = "0.6.5"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSFileManager", "NSURL", "NSString", "NSError", "NSNotification", "NSProcessInfo"] }
-objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "WKContentWorld", "WKFrameInfo", "WKWebView"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "WKContentWorld", "WKFrameInfo", "WKPreferences", "WKSecurityOrigin", "WKUIDelegate", "WKWebView", "WKWebViewConfiguration"] }
 block2 = "0.6"
 gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
 

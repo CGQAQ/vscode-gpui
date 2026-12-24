@@ -21,6 +21,9 @@ use {std::ptr::NonNull, wry::WebViewExtMacOS};
 #[allow(dead_code)] // The standalone example has no find widget.
 #[path = "find.rs"]
 mod find;
+#[cfg(target_os = "macos")]
+#[path = "guard.rs"]
+mod guard;
 pub(in crate::webview) use find::Finder;
 pub use find::Search;
 #[allow(dead_code)] // The standalone example has no menus.
@@ -89,6 +92,7 @@ pub(super) fn mount(browser: &Rc<WebView>, window: &mut Window, cx: &mut App) ->
     #[cfg(target_os = "macos")]
     {
         let view = browser.webview();
+        guard::guard(&view)?;
         view.removeFromSuperview();
         // SAFETY: Wry retains this WKWebView. It has just been detached from
         // the initial parent on the UI thread. GPUI now owns its placement.
