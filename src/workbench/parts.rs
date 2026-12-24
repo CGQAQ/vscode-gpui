@@ -304,6 +304,9 @@ impl Workbench {
             ("auxiliaryBarFocus", part == Some(Part::Secondary)),
             ("auxiliaryBarVisible", self.secondary.visible),
             ("statusBarFocused", part == Some(Part::Status)),
+            ("bannerFocused", self.parts.banner.focus.is_focused(w)),
+            ("isWorkspaceTrustEnabled", !self.trust.off),
+            ("isWorkspaceTrusted", self.trust.trusted),
         ]
         .into_iter()
     }

@@ -27,7 +27,10 @@ use std::{
 // verbatim drive prefix looks like a UNC authority to URI.file(), and the
 // host keys open documents by URI.fsPath with a lowercase drive letter.
 pub fn canonicalize(path: impl AsRef<Path>) -> std::io::Result<PathBuf> {
-    fs::canonicalize(path).map(normalize)
+    let path = path.as_ref();
+    let real = fs::canonicalize(path).map(normalize)?;
+    crate::unc::follow(path, &real);
+    Ok(real)
 }
 
 // Save As and native dialogs can also return paths that do not exist yet.

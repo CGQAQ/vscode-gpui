@@ -27,11 +27,11 @@ Four commands always use a new window. They are not in the Command Palette, but 
 
 **Developer: Reload Window** starts the window and its extensions again without asking about unsaved text, which stays. **Developer: Reload with Extensions Disabled** helps to find out whether an extension causes a problem.
 
-A window without a folder is trusted. Set `security.workspace.trust.emptyWindow` to `false` in your user settings to start it in Restricted Mode instead.
+A window without a folder is trusted. Set `security.workspace.trust.emptyWindow` to `false` in your user settings to start it in Restricted Mode instead. [More about workspace trust](trust.md).
 
 ### Know that a window is restricted
 
-A window in Restricted Mode has a bar below its title. **Manage** lets you trust the folder, and **Learn More** opens a page about this. The × at the end closes the bar. It doesn't return for this folder.
+A window in Restricted Mode has a bar below its title. **Manage** opens [the page where you trust the folder](trust.md), and **Learn More** opens a page about this. The × at the end closes the bar. It doesn't return for this folder.
 
 **View: Focus Banner** moves the keyboard to the bar. **→** and **←** go through its links, **Enter** opens one and **Escape** leaves the bar.
 

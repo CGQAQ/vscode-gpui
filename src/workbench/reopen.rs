@@ -391,6 +391,7 @@ impl Workbench {
                     // Their contents are still there.
                     Kind::Disassembly | Kind::Memory => self.show_tool(kind, w, cx),
                     Kind::Notes => self.show_notes_page(w, cx),
+                    Kind::Trust => self.manage_trust(w, cx),
                     _ => self.developer_command(kind.command(), w, cx),
                 }
             }

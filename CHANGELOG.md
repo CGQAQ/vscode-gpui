@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.555.0
+
+**Workspaces: Manage Workspace Trust** opens a page that shows what works in this window and what doesn't, with buttons to trust the folder, the folder around it, or not. Ctrl+Enter does the same.
+
+The page lists all folders and workspace files that you trust. Everything in a trusted folder is trusted too, so one entry is enough for all your projects.
+
+**Manage** in the bar of Restricted Mode and **Restricted Mode** in the status bar open this page. Other windows with the folder follow a change at once.
+
+A trusted window asks before it opens files from folders that you don't trust, and can open them in a new window in Restricted Mode instead. `security.workspace.trust.untrustedFiles` answers once and for all.
+
+On Windows, a question comes before something opens from another computer, such as `\\server\share`. `security.allowedUNCHosts` lists the computers that need none, and `security.restrictUNCAccess` turns the question off.
+
+`security.workspace.trust.enabled` turns Restricted Mode off. Every folder is trusted then, and a warning says so.
+
 ## 0.554.0
 
 `code-gpui` lists, installs, updates, removes and locates extensions without a window: `--list-extensions` with `--show-versions` and `--category`, `--install-extension` with an ID, `ID@version`, `ID@prerelease` or a `.vsix` file, `--pre-release`, `--force`, `--uninstall-extension`, `--update-extensions` and `--locate-extension`. The messages and the exit codes are those of VS Code.

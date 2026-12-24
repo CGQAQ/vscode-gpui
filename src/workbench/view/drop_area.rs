@@ -195,20 +195,22 @@ impl Workbench {
         if files.is_empty() {
             return;
         }
-        if let Some(side) = side
-            && self.groups.add_empty(group, side)
-        {
-            group += usize::from(side.positive());
-        }
-        let column = group as i32;
-        for path in files {
-            let placement = host::Placement {
-                column: Some(column),
-                preview: Some(false),
-                ..Default::default()
-            };
-            self.open_file_as(&path, None, true, placement, w, cx);
-        }
+        self.let_in(files, w, cx, move |app, files, w, cx| {
+            if let Some(side) = side
+                && app.groups.add_empty(group, side)
+            {
+                group += usize::from(side.positive());
+            }
+            let column = group as i32;
+            for path in files {
+                let placement = host::Placement {
+                    column: Some(column),
+                    preview: Some(false),
+                    ..Default::default()
+                };
+                app.open_file_as(&path, None, true, placement, w, cx);
+            }
+        });
     }
 }
 

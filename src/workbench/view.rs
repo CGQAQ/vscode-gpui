@@ -93,6 +93,7 @@ mod tree_actions;
 mod tree_drag;
 pub(super) mod tree_lines;
 mod tree_row;
+mod trust_view;
 mod unopened_view;
 pub(super) mod update_button;
 pub(super) mod viewport;

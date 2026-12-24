@@ -203,14 +203,17 @@ impl Workbench {
         if !self.trust.trusted {
             let item = row()
                 .gap(px(4.))
-                .child(glyph("warning", icons::WARNING, 14.))
+                .child(glyph("shield", trust_view::shield(), 14.))
                 .child("Restricted Mode");
             let press = run(|app, w, cx| app.manage_trust(w, cx));
             status = status.child(
                 items
                     .add("trust-status", item, press, cx)
                     .says("Restricted Mode")
-                    .tooltip(|w, cx| Tooltip::new("Manage Workspace Trust").build(w, cx))
+                    .tooltip({
+                        let place = self.trust_scope().name();
+                        move |w, cx| Tooltip::new(format!("Running in Restricted Mode. Some features are disabled because this {place} is not trusted.")).build(w, cx)
+                    })
                     .tooltip_show_delay(tip_delay::delay()),
             );
         }

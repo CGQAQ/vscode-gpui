@@ -10,6 +10,7 @@ pub(in crate::workbench) enum Kind {
     Disassembly,
     Memory,
     Report,
+    Trust,
     Welcome,
     Notes,
 }
@@ -22,6 +23,7 @@ impl Kind {
             Self::Disassembly => "Disassembly",
             Self::Memory => "Memory",
             Self::Report => "Issue Reporter",
+            Self::Trust => "Workspace Trust",
             Self::Welcome => "Welcome",
             Self::Notes => "Release Notes",
         }
@@ -45,6 +47,7 @@ impl Kind {
             Self::Disassembly => ("debug", &CODE),
             Self::Memory => ("file-binary", &BYTES),
             Self::Report => ("report", &REPORT),
+            Self::Trust => ("shield", icons::drawn('\u{eb53}')),
             Self::Welcome => ("compass", &WELCOME),
             Self::Notes => ("book", icons::drawn('\u{eaa4}')),
         }
@@ -57,6 +60,7 @@ impl Kind {
             Self::Disassembly => debug::disassembly::OPEN,
             Self::Memory => debug::memory::VIEW,
             Self::Report => report::OPEN,
+            Self::Trust => trust::MANAGE,
             Self::Welcome => walkthroughs::OPEN,
             Self::Notes => updates::NOTES,
         }
@@ -76,6 +80,13 @@ pub(in crate::workbench) struct Tool {
 impl Tool {
     pub fn title(&self) -> &str {
         self.about.as_deref().unwrap_or(self.kind.title())
+    }
+}
+
+fn trust_keys() -> gpui::Modifiers {
+    match cfg!(target_os = "macos") {
+        true => gpui::Modifiers::command(),
+        false => gpui::Modifiers::control(),
     }
 }
 
@@ -160,6 +171,7 @@ impl Workbench {
                 rows.map(|row| row.id.to_string()).collect()
             }
             Kind::Report | Kind::Notes => vec![],
+            Kind::Trust => self.trusted_rows(),
             Kind::Welcome => self.guide_steps(),
             Kind::Running => {
                 let list = &self.developer.running.list;
@@ -212,7 +224,7 @@ impl Workbench {
             Kind::Processes => self.process_menu(row, position, w, cx),
             Kind::Disassembly => self.instruction_menu(position, w, cx),
             Kind::Memory => {}
-            Kind::Report | Kind::Welcome | Kind::Notes => {}
+            Kind::Report | Kind::Trust | Kind::Welcome | Kind::Notes => {}
         }
     }
 
@@ -237,6 +249,10 @@ impl Workbench {
         let (kind, selected) = (page.kind, page.selected.clone());
         if kind == Kind::Memory {
             return self.memory_key(key, w, cx);
+        }
+        if kind == Kind::Trust && key.key == "enter" && key.modifiers == trust_keys() {
+            self.switch_trust(w, cx);
+            return true;
         }
         let rows = self.tool_rows(kind, cx);
         let at = rows.iter().position(|row| *row == selected);
@@ -281,6 +297,7 @@ impl Workbench {
                 true
             }
             Kind::Processes => self.process_key(row, key, w, cx),
+            Kind::Trust => self.trusted_row_key(row, key, w, cx),
             Kind::Disassembly | Kind::Memory => false,
             Kind::Report | Kind::Welcome | Kind::Notes => false,
         }

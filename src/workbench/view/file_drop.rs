@@ -173,9 +173,11 @@ impl Workbench {
             if ix != self.active {
                 self.activate(ix, window, cx);
             }
-            for path in paths {
-                self.open_file(path, None, window, cx);
-            }
+            self.let_in(paths.to_vec(), window, cx, |app, paths, window, cx| {
+                for path in paths {
+                    app.open_file(&path, None, window, cx);
+                }
+            });
             return;
         }
         let doc = self.tabs[ix].text().unwrap();

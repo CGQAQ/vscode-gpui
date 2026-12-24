@@ -5,6 +5,16 @@ use anyhow::{Context as _, Result, ensure};
 use parts::banner::Closed;
 use std::{fs, io::Write};
 
+pub(super) mod files;
+pub(super) mod folders;
+mod hosts;
+pub(super) mod page;
+mod settings;
+
+pub(super) use settings::preferences;
+
+pub(super) const MANAGE: &str = "workbench.trust.manage";
+
 const GRANTED: &[u8] = b"trusted-v1\n";
 const RESTRICTED: &[u8] = b"restricted-v1\n";
 const BANNER: &str = "banner-closed";
@@ -37,25 +47,106 @@ fn marker(root: &Path) -> Result<PathBuf> {
     Ok(crate::installed::for_workspace(root)?.with_extension("trust"))
 }
 
-/// What somebody has said about a folder that is not open here.
-pub(super) fn trusts(root: &Path) -> Option<bool> {
-    decision(&marker(root).ok()?).ok()?
+/// Where the decision for a window is. Each window without a folder has its
+/// own.
+fn marker_of(project: &workspace::Project) -> Result<PathBuf> {
+    let file = match project.window {
+        Some(_) => project.session()?,
+        None => project.profile()?,
+    };
+    Ok(file.with_extension("trust"))
+}
+
+/// A window without a folder is gone for good, and its session with it.
+pub(super) fn forget_window(session: &Path) -> Result<()> {
+    let _ = fs::remove_file(session.with_extension(BANNER));
+    folders::forget(&session.with_extension("trust"))
+}
+
+/// Whether a folder that is not open here is trusted, by itself or because of
+/// a folder around it.
+pub(super) fn trusts(root: &Path) -> bool {
+    marker(root).is_ok_and(|marker| match decision(&marker) {
+        Ok(Some(trusted)) => trusted,
+        Ok(None) => folders::trusts(&marker, root),
+        Err(_) => false,
+    })
 }
 
 /// The same answer as in a window with this folder.
 pub(super) fn trust(root: &Path) -> Result<()> {
-    record(&marker(root)?, true)
+    folders::trust(&marker(root)?, root)
+}
+
+/// What the decision is about.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Scope {
+    Window,
+    Folder,
+    Workspace,
+}
+
+impl Scope {
+    fn of(project: &workspace::Project) -> Self {
+        match project {
+            project if project.window.is_some() => Self::Window,
+            project if project.multi() => Self::Workspace,
+            _ => Self::Folder,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Window => "window",
+            Self::Folder => "folder",
+            Self::Workspace => "workspace",
+        }
+    }
+}
+
+/// Trust a window, and everything in its folder if it has just one.
+fn keep(marker: &Path, project: &workspace::Project) -> Result<()> {
+    let mut memory = folders::memory(marker);
+    memory.folder = project.window.is_none() && !project.multi();
+    memory.path = match (&project.file, &project.folders[..]) {
+        (Some(file), _) => Some(file.clone()),
+        (None, [folder]) => Some(folder.path.clone()),
+        _ => None,
+    };
+    folders::remember(marker, &memory)?;
+    record(marker, true)
 }
 
 #[derive(Default)]
 pub(super) struct State {
     pub trusted: bool,
+    /// The user turned Restricted Mode off, so everything is trusted.
+    pub off: bool,
+    /// What the setting said the last time.
+    enabled: Option<bool>,
     marker: Option<PathBuf>,
+    /// Trust that lasts for this session alone has no decision behind it.
+    kept: bool,
     pub prompting: bool,
+    /// The files that a window without a folder starts with.
+    startup: Vec<PathBuf>,
+    memory: folders::Memory,
     pub banner: Closed,
+    /// What the page lists.
+    pub list: Vec<folders::Entry>,
+    /// Most workflows open files from anywhere, and nobody answers there.
+    #[cfg(feature = "smoke")]
+    pub asks: bool,
 }
 
 impl State {
+    pub fn new(files: &[crate::cli::StartupEditor]) -> Self {
+        Self {
+            startup: files.iter().map(|file| file.path().to_owned()).collect(),
+            ..Default::default()
+        }
+    }
+
     fn mark(&mut self, path: PathBuf) {
         self.banner = Closed {
             now: false,
@@ -83,8 +174,8 @@ impl State {
 impl State {
     // External CLI requests must not inherit elevated capabilities from an
     // older window after revocation, or a session-only folder decision.
-    pub(super) fn can_receive_files(&self) -> Result<bool> {
-        if !self.trusted {
+    fn can_receive_files(&self) -> Result<bool> {
+        if !self.trusted || self.off {
             return Ok(true);
         }
         let marker = self
@@ -101,53 +192,109 @@ impl Workbench {
             !self.trust.prompting,
             "Finish the current trust decision first"
         );
-        let marker = self.workspace.project.profile()?.with_extension("trust");
         ensure!(
-            self.trust.marker.as_ref() == Some(&marker),
+            self.trust.marker == Some(marker_of(&self.workspace.project)?),
             "The workspace identity changed. Reopen it to review trust."
         );
         Ok(())
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux", windows))]
+    pub(super) fn trust_lasts(&self) -> Result<bool> {
+        Ok(self.trust.can_receive_files()? || self.folders_vouch())
+    }
+
+    /// Whether every folder here is trusted because of a folder around it, or
+    /// because it was trusted by itself.
+    fn folders_vouch(&self) -> bool {
+        let project = &self.workspace.project;
+        let Some(known) = self.trust.marker.as_deref() else {
+            return false;
+        };
+        let ours = |file: &PathBuf| {
+            projects::untitled::is_untitled(project) || folders::trusts(known, file)
+        };
+        !project.folders.is_empty()
+            && (project.folders.iter()).all(|folder| folders::trusts(known, &folder.path))
+            && project.file.as_ref().is_none_or(ours)
+    }
+
+    /// Whether a window without a folder opened for files that nobody trusts.
+    fn starts_with_strangers(&self) -> bool {
+        let project = &self.workspace.project;
+        self.trust.marker.as_deref().is_some_and(|marker| {
+            let strange = |file: &PathBuf| !folders::trusts(marker, file);
+            project.window.is_some() && self.trust.startup.iter().any(strange)
+        })
+    }
+
+    /// What counts for this window. None if nobody has decided.
+    fn judge(&self, cx: &gpui::App) -> Result<Option<bool>> {
+        let marker = self.trust.marker.as_deref().context("Unknown workspace")?;
+        // What somebody said about this very window counts more than a folder
+        // around it.
+        if let Some(said) = decision(marker)? {
+            return Ok(Some(said));
+        }
+        if self.workspace.project.window.is_none() {
+            return Ok(self.folders_vouch().then_some(true));
+        }
+        if self.starts_with_strangers() {
+            return Ok(Some(false));
+        }
+        // An answer from before every window had one of its own.
+        let shared = crate::installed::without_folder()?.with_extension("trust");
+        Ok(Some(match decision(&shared)? {
+            Some(said) => said,
+            None => windows::preferences(cx)[settings::EMPTY_WINDOW] != false,
+        }))
     }
 
     /// Give a saved copy of this workspace the decision made for these folders.
     pub(super) fn copy_trust(&self, project: &workspace::Project) -> Result<()> {
         let marker = self.trust.marker.as_deref().context("Unknown workspace")?;
         if decision(marker)? == Some(true) {
-            record(&project.profile()?.with_extension("trust"), true)?;
+            keep(&marker_of(project)?, project)?;
         }
         Ok(())
     }
 
-    pub(super) fn move_trust(&mut self, profile: &Path) {
+    pub(super) fn move_trust(&mut self, project: &workspace::Project) {
         // A trusted window requires a new affirmative decision in the folder
         // dialog. It applies only to this session. Restricted windows stay so.
-        self.trust.mark(profile.with_extension("trust"));
+        if let Ok(marker) = marker_of(project) {
+            self.trust.mark(marker);
+        }
+        self.trust.kept = false;
     }
 
     // Only the dedicated smoke executable invocation creates disposable test
     // projects. Building with the feature alone grants no privileges.
     pub(super) fn init_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let result = self
-            .workspace
-            .project
-            .profile()
-            .map(|p| p.with_extension("trust"))
-            .and_then(|path| {
-                self.trust.mark(path.clone());
-                decision(&path)
-            });
-        let question = windows::preferences(cx)[QUESTION].clone();
+        let result = marker_of(&self.workspace.project).and_then(|marker| {
+            self.trust.mark(marker);
+            self.judge(cx)
+        });
+        let preferences = windows::preferences(cx);
+        if preferences[settings::ENABLED] == false {
+            self.trust.off = true;
+            self.trust.trusted = true;
+            return;
+        }
+        let question = preferences[QUESTION].clone();
+        let has_folder = self.workspace.project.window.is_none();
         match result {
-            Ok(Some(trusted)) => {
-                self.trust.trusted = trusted;
-                if !trusted && question == "always" && self.workspace.project.window.is_none() {
-                    cx.defer_here(w, |app, w, cx| app.manage_trust(w, cx));
-                }
+            Ok(Some(true)) => {
+                self.trust.trusted = true;
+                self.trust.kept = true;
+                self.name_trusted();
             }
-            // There is no code to distrust.
-            Ok(None) if self.workspace.project.window.is_some() => {
-                self.trust.trusted =
-                    windows::preferences(cx)["security.workspace.trust.emptyWindow"] != false;
+            Ok(Some(false)) => {
+                self.trust.kept = true;
+                self.keep_strangers_out();
+                if question == "always" && has_folder {
+                    cx.defer_here(w, |app, w, cx| app.ask_for_trust(w, cx));
+                }
             }
             #[cfg(feature = "smoke")]
             Ok(None)
@@ -157,13 +304,35 @@ impl Workbench {
             {
                 self.trust.trusted = true;
             }
-            Ok(None) if question == "never" => {}
-            Ok(None) => cx.defer_here(w, |app, w, cx| app.manage_trust(w, cx)),
+            Ok(None) => {
+                self.trust.kept = true;
+                if question != "never" {
+                    cx.defer_here(w, |app, w, cx| app.ask_for_trust(w, cx));
+                }
+            }
             Err(err) => self.message(
                 "warn",
                 format!("Restricted Mode. Cannot read workspace trust. {err:#}"),
                 cx,
             ),
+        }
+    }
+
+    /// Say what it means when somebody turns Restricted Mode off.
+    pub(super) fn tell_trust_off(&mut self, cx: &mut Context<Self>) {
+        let enabled = self.settings.user[settings::ENABLED] != false;
+        if self
+            .trust
+            .enabled
+            .replace(enabled)
+            .is_none_or(|before| before == enabled)
+        {
+            return;
+        }
+        const OFF: &str = "Workspace Trust is turned off. Every folder that you open from now on is trusted, and its settings and tasks can run code without a question.";
+        match enabled {
+            true => self.retract(OFF),
+            false => self.message("warn", OFF, cx),
         }
     }
 
@@ -176,15 +345,7 @@ impl Workbench {
             );
             return false;
         }
-        if self
-            .workspace
-            .project
-            .profile()
-            .map(|p| p.with_extension("trust"))
-            .ok()
-            .as_ref()
-            != self.trust.marker.as_ref()
-        {
+        if marker_of(&self.workspace.project).ok().as_ref() != self.trust.marker.as_ref() {
             self.message(
                 "warn",
                 "This folder changed. Reopen it to review workspace trust.",
@@ -195,46 +356,146 @@ impl Workbench {
         true
     }
 
-    pub(super) fn manage_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        if self.trust.prompting || self.folder_changes.pending {
+    /// The list of trusted folders names those from before it was there.
+    fn name_trusted(&mut self) {
+        let Some(marker) = &self.trust.marker else {
+            return;
+        };
+        if self.trust.memory.path.is_none()
+            && self.workspace.project.window.is_none()
+            && decision(marker).is_ok_and(|said| said == Some(true))
+        {
+            match keep(marker, &self.workspace.project) {
+                Ok(()) => self.trust.memory = folders::memory(marker),
+                Err(error) => self.log(format!("Could not list a trusted folder. {error:#}")),
+            }
+        }
+    }
+
+    /// The files of a restricted window come back with it, and so does the
+    /// mode.
+    fn keep_strangers_out(&mut self) {
+        if self.starts_with_strangers()
+            && let Some(marker) = &self.trust.marker
+            && let Err(error) = record(marker, false)
+        {
+            self.log(format!("Could not save workspace trust. {error:#}"));
+        }
+    }
+
+    fn ask_for_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.trust.prompting || self.trust.trusted || self.folder_changes.pending {
             return;
         }
-        let trusted = self.trust.trusted;
-        let (question, details, buttons) = if trusted {
-            (
-                "Switch to Restricted Mode?",
-                "This closes the extension host, its panels and extension terminals in this window. Text editors stay open. Reopen other windows for this folder to apply the change there.",
-                ["Keep Trusted", "Use Restricted Mode"],
-            )
-        } else {
-            (
-                "Do you trust the authors of this workspace?",
-                "Trust allows extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code.",
-                ["Restricted Mode", "Trust Workspace"],
-            )
-        };
         let folder = self.workspace.project.description();
-        let detail =
-            format!("{folder}\n\n{details}\n\nChange this later with Manage Workspace Trust.");
-        let prompt = w.ask(PromptLevel::Warning, question, Some(&detail), &buttons, cx);
+        let detail = format!(
+            "{folder}\n\nTrust allows extensions, tasks, debugging, Git and workspace settings. Extensions can run code as your user. Choose Restricted Mode to browse and edit files without running workspace code.\n\nChange this later with Manage Workspace Trust."
+        );
+        let prompt = w.ask(
+            PromptLevel::Warning,
+            "Do you trust the authors of this workspace?",
+            Some(&detail),
+            &["Restricted Mode", "Trust Workspace"],
+            cx,
+        );
         self.trust.prompting = true;
         cx.spawn_in(w, async move |this, cx| {
             let choice = prompt.await;
             let _ = this.update_here(cx, |app, w, cx| {
                 app.trust.prompting = false;
                 let Ok(index) = choice else { return };
-                if app.trust.trusted == trusted && (!trusted || index == 1) {
-                    app.set_trust(!trusted && index == 1, w, cx);
+                if !app.trust.trusted {
+                    app.set_trust(index == 1, w, cx);
                 }
             });
         })
         .detach();
     }
 
-    pub(super) fn set_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
+    /// The folder around the one that is open here.
+    pub(super) fn parent_folder(&self) -> Option<&Path> {
+        let project = &self.workspace.project;
+        let [folder] = &project.folders[..] else {
+            return None;
+        };
+        let parent = folder.path.parent().filter(|_| !project.multi())?;
+        // Everything on a disk is too much.
+        parent.parent().and(Some(parent))
+    }
+
+    /// Closing the question is the last answer.
+    fn ask_about_trust(
+        &mut self,
+        question: &str,
+        detail: &str,
+        answers: &[&str],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+        done: impl FnOnce(&mut Self, usize, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let last = answers.len() - 1;
+        let answers: Vec<_> = (answers.iter().enumerate())
+            .map(|(ix, text)| match ix {
+                ix if ix == last => gpui::PromptButton::cancel(text.to_string()),
+                _ => gpui::PromptButton::new(text.to_string()),
+            })
+            .collect();
+        let answer = w.ask(PromptLevel::Warning, question, Some(detail), &answers, cx);
+        cx.spawn_in(w, async move |this, cx| {
+            let answer = answer.await.unwrap_or(last);
+            let _ = this.update_here(cx, |app, w, cx| done(app, answer, w, cx));
+        })
+        .detach();
+    }
+
+    /// Keep something about this window for the next time.
+    fn remember_trust(
+        &mut self,
+        change: impl FnOnce(&mut folders::Memory),
+        cx: &mut Context<Self>,
+    ) {
+        change(&mut self.trust.memory);
+        if let Some(marker) = &self.trust.marker
+            && let Err(error) = folders::remember(marker, &self.trust.memory)
+        {
+            self.log(format!("Could not remember workspace trust. {error:#}"));
+        }
+        cx.notify();
+    }
+
+    /// Follow the decisions after somebody changed one of them, in all windows
+    /// of the app.
+    fn review_all_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.review_trust(w, cx);
+        for (handle, view) in windows::others(cx.entity_id(), cx) {
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, w, cx| {
+                    let _ = view.update(cx, |app, cx| app.review_trust(w, cx));
+                });
+            });
+        }
+    }
+
+    fn review_trust(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.list_trusted();
+        cx.notify();
+        if self.trust.off {
+            return;
+        }
+        let trusted = self.judge(cx).is_ok_and(|said| said == Some(true));
+        if trusted {
+            self.trust.kept = true;
+        }
+        if trusted != self.trust.trusted && self.trust.kept && self.may_turn(trusted, cx) {
+            self.turn_trust(trusted, w, cx);
+        }
+    }
+
+    /// Nothing that needs trust may be under way when it ends.
+    fn may_turn(&mut self, trusted: bool, cx: &mut Context<Self>) -> bool {
         if self.trust.trusted && !trusted {
             if !self.can_restart_host(cx) {
-                return;
+                return false;
             }
             if self.git_update.is_some()
                 || self.git_commit.running
@@ -245,21 +506,27 @@ impl Workbench {
                     "Finish Git and extension operations before changing workspace trust.",
                     cx,
                 );
-                return;
+                return false;
             }
         }
-        let result = self
-            .workspace
-            .project
-            .profile()
-            .map(|p| p.with_extension("trust"))
-            .and_then(|path| {
-                ensure!(
-                    self.trust.marker.as_ref() == Some(&path),
-                    "The folder identity changed. Reopen it first."
-                );
-                record(&path, trusted)
-            });
+        true
+    }
+
+    pub(super) fn set_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if self.trust.off || !self.may_turn(trusted, cx) {
+            return;
+        }
+        let project = &self.workspace.project;
+        let result = marker_of(project).and_then(|marker| {
+            ensure!(
+                self.trust.marker.as_ref() == Some(&marker),
+                "The folder identity changed. Reopen it first."
+            );
+            match trusted {
+                true => keep(&marker, project),
+                false => record(&marker, false),
+            }
+        });
         if let Err(err) = result {
             self.message(
                 "error",
@@ -268,10 +535,22 @@ impl Workbench {
             );
             return;
         }
-        if self.trust.trusted == trusted {
-            return;
+        if let Some(marker) = &self.trust.marker {
+            self.trust.memory = folders::memory(marker);
         }
+        self.trust.kept = true;
+        // The next window for one of these folders can depend on this one.
+        self.review_all_trust(w, cx);
+        if self.trust.trusted != trusted {
+            self.turn_trust(trusted, w, cx);
+        }
+    }
+
+    fn turn_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
         self.trust.trusted = trusted;
+        if !trusted && self.trust.memory.outside {
+            self.remember_trust(|memory| memory.outside = false, cx);
+        }
         self.trust.banner.now = false;
         self.leave_banner(w, cx);
         self.refresh_recommendations(cx);

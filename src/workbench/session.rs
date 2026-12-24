@@ -346,6 +346,7 @@ pub(super) fn windows_with_drafts(known: &[String]) -> Result<Vec<String>> {
         } else if !known.contains(&id) {
             drop(store);
             fs::remove_dir_all(&path)?;
+            trust::forget_window(&path)?;
         }
     }
     Ok(found)

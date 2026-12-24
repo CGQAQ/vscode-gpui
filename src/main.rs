@@ -14,6 +14,7 @@ mod releases;
 mod shell_env;
 mod terminal;
 mod theme;
+mod unc;
 mod vsix;
 mod webview;
 mod window_picture;

@@ -850,7 +850,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Preferences: Product Icon Theme",
         "",
     ),
-    ("workbench.trust.manage", "Manage Workspace Trust", ""),
+    (trust::MANAGE, "Workspaces: Manage Workspace Trust", ""),
     (parts::banner::SHOW, "View: Focus Banner", ""),
     (metered::CONFIGURE, "Configure Metered Connection", ""),
     ("quickInput.next", "Quick Input: Next Item", ""),
@@ -6954,7 +6954,7 @@ impl Workbench {
             extension_paths: launch.extensions,
             installed: vec![],
             disable_extensions: launch.disable_extensions,
-            trust: Default::default(),
+            trust: trust::State::new(&launch.files),
             browsers: Default::default(),
             gutters: Default::default(),
             quick_diff: None,
@@ -7062,7 +7062,11 @@ impl Workbench {
         if launch.files.is_empty() {
             this.open_startup_editor(window, cx);
         }
-        for editor in launch.files {
+        let (files, strange) = this.known_startup(launch.files);
+        if !strange.is_empty() {
+            cx.defer_here(window, |app, w, cx| app.let_in_startup(strange, w, cx));
+        }
+        for editor in files {
             match editor {
                 crate::cli::StartupEditor::File(path, position) => {
                     if !this.open_file(&path, position, window, cx) {
@@ -7295,7 +7299,7 @@ impl Workbench {
             "more" => self
                 .editor_menu(true, cx)
                 .show(window.mouse_position(), window, cx),
-            "workbench.trust.manage" => self.manage_trust(window, cx),
+            trust::MANAGE => self.manage_trust(window, cx),
             "settings" => self.open_settings(&Value::Null, window, cx),
             settings::files::PAGE => self.show_preferences(window, cx),
             menus::shortcuts::OPEN => self.show_shortcuts(window, cx),

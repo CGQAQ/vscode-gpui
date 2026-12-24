@@ -278,7 +278,7 @@ impl Workbench {
         plan.persist(&self.workspace.project)?;
 
         self.folder_changes.revision += 1;
-        self.move_trust(&target.profile);
+        self.move_trust(&plan.project);
         self.installed = target.installed;
         self.gallery.profile = target.extensions;
         self.gallery.review_profile = false;

@@ -1,7 +1,7 @@
 //! The bar of Restricted Mode, and what a connection that costs by volume
 //! changes in the window.
 use super::*;
-use crate::workbench::{metered, parts::banner};
+use crate::workbench::{developer::tool::Kind, metered, parts::banner};
 use gpui::AsyncApp;
 use picker::Picker;
 
@@ -119,11 +119,17 @@ pub(super) async fn exercise(
     draw(cx, "");
     assert!(shown(cx));
     cx.update(|cx| answers::expect(cx, question, "Trust Workspace"));
+    start(cx);
+    wait_for!(|app: &Workbench, cx: &App| answers::done(cx) && app.trust.trusted);
+    trust(cx, false);
+    // Manage opens the page, where Ctrl+Enter is the answer.
     run(cx, banner::SHOW);
     press(cx, "right");
     press(cx, "enter");
-    wait_for!(|app: &Workbench, cx: &App| answers::done(cx) && app.trust.trusted);
-    draw(cx, "");
+    assert!(view.read_with(cx, |app, _| app.tool_shown(Kind::Trust)));
+    press(cx, "cmd-enter");
+    assert!(view.read_with(cx, |app, _| app.trust.trusted));
+    run(cx, "close");
     assert!(!shown(cx) && !at(cx).0);
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.arrange"));
 

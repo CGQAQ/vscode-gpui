@@ -78,7 +78,13 @@ impl Project {
     ) -> Result<Self> {
         let mut folders = Vec::new();
         let mut seen = HashSet::new();
+        let from_file = paths.len() == 1 && paths[0].is_file();
         let mut add = |path: PathBuf, alias: Option<&str>| -> Result<()> {
+            // A workspace file must not lead to a stranger's computer. The
+            // window asks about the paths that somebody chose.
+            if from_file && let Some(host) = crate::unc::refused(&path) {
+                anyhow::bail!(crate::unc::problem(&host));
+            }
             let path =
                 resolve(&path).with_context(|| format!("Cannot open folder {}", path.display()))?;
             ensure!(path.is_dir(), "Expected a folder at {}", path.display());
@@ -95,7 +101,7 @@ impl Project {
             }
             Ok(())
         };
-        let file = if paths.len() == 1 && paths[0].is_file() {
+        let file = if from_file {
             let file = resolve(&paths[0])?;
             ensure!(
                 file.extension().is_some_and(|ext| ext == "code-workspace"),

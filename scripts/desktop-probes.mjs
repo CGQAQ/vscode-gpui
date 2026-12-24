@@ -424,6 +424,8 @@ export const probes = [
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
   ['editor', 'UPDATES', 'smoke/updates.rs',
     'Verified new versions of the app from a local server: checks, broken downloads, the button in the title bar, the restart, metered connections, copies that were not installed, reminders and release notes.'],
+  ['editor', 'TRUST_PAGE', 'smoke/trust_page.rs',
+    'Verified the page about trust, folders that are trusted because of others, and the questions before strange files and computers.'],
   ['editor', 'TAB_OPTIONS', 'smoke/tab_options.rs',
     'Verified places of files that open again and shared ones, sizes of split groups, buttons of groups without the keyboard, narrow tabs, scroll bars below tabs, tabs dropped outside the window, and a start without editors.'],
   ['editor', 'MODAL_EDITOR', 'smoke/modal_editor.rs',

@@ -144,6 +144,7 @@ pub(crate) fn start(
     cx: &mut App,
 ) {
     let settings = preferences(cx);
+    crate::unc::configure(&settings);
     let store = recent::profile(cx).and_then(|dir| Store::open(&dir.join("windows")));
     let mut windows = Windows::default();
     let mut restored = vec![];
@@ -218,6 +219,7 @@ pub(crate) fn open(
     cx: &mut App,
 ) {
     let settings = preferences(cx);
+    crate::unc::configure(&settings);
     let placement = placement(&settings, cx);
     show(launch, ask, placement, reply, startup, cx);
 }
@@ -307,10 +309,28 @@ fn show(
         }),
         ..base
     };
+    // An empty window asks before something opens from another computer.
+    let (launch, ask, reply, waiting) = match launch.waits() {
+        true => {
+            let empty = Launch {
+                project: workspace::Project::empty(window_id()),
+                files: vec![],
+                extensions: vec![],
+                disable_extensions: launch.disable_extensions,
+            };
+            (empty, ask.clone(), None, Some((launch, ask, reply)))
+        }
+        false => (launch, ask, reply, None),
+    };
     // A terminal waits for its window. That one never opens by itself again.
     let recorded = reply.is_none();
     gpui_kit::open_window(options, cx, move |w, cx| {
         let view = cx.new(|cx| Workbench::with_profile(launch, ask, reply, w, cx));
+        if let Some((launch, ask, reply)) = waiting {
+            view.update(cx, |_, cx| {
+                cx.defer_here(w, |app, w, cx| app.open_waiting(launch, ask, reply, w, cx));
+            });
+        }
         if recorded {
             register(&view, w, cx);
         }
@@ -760,13 +780,25 @@ impl Workbench {
                 (self.workspace.project.clone(), vec![], disable_extensions)
             }
         };
-        let profile = self.profiles.held();
         let launch = Launch {
             project,
             files: files.into_iter().map(Into::into).collect(),
             extensions: std::mem::take(&mut self.extension_paths),
             disable_extensions,
         };
+        self.start_over(launch, ask, None, w, cx);
+    }
+
+    /// Show something else in this window.
+    pub(super) fn start_over(
+        &mut self,
+        launch: Launch,
+        ask: profiles::Ask,
+        reply: Option<crate::cli::wait::Reply>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let profile = self.profiles.held();
         // Release the session and the extension host before the next
         // workbench asks for them.
         self.session = None;
@@ -778,8 +810,12 @@ impl Workbench {
         });
         w.spawn(cx, async move |cx| {
             let _ = cx.update(|w, cx| {
-                let view = cx.new(|cx| Workbench::with_profile(launch, ask, None, w, cx));
-                register(&view, w, cx);
+                // A terminal waits for its window, which never opens again.
+                let recorded = reply.is_none();
+                let view = cx.new(|cx| Workbench::with_profile(launch, ask, reply, w, cx));
+                if recorded {
+                    register(&view, w, cx);
+                }
                 super::terminals::sessions::forget_moving(w, cx);
                 // A temporary profile must not go away in between.
                 drop(profile);
@@ -811,6 +847,15 @@ impl Workbench {
             Ok(project) => project,
             Err(error) => return self.message("error", format!("{error:#}"), cx),
         };
+        let folders = project.folders.iter().map(|folder| &folder.path);
+        let mut paths = project.file.iter().chain(folders).chain(&files);
+        if let Some((path, host)) =
+            paths.find_map(|path| Some((path.clone(), crate::unc::refused(path)?)))
+        {
+            return self.ask_about_host(&path, host, w, cx, move |app, w, cx| {
+                app.open_with(Ok(project), files, place, w, cx);
+            });
+        }
         if let Some(open) = cx.try_global::<Windows>().and_then(|windows| {
             windows.open.iter().find(|open| {
                 open.view

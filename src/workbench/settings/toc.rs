@@ -463,6 +463,8 @@ mod tests {
             ("window.openFoldersInNewWindow", "window/newWindow"),
             ("outline.icons", "features/explorer"),
             ("security.workspace.trust.emptyWindow", "security/workspace"),
+            ("security.workspace.trust.banner", "security/workspace"),
+            ("security.allowedUNCHosts", "security"),
             ("git.blame.ignoreWhitespace", "extensions/git"),
         ] {
             assert_eq!(place(&setting(key, "", "")), id, "{key}");

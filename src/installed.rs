@@ -69,7 +69,8 @@ pub(crate) fn valid(part: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c))
 }
 
-fn directory(root: &Path, profile: &Path) -> Result<PathBuf> {
+/// Another folder at the same place has another name here.
+fn identity(root: &Path) -> Result<String> {
     let mut key = Sha256::new();
     key.update(root.canonicalize()?.as_os_str().as_encoded_bytes());
     #[cfg(unix)]
@@ -86,9 +87,16 @@ fn directory(root: &Path, profile: &Path) -> Result<PathBuf> {
         key.update(info.volume_serial_number().to_le_bytes());
         key.update(info.file_index().to_le_bytes());
     }
-    Ok(profile
-        .join("installed")
-        .join(format!("{:x}", key.finalize())))
+    Ok(format!("{:x}", key.finalize()))
+}
+
+fn directory(root: &Path, profile: &Path) -> Result<PathBuf> {
+    Ok(profile.join("installed").join(identity(root)?))
+}
+
+/// The place of a folder next to that of another one.
+pub fn beside(known: &Path, root: &Path) -> Result<PathBuf> {
+    Ok(known.with_file_name(identity(root)?))
 }
 
 /// The one profile that every window without a folder uses.

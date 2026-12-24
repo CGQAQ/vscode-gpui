@@ -82,7 +82,7 @@ impl Workbench {
 
     fn check_recipient(&self) -> Result<()> {
         self.check_folder_change()?;
-        ensure!(self.trust.can_receive_files()?, "Workspace trust changed");
+        ensure!(self.trust_lasts()?, "Workspace trust changed");
         if !self.disable_extensions {
             ensure!(
                 !self.gallery.review_profile

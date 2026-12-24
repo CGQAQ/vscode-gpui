@@ -153,7 +153,7 @@ A folder launch starts in its own folder by default. A workspace launch starts n
 
 New folders start in **Restricted Mode**. You can browse and edit files and recover drafts. Extensions, including the bundled script service, workspace settings, Git operations, tasks and debugging wait for approval. A local shell you start yourself still runs as your user. Only choose **Trust Workspace** for folders whose authors you trust.
 
-Click **Restricted Mode** in the status bar or run **Manage Workspace Trust** to change your choice. The decision belongs to the workspace and its folder identities and lives in the Code GPUI profile, outside the project. Switching back closes extension panels, the host and its terminals in this window. It preserves text tabs. Reopen other windows for this folder to apply the change there.
+Click **Restricted Mode** in the status bar or run **Workspaces: Manage Workspace Trust** to change your choice, and to see [everything you trust](docs/trust.md). The decision belongs to the workspace and its folder identities and lives in the Code GPUI profile, outside the project. Switching back closes extension panels, the host and its terminals in this window. It preserves text tabs. Other windows for this folder follow at once.
 
 Try [the browser worker example](examples/browser-worker) with **Extensions: Load Extension Directory…**. Select some text and run **GPUI: Count Words in Browser Worker** or **GPUI: Count Words in Blob Worker**. With an empty selection the command counts the whole document.
 

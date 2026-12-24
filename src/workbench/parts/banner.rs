@@ -7,7 +7,7 @@ pub(in crate::workbench) const SHOW: &str = "workbench.action.focusBanner";
 const ITSELF: &str = "workbench.banner.focusBanner";
 const NEXT: &str = "workbench.banner.focusNextAction";
 const PREVIOUS: &str = "workbench.banner.focusPreviousAction";
-const HELP_PAGE: &str = "https://aka.ms/vscode-workspace-trust";
+pub(in crate::workbench) const HELP_PAGE: &str = "https://aka.ms/vscode-workspace-trust";
 
 pub(in crate::workbench) const KEYS: [(&str, &str); 5] = [
     (NEXT, "right"),

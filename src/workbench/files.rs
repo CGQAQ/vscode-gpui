@@ -294,6 +294,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
+        if let Some(host) = crate::unc::refused(path) {
+            let file = path.to_owned();
+            self.ask_about_host(path, host, window, cx, move |app, w, cx| {
+                app.open_file_as(&file, position, auto, placement, w, cx);
+            });
+            return None;
+        }
         let is_file = document::scheme(path).is_none();
         let path = workspace::canonicalize(path).unwrap_or_else(|_| path.to_owned());
         let existing = self.notebook_index(&path).or_else(|| self.key_index(&path));
@@ -1307,6 +1314,16 @@ impl Workbench {
                 let _ = this.update_here(cx, |this,window,cx| this.install_files(paths,window,cx));
                 return;
             }
+            if kind == "open" {
+                let _ = this.update_here(cx, |this, window, cx| {
+                    this.let_in(paths, window, cx, |this, paths, window, cx| {
+                        for path in paths {
+                            this.open_file(&path, None, window, cx);
+                        }
+                    });
+                });
+                return;
+            }
             for path in paths {
                 if matches!(kind,"load"|"vsix") {
                     let Ok(reply) = cx.update(|window,cx| {
@@ -1322,7 +1339,6 @@ impl Workbench {
                     if !matches!(reply.await,Ok(0)){return}
                 }
                 let _=this.update_here(cx,|this,window,cx| match kind {
-                    "open"=>{this.open_file(&path,None,window,cx);}
                     "openEncoding"=>this.pick(Picker::Encoding(encoding::Menu::open(path)),window,cx),
                     "openNotebook"=>this.open_notebook(&path,window,cx),
                     _=>{

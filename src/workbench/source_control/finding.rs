@@ -310,7 +310,7 @@ impl Workbench {
         let is_ours = |root: &PathBuf| project.folder(root).is_some() || open.contains(root);
         !is_ours(&place.root)
             && !place.parent.as_ref().is_some_and(is_ours)
-            && trust::trusts(&place.root) != Some(true)
+            && !trust::trusts(&place.root)
     }
 
     /// Follow what the search has found. The other repositories are still to

@@ -454,6 +454,12 @@ export async function setup(workspace, roots, report) {
   defaults['security.workspace.trust.banner'] = 'untilDismissed';
   defaults['network.meteredConnection'] = 'auto';
   defaults['security.workspace.trust.startupPrompt'] = 'once';
+  defaults['security.workspace.trust.enabled'] = true;
+  defaults['security.workspace.trust.untrustedFiles'] = 'prompt';
+  if (process.platform === 'win32') {
+    defaults['security.restrictUNCAccess'] = true;
+    defaults['security.allowedUNCHosts'] = [];
+  }
   defaults['workbench.layoutControl.enabled'] = true;
   defaults['workbench.navigationControl.enabled'] = true;
   defaults['workbench.view.alwaysShowHeaderActions'] = false;

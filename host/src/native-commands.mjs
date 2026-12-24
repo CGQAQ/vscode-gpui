@@ -229,6 +229,8 @@ export const nativeCommands = new Set([
   'workbench.action.previousPanelView', 'workbench.action.closeSidebar',
   'workbench.action.closePanel', 'workbench.statusBar.focusPrevious', 'workbench.statusBar.focusNext',
   'workbench.statusBar.focusFirst', 'workbench.statusBar.focusLast', 'workbench.statusBar.clearFocus',
+  'workbench.action.focusBanner', 'workbench.banner.focusBanner', 'workbench.banner.focusNextAction',
+  'workbench.banner.focusPreviousAction',
   'copyFilePath', 'copyRelativeFilePath', 'workbench.action.files.copyPathOfActiveFile', 'revealFileInOS',
   'workbench.action.files.revealActiveFileInWindows', 'revealInExplorer', 'workbench.files.action.showActiveFileInExplorer',
   'workbench.files.action.focusOpenEditorsView', 'workbench.explorer.openEditorsView.toggleVisibility',

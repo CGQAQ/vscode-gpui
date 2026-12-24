@@ -125,9 +125,11 @@ impl Workbench {
         } else if place == Place::New {
             self.open_in_empty_window(files, cx);
         } else {
-            for file in files {
-                self.open_file(&file, None, w, cx);
-            }
+            self.let_in(files, w, cx, |app, files, w, cx| {
+                for file in files {
+                    app.open_file(&file, None, w, cx);
+                }
+            });
         }
     }
 
