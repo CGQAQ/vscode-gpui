@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.539.0
+
+Fixed: shortcuts and extensions could not use the commands that select a single repository or several, and those that collapse or expand all repositories. They worked only from the menu of the view.
+
 ## 0.538.0
 
 - Drag the line between the two sides of a comparison to give one of them more space. A double-click puts it back in the middle.

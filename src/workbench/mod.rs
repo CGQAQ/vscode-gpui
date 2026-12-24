@@ -1732,6 +1732,26 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Source Control: Sort Repositories by Path",
         "",
     ),
+    (
+        changes::together::SINGLE,
+        "Source Control: Select Single Repository",
+        "",
+    ),
+    (
+        changes::together::MULTIPLE,
+        "Source Control: Select Multiple Repositories",
+        "",
+    ),
+    (
+        changes::together::COLLAPSE_ALL,
+        "Source Control: Collapse All Repositories",
+        "",
+    ),
+    (
+        changes::together::EXPAND_ALL,
+        "Source Control: Expand All Repositories",
+        "",
+    ),
     (graph::FOCUS, "Source Control: Focus on Graph View", ""),
     (graph::REPOSITORY, "Source Control: Repository Picker", ""),
     (graph::FILE, "Source Control: Open File", ""),
