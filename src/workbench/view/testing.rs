@@ -16,20 +16,20 @@ fn run_color(cx: &gpui::App) -> u32 {
 }
 
 impl Workbench {
-    pub(super) fn continuous_control(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn continuous_control(
+        &self,
+        bar: &Bar,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
         if !self.testing.watching {
-            return tool(
-                "testing.startContinuousRun",
-                WATCH,
-                "Start Continuous Run",
-                cx,
-            );
+            let (id, title) = ("testing.startContinuousRun", "Start Continuous Run");
+            return self.head_tool(bar, id, WATCH, title, cx);
         }
-        tool_button("testing.stopContinuousRun", "Stop Continuous Run", cx)
+        let (id, title) = ("testing.stopContinuousRun", "Stop Continuous Run");
+        let button = tool_button(id, title, cx)
             .child(icon(WATCHING, 16., theme::palette(cx).link))
-            .on_click(
-                cx.listener(|app, _, w, cx| app.command(&Cmd("testing.stopContinuousRun"), w, cx)),
-            )
+            .on_click(cx.listener(move |app, _, w, cx| app.command(&Cmd(id), w, cx)));
+        self.on_bar(bar, id, title, self.in_header(button, cx), cx)
     }
 
     pub(super) fn testing_view(&self, cx: &mut Context<Self>) -> Div {

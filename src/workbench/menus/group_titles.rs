@@ -16,6 +16,7 @@ pub(in crate::workbench) struct GroupCommand {
 }
 
 pub(in crate::workbench) struct GroupButton {
+    pub name: String,
     pub art: TitleArt,
     pub tooltip: String,
     pub enabled: bool,
@@ -70,15 +71,25 @@ impl Workbench {
             && at.x >= tabs.right()
     }
 
-    pub(in crate::workbench) fn title_buttons(&self, group: usize, width: f32) -> Vec<GroupButton> {
+    /// The buttons that show. The toolbar learns about the hidden ones too.
+    pub(in crate::workbench) fn title_buttons(
+        &self,
+        group: usize,
+        width: f32,
+        bar: &toolbars::Bar,
+    ) -> Vec<GroupButton> {
         let Some((tab, entries)) = self.group_entries(group) else {
             return vec![];
         };
         let slots = title::slots(width, false);
-        title::sections(entries, STATE, slots, &self.product_icons)
-            .primary
-            .into_iter()
+        let hides = |name: &str| bar.hides(name);
+        let sections = title::sections(entries, STATE, slots, &self.product_icons, hides);
+        for (item, _) in sections.hidden {
+            bar.note(title::name(item), item.title.clone(), None);
+        }
+        (sections.primary.into_iter())
             .map(|(item, art, _)| GroupButton {
+                name: title::name(item).to_owned(),
                 art,
                 tooltip: item.title.clone(),
                 enabled: title::enabled(item, STATE),

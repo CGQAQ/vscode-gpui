@@ -31,13 +31,14 @@ impl Workbench {
         }
         row.group("tree-actions")
             .child(spacer())
-            .children(self.tree_buttons(tree, Some(index), cx))
+            .children(self.tree_buttons(tree, Some(index), None, cx))
     }
 
     pub(super) fn tree_buttons(
         &self,
         tree: &host::Tree,
         row: Option<usize>,
+        bar: Option<&Bar>,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let title = row.is_none();
@@ -74,18 +75,28 @@ impl Workbench {
                     colors.sidebar_text,
                 ))
                 .when(!enabled, |s| s.opacity(0.5))
-                .on_click(cx.listener(move |app, _, w, cx| {
-                    cx.stop_propagation();
-                    if enabled {
-                        app.run_tree_menu(&command, w, cx);
+                .on_click(cx.listener({
+                    let command = command.clone();
+                    move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        if enabled {
+                            app.run_tree_menu(&command, w, cx);
+                        }
                     }
                 }));
-            buttons = buttons.child(match title && enabled {
+            let button = match title && enabled {
                 true => self.in_header_as(format!("tree-{index}-{}", tree.id), button, cx),
                 false => button,
+            };
+            buttons = buttons.children(match bar {
+                Some(bar) => {
+                    let run = enabled.then(|| Box::new(command) as Box<dyn gpui::Action>);
+                    self.on_bar_as(bar, id, action.title.clone(), run, button, cx)
+                }
+                None => Some(button),
             });
         }
-        if title && !actions.context.is_empty() {
+        if let Some(bar) = bar.filter(|_| !actions.context.is_empty()).cloned() {
             let more = tool_button("tree-more", "More Actions", cx)
                 .child(icon(
                     self.product_icons.get("ellipsis", icons::ELLIPSIS),
@@ -94,7 +105,8 @@ impl Workbench {
                 ))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
-                    app.open_menu("tree", app.tree_menu(&target), w, cx);
+                    let menu = app.tree_menu_after(bar.above(), &target);
+                    app.open_menu("tree", menu, w, cx);
                 }));
             let id = format!("tree-more-{}", tree.id);
             buttons = buttons.child(self.in_header_as(id, more, cx));

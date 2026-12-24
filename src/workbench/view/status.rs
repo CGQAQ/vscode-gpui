@@ -262,7 +262,11 @@ impl Workbench {
                     }
                 });
                 let tip = sync.tip;
-                let item = items.add("git-sync", item, press, cx);
+                let spoken = match tip.is_empty() {
+                    true => "Synchronize Changes".to_owned(),
+                    false => tip.to_string(),
+                };
+                let item = items.add("git-sync", item, press, cx).says(spoken);
                 status = status.child(item.when(!tip.is_empty(), |s| {
                     s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())

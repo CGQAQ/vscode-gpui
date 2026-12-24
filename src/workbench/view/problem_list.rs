@@ -55,7 +55,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let panel = &self.problem_view;
         // Without room beside the filter, the buttons go below it.
-        let bar = row()
+        let line = row()
             .flex_wrap()
             .flex_shrink_0()
             .px(px(12.))
@@ -133,7 +133,9 @@ impl Workbench {
             false => (problems::TABLE, "View as Table", "list-flat", '\u{eb84}'),
         };
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
-        buttons = buttons.child(tool(id, glyph, title, cx));
+        let bar = self.toolbar(toolbars::VIEW, cx);
+        let button = tool(id, glyph, title, cx);
+        buttons = buttons.children(self.on_bar(&bar, id, title, button, cx));
         if !table && !panel.tree.rows.is_empty() {
             let (id, title, name, glyph) = match panel.tree.first_marker {
                 Some(_) => (
@@ -149,9 +151,10 @@ impl Workbench {
                     icons::expand_all(),
                 ),
             };
-            buttons = buttons.child(tool(id, self.product_icons.get(name, glyph), title, cx));
+            let button = tool(id, self.product_icons.get(name, glyph), title, cx);
+            buttons = buttons.children(self.on_bar(&bar, id, title, button, cx));
         }
-        bar.child(buttons)
+        line.child(buttons.children(self.hidden_button(&bar, "problems-hidden", cx)))
     }
 
     fn no_problems(&self, cx: &mut Context<Self>) -> Div {

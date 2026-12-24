@@ -256,12 +256,14 @@ impl Workbench {
     /// The menu of the "…" button above Explorer.
     pub(in crate::workbench) fn sections_menu(
         &mut self,
+        bar: &toolbars::Bar,
         position: gpui::Point<gpui::Pixels>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let views = self.view_locations.guests(Builtin::Explorer);
-        self.stack_menu(&views, None).show(position, w, cx);
+        let menu = self.stack_menu_after(bar.above(), &views, None);
+        self.open_menu_at("explorer", menu, position, w, cx);
     }
 }
 

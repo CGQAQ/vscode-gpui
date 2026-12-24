@@ -240,6 +240,16 @@ A right-click anywhere on a bar lists everything that belongs there, with a chec
 
 **Hide Badge** in the same menu hides the number on an icon or a tab. **Show Badge** brings it back. **View: Reset View Locations** changes neither.
 
+### Hide buttons
+
+Right-click a button in the header of a view, above the editors, in the debug toolbar or among the layout buttons of the title bar. The menu lists all buttons of that place, with a check mark for those that show. **Hide** takes the button away, and a click on an entry without a check mark brings one back. With the keyboard, press Shift+F10 on a button in a header.
+
+Hidden buttons are at the top of the **…** menu beside the others. If there was no such menu, one appears. Buttons above the editors leave their room to others that had none.
+
+**Reset Menu** brings back all buttons of one place, and **View: Reset All Menus** those of every place. The choice belongs to your profile, so all its windows follow at once.
+
+**Configure Keybinding** in the same menu shows the shortcuts of the command, where you can [change them](shortcuts.md#change-a-shortcut).
+
 ### Let Tab move the focus
 
 Tab indents text in an editor. Press Ctrl+M, or ⌃⇧M on macOS, and it moves the focus to the next control instead. Shift+Tab goes back. This also works in terminals, notebook cells and separate editor windows. The status bar shows **Tab Moves Focus** until you press the keys again or click that text.

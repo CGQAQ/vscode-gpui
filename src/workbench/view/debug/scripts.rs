@@ -17,16 +17,19 @@ impl Workbench {
             return None;
         }
         let is_closed = self.debug.collapsed[SECTION];
+        let bar = self.toolbar(toolbars::VIEW, cx);
         let header = section(SECTION, "LOADED SCRIPTS", is_closed, self.debug_side(), cx)
             .child(spacer())
             .pr(px(5.))
-            .child(self.header_button(
+            .children(self.header_button(
+                &bar,
                 "debug.loadedSources",
                 "Open Loaded Script…",
                 icons::SEARCH,
                 cx,
             ))
-            .child(self.header_button(COLLAPSE, "Collapse All", icons::COLLAPSE, cx));
+            .children(self.header_button(&bar, COLLAPSE, "Collapse All", icons::COLLAPSE, cx))
+            .children(self.hidden_button(&bar, "scripts-hidden", cx));
         let body = col().w_full().flex_shrink_0().child(header);
         if is_closed {
             return Some(body);

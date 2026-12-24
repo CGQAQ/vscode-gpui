@@ -641,14 +641,17 @@ impl Workbench {
     }
 
     /// Buttons beside the tabs of the panel.
-    pub(super) fn results_tools(&self, s: Div, cx: &mut Context<Self>) -> Div {
-        s.child(tool(
+    pub(super) fn results_tools(&self, s: Div, bar: &Bar, cx: &mut Context<Self>) -> Div {
+        let tool = |id, glyph: &[u8], title, cx: &mut Context<Self>| {
+            self.on_bar(bar, id, title, view::tool(id, glyph, title, cx), cx)
+        };
+        s.children(tool(
             "testing.toggleResultsViewLayout",
             mark(TREE),
             "Toggle Tree Position",
             cx,
         ))
-        .child(tool(
+        .children(tool(
             "testing.clearTestResults",
             self.product_icons.get("clear-all", mark(CLEAR)),
             "Clear All Results",

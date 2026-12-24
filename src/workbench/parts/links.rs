@@ -8,9 +8,21 @@ use std::{
     rc::Rc,
 };
 
+/// The name that a button in a header has in `Links`.
+pub(in crate::workbench) fn header_id(id: &gpui::ElementId) -> SharedString {
+    format!("header-{id}").into()
+}
+
+#[cfg(feature = "smoke")]
+type ButtonPlace = std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<Pixels>>>>;
+
 #[derive(Default)]
 pub(in crate::workbench) struct Links {
     all: RefCell<HashMap<SharedString, FocusHandle>>,
+    /// The toolbars of the buttons, for the menu key.
+    menus: RefCell<HashMap<SharedString, (toolbars::Bar, String)>>,
+    #[cfg(feature = "smoke")]
+    places: RefCell<HashMap<(&'static str, String), ButtonPlace>>,
     /// The one with the keyboard. A click with the mouse needs no frame.
     at: Option<FocusHandle>,
     /// The one that just got the keyboard. It may be out of sight.
@@ -30,6 +42,36 @@ impl Links {
         focus
             .or_insert_with(|| cx.focus_handle().tab_stop(true))
             .clone()
+    }
+
+    pub fn has_menu(&self, id: SharedString, bar: &toolbars::Bar, name: &str) {
+        let mut menus = self.menus.borrow_mut();
+        menus.insert(id, (bar.clone(), name.to_owned()));
+    }
+
+    /// Where a button was drawn last.
+    #[cfg(feature = "smoke")]
+    pub fn place_for(&self, menu: &'static str, name: &str) -> ButtonPlace {
+        let mut places = self.places.borrow_mut();
+        places.entry((menu, name.to_owned())).or_default().clone()
+    }
+
+    #[cfg(feature = "smoke")]
+    pub fn forget_places(&self) {
+        self.places.borrow_mut().clear();
+    }
+
+    #[cfg(feature = "smoke")]
+    pub fn button_at(&self, menu: &'static str, name: &str) -> Option<gpui::Bounds<Pixels>> {
+        self.place_for(menu, name).get()
+    }
+
+    /// The menu of the button with the keyboard, and where it goes.
+    pub fn menu(&self, w: &Window) -> Option<(toolbars::Bar, String, Point<Pixels>)> {
+        let all = self.all.borrow();
+        let (id, _) = all.iter().find(|(_, focus)| focus.is_focused(w))?;
+        let (bar, name) = self.menus.borrow().get(id)?.clone();
+        Some((bar, name, self.corner.get()))
     }
 
     /// Where the lines of an empty view are.
@@ -111,7 +153,7 @@ impl Workbench {
         cx: &App,
     ) -> Stateful<Div> {
         let id = item.interactivity().element_id.as_ref();
-        let id = id.map_or_else(String::new, |id| format!("header-{id}"));
+        let id = id.map(header_id).unwrap_or_default();
         self.in_header_as(id, item, cx)
     }
 

@@ -71,6 +71,7 @@ impl Workbench {
     }
 
     pub(super) fn outline_tools(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let bar = self.toolbar(toolbars::VIEW, cx);
         let state = &self.outline;
         let icons = &self.product_icons;
         let (command, glyph, tip) = if state.collapsed() {
@@ -87,15 +88,15 @@ impl Workbench {
             )
         };
         let ready = state.status == Status::Ready && !state.tree.is_empty();
-        let all = ready.then(|| self.head_tool(command, glyph, tip, cx));
+        let all = ready.then(|| self.head_tool(&bar, command, glyph, tip, cx));
         let more = tool_button("outline-more", "Views and More Actions…", cx)
             .child(icon(
                 icons.get("ellipsis", icons::ELLIPSIS),
                 16.,
                 theme::palette(cx).text,
             ))
-            .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
-                app.outline_menu(event.position(), w, cx)
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                app.outline_menu(bar.above(), event.position(), w, cx)
             }));
         let filter = state.book().is_some().then(|| {
             let filter = tool_button("outline-filter", "Filter Entries", cx).child(icon(
@@ -109,7 +110,7 @@ impl Workbench {
                 },
             ))
         });
-        (filter.into_iter().chain(all))
+        (filter.into_iter().chain(all.flatten()))
             .chain([self.in_header(more, cx)])
             .collect()
     }

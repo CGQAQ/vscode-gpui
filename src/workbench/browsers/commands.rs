@@ -160,7 +160,7 @@ impl Workbench {
     }
 
     /// The file in the editor, if a browser can show it.
-    pub(super) fn shown_page_file(&self) -> Option<PathBuf> {
+    pub(in crate::workbench) fn shown_page_file(&self) -> Option<PathBuf> {
         let path = self.tabs.get(self.active)?.path()?;
         opens_file(path).then(|| path.to_owned())
     }

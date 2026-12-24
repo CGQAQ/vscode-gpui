@@ -134,10 +134,15 @@ impl Workbench {
                             .show(event.position(), w, cx);
                     })),
             )
-            .child(if list.any_open() {
-                tool(COLLAPSE, icons::COLLAPSE, "Collapse All", cx)
-            } else {
-                tool(EXPAND, icons::expand_all(), "Expand All", cx)
+            .children({
+                let bar = self.toolbar(toolbars::VIEW, cx);
+                let (id, glyph, title) = match list.any_open() {
+                    true => (COLLAPSE, icons::COLLAPSE, "Collapse All"),
+                    false => (EXPAND, icons::expand_all(), "Expand All"),
+                };
+                let button = tool(id, glyph, title, cx);
+                (self.on_bar(&bar, id, title, button, cx))
+                    .or_else(|| self.hidden_button(&bar, "comments-hidden", cx))
             })
     }
 

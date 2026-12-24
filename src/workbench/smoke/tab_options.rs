@@ -175,12 +175,16 @@ pub(super) async fn exercise(
     open(cx, "three.md");
     run(cx, closing::OTHERS);
     draw(cx, "tab-options-few-buttons");
-    view.read_with(cx, |app, _| {
+    let buttons = |app: &Workbench, cx: &App| {
+        let bar = app.toolbar(toolbars::EDITOR, cx);
+        app.title_buttons(0, 400., &bar).len()
+    };
+    view.read_with(cx, |app, cx| {
         assert_eq!((app.groups.len(), app.groups.focused()), (2, 1));
-        assert!(app.title_buttons(0, 400.).is_empty());
+        assert_eq!(buttons(app, cx), 0);
     });
     set(cx, "workbench.editor.alwaysShowEditorActions", json!(true));
-    wait_for!(|app: &Workbench, _: &App| app.title_buttons(0, 400.).len() == 1);
+    wait_for!(|app: &Workbench, cx: &App| buttons(app, cx) == 1);
     draw(cx, "tab-options-all-buttons");
     // Its buttons are at the right end: this one, New, Split and More.
     let end = view
@@ -203,7 +207,7 @@ pub(super) async fn exercise(
         assert!(app.active_path().unwrap().ends_with("one.txt"));
     });
     set(cx, "workbench.editor.alwaysShowEditorActions", json!(false));
-    wait_for!(|app: &Workbench, _: &App| app.title_buttons(0, 400.).is_empty());
+    wait_for!(|app: &Workbench, cx: &App| buttons(app, cx) == 0);
     run(cx, closing::ALL_GROUPS);
 
     // Tabs without room for a button are narrower, apart from the active one.

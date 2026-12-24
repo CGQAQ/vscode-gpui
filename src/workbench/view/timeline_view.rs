@@ -94,13 +94,18 @@ impl Workbench {
         let icons = &self.product_icons;
         let redo = icons.get("refresh", icons::REFRESH);
         let actions = self.timeline.actions(None, self.timeline_width());
-        let own = actions.map(|own| self.timeline_buttons(&own, None, cx).into_any_element());
-        own.into_iter()
-            .chain([
-                (self.head_tool(follow, icons.get(pin, glyph), tip, cx)).into_any_element(),
-                (self.head_tool(refresh, redo, "Refresh Timeline", cx)).into_any_element(),
-            ])
-            .chain(self.timeline_overflow(cx).map(|s| s.into_any_element()))
+        let bar = self.toolbar(toolbars::TIMELINE, cx);
+        let own = actions.map(|own| self.timeline_buttons(&own, None, Some(&bar), cx));
+        let pin = self.head_tool(&bar, follow, icons.get(pin, glyph), tip, cx);
+        let refresh = self.head_tool(&bar, refresh, redo, "Refresh Timeline", cx);
+        let more = self.timeline_overflow(&bar, cx);
+        (own.into_iter().map(IntoElement::into_any_element))
+            .chain(
+                [pin, refresh, more]
+                    .into_iter()
+                    .flatten()
+                    .map(|s| s.into_any_element()),
+            )
             .collect()
     }
 

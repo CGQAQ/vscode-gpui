@@ -115,11 +115,12 @@ impl Workbench {
     /// A button in the header of a section.
     fn header_button(
         &self,
+        bar: &Bar,
         id: &'static str,
         title: &'static str,
         glyph: &[u8],
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
+    ) -> Option<Stateful<Div>> {
         let colors = theme::palette(cx);
         let button = tool_button(id, title, cx)
             .size(px(19.))
@@ -128,7 +129,7 @@ impl Workbench {
                 cx.stop_propagation();
                 app.command(&Cmd(id), w, cx);
             }));
-        self.in_header(button, cx)
+        self.on_bar(bar, id, title, self.in_header(button, cx), cx)
     }
 }
 
@@ -541,15 +542,17 @@ impl Workbench {
         let (count, session_name) = self.debug.toolbar_sessions(shows_children);
         let session_name = session_name.to_owned();
         let switch = location != Toolbar::Docked && count > 1;
-        let controls = toolbar
-            .into_iter()
-            .filter(|item| item.0)
-            .map(|(_, id, glyph, title, color)| {
-                control(id, icon(glyph, 16., color), title, cx)
+        let own = self.toolbar(toolbars::DEBUG, cx);
+        let shown = toolbar.into_iter().filter(|item| item.0);
+        let mut controls = shown
+            .filter_map(|(_, id, glyph, title, color)| {
+                let button = control(id, icon(glyph, 16., color), title, cx)
                     .px(px(5.))
-                    .flex_shrink_0()
+                    .flex_shrink_0();
+                self.on_bar(&own, id, toolbars::plain(title), button, cx)
             })
             .collect::<Vec<_>>();
+        controls.extend(self.hidden_button(&own, "debug-hidden", cx));
         let mut bar = row()
             .flex_shrink_0()
             .when(location == Toolbar::Docked, |s| {
@@ -925,10 +928,16 @@ impl Workbench {
             }
             _ => &[],
         };
+        let bar = self.toolbar(toolbars::VIEW, cx);
         let mut tools = vec![];
         for (id, glyph, title) in buttons {
-            tools.push(self.header_button(id, title, glyph, cx));
+            tools.extend(self.header_button(&bar, id, title, glyph, cx));
         }
+        let hidden = match inner {
+            Inner::Watch => "watch-hidden",
+            _ => "variables-hidden",
+        };
+        tools.extend(self.hidden_button(&bar, hidden, cx));
         tools
     }
 

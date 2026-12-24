@@ -58,8 +58,17 @@ impl Workbench {
 
     /// Which views of the container are shown, and what can be done with one.
     pub(in crate::workbench) fn stack_menu(&self, stack: &Stack, view: Option<&str>) -> NativeMenu {
+        self.stack_menu_after(NativeMenu::new(), stack, view)
+    }
+
+    /// The same below what the menu has already.
+    pub(in crate::workbench) fn stack_menu_after(
+        &self,
+        mut menu: NativeMenu,
+        stack: &Stack,
+        view: Option<&str>,
+    ) -> NativeMenu {
         let act = |view: &str, make: fn(String) -> PaneAction| Box::new(make(view.to_owned()));
-        let mut menu = NativeMenu::new();
         // The content of a built-in container always stays.
         let own = |view: &str| self.view_locations.at_home(view).is_some();
         let view = view.filter(|view| stack.views.iter().any(|other| other == view) || own(view));

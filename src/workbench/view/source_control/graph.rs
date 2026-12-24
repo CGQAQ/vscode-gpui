@@ -410,6 +410,7 @@ impl Workbench {
     ) -> Vec<Stateful<Div>> {
         let colors = theme::palette(cx);
         let state = &self.graph;
+        let bar = self.toolbar(toolbars::GRAPH, cx);
         let mut tools = vec![];
         tools.extend(self.repository_picker(cx));
         if !state.nodes.is_empty() {
@@ -420,7 +421,8 @@ impl Workbench {
             let words = roles::words(["History Item Reference Picker", &shown]);
             tools.push(picker(id, glyph, shown, tip, words, cx));
             if state.has_head() {
-                tools.push(self.head_tool(
+                tools.extend(self.head_tool(
+                    &bar,
                     graph::CURRENT,
                     self.product_icons.get("target", icons::target()),
                     "Go to Current History Item",
@@ -429,9 +431,10 @@ impl Workbench {
             }
         }
         if self.graph_is_wide() {
-            tools.extend(self.remote_buttons(cx));
+            tools.extend(self.remote_buttons(&bar, cx));
         }
-        tools.push(self.head_tool(
+        tools.extend(self.head_tool(
+            &bar,
             graph::REFRESH,
             self.product_icons.get("refresh", icons::REFRESH),
             "Refresh",
@@ -443,9 +446,9 @@ impl Workbench {
                 16.,
                 colors.text,
             ))
-            .on_click(cx.listener(|app, _, w, cx| {
+            .on_click(cx.listener(move |app, _, w, cx| {
                 let tree = app.graph.is_tree();
-                let mut menu = NativeMenu::new();
+                let mut menu = bar.above();
                 if !app.graph_is_wide() && app.enter_graph(w, cx) {
                     for (id, title, _, enabled) in app.remote_actions() {
                         menu = menu.menu_with_disabled(title, !enabled, Box::new(Cmd(id)));
@@ -497,13 +500,13 @@ impl Workbench {
         [pull, second]
     }
 
-    fn remote_buttons(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    fn remote_buttons(&self, bar: &Bar, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let actions = self.remote_actions().into_iter();
-        let buttons = actions.map(|(id, title, (name, glyph), enabled)| {
+        let buttons = actions.filter_map(|(id, title, (name, glyph), enabled)| {
             let glyph = self.product_icons.get(name, icons::drawn(glyph));
             let color = theme::palette(cx).text;
             // The button to publish is also below the message of a commit.
-            tool_button(SharedString::from(format!("graph.{id}")), title, cx)
+            let button = tool_button(SharedString::from(format!("graph.{id}")), title, cx)
                 .child(icon(glyph, 16., color))
                 .when(!enabled, |s| s.opacity(0.4))
                 .when(enabled, |s| {
@@ -512,7 +515,9 @@ impl Workbench {
                             app.git_command(id, w, cx);
                         }
                     }))
-                })
+                });
+            let run = enabled.then(|| Box::new(Cmd(id)) as Box<dyn gpui::Action>);
+            self.on_bar_as(bar, id, title, run, button, cx)
         });
         buttons.collect()
     }

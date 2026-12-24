@@ -370,6 +370,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = panel_containers_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_HIDDEN_BUTTONS_PROBE").is_some() {
+        let launch = hidden_buttons_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_VIEW_KEYS_PROBE").is_some() {
         let launch = view_keys_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
@@ -2216,6 +2220,8 @@ mod git_sync_probe;
 mod git_together_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
+#[path = "smoke/hidden_buttons.rs"]
+mod hidden_buttons_probe;
 #[path = "smoke/history.rs"]
 mod history_probe;
 #[path = "smoke/host_tools.rs"]
@@ -3119,6 +3125,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DRAG_CONTAINERS_PROBE").is_some() {
         drag_containers_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_HIDDEN_BUTTONS_PROBE").is_some() {
+        hidden_buttons_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VIEW_KEYS_PROBE").is_some() {

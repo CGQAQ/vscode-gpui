@@ -218,6 +218,10 @@ impl Workbench {
             terminal.update(cx, |terminal, cx| terminal.show_menu(cx));
             return true;
         }
+        if let Some((bar, name, at)) = self.parts.links.menu(w) {
+            self.button_menu(&bar, &name, at, w, cx);
+            return true;
+        }
         self.show_row_menu(w, cx) || self.cell_menu_key(w, cx) || self.comparison_menu_key(w, cx)
     }
 

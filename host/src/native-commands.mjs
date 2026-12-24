@@ -202,6 +202,7 @@ export const nativeCommands = new Set([
   'workbench.action.toggleSidebarVisibility', 'workbench.action.togglePanel',
   'views.moveViewUp', 'views.moveViewDown', 'views.moveViewLeft', 'views.moveViewRight',
   'workbench.action.moveView', 'workbench.action.moveFocusedView', 'workbench.action.resetViewLocations',
+  'menu.resetHiddenStates',
   'workbench.action.resetFocusedViewLocation', 'workbench.action.movePanelToSecondarySideBar',
   'workbench.action.moveSecondarySideBarToPanel', 'workbench.action.movePanelToSidePanel',
   'workbench.action.moveSidePanelToPanel',

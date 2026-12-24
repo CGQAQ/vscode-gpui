@@ -144,7 +144,7 @@ impl Workbench {
     }
 
     /// The button that changes the groups, if there is more than one type.
-    pub(super) fn refactor_tools(&self, tools: Div, cx: &mut Context<Self>) -> Div {
+    pub(super) fn refactor_tools(&self, tools: Div, bar: &Bar, cx: &mut Context<Self>) -> Div {
         let live = self.refactor.live.as_ref();
         let Some(live) = live.filter(|live| live.model.grouped()) else {
             return tools;
@@ -164,7 +164,8 @@ impl Workbench {
             ),
         };
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
-        tools.child(tool(id, glyph, title, cx))
+        let button = tool(id, glyph, title, cx);
+        tools.children(self.on_bar(bar, id, title, button, cx))
     }
 
     pub(super) fn refactor_row(

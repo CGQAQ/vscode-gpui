@@ -1,6 +1,7 @@
 //! Editor title contributions share one visibility mask and one dispatch path
 //! between the tab strip, drop-downs and More Actions.
 use super::*;
+use toolbars::Bar;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Action {
@@ -25,6 +26,8 @@ pub(in crate::workbench) enum TitleArt {
 }
 
 pub(in crate::workbench) struct TitleButton {
+    pub name: String,
+    pub title: String,
     pub art: TitleArt,
     pub tooltip: String,
     pub enabled: bool,
@@ -68,7 +71,14 @@ pub(super) fn slots(width: f32, provider: bool) -> usize {
 #[derive(Default)]
 pub(super) struct Sections<'a> {
     pub primary: Vec<(&'a MenuEntry, TitleArt, Action)>,
+    /// Hidden buttons. They are in `overflow` too.
+    pub hidden: Vec<(&'a MenuEntry, Action)>,
     overflow: Vec<&'a MenuEntry>,
+}
+
+/// What hides a button: its command, or the name of its menu.
+pub(super) fn name(item: &MenuEntry) -> &str {
+    item.id.as_deref().unwrap_or(&item.title)
 }
 
 pub(super) fn sections<'a>(
@@ -76,13 +86,14 @@ pub(super) fn sections<'a>(
     mask: u32,
     limit: usize,
     theme: &file_icons::ProductIcons,
+    hides: impl Fn(&str) -> bool,
 ) -> Sections<'a> {
     let mut result = Sections::default();
     for (index, entry) in entries.iter().enumerate() {
         if !visible(entry, mask) {
             continue;
         }
-        if result.primary.len() < limit && entry.group == "navigation" {
+        if entry.group == "navigation" {
             // The editor title inlines a navigation submenu with one visible action.
             let mut children = entry.children.iter().filter(|item| visible(item, mask));
             let item = match (children.next(), children.next()) {
@@ -94,8 +105,12 @@ pub(super) fn sections<'a>(
                     Some(id) => Action::Command(id.clone()),
                     None => Action::Submenu(index, item.title.clone()),
                 };
-                result.primary.push((item, art, action));
-                continue;
+                if hides(name(item)) {
+                    result.hidden.push((item, action));
+                } else if result.primary.len() < limit {
+                    result.primary.push((item, art, action));
+                    continue;
+                }
             }
         }
         result.overflow.push(entry);
@@ -123,7 +138,7 @@ impl Workbench {
         }
     }
 
-    fn title_sections(&self, width: f32, mask: u32) -> Sections<'_> {
+    fn title_sections(&self, width: f32, mask: u32, cx: &App) -> Sections<'_> {
         if mask == 0
             || (self.active_path().is_none()
                 && self.menu_uri().is_none()
@@ -131,6 +146,7 @@ impl Workbench {
         {
             return Sections::default();
         }
+        let bar = self.toolbar(toolbars::EDITOR, cx);
         sections(
             self.title_entries(),
             mask,
@@ -145,7 +161,23 @@ impl Workbench {
                 !self.has_split_tools(),
             ),
             &self.product_icons,
+            |name| bar.hides(name),
         )
+    }
+
+    /// Tell the toolbar which of these buttons are hidden.
+    pub(in crate::workbench) fn note_hidden_title(
+        &self,
+        bar: &Bar,
+        width: f32,
+        focus: u16,
+        cx: &App,
+    ) {
+        let mask = self.menu_mask(focus, cx);
+        for (item, action) in self.title_sections(width, mask, cx).hidden {
+            let run = Box::new(self.title_command(action));
+            bar.note(name(item), item.title.clone(), Some(run));
+        }
     }
 
     pub(in crate::workbench) fn editor_title_actions(
@@ -155,7 +187,7 @@ impl Workbench {
         cx: &App,
     ) -> Vec<TitleButton> {
         let mask = self.menu_mask(focus, cx);
-        self.title_sections(width, mask)
+        self.title_sections(width, mask, cx)
             .primary
             .into_iter()
             .map(|(item, art, action)| {
@@ -164,6 +196,8 @@ impl Workbench {
                     .as_deref()
                     .and_then(|id| self.contributions.shortcut(id, mask));
                 TitleButton {
+                    name: name(item).to_owned(),
+                    title: item.title.clone(),
                     art,
                     tooltip: match shortcut {
                         Some(label) => format!("{} ({label})", item.title),
@@ -194,7 +228,7 @@ impl Workbench {
     /// Everything that the header of the box above the editors has.
     pub(in crate::workbench) fn modal_menu(&self, focus: u16, cx: &App) -> NativeMenu {
         let mask = self.menu_mask(focus, cx);
-        let shown = self.title_sections(0., mask).overflow;
+        let shown = self.title_sections(0., mask, cx).overflow;
         let mut menu = self.title_menu(shown, mask);
         if let Some((id, title)) = self.modal_switch() {
             menu = menu.menu(title, Box::new(Cmd(id)));
@@ -216,8 +250,8 @@ impl Workbench {
         menu
     }
 
-    pub(super) fn title_overflow(&self, width: f32, mask: u32) -> NativeMenu {
-        self.title_menu(self.title_sections(width, mask).overflow, mask)
+    pub(super) fn title_overflow(&self, width: f32, mask: u32, cx: &App) -> NativeMenu {
+        self.title_menu(self.title_sections(width, mask, cx).overflow, mask)
     }
 
     pub(in crate::workbench) fn run_editor_title(
@@ -282,6 +316,8 @@ mod tests {
         entries[2].enabled = 2;
         entries[5].group = "other".into();
         let icons = file_icons::ProductIcons::default();
+        let sections =
+            |entries, mask, limit, icons| sections(entries, mask, limit, icons, |_| false);
         let compact = sections(&entries, 1, 2, &icons);
         assert_eq!(compact.primary.len(), 2);
         assert_eq!(compact.primary[0].0.title, "disabled");
@@ -304,6 +340,19 @@ mod tests {
     }
 
     #[test]
+    fn hidden_buttons_leave_their_place_to_others() {
+        let mut entries = ["first", "second", "third"].map(item);
+        entries[1].group = "other".into();
+        let icons = file_icons::ProductIcons::default();
+        let sections = sections(&entries, 1, 1, &icons, |name| name == "first");
+        let names =
+            |entries: &[&MenuEntry]| entries.iter().map(|e| e.title.clone()).collect::<Vec<_>>();
+        assert_eq!(sections.primary[0].0.title, "third");
+        assert_eq!(sections.hidden[0].0.title, "first");
+        assert_eq!(names(&sections.overflow), ["first", "second"]);
+    }
+
+    #[test]
     fn navigation_submenus_inline_one_visible_command_and_drop_empty_groups() {
         let icons = file_icons::ProductIcons::default();
         let mut submenu = item("Tools");
@@ -312,6 +361,8 @@ mod tests {
         submenu.children[0].visible = 3;
         submenu.children[1].visible = 2;
         let entries = [submenu];
+        let sections =
+            |entries, mask, limit, icons| sections(entries, mask, limit, icons, |_| false);
         assert_eq!(
             sections(&entries, 1, 1, &icons).primary[0].2,
             Action::Command("first".into())

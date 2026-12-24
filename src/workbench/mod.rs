@@ -206,6 +206,7 @@ mod test_results;
 mod test_tree;
 mod texts;
 mod timeline;
+mod toolbars;
 mod tracked;
 mod tree_find;
 mod tree_keys;
@@ -2573,6 +2574,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (view_locations::MOVE, "View: Move View", ""),
     (view_locations::FOCUSED, "View: Move Focused View", ""),
     (view_locations::RESET, "View: Reset View Locations", ""),
+    (toolbars::RESET, "View: Reset All Menus", ""),
     (
         view_locations::RESET_FOCUSED,
         "View: Reset Focused View Location",
@@ -6832,6 +6834,7 @@ impl Workbench {
         let keys = profiles.file(profiles::Part::Keys);
         let developer = developer::Developer::new();
         bound::settle(window, cx);
+        toolbars::init(cx);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let query = cx.new(|cx| InputState::new(window, cx));
@@ -7374,6 +7377,7 @@ impl Workbench {
                 .editor_menu(true, cx)
                 .show(window.mouse_position(), window, cx),
             trust::MANAGE => self.manage_trust(window, cx),
+            toolbars::RESET => self.reset_buttons(cx),
             "settings" => self.open_settings(&Value::Null, window, cx),
             settings::files::PAGE => self.show_preferences(window, cx),
             menus::shortcuts::OPEN => self.show_shortcuts(window, cx),

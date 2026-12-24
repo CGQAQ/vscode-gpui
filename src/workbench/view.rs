@@ -112,6 +112,7 @@ use crate::workbench::debug::Toolbar;
 use crate::workbench::empty_view::Item;
 use crate::workbench::locale::Tooltip;
 use arrangement::ActivityBar;
+use browsers::OPEN_FILE;
 use gpui::{
     Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection, Role,
     Stateful, WindowControlArea, div, px, relative, rgb, uniform_list,
@@ -120,6 +121,7 @@ use gpui_kit::component::input::{Editor, GutterStyle, Input, Redo, Undo};
 pub(super) use looks::floating_button;
 use looks::*;
 use roles::Spoken;
+use toolbars::Bar;
 use view_locations::{Builtin, Inner, Side};
 
 fn row() -> Div {
@@ -310,12 +312,35 @@ impl Workbench {
     /// A `tool` in the header of a view, which Tab reaches.
     fn head_tool(
         &self,
+        bar: &Bar,
         id: &'static str,
         glyph: &[u8],
         title: &'static str,
         cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        self.in_header(tool(id, glyph, title, cx), cx)
+    ) -> Option<Stateful<Div>> {
+        let button = self.in_header(tool(id, glyph, title, cx), cx);
+        self.on_bar(bar, id, title, button, cx)
+    }
+
+    /// The button of a toolbar for what is hidden, if it has no other menu.
+    fn hidden_button(
+        &self,
+        bar: &Bar,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        self.hidden_rest(bar)?;
+        let bar = bar.clone();
+        let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
+        let button = tool_button(id, "More Actions...", cx)
+            .child(icon(glyph, 16., theme::palette(cx).icon))
+            .on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                if let Some(menu) = app.hidden_rest(&bar) {
+                    app.open_menu(id, menu, w, cx);
+                }
+            }));
+        Some(self.in_header(button, cx))
     }
 }
 
@@ -574,7 +599,12 @@ impl Workbench {
     fn sidebar_actions(&self, side: Sidebar, place: Side, cx: &mut Context<Self>) -> Div {
         let has_folder = !self.workspace.project.is_empty();
         let colors = theme::palette(cx);
-        let tool = |id, glyph: &[u8], title, cx: &mut _| self.head_tool(id, glyph, title, cx);
+        let menu = match side {
+            Sidebar::Git => toolbars::CHANGES,
+            _ => toolbars::VIEW,
+        };
+        let bar = self.toolbar(menu, cx);
+        let tool = |id, glyph: &[u8], title, cx: &mut _| self.head_tool(&bar, id, glyph, title, cx);
         row()
             .gap(px(2.))
             .flex_shrink_0()
@@ -588,15 +618,18 @@ impl Workbench {
                 } else {
                     "editor.closeTypeHierarchy"
                 };
+                let own = |id, glyph: &[u8], title, cx: &mut _| {
+                    self.in_header(view::tool(id, glyph, title, cx), cx)
+                };
                 s.when(page.back, |s| {
-                    s.child(tool(
+                    s.child(own(
                         "hierarchy.back",
                         self.product_icons.get("arrow-left", icons::ARROW_LEFT),
                         "Go Back",
                         cx,
                     ))
                 })
-                .child(tool(
+                .child(own(
                     close,
                     self.product_icons.get("close", icons::CLOSE),
                     "Close Hierarchy",
@@ -604,12 +637,12 @@ impl Workbench {
                 ))
             })
             .when(side == Sidebar::Search, |s| {
-                s.children(self.search_buttons(cx))
+                s.children(self.search_buttons(&bar, cx))
             })
             .when(side == Sidebar::Debug, |s| s.children(self.launcher(cx)))
             .when(side == Sidebar::Testing, |s| {
                 let s = s.when(self.testing.history_size > 0, |s| {
-                    s.child(tool(
+                    s.children(tool(
                         "testing.showHistory",
                         self.product_icons.get("history", icons::HISTORY),
                         "Test Run History",
@@ -617,23 +650,23 @@ impl Workbench {
                     ))
                 });
                 let s = s.when(self.testing.watching || self.testing.can_watch, |s| {
-                    s.child(self.in_header(self.continuous_control(cx), cx))
+                    s.children(self.continuous_control(&bar, cx))
                 });
                 if self.testing.running {
-                    s.child(tool(
+                    s.children(tool(
                         "testing.cancelRun",
                         testing::STOP,
                         "Cancel Test Run",
                         cx,
                     ))
                 } else {
-                    s.child(tool(
+                    s.children(tool(
                         "testing.refreshTests",
                         self.product_icons.get("refresh", icons::REFRESH),
                         "Refresh Tests",
                         cx,
                     ))
-                    .child(tool(
+                    .children(tool(
                         "testing.runAll",
                         testing::RUN,
                         "Run All Tests",
@@ -642,13 +675,13 @@ impl Workbench {
                 }
             })
             .when(side == Sidebar::Explorer && has_folder, |s| {
-                s.child(tool(
+                s.children(tool(
                     "explorer.file",
                     self.product_icons.get("new-file", icons::NEW_FILE),
                     "New File…",
                     cx,
                 ))
-                .child(tool(
+                .children(tool(
                     "explorer.folder",
                     self.product_icons.get("new-folder", icons::NEW_FOLDER),
                     "New Folder…",
@@ -657,9 +690,9 @@ impl Workbench {
             })
             .when(side == Sidebar::Git, |s| {
                 if self.trust.trusted && (has_folder || self.scm.active.is_some()) {
-                    s.child(self.git_actions_button(cx))
+                    s.child(self.git_actions_button(&bar, cx))
                 } else {
-                    s.children(self.guests_button(Builtin::Git, cx))
+                    s.children(self.guests_button(Builtin::Git, &bar, cx))
                 }
             })
             .when(
@@ -676,20 +709,22 @@ impl Workbench {
                             colors.icon,
                         ))
                         .on_click(cx.listener(move |app, _, _, cx| app.refresh_side(side, cx)));
-                    s.child(self.in_header(refresh, cx))
+                    let refresh = self.in_header(refresh, cx);
+                    let (id, title) = match side {
+                        Sidebar::Git => ("git.refresh", "Refresh"),
+                        _ => ("refresh", "Refresh Explorer"),
+                    };
+                    s.children(self.on_bar(&bar, id, title, refresh, cx))
                 },
             )
             .when(side == Sidebar::Git, |s| {
-                s.children(
-                    self.fold_button(cx)
-                        .map(|button| self.in_header(button, cx)),
-                )
+                s.children(self.fold_button(&bar, cx))
             })
             .when(side == Sidebar::Explorer && has_folder, |s| {
-                s.child(tool(
+                s.children(tool(
                     "explorer.collapse",
                     self.product_icons.get("collapse-all", icons::COLLAPSE),
-                    "Collapse Folders",
+                    "Collapse Folders in Explorer",
                     cx,
                 ))
             })
@@ -700,14 +735,20 @@ impl Workbench {
                         16.,
                         colors.icon,
                     ))
-                    .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
-                        app.sections_menu(event.position(), w, cx)
+                    .on_click(cx.listener({
+                        let bar = bar.clone();
+                        move |app, event: &gpui::ClickEvent, w, cx| {
+                            app.sections_menu(&bar, event.position(), w, cx)
+                        }
                     }));
                 s.child(self.in_header(more, cx))
             })
             .when(
                 matches!(side, Sidebar::Debug | Sidebar::Testing | Sidebar::Search),
-                |s| s.children((side.builtin()).and_then(|kind| self.guests_button(kind, cx))),
+                |s| {
+                    let kind = side.builtin();
+                    s.children(kind.and_then(|kind| self.guests_button(kind, &bar, cx)))
+                },
             )
             .when(
                 side == Sidebar::Extensions && !self.disable_extensions,
@@ -1908,6 +1949,10 @@ impl Workbench {
 
     /// The buttons and lists of a tab.
     fn tab_actions(&self, tab: Bottom, cx: &mut Context<Self>) -> Div {
+        let bar = self.toolbar(toolbars::VIEW, cx);
+        let tool = |id, glyph: &[u8], title, cx: &mut Context<Self>| {
+            self.on_bar(&bar, id, title, view::tool(id, glyph, title, cx), cx)
+        };
         static CLEAR: std::sync::LazyLock<Vec<u8>> =
             std::sync::LazyLock::new(|| icons::codicon('\u{eabf}').unwrap());
         static COPY: std::sync::LazyLock<Vec<u8>> =
@@ -1968,13 +2013,13 @@ impl Workbench {
                                 })),
                         )
                     })
-                    .child(tool(
+                    .children(tool(
                         "debug.copyConsole",
                         self.product_icons.get("copy", &COPY),
                         "Copy All",
                         cx,
                     ))
-                    .child(tool(
+                    .children(tool(
                         "debug.clearConsole",
                         self.product_icons.get("clear-all", &CLEAR),
                         "Clear Console",
@@ -2034,13 +2079,13 @@ impl Workbench {
                         )
                     },
                 )
-                .child(tool(
+                .children(tool(
                     "workbench.output.action.clearOutput",
                     self.product_icons.get("clear-all", &CLEAR),
                     "Clear Output",
                     cx,
                 ))
-                .child(if self.channels.locked {
+                .children(if self.channels.locked {
                     tool(
                         "output.lock",
                         self.product_icons.get("lock", &LOCK),
@@ -2056,27 +2101,29 @@ impl Workbench {
                     )
                 })
             })
-            .when(tab == Bottom::TestResults, |s| self.results_tools(s, cx))
+            .when(tab == Bottom::TestResults, |s| {
+                self.results_tools(s, &bar, cx)
+            })
             .when(tab == Bottom::RefactorPreview, |s| {
-                self.refactor_tools(s, cx)
+                self.refactor_tools(s, &bar, cx)
             })
             .when(tab == Bottom::Terminal, |s| {
                 s.child(self.terminal_tabs(cx))
                     .when(self.panel_has_fixes(), |s| {
-                        s.child(tool(
+                        s.children(tool(
                             "workbench.action.terminal.showQuickFixes",
                             self.product_icons.get("lightbulb", icons::lightbulb()),
                             "Show Terminal Quick Fixes",
                             cx,
                         ))
                     })
-                    .child(tool(
+                    .children(tool(
                         "terminalNew",
                         self.product_icons.get("add", icons::ADD),
                         "Create New Terminal",
                         cx,
                     ))
-                    .child(tool(
+                    .children(tool(
                         "terminalProfile",
                         self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
                         "Create New Terminal (With Profile)",
@@ -2087,7 +2134,7 @@ impl Workbench {
                             icons::codicon('\u{eaa1}')
                                 .unwrap_or_else(|| icons::LAYOUT_PANEL.to_vec())
                         });
-                        s.child(tool(
+                        s.children(tool(
                             terminals::editor::TO_EDITOR,
                             self.product_icons.get("arrow-up", &UP),
                             "Move Terminal into Editor Area",
@@ -2095,30 +2142,32 @@ impl Workbench {
                         ))
                     })
                     .when(self.header_has_terminal_actions(), |s| {
-                        s.child(tool(
+                        let split = tool(
                             "terminalSplitPanel",
                             self.product_icons.get("split-horizontal", icons::SPLIT),
                             "Split Terminal",
                             cx,
-                        ))
-                        .child(
-                            row()
-                                .id("kill")
-                                .named(Role::Button, "Kill Terminal")
-                                .cursor_pointer()
-                                .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
-                                .tooltip_show_delay(tip_delay::delay())
-                                .child(icon(
-                                    self.product_icons.get("trash", icons::TRASH),
-                                    15.,
-                                    colors.icon,
-                                ))
-                                .on_click(cx.listener(|this, _, w, cx| {
-                                    this.close_terminal(w, cx);
-                                })),
-                        )
+                        );
+                        let kill = row()
+                            .id("kill")
+                            .named(Role::Button, "Kill Terminal")
+                            .cursor_pointer()
+                            .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
+                            .tooltip_show_delay(tip_delay::delay())
+                            .child(icon(
+                                self.product_icons.get("trash", icons::TRASH),
+                                15.,
+                                colors.icon,
+                            ))
+                            .on_click(cx.listener(|this, _, w, cx| {
+                                this.close_terminal(w, cx);
+                            }));
+                        let id = "workbench.action.terminal.kill";
+                        let kill = self.on_bar(&bar, id, "Kill Terminal", kill, cx);
+                        s.children(split).children(kill)
                     })
             })
+            .children(self.hidden_button(&bar, "tab-hidden", cx))
     }
 
     fn tab_body(&self, tab: Bottom, height: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -2884,6 +2933,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::run_page_menu))
             .on_action(cx.listener(Self::notice_action))
             .on_action(cx.listener(Self::account_action))
+            .on_action(cx.listener(Self::button_action))
             .capture_any_mouse_down(cx.listener(|app, event: &MouseDownEvent, _, cx| {
                 app.hover_pressed(event.position, cx);
                 app.menu_alt_used();

@@ -245,6 +245,11 @@ impl Current {
         parts.map(|part| self.file(part).ok().filter(|_| other))
     }
 
+    /// Where this profile keeps what only it has.
+    pub fn folder(&self) -> Result<PathBuf> {
+        Ok(self.held.profile.folder(&settings::profile()?))
+    }
+
     /// The name and the icon for the activity bar, except for Default.
     pub fn mark(&self) -> Option<(&str, Option<&str>)> {
         let profile = &self.held.profile;

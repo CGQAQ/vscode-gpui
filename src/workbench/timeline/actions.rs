@@ -102,7 +102,13 @@ impl Actions<'_> {
         }
     }
     pub fn menu(&self) -> NativeMenu {
-        menus::Contributions::build_menu(self.context.iter().copied(), 1, &|item, id| {
+        self.menu_after(NativeMenu::new())
+    }
+
+    /// The same below what the menu has already.
+    pub fn menu_after(&self, menu: NativeMenu) -> NativeMenu {
+        let entries = self.context.iter().copied();
+        menus::Contributions::add_to_menu(menu, entries, 1, &|item, id| {
             (item.title.clone(), Box::new(self.command(id)))
         })
     }

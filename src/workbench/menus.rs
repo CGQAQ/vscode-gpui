@@ -382,7 +382,16 @@ impl Contributions {
         mask: u32,
         make_action: &impl Fn(&MenuEntry, &str) -> (String, Box<dyn gpui::Action>),
     ) -> NativeMenu {
-        let mut menu = NativeMenu::new();
+        Self::add_to_menu(NativeMenu::new(), entries, mask, make_action)
+    }
+
+    /// The same below what the menu has already.
+    pub(super) fn add_to_menu<'a>(
+        mut menu: NativeMenu,
+        entries: impl IntoIterator<Item = &'a MenuEntry>,
+        mask: u32,
+        make_action: &impl Fn(&MenuEntry, &str) -> (String, Box<dyn gpui::Action>),
+    ) -> NativeMenu {
         let mut group = None;
         for item in entries {
             if item.visible & mask == 0 {
@@ -572,7 +581,7 @@ impl Workbench {
     ) -> NativeMenu {
         let mask = self.menu_mask(focus, cx);
         let mut menu = if title {
-            self.title_overflow(width, mask)
+            self.title_overflow(width, mask, cx)
         } else {
             self.contributed_menu(mask)
         };
@@ -596,6 +605,12 @@ impl Workbench {
             menu = menu.menu("Cancel", Box::new(Cmd(discard))).separator();
         }
         if title {
+            let bar = self.toolbar(toolbars::EDITOR, cx);
+            let hidden = (self.own_title_tools().into_iter())
+                .filter(|(id, _)| bar.hides(shortcuts::known_name(id)));
+            menu = hidden.fold(menu, |menu, (id, title)| {
+                menu.menu(title, Box::new(Cmd(id)))
+            });
             menu = menu.menu("Show All Commands…", Box::new(Cmd("commands")));
             if matches!(self.tabs.get(self.active), Some(Tab::Terminal(_))) {
                 menu = menu

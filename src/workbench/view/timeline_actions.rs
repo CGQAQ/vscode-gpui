@@ -43,7 +43,7 @@ impl Workbench {
             return row;
         }
         row.group("timeline-row").child(
-            self.timeline_buttons(&actions, Some(key), cx)
+            self.timeline_buttons(&actions, Some(key), None, cx)
                 .when(!selected, |s| {
                     s.invisible().group_hover("timeline-row", |s| s.visible())
                 }),
@@ -113,12 +113,12 @@ impl Workbench {
     }
 
     /// The actions of the title that have no button.
-    fn timeline_menu(&self) -> Option<NativeMenu> {
-        let mut menu = None;
+    fn timeline_menu(&self, bar: &Bar) -> Option<NativeMenu> {
+        let mut menu = self.hidden_rest(bar);
         if let Some(actions) = self.timeline.actions(None, self.timeline_width())
             && !actions.context.is_empty()
         {
-            menu = Some(actions.menu());
+            menu = Some(actions.menu_after(bar.above()));
         }
         if self.history_available(local_history::FIND) {
             menu = Some(
@@ -132,14 +132,19 @@ impl Workbench {
         menu
     }
 
-    pub(super) fn timeline_overflow(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        self.timeline_menu()?;
+    pub(super) fn timeline_overflow(
+        &self,
+        bar: &Bar,
+        cx: &mut Context<Self>,
+    ) -> Option<Stateful<Div>> {
+        self.timeline_menu(bar)?;
+        let bar = bar.clone();
         let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
         let more = tool_button("timeline-overflow", "More Timeline Actions", cx)
             .child(icon(glyph, 16., theme::palette(cx).sidebar_text))
-            .on_click(cx.listener(|app, _, w, cx| {
+            .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
-                if let Some(menu) = app.timeline_menu() {
+                if let Some(menu) = app.timeline_menu(&bar) {
                     app.open_menu("timeline", menu, w, cx);
                 }
             }));
@@ -150,6 +155,7 @@ impl Workbench {
         &self,
         actions: &Actions<'_>,
         key: Option<u64>,
+        bar: Option<&Bar>,
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = theme::palette(cx);
@@ -169,15 +175,25 @@ impl Workbench {
                 .size(px(if key.is_some() { 19. } else { 22. }))
                 .child(icon(art, 15., colors.sidebar_text))
                 .when(!enabled, |s| s.opacity(0.5))
-                .on_click(cx.listener(move |app, _, w, cx| {
-                    cx.stop_propagation();
-                    if enabled {
-                        app.run_timeline_menu(&command, w, cx);
+                .on_click(cx.listener({
+                    let command = command.clone();
+                    move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        if enabled {
+                            app.run_timeline_menu(&command, w, cx);
+                        }
                     }
                 }));
-            buttons = buttons.child(match key.is_none() && enabled {
+            let button = match key.is_none() && enabled {
                 true => self.in_header(button, cx),
                 false => button,
+            };
+            buttons = buttons.children(match bar {
+                Some(bar) => {
+                    let run = enabled.then(|| Box::new(command) as Box<dyn gpui::Action>);
+                    self.on_bar_as(bar, id, item.title.clone(), run, button, cx)
+                }
+                None => Some(button),
             });
         }
         #[cfg(feature = "smoke")]

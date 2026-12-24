@@ -60,7 +60,11 @@ impl Workbench {
             }));
         let glyph = icons::drawn('\u{ea94}');
         let glyph = self.product_icons.get("go-to-file", glyph);
-        bar.child(tool(output::EDITOR, glyph, "Open Output in Editor", cx))
+        let (id, title) = (output::EDITOR, "Open Output in Editor");
+        let button = tool(id, glyph, title, cx);
+        // The menu behind the dots always has this one.
+        let own = self.toolbar(toolbars::VIEW, cx);
+        bar.children(self.on_bar(&own, id, title, button, cx))
             .child(more)
     }
 }

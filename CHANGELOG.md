@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.565.0
+
+Right-click a button in the header of a view, above the editors, in the debug toolbar or among the layout buttons of the title bar to hide it. The same menu lists all buttons of that place and brings them back.
+
+Hidden buttons stay within reach at the top of the **…** menu beside the others.
+
+**View: Reset All Menus** shows every button again, and **Reset Menu** those of one place. The choice belongs to your profile, so all its windows follow at once.
+
+**Configure Keybinding** in that menu shows the shortcuts of the command behind the button.
+
+The Menu key and Shift+F10 open the menu of the button that has the keyboard.
+
+The buttons of extensions can be hidden too.
+
 ## 0.564.0
 
 **A faster start.** The first picture of the window comes about 80 ms sooner on Windows, because the app no longer looks for fonts that don't exist. Extensions run after about two thirds of the time: Node.js keeps the compiled code of the extension host and of extensions, and the network client only loads when an extension sends something.

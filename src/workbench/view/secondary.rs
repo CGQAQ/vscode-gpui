@@ -263,14 +263,19 @@ impl Workbench {
     /// The buttons that a view and its extension have.
     pub(super) fn view_actions(&self, id: &str, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let bar = &self.secondary;
+        let drawn = &self.secondary.icons;
+        let bar = self.toolbar(toolbars::VIEW, cx);
+        // Whether a menu of the view has what is hidden.
+        let mut has_menu = false;
         let mut actions = row().gap(px(2.)).flex_shrink_0();
         if let Some(inner) = Inner::of_view(id) {
             return actions.children(self.inner_tools(inner, cx));
         }
         if let Some(Loaded::Tree(ix)) = self.loaded_view(id) {
             let tree = &self.trees[ix].0;
-            let button = |action: &'static str, label: &'static str, glyph: &'static [u8], role| {
+            has_menu = (tree.actions.first()).is_some_and(|menu| !menu.context.is_empty());
+            let own = self.tree_buttons(tree, None, Some(&bar), cx);
+            let mut button = |action, label: &'static str, glyph: &'static [u8], role| {
                 let tree_id = tree.id.clone();
                 let id = SharedString::from(format!("{action}-{tree_id}"));
                 let button = tool_button(id, label, cx)
@@ -278,7 +283,13 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, _, _| {
                         app.send(json!({"type":"treeAction","action":action,"id":tree_id}));
                     }));
-                self.in_header(button, cx)
+                let name = format!("workbench.actions.treeView.{}.{action}", tree.id);
+                let run = toolbars::ButtonAction::Tree {
+                    action,
+                    id: tree.id.clone(),
+                };
+                let button = self.in_header(button, cx);
+                self.on_bar_as(&bar, &name, label, Some(Box::new(run)), button, cx)
             };
             let refresh = (!tree_row::has_button(tree, "refresh"))
                 .then(|| button("refresh", "Refresh", icons::REFRESH, "refresh"));
@@ -290,9 +301,9 @@ impl Workbench {
                     "collapse-all",
                 )
             });
-            actions = (actions.children(self.tree_buttons(tree, None, cx)))
-                .children(refresh)
-                .children(collapse);
+            actions = (actions.children(own))
+                .children(refresh.flatten())
+                .children(collapse.flatten());
         }
         if let Some(view) = self.view_locations.contribution(id) {
             let mut overflow = Vec::new();
@@ -303,12 +314,12 @@ impl Workbench {
                 let Some(svg) = action
                     .icon
                     .filter(|_| visible < 3)
-                    .and_then(|ch| bar.icons.get(&ch))
+                    .and_then(|ch| drawn.get(&ch))
                 else {
                     overflow.push((action.title.clone(), action.id.clone()));
                     continue;
                 };
-                visible += 1;
+                visible += usize::from(!bar.hides(&action.id));
                 let id = action.id.clone();
                 let name = SharedString::from(format!("view-action-{}-{id}", view.view_id));
                 let button = tool_button(name, action.title.clone(), cx)
@@ -319,9 +330,15 @@ impl Workbench {
                         colors.text,
                     ))
                     .on_click(cx.listener(move |app, _, _, _| app.execute(&id)));
-                actions = actions.child(self.in_header(button, cx));
+                let button = self.in_header(button, cx);
+                let run = Box::new(ViewAction(action.id.clone()));
+                let title = action.title.clone();
+                let button = self.on_bar_as(&bar, &action.id, title, Some(run), button, cx);
+                actions = actions.children(button);
             }
             if !overflow.is_empty() {
+                has_menu = true;
+                let bar = bar.clone();
                 let name = SharedString::from(format!("more-actions-{}", view.view_id));
                 let button = tool_button(name, "More Actions", cx)
                     .child(icon(
@@ -330,7 +347,7 @@ impl Workbench {
                         colors.text,
                     ))
                     .on_click(cx.listener(move |app, _, w, cx| {
-                        let mut menu = NativeMenu::new();
+                        let mut menu = bar.above();
                         for (title, id) in &overflow {
                             menu = menu.menu(title.clone(), Box::new(ViewAction(id.clone())));
                         }
@@ -339,6 +356,10 @@ impl Workbench {
                 actions = actions.child(self.in_header(button, cx));
             }
         }
-        actions
+        if has_menu {
+            return actions;
+        }
+        let button = self.hidden_button(&bar, "view-hidden", cx);
+        actions.children(button)
     }
 }

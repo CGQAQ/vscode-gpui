@@ -656,9 +656,13 @@ impl Workbench {
     }
 
     /// Buttons in the header of the view.
-    pub(super) fn search_buttons(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+    pub(super) fn search_buttons(
+        &self,
+        bar: &Bar,
+        cx: &mut Context<Self>,
+    ) -> impl Iterator<Item = Stateful<Div>> + use<> {
         let color = theme::palette(cx).text;
-        let button = |id: &'static str, title: &'static str, name, glyph, on: bool| {
+        let mut button = |id: &'static str, title: &'static str, name, glyph, on: bool| {
             let glyph = self.product_icons.get(name, glyph);
             let button = tool_button(id, title, cx)
                 .when(!on, |s| s.opacity(0.4))
@@ -669,10 +673,12 @@ impl Workbench {
                     }
                 }));
             // One that does nothing now is only there to be seen.
-            match on {
+            let button = match on {
                 true => self.in_header(button, cx),
                 false => button,
-            }
+            };
+            let run = on.then(|| Box::new(Cmd(id)) as Box<dyn gpui::Action>);
+            self.on_bar_as(bar, id, toolbars::plain(title), run, button, cx)
         };
         let results = !self.search.matches.is_empty();
         let asked = self.found.asked.is_some();
@@ -714,7 +720,7 @@ impl Workbench {
             let glyph = icons::expand_all();
             button(command::EXPAND, "Expand All", "expand-all", glyph, true)
         };
-        vec![
+        let buttons = [
             refresh,
             button(
                 command::CLEAR,
@@ -732,7 +738,8 @@ impl Workbench {
             ),
             shape,
             fold,
-        ]
+        ];
+        buttons.into_iter().flatten()
     }
 }
 

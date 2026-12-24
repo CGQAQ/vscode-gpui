@@ -12,6 +12,7 @@ mod links;
 mod tests;
 
 pub(super) use bar::{Bar, Items, Lit, run};
+pub(super) use links::header_id;
 
 /// Keys that work while the status bar has the keyboard.
 pub(super) const STATUS_KEYS: [(&str, &str); 7] = [

@@ -723,6 +723,7 @@ impl Workbench {
     /// The menu of the "…" button of the view.
     pub(super) fn outline_menu(
         &self,
+        menu: NativeMenu,
         position: gpui::Point<gpui::Pixels>,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -731,7 +732,7 @@ impl Workbench {
         let sort = |menu: NativeMenu, title: &'static str, sort, id| {
             menu.menu_with_check(title, memory.sort == sort, Box::new(Cmd(id)))
         };
-        let menu = NativeMenu::new()
+        let menu = menu
             .menu_with_check("Follow Cursor", memory.follow_cursor, Box::new(Cmd(FOLLOW)))
             .menu_with_check(
                 "Filter on Type",

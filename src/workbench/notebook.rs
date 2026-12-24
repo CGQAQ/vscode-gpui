@@ -45,9 +45,9 @@ pub(super) use find::Filter;
 pub(super) use find::is_local;
 pub use keys::bind;
 pub(super) use keys::{Pressed, key_of, listed};
-pub(super) use layout::{GUIDED, Labels};
 #[cfg(feature = "smoke")]
 pub(super) use layout::PROFILE;
+pub(super) use layout::{GUIDED, Labels};
 pub(super) use outline::{Before, SectionAction, Shown};
 pub(super) use preferences::{has_tag, preferences};
 pub(super) use sticky::TOGGLE as STICKY;

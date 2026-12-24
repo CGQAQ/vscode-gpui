@@ -10,6 +10,7 @@ impl Workbench {
     /// Closes the rows of all repositories, or opens them again.
     pub(in crate::workbench::view) fn fold_button(
         &self,
+        bar: &Bar,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let (any, all) = self.changes.together.folds();
@@ -31,11 +32,13 @@ impl Workbench {
             )
         };
         let color = theme::palette(cx).icon;
-        any.then(|| {
-            tool_button(id, title, cx)
-                .child(icon(self.product_icons.get(name, glyph), 16., color))
-                .on_click(cx.listener(move |app, _, w, cx| app.changes_command(id, w, cx)))
-        })
+        if !any {
+            return None;
+        }
+        let button = tool_button(id, title, cx)
+            .child(icon(self.product_icons.get(name, glyph), 16., color))
+            .on_click(cx.listener(move |app, _, w, cx| app.changes_command(id, w, cx)));
+        self.on_bar(bar, id, title, self.in_header(button, cx), cx)
     }
 
     /// A row of the list, whatever repository it belongs to. The first row on

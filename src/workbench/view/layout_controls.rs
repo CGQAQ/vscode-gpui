@@ -44,25 +44,31 @@ impl Workbench {
             true => (right_glyph, left_glyph),
             false => (left_glyph, right_glyph),
         };
-        let primary = tool("sidebar", primary, "Toggle Primary Side Bar", cx);
-        let secondary = self.secondary_button(secondary, cx);
+        let bar = self.toolbar(toolbars::LAYOUT, cx);
+        let place = |id, title, glyph: &[u8], cx: &mut Context<Self>| {
+            let button = match id {
+                "secondary" => self.secondary_button(glyph, cx),
+                _ => tool(id, glyph, title, cx),
+            };
+            self.on_bar(&bar, id, title, button, cx)
+        };
+        let primary = place("sidebar", "Toggle Primary Side Bar", primary, cx);
+        let secondary = place("secondary", "Toggle Secondary Side Bar", secondary, cx);
         let (first, last) = match right {
             true => (secondary, primary),
             false => (primary, secondary),
         };
-        let panel = tool(
-            "panel",
-            self.product_icons.get("layout-panel", icons::LAYOUT_PANEL),
-            "Toggle Panel",
-            cx,
-        )
-        .on_mouse_down(
-            MouseButton::Right,
-            cx.listener(|app, _, w, cx| app.panel_menu(None, w, cx)),
-        );
-        (buttons.child(first).child(panel).child(last)).when(controls == Controls::Both, |s| {
-            s.child(tool(CUSTOMIZE, layout, "Customize Layout…", cx))
-        })
+        let glyph = (self.product_icons).get("layout-panel", icons::LAYOUT_PANEL);
+        let panel = place("panel", "Toggle Panel", glyph, cx);
+        let customize =
+            (controls == Controls::Both).then(|| place(CUSTOMIZE, "Customize Layout…", layout, cx));
+        buttons
+            .children(
+                [first, panel, last, customize.flatten()]
+                    .into_iter()
+                    .flatten(),
+            )
+            .children(self.hidden_button(&bar, "layout-hidden", cx))
     }
 
     fn secondary_button(&self, glyph: &[u8], cx: &mut Context<Self>) -> Stateful<Div> {

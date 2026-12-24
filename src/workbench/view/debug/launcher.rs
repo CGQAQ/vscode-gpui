@@ -50,11 +50,12 @@ impl Workbench {
             .child(start)
             .child(choice);
         let gear = self.product_icons.get("gear", icons::SETTINGS_GEAR);
-        Some(row().min_w_0().gap(px(2.)).child(field).child(tool(
-            "debug.configure",
-            gear,
-            "Open 'launch.json'",
-            cx,
-        )))
+        let bar = self.toolbar(toolbars::CONTAINER, cx);
+        let (id, title) = ("debug.configure", "Open 'launch.json'");
+        let gear = tool(id, gear, title, cx);
+        let line = (row().min_w_0().gap(px(2.)).child(field))
+            .children(self.on_bar(&bar, id, title, gear, cx))
+            .children(self.hidden_button(&bar, "launcher-hidden", cx));
+        Some(line)
     }
 }

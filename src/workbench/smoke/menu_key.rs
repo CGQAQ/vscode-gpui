@@ -11,6 +11,7 @@ static OPENED: Mutex<Vec<(String, Point<Pixels>)>> = Mutex::new(Vec::new());
 pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
     let probes = [
         "ACCOUNTS",
+        "HIDDEN_BUTTONS",
         "KEY_MENUS",
         "MENU_KEY",
         "SHORTCUTS_PAGE",

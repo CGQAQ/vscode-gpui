@@ -43,13 +43,22 @@ impl TreeTarget {
 
 impl Workbench {
     pub(in crate::workbench) fn tree_menu(&self, target: &TreeTarget) -> NativeMenu {
+        self.tree_menu_after(NativeMenu::new(), target)
+    }
+
+    /// The same below what the menu has already.
+    pub(in crate::workbench) fn tree_menu_after(
+        &self,
+        menu: NativeMenu,
+        target: &TreeTarget,
+    ) -> NativeMenu {
         let Some((actions, _)) = self
             .visible_tree(&target.id)
             .and_then(|tree| target.resolve(tree))
         else {
-            return NativeMenu::new();
+            return menu;
         };
-        Contributions::build_menu(&actions.context, 1, &|item, id| {
+        Contributions::add_to_menu(menu, &actions.context, 1, &|item, id| {
             (
                 item.title.clone(),
                 Box::new(TreeCommand {

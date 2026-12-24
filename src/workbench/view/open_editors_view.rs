@@ -71,18 +71,22 @@ impl Workbench {
         let layout = icons.get("editor-layout", icons::editor_layout());
         let save = icons.get("save-all", icons::save_all());
         let close = icons.get("close-all", icons::close_all());
-        let mut tools = vec![self.head_tool(
+        let bar = self.toolbar(toolbars::VIEW, cx);
+        let mut tools = vec![];
+        tools.extend(self.head_tool(
+            &bar,
             "new",
             icons.get("new-file", icons::NEW_FILE),
             "New Untitled Text File",
             cx,
-        )];
+        ));
         if self.groups.len() > 1 {
             let tip = "Toggle Vertical/Horizontal Editor Layout";
-            tools.push(self.head_tool("group.toggleLayout", layout, tip, cx));
+            tools.extend(self.head_tool(&bar, "group.toggleLayout", layout, tip, cx));
         }
-        tools.push(self.head_tool("saveAll", save, "Save All", cx));
-        tools.push(self.head_tool(closing::ALL, close, "Close All Editors", cx));
+        tools.extend(self.head_tool(&bar, "saveAll", save, "Save All", cx));
+        tools.extend(self.head_tool(&bar, closing::ALL, close, "Close All Editors", cx));
+        tools.extend(self.hidden_button(&bar, "open-editors-hidden", cx));
         tools
     }
 

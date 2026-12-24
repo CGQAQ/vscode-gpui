@@ -94,9 +94,10 @@ impl Workbench {
         }
     }
 
-    pub(super) fn git_actions_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn git_actions_button(&self, bar: &Bar, cx: &mut Context<Self>) -> Stateful<Div> {
         let git = self.scm.active.is_none() && self.git_enabled(self.git_root());
         let busy = git && (self.git_update.is_some() || self.git_commit.running);
+        let bar = bar.clone();
         let more = tool_button("git.actions", "Views and More Actions…", cx)
             .child(icon(icons::ELLIPSIS, 16., theme::palette(cx).text))
             .when(busy, |s| s.opacity(0.5))
@@ -104,7 +105,7 @@ impl Workbench {
                 if busy {
                     return;
                 }
-                let mut menu = NativeMenu::new().submenu("View & Sort", app.view_and_sort());
+                let mut menu = bar.above().submenu("View & Sort", app.view_and_sort());
                 if let Some(views) = app.guests_menu(Builtin::Git) {
                     menu = menu.submenu("Views", views);
                 }

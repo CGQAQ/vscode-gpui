@@ -60,14 +60,20 @@ impl Workbench {
     pub(super) fn guests_button(
         &self,
         kind: Builtin,
+        bar: &Bar,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        self.guests_menu(kind)?;
+        if self.guests_menu(kind).is_none() {
+            return self.hidden_button(bar, "guests-hidden", cx);
+        }
         let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
         let button = tool_button(("guests", kind as usize), "Views and More Actions…", cx)
             .child(icon(glyph, 16., theme::palette(cx).icon))
-            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                if let Some(menu) = app.guests_menu(kind) {
+            .on_click(cx.listener({
+                let bar = bar.clone();
+                move |app, event: &gpui::ClickEvent, w, cx| {
+                    let stack = app.view_locations.guests(kind);
+                    let menu = app.stack_menu_after(bar.above(), &stack, None);
                     menu.show(event.position(), w, cx);
                 }
             }));

@@ -15,6 +15,8 @@ struct Place {
     folder: Option<String>,
 }
 
+const TEXT_TOOLS: [(&str, &str); 2] = [("new", "New Text File"), ("split", "Split Editor Right")];
+
 /// Whether a click in a list keeps the editor that it opens.
 pub(in crate::workbench) const KEEP: &str = "workbench.action.toggleKeepEditors";
 const PREVIEW: &str = "workbench.editor.enablePreview";
@@ -613,6 +615,25 @@ impl Workbench {
             }))
     }
 
+    /// The buttons that don't come from an extension, and their titles.
+    pub(in crate::workbench) fn own_title_tools(&self) -> Vec<(&'static str, &'static str)> {
+        let switch = self.image_switch().map(|command| match command {
+            media::AS_TEXT => (command, "Reopen as Source Text"),
+            _ => (command, "Reopen as Image Preview"),
+        });
+        let mut tools = Vec::from_iter(switch);
+        if self.edits_message() {
+            tools.push((crate::workbench::source_control::helper::ACCEPT, "Commit"));
+        }
+        if self.shown_page_file().is_some() {
+            tools.push((OPEN_FILE, "Open in Integrated Browser"));
+        }
+        if self.has_split_tools() {
+            tools.extend(TEXT_TOOLS);
+        }
+        tools
+    }
+
     /// Add the buttons for the active editor to a toolbar.
     pub(super) fn editor_tools(
         &self,
@@ -622,6 +643,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = theme::palette(cx);
+        let bar = self.toolbar(toolbars::EDITOR, cx);
         if let Some(command) = self.image_switch() {
             static TEXT: std::sync::LazyLock<Vec<u8>> =
                 std::sync::LazyLock::new(|| icons::codicon('\u{ea94}').unwrap());
@@ -630,22 +652,17 @@ impl Workbench {
                 _ => ("preview", icons::PREVIEW, "Reopen as Image Preview"),
             };
             let glyph = self.product_icons.get(name, glyph);
-            tools = tools.child(tool(command, glyph, title, cx));
+            let button = tool(command, glyph, title, cx);
+            tools = tools.children(self.on_bar(&bar, command, title, button, cx));
         }
         if self.edits_message() {
+            let id = crate::workbench::source_control::helper::ACCEPT;
             // VS Code writes the name of this one, because it has no picture.
-            tools = tools.child(
-                tool(
-                    crate::workbench::source_control::helper::ACCEPT,
-                    &[],
-                    "Commit",
-                    cx,
-                )
-                .w_auto()
+            let button = (tool(id, &[], "Commit", cx).w_auto())
                 .px(px(6.))
                 .text_size(px(12.))
-                .child("Commit"),
-            );
+                .child("Commit");
+            tools = tools.children(self.on_bar(&bar, id, "Commit", button, cx));
         }
         tools = tools.children(self.customize_button(cx));
         for (index, action) in self
@@ -653,32 +670,29 @@ impl Workbench {
             .into_iter()
             .enumerate()
         {
-            tools = tools.child(
-                tool_button(("editor-title", index), action.tooltip, cx)
-                    .child(toolbar_icon(action.art, cx))
-                    .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        if action.enabled {
-                            app.run_editor_title(&action.command, w, cx);
-                        }
-                    })),
-            );
+            let button = tool_button(("editor-title", index), action.tooltip, cx)
+                .child(toolbar_icon(action.art, cx))
+                .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    if action.enabled {
+                        app.run_editor_title(&action.command, w, cx);
+                    }
+                }));
+            let (name, title) = (&action.name, action.title);
+            tools = tools.children(self.on_bar_as(&bar, name, title, None, button, cx));
         }
-        tools = tools.children(self.page_file_button(cx));
+        self.note_hidden_title(&bar, width, focus, cx);
+        if let Some(button) = self.page_file_button(cx) {
+            let title = "Open in Integrated Browser";
+            tools = tools.children(self.on_bar(&bar, OPEN_FILE, title, button, cx));
+        }
         if self.has_split_tools() {
-            tools = tools.child(tool(
-                "new",
-                self.product_icons.get("add", icons::ADD),
-                "New Text File",
-                cx,
-            ));
-            tools = tools.child(tool(
-                "split",
-                self.product_icons.get("split-horizontal", icons::SPLIT),
-                "Split Editor Right",
-                cx,
-            ));
+            for (id, title) in TEXT_TOOLS {
+                let glyph = self.text_tool_glyph(id);
+                let button = tool(id, glyph, title, cx);
+                tools = tools.children(self.on_bar(&bar, id, title, button, cx));
+            }
         }
         tools.child(
             tool_button("more", "More Actions", cx)
@@ -695,38 +709,41 @@ impl Workbench {
         )
     }
 
+    fn text_tool_glyph(&self, id: &str) -> &[u8] {
+        match id {
+            "new" => self.product_icons.get("add", icons::ADD),
+            _ => (self.product_icons).get("split-horizontal", icons::SPLIT),
+        }
+    }
+
     /// The buttons above a group without the keyboard. Those that change
     /// something first make it the active one.
     fn other_tools(&self, mut tools: Div, group: usize, width: f32, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         if self.shows_all_actions() {
-            for (index, action) in self.title_buttons(group, width).into_iter().enumerate() {
-                tools = tools.child(
-                    tool_button(("group-title", index), action.tooltip.clone(), cx)
-                        .child(toolbar_icon(action.art.clone(), cx))
-                        .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            if action.enabled {
-                                app.press_group_button(group, &action, w, cx);
-                            }
-                        })),
-                );
+            let bar = self.toolbar(toolbars::EDITOR, cx);
+            let actions = self.title_buttons(group, width, &bar).into_iter();
+            for (index, action) in actions.enumerate() {
+                let (name, title) = (action.name.clone(), action.tooltip.clone());
+                let button = tool_button(("group-title", index), title.clone(), cx)
+                    .child(toolbar_icon(action.art.clone(), cx))
+                    .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        if action.enabled {
+                            app.press_group_button(group, &action, w, cx);
+                        }
+                    }));
+                tools = tools.children(self.on_bar_as(&bar, &name, title, None, button, cx));
             }
-            let new = (self.product_icons).get("add", icons::ADD);
-            let split = (self.product_icons).get("split-horizontal", icons::SPLIT);
-            for (id, glyph, title) in [
-                ("new", new, "New Text File"),
-                ("split", split, "Split Editor Right"),
-            ] {
-                tools = tools.child(
-                    tool_button(id, title, cx)
-                        .child(icon(glyph, 16., colors.text))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            app.focus_group_at(group, w, cx);
-                            app.command(&Cmd(id), w, cx);
-                        })),
-                );
+            for (id, title) in TEXT_TOOLS {
+                let button = tool_button(id, title, cx)
+                    .child(icon(self.text_tool_glyph(id), 16., colors.text))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        app.focus_group_at(group, w, cx);
+                        app.command(&Cmd(id), w, cx);
+                    }));
+                tools = tools.children(self.on_bar(&bar, id, title, button, cx));
             }
         }
         let more = (self.product_icons).get("ellipsis", icons::ELLIPSIS);

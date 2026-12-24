@@ -90,46 +90,51 @@ impl Workbench {
     pub(super) fn point_tools(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let colors = theme::palette(cx);
         let is_off = self.debug.is_inactive;
+        let bar = self.toolbar(toolbars::VIEW, cx);
+        let point = self.header_button(
+            &bar,
+            "debug.functionAdd",
+            "Add Function Breakpoint",
+            icons::ADD,
+            cx,
+        );
         let bytes = self.debug.supports_bytes.then(|| {
             self.header_button(
+                &bar,
                 memory_range::ADD,
                 "Add Data Breakpoint at Address",
                 (self.product_icons).get("watch-expressions-add-data-breakpoint", &MEMORY),
                 cx,
             )
         });
-        let mut tools = vec![
+        let rest = [
             self.header_button(
-                "debug.functionAdd",
-                "Add Function Breakpoint",
-                icons::ADD,
-                cx,
-            ),
-            self.header_button(
+                &bar,
                 "workbench.debug.viewlet.action.toggleBreakpointsActivatedAction",
                 "Toggle Activate Breakpoints",
                 &ACTIVATE,
                 cx,
             )
-            .when(is_off, |s| s.chosen(colors)),
+            .map(|button| button.when(is_off, |s| s.chosen(colors))),
             self.header_button(
+                &bar,
                 "workbench.debug.viewlet.action.toggleBreakpointsPresentation",
                 "Toggle Breakpoints View Presentation",
                 self.product_icons.get("list-tree", &PRESENTATION),
                 cx,
             )
-            .when(self.debug.is_tree, |s| s.chosen(colors)),
+            .map(|button| button.when(self.debug.is_tree, |s| s.chosen(colors))),
             self.header_button(
+                &bar,
                 "workbench.debug.viewlet.action.removeAllBreakpoints",
                 "Remove All Breakpoints",
                 icons::close_all(),
                 cx,
             ),
         ];
-        if let Some(bytes) = bytes {
-            tools.insert(1, bytes);
-        }
-        tools
+        let hidden = self.hidden_button(&bar, "points-hidden", cx);
+        let first = [point, bytes.flatten()].into_iter();
+        (first.chain(rest).chain([hidden])).flatten().collect()
     }
 
     pub(in crate::workbench::view) fn point_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {

@@ -66,6 +66,8 @@ export const probes = [
     'Verified icons, names and headers of views that go to other bars, views and an empty panel with the mouse, a container that opens under them, their order with the keys, and containers without an icon or a number.'],
   ['layout', 'VIEW_KEYS', 'smoke/view_keys.rs',
     'Verified the names of the panel and of the secondary side bar, headers, buttons and links of empty views with the keyboard.'],
+  ['layout', 'HIDDEN_BUTTONS', 'smoke/hidden_buttons.rs',
+    'Verified buttons of views, editors and the title bar that a right click hides, their menus with the keyboard, the file of the profile, and their return.'],
   ['layout', 'BUILTIN_VIEWS', 'smoke/builtin_views.rs',
     'Verified views of extensions in Explorer, Source Control, Run and Debug and Testing that open, share the room, hide, move alone or with their container, and return after a restart.'],
   ['layout', 'INNER_VIEWS', 'smoke/inner_views.rs',
