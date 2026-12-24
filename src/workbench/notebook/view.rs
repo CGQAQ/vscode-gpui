@@ -473,6 +473,7 @@ impl Notebook {
     ) -> Div {
         let colors = crate::theme::palette(cx);
         let find = self.find.as_deref();
+        let follows = self.follows_cursors(cell.handle);
         let path = self.path.as_deref();
         let metrics = app.metrics(path, &cell.language);
         let least = if self.is_interactive() { 1 } else { 2 };
@@ -531,6 +532,7 @@ impl Notebook {
                         names: app.linked_names(&cell.editor).to_vec(),
                         acted: app.action_marks(&cell.editor, cx),
                         found: find.and_then(|find| find.in_text(cell.handle)),
+                        follows,
                     },
                 ))
                 .child(hover_card::listen(&cell.editor, cx.weak_entity()))
@@ -580,6 +582,7 @@ impl Notebook {
                     None,
                 ))
                 .children(app.lens_layer(&cell.doc.editor, &cell.doc, cx))
+                .children(follows.then(|| cursor_layer::elsewhere(&cell.editor, cursor, &letters)))
                 .children(cursor_layer::layer(
                     &cell.editor,
                     cursor,

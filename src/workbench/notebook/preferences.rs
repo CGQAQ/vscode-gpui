@@ -290,6 +290,12 @@ fn rows() -> Vec<Row> {
             "Mark the place in a cell where its run failed, if the kernel tells it. It is in the Problems view until the cell runs again or changes.",
             on(),
         ),
+        (
+            cursors::ENABLED,
+            "Notebook · Multi Cursor: Enabled",
+            "Experimental. Let Add Selection to Next Find Match and Select All Occurrences of Find Match go on in other cells. Typing, deleting and pasting then change all of them.",
+            off(),
+        ),
     ]
 }
 

@@ -333,6 +333,51 @@ pub(in crate::workbench) fn layer(
     )
 }
 
+/// The cursors of a cell that another one with the keyboard types for. They
+/// don't blink.
+pub(in crate::workbench) fn elsewhere(
+    state: &Entity<EditorState>,
+    shape: Shape,
+    letters: &Letters,
+) -> impl IntoElement + use<> {
+    let (state, letters) = (state.clone(), letters.clone());
+    let width = if shape.width > 0. { shape.width } else { 2. };
+    let shape = Shape { width, ..shape };
+    canvas(
+        |_, _, _| (),
+        move |_, _, w, cx| {
+            let editor = state.read(cx);
+            let Some(layout) = guide_layer::Layout::new(editor, &letters, w) else {
+                return;
+            };
+            let color = rgba(color(cx));
+            let mask = ContentMask {
+                bounds: layout.clip,
+            };
+            w.with_content_mask(Some(mask), |w| {
+                for (range, reversed) in editor.selections() {
+                    let caret = if reversed { range.start } else { range.end };
+                    let text = grapheme(editor.text(), caret);
+                    let Some(bounds) = editor.range_to_bounds(&(caret..caret + text.len())) else {
+                        continue;
+                    };
+                    let place = place(shape, bounds, &text, layout.cell, layout.height, w);
+                    // A block would hide its letter.
+                    match shape.style {
+                        CursorStyle::Block | CursorStyle::BlockOutline => {
+                            w.paint_quad(outline(place, color, BorderStyle::Solid));
+                        }
+                        _ => w.paint_quad(fill(place, color)),
+                    }
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+}
+
 fn place(
     shape: Shape,
     character: Bounds<Pixels>,

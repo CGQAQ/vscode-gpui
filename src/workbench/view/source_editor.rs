@@ -192,6 +192,7 @@ impl Workbench {
                     names: self.linked_names(state).to_vec(),
                     acted: self.action_marks(state, cx),
                     found: None,
+                    follows: false,
                 },
             ))
             .children(below)

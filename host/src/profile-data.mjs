@@ -82,7 +82,7 @@ const toggles = new Set([
   'terminal.integrated.allowInUntrustedWorkspace', 'terminal.integrated.enablePersistentSessions',
   'notebook.globalToolbar', 'notebook.consolidatedRunButton', 'notebook.navigation.allowNavigateToSurroundingCells',
   'notebook.output.scrolling', 'notebook.output.wordWrap', 'notebook.confirmDeleteRunningCell', 'notebook.variablesView',
-  'notebook.cellFailureDiagnostics',
+  'notebook.cellFailureDiagnostics', 'notebook.multiCursor.enabled',
   'notebook.compactView', 'notebook.dragAndDropEnabled', 'notebook.experimental.openGettingStarted',
   'notebook.diff.enablePreview', 'notebook.diff.overviewRuler', 'notebook.diff.ignoreMetadata', 'notebook.diff.ignoreOutputs', 'notebook.diff.experimental.toggleInline',
   'notebook.output.linkifyFilePaths', 'notebook.output.minimalErrorRendering', 'notebook.consolidatedOutputButton',

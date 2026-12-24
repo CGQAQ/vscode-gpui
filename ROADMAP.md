@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.571.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.572.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.572** · [Cursors in several cells](docs/notebooks.md) of a notebook at once.
 - [x] **0.571** · [Outputs of notebooks](docs/notebooks.md) to select, copy and open in a tab, and failed places as problems.
 - [x] **0.570** · [Extensions in Restricted Mode](docs/extensions.md): those that say that they can do without trust run in folders that you don't trust.
 - [x] **0.569** · [All looks that extensions give to a text](docs/line-display.md): boxes, frames, letters, and pictures beside words and lines.

@@ -69,6 +69,11 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         ("cmd-down", repls::BOX, |s| {
             s.interactive && (s.list || s.text)
         }),
+        ("escape", cursors::EXIT, |s| s.text && s.cursors_state > 0),
+        ("cmd-d", cursors::NEXT, |s| s.text && s.cell_cursors),
+        ("cmd-shift-l", cursors::ALL, |s| {
+            (s.text || s.in_box) && s.cell_cursors
+        }),
         ("escape", "notebook.hideFind", FINDING),
         ("cmd-f", "notebook.find", LIST),
         ("cmd-f", finder::FIND, |s| s.text || s.in_box),
@@ -211,8 +216,14 @@ pub(in crate::workbench) fn listed(
     os: OperatingSystem,
 ) -> impl Iterator<Item = (&'static str, &'static str)> {
     let rows = table(os).into_iter();
+    // The editor has these keys, and other cells do the same.
+    let typed = [
+        (cursors::DELETE_LEFT, "backspace"),
+        (cursors::DELETE_RIGHT, "delete"),
+    ];
     rows.filter(|(_, id, _)| commands::handles(id))
         .map(|(key, id, _)| (id, key))
+        .chain(typed)
 }
 
 /// The first key of a command, for the command palette.
@@ -235,6 +246,8 @@ fn is_for_text(key: &str, os: OperatingSystem) -> bool {
         at_start: end,
         at_end: end,
         leaves_cell: true,
+        cell_cursors: true,
+        cursors_state: 1,
         ..Default::default()
     };
     let asks = |with_shift| State {
@@ -310,7 +323,7 @@ impl Workbench {
             table(os).into_iter().find(|(key, id, when)| {
                 *key == pressed.0
                     && when(&state)
-                    && (!state.in_box || find::handles(id))
+                    && (!state.in_box || find::handles(id) || *id == cursors::ALL)
                     && !self.is_removed(id, key, w, cx)
             })
         });

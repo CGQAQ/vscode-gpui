@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.572.0
+
+With `notebook.multiCursor.enabled`, **Ctrl+D** in a notebook goes on in the next cells, and **Ctrl+Shift+L** selects the word in all cells. What you type, delete or paste then changes all of them.
+
+**Ctrl+Shift+L** in the find box of a notebook selects everything that was found in the source of its cells.
+
+**Undo** takes back the edits in all these cells at once.
+
 ## 0.571.0
 
 **Ctrl+A** in the outputs of a cell selects all of them, and **Ctrl+C** copies their texts together.

@@ -576,7 +576,7 @@ impl Workbench {
         match here {
             Place::Book(id) => {
                 if let Some(ix) = self.notebook_by_id(&id) {
-                    self.replay_cells(ix, undo, cx);
+                    self.replay_cells(ix, undo, w, cx);
                 }
             }
             Place::Open(editor) => w.defer(cx, move |w, cx| {
@@ -684,7 +684,7 @@ impl Workbench {
             Place::Open(editor) => editor,
             Place::Book(id) => {
                 if let Some(ix) = self.notebook_by_id(id) {
-                    self.replay_cells(ix, undo, cx);
+                    self.replay_cells(ix, undo, w, cx);
                 }
                 return false;
             }

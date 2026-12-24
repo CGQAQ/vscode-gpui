@@ -5973,6 +5973,23 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("notebook.cell.output.selectAll", "Notebook: Select All", ""),
     (
+        "notebook.addFindMatchToSelection",
+        "Notebook: Add Selection to Next Find Match",
+        "",
+    ),
+    (
+        "notebook.selectAllFindMatches",
+        "Notebook: Select All Occurrences of Find Match",
+        "",
+    ),
+    (
+        "noteMultiCursor.exit",
+        "Notebook: Exit Multi Cursor Mode",
+        "",
+    ),
+    ("noteMultiCursor.deleteLeft", "Notebook: Delete Left", ""),
+    ("noteMultiCursor.deleteRight", "Notebook: Delete Right", ""),
+    (
         "notebook.cell.openFailureActions",
         "Notebook: Show Cell Failure Actions",
         "",

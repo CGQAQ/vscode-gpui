@@ -166,6 +166,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_LOOK_PROBE",
                 "CODE_GPUI_NOTEBOOK_LAYOUT_PROBE",
                 "CODE_GPUI_NOTEBOOK_OUTPUTS_PROBE",
+                "CODE_GPUI_NOTEBOOK_CURSORS_PROBE",
                 "CODE_GPUI_NOTEBOOK_OUTLINE_PROBE",
             ]
             .iter()

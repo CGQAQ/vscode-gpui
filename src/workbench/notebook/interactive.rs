@@ -526,6 +526,7 @@ impl Workbench {
             layout::CONFIGURE => false,
             layout::SELECT => self.settings.get(layout::GUIDED, "") != true,
             id if layout::handles(id) => true,
+            id if cursors::handles(id) => book.is_none() || interactive || !self.has_cell_cursors(),
             whole_output::SHOW | output_preview::OPEN => true,
             failures::ACTIONS => !book
                 .and_then(|book| book.chosen())

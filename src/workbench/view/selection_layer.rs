@@ -731,6 +731,8 @@ pub(in crate::workbench) struct Marked {
     pub acted: Vec<Range<usize>>,
     /// The search of a notebook, whose cells have no find widget of their own.
     pub found: Option<Found>,
+    /// Whether a cell with the keyboard also types here.
+    pub follows: bool,
 }
 
 /// What a search shows in an editor.
@@ -775,6 +777,7 @@ fn paint(
         names,
         acted,
         found: other,
+        follows,
     } = marked;
     let editor = state.read(cx);
     let finder = finder::of(state.entity_id(), cx);
@@ -801,7 +804,8 @@ fn paint(
     let Some(layout) = guide_layer::Layout::new(editor, letters, w) else {
         return;
     };
-    let (colors, rounded) = Colors::new(lines::is_focused(editor, w, cx), style.rounded, cx);
+    let focused = *follows || lines::is_focused(editor, w, cx);
+    let (colors, rounded) = Colors::new(focused, style.rounded, cx);
     let rows = Rows::new(editor, letters, w);
     let mask = ContentMask {
         bounds: layout.clip,

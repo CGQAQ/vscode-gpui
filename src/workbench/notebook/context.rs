@@ -41,6 +41,10 @@ pub(in crate::workbench) struct State {
     pub last_row: bool,
     pub at_start: bool,
     pub at_end: bool,
+    /// Whether cursors can be in several cells. They are 1 while matches are
+    /// selected, and 2 after an edit.
+    pub cell_cursors: bool,
+    pub cursors_state: u8,
     /// The setting that lets Up and Down leave a cell.
     pub leaves_cell: bool,
     /// Whether there is a box below the cells, whether that is the last cell
@@ -69,6 +73,13 @@ impl State {
         if key == "isCompositeNotebook" {
             let yes = state.is_some_and(|s| s.interactive);
             return Some(if yes { "true" } else { "false" });
+        }
+        let cursors = state.map_or(0, |s| s.cursors_state);
+        if key == "isNotebookMultiSelect" {
+            return Some(if cursors > 0 { "true" } else { "false" });
+        }
+        if key == "notebookMultiSelectCursorState" {
+            return Some(["0", "1", "2"][usize::from(cursors.min(2))]);
         }
         if !key.starts_with("notebook") {
             return None;
@@ -163,6 +174,8 @@ impl Workbench {
             kernel: book.kernel.selected,
             interruptible: book.kernel.interruptible,
             leaves_cell: options.leaves_cell,
+            cell_cursors: self.has_cell_cursors() && !book.is_interactive(),
+            cursors_state: book.session.as_deref().map_or(0, cursors::Session::state),
             interactive: book.is_interactive(),
             repl: book.is_repl(),
             with_shift: self.settings.get(interactive::WITH_SHIFT, "") == true,
@@ -262,5 +275,18 @@ mod tests {
         assert_eq!(get("notebookCellExecutionState"), Some("failed"));
         assert_eq!(State::get(None, "notebookEditorFocused"), Some("false"));
         assert_eq!(State::get(None, "notebookCellType"), Some(""));
+        // Cursors in several cells count from 0, as in VS Code.
+        assert_eq!(
+            State::get(None, "notebookMultiSelectCursorState"),
+            Some("0")
+        );
+        assert_eq!(State::get(None, "isNotebookMultiSelect"), Some("false"));
+        let typing = State {
+            cursors_state: 2,
+            ..list.clone()
+        };
+        let get = |key| State::get(Some(&typing), key);
+        assert_eq!(get("notebookMultiSelectCursorState"), Some("2"));
+        assert_eq!(get("isNotebookMultiSelect"), Some("true"));
     }
 }

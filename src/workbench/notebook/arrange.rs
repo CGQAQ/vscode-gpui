@@ -27,10 +27,19 @@ struct Rewrite {
     after: SharedString,
 }
 
+/// A cell that got another text in its own editor, which knows the way back.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Typed {
+    pub handle: u64,
+    pub before: SharedString,
+    pub after: SharedString,
+}
+
 struct Step {
     before: Shape,
     after: Shape,
     texts: Vec<Rewrite>,
+    typed: Vec<Typed>,
     /// The change in several files that this is a part of, or 0.
     link: u64,
 }
@@ -112,6 +121,19 @@ impl Notebook {
             },
             after: self.shape(),
             texts: vec![],
+            typed: vec![],
+            link: 0,
+        });
+    }
+
+    /// Make one step of what the user typed in several cells.
+    pub(super) fn record_typed(&mut self, typed: Vec<Typed>) {
+        self.history.undone.clear();
+        self.history.done.push(Step {
+            before: self.shape(),
+            after: self.shape(),
+            texts: vec![],
+            typed,
             link: 0,
         });
     }
@@ -202,9 +224,13 @@ impl Notebook {
         ) else {
             return false;
         };
-        step.texts.iter().any(|text| {
-            let now = if undo { &text.after } else { &text.before };
-            text.handle == cell.handle && cell.sent == *now
+        let texts = step.texts.iter();
+        let texts = texts.map(|text| (text.handle, &text.before, &text.after));
+        let typed = step.typed.iter();
+        let typed = typed.map(|text| (text.handle, &text.before, &text.after));
+        texts.chain(typed).any(|(handle, before, after)| {
+            let now = if undo { after } else { before };
+            handle == cell.handle && cell.sent == *now
         })
     }
 }
@@ -316,6 +342,7 @@ impl Workbench {
             before: before.clone(),
             after,
             texts: rewrites,
+            typed: vec![],
             link: 0,
         });
         self.send_arranged(ix, before.order, order, added, texts, cx);
@@ -326,6 +353,7 @@ impl Workbench {
         &mut self,
         ix: usize,
         undo: bool,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
@@ -362,12 +390,28 @@ impl Workbench {
         book.set_order(&order);
         let texts = book.rewrite(&mut step.texts, cx);
         book.selection = selection;
+        let goals = step.typed.iter().filter_map(|text| {
+            let (from, to) = match undo {
+                true => (&text.after, &text.before),
+                false => (&text.before, &text.after),
+            };
+            let cell = book.cells.iter().find(|cell| cell.handle == text.handle)?;
+            // The user can have changed the text again.
+            (cell.sent == *from).then(|| replays::Goal {
+                editor: cell.editor.clone(),
+                text: to.clone(),
+                cursors: None,
+                look: None,
+            })
+        });
+        let (goals, id) = (goals.collect(), book.id.clone());
         if undo {
             book.history.undone.push(step);
         } else {
             book.history.done.push(step);
         }
         self.send_arranged(ix, old, order, added, texts, cx);
+        self.replay_texts(&id, goals, undo, w, cx);
         true
     }
 

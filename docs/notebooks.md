@@ -188,6 +188,20 @@ If both kinds of Markdown are on, the app searches the one that a cell shows. A 
 
 Press **Ctrl+H** (⌥⌘F) to replace. Only the source of cells can change, so **Replace** does nothing on a match in formatted text or an output. **Replace All** needs all matches to be in the source. Turn off the other filters for that. **Undo** in the list takes back all replacements at once.
 
+## Cursors in several cells
+
+This is an experiment, as in VS Code. Turn it on with `notebook.multiCursor.enabled`.
+
+| Key | In the text of a cell |
+| --- | --- |
+| **Ctrl+D** (⌘D) | Select the word at the cursor, then the next place where it is. That can be in another cell. |
+| **Ctrl+Shift+L** (⇧⌘L) | Select the word in all cells |
+| **Escape** | Go back to one cursor |
+
+Then type, delete, cut or paste, and move with the arrow keys. All these cells follow. Words must have the same upper and lower case. In the find box, **Ctrl+Shift+L** selects everything that the search found in the source of cells.
+
+**Undo** goes back step by step as long as there are several cursors. A click, or leaving the cell, ends it too. After that, **Undo** takes back the edits in all cells at once.
+
 ## Headings and symbols
 
 **Outline** in Explorer lists the headings of a notebook. Its filter button adds Markdown cells without a heading, cells with code, and the symbols in these cells if an extension provides them. Click an entry to show its cell. Double-click to go there with the keyboard as well.
@@ -275,6 +289,7 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.consolidatedOutputButton` | `true` | The **…** button beside an output |
 | `notebook.displayOrder` | `[]` | Which form of an output to show if it has several, such as `["text/plain"]` |
 | `notebook.confirmDeleteRunningCell` | `true` | Ask before a running cell is deleted |
+| `notebook.multiCursor.enabled` | `false` | [Cursors in several cells](#cursors-in-several-cells) |
 | `notebook.cellFailureDiagnostics` | `true` | Mark the place where a cell failed, if its kernel tells it |
 | `notebook.backup.sizeLimit` | `10000` | Interactive windows and REPLs come back after a restart. If their outputs have more than this many kilobytes together, they come back without them. `0` has no limit. |
 | `notebook.find.filters` | all `true` | Where a search looks at first: `markupSource`, `markupPreview`, `codeSource` and `codeOutput` |

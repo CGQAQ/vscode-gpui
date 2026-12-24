@@ -30,7 +30,7 @@ const NAMES: &str = "\
     notebookCellListFocused notebookCellMarkdownEditMode notebookCellOutputIsCollapsed \
     notebookCellType notebookEditable notebookEditorFocused notebookHasOutputs \
     notebookHasRunningCell notebookHasSomethingRunning notebookInterruptibleKernel \
-    notebookKernelSelected notebookType notebookVariableViewEnabled panelAlignment panelFocus panelMaximized \
+    notebookKernelSelected notebookMultiSelectCursorState isNotebookMultiSelect notebookType notebookVariableViewEnabled panelAlignment panelFocus panelMaximized \
     panelPosition panelVisible pasteWidgetVisible problemsViewMode \
     quickDiffDecorationCount quickInputAlignment \
     quickInputType resourceExtname resourceLangId resourceScheme \

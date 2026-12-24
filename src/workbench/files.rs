@@ -676,6 +676,9 @@ impl Workbench {
                     .before()
                     .or_else(|| self.tabs[ix].text().map(document::Before::document));
                 self.changed(ix, window, cx);
+                if self.follows_cell(ix, editor, window, cx) {
+                    return;
+                }
                 let mut typed = typing.take();
                 let new = self.tabs[ix].text().map(|doc| doc.text.clone());
                 if let (Some((end, ch)), Some(old), Some(new)) = (&mut typed, old, new)
@@ -710,6 +713,7 @@ impl Workbench {
                 if !self.detaching_tab(ix) && !view::popup_menu::is_open(window, cx) {
                     self.auto_save(ix, saving::Reason::Blur, window, cx);
                 }
+                self.cell_left(ix, editor, window, cx);
                 if ix == self.active {
                     self.cancel_inline(false, cx);
                     self.cancel_completion(cx);
@@ -762,9 +766,12 @@ impl Workbench {
                 });
             });
         }
-        if !doc.capture_selections(cx) {
+        if !doc.capture_selections(cx) || self.cells_moved(ix, editor, source, window, cx) {
             return;
         }
+        let Some(doc) = self.tabs[ix].text() else {
+            return;
+        };
         let (path, language) = (doc.path.as_deref(), doc.language());
         let limit = self.settings.most_cursors(path, language);
         if doc.secondary.len() >= limit {
@@ -867,6 +874,7 @@ impl Workbench {
         self.draft_changed(ix, window, cx);
         self.names_edited(ix, &old, &edits, is_replayed, window, cx);
         self.edited_line_ends(ix, is_replayed, window, cx);
+        self.cells_edited(ix, &old, is_replayed, window, cx);
     }
 
     // EOL-only changes use the same versioning, save and invalidation path

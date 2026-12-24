@@ -189,6 +189,12 @@ impl Find {
         })
     }
 
+    /// The matches in the texts of cells.
+    pub(super) fn in_texts(&self) -> Vec<(u64, Range<usize>)> {
+        let hits = self.hits.iter().filter(|hit| hit.area == Area::Text);
+        hits.map(|hit| (hit.cell, hit.range.clone())).collect()
+    }
+
     /// Whether the search stays in some cells and this is one of them.
     pub(super) fn has_in_scope(&self, cell: u64) -> bool {
         matches!(&self.scope, Some(Scope::Cells(cells)) if cells.contains(&cell))

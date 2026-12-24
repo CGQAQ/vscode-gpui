@@ -17,6 +17,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
         repls::handles,
         variables::handles,
         layout::handles,
+        cursors::handles,
     ];
     (id.starts_with("notebook.") || is.iter().any(|is| is(id)))
         && !compare::handles(id)
@@ -175,7 +176,7 @@ impl Notebook {
 }
 
 impl Workbench {
-    fn book(&mut self) -> Option<&mut Notebook> {
+    pub(super) fn book(&mut self) -> Option<&mut Notebook> {
         match self.tabs.get_mut(self.active) {
             Some(Tab::Notebook(book)) => Some(book),
             _ => None,
@@ -323,7 +324,7 @@ impl Workbench {
             "undo" | "redo" => {
                 let (ix, undo) = (self.active, command == "undo");
                 if !self.replays_linked(ix, undo, w, cx) {
-                    self.replay_cells(ix, undo, cx);
+                    self.replay_cells(ix, undo, w, cx);
                 }
             }
             "notebook.cell.edit" if len > 0 => book.enter_text(focus, Caret::Stay, w, cx),
@@ -614,6 +615,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.check_cursors(cx);
         let Some(book) = self.book() else { return };
         book.reveal(then.reveal);
         let mut events = Vec::new();
@@ -961,6 +963,11 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if (self.book()).is_some_and(|book| book.replaying > 0)
+            || self.replays_cursors(editor, undo, cx)
+        {
+            return false;
+        }
         let found = (self.book()).is_some_and(|book| book.is_rewritten(editor, undo));
         if found {
             self.cell_action(if undo { "undo" } else { "redo" }, None, w, cx);

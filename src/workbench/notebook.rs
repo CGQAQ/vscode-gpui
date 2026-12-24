@@ -6,6 +6,7 @@ mod cell_text;
 mod commands;
 pub(super) mod compare;
 mod context;
+mod cursors;
 mod drag;
 mod failures;
 mod find;
@@ -28,12 +29,14 @@ mod plain;
 mod preferences;
 mod preview;
 mod renderer;
+mod replays;
 mod repls;
 pub use repls::handles as is_repl_command;
 mod selection;
 mod spoken;
 mod status;
 mod sticky;
+mod stroke;
 mod text;
 mod texts;
 mod timing;
@@ -123,6 +126,10 @@ pub(super) struct Notebook {
     folded: BTreeSet<u64>,
     history: arrange::History,
     find: Option<Box<find::Find>>,
+    /// The cursors in several cells.
+    session: Option<Box<cursors::Session>>,
+    /// How many groups of editors undo or redo steps on their own now.
+    replaying: usize,
     /// Cells that undo can bring back.
     retired: BTreeMap<u64, Cell>,
     last_failed: Option<u64>,
@@ -459,6 +466,9 @@ impl Workbench {
         }
         if layout::handles(command) {
             return self.notebook_layout_command(command, &Value::Null, window, cx);
+        }
+        if cursors::handles(command) {
+            return self.cursors_command(command, window, cx);
         }
         if find::handles(command) {
             self.find_in_notebook(command, window, cx);
@@ -857,6 +867,8 @@ impl Workbench {
                 folded: BTreeSet::new(),
                 history: Default::default(),
                 find: None,
+                session: None,
+                replaying: 0,
                 retired: BTreeMap::new(),
                 last_failed: None,
                 picked: None,
@@ -1141,6 +1153,8 @@ mod tests {
             folded: BTreeSet::new(),
             history: Default::default(),
             find: None,
+            session: None,
+            replaying: 0,
             retired: BTreeMap::new(),
             last_failed: None,
             picked: None,
