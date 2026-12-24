@@ -159,6 +159,42 @@ pub(super) async fn exercise(
     wait_for!(shows(DARK));
     assert_eq!(setting(cx, "workbench.colorTheme"), None);
 
+    // The two usual themes in a list of their own.
+    run(cx, "workbench.action.tryNewDefaultThemes");
+    assert_eq!(hint(cx), "Pick a new default theme");
+    assert_eq!(
+        titles(cx),
+        [
+            "light themes|Light 2026|Default Light",
+            "dark themes|Dark 2026|Default Dark"
+        ]
+    );
+    assert_eq!(
+        view.read_with(cx, |app, _| app.choices[app.selected].title.clone()),
+        "Dark 2026"
+    );
+    write(
+        cx,
+        "workbench.preferredDarkColorTheme",
+        json!("Code GPUI Paper"),
+    );
+    key(cx, "up");
+    wait_for!(shows(LIGHT));
+    key(cx, "enter");
+    wait_for!(|app: &Workbench, _: &App| app.picker.is_none());
+    assert_eq!(
+        setting(cx, "workbench.colorTheme"),
+        Some(json!("Light 2026"))
+    );
+    assert_eq!(setting(cx, "workbench.preferredDarkColorTheme"), None);
+    write(cx, "workbench.colorTheme", Value::Null);
+    run(cx, "workbench.action.tryNewDefaultThemes");
+    key(cx, "escape");
+    wait_for!(shows(DARK));
+    run(cx, "theme");
+    assert_eq!(titles(cx).last().unwrap(), more);
+    key(cx, "escape");
+
     // Light and dark take turns, with the themes of the settings.
     run(cx, "workbench.action.toggleLightDarkThemes");
     assert!(view.read_with(cx, shows(LIGHT)));

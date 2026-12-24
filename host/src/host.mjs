@@ -63,6 +63,7 @@ import { systemInfo } from './system-info.mjs';
 import { createLocalization, hostLanguage } from './localization.mjs';
 import { createLanguageStatus } from './language-status.mjs';
 import { createPower } from './power.mjs';
+import { createMetered } from './metered.mjs';
 import { createWorkspaceIdentity } from './workspace-identity.mjs';
 import { workspaceTrust } from './workspace-trust.mjs';
 import { workspaceNetwork } from './network.mjs';
@@ -302,6 +303,7 @@ const power = createPower({
   ext, send, request, enabled: process.env.CODE_GPUI_NATIVE_POWER === '1'
     && init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('environmentPower')),
 });
+const metered = createMetered({ ext });
 const openers = createUriOpeners({ ext, activate, request, configuration, ui, docs, browsers, execute, log });
 const typedUrl = createOpenUrl({ ui, send, file: join(dataDir, 'state', init.workspace.id, 'last-url.json'), open(uri, original) {
   if (uri.scheme === 'mailto') return ui.openExternal(uri, original, true);
@@ -905,6 +907,7 @@ docs.documentColors.refresh();
 await ext.ExtHostWorkspace.$initializeWorkspace(sharedWorkspace(init.workspace), 1, true);
 workspaceReady.resolve();
 power.start();
+metered.start();
 // From now on an error in a callback of one extension, such as a program that
 // can't start, doesn't end the others. A closed pipe means that nobody reads.
 process.on('uncaughtException', error => { if (error?.code !== 'EPIPE') log(error?.stack || error); });
@@ -945,6 +948,7 @@ function menuCommand(resolve) {
 const events = {
   browserTabs: browsers.sync,
   power: power.changed,
+  metered: metered.changed,
   workspaceChanged: folderChanges.accept,
   editorInset: editorInsets.event,
   ...docs.events, ...ui.events, ...dataChannels.events,

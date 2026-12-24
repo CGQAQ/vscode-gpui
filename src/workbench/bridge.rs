@@ -280,6 +280,7 @@ impl Workbench {
         self.developer.marks.set(developer::startup::HOST);
         let mut off = disabled.clone();
         off.extend(self.developer.hidden().iter().cloned());
+        let metered = self.metered_for_host();
         let (host, events) = match Host::start(
             &self.workspace,
             &paths,
@@ -291,6 +292,7 @@ impl Workbench {
                 active: self.activity.active(),
                 theme: self.chosen_theme(cx),
                 plain: self.developer.is_plain(),
+                metered,
             },
             self.channels.extension_logs().as_deref(),
         ) {

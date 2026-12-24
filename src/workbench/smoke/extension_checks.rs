@@ -113,10 +113,14 @@ pub(super) async fn exercise(
 
     // The check marks an extension, and disturbs nobody.
     show(cx, Sidebar::Explorer);
-    view.update(cx, |app, _| {
+    view.update(cx, |app, cx| {
         app.toast = None;
         app.settings.user[AUTO] = json!(true);
+        app.simulate_metered(true, cx);
     });
+    rest!();
+    assert!(requests().is_empty(), "A metered connection has to wait");
+    view.update(cx, |app, cx| app.simulate_metered(false, cx));
     wait_for!(|app: &Workbench, _: &App| app.outdated_count() == 1);
     assert_eq!(
         requests().into_iter().collect::<Vec<_>>(),

@@ -10,7 +10,7 @@ import { CompletionItemInsertTextRule as Rule, CompletionItemKind, CompletionIte
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import { completionEdit } from './completion-edit.mjs';
 import { createCompletionApi } from './completion-api.mjs';
-import { createSuggestionSources, hiddenKinds, inflate, labelOf, lineAt, order, SNIPPETS } from './completion-items.mjs';
+import { createSuggestionSources, hiddenKinds, inflate, labelOf, lineAt, order, showsDeprecated, SNIPPETS } from './completion-items.mjs';
 import { documentSettings } from './settings.mjs';
 import { suggestionColor } from './suggestion-color.mjs';
 
@@ -68,10 +68,12 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
   const triggers = new Map();
   const names = new Map();
   const resolvable = new Set();
-  const settingsOf = doc => {
-    const values = documentSettings(configuration, { path: doc.path, languageId: doc.languageId });
+  const settingsOf = (doc, defaults = configuration.defaults) => {
+    const values = documentSettings({ ...configuration, defaults }, { path: doc.path, languageId: doc.languageId });
     return key => values.getValue(key);
   };
+  // Without the usual values, only those are left that somebody set.
+  const ownSettings = doc => settingsOf(doc, configuration.userLocal);
   const { gather, prefixed } = createSuggestionSources({
     features, docs, providers, registry, snippetFiles, lookup, usesInline, setting: (doc, key) => settingsOf(doc)(key),
   });
@@ -169,7 +171,7 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
       // completion is requested on the first line.
       await Promise.all([activate('onLanguage:' + doc.languageId), activate('onLanguage')]);
       if (current !== state) return;
-      const setting = settingsOf(doc);
+      const setting = settingsOf(doc), chosen = ownSettings(doc);
       let entries;
       if (event.only === 'prefix') {
         entries = await prefixed(doc, [anchor, position]);
@@ -179,7 +181,7 @@ export function createCompletions({ ext, docs, active, activate, providers, requ
         if (!retrigger) requested = ask.only;
         state.asking = true;
         entries = await gather(doc, { lineNumber: position.line + 1, column: position.character + 1 }, {
-          ...ask, token, lists, hidden: hiddenKinds(setting), deprecated: setting('editor.suggest.showDeprecated') !== false,
+          ...ask, token, lists, hidden: hiddenKinds(setting, chosen), deprecated: showsDeprecated(setting, chosen),
         });
         order(entries, setting('editor.snippetSuggestions'));
       }

@@ -12,15 +12,7 @@ pub(in crate::workbench) fn bar(
 ) -> Option<impl IntoElement + use<>> {
     let crowd = marks.read(cx).crowd()?;
     let (title, command) = crowd.link();
-    let colors = theme::palette(cx);
-    let color = |key, usual| theme::named_color(cx, key, colors.editor).unwrap_or(usual);
-    let usual = match cx.global::<theme::Active>().kind.as_str() {
-        // The selection is too bright for a bar in light themes.
-        "light" => mix_black(colors.active),
-        _ => colors.active,
-    };
-    let text = color("banner.foreground", colors.active_text);
-    let info = color("editorInfo.foreground", colors.link);
+    let [back, text, info] = colors(cx);
     let (owner, marks) = (owner.clone(), marks.clone());
     Some(
         row()
@@ -30,10 +22,10 @@ pub(in crate::workbench) fn bar(
             .pl(px(10.))
             .pr(px(6.))
             .gap(px(6.))
-            .bg(rgb(color("banner.background", usual)))
+            .bg(rgb(back))
             .text_color(rgb(text))
             .text_size(px(12.))
-            .child(icon(warning, 16., color("banner.iconForeground", info)))
+            .child(icon(warning, 16., info))
             .child(
                 div()
                     .min_w_0()
@@ -60,6 +52,23 @@ pub(in crate::workbench) fn bar(
                     .on_click(move |_, _, cx| marks.update(cx, Marks::close)),
             ),
     )
+}
+
+/// The colors behind a banner, of its text and of its icon.
+pub(super) fn colors(cx: &gpui::App) -> [u32; 3] {
+    let colors = theme::palette(cx);
+    let color = |key, usual| theme::named_color(cx, key, colors.editor).unwrap_or(usual);
+    let usual = match cx.global::<theme::Active>().kind.as_str() {
+        // The selection is too bright for a bar in light themes.
+        "light" => mix_black(colors.active),
+        _ => colors.active,
+    };
+    let info = color("editorInfo.foreground", colors.link);
+    [
+        color("banner.background", usual),
+        color("banner.foreground", colors.active_text),
+        color("banner.iconForeground", info),
+    ]
 }
 
 fn mix_black(color: u32) -> u32 {

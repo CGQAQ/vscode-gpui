@@ -173,6 +173,7 @@ impl Workbench {
             || self.git_commit.running
             || !self.trust.trusted
             || !active
+            || self.is_metered()
         {
             return;
         }

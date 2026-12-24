@@ -204,7 +204,7 @@ impl Workbench {
         let size = w.viewport_size();
         let columns = self.columns();
         let [left, right] = columns.outer();
-        let origin = [left, 35.];
+        let origin = [left, self.window_top()];
         let extent = [
             (f32::from(size.width) - left - right).max(0.),
             (f32::from(size.height) - origin[1] - self.status_height()).max(0.),

@@ -51,14 +51,27 @@ const settings = {
 
 export const kindSettings = Object.keys(settings);
 
-/** The kinds that settings leave out. */
-export function hiddenKinds(setting) {
-  const hidden = new Set();
+// The names that `editor.suggest.filteredTypes` has for them.
+const others = { showProperties: 'property', showClasses: 'class', showWords: 'text' };
+const older = name => others[name] ?? name[4].toLowerCase() + name.slice(5).replace(/s$/, '');
+
+/**
+ * The kinds that settings leave out. `own` has what somebody set. The setting
+ * with all kinds in one is older, so it only counts where the others say nothing.
+ */
+export function hiddenKinds(setting, own) {
+  const hidden = new Set(), filtered = setting('editor.suggest.filteredTypes') ?? {};
   if (setting('editor.snippetSuggestions') === 'none') hidden.add(Kind.Snippet);
   for (const [name, kinds] of Object.entries(settings)) {
-    if (setting('editor.suggest.' + name) === false) for (const kind of kinds) hidden.add(Kind[kind]);
+    const shown = own('editor.suggest.' + name) ?? (filtered[older(name)] === false ? false : setting('editor.suggest.' + name));
+    if (shown === false) for (const kind of kinds) hidden.add(Kind[kind]);
   }
   return hidden;
+}
+
+export function showsDeprecated(setting, own) {
+  const name = 'editor.suggest.showDeprecated';
+  return own(name) ?? (setting('editor.suggest.filteredTypes')?.deprecated !== false && setting(name) !== false);
 }
 
 // The documentation of a snippet is what it inserts.

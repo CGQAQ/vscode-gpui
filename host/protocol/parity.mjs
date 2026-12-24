@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { version } from '../code-oss.mjs';
 import { launch, project } from '../test/helpers.mjs';
 import { declared, files } from './declared.mjs';
-import { areas, buttons, direct, leftOut } from './left-out.mjs';
+import { areas, buttons, direct, leftOut, reasons } from './left-out.mjs';
 
 process.chdir(join(import.meta.dirname, '..'));
 const vscode = readdirSync('.cache').find(name => name.startsWith('microsoft-vscode-'));
@@ -101,6 +101,8 @@ const lists = [['commands', sorted], ['settings', [...names.settings].sort(([a],
   return { kind, total, missing, rows: [...rows].sort(([a, x], [b, y]) => y.missing.length - x.missing.length || (a < b ? -1 : 1)) };
 });
 const useless = groups.flatMap(({ names, found }) => names.filter(name => !found.some(id => id.startsWith(name.replace(/\*$/, '')))));
+const missing = new Set(lists.flatMap(({ rows }) => rows.flatMap(([, row]) => row.missing)));
+useless.push(...reasons.flatMap(({ names }) => names.filter(id => !missing.has(id))));
 if (useless.length) console.log('No longer needed in left-out.mjs: ' + useless.join(' '));
 
 const code = ids => ids.map(id => '`' + id + '`').join(', ');
@@ -121,6 +123,7 @@ const report = [
       `<details><summary>${area} · ${row.missing.length} of ${row.total}</summary>`, '', code(row.missing), '', '</details>', '',
     ]),
   ]),
+  '## Why some are missing', '', ...reasons.flatMap(({ why, names }) => [`- ${code(names)}: ${why}`]), '',
   '## Settings without a row', '',
   'These work in `settings.json`. The Settings page does not list them, or only on another system.', '', code(hidden), '',
   '## Not for this app', '',

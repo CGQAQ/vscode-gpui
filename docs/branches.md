@@ -115,7 +115,7 @@ You can give each stash a message. If there are conflicts, the stash stays.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `git.autofetch` | `false` | Fetches from time to time. With `all` it fetches from each remote. |
+| `git.autofetch` | `false` | Fetches from time to time. With `all` it fetches from each remote. Pauses on a [metered connection](extensions.md#save-data-on-a-metered-connection). |
 | `git.autofetchPeriod` | `180` | Seconds between two of these fetches |
 | `git.enableStatusBarSync` | `true` | Shows in the status bar what there is to pull and push |
 | `git.showActionButton` | all `true` | Which of the buttons `commit`, `publish` and `sync` are below the message |

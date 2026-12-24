@@ -2,10 +2,13 @@
 //! repository. Restoring text buffers is independent of starting extensions.
 use super::*;
 use anyhow::{Context as _, Result, ensure};
+use parts::banner::Closed;
 use std::{fs, io::Write};
 
 const GRANTED: &[u8] = b"trusted-v1\n";
 const RESTRICTED: &[u8] = b"restricted-v1\n";
+const BANNER: &str = "banner-closed";
+const QUESTION: &str = "security.workspace.trust.startupPrompt";
 
 fn decision(path: &Path) -> Result<Option<bool>> {
     let meta = match path.symlink_metadata() {
@@ -48,7 +51,32 @@ pub(super) fn trust(root: &Path) -> Result<()> {
 pub(super) struct State {
     pub trusted: bool,
     marker: Option<PathBuf>,
-    prompting: bool,
+    pub prompting: bool,
+    pub banner: Closed,
+}
+
+impl State {
+    fn mark(&mut self, path: PathBuf) {
+        self.banner = Closed {
+            now: false,
+            before: path.with_extension(BANNER).is_file(),
+        };
+        self.marker = Some(path);
+    }
+
+    /// The banner of this workspace stays closed.
+    pub(super) fn close_banner(&mut self) {
+        self.banner = Closed {
+            now: true,
+            before: true,
+        };
+        if let Some(path) = &self.marker {
+            let path = path.with_extension(BANNER);
+            let _ = path.parent().map(fs::create_dir_all);
+            // At worst the banner shows again.
+            let _ = fs::write(path, "");
+        }
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
@@ -93,7 +121,7 @@ impl Workbench {
     pub(super) fn move_trust(&mut self, profile: &Path) {
         // A trusted window requires a new affirmative decision in the folder
         // dialog. It applies only to this session. Restricted windows stay so.
-        self.trust.marker = Some(profile.with_extension("trust"));
+        self.trust.mark(profile.with_extension("trust"));
     }
 
     // Only the dedicated smoke executable invocation creates disposable test
@@ -105,11 +133,17 @@ impl Workbench {
             .profile()
             .map(|p| p.with_extension("trust"))
             .and_then(|path| {
-                self.trust.marker = Some(path.clone());
+                self.trust.mark(path.clone());
                 decision(&path)
             });
+        let question = windows::preferences(cx)[QUESTION].clone();
         match result {
-            Ok(Some(trusted)) => self.trust.trusted = trusted,
+            Ok(Some(trusted)) => {
+                self.trust.trusted = trusted;
+                if !trusted && question == "always" && self.workspace.project.window.is_none() {
+                    cx.defer_in(w, |app, w, cx| app.manage_trust(w, cx));
+                }
+            }
             // There is no code to distrust.
             Ok(None) if self.workspace.project.window.is_some() => {
                 self.trust.trusted =
@@ -123,6 +157,7 @@ impl Workbench {
             {
                 self.trust.trusted = true;
             }
+            Ok(None) if question == "never" => {}
             Ok(None) => cx.defer_in(w, |app, w, cx| app.manage_trust(w, cx)),
             Err(err) => self.message(
                 "warn",
@@ -196,7 +231,7 @@ impl Workbench {
         .detach();
     }
 
-    fn set_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn set_trust(&mut self, trusted: bool, w: &mut Window, cx: &mut Context<Self>) {
         if self.trust.trusted && !trusted {
             if !self.can_restart_host(cx) {
                 return;
@@ -237,6 +272,8 @@ impl Workbench {
             return;
         }
         self.trust.trusted = trusted;
+        self.trust.banner.now = false;
+        self.leave_banner(w, cx);
         self.refresh_recommendations(cx);
         self.reload_settings(cx);
         if trusted {

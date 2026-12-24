@@ -122,8 +122,17 @@ impl Workbench {
     ) {
         self.gallery.updates.watch = Some(cx.spawn_in(window, async move |this, cx| {
             let mut last: Option<Instant> = None;
+            let mut metered = false;
             loop {
                 let open = this.update_in(cx, |app, w, cx| {
+                    if app.is_metered() {
+                        metered = true;
+                        return;
+                    }
+                    // What had to wait can go on.
+                    if std::mem::take(&mut metered) {
+                        app.update_by_itself(w, cx);
+                    }
                     if app.settings.user[AUTO] != true {
                         last = None;
                     } else if last.is_none_or(|at| at.elapsed() >= INTERVAL)

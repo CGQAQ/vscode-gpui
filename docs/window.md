@@ -29,6 +29,19 @@ Four commands always use a new window. They are not in the Command Palette, but 
 
 A window without a folder is trusted. Set `security.workspace.trust.emptyWindow` to `false` in your user settings to start it in Restricted Mode instead.
 
+### Know that a window is restricted
+
+A window in Restricted Mode has a bar below its title. **Manage** lets you trust the folder, and **Learn More** opens a page about this. The × at the end closes the bar. It doesn't return for this folder.
+
+**View: Focus Banner** moves the keyboard to the bar. **→** and **←** go through its links, **Enter** opens one and **Escape** leaves the bar.
+
+Both settings go in your user settings:
+
+| Setting | What it does |
+| --- | --- |
+| `security.workspace.trust.banner` | Show the bar until you close it (`untilDismissed`), again each time the folder opens (`always`), or `never` |
+| `security.workspace.trust.startupPrompt` | Ask whether you trust a folder until you have answered (`once`), each time a restricted folder opens (`always`), or `never`. Without an answer, the folder stays restricted |
+
 ### What comes back at the next start
 
 **Exit** and closing the last window remember every open window with its size, position, tabs and unsaved text. So does ending the app by force, up to the last few changes. A window you close while others stay open does not return, unless it has no folder and you keep its unsaved text.

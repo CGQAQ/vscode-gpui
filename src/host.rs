@@ -702,6 +702,8 @@ pub struct Conditions {
     pub theme: [String; 2],
     /// Own settings don't count while somebody looks for a problem.
     pub plain: bool,
+    /// The connection costs by volume.
+    pub metered: bool,
 }
 
 /// What grammars and extensions say about the text at one place.
@@ -2675,6 +2677,7 @@ impl Host {
             ("CODE_GPUI_WINDOW_FOCUSED", conditions.focused),
             ("CODE_GPUI_WINDOW_ACTIVE", conditions.active),
             ("CODE_GPUI_PLAIN_SETTINGS", conditions.plain),
+            ("CODE_GPUI_METERED", conditions.metered),
         ] {
             command.env(name, if on { "1" } else { "0" });
         }

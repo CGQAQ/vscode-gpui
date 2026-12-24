@@ -169,6 +169,16 @@ test('settings leave out kinds and put snippets first', async t => {
   await h.stop();
 });
 
+test('the older setting with all kinds counts where no other one is set', async t => {
+  const { h, edit, ask } = await setup(t, {
+    'editor.suggest.filteredTypes': { keyword: false, field: false, deprecated: false }, 'editor.suggest.showFields': true,
+  });
+  edit('a');
+  const names = labels(await ask());
+  assert.deepEqual([...names].sort(), ['both', 'field', 'past', 'steady']);
+  await h.stop();
+});
+
 test('a snippet prefix in front of the cursor is found for Tab', async t => {
   const { h, edit, ask, accept } = await setup(t, { 'editor.snippetSuggestions': 'none' });
   const doc = edit('  xloop');

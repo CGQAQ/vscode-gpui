@@ -122,6 +122,7 @@ pub(super) fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static s
         .chain(peek::keys(os))
         .chain(crate::workbench::selecting::COLUMN_KEYS.iter().copied())
         .chain(crate::workbench::parts::STATUS_KEYS)
+        .chain(crate::workbench::parts::banner::KEYS)
         .chain(linked_editing::KEYS)
         .chain(crate::workbench::paste_choices::keys(os))
         .chain(quick_diff::KEYS)

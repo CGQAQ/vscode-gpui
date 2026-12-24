@@ -25,6 +25,8 @@ Your choice is saved in `workbench.colorTheme` in your user settings, or in the 
 
 ## Change between light and dark
 
+**Preferences: Try New Default Themes** lists only Light 2026 and Dark 2026. The one you choose becomes your theme, and the two become your preferred light and dark themes again.
+
 **Preferences: Toggle between Light/Dark Themes** changes from a light theme to a dark one and back. A theme with high contrast changes to the other one with high contrast. The command uses the themes of the four settings below.
 
 ## Follow the system

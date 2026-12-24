@@ -621,6 +621,8 @@ impl Workbench {
         let colors = theme::palette(cx);
         let mut list = col().flex_1().min_h_0();
         if self.debug.status == Status::Idle {
+            // Like in VS Code, a known configuration leaves it to the header.
+            let known = self.debug.has_launcher(false);
             let button = if self.host.is_none() {
                 ("Load Debugger Extension…", "load")
             } else {
@@ -633,8 +635,10 @@ impl Workbench {
                 Item::own("4_debug", 1., &[button]),
                 Item::own("4_debug", 5., &[(text, "")]),
             ];
-            let header = self.empty_view("workbench.debug.welcome", &own, cx);
-            list = list.children(header.map(|s| s.flex_none()));
+            if !known {
+                let header = self.empty_view("workbench.debug.welcome", &own, cx);
+                list = list.children(header.map(|s| s.flex_none()));
+            }
         } else {
             let paused = self.debug.status == Status::Paused;
             let state = if paused {
@@ -832,25 +836,15 @@ impl Workbench {
                 .when(!points_closed, |s| s.child(self.point_list(cx)));
         }
         body = body.children(self.notebook_variables(cx));
-        list.child(body).child(
-            row()
-                .px(px(8.))
-                .pb(px(8.))
-                .child(control(
-                    "debug.console",
-                    "Debug Console",
-                    "Show Debug Console",
+        list.child(body)
+            .when(self.debug.status == Status::Paused, |s| {
+                s.child(row().px(px(8.)).pb(px(8.)).child(control(
+                    "debug.evaluate",
+                    "Evaluate…",
+                    "Evaluate Expression",
                     cx,
-                ))
-                .when(self.debug.status == Status::Paused, |s| {
-                    s.child(control(
-                        "debug.evaluate",
-                        "Evaluate…",
-                        "Evaluate Expression",
-                        cx,
-                    ))
-                }),
-        )
+                )))
+            })
     }
 
     pub(super) fn stack_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {

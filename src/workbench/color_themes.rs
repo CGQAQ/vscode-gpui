@@ -9,6 +9,7 @@ pub(super) const TOGGLE: &str = "workbench.action.toggleLightDarkThemes";
 pub(super) const BROWSE: &str = "workbench.action.browseColorThemesInMarketplace";
 pub(super) const GENERATE: &str = "workbench.action.generateColorTheme";
 pub(super) const PREVIEW: &str = "codeGPUI.previewThemeFile";
+pub(super) const TRY_NEW: &str = "workbench.action.tryNewDefaultThemes";
 
 pub(super) const THEME: &str = "workbench.colorTheme";
 pub(super) const DETECT: &str = "window.autoDetectColorScheme";
@@ -33,7 +34,7 @@ const DRAFT: &str = "Theme file";
 const NOTICE: &str = "This is a preview of ";
 
 pub(super) fn handles(id: &str) -> bool {
-    [TOGGLE, BROWSE, GENERATE, PREVIEW].contains(&id)
+    [TOGGLE, BROWSE, GENERATE, PREVIEW, TRY_NEW].contains(&id)
 }
 
 /// A setting with the name of a color theme, and its default.
@@ -214,6 +215,8 @@ pub(super) struct State {
     target: Option<&'static str>,
     /// The list has only the themes of this extension.
     source: Option<String>,
+    /// The list has only the usual themes, one light and one dark.
+    usual: bool,
     system: System,
 }
 
@@ -333,6 +336,7 @@ impl Workbench {
 
     pub(super) fn theme_hint(&self) -> &'static str {
         match self.list_setting() {
+            _ if self.color_themes.usual => "Pick a new default theme",
             THEME => "Select Color Theme (detect system color mode disabled)",
             key if key == preferred("dark") => "Select Color Theme for System Dark Mode",
             key if key == preferred("light") => "Select Color Theme for System Light Mode",
@@ -379,6 +383,10 @@ impl Workbench {
         order(&self.themes, kind.map_or("light", |(kind, ..)| kind))
             .into_iter()
             .filter(|ix| {
+                let id = self.themes[*ix].id.as_str();
+                !self.color_themes.usual || [DARK, LIGHT].contains(&id)
+            })
+            .filter(|ix| {
                 let source = &self.themes[*ix].source;
                 let wanted = self.color_themes.source.as_ref();
                 wanted.is_none_or(|id| id.eq_ignore_ascii_case(source))
@@ -388,8 +396,12 @@ impl Workbench {
     }
 
     /// The row to start at.
-    pub(super) fn current_theme(&self) -> Option<usize> {
-        let id = self.theme_in(self.list_setting());
+    pub(super) fn current_theme(&self, cx: &App) -> Option<usize> {
+        let id = match cx.global::<theme::Active>().kind.as_str() {
+            _ if !self.color_themes.usual => self.theme_in(self.list_setting()),
+            "light" | "hcLight" => LIGHT.to_owned(),
+            _ => DARK.to_owned(),
+        };
         let theme = named(&self.themes, &id)?;
         self.themes.iter().position(|other| other.id == theme.id)
     }
@@ -411,7 +423,8 @@ impl Workbench {
                     row.group = (name != last).then(|| name.into());
                     last = name;
                 }
-                if !self.disable_extensions && self.color_themes.source.is_none() {
+                let all = self.color_themes.source.is_none() && !self.color_themes.usual;
+                if !self.disable_extensions && all {
                     rows.push(Choice {
                         index: self.themes.len(),
                         title: "Install Additional Color Themes...".into(),
@@ -484,6 +497,11 @@ impl Workbench {
         let theme = row.and_then(|ix| self.themes.get(ix));
         if let Some(id) = theme.map(|theme| theme.id.clone()) {
             self.save_theme(key, json!(id), cx);
+            // From now on, light and dark mean these two.
+            if self.color_themes.usual {
+                self.save_theme(preferred("light"), json!(LIGHT), cx);
+                self.save_theme(preferred("dark"), json!(DARK), cx);
+            }
         } else if row.is_some() {
             self.search_themes(query, w, cx);
         }
@@ -607,6 +625,13 @@ impl Workbench {
     pub(super) fn theme_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         match id {
             TOGGLE => self.toggle_theme(w, cx),
+            TRY_NEW => {
+                if self.picker.is_some() {
+                    self.dismiss(w, cx);
+                }
+                self.color_themes.usual = true;
+                self.pick_theme(None, w, cx);
+            }
             BROWSE => self.search_themes("", w, cx),
             GENERATE => {
                 let active = cx.global::<theme::Active>();

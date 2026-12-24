@@ -451,6 +451,9 @@ export async function setup(workspace, roots, report) {
   Object.assign(defaults, themes);
   defaults['files.hotExit'] = 'onExit';
   defaults['security.workspace.trust.emptyWindow'] = true;
+  defaults['security.workspace.trust.banner'] = 'untilDismissed';
+  defaults['network.meteredConnection'] = 'auto';
+  defaults['security.workspace.trust.startupPrompt'] = 'once';
   defaults['workbench.layoutControl.enabled'] = true;
   defaults['workbench.navigationControl.enabled'] = true;
   defaults['workbench.view.alwaysShowHeaderActions'] = false;

@@ -273,7 +273,7 @@ impl Workbench {
             _ if compact => Some(name.clone()),
             Tab::Browser(page) => Some(page.tooltip()),
             Tab::Virtual(doc) if doc.debug_session.is_none() && doc.draft.is_none() => {
-                Some(doc.path_label().to_owned())
+                Some(doc.path_label().into_owned())
             }
             _ => (tab.decoration_path())
                 .and_then(|path| self.file_decorations.entries.get(path)?.tooltip.clone()),

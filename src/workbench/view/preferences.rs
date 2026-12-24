@@ -1268,6 +1268,24 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: metered::SETTING,
+        title: "Network · Metered Connection",
+        help: "Whether the connection costs by volume: as the system says, always or never. While it does, extensions don't look for updates or update themselves, and Git doesn't fetch by itself. Only Windows can tell, so `auto` means never on macOS and Linux. User settings only.",
+        values: &["auto", "on", "off"],
+    },
+    Setting {
+        key: crate::workbench::parts::banner::SETTING,
+        title: "Workspace Trust · Banner",
+        help: "Show a bar below the title of a window in Restricted Mode until you close it, again whenever the folder opens, or never. User settings only.",
+        values: &["untilDismissed", "always", "never"],
+    },
+    Setting {
+        key: "security.workspace.trust.startupPrompt",
+        title: "Workspace Trust · Startup Prompt",
+        help: "Ask whether you trust a folder until you have answered once, whenever a folder in Restricted Mode opens, or never. User settings only.",
+        values: &["once", "always", "never"],
+    },
+    Setting {
         key: "window.menuBarVisibility",
         title: "Window · Menu Bar",
         help: "Show the menu bar outside full screen, always, only after Alt, never, or as a button in the activity bar. macOS keeps it at the top of the screen.",
@@ -3631,7 +3649,10 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                     || setting.key.starts_with("files.simpleDialog.")
                 {
                     "window"
-                } else if setting.key.starts_with("extensions.auto") {
+                } else if setting.key.starts_with("extensions.auto")
+                    || setting.key.starts_with("security.workspace.trust.")
+                    || setting.key == metered::SETTING
+                {
                     "application"
                 } else if setting.key.starts_with("editor.") {
                     "language-overridable"

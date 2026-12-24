@@ -82,6 +82,7 @@ Choose what is in the list and in which order:
 | `editor.suggest.localityBonus` | Prefer words close to the cursor |
 | `editor.suggest.filterGraceful`, `editor.suggest.matchOnWordStartOnly` | Accept small typos, and start a match only at the start of a word |
 | `editor.suggest.showWords`, `editor.suggest.showKeywords` and others | Set to `false` to leave out one kind. `editor.suggest.showDeprecated` leaves out what should not be used any more |
+| `editor.suggest.filteredTypes` | An older way to leave out kinds, such as `{ "keyword": false }`. It counts for the kinds whose own setting you haven't changed |
 
 Choose how the list looks:
 

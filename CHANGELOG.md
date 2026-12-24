@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.534.0
+
+**A bar that tells you when a window is restricted.** A folder that you don't trust has a bar below the title, with **Manage** to trust it and **Learn More**. Close it once and it stays away for this folder. **View: Focus Banner** goes there by keyboard. `security.workspace.trust.banner` shows it each time or never, and `security.workspace.trust.startupPrompt` decides how often Code GPUI asks whether you trust a folder.
+
+**Save data on a metered connection.** Run **Configure Metered Connection** and choose **On**, and Code GPUI stops looking for updates of extensions, updating them and fetching with Git by itself. A small tower in the status bar shows it. With **Auto**, the usual choice, Windows decides. Extensions can ask about this too.
+
+**Preferences: Try New Default Themes** lists only the usual light theme and the usual dark one, and shows each before you choose.
+
+**Run and Debug is tidier.** The button to start and its text disappear when the title has a configuration to start. The link to the Debug Console is gone, as its tab is in the panel. A script that comes from a debugger shows its path in a readable way.
+
+**`editor.suggest.filteredTypes`**, an older setting of VS Code that leaves out kinds of suggestions, works too.
+
 ## 0.533.0
 
 Select text in both sides of a comparison, also in a tab with several files: drag, double-click a word, or use Shift with the arrow keys. Ctrl+C copies it, or the line with the cursor if nothing is selected. Ctrl+A selects everything in that side.

@@ -123,6 +123,7 @@ impl Workbench {
             || self.gallery.review_profile
             || self.disable_extensions
             || !self.trust.trusted
+            || self.is_metered()
         {
             return;
         }

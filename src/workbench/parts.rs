@@ -5,6 +5,7 @@ use gpui::{App, WeakFocusHandle};
 use panel_position::Position;
 use view_locations::Side;
 
+pub(super) mod banner;
 mod bar;
 mod links;
 #[cfg(test)]
@@ -30,6 +31,7 @@ pub(super) struct Parts {
     pub panel: FocusHandle,
     pub activity: Bar,
     pub status: Bar,
+    pub banner: Bar,
     /// The names or icons of the panel and of the secondary side bar.
     pub tabs: Bar,
     pub others: Bar,
@@ -46,6 +48,7 @@ impl Parts {
             panel: cx.focus_handle(),
             activity: Bar::new(cx),
             status: Bar::new(cx),
+            banner: Bar::new(cx),
             tabs: Bar::new(cx),
             others: Bar::new(cx),
             links: Default::default(),

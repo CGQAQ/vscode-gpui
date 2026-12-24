@@ -93,6 +93,7 @@ mod unopened_view;
 pub(super) mod viewport;
 mod walkthroughs_view;
 mod webview_find;
+mod window_banner;
 mod window_tabs;
 #[cfg(feature = "smoke")]
 pub(super) use search::Link as SearchLink;
@@ -3052,6 +3053,7 @@ impl Render for Workbench {
                 }),
             )
             .children(title)
+            .children(self.window_banner(window, cx))
             .child({
                 let columns = self.columns();
                 let mut rail = (activity_width > 0.).then(|| self.activities(window, cx));

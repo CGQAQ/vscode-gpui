@@ -154,6 +154,14 @@ To have this done for you, turn on `extensions.autoCheckUpdates` in your user se
 
 Click **Update** next to an extension to download the new version. You see its details and confirm before it replaces the old one. **Extensions: Update All Extensions** checks and updates all of them in one step.
 
+### Save data on a metered connection
+
+If your connection costs by volume, run **Configure Metered Connection** and choose **On**. Code GPUI then doesn't look for updates by itself, no extension updates itself, and Git doesn't fetch by itself. What you start yourself still works. Extensions can ask about this too, and then save data in their own way.
+
+A small tower in the status bar shows that this is on. Click it to change it.
+
+With **Auto**, the usual choice, Windows decides: turn on **Metered connection** for your network in its settings. Code GPUI can't ask macOS and Linux, so **Auto** means off there. The setting is `network.meteredConnection` in your user settings.
+
 ### Extensions that update themselves
 
 No extension updates itself until you say so. Right-click an installed extension, or use the gear in its row, and choose **Auto Update**. **Auto Update All (From Publisher)** does the same for all extensions of a publisher, also for those that you install later. To have it for all enabled extensions, run **Extensions: Enable Auto Update for Extensions**. You can then turn it off for single ones.

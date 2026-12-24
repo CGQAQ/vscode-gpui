@@ -215,6 +215,7 @@ impl Workbench {
             || (matches!(id, detection::DETECT | syntax::AGAIN)
                 && tab.and_then(Tab::text).is_none())
             || window_focus::hidden(id)
+            || (id == parts::banner::SHOW && !self.banner_shown())
             || matches!(id, projects::from_editor::OPEN | windows::TOGGLE_QUESTION)
             || id.starts_with("views.moveView")
             || hovers::keys::card_only(id)

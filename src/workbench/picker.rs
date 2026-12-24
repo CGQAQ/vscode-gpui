@@ -42,6 +42,7 @@ pub(super) enum Picker {
     Snooze(inline::snooze::Menu),
     Zoom(media::Menu),
     ReportTarget(developer::report::Menu),
+    Metered(metered::Menu),
     Pdf(media::search::Menu),
     TerminalFolder(terminals::Destination),
     /// Which folder leaves the workspace.
@@ -156,6 +157,7 @@ impl Picker {
             Self::Zoom(_) => "Select zoom level",
             Self::Pdf(_) => media::search::Menu::TITLE,
             Self::ReportTarget(_) => developer::report::Menu::TITLE,
+            Self::Metered(_) => metered::Menu::TITLE,
             Self::Modes(menu) => menu.prompt(),
             Self::TerminalProfile(menu) => menu.prompt(),
             Self::Terminal(menu) => menu.prompt(),
@@ -458,6 +460,7 @@ impl Workbench {
             Picker::Snooze(menu) => menu.choices(add),
             Picker::Zoom(menu) => menu.choices(add),
             Picker::ReportTarget(menu) => menu.choices(add),
+            Picker::Metered(menu) => menu.choices(add),
             Picker::Editors(editors) => editors.choices(self, add),
             Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::Versions(menu) => menu.choices(add),
@@ -822,8 +825,9 @@ impl Workbench {
             Picker::Indent(menu) if query.is_empty() => menu.current(),
             Picker::Snooze(menu) if query.is_empty() => menu.current(),
             Picker::Layouts(menu) if query.is_empty() => menu.current(),
-            Picker::Themes if query.is_empty() => self.current_theme(),
+            Picker::Themes if query.is_empty() => self.current_theme(cx),
             Picker::Zoom(menu) if query.is_empty() => menu.current(),
+            Picker::Metered(menu) if query.is_empty() => Some(menu.current()),
             Picker::IconThemes { kind, items, .. } if query.is_empty() => {
                 self.current_icons(*kind, items)
             }
@@ -1119,6 +1123,11 @@ impl Workbench {
             Picker::Zoom(menu) => menu.submit(item, cx),
             // Its rows keep the list open.
             Picker::Pdf(_) => {}
+            Picker::Metered(_) => {
+                if let Some(item) = item {
+                    metered::Menu::submit(item, self, cx);
+                }
+            }
             Picker::ReportTarget(menu) => {
                 if let Some(item) = item {
                     menu.submit(item, self, cx);

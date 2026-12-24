@@ -74,7 +74,7 @@ impl Bar {
         });
     }
 
-    fn action(&self) -> Option<Run> {
+    pub(super) fn action(&self) -> Option<Run> {
         self.items.borrow().get(self.position()?)?.run.clone()
     }
 
@@ -252,7 +252,7 @@ impl Workbench {
         }
     }
 
-    fn press(&mut self, run: Run, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn press(&mut self, run: Run, w: &mut Window, cx: &mut Context<Self>) {
         run(self, w, cx);
         cx.notify();
     }

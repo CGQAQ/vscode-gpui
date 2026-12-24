@@ -50,6 +50,8 @@ export const probes = [
     'Verified breadcrumbs with folders, files and symbols, their lists with keys and the mouse, previews in the editor, groups, copying and settings.'],
   ['layout', 'NOTIFICATIONS', 'smoke/notifications.rs',
     'Verified toasts, their list, answers, links and progress of extensions, Do Not Disturb, keys, a copy and the bell in three corners.'],
+  ['layout', 'RESTRICTED', 'smoke/restricted.rs',
+    'Verified the bar of a window in Restricted Mode with its links, keys and setting, and a metered connection with its list, its setting and its item in the status bar.'],
   ['layout', 'WINDOW_OPTIONS', 'smoke/window_options.rs',
     'Verified the first editor of a window, tips, a panel that opens maximized, icons in place of names, the corner for messages and reduced motion.'],
   ['layout', 'MOVE_VIEWS', 'view_locations/probe.rs',

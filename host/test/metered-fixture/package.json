@@ -1,0 +1,9 @@
+{
+  "name": "metered-test",
+  "publisher": "local",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.150.0" },
+  "activationEvents": ["onCommand:demo.metered"],
+  "enabledApiProposals": ["envIsConnectionMetered"],
+  "main": "extension.cjs"
+}

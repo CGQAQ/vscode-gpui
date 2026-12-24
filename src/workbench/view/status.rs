@@ -341,6 +341,26 @@ impl Workbench {
         if self.notice_corner() == [false, false] {
             status = status.child(self.status_bell(f64::NEG_INFINITY, &items, colors, cx));
         }
+        if self.is_metered() {
+            let look =
+                theme::status::style(cx, colors, None, Some("statusBarItem.warningBackground"));
+            let glyph = (self.product_icons).get("radio-tower", icons::drawn('\u{eb34}'));
+            let item = (row().h_full().justify_center())
+                .bg(rgb(look.background))
+                .child(icon(glyph, 14., look.foreground));
+            let item = items.add_at(
+                f64::NEG_INFINITY,
+                "metered",
+                item,
+                command(metered::CONFIGURE),
+                cx,
+            );
+            status = status.child(
+                item.says(translated("Metered Connection Enabled"))
+                    .tooltip(|w, cx| Tooltip::new(metered::TIP).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay()),
+            );
+        }
         status.children(items.finish())
     }
 

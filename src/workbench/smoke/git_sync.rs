@@ -103,7 +103,13 @@ pub(super) async fn exercise(
     write(&peer, "theirs");
     run(&peer, &["push", "origin", "main"]);
     set(cx, "git.autofetchPeriod", json!(1));
+    view.update(cx, |app, cx| app.simulate_metered(true, cx));
     set(cx, "git.autofetch", json!(true));
+    let pause = std::time::Duration::from_secs(2);
+    cx.background_executor().timer(pause).await;
+    let behind = |app: &Workbench| app.git.tracking.behind;
+    assert_eq!(view.read_with(cx, |app, _| behind(app)), 0);
+    view.update(cx, |app, cx| app.simulate_metered(false, cx));
     wait_for!(|app: &Workbench, _: &App| app.git.tracking.behind == 1);
     let tip = "Pull 1 commits from origin/main";
     assert_eq!(shown(cx), state(Next::Sync, "main*", "1↓ 0↑", tip));

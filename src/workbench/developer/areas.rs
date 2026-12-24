@@ -7,11 +7,10 @@ use parts::Part;
 /// The left and the top edge, the width and the height.
 pub type Area = [f32; 4];
 
-/// The height of the title bar.
-const TOP: f32 = 35.;
-
 struct Plan<'a> {
     window: [f32; 2],
+    /// The height of the bars above.
+    top: f32,
     status: f32,
     /// The primary side bar is at the right edge.
     right: bool,
@@ -22,8 +21,9 @@ struct Plan<'a> {
 impl Plan<'_> {
     fn area(&self, part: Part) -> Area {
         let [width, height] = self.window;
+        let top = self.top;
         let Columns { rail, bars, under } = self.columns;
-        let high = (height - TOP - self.status).max(0.);
+        let high = (height - top - self.status).max(0.);
         let [left, right] = self.columns.outer();
         let wide = (width - left - right).max(0.);
         let Layout { origin, editor, .. } = self.panel;
@@ -34,25 +34,25 @@ impl Plan<'_> {
             };
             let [y, high] = match under[at] {
                 true => [origin[1], editor[1]],
-                false => [TOP, high],
+                false => [top, high],
             };
             [x, y, bars[at], high]
         };
         match part {
             Part::Editor => [origin[0], origin[1], editor[0], editor[1]],
             Part::Status => [0., height - self.status, width, self.status],
-            Part::Activity if rail[0] > 0. => [0., TOP, rail[0], high],
-            Part::Activity => [width - rail[1], TOP, rail[1], high],
+            Part::Activity if rail[0] > 0. => [0., top, rail[0], high],
+            Part::Activity => [width - rail[1], top, rail[1], high],
             Part::Primary => bar(usize::from(self.right)),
             Part::Secondary => bar(usize::from(!self.right)),
-            Part::Panel if self.panel.maximized => [left, TOP, wide, high],
+            Part::Panel if self.panel.maximized => [left, top, wide, high],
             Part::Panel => {
                 let [w, h] = self.panel.panel;
                 match self.panel.position {
-                    Position::Left => [left, TOP, w, high],
-                    Position::Right => [left + wide - w, TOP, w, high],
-                    Position::Top => [left, TOP, wide, h],
-                    Position::Bottom => [left, TOP + high - h, wide, h],
+                    Position::Left => [left, top, w, high],
+                    Position::Right => [left + wide - w, top, w, high],
+                    Position::Top => [left, top, wide, h],
+                    Position::Bottom => [left, top + high - h, wide, h],
                 }
             }
         }
@@ -68,6 +68,7 @@ impl Workbench {
         let size = w.viewport_size();
         Plan {
             window: [size.width.into(), size.height.into()],
+            top: self.window_top(),
             status: self.status_height(),
             right: self.side_right(),
             columns: &self.columns(),
@@ -110,6 +111,8 @@ impl Workbench {
 mod tests {
     use super::*;
 
+    const TOP: f32 = 35.;
+
     fn plan(position: Position, under: [bool; 2]) -> (Columns, Layout) {
         let columns = Columns {
             rail: [48., 0.],
@@ -132,6 +135,7 @@ mod tests {
     fn area(part: Part, right: bool, (columns, panel): &(Columns, Layout)) -> Area {
         Plan {
             window: [1000., 600.],
+            top: TOP,
             status: 22.,
             right,
             columns,

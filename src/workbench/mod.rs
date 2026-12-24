@@ -96,6 +96,7 @@ pub(crate) mod main_menu;
 mod media;
 pub(crate) mod menu_key;
 mod menus;
+mod metered;
 mod minimap;
 pub(crate) mod modal;
 mod multi_cursor;
@@ -810,6 +811,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        color_themes::TRY_NEW,
+        "Preferences: Try New Default Themes",
+        "",
+    ),
+    (
         color_themes::BROWSE,
         "Preferences: Browse Color Themes in Marketplace",
         "",
@@ -835,6 +841,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("workbench.trust.manage", "Manage Workspace Trust", ""),
+    (parts::banner::SHOW, "View: Focus Banner", ""),
+    (metered::CONFIGURE, "Configure Metered Connection", ""),
     ("quickInput.next", "Quick Input: Next Item", ""),
     ("quickInput.previous", "Quick Input: Previous Item", ""),
     ("quickInput.pageNext", "Quick Input: Next Page", ""),
@@ -6313,6 +6321,7 @@ pub struct Workbench {
     focus: FocusHandle,
     detached: detached::State,
     parts: parts::Parts,
+    metered: metered::State,
     arrangement: arrangement::Arrangement,
     workspace: Workspace,
     folder_changes: projects::FolderChanges,
@@ -6607,6 +6616,7 @@ impl Workbench {
             focus,
             detached: Default::default(),
             parts: parts::Parts::new(cx),
+            metered: Default::default(),
             arrangement: arrangement::Arrangement::load(),
             workspace: Workspace::from_project(launch.project),
             folder_changes: Default::default(),
@@ -6825,6 +6835,7 @@ impl Workbench {
         this.start_language(cx);
         this.refresh_recommendations(cx);
         this.watch_extension_updates(window, cx);
+        this.watch_connection(cx);
         Self::observe_zen(window, cx);
         Self::watch_named_layouts(window, cx);
         this.start_session(window, cx);
@@ -7212,6 +7223,8 @@ impl Workbench {
             id if frame::handles(id) => self.frame_command(id, window, cx),
             id if help::handles(id) => self.help_command(id, window, cx),
             id if parts::handles(id) => self.part_command(id, window, cx),
+            id if parts::banner::handles(id) => self.banner_command(id, window, cx),
+            metered::CONFIGURE => self.pick_metered(window, cx),
             id if arrangement::handles(id) => self.layout_command(id, window, cx),
             id if arrangement::named::handles(id) => self.named_layout_command(id, window, cx),
             id if notices::handles(id) => self.notice_command(id, window, cx),

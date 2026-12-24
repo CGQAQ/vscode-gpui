@@ -326,6 +326,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notifications_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_RESTRICTED_PROBE").is_some() {
+        let launch = restricted_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_WINDOW_OPTIONS_PROBE").is_some() {
         let launch = window_options_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2244,6 +2248,8 @@ mod replacement_probe;
 mod report_probe;
 #[path = "smoke/repositories.rs"]
 mod repositories_probe;
+#[path = "smoke/restricted.rs"]
+mod restricted_probe;
 #[path = "smoke/review_comments.rs"]
 mod review_comments_probe;
 #[path = "smoke/saved_search.rs"]
@@ -2919,6 +2925,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTIFICATIONS_PROBE").is_some() {
         notifications_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_RESTRICTED_PROBE").is_some() {
+        restricted_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WINDOW_OPTIONS_PROBE").is_some() {

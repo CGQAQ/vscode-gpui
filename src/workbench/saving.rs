@@ -237,6 +237,7 @@ impl Workbench {
         self.navigation.read(&self.settings);
         self.tab_focus.read(&self.settings);
         self.read_hint_delay();
+        self.tell_metered();
         // A workspace must not choose which program runs.
         let browser = self.settings.user.get(external::SETTING);
         external::set_browser(browser.and_then(Value::as_str).unwrap_or_default());

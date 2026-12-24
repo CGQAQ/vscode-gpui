@@ -3,6 +3,7 @@
 //! provider path entering file saves or recovery.
 use super::*;
 use crate::workbench::file_dialogs::{Ask, Kind};
+use std::borrow::Cow;
 
 /// Documents of the editor itself. The host counts its own from one.
 pub(super) const NATIVE: u64 = 0;
@@ -105,10 +106,11 @@ impl ProviderTab {
         }
     }
 
-    pub(super) fn path_label(&self) -> &str {
-        self.resource_label
-            .as_deref()
-            .unwrap_or_else(|| self.uri.split(['?', '#']).next().unwrap_or_default())
+    pub(super) fn path_label(&self) -> Cow<'_, str> {
+        match &self.resource_label {
+            Some(label) => label.into(),
+            None => readable(&self.uri),
+        }
     }
 
     pub(super) fn dirty(&self) -> bool {
@@ -142,6 +144,14 @@ impl ProviderTab {
     }
 }
 
+/// An address without the letters that only a program needs.
+fn readable(uri: &str) -> Cow<'_, str> {
+    let uri = uri.split(['?', '#']).next().unwrap_or_default();
+    // A debugger names its sources by their paths.
+    let name = uri.strip_prefix("debug:").unwrap_or(uri);
+    percent_encoding::percent_decode_str(name).decode_utf8_lossy()
+}
+
 impl Workbench {
     /// The name in the bar above the text, which has no parts for folders.
     pub(super) fn provider_label(&self, doc: &ProviderTab) -> String {
@@ -152,7 +162,7 @@ impl Workbench {
         let short = self.settings.get("breadcrumbs.filePath", "") == "last";
         match short || doc.draft.is_some() {
             true => doc.title.clone(),
-            false => doc.path_label().to_owned(),
+            false => doc.path_label().into_owned(),
         }
     }
 
@@ -717,5 +727,23 @@ impl Workbench {
             }
         })
         .detach();
+    }
+}
+
+#[test]
+fn addresses_are_readable() {
+    for (uri, name) in [
+        (
+            "debug:c%3A%5Cwork%5Cmy%20app.js?session=1",
+            "c:\\work\\my app.js",
+        ),
+        (
+            "bundle://north/one%20two/readme#top",
+            "bundle://north/one two/readme",
+        ),
+        ("untitled:Notes", "untitled:Notes"),
+        ("demo:100%", "demo:100%"),
+    ] {
+        assert_eq!(readable(uri), name);
     }
 }

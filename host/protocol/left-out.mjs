@@ -53,9 +53,20 @@ export const leftOut = [
     search.searchView.keywordSuggestions search.searchView.semanticSearchBehavior settings.action.toggleAiSearch
     workbench.action.askVScode workbench.action.editorDictation.* workbench.action.terminal.startVoice
     workbench.action.terminal.stopVoice workbench.commandPalette.experimental.enableNaturalLanguageSearch
+    workbench.hover.reducedDelay
     workbench.settings.enableNaturalLanguageSearch workbench.settings.showAISearchToggle
     workbench.views.mcp.installed.focus workbench.views.mcp.marketplace.focus`],
+  ['Always so in this app', 'They ask for something that this app does anyway: a program that you debug gets a new terminal, and no part of a window looks like frosted glass.', `
+    debug.terminal.clearBeforeReusing workbench.reduceTransparency`],
 ].map(([title, why, names]) => ({ title, why, names: names.trim().split(/\s+/) }));
+
+/** Why some names stay in the tables of missing ones. */
+export const reasons = [
+  ['The text editor draws hints between the letters in the font and size of the text.', 'editor.inlayHints.fontFamily editor.inlayHints.fontSize'],
+  ['The text editor always leaves the same small space after the longest line.', 'editor.scrollBeyondLastColumn'],
+  ['The limits for large files are fixed: colors end at 2 MB or 50,000 lines, pairs of brackets at 5 MB, and files open up to 16 MB.', 'editor.largeFileOptimizations'],
+  ['On macOS the window gets a swipe as the back and forward buttons of a mouse, so it cannot tell them apart. `workbench.editor.mouseBackForwardToNavigate` decides about both.', 'workbench.editor.swipeToNavigate'],
+].map(([why, names]) => ({ why, names: names.split(' ') }));
 
 /** Parts of the sources that go to a group as a whole. */
 export const areas = { standalone: 'The editor of a web page', sessionChanges: 'Help of an AI' };
@@ -66,6 +77,12 @@ leftOut.splice(4, 0, {
 /** Buttons that Code OSS gives an ID. No shortcut can run them. Here they are
  * looked up by their label in the file that has them. */
 export const buttons = new Map(Object.entries({
+  'src/workbench/view/notice_view.rs': {
+    'workbench.action.configureDoNotDisturbMode': 'Configure Do Not Disturb...', 'workbench.action.configureNotification': 'More Actions...',
+    'workbench.action.configureNotificationsPosition': 'Configure Notifications Position...',
+  },
+  'src/workbench/notices.rs': { 'workbench.action.copyNotificationMessage': 'Copy Text' },
+  'src/workbench/debug/commands.rs': { 'workbench.debug.action.editBreakpointAction': 'Edit {}…' },
   'src/workbench/view/open_editors_view.rs': { 'workbench.files.action.closeGroup': 'Close Group' },
   'src/workbench/languages.rs': { 'workbench.action.showLanguageExtensions': 'Search Marketplace Extensions for' },
   'src/workbench/unopened.rs': {
@@ -90,5 +107,6 @@ export const buttons = new Map(Object.entries({
 export const direct = new Map(Object.entries({
   'editor.action.hideLongLineWarningHover': 'src/workbench/hovers/keys.rs', 'vscode.diff': 'host/src/host.mjs',
   'vscode.newWindow': 'host/src/window-commands.mjs', 'vscode.open': 'host/src/host.mjs',
-  'vscode.openFolder': 'host/src/window-commands.mjs', 'workbench.action.share': 'host/src/share.mjs',
+  'vscode.openFolder': 'host/src/window-commands.mjs',
+  'workbench.debug.viewlet.action.copyWorkspaceVariableValue': 'src/workbench/notebook/variables.rs', 'workbench.action.share': 'host/src/share.mjs',
 }));
