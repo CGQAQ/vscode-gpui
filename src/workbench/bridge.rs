@@ -4,7 +4,7 @@ use host::Event;
 impl Workbench {
     pub(super) fn send(&self, value: Value) {
         if let Some(host) = &self.host {
-            host.send(value);
+            host.send(self.runs.numbered(value));
         }
     }
 
@@ -1488,6 +1488,7 @@ impl Workbench {
                 let ok = self.native_command(&id, &arg, window, cx);
                 self.finish_command(&id, request_id, ok, window, cx);
             }
+            Event::CommandRan { run, error } => self.command_ran(run, error, window, cx),
             Event::EditorViewCommand { request_id, id } => {
                 let result = if id == minimap::TOGGLE {
                     self.toggle_minimap(cx)

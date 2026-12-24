@@ -2,7 +2,7 @@ use super::*;
 use gpui::{WeakEntity, div, rgb};
 use gpui_kit::component::{
     Sizable,
-    input::{Editor, RopeExt, Search},
+    input::{Editor, MoveDown, MoveUp, RopeExt, Search},
 };
 
 /// One editor in a separate window.
@@ -373,6 +373,16 @@ impl EditorWindow {
     }
 }
 
+impl EditorWindow {
+    fn recall_search(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
+        if let Some(finder) = &self.finder
+            && finder.update(cx, |finder, cx| finder.recall(back, w, cx))
+        {
+            cx.stop_propagation();
+        }
+    }
+}
+
 impl Render for EditorWindow {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
@@ -391,6 +401,10 @@ impl Render for EditorWindow {
             .on_action(cx.listener(Self::command))
             .on_action(cx.listener(|this, _: &Search, w, cx| {
                 this.command(&Cmd(finder::FIND), w, cx);
+            }))
+            .capture_action(cx.listener(|this, _: &MoveUp, w, cx| this.recall_search(true, w, cx)))
+            .capture_action(cx.listener(|this, _: &MoveDown, w, cx| {
+                this.recall_search(false, w, cx);
             }))
             .bg(rgb(colors.editor))
             .text_color(rgb(colors.text));

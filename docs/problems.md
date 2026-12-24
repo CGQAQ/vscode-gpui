@@ -40,7 +40,7 @@ Type a part of a message, a file name, a source or a code. Separate alternatives
 
 The buttons beside the field hide errors, warnings or infos, show only the active file, and hide files from `files.exclude`. While something is hidden, the view says how many problems it shows. **Clear All Filters** brings everything back. The status bar and the marks in editors do not change.
 
-Press **↓** to go from the filter to the list. A window remembers its filter.
+Press **Ctrl+↓** to go from the filter to the list and **Ctrl+↑** to come back. **↑** and **↓** bring back earlier filters, and **↓** also goes to the list after the newest one. A window remembers its filter.
 
 ## Go from problem to problem
 

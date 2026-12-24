@@ -21,7 +21,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 
 /// The part of the console with the keyboard.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Part {
+pub(in crate::workbench) enum Part {
     Input,
     Lines,
     Filter,
@@ -29,7 +29,7 @@ pub(super) enum Part {
 }
 
 impl Repl {
-    pub(super) fn part(&self, window: &Window, cx: &App) -> Option<Part> {
+    pub(in crate::workbench) fn part(&self, window: &Window, cx: &App) -> Option<Part> {
         let has = |focus: gpui::FocusHandle| focus.is_focused(window);
         [
             (

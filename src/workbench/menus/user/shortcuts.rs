@@ -24,7 +24,7 @@ mod rows;
 mod transfer;
 mod view;
 mod when;
-pub(in crate::workbench) use commands::{KEYS, handles, title_menu, unlisted};
+pub(in crate::workbench) use commands::{FOCUS, KEYS, SEARCH, handles, title_menu, unlisted};
 pub(in crate::workbench) use defaults::known_name;
 pub(in crate::workbench) use define::{DEFINE, Define};
 pub(in crate::workbench::menus) use rows::extra_keys;
@@ -79,7 +79,7 @@ const HINT: &str = "Type to search in keybindings";
 
 pub(in crate::workbench) struct Page {
     pub(in crate::workbench) query: Entity<InputState>,
-    focus: FocusHandle,
+    pub(in crate::workbench) focus: FocusHandle,
     scroll: UniformListScrollHandle,
     rows: Vec<Row>,
     /// The extensions with their titles in small letters.
@@ -534,7 +534,7 @@ impl Workbench {
         } else if name == "f5" && plain {
             Action::Refresh
         } else if !list && plain && matches!(name, "up" | "down") {
-            return self.past_search(name == "up", w, cx);
+            return false;
         } else if plain {
             let at = page.selected;
             match name {

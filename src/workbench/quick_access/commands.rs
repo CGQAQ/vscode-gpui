@@ -229,6 +229,9 @@ impl Workbench {
             || (accessible_view::view_only(id) && !self.accessible_offers(id))
             || details::find::handles(id)
             || menus::shortcuts::unlisted(id)
+            || id == run_commands::RUN
+            || text_history::handles(id)
+            || view_parts::handles(id)
             || (menus::shortcuts::handles(id) && self.active_shortcuts().is_none())
             || (id == menu_key::SHOW && tab.and_then(Tab::text).is_none())
             || (code_actions::handles(id) && !self.code_actions.allows(id))

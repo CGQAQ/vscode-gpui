@@ -589,6 +589,7 @@ export async function setup(workspace, roots, report, mode) {
     'terminal.integrated.drawBoldTextInBrightColors': true,
   });
   defaults['editor.comments.insertSpace'] = true;
+  if (process.platform === 'win32') defaults['keyboard.mapAltGrToCtrlAlt'] = false;
   defaults['editor.comments.ignoreEmptyLines'] = true;
   defaults['editor.detectIndentation'] = true;
   const typing = { autoIndent: 'full', autoClosingBrackets: 'languageDefined', autoClosingQuotes: 'languageDefined',

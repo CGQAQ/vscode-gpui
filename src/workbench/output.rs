@@ -140,7 +140,9 @@ impl Channels {
         });
         cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
-                app.channels.filter.text = field.read(cx).value().to_string();
+                let text = field.read(cx).value().to_string();
+                app.note_search(page_searches::Field::Output, text.clone(), cx);
+                app.channels.filter.text = text;
                 app.channels.dirty = true;
                 cx.notify();
             }

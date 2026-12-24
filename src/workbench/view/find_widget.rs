@@ -9,7 +9,7 @@ use crate::workbench::{
 use gpui::{App, ClickEvent, Focusable};
 use gpui_kit::component::{
     Sizable,
-    input::{Enter, IndentInline, MoveDown, MoveUp, OutdentInline, RopeExt, TextareaState},
+    input::{Enter, IndentInline, OutdentInline, RopeExt, TextareaState},
 };
 
 pub(in crate::workbench) const WIDTH: f32 = 419.;
@@ -263,17 +263,6 @@ impl Finder {
         w.dispatch_action(Box::new(Cmd(id)), cx);
     }
 
-    /// Up and down go through earlier texts from the first and the last line.
-    fn up_or_down(&mut self, field: Field, up: bool, w: &mut Window, cx: &mut Context<Self>) {
-        let state = self.field(field).read(cx);
-        let row = state.text().offset_to_point(state.cursor()).row;
-        let last = state.text().lines_len().saturating_sub(1);
-        if row == if up { 0 } else { last } {
-            cx.stop_propagation();
-            self.step_history(field, up, w, cx);
-        }
-    }
-
     fn field_box(
         &self,
         field: Field,
@@ -325,12 +314,6 @@ impl Finder {
             }))
             .capture_action(cx.listener(move |finder, _: &OutdentInline, w, cx| {
                 switch(finder, w, cx);
-            }))
-            .capture_action(cx.listener(move |finder, _: &MoveUp, w, cx| {
-                finder.up_or_down(field, true, w, cx);
-            }))
-            .capture_action(cx.listener(move |finder, _: &MoveDown, w, cx| {
-                finder.up_or_down(field, false, w, cx);
             }))
             .child(
                 Textarea::new(state)

@@ -70,3 +70,42 @@ Every key above belongs to a command. You can give it another key in `keybinding
 These names work in conditions: `inKeybindings`, `inKeybindingsSearch`, `keybindingsSearchHasValue`, `keybindingFocus` and `whenFocus`.
 
 You can also [write shortcuts in JSON](settings.md#add-a-shortcut-in-json).
+
+## Several commands with one key
+
+`runCommands` runs a list of commands. Write it in `keybindings.json`:
+
+```json
+{
+  "key": "ctrl+alt+c",
+  "command": "runCommands",
+  "args": {
+    "commands": [
+      "editor.action.copyLinesDownAction",
+      "cursorUp",
+      { "command": "editor.action.addCommentLine" }
+    ]
+  }
+}
+```
+
+An entry is the ID of a command, or an object with `command` and `args`. A list in `args` stands for several arguments. Each command starts when the one before it is done. If one fails, you see its message and the rest doesn't run. Extensions can use `runCommands` too.
+
+## Keys in fields and views
+
+| Key | Command | What it does |
+| --- | --- | --- |
+| Up, Alt+Up | `history.showPrevious` | Brings back an earlier text of the field |
+| Down, Alt+Down | `history.showNext` | Goes to the next text |
+| Ctrl+Up | `widgetNavigation.focusPrevious` | Goes from a list to the field above it |
+| Ctrl+Down | `widgetNavigation.focusNext` | Goes from the field to the list |
+
+On macOS, use ⌘ instead of Ctrl.
+
+These fields remember their texts: the search in files and in an editor or notebook, the filters of Problems, Output, Comments, Testing and the debug console, the input of the debug console, and the searches in Settings and Keyboard Shortcuts. In a field with several lines, Up works from the first line and Down from the last one. If a filter has no newer text, Down goes to the list.
+
+Ctrl+Up and Ctrl+Down work in Problems, Comments, Testing, Extensions, Settings, Keyboard Shortcuts and the debug console, which also has its input below the list. In a list that has more rows above, Ctrl+Up scrolls first.
+
+## AltGr
+
+On Windows, the right Alt key of many keyboards types characters such as @ or €. Set `keyboard.mapAltGrToCtrlAlt` to `true` if it should also run shortcuts with Ctrl+Alt. A key without a shortcut still types its character.

@@ -196,16 +196,21 @@ const workspaceSchema = {
 function shortcutSchema(titles, ids) {
   const known = [...new Set([...Object.keys(titles), ...ids.filter(id => !id.startsWith('_') && !id.startsWith('vscode.'))])];
   const names = prefix => ({ type: 'string', enum: known.map(id => prefix + id), enumDescriptions: known.map(id => titles[id] ?? '') });
-  const args = Object.entries(read('arguments')).filter(([id]) => known.includes(id));
+  const command = { anyOf: [{ $ref: '#/definitions/commandNames' }, { type: 'string' }] };
+  const several = { type: 'object', required: ['commands'], properties: { commands: { type: 'array', description: 'The commands to run, one after the other.',
+    items: { anyOf: [...command.anyOf, { type: 'object', required: ['command'], properties: { command, args: { description: 'What the command gets.' } } }] } } } };
+  const args = Object.entries({ ...read('arguments'), runCommands: several }).filter(([id]) => known.includes(id));
+  const one = { anyOf: [...command.anyOf, names('-')] };
   return {
-    ...file, type: 'array', title: 'Shortcuts',
+    ...file, type: 'array', title: 'Shortcuts', definitions: { commandNames: names('') },
     items: {
       type: 'object', required: ['key'],
       defaultSnippets: [{ label: 'New shortcut', body: { key: '$1', command: '$2', when: '$3' } }],
       properties: {
         key: { type: 'string', description: 'A key, or several keys with spaces between them.' },
         command: { description: 'The command that the key runs. A name after "-" takes the key away from that command.',
-          anyOf: [names(''), names('-'), { type: 'string' }] },
+          anyOf: [{ if: { type: 'array' }, else: one, then: { not: { type: 'array' },
+            errorMessage: 'Incorrect type. Expected "string". The field \'command\' does not support running multiple commands. Use command \'runCommands\' to pass it multiple commands to run.' } }, one] },
         when: { type: 'string', description: 'The key only works while this is true.' },
         args: { description: 'What the command gets.' },
       },

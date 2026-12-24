@@ -6,7 +6,7 @@ mod filter;
 mod rows;
 mod transcript;
 use super::*;
-pub(super) use commands::{FILTER, FIND, handles};
+pub(super) use commands::{FILTER, FIND, Part, handles};
 use consoles::Consoles;
 use filter::Filter;
 use gpui::{App, FocusHandle, Keystroke, ScrollHandle};
@@ -175,9 +175,13 @@ impl Repl {
         cx: &mut Context<Workbench>,
     ) -> Entity<InputState> {
         let field = cx.new(|cx| InputState::new(window, cx).placeholder(hint));
-        cx.subscribe(&field, |app, _, event: &InputEvent, cx| {
+        cx.subscribe(&field, |app, field, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 app.repl.read_fields(cx);
+                if field == app.repl.filter_field {
+                    let text = field.read(cx).value().to_string();
+                    app.note_search(page_searches::Field::Console, text, cx);
+                }
                 cx.notify();
             }
         })
@@ -640,30 +644,26 @@ impl Workbench {
             cx.notify();
             return true;
         }
-        let expression = self.repl.input.read(cx).value();
-        match key.key.as_str() {
-            "up" | "down" => {
-                let cursor = self.repl.input.read(cx).cursor();
-                if key.key == "up" && expression[..cursor].contains('\n')
-                    || key.key == "down" && expression[cursor..].contains('\n')
-                {
-                    return false;
-                }
-                self.dismiss_console_items(cx);
-                if let Some(item) = self.repl.consoles.current_mut()
-                    && let Some(value) = item.history.step(key.key == "up", &expression)
-                {
-                    self.repl.input.update(cx, |q, cx| {
-                        let end = value.len();
-                        q.set_value(value, window, cx);
-                        q.set_selected_range(end..end, cx);
-                    });
-                }
-            }
-            "enter" => self.accept_console_input(window, cx),
-            _ => return false,
+        if key.key == "enter" {
+            self.accept_console_input(window, cx);
+            return true;
         }
-        true
+        false
+    }
+
+    /// Show the expression before or after the one in the input.
+    pub(super) fn step_console(&mut self, back: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss_console_items(cx);
+        let expression = self.repl.input.read(cx).value();
+        if let Some(item) = self.repl.consoles.current_mut()
+            && let Some(value) = item.history.step(back, &expression)
+        {
+            self.repl.input.update(cx, |q, cx| {
+                let end = value.len();
+                q.set_value(value, window, cx);
+                q.set_selected_range(end..end, cx);
+            });
+        }
     }
 }
 

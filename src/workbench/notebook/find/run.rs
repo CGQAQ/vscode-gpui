@@ -454,8 +454,22 @@ impl Workbench {
         }
     }
 
+    /// The field of the search in a notebook that has the keyboard.
+    pub(in crate::workbench) fn book_field(
+        &self,
+        w: &Window,
+        cx: &App,
+    ) -> Option<(Field, Entity<InputState>)> {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return None;
+        };
+        let find = book.find.as_ref()?;
+        let field = find.focused(w, cx)?;
+        Some((field, find.field(field).clone()))
+    }
+
     /// Show the text before or after the one in a field.
-    pub(super) fn step_find_history(
+    pub(in crate::workbench) fn step_find_history(
         &mut self,
         field: Field,
         back: bool,

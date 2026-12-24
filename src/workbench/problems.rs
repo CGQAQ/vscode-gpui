@@ -141,7 +141,9 @@ impl Panel {
         });
         cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
-                app.problem_view.filter.text = field.read(cx).value().to_string();
+                let text = field.read(cx).value().to_string();
+                app.note_search(page_searches::Field::Problems, text.clone(), cx);
+                app.problem_view.filter.text = text;
                 app.refresh_problems();
                 cx.notify();
             }

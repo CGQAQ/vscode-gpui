@@ -136,6 +136,21 @@ pub(super) fn is_key(key: &Keystroke, name: &str, os: OperatingSystem) -> bool {
     strokes.is_some_and(|all| matches!(all.as_slice(), [only] if key.should_match(only)))
 }
 
+/// Whether AltGr is the same as Ctrl+Alt. It only exists on Windows.
+pub(super) const ALT_GR: &str = "keyboard.mapAltGrToCtrlAlt";
+
+/// GPUI leaves out its shortcuts if a key could type something.
+fn run_binding(event: &gpui::KeystrokeEvent, w: &mut Window, cx: &mut App) -> bool {
+    let keys = cx.key_bindings();
+    let (found, _) = (keys.borrow())
+        .bindings_for_input(std::slice::from_ref(&event.keystroke), &event.context_stack);
+    let Some(binding) = found.first() else {
+        return false;
+    };
+    w.dispatch_action(binding.action().boxed_clone(), cx);
+    true
+}
+
 struct Pending {
     // Each key as reported, and as a shortcut file spells it if that differs.
     strokes: Vec<(Keystroke, Option<Keystroke>)>,
@@ -260,10 +275,13 @@ impl Contributions {
                 if event.input_preference == gpui::InputPreference::CharacterInput {
                     // A chord may deliberately end in a printable key. Only
                     // resume a live chord from the same focused control.
-                    if wb.contributions.pending.as_ref().is_some_and(|p| {
+                    let is_chord = wb.contributions.pending.as_ref().is_some_and(|p| {
                         p.focus == window.focused(cx)
                             && p.started.elapsed() < Duration::from_secs(5)
-                    }) && wb.extension_key(&event.keystroke, window, cx)
+                    });
+                    let is_shortcut = wb.settings.get(ALT_GR, "") == true;
+                    if (is_chord || is_shortcut) && wb.extension_key(&event.keystroke, window, cx)
+                        || is_shortcut && run_binding(event, window, cx)
                     {
                         window.prevent_default();
                         cx.stop_propagation();
@@ -287,6 +305,8 @@ impl Contributions {
                     || wb.tab_focus_key(&event.keystroke, window, cx)
                     || wb.peek_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
+                    || wb.recall_key(&event.keystroke, window, cx)
+                    || wb.parts_key(&event.keystroke, window, cx)
                     || wb.problem_key(&event.keystroke, window, cx)
                     || wb.refactor_key(&event.keystroke, window, cx)
                     || wb.output_key(&event.keystroke, window, cx)
@@ -1290,63 +1310,7 @@ impl Workbench {
                 let id = shortcut.binding.id.clone();
                 let arg = shortcut.binding.args.clone();
                 let custom = custom.is_some();
-                let finds = finder::handles(&id) && self.find_field(window, cx).is_some();
-                if (kind == 0 || finds)
-                    && self.editor_command(
-                        &id,
-                        arg.as_ref().unwrap_or(&Value::Null),
-                        false,
-                        window,
-                        cx,
-                    )
-                {
-                    return true;
-                }
-                if cursor_motion::handles(&id) && kind == 0 {
-                    return self.move_cursor(
-                        &id,
-                        arg.as_ref().unwrap_or(&Value::Null),
-                        false,
-                        window,
-                        cx,
-                    );
-                } else if custom && let Some(action) = user::input_action(&id) {
-                    window.dispatch_action(action, cx);
-                } else if cursor_motion::handles(&id) {
-                    // Editor-only shortcuts must not move a background file
-                    // while a terminal, picker or search field has focus.
-                    return false;
-                } else if id == "editor.action.selectToBracket" {
-                    let exclude_brackets =
-                        arg.as_ref().is_some_and(|v| v["selectBrackets"] == false);
-                    self.line_command(
-                        &id,
-                        line_commands::Options {
-                            exclude_brackets,
-                            ..Default::default()
-                        },
-                        window,
-                        cx,
-                    );
-                } else if native_commands::takes_fields(&id)
-                    && let Some(fields) = arg.as_ref().filter(|arg| arg.is_object())
-                {
-                    self.native_command(&id, fields, window, cx);
-                } else if custom
-                    && let Some(arg) = &arg
-                    && self.run_terminal_command(&id, arg, window, cx)
-                {
-                } else if custom
-                    && let Some(arg) = &arg
-                    && gallery::releases::handles(&id)
-                {
-                    self.gallery_request(&id, arg, window, cx);
-                } else if custom && let Some(&(native, _, _)) = COMMANDS.iter().find(|e| e.0 == id)
-                {
-                    self.command(&Cmd(native), window, cx);
-                } else if !id.is_empty() {
-                    self.invoke_binding(&id, arg, None, window, cx);
-                }
+                return self.run_rule(&id, arg, custom, kind, window, cx);
             }
             return true;
         }
@@ -1399,6 +1363,66 @@ impl Workbench {
             return self.move_cursor(id, &Value::Null, false, window, cx);
         }
         false
+    }
+
+    /// Run the command of a shortcut. `custom` is for one of the user.
+    pub(super) fn run_rule(
+        &mut self,
+        id: &str,
+        arg: Option<Value>,
+        custom: bool,
+        kind: u16,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if id == run_commands::RUN {
+            self.run_commands(arg.as_ref().unwrap_or(&Value::Null), window, cx);
+            return true;
+        }
+        let finds = finder::handles(id) && self.find_field(window, cx).is_some();
+        if (kind == 0 || finds)
+            && self.editor_command(id, arg.as_ref().unwrap_or(&Value::Null), false, window, cx)
+        {
+            return true;
+        }
+        if cursor_motion::handles(id) && kind == 0 {
+            return self.move_cursor(id, arg.as_ref().unwrap_or(&Value::Null), false, window, cx);
+        } else if custom && let Some(action) = user::input_action(id) {
+            window.dispatch_action(action, cx);
+        } else if cursor_motion::handles(id) {
+            // Editor-only shortcuts must not move a background file
+            // while a terminal, picker or search field has focus.
+            return false;
+        } else if id == "editor.action.selectToBracket" {
+            let exclude_brackets = arg.as_ref().is_some_and(|v| v["selectBrackets"] == false);
+            self.line_command(
+                id,
+                line_commands::Options {
+                    exclude_brackets,
+                    ..Default::default()
+                },
+                window,
+                cx,
+            );
+        } else if native_commands::takes_fields(id)
+            && let Some(fields) = arg.as_ref().filter(|arg| arg.is_object())
+        {
+            self.native_command(id, fields, window, cx);
+        } else if custom
+            && let Some(arg) = &arg
+            && self.run_terminal_command(id, arg, window, cx)
+        {
+        } else if custom
+            && let Some(arg) = &arg
+            && gallery::releases::handles(id)
+        {
+            self.gallery_request(id, arg, window, cx);
+        } else if custom && let Some(&(native, _, _)) = COMMANDS.iter().find(|e| e.0 == id) {
+            self.command(&Cmd(native), window, cx);
+        } else if !id.is_empty() {
+            self.invoke_binding(id, arg, None, window, cx);
+        }
+        true
     }
 }
 

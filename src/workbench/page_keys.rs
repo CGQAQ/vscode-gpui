@@ -1,7 +1,7 @@
 //! Keys of pages in tabs, such as Keyboard Shortcuts. Each one has the
 //! condition that VS Code gives it, which decides when the key is pressed.
 use super::*;
-use gpui::{App, KeyBinding, KeyBindingContextPredicate, OperatingSystem};
+use gpui::{App, KeyBinding, KeyBindingContextPredicate, Keystroke, OperatingSystem};
 use menus::{shortcuts, user::Keys};
 
 /// Around a page with such keys.
@@ -45,7 +45,11 @@ impl Entry {
 
 /// The first one that applies runs.
 pub(super) fn all() -> impl Iterator<Item = &'static Entry> {
-    shortcuts::KEYS.iter().chain(settings::keys::KEYS)
+    shortcuts::KEYS
+        .iter()
+        .chain(settings::keys::KEYS)
+        .chain(text_history::KEYS)
+        .chain(view_parts::KEYS)
 }
 
 pub fn bind(cx: &mut App) {
@@ -95,6 +99,30 @@ impl Workbench {
             Some(id) => self.command(&Cmd(id), w, cx),
             None => cx.propagate(),
         }
+    }
+
+    /// The one of these commands that a key runs now.
+    pub(super) fn pressed_entry(
+        &self,
+        keys: &'static [Entry],
+        key: &Keystroke,
+        w: &Window,
+        cx: &App,
+    ) -> Option<&'static str> {
+        let os = cx.platform_info().os;
+        let is = |entry: &&Entry| {
+            let wanted = menus::user::native_keys(entry.key(os), os);
+            Keystroke::parse_with_os(&wanted, os)
+                .is_ok_and(|wanted| wanted.key == key.key && wanted.modifiers == key.modifiers)
+        };
+        let mut found = keys.iter().filter(is).peekable();
+        found.peek()?;
+        let now = Keys::new(self, self.binding_focus(w, cx), w, cx);
+        found
+            .find(|entry| {
+                now.allows(entry.when) && !self.is_removed(entry.id, entry.key(os), w, cx)
+            })
+            .map(|entry| entry.id)
     }
 
     /// The end of a chord that begins like one of an extension.

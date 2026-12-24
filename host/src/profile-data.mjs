@@ -30,7 +30,7 @@ const toggles = new Set([
   'editor.stickyTabStops', 'editor.tabFocusMode', 'editor.trimAutoWhitespace', 'editor.trimWhitespaceOnDelete',
   'editor.folding', 'files.autoGuessEncoding', 'search.followSymlinks', 'timeline.pageOnScroll',
   'terminal.integrated.drawBoldTextInBrightColors', 'workbench.experimental.share.enabled',
-  'editor.linkedEditing', 'editor.renameOnType',
+  'editor.linkedEditing', 'editor.renameOnType', 'keyboard.mapAltGrToCtrlAlt',
   'editor.renderControlCharacters', 'editor.wordWrapIndicator', 'editor.unicodeHighlight.ambiguousCharacters', 'editor.unicodeHighlight.invisibleCharacters',
   'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
   'editor.unfoldOnClickAfterEndOfLine', 'editor.showUnused', 'editor.showDeprecated',

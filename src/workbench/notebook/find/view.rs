@@ -8,7 +8,7 @@ use crate::workbench::{
 use gpui::{Div, Focusable, Stateful, div, rgb};
 use gpui_kit::component::{
     Sizable,
-    input::{Enter, IndentInline, MoveDown, MoveUp, OutdentInline},
+    input::{Enter, IndentInline, OutdentInline},
 };
 use parts::row;
 
@@ -149,14 +149,6 @@ impl Workbench {
             }))
             .capture_action(cx.listener(move |_, _: &IndentInline, w, cx| switch(w, cx)))
             .capture_action(cx.listener(move |_, _: &OutdentInline, w, cx| back(w, cx)))
-            .capture_action(cx.listener(move |app, _: &MoveUp, w, cx| {
-                cx.stop_propagation();
-                app.step_find_history(field, true, w, cx);
-            }))
-            .capture_action(cx.listener(move |app, _: &MoveDown, w, cx| {
-                cx.stop_propagation();
-                app.step_find_history(field, false, w, cx);
-            }))
             .child(
                 Input::new(find.field(field))
                     .small()

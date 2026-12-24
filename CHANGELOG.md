@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.577.0
+
+**One key can run several commands.** Use `runCommands` in `keybindings.json` with a list of commands and their arguments. Each one starts when the one before it is done, also for commands of extensions. If one fails, the rest doesn't run and a message says why. Extensions can run `runCommands` too.
+
+**All fields with a history have the same keys.** Up and Down bring back earlier texts in the search of files, editors and notebooks, in the debug console, and now also in the filters of Problems, Output, Comments, Testing and the debug console. Alt+Up and Alt+Down do the same. The commands are `history.showPrevious` and `history.showNext`, for keys of your own.
+
+Ctrl+Down goes from the filter of a view to its list, and Ctrl+Up back (⌘ on macOS).
+
+With `keyboard.mapAltGrToCtrlAlt`, AltGr runs shortcuts with Ctrl+Alt on Windows. A key without a shortcut still types its character.
+
+`keybindings.json` offers the commands in `runCommands`, and explains a list in `command`.
+
 ## 0.576.0
 
 **About 40 more settings are on the Settings page**, which you had to write into `settings.json` before. Among them are `files.associations`, `http.proxy`, `editor.folding`, `editor.occurrencesHighlight` and `workbench.editor.customLabels.patterns`.

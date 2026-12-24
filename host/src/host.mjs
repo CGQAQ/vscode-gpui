@@ -96,6 +96,7 @@ import { createTerminals } from './terminals.mjs';
 import { createLanguageSyntax } from './comments.mjs';
 import { createLanguageLookup } from './language-lookup.mjs';
 import { createReviewComments } from './review-comments.mjs';
+import { RUN, runCommands } from './run-commands.mjs';
 import { createGitExtension } from './git-extension.mjs';
 import { createInputResolver } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
@@ -576,6 +577,7 @@ async function execute(id, args = [], current) {
   if (id === checkManaged) return;
   // Only explicit native requests can begin or control microphone sessions.
   if (speech.handles(id) || mcp.handles(id)) return;
+  if (id === RUN) return runCommands(args[0], { execute, message: (level, text) => send({ type: 'message', level, text }) });
   if (profiles.commands.has(id)) return profiles.commands.get(id)();
   if (id === semanticCommand && semantic.commands.length) return semantic.run();
   if (id === compareEmbeddings && embeddings.contributions.length) return embeddings.compare();
@@ -1098,15 +1100,21 @@ const events = {
   },
   customNavigation(event) { dispatch(custom.navigation(event)); },
   customAction(event) { dispatch(Promise.resolve(custom.run(event))); },
-  command({ id, args, resource, resourceUri }) {
+  command({ id, args, resource, resourceUri, run }) {
     // Only native actions enter the manual flow. Requests made through
     // workspace.openTunnel always carry the requesting extension's identity.
-    if (tunnels.commands.has(id) && !gate.restricted) return dispatch(tunnels.commands.get(id)());
-    if (id === checkManaged && managed.commands.length) return dispatch(managed.run());
-    if (speech.handles(id)) return dispatch(speech.run(id));
-    if (mcp.handles(id)) return dispatch(mcp.run(id));
-    if (id === shareCommand) return dispatch(share.share(true));
-    dispatch(execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args));
+    const done = (() => {
+      if (tunnels.commands.has(id) && !gate.restricted) return tunnels.commands.get(id)();
+      if (id === checkManaged && managed.commands.length) return managed.run();
+      if (speech.handles(id)) return speech.run(id);
+      if (mcp.handles(id)) return mcp.run(id);
+      if (id === shareCommand) return share.share(true);
+      return execute(id, resourceUri ? [URI.parse(resourceUri, true)] : resource ? [URI.file(resource)] : args);
+    })();
+    // One of several commands of a key. The window goes on after it.
+    dispatch(run === undefined ? done : Promise.resolve(done).then(
+      () => send({ type: 'commandRan', run }),
+      error => send({ type: 'commandRan', run, error: error?.message ?? String(error) })));
   },
   typed(event) { dispatch(typing.typed(event)); },
   explorerMenu: menus.explorer,

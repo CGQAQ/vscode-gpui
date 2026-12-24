@@ -11,7 +11,7 @@ use crate::workbench::{
 use collection::Command;
 use gpui::{App, Pixels, Point};
 
-const SEARCH: &str = "settings.action.search";
+pub(in crate::workbench) const SEARCH: &str = "settings.action.search";
 const CLEAR: &str = "settings.action.clearSearchResults";
 /// This does the same as the next one.
 const FILE: &str = "settings.action.focusSettingsFile";
@@ -185,7 +185,7 @@ impl Workbench {
         handles(id) && !(listed(id) && self.active_settings().is_some())
     }
 
-    pub(super) fn settings_page_command(
+    pub(in crate::workbench) fn settings_page_command(
         &mut self,
         id: &str,
         w: &mut Window,
@@ -231,7 +231,12 @@ impl Workbench {
     }
 
     /// Up goes to earlier searches. Down comes back, and then to the list.
-    fn past_setting(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn past_setting(
+        &mut self,
+        back: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(page) = self.active_settings() else {
             return;
         };

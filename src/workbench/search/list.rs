@@ -978,8 +978,7 @@ impl Workbench {
         let key = event.keystroke.key.as_str();
         let mods = event.keystroke.modifiers;
         if !self.found.focus.is_focused(w) {
-            let plain = mods == Default::default();
-            return plain && matches!(key, "up" | "down") && self.older_text(key == "up", w, cx);
+            return false;
         }
         let matches = &self.search.matches;
         let results = &mut self.found.results;
@@ -1069,7 +1068,12 @@ impl Workbench {
     }
 
     /// Put a text from the history into the field with the keyboard.
-    fn older_text(&mut self, back: bool, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(in crate::workbench) fn older_text(
+        &mut self,
+        back: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let search = &self.search;
         let fields = [
             (Field::Query, &search.query),
@@ -1080,14 +1084,11 @@ impl Workbench {
         let focused =
             |(_, input): &(Field, &Entity<InputState>)| input.focus_handle(cx).is_focused(w);
         let Some((field, input)) = fields.into_iter().find(focused) else {
-            return false;
+            return;
         };
-        if input.read(cx).is_composing() {
-            return false;
-        }
         let shown = input.read(cx).value().to_string();
         let Some(text) = self.found.history.step(field, &shown, back) else {
-            return true;
+            return;
         };
         input.clone().update(cx, |input, cx| {
             input.set_value(text, w, cx);
@@ -1097,7 +1098,6 @@ impl Workbench {
             self.search.escaped = false;
         }
         self.search_typed(cx);
-        true
     }
 }
 

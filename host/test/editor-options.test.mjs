@@ -224,6 +224,15 @@ test('names in the minimap, unusual line ends, wrapping and the hint in new file
   await h.stop();
 });
 
+test('AltGr is no shortcut until the setting says so', { skip: process.platform !== 'win32' }, async t => {
+  const h = await run(t, project(t), async () => {
+    const { defaultValue } = v.workspace.getConfiguration('keyboard').inspect('mapAltGrToCtrlAlt');
+    await v.window.showInformationMessage(String(defaultValue));
+  });
+  assert.equal(await h.message(), false);
+  await h.stop();
+});
+
 test('settings that once had no row have the defaults of VS Code', async t => {
   const keys = ['editor.folding', 'editor.foldingStrategy', 'editor.foldingMaximumRegions', 'editor.indentSize',
     'editor.semanticHighlighting.enabled', 'files.associations', 'files.defaultLanguage', 'files.autoGuessEncoding',

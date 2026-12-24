@@ -1,5 +1,5 @@
-//! What was searched for in Settings and in Keyboard Shortcuts. All windows
-//! share it.
+//! What was searched for in Settings, in Keyboard Shortcuts and in the filters
+//! of views. All windows share it.
 use super::*;
 use anyhow::{Result, ensure};
 use search::history::Texts;
@@ -15,6 +15,11 @@ const PAUSE: Duration = Duration::from_millis(800);
 pub(super) enum Field {
     Shortcuts,
     Settings,
+    Problems,
+    Output,
+    Comments,
+    Tests,
+    Console,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -24,6 +29,16 @@ struct Stored {
     shortcuts: Texts,
     #[serde(skip_serializing_if = "Texts::is_empty")]
     settings: Texts,
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    problems: Texts,
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    output: Texts,
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    comments: Texts,
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    tests: Texts,
+    #[serde(skip_serializing_if = "Texts::is_empty")]
+    console: Texts,
 }
 
 impl Stored {
@@ -31,6 +46,11 @@ impl Stored {
         match field {
             Field::Shortcuts => &mut self.shortcuts,
             Field::Settings => &mut self.settings,
+            Field::Problems => &mut self.problems,
+            Field::Output => &mut self.output,
+            Field::Comments => &mut self.comments,
+            Field::Tests => &mut self.tests,
+            Field::Console => &mut self.console,
         }
     }
 
@@ -44,8 +64,17 @@ impl Stored {
         };
         ensure!(file.metadata()?.len() <= MAX_BYTES, "{FILE} is too large");
         let mut stored: Self = serde_json::from_reader(file)?;
-        stored.shortcuts.check();
-        stored.settings.check();
+        for field in [
+            Field::Shortcuts,
+            Field::Settings,
+            Field::Problems,
+            Field::Output,
+            Field::Comments,
+            Field::Tests,
+            Field::Console,
+        ] {
+            stored.of(field).check();
+        }
         Ok(stored)
     }
 
@@ -151,6 +180,7 @@ impl Workbench {
                 match field {
                     Field::Shortcuts => app.searched_shortcuts(cx),
                     Field::Settings => app.searched_settings(cx),
+                    _ => {}
                 }
             });
         })

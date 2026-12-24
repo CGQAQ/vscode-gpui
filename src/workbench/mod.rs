@@ -165,6 +165,7 @@ mod restricted;
 mod review;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod routing;
+mod run_commands;
 mod saving;
 mod scm_gutter;
 mod scroll_lock;
@@ -207,6 +208,7 @@ mod terminals;
 mod test_filter;
 mod test_results;
 mod test_tree;
+mod text_history;
 mod texts;
 mod timeline;
 mod toolbars;
@@ -223,6 +225,7 @@ mod unopened;
 mod updates;
 mod view;
 mod view_locations;
+mod view_parts;
 mod view_states;
 mod virtual_editor;
 mod wait;
@@ -1103,6 +1106,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (menus::shortcuts::DEFINE, "Define Keybinding", "cmd-k cmd-k"),
+    (run_commands::RUN, "Run Commands", ""),
+    (text_history::PREVIOUS, "Show Previous Text", ""),
+    (text_history::NEXT, "Show Next Text", ""),
+    (view_parts::PREVIOUS, "Focus Previous Part of View", ""),
+    (view_parts::NEXT, "Focus Next Part of View", ""),
     (
         "keybindings.editor.defineKeybinding",
         "Keyboard Shortcuts: Change Keybinding...",
@@ -6772,6 +6780,7 @@ pub struct Workbench {
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
     searches: page_searches::Searches,
+    runs: run_commands::Runs,
     scroll_lock: scroll_lock::ScrollLock,
     detection: detection::Detection,
     sashes: view::sash::Sashes,
@@ -7078,6 +7087,7 @@ impl Workbench {
             navigation: Default::default(),
             tab_focus: Default::default(),
             searches: Default::default(),
+            runs: Default::default(),
             signals: Default::default(),
             accessible: Default::default(),
             reading: Default::default(),
@@ -7520,6 +7530,9 @@ impl Workbench {
             settings::files::PAGE => self.show_preferences(window, cx),
             menus::shortcuts::OPEN => self.show_shortcuts(window, cx),
             menus::shortcuts::DEFINE => self.define_shortcut(window, cx),
+            run_commands::RUN => self.run_commands(&Value::Null, window, cx),
+            id if text_history::handles(id) => self.recall_command(id, window, cx),
+            id if view_parts::handles(id) => self.parts_command(id, window, cx),
             id if menus::shortcuts::handles(id) => self.shortcuts_command(id, window, cx),
             id if menus::shortcuts::inspect::handles(id) => {
                 self.inspect_key_mappings(id, window, cx);

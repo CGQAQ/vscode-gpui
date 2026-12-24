@@ -549,6 +549,7 @@ export const nativeCommands = new Set([
   'keybindings.editor.copyKeybindingEntry', 'keybindings.editor.copyCommandKeybindingEntry',
   'keybindings.editor.copyCommandTitle', 'keybindings.editor.showDefaultKeybindings',
   'keybindings.editor.showExtensionKeybindings', 'keybindings.editor.showUserKeybindings',
+  'history.showPrevious', 'history.showNext', 'widgetNavigation.focusPrevious', 'widgetNavigation.focusNext',
   'workbench.panel.testResults', 'workbench.panel.testResults.view.focus', 'testing.openOutputPeek',
   'testing.showMostRecentOutput', 'testing.goToNextMessage', 'testing.goToPreviousMessage',
   'testing.collapsePeekStack', 'testing.openMessageInEditor', 'testing.toggleTestingPeekHistory',

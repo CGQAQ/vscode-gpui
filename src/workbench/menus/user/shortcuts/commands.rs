@@ -12,8 +12,8 @@ const ACCEPT: &str = "keybindings.editor.acceptWhenExpression";
 const REJECT: &str = "keybindings.editor.rejectWhenExpression";
 pub(super) const REMOVE: &str = "keybindings.editor.removeKeybinding";
 const RESET: &str = "keybindings.editor.resetKeybinding";
-pub(super) const SEARCH: &str = "keybindings.editor.searchKeybindings";
-pub(super) const FOCUS: &str = "keybindings.editor.focusKeybindings";
+pub(in crate::workbench) const SEARCH: &str = "keybindings.editor.searchKeybindings";
+pub(in crate::workbench) const FOCUS: &str = "keybindings.editor.focusKeybindings";
 const CLEAR: &str = "keybindings.editor.clearSearchResults";
 pub(super) const FORGET: &str = "keybindings.editor.clearSearchHistory";
 pub(super) const LISTEN: &str = "keybindings.editor.recordSearchKeys";
@@ -393,14 +393,14 @@ impl Workbench {
     }
 
     /// Up goes to earlier searches. Down comes back, and then to the list.
-    pub(super) fn past_search(
+    pub(in crate::workbench) fn past_search(
         &mut self,
         back: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         let Some(page) = self.active_shortcuts() else {
-            return false;
+            return;
         };
         let (query, row) = (page.query.clone(), page.selected);
         if self.page_history(Field::Shortcuts, &query, back, w, cx) {
@@ -411,7 +411,6 @@ impl Workbench {
         } else if !back {
             self.shortcut_action(Action::Select(row), w, cx);
         }
-        true
     }
 }
 

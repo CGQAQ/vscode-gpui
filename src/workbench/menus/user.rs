@@ -387,6 +387,8 @@ impl Keys {
                 .chain(wb.guides_context())
                 .chain(wb.playground_context(window, cx))
                 .chain(wb.shortcut_context(window, cx))
+                .chain(wb.history_context(window, cx))
+                .chain(wb.parts_context(window, cx))
                 .chain(wb.settings_context(window, cx))
                 .collect(),
             merge_layout: wb.merge_layout(),

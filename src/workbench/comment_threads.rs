@@ -55,7 +55,9 @@ impl State {
         let query = cx.new(|cx| InputState::new(w, cx).placeholder("Filter (e.g. text, author)"));
         cx.subscribe_here(&query, w, |app, field, event: &InputEvent, _, cx| {
             if matches!(event, InputEvent::Change) {
-                app.comments.memory.filter = field.read(cx).value().to_string();
+                let text = field.read(cx).value().to_string();
+                app.note_search(page_searches::Field::Comments, text.clone(), cx);
+                app.comments.memory.filter = text;
                 app.refresh_comment_list();
                 cx.notify();
             }

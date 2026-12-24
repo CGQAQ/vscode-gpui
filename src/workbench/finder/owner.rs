@@ -238,8 +238,16 @@ impl Workbench {
 
     /// The field of a widget that has the keyboard.
     pub(in crate::workbench) fn find_field(&self, w: &Window, cx: &App) -> Option<Field> {
+        self.focused_finder(w, cx).map(|(_, field)| field)
+    }
+
+    pub(in crate::workbench) fn focused_finder(
+        &self,
+        w: &Window,
+        cx: &App,
+    ) -> Option<(Entity<Finder>, Field)> {
         let mut finders = self.finders.all.iter();
-        finders.find_map(|(_, finder)| finder.read(cx).focused(w, cx))
+        finders.find_map(|(_, finder)| Some((finder.clone(), finder.read(cx).focused(w, cx)?)))
     }
 
     pub(in crate::workbench) fn active_finder<'a>(&self, cx: &'a App) -> Option<&'a Finder> {

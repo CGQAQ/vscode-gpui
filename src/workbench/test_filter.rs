@@ -46,7 +46,9 @@ impl Filter {
             if !matches!(event, InputEvent::Change) {
                 return;
             }
-            app.results.memory.filter = field.read(cx).value().to_string();
+            let text = field.read(cx).value().to_string();
+            app.note_search(page_searches::Field::Tests, text.clone(), cx);
+            app.results.memory.filter = text;
             app.test_filter.waiting = Some(cx.spawn(async move |app, cx| {
                 cx.background_executor().timer(DELAY).await;
                 let _ = app.update(cx, |app, cx| {

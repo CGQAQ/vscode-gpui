@@ -2657,6 +2657,11 @@ pub enum Event {
         /// A branch or a commit, for commands of Git.
         text: Option<String>,
     },
+    /// The end of a command that is one of several.
+    CommandRan {
+        run: u64,
+        error: Option<String>,
+    },
     EditorViewCommand {
         request_id: u64,
         id: String,

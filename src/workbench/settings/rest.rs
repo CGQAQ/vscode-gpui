@@ -126,6 +126,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         .chain(files())
         .chain(network())
         .chain(parts())
+        .chain(cfg!(windows).then(alt_gr))
 }
 
 fn editor() -> Vec<Preference> {
@@ -370,6 +371,18 @@ fn network() -> Vec<Preference> {
         }
     }
     all
+}
+
+fn alt_gr() -> Preference {
+    Preference {
+        scope: "application".into(),
+        ..switch(
+            menus::ALT_GR,
+            "Keyboard · Map Alt Gr To Ctrl+Alt",
+            "Shortcuts with Ctrl+Alt also work with AltGr. A key that has none types its character as before.",
+            false,
+        )
+    }
 }
 
 fn parts() -> Vec<Preference> {

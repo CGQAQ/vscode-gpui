@@ -697,6 +697,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = settings_rows_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_KEY_COMMANDS_PROBE").is_some() {
+        let launch = key_commands_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_SHORTCUTS_PAGE_PROBE").is_some() {
         let launch = shortcuts_page_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2336,6 +2340,8 @@ mod inline_edits_probe;
 mod inner_views_probe;
 #[path = "smoke/interactive.rs"]
 mod interactive_probe;
+#[path = "smoke/key_commands.rs"]
+mod key_commands_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/modal_editor.rs"]
@@ -3540,6 +3546,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SETTINGS_ROWS_PROBE").is_some() {
         settings_rows_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_KEY_COMMANDS_PROBE").is_some() {
+        key_commands_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_SHORTCUTS_PAGE_PROBE").is_some() {

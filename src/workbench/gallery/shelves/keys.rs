@@ -95,7 +95,11 @@ impl Workbench {
     }
 
     /// The first shelf with rows gets the keyboard from the search field.
-    fn focus_rows(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(in crate::workbench) fn focus_rows(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let state = &self.gallery.shelves;
         let mut open = self.extension_shelves();
         open.retain(|shelf| !state.collapsed(*shelf) && !self.shelf_ids(*shelf).is_empty());

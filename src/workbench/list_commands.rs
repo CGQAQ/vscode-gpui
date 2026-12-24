@@ -145,6 +145,27 @@ fn top(lines: &[Line], at: usize) -> usize {
     tops.count().saturating_sub(1)
 }
 
+pub(super) fn scroll_by(scroll: &UniformListScrollHandle, x: f32, y: f32) -> bool {
+    let handle = &scroll.0.borrow().base_handle;
+    let (old, most) = (handle.offset(), handle.max_offset());
+    let next = gpui::point(
+        (old.x + px(x)).clamp(-most.x, px(0.)),
+        (old.y + px(y)).clamp(-most.y, px(0.)),
+    );
+    if next == old {
+        return false;
+    }
+    handle.set_offset(next);
+    true
+}
+
+/// Whether a list shows its first row, and whether it shows its last one.
+pub(super) fn ends(scroll: &UniformListScrollHandle) -> (bool, bool) {
+    let handle = &scroll.0.borrow().base_handle;
+    let y = handle.offset().y;
+    (y >= px(0.), y <= -handle.max_offset().y)
+}
+
 impl Workbench {
     /// Whether a click opens the row, or waits for the second one.
     pub(super) fn click_opens(&self, event: &ClickEvent) -> bool {
@@ -497,20 +518,8 @@ impl Workbench {
 
     /// Nothing happens at the end, so that the key can do something else.
     fn scroll_list(&self, list: List, x: f32, y: f32) -> bool {
-        let Some(scroll) = self.scroll_of(list) else {
-            return false;
-        };
-        let handle = &scroll.0.borrow().base_handle;
-        let (old, most) = (handle.offset(), handle.max_offset());
-        let next = gpui::point(
-            (old.x + px(x)).clamp(-most.x, px(0.)),
-            (old.y + px(y)).clamp(-most.y, px(0.)),
-        );
-        if next == old {
-            return false;
-        }
-        handle.set_offset(next);
-        true
+        self.scroll_of(list)
+            .is_some_and(|scroll| scroll_by(scroll, x, y))
     }
 
     pub(super) fn press_in_list(
@@ -760,7 +769,10 @@ impl Workbench {
             _ => (false, false),
         };
         let child = at.is_some_and(|at| branch(&lines, at).len() > 1);
+        let (top, bottom) = self.scroll_of(list).map_or((true, true), ends);
         vec![
+            ("listScrollAtTop", top),
+            ("listScrollAtBottom", bottom),
             ("listFocus", true),
             ("treestickyScrollFocused", pins.is_some()),
             ("listSupportsMultiselect", many),
