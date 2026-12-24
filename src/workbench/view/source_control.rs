@@ -53,7 +53,7 @@ impl Workbench {
         use gpui_kit::component::native_menu::NativeMenu;
         let git = self.scm.active.is_none() && self.git_enabled(self.git_root());
         let busy = git && (self.git_update.is_some() || self.git_commit.running);
-        tool_button("git.actions", "Views and More Actions…", cx)
+        let more = tool_button("git.actions", "Views and More Actions…", cx)
             .child(icon(icons::ELLIPSIS, 16., theme::palette(cx).text))
             .when(busy, |s| s.opacity(0.5))
             .on_click(cx.listener(move |app, _, w, cx| {
@@ -65,7 +65,7 @@ impl Workbench {
                     menu = menu.submenu("Views", views);
                 }
                 if !git {
-                    return menu.show(w.mouse_position(), w, cx);
+                    return app.open_menu("git", menu, w, cx);
                 }
                 menu = menu.separator();
                 if app.repositories.all.len() > 1 {
@@ -82,8 +82,9 @@ impl Workbench {
                     .submenu("Commit", app.commit_menu())
                     .submenu("Changes", app.all_changes_menu());
                 let menu = app.add_last_items(app.add_branch_menus(menu));
-                menu.show(w.mouse_position(), w, cx);
-            }))
+                app.open_menu("git", menu, w, cx);
+            }));
+        self.in_header(more, cx)
     }
 
     pub(super) fn changes(&self, cx: &mut Context<Self>) -> Div {

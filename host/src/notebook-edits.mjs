@@ -61,16 +61,16 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
     });
   }
   const { options } = book.serializer;
-  let dirty = ranges.length > 0;
+  let lasting = false;
   const events = [];
   if (documentMetadata) {
     const transient = options.transientDocumentMetadata;
-    dirty ||= !isDeepStrictEqual(clean(book.metadata, transient), clean(documentMetadata, transient));
+    lasting ||= !isDeepStrictEqual(clean(book.metadata, transient), clean(documentMetadata, transient));
     events.push({ kind: Change.ChangeDocumentMetadata, metadata: documentMetadata });
   }
   for (const [index, value] of metadata) {
     const transient = options.transientCellMetadata;
-    dirty ||= !isDeepStrictEqual(clean(book.cells[index].metadata, transient), clean(value, transient));
+    lasting ||= !isDeepStrictEqual(clean(book.cells[index].metadata, transient), clean(value, transient));
     events.push({ kind: Change.ChangeCellMetadata, index, metadata: value });
   }
   if (ranges.length) events.push({ kind: Change.ModelChange, changes: ranges.map(({ index, count, cells }) =>
@@ -79,7 +79,8 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
     index, count, cells: cells.map(cell => describe(staged, cell, budget)),
   }));
   const version = book.versionId;
-  const wire = { id: book.id, revision: book.revision, before: cellsAbove(book).map(cell => cell.handle), dirty, splices };
+  const dirty = lasting || ranges.length > 0;
+  const wire = { id: book.id, revision: book.revision, before: cellsAbove(book).map(cell => cell.handle), dirty, lasting, splices };
   return {
     book, wire,
     current: () => editable(book) && book.versionId === version && book.revision === wire.revision,
@@ -99,6 +100,7 @@ function prepare(book, edits, { clean, toModel, describe, renderers, budget, not
       if (ranges.length) book.cellRevision++;
       if (!notes) book.revision++;
       book.dirty ||= dirty;
+      book.lasting ||= lasting;
       return documents.$acceptModelChanged(book.uri,
         new Envelope({ rawEvents: events, versionId: ++book.versionId }), book.dirty, documentMetadata);
     },

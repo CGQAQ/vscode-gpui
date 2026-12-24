@@ -991,6 +991,7 @@ impl Workbench {
                 book.changed();
             }
             self.send(event);
+            self.settle_notebook(self.active);
             self.refresh_highlights(true, cx);
         }
         self.settle_cells(before, Then::default(), w, cx);

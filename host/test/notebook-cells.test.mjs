@@ -80,6 +80,29 @@ test('copies leave metadata behind and a cell of another kind takes everything o
   await h.stop();
 });
 
+test('a notebook is clean again once undo brought back what its file has', async t => {
+  const { h, send, inspect } = await open(t);
+  const dirty = async () => (await inspect()).dirty;
+  send('text', { handle: 1, text: 'one more' });
+  assert.equal(await dirty(), true);
+  send('text', { handle: 1, text: 'one' });
+  send('clean', { revision: 1 });
+  assert.equal(await dirty(), true, 'an older state says nothing about this one');
+  send('clean', { revision: 2 });
+  assert.equal(await dirty(), false);
+  // Nothing brings the outputs back.
+  send('clearOutputs', { handles: [1] });
+  assert.equal((await h.next('notebook')).event.dirty, true);
+  send('text', { handle: 1, text: 'one more' });
+  send('text', { handle: 1, text: 'one' });
+  for (const revision of [4, 5, 6]) send('clean', { revision });
+  assert.equal(await dirty(), true);
+  send('save');
+  assert.equal((await h.next('notebook')).event.op, 'saved');
+  assert.equal(await dirty(), false);
+  await h.stop();
+});
+
 test('clearing outputs also forgets how a cell ran, and a cell can change its language', async t => {
   const { h, send, inspect } = await open(t);
   send('clearOutputs', { handles: [0, 1, 2] });

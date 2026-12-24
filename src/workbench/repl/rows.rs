@@ -94,7 +94,7 @@ impl Rows {
         self.rows.get(index).map(|row| row.id)
     }
 
-    fn index(&self, id: u64) -> Option<usize> {
+    pub fn index(&self, id: u64) -> Option<usize> {
         self.rows.binary_search_by_key(&id, |row| row.id).ok()
     }
 

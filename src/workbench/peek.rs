@@ -236,8 +236,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // Both would open below a line of the same text.
+        // They would open below a line of the same text.
         self.close_quick_diff(w, cx);
+        self.close_test_peek_in(self.active, w, cx);
         let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
             return;
         };

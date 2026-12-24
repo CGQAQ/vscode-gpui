@@ -13,7 +13,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> gpui::Subscription {
         cx.subscribe_in(term, w, move |app, _, wish: &Wish, w, cx| match wish {
-            Wish::Menu(at) => app.terminal_menu(id, cx).show(*at, w, cx),
+            Wish::Menu(at) => menu_key::show("terminal", app.terminal_menu(id, cx), *at, w, cx),
             Wish::NoWarning => {
                 let key = "terminal.integrated.enableMultiLinePasteWarning";
                 if let Err(error) = app.write_preference(false, key, json!("never"), cx) {

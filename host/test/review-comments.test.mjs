@@ -136,6 +136,19 @@ test('edit and reaction callbacks receive the original comment with Markdown and
   await h.stop();
 });
 
+test('ranges that end behind their line or behind the file are cut there', async t => {
+  const { h, thread, run, configure, find, next } = await setup(t);
+  configure('wide', [[1, 0, 1, 9999], [3, 2, 900, 0], [2, 70, 2, 90]]);
+  const { controllers: [{ ranges }] } = await next(s => s.controllers[0]?.ranges[0]?.[0] === 1);
+  assert.deepEqual(ranges, [[1, 0, 1, 8], [3, 2, 4, 5], [2, 5, 2, 5]]);
+  configure('range', [1, 1, 1, 9999]);
+  await find(item => item.handle === thread.handle && item.range?.[1] === 1);
+  run('reveal');
+  const { anchor, activePosition } = await h.next('selection');
+  assert.deepEqual([anchor, activePosition], [{ line: 1, character: 1 }, { line: 1, character: 8 }]);
+  await h.stop();
+});
+
 test('reveal, active thread, hide and collapse synchronize with the extension', async t => {
   const { h, p, thread, act, run, next, inspect } = await setup(t);
   run('reveal');

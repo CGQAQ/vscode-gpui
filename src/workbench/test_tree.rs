@@ -1,0 +1,261 @@
+//! The selected test in the Testing view, the keys of the tree, and the menu
+//! of a test.
+use super::*;
+use gpui::{App, ClickEvent, FocusHandle, KeyDownEvent, Pixels, Point};
+use gpui_kit::component::native_menu::NativeMenu;
+use host::testing::{Item, Watch};
+
+pub(super) struct Tree {
+    pub focus: FocusHandle,
+    pub scroll: UniformListScrollHandle,
+    pub selected: Option<String>,
+}
+
+/// An entry in the menu of a test.
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(super) struct Choice {
+    act: &'static str,
+    test: String,
+}
+
+const GO: &str = "go";
+
+/// What the menu of a test has, with a line between the two groups.
+fn choices(test: &Item, running: bool) -> Vec<(&'static str, &'static str)> {
+    let can_watch = test.watch == Some(Watch::Available);
+    let watched = test.watch == Some(Watch::Active);
+    let list = [
+        ("Run Test", "run", test.runnable && !running),
+        ("Debug Test", "debug", test.debugs && !running),
+        (
+            "Run Test with Coverage",
+            "coverage",
+            test.covers && !running,
+        ),
+        ("Turn on Continuous Run", "watch", can_watch),
+        ("Turn off Continuous Run", "unwatch", watched),
+        ("Go to Test", GO, test.path.is_some()),
+        ("", "", can_watch),
+        ("Start Continuous Run Using...", "watchUsing", can_watch),
+    ];
+    let shown = list.into_iter().filter(|(_, _, shown)| *shown);
+    shown.map(|(title, act, _)| (title, act)).collect()
+}
+
+impl Tree {
+    pub fn new(cx: &App) -> Self {
+        Self {
+            focus: cx.focus_handle().tab_stop(true),
+            scroll: UniformListScrollHandle::new(),
+            selected: None,
+        }
+    }
+}
+
+impl Workbench {
+    pub(super) fn selected_test(&self) -> Option<usize> {
+        let id = self.test_tree.selected.as_ref()?;
+        self.testing.items.iter().position(|item| item.id == *id)
+    }
+
+    pub(super) fn select_test(&mut self, row: usize) {
+        self.test_tree.selected = self.testing.items.get(row).map(|item| item.id.clone());
+    }
+
+    pub(super) fn click_test(
+        &mut self,
+        row: usize,
+        event: &ClickEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_test(row);
+        w.focus(&self.test_tree.focus, cx);
+        cx.notify();
+        let Some(item) = self.testing.items.get(row) else {
+            return;
+        };
+        if !item.expandable {
+            self.open_test(row, event.click_count() > 1, w, cx);
+        } else if self.click_expands(event) {
+            let id = item.id.clone();
+            self.test_action("toggle", Some(&id), cx);
+        }
+    }
+
+    /// Show why a test failed, or its source.
+    fn open_test(&mut self, row: usize, leave: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.testing.items.get(row) else {
+            return;
+        };
+        let broken = matches!(item.state.as_str(), "failed" | "errored");
+        let id = item.id.clone();
+        if !broken || !self.peek_test(&id, w, cx) {
+            self.go_to_test(row, leave, w, cx);
+        }
+    }
+
+    fn go_to_test(&mut self, row: usize, leave: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let item = self.testing.items.get(row);
+        let place = item.and_then(|item| {
+            let (line, character) = (item.line, item.column);
+            Some((item.path.clone()?, Pos { line, character }))
+        });
+        if let Some((path, at)) = place {
+            let placement = host::Placement {
+                preserve_focus: !leave,
+                preview: Some(!leave),
+                ..Default::default()
+            };
+            self.open_file_as(&path, Some(at), false, placement, w, cx);
+        }
+    }
+
+    pub(super) fn test_key(
+        &mut self,
+        event: &KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let mods = event.keystroke.modifiers;
+        let key = event.keystroke.key.as_str();
+        if self.picker.is_some() || !self.test_tree.focus.is_focused(w) {
+            return false;
+        }
+        let at = self.selected_test();
+        if mods == gpui::Modifiers::alt() && key == "enter" {
+            if let Some(at) = at {
+                self.go_to_test(at, true, w, cx);
+            }
+            return at.is_some();
+        }
+        if mods.modified() {
+            return false;
+        }
+        let items = &self.testing.items;
+        let chosen = at.map(|at| &items[at]);
+        let next = match (key, chosen) {
+            // Enter runs a test, as in Code OSS.
+            ("enter", Some(item)) => {
+                let id = item.id.clone();
+                self.test_action("run", Some(&id), cx);
+                return true;
+            }
+            ("space", Some(item)) if !item.expandable => {
+                self.open_test(at.unwrap_or_default(), false, w, cx);
+                return true;
+            }
+            ("space", Some(item)) => return self.turn_test(&item.id.clone(), cx),
+            ("left", Some(item)) if item.expandable && item.expanded => {
+                return self.turn_test(&item.id.clone(), cx);
+            }
+            ("right", Some(item)) if item.expandable && !item.expanded => {
+                return self.turn_test(&item.id.clone(), cx);
+            }
+            ("left", Some(item)) => {
+                let above = items[..at.unwrap_or_default()].iter();
+                above
+                    .rev()
+                    .position(|other| other.depth < item.depth)
+                    .map(|back| at.unwrap_or_default() - back - 1)
+            }
+            ("right", Some(item)) if item.expanded => at.map(|at| at + 1),
+            ("left" | "right" | "enter" | "space", _) => None,
+            ("up" | "down" | "pageup" | "pagedown" | "home" | "end", _) => {
+                tree_find::step(vec![], items.len(), at, key)
+            }
+            _ => return false,
+        };
+        if let Some(next) = next.filter(|next| *next < items.len()) {
+            self.select_test(next);
+            let scroll = &self.test_tree.scroll;
+            scroll.scroll_to_item(next, ScrollStrategy::Nearest);
+            cx.notify();
+        }
+        true
+    }
+
+    fn turn_test(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        self.test_action("toggle", Some(id), cx);
+        true
+    }
+
+    pub(super) fn show_test_menu(
+        &mut self,
+        row: usize,
+        at: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select_test(row);
+        w.focus(&self.test_tree.focus, cx);
+        cx.notify();
+        let Some(item) = self.testing.items.get(row) else {
+            return;
+        };
+        let entries = choices(item, self.testing.running);
+        if entries.is_empty() {
+            return;
+        }
+        let menu = entries.into_iter().fold(NativeMenu::new(), |menu, entry| {
+            let (title, act) = entry;
+            let test = item.id.clone();
+            match title {
+                "" => menu.separator(),
+                _ => menu.menu(title, Box::new(Choice { act, test })),
+            }
+        });
+        menu_key::show("test", menu, at, w, cx);
+    }
+
+    pub(super) fn run_test_choice(
+        &mut self,
+        Choice { act, test }: &Choice,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if *act != GO {
+            return self.test_action(act, Some(test), cx);
+        }
+        let items = &self.testing.items;
+        if let Some(row) = items.iter().position(|item| item.id == *test) {
+            self.go_to_test(row, true, w, cx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_menu_has_what_a_test_can_do() {
+        let mut test: Item = serde_json::from_value(json!({
+            "id":"a", "label":"adds", "depth":1, "expandable":false, "expanded":false,
+            "runnable":true, "debugs":true, "error":"", "path":"a.js", "line":3, "column":0,
+            "state":"unset", "watch":"available",
+        }))
+        .unwrap();
+        let acts = |test: &Item, running| -> Vec<_> {
+            choices(test, running)
+                .into_iter()
+                .map(|(_, act)| act)
+                .collect()
+        };
+        assert_eq!(
+            acts(&test, false),
+            ["run", "debug", "watch", GO, "", "watchUsing"]
+        );
+        assert_eq!(acts(&test, true), ["watch", GO, "", "watchUsing"]);
+        test.watch = Some(Watch::Active);
+        test.covers = true;
+        assert_eq!(
+            acts(&test, false),
+            ["run", "debug", "coverage", "unwatch", GO]
+        );
+        (test.watch, test.path, test.runnable) = (None, None, false);
+        (test.debugs, test.covers) = (false, false);
+        assert!(choices(&test, false).is_empty());
+    }
+}

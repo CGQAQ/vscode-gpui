@@ -4,7 +4,7 @@ use super::{
     options::RightClick,
     *,
 };
-use gpui::{MouseUpEvent, canvas};
+use gpui::{MouseUpEvent, canvas, point};
 use std::time::{Duration, Instant};
 
 /// What a click selects, and what the selection grows by.
@@ -263,6 +263,18 @@ impl Terminal {
             RightClick::Menu => cx.emit(menu),
             RightClick::Nothing => {}
         }
+    }
+
+    /// The Menu key opens the menu at the cursor.
+    pub fn show_menu(&mut self, cx: &mut Context<Self>) {
+        self.dismiss_suggestions(cx);
+        let (row, col) = self.buffer().screen().cursor_position();
+        let cell = self.look.cell;
+        let local = point(
+            cell.width * f32::from(col),
+            cell.height * (f32::from(row) + 1.),
+        );
+        cx.emit(Wish::Menu(self.bounds.origin + local));
     }
 
     /// The menu is about the word, unless the click was in the selection.

@@ -93,16 +93,21 @@ impl Workbench {
             )
         })
         .when(!self.testing.items.is_empty(), |body| {
+            let tree = uniform_list(
+                "testing-tree",
+                self.testing.items.len(),
+                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                    let count = app.testing.items.len();
+                    let rows = range.start.min(count)..range.end.min(count);
+                    rows.map(|ix| app.test_row(ix, cx)).collect()
+                }),
+            );
             body.child(
-                uniform_list(
-                    "testing-tree",
-                    self.testing.items.len(),
-                    cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                        range.map(|ix| app.test_row(ix, cx)).collect()
-                    }),
-                )
-                .flex_1()
-                .min_h_0(),
+                col()
+                    .flex_1()
+                    .min_h_0()
+                    .track_focus(&self.test_tree.focus)
+                    .child(tree.size_full().track_scroll(&self.test_tree.scroll)),
             )
         })
         .when(!self.coverage.files.is_empty(), |body| {
@@ -182,13 +187,8 @@ impl Workbench {
             _ => ("○", colors.dim),
         };
         let id = item.id.clone();
-        let broken = matches!(item.state.as_str(), "failed" | "errored");
         let toggle = item.expandable;
-        let path = item.path.clone();
-        let pos = Pos {
-            line: item.line,
-            character: item.column,
-        };
+        let selected = self.test_tree.selected.as_ref() == Some(&item.id);
         let title = if item.error.is_empty() {
             format!("{} — {}", item.label, item.state)
         } else {
@@ -202,30 +202,40 @@ impl Workbench {
             .pl(px(4. + item.depth as f32 * 12.))
             .pr(px(6.))
             .gap(px(4.))
-            .hover(|s| s.hovered(colors))
+            .when(selected, |s| s.chosen(colors))
+            .when(!selected, |s| s.hover(|s| s.hovered(colors)))
             .cursor_pointer()
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
-            .on_click(cx.listener(move |app, _, window, cx| {
-                if toggle {
-                    app.test_action("toggle", Some(&id), cx);
-                } else if broken && app.peek_test(&id, window, cx) {
-                    // What went wrong is of more use than the source.
-                } else if let Some(path) = &path {
-                    app.open_file(path, Some(pos), window, cx);
-                }
-            }))
-            .child(div().w(px(14.)).flex_shrink_0().when(toggle, |s| {
-                s.child(icon(
-                    if item.expanded {
-                        icons::CHEVRON_DOWN
-                    } else {
-                        icons::CHEVRON_RIGHT
-                    },
-                    14.,
-                    colors.sidebar_text,
-                ))
-            }))
+            .on_click(cx.listener(move |app, event, w, cx| app.click_test(ix, event, w, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                    cx.stop_propagation();
+                    app.show_test_menu(ix, event.position, w, cx);
+                }),
+            )
+            .child(
+                div()
+                    .id(("test-arrow", ix))
+                    .w(px(14.))
+                    .flex_shrink_0()
+                    .when(toggle, |s| {
+                        s.child(icon(
+                            if item.expanded {
+                                icons::CHEVRON_DOWN
+                            } else {
+                                icons::CHEVRON_RIGHT
+                            },
+                            14.,
+                            colors.sidebar_text,
+                        ))
+                        .on_click(cx.listener(move |app, _, _, cx| {
+                            cx.stop_propagation();
+                            app.test_action("toggle", Some(&id), cx);
+                        }))
+                    }),
+            )
             .child(div().text_color(rgb(tint)).child(mark))
             .child(div().truncate().child(item.label.clone()))
             .when_some(item.description.clone(), |s, description| {

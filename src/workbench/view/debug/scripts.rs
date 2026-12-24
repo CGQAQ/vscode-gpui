@@ -19,13 +19,13 @@ impl Workbench {
         let header = section(SECTION, "LOADED SCRIPTS", is_closed, cx)
             .child(spacer())
             .pr(px(5.))
-            .child(header_button(
+            .child(self.header_button(
                 "debug.loadedSources",
                 "Open Loaded Script…",
                 icons::SEARCH,
                 cx,
             ))
-            .child(header_button(COLLAPSE, "Collapse All", icons::COLLAPSE, cx));
+            .child(self.header_button(COLLAPSE, "Collapse All", icons::COLLAPSE, cx));
         let body = col().w_full().flex_shrink_0().child(header);
         if is_closed {
             return Some(body);
@@ -98,7 +98,7 @@ impl Workbench {
             .pl(px(12. + 12. * line.depth as f32))
             .gap(px(4.))
             .when(is_chosen, |s| {
-                s.child(in_view(&self.debug.scripts.list.reveal, &self.debug.scroll))
+                s.child(in_view(&self.debug.scripts.list, &self.debug.scroll))
             })
             .child(
                 div()

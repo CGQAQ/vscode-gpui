@@ -275,7 +275,9 @@ impl Notebook {
         if let Some(prompt) = &mut self.prompt {
             prompt.past.write(&prompt.cell.sent);
         }
-        self.soil(self.is_repl());
+        if self.is_repl() {
+            self.changed_for_good();
+        }
     }
 
     fn sees_last(&self) -> bool {

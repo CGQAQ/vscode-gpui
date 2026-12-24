@@ -71,13 +71,13 @@ impl Workbench {
                 |header, actions| header.child(self.timeline_buttons(&actions, None, cx)),
             )
             .when(self.section_tools(section), |s| {
-                s.child(tool(
+                s.child(self.head_tool(
                     "timeline.toggleFollowActiveEditor",
                     self.product_icons.get(pin, glyph),
                     tip,
                     cx,
                 ))
-                .child(tool(
+                .child(self.head_tool(
                     "timeline.refresh",
                     self.product_icons.get("refresh", icons::REFRESH),
                     "Refresh Timeline",

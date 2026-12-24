@@ -305,12 +305,12 @@ fn main() -> Result<()> {
             for (id, key) in workbench::modal::KEYS.into_iter().skip(1) {
                 bind(key, id, Some("ModalNavigation"), cx);
             }
-            bind(
-                workbench::menu_key::KEY,
-                workbench::menu_key::SHOW,
-                Some("CodeTextEditor > Input"),
-                cx,
-            );
+            let menu = workbench::menu_key::SHOW;
+            let in_window = "EditorWindow > Input";
+            for context in ["CodeTextEditor > Input", "Notebook > Input", in_window] {
+                bind(workbench::menu_key::KEY, menu, Some(context), cx);
+            }
+            bind("shift-f10", menu, Some(in_window), cx);
             for (id, key, context) in workbench::details_find_keys(os) {
                 bind(key, id, Some(context), cx);
             }

@@ -885,6 +885,7 @@ impl Workbench {
         doc.marks.edited();
         if let Some(event) = cell {
             self.send(event);
+            self.settle_notebook(ix);
             if moved {
                 self.send_selection(ix);
             }

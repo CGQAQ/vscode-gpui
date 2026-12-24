@@ -153,6 +153,8 @@ The names at the top of the panel and of the secondary side bar have the same ke
 
 Shift+F10, or the menu key, opens the menu of an icon, a name or the header of a view.
 
+Tab and Shift+Tab also reach the buttons at the top of a view, such as **Refresh** in Explorer. A frame is around the button that has the keyboard. Press Enter or Space to use it. A click on such a button leaves the keyboard where it was.
+
 ### Use the views of extensions
 
 An extension can add its own icon to the activity bar, or its own tab to the secondary side bar or the panel. The icon or tab is there as soon as the extension is installed. The extension starts when you open a view that needs it.

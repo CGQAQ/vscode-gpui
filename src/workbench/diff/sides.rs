@@ -5,10 +5,10 @@ use super::*;
 use crate::{
     document::{Document, FileContents},
     host::{self, Problem},
-    workbench::{COMMANDS, Cmd, EditorState, Tab, layers::Spans},
+    workbench::{COMMANDS, Cmd, EditorState, Tab, layers::Spans, menu_key},
 };
 use gpui::{App, Bounds, Entity, HighlightStyle, MouseButton, MouseDownEvent, UnderlineStyle};
-use gpui::{Window, rgba};
+use gpui::{Window, point, rgba};
 use gpui_kit::component::{
     input::{Rope, RopeExt},
     native_menu::NativeMenu,
@@ -149,6 +149,20 @@ impl DiffEditor {
                 self.state.cursors[side.index()].set(Some(at));
                 state.set_selected_range_with_direction(offset..offset, false, cx);
             });
+        }
+    }
+
+    /// A corner of the side while the cursor is out of sight.
+    fn below_cursor(&self, cx: &App) -> Point<Pixels> {
+        let side = self.state.side.get();
+        let place = self.text(side).and_then(|doc| {
+            let state = doc.editor.read(cx);
+            let at = state.text().offset_to_point(state.cursor());
+            self.state.place(side, at.row, at.column)
+        });
+        match place {
+            Some(at) => at + point(px(0.), px(LINE)),
+            None => self.state.area(side).origin + point(px(8.), px(8.)),
         }
     }
 
@@ -505,12 +519,38 @@ impl Workbench {
             }
         }
         if event.button == MouseButton::Right {
-            let entries = self.compared_text_menu(version, cx).into_iter();
-            let menu = entries.fold(NativeMenu::new(), |menu, (title, id)| {
-                menu.menu(title, Box::new(Cmd(id)))
-            });
-            menu.show(event.position, w, cx);
+            self.show_comparison_menu(version, event.position, w, cx);
         }
+    }
+
+    fn show_comparison_menu(
+        &self,
+        version: u64,
+        at: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let entries = self.compared_text_menu(version, cx).into_iter();
+        let menu = entries.fold(NativeMenu::new(), |menu, (title, id)| {
+            menu.menu(title, Box::new(Cmd(id)))
+        });
+        menu_key::show("comparison", menu, at, w, cx);
+    }
+
+    /// The menu of the comparison that has the keyboard, at its cursor.
+    pub(in crate::workbench) fn comparison_menu_key(
+        &self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(Tab::Diff(diff, _)) = self.tabs.get(self.active) else {
+            return false;
+        };
+        let is_mine = self.focus.is_focused(w) && diff.texts.is_some();
+        if is_mine {
+            self.show_comparison_menu(diff.version, diff.below_cursor(cx), w, cx);
+        }
+        is_mine
     }
 
     /// Go to a place in the comparison in front, if its modified side is that

@@ -87,23 +87,25 @@ impl Workbench {
         section(2, "BREAKPOINTS", collapsed, cx)
             .child(spacer())
             .pr(px(5.))
-            .child(header_button(
+            .child(self.header_button(
                 "debug.functionAdd",
                 "Add Function Breakpoint",
                 icons::ADD,
                 cx,
             ))
             .when(self.debug.supports_bytes, |s| {
-                s.child(header_button(
-                    memory_range::ADD,
-                    "Add Data Breakpoint at Address",
-                    self.product_icons
-                        .get("watch-expressions-add-data-breakpoint", &MEMORY),
-                    cx,
-                ))
+                s.child(
+                    self.header_button(
+                        memory_range::ADD,
+                        "Add Data Breakpoint at Address",
+                        self.product_icons
+                            .get("watch-expressions-add-data-breakpoint", &MEMORY),
+                        cx,
+                    ),
+                )
             })
             .child(
-                header_button(
+                self.header_button(
                     "workbench.debug.viewlet.action.toggleBreakpointsActivatedAction",
                     "Toggle Activate Breakpoints",
                     &ACTIVATE,
@@ -112,7 +114,7 @@ impl Workbench {
                 .when(is_off, |s| s.chosen(colors)),
             )
             .child(
-                header_button(
+                self.header_button(
                     "workbench.debug.viewlet.action.toggleBreakpointsPresentation",
                     "Toggle Breakpoints View Presentation",
                     self.product_icons.get("list-tree", &PRESENTATION),
@@ -120,7 +122,7 @@ impl Workbench {
                 )
                 .when(self.debug.is_tree, |s| s.chosen(colors)),
             )
-            .child(header_button(
+            .child(self.header_button(
                 "workbench.debug.viewlet.action.removeAllBreakpoints",
                 "Remove All Breakpoints",
                 icons::close_all(),
@@ -325,7 +327,7 @@ impl Workbench {
             .flex_shrink_0()
             .when(is_chosen, |s| {
                 s.chosen(colors)
-                    .child(in_view(&self.debug.list.reveal, &self.debug.scroll))
+                    .child(in_view(&self.debug.list, &self.debug.scroll))
             })
             .child(inner)
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
@@ -337,12 +339,10 @@ impl Workbench {
                 cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     app.choose_point(right.clone(), w, cx);
-                    row_menu(
-                        &right,
-                        app.debug.has_modes(&right),
-                        app.debug.has_address(&right),
-                    )
-                    .show(w.mouse_position(), w, cx);
+                    let (modes, address) =
+                        (app.debug.has_modes(&right), app.debug.has_address(&right));
+                    let menu = row_menu(&right, modes, address);
+                    menu_key::show("breakpoint", menu, w.mouse_position(), w, cx);
                 }),
             )
             .on_mouse_down(

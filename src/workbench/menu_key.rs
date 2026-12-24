@@ -2,9 +2,11 @@
 //! the cursor, and for the selected row of a list.
 use super::*;
 use gpui::{
-    App, Bounds, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
-    PlatformInput, Point, ScrollHandle, point, px, size,
+    App, Bounds, Keystroke, ListState, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    Pixels, PlatformInput, Point, ScrollHandle, point, px, size,
 };
+use gpui_kit::component::{input::default_context_menu, native_menu::NativeMenu};
+use std::{cell::Cell, rc::Rc};
 
 pub(crate) const SHOW: &str = "editor.action.showContextMenu";
 /// The key beside the right Ctrl key.
@@ -24,6 +26,56 @@ pub(super) enum Rows {
     /// All are as high as each other.
     Even(UniformListScrollHandle, usize),
     Own(ScrollHandle),
+    Lines(ListState),
+    /// The selected row notes its place when it is drawn, and scrolls into
+    /// view if it is asked to.
+    Noted {
+        scroll: ScrollHandle,
+        place: Rc<Cell<Option<Bounds<Pixels>>>>,
+        reveal: Rc<Cell<bool>>,
+    },
+}
+
+/// A list of the debugger, if it has the keyboard.
+fn noted<T>(
+    list: &debug::list::List<T>,
+    scroll: &ScrollHandle,
+    w: &Window,
+) -> Option<(Rows, Option<usize>)> {
+    let rows = Rows::Noted {
+        scroll: scroll.clone(),
+        place: list.place.clone(),
+        reveal: list.reveal.clone(),
+    };
+    let row = list.chosen.is_some().then_some(0);
+    list.is_focused(w).then_some((rows, row))
+}
+
+/// Show a menu. The checks of the desktop only take down where it would be.
+pub(super) fn show(
+    _about: &str,
+    menu: NativeMenu,
+    at: Point<Pixels>,
+    w: &mut Window,
+    cx: &mut App,
+) {
+    #[cfg(feature = "smoke")]
+    if smoke::keeps_menu(_about, at) {
+        return;
+    }
+    menu.show(at, w, cx);
+}
+
+/// The menu for the text of an editor in a window of its own.
+pub(super) fn show_in_window(editor: &Entity<EditorState>, w: &mut Window, cx: &mut App) {
+    let state = editor.read(cx);
+    let geometry = state.prepaint_caret_geometry();
+    let corner = geometry.map(|geometry| geometry.input_bounds().origin + point(px(8.), px(8.)));
+    let Some(at) = below_caret(state).or(corner) else {
+        return;
+    };
+    let menu = default_context_menu(NativeMenu::new(), state.context_menu_capabilities());
+    show("window", menu, at, w, cx);
 }
 
 impl Rows {
@@ -43,6 +95,8 @@ impl Rows {
                 let row = scroll.bounds_for_item(row)?;
                 Some((scroll.bounds(), row + point(px(0.), scroll.offset().y)))
             }
+            Self::Lines(list) => Some((list.viewport_bounds(), list.bounds_for_item(row)?)),
+            Self::Noted { scroll, place, .. } => Some((scroll.bounds(), place.get()?)),
         }
     }
 
@@ -50,6 +104,8 @@ impl Rows {
         match self {
             Self::Even(scroll, _) => scroll.scroll_to_item(row, ScrollStrategy::Nearest),
             Self::Own(scroll) => scroll.scroll_to_item(row),
+            Self::Lines(list) => list.scroll_to_reveal_item(row),
+            Self::Noted { reveal, .. } => reveal.set(true),
         }
     }
 }
@@ -96,7 +152,7 @@ fn press(at: Point<Pixels>, w: &mut Window, cx: &mut App) {
 
 impl Workbench {
     /// Run this when the next frame shows what has just been scrolled to.
-    fn once_drawn(
+    pub(super) fn once_drawn(
         w: &Window,
         cx: &mut Context<Self>,
         run: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
@@ -111,10 +167,16 @@ impl Workbench {
         });
     }
 
+    /// The active editor, or the one of the selected cell in a notebook.
+    fn editor_with_menu(&self) -> Option<&Entity<EditorState>> {
+        let own = self.tabs.get(self.active)?.editor();
+        own.or_else(|| self.focused_cell())
+    }
+
     /// Where the menu of the active editor goes, or nothing if the settings
     /// turn it off.
     fn text_menu_place(&self, cx: &App) -> Option<Result<Point<Pixels>, ()>> {
-        let editor = self.tabs.get(self.active)?.editor()?;
+        let editor = self.editor_with_menu()?;
         let (path, language) = self.scope_of(editor).unwrap_or_default();
         if self.settings.at(path, "editor.contextmenu", language) == false {
             return None;
@@ -126,7 +188,9 @@ impl Workbench {
         match self.text_menu_place(cx) {
             Some(Ok(at)) => self.open_text_menu(at, w, cx),
             Some(Err(())) => {
-                let editor = self.tabs[self.active].editor().unwrap().clone();
+                let Some(editor) = self.editor_with_menu().cloned() else {
+                    return;
+                };
                 let state = editor.read(cx);
                 let at = Pos::at(state.text(), state.cursor());
                 Self::reveal_editor(&editor, at, at, 0, cx);
@@ -141,18 +205,29 @@ impl Workbench {
     }
 
     fn open_text_menu(&self, at: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
-        if let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor) {
+        if let Some(editor) = self.editor_with_menu() {
             w.focus(&editor.focus_handle(cx), cx);
-            #[cfg(feature = "smoke")]
-            if smoke::keeps_menu("editor", at) {
-                return;
-            }
-            self.editor_menu(false, cx).show(at, w, cx);
+            show("editor", self.editor_menu(false, cx), at, w, cx);
         }
     }
 
-    /// Whether a list has the keyboard.
-    pub(super) fn show_row_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// Whether something with a menu has the keyboard, besides a text.
+    pub(super) fn show_own_menu(
+        &mut self,
+        key: &Keystroke,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        // A shell gets Shift+F10, as in Code OSS.
+        let terminal = self.focused_terminal(w, cx).filter(|_| key.key == KEY);
+        if let Some(terminal) = terminal.cloned() {
+            terminal.update(cx, |terminal, cx| terminal.show_menu(cx));
+            return true;
+        }
+        self.show_row_menu(w, cx) || self.cell_menu_key(w, cx) || self.comparison_menu_key(w, cx)
+    }
+
+    fn show_row_menu(&mut self, w: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((rows, row)) = self.rows_with_menu(w) else {
             return false;
         };
@@ -190,8 +265,48 @@ impl Workbench {
             let at = all.iter().position(|repo| Some(repo.id) == shown);
             return Some((Rows::Own(repositories.scroll.clone()), at));
         }
-        self.selected_line(w)
+        let selected = self.selected_line(w);
+        selected
+            .or_else(|| self.line_with_menu(w))
             .map(|(scroll, count, at)| (Rows::Even(scroll, count), at))
+            .or_else(|| self.debug_row_with_menu(w))
+    }
+
+    fn line_with_menu(
+        &self,
+        w: &Window,
+    ) -> Option<(UniformListScrollHandle, usize, Option<usize>)> {
+        let (results, graph) = (&self.results, &self.graph);
+        if let Some(peek) = &results.peek
+            && peek.focus.is_focused(w)
+        {
+            let (_, tree) = results.view(test_results::Spot::Peek)?;
+            return Some((peek.scroll.clone(), tree.rows.len(), tree.position()));
+        }
+        if results.focus.is_focused(w) {
+            let (_, tree) = results.view(test_results::Spot::Panel)?;
+            return Some((results.scroll.clone(), tree.rows.len(), tree.position()));
+        }
+        if let Some(row) = self.terminals.focused_row(w) {
+            return Some(row);
+        }
+        let is_open = !graph.memory.closed && graph.focus.is_focused(w);
+        is_open.then(|| (graph.scroll.clone(), graph.rows.len(), graph.position()))
+    }
+
+    fn debug_row_with_menu(&self, w: &Window) -> Option<(Rows, Option<usize>)> {
+        use debug::values::Pane;
+        let (debug, repl) = (&self.debug, &self.repl);
+        if repl.lines_focus.is_focused(w) {
+            let rows = repl.rows()?;
+            let at = rows.current().and_then(|id| rows.index(id));
+            return Some((Rows::Lines(rows.list.clone()), at));
+        }
+        let scroll = &debug.scroll;
+        noted(&debug.list, scroll, w)
+            .or_else(|| noted(&debug.stack, scroll, w))
+            .or_else(|| noted(&debug.tree(Pane::Variables).list, scroll, w))
+            .or_else(|| noted(&debug.tree(Pane::Watch).list, scroll, w))
     }
 }
 

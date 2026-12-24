@@ -399,7 +399,7 @@ impl Workbench {
         for (command, title) in advice {
             menu = menu.menu(title, action(Step::Recommend(command)));
         }
-        menu.show(position, w, cx);
+        menu_key::show(id, menu, position, w, cx);
     }
 
     pub(in crate::workbench) fn extension_row_action(

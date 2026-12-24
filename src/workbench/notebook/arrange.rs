@@ -353,6 +353,7 @@ impl Workbench {
         for event in events {
             self.send(event);
         }
+        self.settle_notebook(ix);
         cx.notify();
     }
 }

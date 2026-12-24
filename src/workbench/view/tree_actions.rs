@@ -63,39 +63,41 @@ impl Workbench {
             };
             let enabled = action.enabled != 0;
             let svg = action.icon.and_then(icons::codicon);
-            buttons = buttons.child(
-                tool_button(("tree-action", index), action.title.clone(), cx)
-                    .when(!title, |s| s.size(px(18.)))
-                    .child(icon(
-                        self.product_icons.get(
-                            action.icon_id.as_deref().unwrap_or_default(),
-                            svg.as_deref().unwrap_or(icons::GEAR),
-                        ),
-                        15.,
-                        colors.sidebar_text,
-                    ))
-                    .when(!enabled, |s| s.opacity(0.5))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        if enabled {
-                            app.run_tree_menu(&command, w, cx);
-                        }
-                    })),
-            );
+            let button = tool_button(("tree-action", index), action.title.clone(), cx)
+                .when(!title, |s| s.size(px(18.)))
+                .child(icon(
+                    self.product_icons.get(
+                        action.icon_id.as_deref().unwrap_or_default(),
+                        svg.as_deref().unwrap_or(icons::GEAR),
+                    ),
+                    15.,
+                    colors.sidebar_text,
+                ))
+                .when(!enabled, |s| s.opacity(0.5))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    if enabled {
+                        app.run_tree_menu(&command, w, cx);
+                    }
+                }));
+            buttons = buttons.child(match title && enabled {
+                true => self.in_header_as(format!("tree-{index}-{}", tree.id), button, cx),
+                false => button,
+            });
         }
         if title && !actions.context.is_empty() {
-            buttons = buttons.child(
-                tool_button("tree-more", "More Actions", cx)
-                    .child(icon(
-                        self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                        16.,
-                        colors.sidebar_text,
-                    ))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.tree_menu(&target).show(w.mouse_position(), w, cx);
-                    })),
-            );
+            let more = tool_button("tree-more", "More Actions", cx)
+                .child(icon(
+                    self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                    16.,
+                    colors.sidebar_text,
+                ))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.open_menu("tree", app.tree_menu(&target), w, cx);
+                }));
+            let id = format!("tree-more-{}", tree.id);
+            buttons = buttons.child(self.in_header_as(id, more, cx));
         }
         Some(buttons)
     }

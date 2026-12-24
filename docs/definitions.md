@@ -11,7 +11,7 @@ Put the cursor on a name and go to where it is defined, or look at the places wi
 | Ctrl+Shift+F12 | **Peek Implementations** |
 | Shift+F12 | **Go to References** |
 
-Use Cmd instead of Ctrl on macOS. The Command Palette also has **Peek References**, and commands to go to and peek at declarations and type definitions. Right-click a name and choose **Peek** for the same view.
+Use Cmd instead of Ctrl on macOS. The Command Palette also has **Peek References**, and commands to go to and peek at declarations and type definitions. Right-click a name and choose **Peek** for the same view, or open **Go** › **Peek** in the menu bar.
 
 ## Look at several places
 

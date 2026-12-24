@@ -110,7 +110,8 @@ impl Workbench {
                     if !app.repl.rows().is_some_and(|rows| rows.is_chosen(id)) {
                         app.choose_console_line(id, false, w, cx);
                     }
-                    line_menu(app.repl.enabled()).show(event.position, w, cx);
+                    let menu = line_menu(app.repl.enabled());
+                    menu_key::show("console", menu, event.position, w, cx);
                 }),
             )
     }

@@ -109,6 +109,11 @@ exports.activate = context => {
       case 'range': thread.range = new v.Range(...value); break;
       case 'remove': thread.dispose(); break;
       case 'ranges': controller.commentingRangeProvider = value ? ranges : undefined; break;
+      case 'wide':
+        controller.commentingRangeProvider = {
+          provideCommentingRanges: () => value.map(range => new v.Range(...range)),
+        };
+        break;
       case 'delay': {
         let first = true;
         controller.commentingRangeProvider = {

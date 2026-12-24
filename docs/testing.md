@@ -18,6 +18,18 @@ Tests come from extensions. Open Testing with the flask in the Activity Bar. The
 | Ctrl+; Ctrl+Shift+L | Rerun the last run with coverage |
 | Ctrl+; Ctrl+X | Cancel the run |
 
+Click a test in the tree, or go to it with the arrow keys:
+
+| Key | Action |
+| --- | --- |
+| Enter | Run the test, or all tests of the group |
+| Space | Show the test in its file, or the message of a failed test. On a group, open or close it |
+| Alt+Enter | Go to the test in its file |
+| → and ← | Open and close a group |
+| Menu key or Shift+F10 | Open the menu of the test |
+
+The menu, also with a right click, can run and debug a test, run it with coverage, turn continuous runs on or off, and go to its source.
+
 ## Read the results
 
 A run opens **Test Results** in the panel. One side shows the output with its colours. The other side lists the tests, and those that failed come first.

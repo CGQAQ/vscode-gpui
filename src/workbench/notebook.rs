@@ -9,6 +9,7 @@ mod drag;
 mod find;
 mod folding;
 mod interactive;
+mod kept;
 mod keys;
 mod links;
 mod look;
@@ -85,6 +86,8 @@ pub(super) struct Notebook {
     pub(super) id: String,
     pub(super) title: String,
     pub(super) dirty: bool,
+    /// What is in the file, as long as undo can bring that back.
+    kept: Option<kept::Kept>,
     pub(super) path: Option<PathBuf>,
     pub(super) untitled_uri: Option<String>,
     pub(super) view_type: String,
@@ -215,6 +218,10 @@ impl Notebook {
     fn changed(&mut self) {
         self.soil(true);
         self.revision += 1;
+        if self.saving() {
+            // The file gets something else than it had.
+            self.kept = None;
+        }
     }
 
     /// Whether there is something new to save.
@@ -225,9 +232,10 @@ impl Notebook {
     fn saved(&mut self, revision: u64, clean: bool) -> bool {
         let close = self.saving.take().unwrap_or(false);
         if !clean || self.revision != revision {
+            self.changed_for_good();
             return false;
         }
-        self.dirty = false;
+        self.keep();
         close
     }
 }
@@ -639,6 +647,9 @@ impl Workbench {
                 }
             }
             book.revision += 1;
+            if edit.lasting {
+                book.changed_for_good();
+            }
             book.soil(edit.dirty);
             if structural {
                 book.clear_moved_status();
@@ -785,7 +796,7 @@ impl Workbench {
                 scroll.scroll_to_item(selection.focus);
             }
             let prompt = input.map(|input| Box::new(self.make_prompt(*input, &home, window, cx)));
-            let book = Notebook {
+            let mut book = Notebook {
                 id,
                 title,
                 path,
@@ -816,10 +827,14 @@ impl Workbench {
                 clock: None,
                 revision,
                 dirty,
+                kept: None,
                 saving: None,
                 saving_as: None,
                 disconnected: false,
             };
+            if !dirty {
+                book.keep();
+            }
             if let Some(ix) = replace {
                 self.tabs[ix] = Tab::Notebook(Box::new(book));
                 if close {
@@ -942,7 +957,9 @@ impl Workbench {
                     if is_last && !preserve_preview {
                         book.grew(&self.settings);
                     }
-                    book.soil(dirty);
+                    if dirty {
+                        book.changed_for_good();
+                    }
                     let read = (ended && book.is_interactive()).then(|| book.output_of(handle));
                     let busy = book.cells.iter().any(|cell| cell.running);
                     match success.filter(|_| ended) {
@@ -971,7 +988,7 @@ impl Workbench {
                 self.take_output(ix, &action, data, window, cx);
                 return;
             }
-            Action::Dirty => book.soil(true),
+            Action::Dirty => book.changed_for_good(),
             Action::Saved { clean, revision } => {
                 if book.saved(revision, clean) {
                     self.remove(ix, window, cx);
@@ -1086,6 +1103,7 @@ mod tests {
             clock: None,
             revision: 1,
             dirty: true,
+            kept: None,
             saving: Some(true),
             saving_as: None,
             disconnected: false,
@@ -1100,6 +1118,17 @@ mod tests {
         assert!(book.dirty);
         book.saving = Some(true);
         assert!(book.saved(2, true));
-        assert!(!book.dirty);
+        assert!(!book.dirty && book.kept.is_some());
+        // The file does not get what was there before a change that came while
+        // it was written.
+        book.changed();
+        assert!(book.dirty && book.kept.is_some());
+        book.saving = Some(false);
+        book.changed();
+        assert!(book.kept.is_none());
+        // An output stays when the text is back.
+        book.keep();
+        book.changed_for_good();
+        assert!(book.dirty && book.kept.is_none());
     }
 }

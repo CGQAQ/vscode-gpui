@@ -1278,6 +1278,7 @@ impl Workbench {
             || self.filter_key(event, window, cx)
             || self.shelves_key(event, window, cx)
             || self.tree_key(event, window, cx)
+            || self.test_key(event, window, cx)
         {
             // Focused sidebar controls own tree navigation and inline editing.
         } else if self.picker.is_some() {

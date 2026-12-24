@@ -77,7 +77,7 @@ export function cellChanges({ batch, cancel, changeModel, toModel, renderers, sh
       if (!events.length) return;
       book.cellRevision++;
       const dirty = !book.serializer.options.transientOutputs;
-      await changeModel(book, events, dirty);
+      await changeModel(book, events, dirty, true);
       showOutputs(book, targets.map(({ cell }) => cell), dirty);
       menusChanged();
     },

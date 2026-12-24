@@ -322,6 +322,7 @@ impl Workbench {
                 Some(view) => view.focus.clone(),
                 None => bar.clone(),
             },
+            Sidebar::Testing if !self.testing.items.is_empty() => self.test_tree.focus.clone(),
             Sidebar::Views => {
                 if let Some(view) = self.view_locations.primary.clone() {
                     self.focus_extension_view(&view, w, cx);

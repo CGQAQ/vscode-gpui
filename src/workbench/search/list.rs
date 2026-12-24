@@ -897,8 +897,10 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn toggle_row(&mut self, row: usize) {
-        let open = self.found.results.rows()[row].open;
-        (self.found.results).set_open(row, !open, &self.search.matches);
+        let results = &mut self.found.results;
+        if let Some(open) = results.rows().get(row).map(|row| row.open) {
+            results.set_open(row, !open, &self.search.matches);
+        }
     }
 
     pub(in crate::workbench) fn search_row_clicked(

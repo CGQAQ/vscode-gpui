@@ -33,28 +33,30 @@ impl Workbench {
                 )
             })
             .when(self.section_tools(section), |s| {
-                s.child(tool(
+                s.child(self.head_tool(
                     "new",
                     self.product_icons.get("new-file", icons::NEW_FILE),
                     "New Untitled Text File",
                     cx,
                 ))
                 .when(self.groups.len() > 1, |s| {
-                    s.child(tool(
-                        "group.toggleLayout",
-                        self.product_icons
-                            .get("editor-layout", icons::editor_layout()),
-                        "Toggle Vertical/Horizontal Editor Layout",
-                        cx,
-                    ))
+                    s.child(
+                        self.head_tool(
+                            "group.toggleLayout",
+                            self.product_icons
+                                .get("editor-layout", icons::editor_layout()),
+                            "Toggle Vertical/Horizontal Editor Layout",
+                            cx,
+                        ),
+                    )
                 })
-                .child(tool(
+                .child(self.head_tool(
                     "saveAll",
                     self.product_icons.get("save-all", icons::save_all()),
                     "Save All",
                     cx,
                 ))
-                .child(tool(
+                .child(self.head_tool(
                     closing::ALL,
                     self.product_icons.get("close-all", icons::close_all()),
                     "Close All Editors",

@@ -455,7 +455,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let link = self.link_changes(&staged);
-        for (change, saved) in staged {
+        for (change, saved) in self.join_cell_changes(staged, window, cx) {
             let key = change.path.clone();
             self.in_text_at(&key, |app| {
                 app.apply_change(change, saved, link, window, cx)

@@ -84,6 +84,47 @@ impl Workbench {
         true
     }
 
+    /// Make changes to several cells of a notebook one step to undo, such as
+    /// a new name for a symbol. All other changes come back.
+    pub(in crate::workbench) fn join_cell_changes<T>(
+        &mut self,
+        changes: Vec<(crate::host::Change, T)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<(crate::host::Change, T)> {
+        let place = |app: &Self, change: &crate::host::Change| {
+            let ix = app.key_index(&change.path)?;
+            let mut cells = app.notebook_at(ix)?.cells.iter();
+            let cell = cells.find(|cell| cell.doc.key() == Some(&change.path))?;
+            (change.tabstops.is_empty() && change.selection.is_none()).then_some((ix, cell.handle))
+        };
+        let places = changes.iter().map(|(change, _)| place(self, change));
+        let places: Vec<_> = places.collect();
+        let count = |ix| places.iter().flatten().filter(|at| at.0 == ix).count();
+        let mut books: BTreeMap<usize, Vec<Change>> = BTreeMap::new();
+        let mut rest = vec![];
+        for ((change, other), at) in changes.into_iter().zip(&places) {
+            let several = at.filter(|at| count(at.0) > 1);
+            let cell = several.and_then(|(ix, handle)| {
+                let mut cells = self.notebook_at(ix)?.cells.iter();
+                Some((ix, cells.find(|cell| cell.handle == handle)?))
+            });
+            let Some((ix, cell)) = cell else {
+                rest.push((change, other));
+                continue;
+            };
+            let text = change.text.replace("\r\n", "\n");
+            let edits = Tracked::from_spans(&cell.sent, &text, &change.spans)
+                .unwrap_or_else(|| Tracked::between(&cell.sent, &text));
+            let own = books.entry(ix).or_default();
+            own.push((cell.handle, text, edits));
+        }
+        for (ix, changes) in books {
+            self.rewrite_cells(ix, changes, false, w, cx);
+        }
+        rest
+    }
+
     fn notebook_at(&self, ix: usize) -> Option<&Notebook> {
         match self.tabs.get(ix) {
             Some(Tab::Notebook(book)) => Some(book),

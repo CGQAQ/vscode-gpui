@@ -12,7 +12,7 @@ async fn open(
     attached(view, cx).await
 }
 
-async fn attached(
+pub(in crate::workbench) async fn attached(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
 ) -> (u64, AnyWindowHandle, Entity<EditorState>) {

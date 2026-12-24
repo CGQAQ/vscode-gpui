@@ -101,6 +101,8 @@ impl Workbench {
         let Some(editor) = self.tabs.get(ix).and_then(Tab::editor).cloned() else {
             return;
         };
+        self.close_peek(window, cx);
+        self.close_quick_diff(window, cx);
         let test = self.results.runs.test(&subject);
         let state = test.map_or(State::Unset, |test| test.state(subject.task));
         self.results.peek = Some(Peek {
@@ -139,6 +141,20 @@ impl Workbench {
                 self.focus_editor(window, cx);
             }
             cx.notify();
+        }
+    }
+
+    /// Another view opens below a line of this tab.
+    pub(in crate::workbench) fn close_test_peek_in(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let editor = self.tabs.get(ix).and_then(Tab::editor);
+        let peek = self.results.peek.as_ref().map(|peek| &peek.editor);
+        if editor.is_some() && peek == editor {
+            self.close_test_peek(window, cx);
         }
     }
 

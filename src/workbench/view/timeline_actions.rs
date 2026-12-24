@@ -143,16 +143,15 @@ impl Workbench {
     pub(super) fn timeline_overflow(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         self.timeline_menu()?;
         let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
-        Some(
-            tool_button("timeline-overflow", "More Timeline Actions", cx)
-                .child(icon(glyph, 16., theme::palette(cx).sidebar_text))
-                .on_click(cx.listener(|app, _, w, cx| {
-                    cx.stop_propagation();
-                    if let Some(menu) = app.timeline_menu() {
-                        menu.show(w.mouse_position(), w, cx);
-                    }
-                })),
-        )
+        let more = tool_button("timeline-overflow", "More Timeline Actions", cx)
+            .child(icon(glyph, 16., theme::palette(cx).sidebar_text))
+            .on_click(cx.listener(|app, _, w, cx| {
+                cx.stop_propagation();
+                if let Some(menu) = app.timeline_menu() {
+                    app.open_menu("timeline", menu, w, cx);
+                }
+            }));
+        Some(self.in_header(more, cx))
     }
 
     pub(super) fn timeline_buttons(
@@ -174,18 +173,20 @@ impl Workbench {
                 item.icon_id.as_deref().unwrap_or_default(),
                 svg.as_deref().unwrap_or(icons::GEAR),
             );
-            buttons = buttons.child(
-                tool_button(("timeline-action", index), item.title.clone(), cx)
-                    .size(px(if key.is_some() { 19. } else { 22. }))
-                    .child(icon(art, 15., colors.sidebar_text))
-                    .when(!enabled, |s| s.opacity(0.5))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        if enabled {
-                            app.run_timeline_menu(&command, w, cx);
-                        }
-                    })),
-            );
+            let button = tool_button(("timeline-action", index), item.title.clone(), cx)
+                .size(px(if key.is_some() { 19. } else { 22. }))
+                .child(icon(art, 15., colors.sidebar_text))
+                .when(!enabled, |s| s.opacity(0.5))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    if enabled {
+                        app.run_timeline_menu(&command, w, cx);
+                    }
+                }));
+            buttons = buttons.child(match key.is_none() && enabled {
+                true => self.in_header(button, cx),
+                false => button,
+            });
         }
         #[cfg(feature = "smoke")]
         let buttons = {

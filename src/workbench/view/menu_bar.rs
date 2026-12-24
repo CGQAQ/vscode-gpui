@@ -551,6 +551,13 @@ impl Workbench {
             | "typeDefinition"
             | "implementation"
             | "references"
+            | "editor.action.peekDefinition"
+            | "editor.action.peekDeclaration"
+            | "editor.action.peekTypeDefinition"
+            | "editor.action.peekImplementation"
+            | "editor.action.referenceSearch.trigger"
+            | "editor.showCallHierarchy"
+            | "editor.showTypeHierarchy"
             | "expandSelection"
             | "shrinkSelection"
             | detached::MOVE

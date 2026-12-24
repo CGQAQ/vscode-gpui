@@ -452,6 +452,8 @@ export const probes = [
     'Verified the question before a website opens, trusted sites in a list and in their file, links of a trusted folder, another browser, a typed address and the log of the window.'],
   ['editor', 'MENU_KEY', 'smoke/menu_key.rs',
     'Verified the context menu by keyboard at the cursor, on files, open editors, changes, repositories, results, problems and trees of extensions.'],
+  ['editor', 'KEY_MENUS', 'smoke/key_menus.rs',
+    'Verified the menu keys in tests, results, debugger lists, the console, commits, extensions, terminals, cells, comparisons and separate windows, the keys of the tree of tests, and Refresh by Tab.'],
   ['languages', 'COLOR_PICKER', 'smoke/colors.rs',
     'Verified boxes before colors, the picker in a hover and at the cursor, formats, edits of extensions and the settings for colors.'],
   ['languages', 'SUGGESTIONS', 'smoke/suggestions.rs',

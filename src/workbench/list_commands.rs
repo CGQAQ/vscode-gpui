@@ -85,6 +85,7 @@ enum List {
     Tree(usize),
     /// A list in the Extensions view.
     Extensions(gallery::shelves::Shelf),
+    Tests,
 }
 
 /// A row, whatever it shows.
@@ -175,6 +176,8 @@ impl Workbench {
             Some(List::Crumbs)
         } else if let Some(shelf) = self.focused_shelf(w) {
             Some(List::Extensions(shelf))
+        } else if self.test_tree.focus.is_focused(w) && self.side_visible(Sidebar::Testing) {
+            Some(List::Tests)
         } else {
             self.focused_tree(w).map(List::Tree)
         }
@@ -251,6 +254,12 @@ impl Workbench {
                 let rows = self.shelf_ids(shelf);
                 (flat(rows.len()), self.selected_shelf_row(shelf))
             }
+            List::Tests => {
+                let items = self.testing.items.iter();
+                let lines =
+                    items.map(|item| line(item.depth, item.expandable.then_some(item.expanded)));
+                (lines.collect(), self.selected_test())
+            }
             List::Refactor => self.refactor.live.as_ref().map_or((vec![], None), |live| {
                 let lines = live.rows.iter();
                 let lines = lines.map(|row| line(live.depth(*row), live.is_open(*row)));
@@ -288,6 +297,7 @@ impl Workbench {
             List::Extensions(shelf) => self.gallery.shelves.scroll(shelf),
             List::Crumbs => &self.crumbs.list.as_ref()?.scroll,
             List::Tree(ix) => &self.trees[ix].1,
+            List::Tests => &self.test_tree.scroll,
         })
     }
 
@@ -322,6 +332,7 @@ impl Workbench {
                 }
             }
             List::Tree(ix) => self.go_in_tree(ix, row, false),
+            List::Tests => self.select_test(row),
         }
         if let Some(scroll) = self.scroll_of(list) {
             scroll.scroll_to_item(row, ScrollStrategy::Nearest);
@@ -330,7 +341,13 @@ impl Workbench {
 
     /// Close these rows from the last one up, so that the others keep their
     /// numbers.
-    fn close_lines(&mut self, list: List, lines: &[Line], rows: Range<usize>) {
+    fn close_lines(
+        &mut self,
+        list: List,
+        lines: &[Line],
+        rows: Range<usize>,
+        cx: &mut Context<Self>,
+    ) {
         for row in rows.rev().filter(|row| lines[*row].open == Some(true)) {
             match list {
                 List::Files => {
@@ -353,6 +370,10 @@ impl Workbench {
                     }
                 }
                 List::Crumbs => self.turn_crumb_row(row),
+                List::Tests => {
+                    let id = self.testing.items[row].id.clone();
+                    self.test_action("toggle", Some(&id), cx);
+                }
                 _ => {}
             }
         }
@@ -376,8 +397,13 @@ impl Workbench {
                 self.outline_command(outline::COLLAPSE, w, cx);
                 return true;
             }
-            List::Search | List::Problems | List::Comments | List::Crumbs | List::Refactor => {
-                self.close_lines(list, &lines, 0..lines.len());
+            List::Search
+            | List::Problems
+            | List::Comments
+            | List::Crumbs
+            | List::Refactor
+            | List::Tests => {
+                self.close_lines(list, &lines, 0..lines.len(), cx);
             }
         }
         if let Some(at) = at {
@@ -430,6 +456,7 @@ impl Workbench {
             List::Extensions(_) => self.shelves_key(&event, w, cx),
             List::Crumbs => self.crumb_list_key(&event, w, cx),
             List::Tree(_) => self.tree_key(&event, w, cx),
+            List::Tests => self.test_key(&event, w, cx),
             List::Timeline => {
                 self.timeline_key(&event, w, cx);
                 true
@@ -489,7 +516,7 @@ impl Workbench {
     fn open_line(&mut self, list: List, row: usize, w: &mut Window, cx: &mut Context<Self>) {
         let focus = w.focused(cx);
         match list {
-            List::Files | List::Editors | List::Search | List::Extensions(_) => {
+            List::Files | List::Editors | List::Search | List::Extensions(_) | List::Tests => {
                 self.press_in_list(list, "space", w, cx);
             }
             List::Outline => {
@@ -561,7 +588,7 @@ impl Workbench {
                 self.act_on_tree(ix, Some(at), "collapseDeep", json!({}));
             }
             (FOLD_BELOW, _) => {
-                self.close_lines(list, &lines, branch(&lines, at));
+                self.close_lines(list, &lines, branch(&lines, at), cx);
                 self.go_to_line(list, at);
             }
             _ => return false,
@@ -598,7 +625,7 @@ impl Workbench {
             return false;
         }
         if menu_key::opens(key) {
-            return self.show_row_menu(w, cx);
+            return self.show_own_menu(key, w, cx);
         }
         let Some(id) = shortcut(key, cx.platform_info().os) else {
             return false;

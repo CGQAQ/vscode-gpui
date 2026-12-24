@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.501.0
+
+**Shift+F10** and the Menu key open the menu in many more places: tests and their results, the lists of the debugger, the Debug Console, commits, extensions, the list of terminals, notebook cells and their text, comparisons and editors in windows of their own. In a terminal only the Menu key does this, because Shift+F10 belongs to the shell.
+
+The [tree of tests](docs/testing.md) works with the keyboard: arrow keys, Enter to run, Space to look at a test, Alt+Enter to go to it. A right click opens a menu to run, debug, cover or watch a test.
+
+**Tab** reaches the buttons at the top of views, such as **Refresh** in Explorer. A click on them leaves the keyboard where it was.
+
+**Go** › **Peek** in the menu bar has definitions, declarations, type definitions, implementations, references and both hierarchies.
+
+A notebook is no longer marked as changed after you undo everything. Renaming a symbol in several cells is one step to undo.
+
+Peeks, test messages and quick differences close each other, so only one is open below a line.
+
+Comments on ranges that end behind their line are shown up to the end of the line. Before, they did not appear.
+
 ## 0.500.0
 
 Extensions can show a notebook as a **REPL** (`asRepl`), as the Python extension does for its native REPL: the cells above are what ran, and the last cell is the box for the code that runs next.

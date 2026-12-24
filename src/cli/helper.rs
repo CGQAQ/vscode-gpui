@@ -292,7 +292,7 @@ pub(crate) fn scripts(folder: &Path) -> Result<[PathBuf; 2]> {
             let mode = std::fs::Permissions::from_mode(0o700);
             file.as_file().set_permissions(mode)?;
         }
-        file.persist(&path)?;
+        crate::long_path::persist(file, &path)?;
         Ok(path)
     };
     Ok([

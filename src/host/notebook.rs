@@ -102,6 +102,8 @@ pub struct Edit {
     pub revision: u64,
     pub before: Vec<u64>,
     pub dirty: bool,
+    /// Metadata changed, which undo does not bring back.
+    pub lasting: bool,
     pub splices: Vec<Splice>,
 }
 

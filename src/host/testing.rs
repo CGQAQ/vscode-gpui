@@ -135,6 +135,10 @@ pub struct Item {
     pub expandable: bool,
     pub expanded: bool,
     pub runnable: bool,
+    #[serde(default)]
+    pub debugs: bool,
+    #[serde(default)]
+    pub covers: bool,
     pub error: String,
     pub path: Option<PathBuf>,
     pub line: usize,

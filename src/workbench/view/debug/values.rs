@@ -105,8 +105,7 @@ impl Workbench {
             .flex_shrink_0()
             .cursor_pointer()
             .when(is_chosen, |s| {
-                s.chosen(colors)
-                    .child(in_view(&list.reveal, &self.debug.scroll))
+                s.chosen(colors).child(in_view(list, &self.debug.scroll))
             })
             .when(!is_chosen, |s| s.hover(|s| s.hovered(colors)))
             // Names line up, with an arrow before them or not.
@@ -132,7 +131,7 @@ impl Workbench {
                     if let Some(row) = rows.iter().find(|row| row.trail == menu) {
                         let menu = app.debug.value_menu(pane, row);
                         if !menu.is_empty() {
-                            menu.show(w.mouse_position(), w, cx);
+                            menu_key::show("value", menu, w.mouse_position(), w, cx);
                         }
                     }
                 }),

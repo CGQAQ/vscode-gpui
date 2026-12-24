@@ -279,6 +279,19 @@ fn tool(
         .child(icon(glyph, 16., theme::palette(cx).text))
         .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
 }
+impl Workbench {
+    /// A `tool` in the header of a view, which Tab reaches.
+    fn head_tool(
+        &self,
+        id: &'static str,
+        glyph: &[u8],
+        title: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.in_header(tool(id, glyph, title, cx), cx)
+    }
+}
+
 fn label(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(11.))
@@ -499,6 +512,7 @@ impl Workbench {
     fn sidebar_actions(&self, side: Sidebar, place: Side, cx: &mut Context<Self>) -> Div {
         let has_folder = !self.workspace.project.is_empty();
         let colors = theme::palette(cx);
+        let tool = |id, glyph: &[u8], title, cx: &mut _| self.head_tool(id, glyph, title, cx);
         row()
             .gap(px(2.))
             .flex_shrink_0()
@@ -541,7 +555,7 @@ impl Workbench {
                     ))
                 });
                 let s = s.when(self.testing.watching || self.testing.can_watch, |s| {
-                    s.child(self.continuous_control(cx))
+                    s.child(self.in_header(self.continuous_control(cx), cx))
                 });
                 if self.testing.running {
                     s.child(tool(
@@ -593,15 +607,14 @@ impl Workbench {
                     _ => false,
                 },
                 |s| {
-                    s.child(
-                        tool_button(("refresh", place as usize), "Refresh", cx)
-                            .child(icon(
-                                self.product_icons.get("refresh", icons::REFRESH),
-                                16.,
-                                colors.text,
-                            ))
-                            .on_click(cx.listener(move |app, _, _, cx| app.refresh_side(side, cx))),
-                    )
+                    let refresh = tool_button(("refresh", place as usize), "Refresh", cx)
+                        .child(icon(
+                            self.product_icons.get("refresh", icons::REFRESH),
+                            16.,
+                            colors.text,
+                        ))
+                        .on_click(cx.listener(move |app, _, _, cx| app.refresh_side(side, cx)));
+                    s.child(self.in_header(refresh, cx))
                 },
             )
             .when(side == Sidebar::Explorer && has_folder, |s| {
@@ -613,17 +626,16 @@ impl Workbench {
                 ))
             })
             .when(side == Sidebar::Explorer, |s| {
-                s.child(
-                    tool_button("explorer-more", "Views and More Actions…", cx)
-                        .child(icon(
-                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                            16.,
-                            colors.text,
-                        ))
-                        .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
-                            app.sections_menu(event.position(), w, cx)
-                        })),
-                )
+                let more = tool_button("explorer-more", "Views and More Actions…", cx)
+                    .child(icon(
+                        self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                        16.,
+                        colors.text,
+                    ))
+                    .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
+                        app.sections_menu(event.position(), w, cx)
+                    }));
+                s.child(self.in_header(more, cx))
             })
             .when(
                 matches!(side, Sidebar::Debug | Sidebar::Testing | Sidebar::Search),
@@ -2708,6 +2720,7 @@ impl Render for Workbench {
                     app.toggle_test_filter(term.0, w, cx)
                 }),
             )
+            .on_action(cx.listener(Self::run_test_choice))
             .on_action(cx.listener(Self::run_timeline_menu))
             .on_action(cx.listener(Self::run_history_menu))
             .on_action(cx.listener(Self::open_commit))

@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.500.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.501.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.501** · [Context menus open with the keyboard](docs/window.md) in many more places, and so does the tree of tests.
 - [x] **0.500** · [Notebooks that work like a REPL](docs/notebooks.md), as the Python extension shows its own.
 - [x] **0.499** · [Browser tabs find text and keep the size of a site](docs/browser.md), and ask before a page uses your camera or saves a file.
 - [x] **0.498** · [Start debugging with one click](docs/debugging.md), and see the scripts that a program has loaded.

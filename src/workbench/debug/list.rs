@@ -1,7 +1,7 @@
 //! The list of all breakpoints in Run and Debug: the chosen row, its keys and
 //! its commands.
 use super::*;
-use gpui::{FocusHandle, KeyDownEvent, OperatingSystem};
+use gpui::{Bounds, FocusHandle, KeyDownEvent, OperatingSystem, Pixels};
 use std::cell::Cell;
 
 const SWITCH: &str = "debug.toggleBreakpoint";
@@ -54,6 +54,8 @@ pub(in crate::workbench) struct List<T> {
     pub chosen: Option<T>,
     /// Bring the chosen row into view when it is drawn next.
     pub reveal: Rc<Cell<bool>>,
+    /// Where the chosen row was drawn.
+    pub place: Rc<Cell<Option<Bounds<Pixels>>>>,
 }
 
 impl<T> Default for List<T> {
@@ -62,6 +64,7 @@ impl<T> Default for List<T> {
             focus: None,
             chosen: None,
             reveal: Rc::default(),
+            place: Rc::default(),
         }
     }
 }

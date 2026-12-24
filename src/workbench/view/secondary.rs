@@ -248,7 +248,7 @@ impl Workbench {
         let button = tool_button(("move-view", from as usize), label, cx)
             .child(icon(self.product_icons.get(role, glyph), 16., colors.text))
             .on_click(cx.listener(move |app, _, w, cx| app.move_container(&id, to, w, cx)));
-        Some(button)
+        Some(self.in_header(button, cx))
     }
 
     /// The buttons that a view and its extension have.
@@ -260,11 +260,13 @@ impl Workbench {
             let tree = &self.trees[ix].0;
             let button = |action: &'static str, label: &'static str, glyph: &'static [u8], role| {
                 let tree_id = tree.id.clone();
-                tool_button(SharedString::from(format!("{action}-{tree_id}")), label, cx)
+                let id = SharedString::from(format!("{action}-{tree_id}"));
+                let button = tool_button(id, label, cx)
                     .child(icon(self.product_icons.get(role, glyph), 16., colors.text))
                     .on_click(cx.listener(move |app, _, _, _| {
                         app.send(json!({"type":"treeAction","action":action,"id":tree_id}));
-                    }))
+                    }));
+                self.in_header(button, cx)
             };
             let refresh = (!tree_row::has_button(tree, "refresh"))
                 .then(|| button("refresh", "Refresh", icons::REFRESH, "refresh"));
@@ -296,41 +298,33 @@ impl Workbench {
                 };
                 visible += 1;
                 let id = action.id.clone();
-                actions = actions.child(
-                    tool_button(
-                        SharedString::from(format!("view-action-{}-{id}", view.view_id)),
-                        action.title.clone(),
-                        cx,
-                    )
+                let name = SharedString::from(format!("view-action-{}-{id}", view.view_id));
+                let button = tool_button(name, action.title.clone(), cx)
                     .child(icon(
                         self.product_icons
                             .get(action.icon_id.as_deref().unwrap_or_default(), svg),
                         16.,
                         colors.text,
                     ))
-                    .on_click(cx.listener(move |app, _, _, _| app.execute(&id))),
-                );
+                    .on_click(cx.listener(move |app, _, _, _| app.execute(&id)));
+                actions = actions.child(self.in_header(button, cx));
             }
             if !overflow.is_empty() {
-                actions = actions.child(
-                    tool_button(
-                        SharedString::from(format!("more-actions-{}", view.view_id)),
-                        "More Actions",
-                        cx,
-                    )
+                let name = SharedString::from(format!("more-actions-{}", view.view_id));
+                let button = tool_button(name, "More Actions", cx)
                     .child(icon(
                         self.product_icons.get("ellipsis", icons::ELLIPSIS),
                         16.,
                         colors.text,
                     ))
-                    .on_click(move |_, w, cx| {
+                    .on_click(cx.listener(move |app, _, w, cx| {
                         let mut menu = NativeMenu::new();
                         for (title, id) in &overflow {
                             menu = menu.menu(title.clone(), Box::new(ViewAction(id.clone())));
                         }
-                        menu.show(w.mouse_position(), w, cx);
-                    }),
-                );
+                        app.open_menu("view", menu, w, cx);
+                    }));
+                actions = actions.child(self.in_header(button, cx));
             }
         }
         actions

@@ -29,6 +29,8 @@ pub(in crate::workbench) struct Stack {
 
 pub(in crate::workbench) struct Focus {
     pub head: FocusHandle,
+    /// Around the buttons of the header, which show while one has the keyboard.
+    pub tools: FocusHandle,
     pub body: FocusHandle,
 }
 
@@ -76,6 +78,7 @@ impl Panes {
     pub(super) fn add(&mut self, view: &str, cx: &App) {
         self.focus.entry(view.to_owned()).or_insert_with(|| Focus {
             head: cx.focus_handle().tab_stop(true),
+            tools: cx.focus_handle(),
             body: cx.focus_handle().tab_stop(true),
         });
     }
@@ -826,7 +829,8 @@ impl Workbench {
                 {
                     return true;
                 }
-                focus.head.contains_focused(w, cx) || focus.body.contains_focused(w, cx)
+                let parts = [&focus.head, &focus.tools, &focus.body];
+                parts.iter().any(|part| part.contains_focused(w, cx))
             })
             .map(|(id, _)| id.clone());
         if let Some(id) = &focused {

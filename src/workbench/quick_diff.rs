@@ -543,6 +543,7 @@ impl Workbench {
             cx,
         );
         self.close_peek(w, cx);
+        self.close_test_peek_in(ix, w, cx);
         self.quick_diff = Some(QuickDiff {
             tab: id,
             path,

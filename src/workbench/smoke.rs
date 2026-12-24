@@ -687,6 +687,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = menu_key_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_KEY_MENUS_PROBE").is_some() {
+        let launch = key_menus_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1992,6 +1996,8 @@ mod images_probe;
 mod inset_probe;
 #[path = "smoke/jupyter.rs"]
 mod jupyter_probe;
+#[path = "smoke/key_menus.rs"]
+mod key_menus_probe;
 #[path = "smoke/languages.rs"]
 mod languages_probe;
 #[path = "smoke/launcher.rs"]
@@ -2605,6 +2611,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_MENU_KEY_PROBE").is_some() {
         menu_key_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_KEY_MENUS_PROBE").is_some() {
+        key_menus_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_RECOMMENDATIONS_PROBE").is_some() {

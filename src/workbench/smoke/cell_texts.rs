@@ -193,6 +193,16 @@ pub(super) async fn exercise(
     });
     wait_for!(|app: &Workbench, _: &App| hints(app, 1) == 1 && hints(app, 3) == 1);
     draw(cx, "cells-renamed");
+    // One step takes the name back everywhere, and then nothing is left to save.
+    let changed = |app: &Workbench| app.tabs[app.notebook_index(&path).unwrap()].dirty();
+    let named = |app: &Workbench, name: &str| {
+        text(app, 1).starts_with(&format!("let {name}\nuse {name}\n"))
+            && text(app, 3) == format!("use {name}\nlet two")
+    };
+    key(cx, "cmd-z");
+    wait_for!(|app: &Workbench, _: &App| named(app, "one") && changed(app));
+    run(cx, "redo");
+    wait_for!(|app: &Workbench, _: &App| named(app, "sum") && changed(app));
 
     // A name in tags that changes in both places while typing.
     place(cx, 4, 0, 2);

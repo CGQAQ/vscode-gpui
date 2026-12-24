@@ -28,6 +28,16 @@ function checked(positions, range) {
   } catch { return; }
 }
 
+// Extensions often name a whole line with a column that is much too large. An
+// editor then takes the end of the line, and the last line for one after it.
+function inside(positions, range) {
+  if (!valid(range)) return;
+  const last = positions.textLength.lineCount;
+  const end = line => positions.getLineLength(line + 1);
+  const place = (line, column) => line > last ? [last, end(last)] : [line, Math.min(column, end(line))];
+  return checked(positions, [...place(range[0], range[1]), ...place(range[2], range[3])]);
+}
+
 function localPath(uri) {
   if (uri.scheme === 'file' && !uri.authority && !uri.query && !uri.fragment && uri.path.startsWith('/')) return uri.fsPath;
 }
@@ -125,7 +135,7 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
       if (!live()) return;
       const ranges = [];
       for (const range of result?.ranges?.slice(0, 4096) ?? []) {
-        const value = checked(target.positions ??= new EditPositions(target.text), tuple(range));
+        const value = inside(target.positions ??= new EditPositions(target.text), tuple(range));
         if (value) ranges.push(value);
       }
       assignRanges(owner, ranges, !!result?.fileComments);
@@ -194,7 +204,7 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
     const id = await editors.$tryShowTextDocument(uri, { preserveFocus });
     if (!live() || !id) return;
     const doc = docs.editorDocument(id);
-    const range = thread.range && doc && checked(new EditPositions(doc.text), tuple(thread.range));
+    const range = thread.range && doc && inside(new EditPositions(doc.text), tuple(thread.range));
     if (range) {
       editors.$trySetSelections(id, [{
         selectionStartLineNumber: range.startLineNumber, selectionStartColumn: range.startColumn,

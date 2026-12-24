@@ -232,7 +232,8 @@ impl Workbench {
                     .map(|s| self.carried_view(s, view, cx)),
             )
             .when(open && self.pane_tools(view), |s| {
-                s.child(self.view_actions(view, cx))
+                let tools = div().flex_shrink_0().child(self.view_actions(view, cx));
+                s.child(tools.when_some(focus, |s, focus| s.track_focus(&focus.tools)))
             })
             .on_mouse_down(
                 MouseButton::Right,
@@ -496,7 +497,7 @@ impl Workbench {
         if stack.views.len() > 1 {
             let stack = stack.clone();
             let id = SharedString::from(format!("views-{}", stack.id));
-            let more = tool_button(id.clone(), "Views and More Actions…", cx)
+            let more = tool_button(id, "Views and More Actions…", cx)
                 .child(icon(
                     self.product_icons.get("ellipsis", icons::ELLIPSIS),
                     16.,
@@ -504,9 +505,8 @@ impl Workbench {
                 ))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     app.stack_menu(&stack, None).show(event.position(), w, cx);
-                }))
-                .capture_any_mouse_down(|_, w, _| w.prevent_default());
-            actions = actions.child(self.reachable(id, more, cx));
+                }));
+            actions = actions.child(self.in_header(more, cx));
         }
         actions
     }

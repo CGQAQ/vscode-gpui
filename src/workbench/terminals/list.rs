@@ -144,6 +144,22 @@ fn button(name: &'static str, tip: &'static str, id: Id, colors: Palette) -> Sta
         .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
 }
 
+impl Terminals {
+    /// The list, how many rows it has, and the one that a key is about.
+    pub(in crate::workbench) fn focused_row(
+        &self,
+        w: &Window,
+    ) -> Option<(UniformListScrollHandle, usize, Option<usize>)> {
+        if !self.list.focus.is_focused(w) {
+            return None;
+        }
+        let ids: Vec<_> = self.layout.ids().collect();
+        let at = self.list.at.or(self.layout.selected);
+        let at = at.and_then(|id| ids.iter().position(|other| *other == id));
+        Some((self.list.scroll.clone(), ids.len(), at))
+    }
+}
+
 impl Workbench {
     fn tab_setting(&self, name: &str) -> &Value {
         self.terminal_setting(&format!("tabs.{name}"))
@@ -635,7 +651,8 @@ impl Workbench {
                     app.terminals.list.at = Some(id);
                     w.focus(&app.terminals.list.focus, cx);
                     cx.notify();
-                    app.terminal_tab_menu(id).show(event.position, w, cx);
+                    let menu = app.terminal_tab_menu(id);
+                    menu_key::show("terminal-tab", menu, event.position, w, cx);
                 }),
             )
     }

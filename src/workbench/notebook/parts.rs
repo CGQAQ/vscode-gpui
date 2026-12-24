@@ -2,7 +2,7 @@
 //! Markdown, and lines in place of parts that are collapsed or folded.
 use super::*;
 use crate::workbench::{browsers::web_link, view::tool_button};
-use gpui::{ClickEvent, Div, ElementId, MouseButton, Stateful, div, px, rgb};
+use gpui::{ClickEvent, Div, ElementId, MouseButton, Pixels, Point, Stateful, div, point, px, rgb};
 use gpui_kit::component::{native_menu::NativeMenu, text::TextView, tooltip::Tooltip};
 use options::Options;
 
@@ -196,20 +196,75 @@ pub(super) fn selects(
         cx.listener(move |app, _, w, cx| {
             cx.stop_propagation();
             app.pick_cell(handle, w, cx);
+            app.show_cell_menu(handle, w.mouse_position(), w, cx);
+        }),
+    )
+}
+
+impl Workbench {
+    fn show_cell_menu(
+        &self,
+        handle: u64,
+        at: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return;
+        };
+        let Some(cell) = book.cells.iter().find(|cell| cell.handle == handle) else {
+            return;
+        };
+        let several = book.selection.indices().len() > 1;
+        let mut list = choices(cell, several, self.has_copied_cells());
+        if book.is_interactive() {
+            interactive::keep_allowed(&mut list);
+        }
+        let menu = menu(&list);
+        menu_key::show("cell", menu, at, w, cx);
+    }
+
+    /// The menu of the selected cell, if the cells have the keyboard.
+    pub(in crate::workbench) fn cell_menu_key(
+        &mut self,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return false;
+        };
+        if !book.list.as_ref().is_some_and(|list| list.is_focused(w)) {
+            return false;
+        }
+        let index = book.selection.focus;
+        let Some(handle) = book.cells.get(index).map(|cell| cell.handle) else {
+            return true;
+        };
+        if book.top_of(index).is_none() {
+            book.scroll.scroll_to_item(index);
+        }
+        Self::once_drawn(w, cx, move |app, w, cx| {
             let Some(Tab::Notebook(book)) = app.tabs.get(app.active) else {
                 return;
             };
-            let Some(cell) = book.cells.iter().find(|cell| cell.handle == handle) else {
-                return;
-            };
-            let several = book.selection.indices().len() > 1;
-            let mut list = choices(cell, several, app.has_copied_cells());
-            if book.is_interactive() {
-                interactive::keep_allowed(&mut list);
+            if let Some(at) = book.top_of(index) {
+                app.show_cell_menu(handle, at, w, cx);
             }
-            menu(&list).show(w.mouse_position(), w, cx);
-        }),
-    )
+        });
+        true
+    }
+}
+
+impl Notebook {
+    /// A place in the first line of a cell that is in sight.
+    fn top_of(&self, index: usize) -> Option<Point<Pixels>> {
+        let view = self.scroll.bounds();
+        let cell = self.scroll.bounds_for_item(index)?;
+        let (top, bottom) = (cell.top() + self.scroll.offset().y, view.bottom() - px(8.));
+        let y = (top + px(30.)).max(view.top() + px(8.));
+        let is_seen = top < bottom && top + cell.size.height > view.top();
+        is_seen.then(|| point(cell.left() + px(24.), y.min(bottom)))
+    }
 }
 
 /// Buttons that insert a cell, which appear under the mouse.

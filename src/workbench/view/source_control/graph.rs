@@ -371,7 +371,7 @@ impl Workbench {
                         .on_click(|_, w, cx| w.dispatch_action(Box::new(Cmd(graph::NAMES)), cx)),
                 )
                 .when(state.has_head(), |s| {
-                    s.child(tool(
+                    s.child(self.head_tool(
                         graph::CURRENT,
                         self.product_icons.get("target", icons::target()),
                         "Go to Current History Item",
@@ -380,14 +380,14 @@ impl Workbench {
                 })
             })
             .when(open, |s| {
-                s.child(tool(
+                s.child(self.head_tool(
                     graph::REFRESH,
                     self.product_icons.get("refresh", icons::REFRESH),
                     "Refresh",
                     cx,
                 ))
-                .child(
-                    tool_button("graph-more", "Views and More Actions…", cx)
+                .child({
+                    let more = tool_button("graph-more", "Views and More Actions…", cx)
                         .child(icon(
                             self.product_icons.get("ellipsis", icons::ELLIPSIS),
                             16.,
@@ -395,12 +395,13 @@ impl Workbench {
                         ))
                         .on_click(cx.listener(|app, _, w, cx| {
                             let tree = app.graph.is_tree();
-                            NativeMenu::new()
+                            let menu = NativeMenu::new()
                                 .menu_with_check("View as List", !tree, Box::new(Cmd(graph::LIST)))
-                                .menu_with_check("View as Tree", tree, Box::new(Cmd(graph::TREE)))
-                                .show(w.mouse_position(), w, cx);
-                        })),
-                )
+                                .menu_with_check("View as Tree", tree, Box::new(Cmd(graph::TREE)));
+                            app.open_menu("graph", menu, w, cx);
+                        }));
+                    self.in_header(more, cx)
+                })
                 .child(edge)
             })
     }
@@ -463,7 +464,7 @@ impl Workbench {
                         if commit {
                             let menu =
                                 NativeMenu::new().menu("Open Changes", Box::new(Cmd(graph::VIEW)));
-                            match real {
+                            let menu = match real {
                                 true => (menu.separator())
                                     .menu("Copy Commit ID", Box::new(Cmd(graph::COPY_ID)))
                                     .menu(
@@ -471,8 +472,8 @@ impl Workbench {
                                         Box::new(Cmd(graph::COPY_MESSAGE)),
                                     ),
                                 false => menu,
-                            }
-                            .show(event.position, w, cx);
+                            };
+                            menu_key::show("commit", menu, event.position, w, cx);
                         }
                     }),
                 ),

@@ -345,6 +345,11 @@ impl EditorWindow {
                 });
             }
             id if lookups::handles(id) => self.look_up(id, w, cx),
+            menu_key::SHOW => {
+                if let Some(input) = &self.input {
+                    menu_key::show_in_window(input, w, cx);
+                }
+            }
             tab_focus::TOGGLE => {
                 let _ = (self.owner).update(cx, |app, cx| app.toggle_tab_focus(cx));
             }

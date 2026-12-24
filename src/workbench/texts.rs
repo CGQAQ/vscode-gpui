@@ -21,6 +21,7 @@ pub(super) fn key_of(uri: &lsp_types::Uri) -> Option<PathBuf> {
 /// The commands of the language of a text, whose keys also work in cells.
 pub(crate) fn in_every_text(id: &str) -> bool {
     id == linked_editing::START
+        || id == menu_key::SHOW
         || code_actions::handles(id)
         || line_commands::is_command(id)
         || multi_cursor::is_command(id)

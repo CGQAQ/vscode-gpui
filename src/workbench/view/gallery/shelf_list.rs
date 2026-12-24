@@ -212,7 +212,13 @@ impl Workbench {
                     .on_click(cx.listener(move |app, _, w, cx| app.toggle_shelf(shelf, w, cx)))
                     .on_drag(ShelfDrag(shelf), |drag, _, _, cx| cx.new(|_| drag.clone())),
             )
-            .children(self.shelf_tools(shelf, count, cx))
+            .children({
+                let tools = self.shelf_tools(shelf, count, cx).into_iter().enumerate();
+                let id = shelf.id();
+                let tools =
+                    tools.map(|(ix, tool)| self.in_header_as(format!("{id}-tool-{ix}"), tool, cx));
+                tools.collect::<Vec<_>>()
+            })
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
@@ -458,7 +464,7 @@ impl Workbench {
 
     /// The "…" button above the view.
     pub(in crate::workbench) fn extensions_more(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        tool_button("extensions-more", "Views and More Actions…", cx)
+        let more = tool_button("extensions-more", "Views and More Actions…", cx)
             .child(icon(
                 self.product_icons.get("ellipsis", icons::ELLIPSIS),
                 16.,
@@ -466,7 +472,8 @@ impl Workbench {
             ))
             .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                 app.extensions_menu(event.position(), w, cx)
-            }))
+            }));
+        self.in_header(more, cx)
     }
 }
 

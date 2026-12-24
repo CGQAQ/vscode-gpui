@@ -56,23 +56,22 @@ impl Workbench {
             .section_header(section, None, &state.focus, Some(rows), cx)
             .when(self.section_tools(section), |s| {
                 s.when(state.book().is_some(), |s| {
-                    s.child(
-                        tool_button("outline-filter", "Filter Entries", cx)
-                            .child(icon(
-                                self.product_icons.get("filter", icons::filter()),
-                                16.,
-                                theme::palette(cx).text,
-                            ))
-                            .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
-                                app.outline_filter_menu(event.position(), w, cx)
-                            })),
-                    )
+                    let filter = tool_button("outline-filter", "Filter Entries", cx).child(icon(
+                        self.product_icons.get("filter", icons::filter()),
+                        16.,
+                        theme::palette(cx).text,
+                    ));
+                    s.child(self.in_header(filter, cx).on_click(cx.listener(
+                        |app, event: &gpui::ClickEvent, w, cx| {
+                            app.outline_filter_menu(event.position(), w, cx)
+                        },
+                    )))
                 })
                 .when(ready && !state.tree.is_empty(), |s| {
-                    s.child(tool(command, glyph, tip, cx))
+                    s.child(self.head_tool(command, glyph, tip, cx))
                 })
-                .child(
-                    tool_button("outline-more", "Views and More Actions…", cx)
+                .child({
+                    let more = tool_button("outline-more", "Views and More Actions…", cx)
                         .child(icon(
                             self.product_icons.get("ellipsis", icons::ELLIPSIS),
                             16.,
@@ -80,8 +79,9 @@ impl Workbench {
                         ))
                         .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                             app.outline_menu(event.position(), w, cx)
-                        })),
-                )
+                        }));
+                    self.in_header(more, cx)
+                })
             });
         let body = open.then(|| self.outline_body(cx));
         let fill = self.section_fills(section);

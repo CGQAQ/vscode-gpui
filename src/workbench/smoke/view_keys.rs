@@ -146,7 +146,14 @@ pub(super) async fn exercise(
     assert_eq!(head(cx).as_deref(), Some("wide.right"));
     let (_, below) = menu(cx, "shift-f10", "wide.right");
     assert!(below > top);
-    press(cx, "tab");
+    // The buttons of the header come before the content.
+    for _ in 0..5 {
+        press(cx, "tab");
+        if within(cx, "wide.right") {
+            break;
+        }
+        assert!(!reached(cx, FILL));
+    }
     assert!(within(cx, "wide.right") && !reached(cx, FILL));
     press(cx, "tab");
     assert!(reached(cx, FILL));
@@ -161,7 +168,12 @@ pub(super) async fn exercise(
     draw(cx, "view-keys-filled");
 
     // The arrow keys go from header to header.
-    press(cx, "shift-tab");
+    for _ in 0..5 {
+        press(cx, "shift-tab");
+        if head(cx).is_some() {
+            break;
+        }
+    }
     assert_eq!(head(cx).as_deref(), Some("wide.right"));
     press(cx, "up");
     assert_eq!(head(cx).as_deref(), Some("wide.left"));

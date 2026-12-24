@@ -619,14 +619,19 @@ impl Workbench {
         let color = theme::palette(cx).text;
         let button = |id: &'static str, title: &'static str, name, glyph, on: bool| {
             let glyph = self.product_icons.get(name, glyph);
-            tool_button(id, title, cx)
+            let button = tool_button(id, title, cx)
                 .when(!on, |s| s.opacity(0.4))
                 .child(icon(glyph, 16., color))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     if on {
                         app.command(&Cmd(id), w, cx);
                     }
-                }))
+                }));
+            // One that does nothing now is only there to be seen.
+            match on {
+                true => self.in_header(button, cx),
+                false => button,
+            }
         };
         let results = !self.search.matches.is_empty();
         let asked = self.found.asked.is_some();

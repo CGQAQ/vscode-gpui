@@ -597,7 +597,7 @@ impl Workbench {
                         };
                         native = native.menu(act.title(past), Box::new(action));
                     }
-                    native.show(w.mouse_position(), w, cx);
+                    menu_key::show("result", native, w.mouse_position(), w, cx);
                 })
                 .on_click(cx.listener({
                     let key = row.key.clone();

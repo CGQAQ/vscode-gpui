@@ -71,6 +71,6 @@ impl Workbench {
                     menu.show(event.position(), w, cx);
                 }
             }));
-        Some(button)
+        Some(self.in_header(button, cx))
     }
 }

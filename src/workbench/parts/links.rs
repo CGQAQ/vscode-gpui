@@ -1,6 +1,6 @@
 //! Buttons and links that Tab reaches, and where their menus open.
 use super::*;
-use gpui::{Div, Pixels, Point, ScrollHandle, Stateful};
+use gpui::{Div, InteractiveElement, Pixels, Point, ScrollHandle, Stateful};
 use gpui_kit::component::native_menu::NativeMenu;
 use std::{
     cell::{Cell, RefCell},
@@ -98,6 +98,29 @@ impl Workbench {
                 .child(bar::outline(color).inset(gpui::px(-3.)))
                 .child(self.parts.links.mark())
         })
+    }
+
+    /// A button in the header of a view. A click leaves the keyboard where it
+    /// is, as in Code OSS.
+    pub(in crate::workbench) fn in_header(
+        &self,
+        mut item: Stateful<Div>,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let id = item.interactivity().element_id.as_ref();
+        let id = id.map_or_else(String::new, |id| format!("header-{id}"));
+        self.in_header_as(id, item, cx)
+    }
+
+    /// The same for one whose own id is not the only one like it.
+    pub(in crate::workbench) fn in_header_as(
+        &self,
+        id: impl Into<SharedString>,
+        item: Stateful<Div>,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let item = item.capture_any_mouse_down(|_, w, _| w.prevent_default());
+        self.reachable(id, item, cx)
     }
 
     /// Whether a link has the keyboard. It may be longer than one row.

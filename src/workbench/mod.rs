@@ -184,6 +184,7 @@ mod tasks;
 mod terminals;
 mod test_filter;
 mod test_results;
+mod test_tree;
 mod texts;
 mod timeline;
 mod tracked;
@@ -6114,6 +6115,7 @@ pub struct Workbench {
     refactor: refactor::Refactor,
     results: test_results::Results,
     test_filter: test_filter::Filter,
+    test_tree: test_tree::Tree,
     status: Vec<StatusItem>,
     language_status: view::language_status::LanguageStatus,
     output: VecDeque<String>,
@@ -6383,6 +6385,7 @@ impl Workbench {
             refactor: refactor::Refactor::new(cx),
             results: test_results::Results::new(cx),
             test_filter: test_filter::Filter::new(window, cx),
+            test_tree: test_tree::Tree::new(cx),
             status: Default::default(),
             language_status: view::language_status::LanguageStatus::load(),
             output: Default::default(),

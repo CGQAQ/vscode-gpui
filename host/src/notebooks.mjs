@@ -380,7 +380,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   async function register({ uri, path, serializer, viewType, data, saved, cell, copy, dirty = false, input, scratch, name }) {
     const book = {
       id: randomUUID(), uri, path, serializer, viewType, saved, renderers: new Map(), retired: new Map(), looks: new Map(), picks: new Map(),
-      versionId: 1, revision: 0, cellRevision: 0, dirty, metadata: data.metadata, nextHandle: data.cells.length,
+      versionId: 1, revision: 0, cellRevision: 0, dirty, lasting: dirty, metadata: data.metadata, nextHandle: data.cells.length,
       cells: data.cells.map((cell, handle) => ({ ...cell, handle, version: 1 })), input, name,
     };
     if (scratch) makeScratch(book);
@@ -552,17 +552,23 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       }
       await persist(book, bytes);
       if (book.versionId === versionId) {
-        book.dirty = false;
-        await documents.$acceptDirtyStateChanged(book.uri, false);
+        await cleaned(book);
       }
       await documents.$acceptModelSaved(book.uri);
       return { clean: !book.dirty, revision };
     } finally { book.saving = false; menusChanged(); }
   }
 
-  async function changeModel(book, rawEvents, dirty = true) {
+  function cleaned(book) {
+    book.dirty = book.lasting = false;
+    return documents.$acceptDirtyStateChanged(book.uri, false);
+  }
+
+  // Undo in the workbench does not bring back outputs, so they are lasting.
+  async function changeModel(book, rawEvents, dirty = true, lasting = false) {
     book.dirty ||= dirty;
     interactive.changed(book);
+    book.lasting ||= dirty && lasting;
     await documents.$acceptModelChanged(book.uri,
       new Envelope({ rawEvents, versionId: ++book.versionId }), book.dirty);
   }
@@ -669,7 +675,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       rawEvents.push({ kind: Change.Output, index: book.cells.indexOf(target), outputs: target.outputs });
     }
     const dirty = !book.serializer.options.transientOutputs;
-    if (rawEvents.length) changeModel(book, rawEvents, dirty).catch(report);
+    if (rawEvents.length) changeModel(book, rawEvents, dirty, true).catch(report);
     executionMenusChanged();
     const updated = new Set([...changed, cell]);
     for (const target of updated) status.update(book, target);
@@ -876,6 +882,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
           return acceptSelections(book, Array.isArray(event.selections)
             ? selection(book, event.selections) : single(book, event.index ?? 0));
         case 'text': return (event.handle === book.input?.handle ? interactive.edit : edit)(book, event);
+        case 'clean': return !book.lasting && !book.saving && book.revision === event.revision && cleaned(book);
         case 'selectKernel': return dispatch(runtime.select(book));
         case 'variables': return dispatch(runtime.variables(book));
         case 'interrupt': return dispatch(runtime.interrupt(book));

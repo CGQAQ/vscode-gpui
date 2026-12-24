@@ -9,12 +9,12 @@ mod values;
 use super::*;
 use crate::workbench::debug::{
     DataEdit, DataField, FunctionEdit, FunctionField, Toolbar, data_menu,
-    disassembly::OPEN as OPEN_DISASSEMBLY, function_menu, session_menu, stack::StackRow,
-    values::Pane,
+    disassembly::OPEN as OPEN_DISASSEMBLY, function_menu, list::List, session_menu,
+    stack::StackRow, values::Pane,
 };
 use gpui::{ScrollHandle, canvas};
 use gpui_kit::component::native_menu::NativeMenu;
-use std::{cell::Cell, rc::Rc, sync::LazyLock};
+use std::{rc::Rc, sync::LazyLock};
 static GRIP: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb04}').unwrap());
 static DATA: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eaa9}').unwrap());
 static RESTART_FRAME: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb90}').unwrap());
@@ -70,20 +70,25 @@ fn section(
         .child(title)
 }
 
-/// In the chosen row of a list: scrolls it into view once after a key.
-fn in_view(reveal: &Rc<Cell<bool>>, scroll: &ScrollHandle) -> impl IntoElement {
-    let (reveal, scroll) = (reveal.clone(), scroll.clone());
+/// In the chosen row of a list: scrolls it into view once after a key, and
+/// notes where it is.
+fn in_view<T>(list: &List<T>, scroll: &ScrollHandle) -> impl IntoElement + use<T> {
+    let (reveal, place) = (list.reveal.clone(), list.place.clone());
+    let scroll = scroll.clone();
     canvas(
-        move |bounds, w, _| {
+        move |mut bounds, w, _| {
             let view = scroll.bounds();
             let above = view.top() - bounds.top();
             let below = bounds.bottom() - view.bottom();
             if reveal.take() && (above > px(0.) || below > px(0.)) {
+                let by = if above > px(0.) { above } else { -below };
                 let mut offset = scroll.offset();
-                offset.y += if above > px(0.) { above } else { -below };
+                offset.y += by;
                 scroll.set_offset(offset);
+                bounds.origin.y += by;
                 w.request_animation_frame();
             }
+            place.set(Some(bounds));
         },
         |_, (), _, _| {},
     )
@@ -91,21 +96,25 @@ fn in_view(reveal: &Rc<Cell<bool>>, scroll: &ScrollHandle) -> impl IntoElement {
     .inset_0()
 }
 
-/// A button in the header of a section.
-fn header_button(
-    id: &'static str,
-    title: &'static str,
-    glyph: &[u8],
-    cx: &mut Context<Workbench>,
-) -> Stateful<Div> {
-    let colors = theme::palette(cx);
-    tool_button(id, title, cx)
-        .size(px(19.))
-        .child(icon(glyph, 14., colors.sidebar_text))
-        .on_click(cx.listener(move |app, _, w, cx| {
-            cx.stop_propagation();
-            app.command(&Cmd(id), w, cx);
-        }))
+impl Workbench {
+    /// A button in the header of a section.
+    fn header_button(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        glyph: &[u8],
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let button = tool_button(id, title, cx)
+            .size(px(19.))
+            .child(icon(glyph, 14., colors.sidebar_text))
+            .on_click(cx.listener(move |app, _, w, cx| {
+                cx.stop_propagation();
+                app.command(&Cmd(id), w, cx);
+            }));
+        self.in_header(button, cx)
+    }
 }
 
 fn control(
@@ -182,7 +191,7 @@ impl Workbench {
             .when(is_chosen, |s| {
                 s.bg(rgb(colors.hover))
                     .outlined(colors)
-                    .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
+                    .child(in_view(&self.debug.stack, &self.debug.scroll))
             })
             .when(self.debug.ends_threads, |s| {
                 s.on_mouse_down(
@@ -191,8 +200,9 @@ impl Workbench {
                         cx.stop_propagation();
                         app.choose_stack_row(StackRow::Thread(id), w, cx);
                         let menu = NativeMenu::new();
-                        menu.menu("Terminate Thread", Box::new(Cmd("debug.terminateThread")))
-                            .show(event.position, w, cx);
+                        let menu =
+                            menu.menu("Terminate Thread", Box::new(Cmd("debug.terminateThread")));
+                        menu_key::show("thread", menu, event.position, w, cx);
                     }),
                 )
             })
@@ -285,7 +295,7 @@ impl Workbench {
                     .pl(px(indent))
                     .when(is_chosen, |s| {
                         s.when(!is_selected, |s| s.bg(rgb(colors.hover)).outlined(colors))
-                            .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
+                            .child(in_view(&self.debug.stack, &self.debug.scroll))
                     })
                     .child(div().truncate().child(frame.name.clone()))
                     .child(spacer())
@@ -306,8 +316,9 @@ impl Workbench {
                                 let open = Box::new(Cmd(OPEN_DISASSEMBLY));
                                 menu = menu.menu("Open Disassembly View", open);
                             }
-                            menu.menu("Copy Call Stack", Box::new(Cmd("debug.copyStackTrace")))
-                                .show(event.position, w, cx);
+                            let menu =
+                                menu.menu("Copy Call Stack", Box::new(Cmd("debug.copyStackTrace")));
+                            menu_key::show("frame", menu, event.position, w, cx);
                         })
                     })
                     .when_some(restart, |s, action| {
@@ -342,7 +353,7 @@ impl Workbench {
                     .when(is_chosen, |s| {
                         s.bg(rgb(colors.hover))
                             .outlined(colors)
-                            .child(in_view(&self.debug.stack.reveal, &self.debug.scroll))
+                            .child(in_view(&self.debug.stack, &self.debug.scroll))
                     })
                     .text_color(rgb(colors.link))
                     .child("Load More Stack Frames…")
@@ -736,7 +747,7 @@ impl Workbench {
             section(0, "VARIABLES", variables_closed, cx)
                 .child(spacer())
                 .pr(px(5.))
-                .child(header_button(
+                .child(self.header_button(
                     "variables.collapse",
                     "Collapse All",
                     icons::COLLAPSE,
@@ -759,7 +770,7 @@ impl Workbench {
             ("debug.watchClear", icons::TRASH, "Remove All Expressions"),
             ("watch.collapse", icons::COLLAPSE, "Collapse All"),
         ] {
-            header = header.child(header_button(action, title, glyph, cx));
+            header = header.child(self.header_button(action, title, glyph, cx));
         }
         body = body.child(header);
         if !watches_closed {

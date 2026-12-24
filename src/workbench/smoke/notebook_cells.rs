@@ -149,8 +149,12 @@ pub(super) async fn exercise(
     assert_eq!(typing(cx).as_deref(), Some("beta|\nmore"));
     press(cx, &["up"]);
     assert_eq!(typing(cx).as_deref(), Some("|beta\nmore"));
+    let changed = |cx: &mut AsyncApp| view.read_with(cx, |app, _| book(app).dirty);
+    assert!(changed(cx));
     press(cx, &["up", "cmd-z"]);
     assert_eq!(typing(cx).as_deref(), Some("|alpha"));
+    // Nothing is left to save.
+    assert!(!changed(cx));
     press(cx, &["escape"]);
 
     // Letters are commands in the list. Several cells, copies and undo.
@@ -317,6 +321,19 @@ pub(super) async fn exercise(
     let texts = saved["cells"].as_array().unwrap().iter();
     let texts: Vec<_> = texts.map(|cell| cell["text"].as_str().unwrap()).collect();
     assert_eq!(texts, CELLS.map(|(_, text)| text));
+    // The cells of the file count, also after steps in both directions.
+    press(cx, &["delete"]);
+    assert!(changed(cx));
+    press(cx, &["cmd-z"]);
+    assert!(!changed(cx));
+    press(cx, &["cmd-shift-z"]);
+    assert!(changed(cx));
+    press(cx, &["cmd-z"]);
+    assert!(!changed(cx));
+    press(cx, &["cmd-z"]);
+    assert!(changed(cx));
+    press(cx, &["cmd-shift-z"]);
+    assert!(!changed(cx));
 
     // A long output shows its ends.
     open(cx, &base.join("long.gpnb"));

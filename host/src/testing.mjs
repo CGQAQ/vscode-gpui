@@ -93,7 +93,8 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
         const expandable = children.has(id) || (!past && nodes.get(id).expand !== Expand.NotExpandable);
         const result = visible.get(id);
         items.push({ id, watch: past ? undefined : continuous.state(id), label: item.label, description: item.description, depth, expandable,
-          expanded: open.has(id), runnable: !past && defaultProfiles(id).length > 0, error: text(item.error),
+          expanded: open.has(id), runnable: !past && defaultProfiles(id).length > 0,
+          debugs: !past && defaultProfiles(id, Group.Debug).length > 0, covers: !past && defaultProfiles(id, Group.Coverage).length > 0, error: text(item.error),
           path: uri?.scheme === 'file' ? uri.fsPath : undefined,
           line: (item.range?.startLineNumber ?? 1) - 1, column: (item.range?.startColumn ?? 1) - 1,
           state: testResultStateToContextValues[states.get(id) ?? State.Unset], duration: result?.duration });
