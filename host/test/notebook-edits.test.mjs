@@ -58,7 +58,7 @@ test('NotebookEdit submits original-index splices, updates live API objects and 
 
 test('invalid ranges, declined native transactions and overlapping edits leave the live notebook untouched', async t => {
   const { h, run } = await setup(t);
-  for (const mode of ['invalid', 'overlap', 'mixed', 'rejected']) {
+  for (const mode of ['invalid', 'overlap', 'rejected']) {
     run(mode);
     if (mode === 'rejected') h.result(await h.next('notebookEdits'), null, false);
     const message = await h.message();
@@ -67,6 +67,18 @@ test('invalid ranges, declined native transactions and overlapping edits leave t
     assert.equal(message.dirty, false);
     assert.deepEqual(message.cells, ['one', 'two', 'three']);
   }
+  await h.stop();
+});
+
+test('an edit changes the cells of a notebook, then the text of one', async t => {
+  const { h, run } = await setup(t);
+  run('mixed');
+  h.result(await h.next('notebookEdits'), [0]);
+  const typed = await h.next('edit');
+  assert.match(typed.path, /^vscode-notebook-cell:/);
+  assert.equal(typed.text, 'first two');
+  h.result(typed);
+  assert.equal((await h.message()).applied, true);
   await h.stop();
 });
 

@@ -245,7 +245,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   function updateContext() {
     const status = active?.status;
     const state = status === 'paused' ? 'stopped' : status === 'starting' ? 'initializing' : status ?? 'inactive';
-    menus.setDebugContext(state, active?.supportsStepBack ?? false);
+    menus.setDebugContext(state, active?.supportsStepBack ?? false, active?.dto.configuration.type);
   }
 
   // Only an explicit DebugConsoleMode.MergeWithParent shares output.

@@ -1,5 +1,5 @@
 use super::*;
-use menus::{ScmCommand, ScmTarget};
+use menus::{Choice, ScmCommand, ScmTarget};
 
 impl Workbench {
     pub(super) fn scm_row_actions(
@@ -37,21 +37,26 @@ impl Workbench {
             if visible == 2 || item.group != primary {
                 continue;
             }
-            let (Some(id), Some(svg)) = (&item.id, item.icon.and_then(icons::codicon)) else {
+            let shown_as = item.shown(self.alt_held(), 1);
+            let Some(svg) = shown_as
+                .icon
+                .and_then(icons::codicon)
+                .filter(|_| item.id.is_some())
+            else {
                 continue;
             };
-            let command = ScmCommand {
+            let commands = Choice::new(item, 1, |id| ScmCommand {
                 target,
-                id: id.clone(),
-            };
-            let enabled = item.enabled != 0;
+                id: id.into(),
+            });
+            let enabled = commands.enabled(self.alt_held());
             visible += 1;
             row = row.child(
-                tool_button(("scm-action", index), item.title.clone(), cx)
+                tool_button(("scm-action", index), item.hint(1, None), cx)
                     .size(px(18.))
                     .child(icon(
                         self.product_icons
-                            .get(item.icon_id.as_deref().unwrap_or_default(), &svg),
+                            .get(shown_as.icon_id.as_deref().unwrap_or_default(), &svg),
                         15.,
                         colors.sidebar_text,
                     ))
@@ -59,10 +64,10 @@ impl Workbench {
                         s.invisible().group_hover("scm-actions", |s| s.visible())
                     })
                     .when(!enabled, |s| s.opacity(0.5))
-                    .on_click(cx.listener(move |app, _, w, cx| {
+                    .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                         cx.stop_propagation();
-                        if enabled {
-                            app.run_scm_menu(&command, w, cx);
+                        if let Some(command) = commands.pick(event.modifiers()) {
+                            app.run_scm_menu(command, w, cx);
                         }
                     })),
             );

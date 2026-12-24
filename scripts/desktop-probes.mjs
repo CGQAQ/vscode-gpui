@@ -652,6 +652,8 @@ export const probes = [
     'Verified enterprise device sign-in, signed assertion, public resource client approval and MCP inspection.'],
   ['extensions', 'EXTENSION_COMMANDS', 'smoke/extension_commands.rs',
     'Verified commands that change all extensions, install several VSIX files, choose a version, copy details and restart the extension host.'],
+  ['extensions', 'CONDITIONS', 'smoke/conditions.rs',
+    'Verified conditions that need the window or the extension host in shortcuts and menus, shortcuts that an extension takes away, and buttons with a second command.'],
   ['extensions', 'EXTENSION_FILTERS', 'smoke/extension_filters.rs',
     'Verified filters of the Extensions view, their suggestions and commands, built-in extensions, sorted searches and a check for updates.'],
   ['extensions', 'EXTENSION_FIND', 'smoke/extension_find.rs',

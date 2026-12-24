@@ -966,6 +966,10 @@ impl Workbench {
                 }
             }
             Event::TokenInfo(info) => self.receive_token_info(info, cx),
+            Event::ConditionNames { names } => {
+                self.contributions.asked.ask(names);
+                cx.notify();
+            }
             Event::ContextKeys { values } => self.receive_context_keys(values, cx),
             Event::TitleVariables { values } => {
                 self.frame.variables = values;

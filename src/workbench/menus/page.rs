@@ -51,6 +51,7 @@ fn own_entries(context: &Map<String, Value>) -> Vec<MenuEntry> {
             visible: 1,
             enabled: 1,
             children: vec![],
+            alt: None,
         })
         .collect()
 }

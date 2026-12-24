@@ -102,6 +102,7 @@ impl Variables {
             visible: 1,
             enabled: 1,
             children: vec![],
+            alt: None,
         });
         menus::Contributions::build_menu(copy.iter().chain(&row.menu), 1, &|item, id| {
             let (key, id) = (row.key.clone(), id.to_owned());

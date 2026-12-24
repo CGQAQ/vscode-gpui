@@ -22,7 +22,7 @@ pub(in crate::workbench) struct GroupButton {
     pub enabled: bool,
     /// The place of a submenu.
     menu: Option<usize>,
-    command: Option<GroupCommand>,
+    command: Choice<GroupCommand>,
 }
 
 impl Workbench {
@@ -82,8 +82,8 @@ impl Workbench {
             return vec![];
         };
         let slots = title::slots(width, false);
-        let hides = |name: &str| bar.hides(name);
-        let sections = title::sections(entries, STATE, slots, &self.product_icons, hides);
+        let (hides, held) = (|name: &str| bar.hides(name), self.alt_held());
+        let sections = title::sections(entries, STATE, slots, &self.product_icons, held, hides);
         for (item, _) in sections.hidden {
             bar.note(title::name(item), item.title.clone(), None);
         }
@@ -91,12 +91,13 @@ impl Workbench {
             .map(|(item, art, _)| GroupButton {
                 name: title::name(item).to_owned(),
                 art,
-                tooltip: item.title.clone(),
-                enabled: title::enabled(item, STATE),
+                tooltip: item.hint(STATE, None),
+                enabled: title::enabled(item, STATE)
+                    || self.alt_held() && item.other(STATE).is_some(),
                 menu: (entries.iter()).position(|entry| std::ptr::eq(entry, item)),
-                command: item.id.clone().map(|command| GroupCommand {
+                command: Choice::new(item, STATE, |id| GroupCommand {
                     tab: tab.clone(),
-                    command,
+                    command: id.into(),
                 }),
             })
             .collect()
@@ -106,16 +107,18 @@ impl Workbench {
         &mut self,
         group: usize,
         button: &GroupButton,
+        held: gpui::Modifiers,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(command) = &button.command {
+        if let Some(command) = button.command.pick(held) {
             return self.run_group_command(command, w, cx);
         }
         let Some((tab, entries)) = self.group_entries(group) else {
             return;
         };
-        let Some(entry) = button.menu.and_then(|at| entries.get(at)) else {
+        let entry = button.menu.and_then(|at| entries.get(at));
+        let Some(entry) = entry.filter(|entry| entry.id.is_none() && button.enabled) else {
             return;
         };
         Contributions::build_menu(&entry.children, STATE, &|item, id| {

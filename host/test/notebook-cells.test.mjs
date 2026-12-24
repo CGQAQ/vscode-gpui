@@ -121,7 +121,9 @@ test('conditions know where the keyboard is and how a cell looks', async t => {
     for (;;) {
       const { bindings } = await h.next('menus');
       // Without a selection the four places of the keyboard are every fourth bit.
-      const found = bindings.map(({ enabled }) => [0, 4, 8, 12].map(bit => enabled >>> bit & 1).join(''));
+      // The window looks at the keyboard itself, too, for keys in `open`.
+      const states = bindings.map(({ enabled, open = [] }) => open.reduce((all, [mask]) => all | mask, enabled));
+      const found = states.map(mask => [0, 4, 8, 12].map(bit => mask >>> bit & 1).join(''));
       if (JSON.stringify(found) === JSON.stringify(wanted)) return;
     }
   };

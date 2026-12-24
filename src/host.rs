@@ -2,6 +2,7 @@
 pub mod accounts;
 mod code_cache;
 pub mod colors;
+pub mod conditions;
 pub mod debug;
 pub mod insets;
 pub mod notebook;
@@ -389,7 +390,14 @@ pub struct Binding {
     pub when: Option<String>,
     pub id: String,
     pub key: String,
+    /// The states of the editor in which it works.
     pub enabled: u32,
+    /// What the window has to decide in other states.
+    #[serde(default)]
+    pub open: Vec<(u32, conditions::Condition)>,
+    /// The keys no longer run the command.
+    #[serde(default)]
+    pub removes: bool,
     pub args: Option<Value>,
 }
 
@@ -647,6 +655,9 @@ pub struct MenuEntry {
     pub enabled: u32,
     #[serde(default)]
     pub children: Vec<MenuEntry>,
+    /// The command while Alt is held.
+    #[serde(default)]
+    pub alt: Option<Box<MenuEntry>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -695,6 +706,18 @@ pub struct Menus {
     #[serde(default)]
     pub create: Vec<MenuEntry>,
     pub bindings: Vec<Binding>,
+    /// What the conditions of the user's own shortcuts mean.
+    #[serde(default)]
+    pub rules: std::collections::HashMap<String, Answer>,
+}
+
+/// The states of the editor in which a condition holds, and what the window
+/// has to decide in the others.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Answer {
+    pub enabled: u32,
+    #[serde(default)]
+    pub open: Vec<(u32, conditions::Condition)>,
 }
 
 /// An extension opens a folder or a window.
@@ -2010,6 +2033,9 @@ pub enum Event {
         id: u64,
     },
     TokenInfo(TokenInfo),
+    ConditionNames {
+        names: Vec<String>,
+    },
     ContextKeys {
         values: BTreeMap<String, Value>,
     },

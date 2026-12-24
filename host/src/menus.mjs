@@ -8,11 +8,11 @@ import { nativeCommands } from './native-commands.mjs';
 import { cellArguments, cellDependencies, cellTables, interactiveMenus, notebookMenus } from './notebook-menus.mjs';
 import { resetsContainer } from './view-commands.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
-import { shortcutKeys } from './shortcut-keys.mjs';
+import { extensionShortcuts } from './extension-shortcuts.mjs';
 import { isUntitled } from './texts.mjs';
+import { openBits } from './open-conditions.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
-const platform = { darwin: 'mac', win32: 'win', linux: 'linux' }[process.platform];
 
 function compare(a, b) {
   if (a.group !== b.group) {
@@ -59,10 +59,11 @@ const tabMenu = list => list ? 'openEditors/context' : 'editor/title/context';
 
 function enabledCommand(items, id, mask = 0xffffffff) {
   return items.some(item => (item.visible & mask) && (item.children
-    ? enabledCommand(item.children, id, mask) : item.id === id && (item.enabled & mask)));
+    ? enabledCommand(item.children, id, mask) : [item, item.alt].some(entry => entry?.id === id && (entry.enabled & mask))));
 }
 
 /** Conditions in the header of the editor above the others. */
+const inExplorer = { explorerViewletFocus: true, filesExplorerFocus: true, explorerViewletVisible: true, listFocus: true };
 const inModal = { editorPartModal: true, editorPartModalVisible: true };
 
 function setting(configuration, key, language, folder) {
@@ -77,13 +78,12 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
   const custom = new Map();
   let taskContext, workbenchContext;
   let terminalProcessSupported = false;
-  let debug = { inDebugMode: false, debugState: 'inactive', stepBackSupported: false };
+  let debug = { inDebugMode: false, debugState: 'inactive', stepBackSupported: false, debugType: undefined };
   const expressions = new Map();
   const commands = new Map(contributedCommands.map(c => [c.id, c.title]));
   const enablement = new Map(contributedCommands.filter(c => c.enablement).map(c => [c.id, c.enablement]));
   const menus = new Map();
   const labels = new Map();
-  const bindings = [];
   for (const extension of init.extensions.allExtensions) {
     const { contributes = {} } = extension;
     for (const cmd of many(contributes.commands)) enablement.set(cmd.command, cmd.enablement);
@@ -97,11 +97,6 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       if (!menus.has(name)) menus.set(name, []);
       menus.get(name).push(...many(entries));
     }
-    for (const entry of many(contributes.keybindings)) {
-      if (typeof entry?.command !== 'string' || entry.command.startsWith('-')) continue;
-      const key = shortcutKeys(entry[platform] ?? entry.key);
-      if (key) bindings.push({ id: entry.command, key, args: entry.args, when: entry.when, owner: extension.identifier?.value });
-    }
   }
   let shareProviderCount = 0, asksForFormatters;
   enablement.set('workbench.action.share', 'shareProviderCount > 0');
@@ -112,9 +107,33 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     if (!expressions.has(raw)) expressions.set(raw, ContextKeyExpr.deserialize(raw));
     return expressions.get(raw);
   }
+  // Undefined if there is no condition, and null if one of them is broken.
+  function shortcutCondition({ id, when }) {
+    const parts = [when, enablement.get(id)].filter(raw => raw != null && raw !== '');
+    return parts.every(expression) ? ContextKeyExpr.and(...parts.map(expression)) : null;
+  }
+  const bindings = extensionShortcuts(init.extensions.allExtensions, shortcutCondition);
   const cellKeys = Object.fromEntries([notebookMenus, interactiveMenus].map(({ cell }) =>
     [cell, cellDependencies(menus, enablement, expression, cell)]));
-  let last, publishedViews, publishedWelcome = '[]', currentTitle = [], currentModal = [], notebook, generation = 0, names = [];
+  // What only the window knows. It hears which names matter here, and sends
+  // their values when they change. Keys are different, see open-conditions.mjs.
+  const given = new Map();
+  // The conditions of the user's own shortcuts. The window decides more of
+  // them, because it also has editors that are unknown here.
+  let userRules = [];
+  const mine = new Set(['resource', 'resourcePath', 'resourceFilename', 'resourceDirname', 'isFileSystemResource',
+    'workbenchState', 'workspaceFolderCount', 'isWorkspaceTrusted', 'debugType']);
+  const loose = new Set(['activeEditor', 'editorIsOpen', 'notebookCellListFocused', 'notebookOutputFocused', 'notebookCellEditorFocused']);
+  function asked() {
+    const found = new Set();
+    const add = raw => { for (const key of expression(raw)?.keys() ?? []) if (!key.startsWith('config.') && key !== 'shareProviderCount' && !names.includes(key)) found.add(key); };
+    for (const entries of menus.values()) for (const entry of entries) add(entry?.when);
+    for (const raw of enablement.values()) add(raw);
+    for (const { when, containerWhen } of views.values()) { add(when); add(containerWhen); }
+    for (const { when, enablement } of welcome) { add(when); add(enablement); }
+    return [...found].sort();
+  }
+  let hasAsked = false, last, publishedViews, publishedWelcome = '[]', currentTitle = [], currentModal = [], notebook, generation = 0, names = [];
   const visibleViews = new Set();
   const notebookKey = book => book && JSON.stringify([book.id, book.keys, cellKeys[book.menus.cell] && book.cellRevision]);
   const active = (book = activeNotebook()) => {
@@ -175,9 +194,9 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
         activeEditor: state.panel ? 'WebviewEditor' : diff ? 'workbench.editors.textDiffEditor' : provider ? textEditor : editorPath && fileEditor,
         activeEditorIsDirty: dirty, activeEditorIsReadonly: readonly, activeEditorIsUntitled: provider?.scheme === 'untitled',
         editorIsOpen: !!(state.panel || diff || editorPath),
-        explorerViewletFocus: !!explorer, filesExplorerFocus: !!explorer, explorerViewletVisible: !!explorer,
+        ...explorer && inExplorer,
         explorerResourceIsFolder: !!explorer?.folder, explorerResourceIsRoot: !!explorer?.root,
-        explorerResourceReadonly: false, explorerResourceIsCut: false, listFocus: !!explorer,
+        explorerResourceReadonly: false, explorerResourceIsCut: false,
         workspaceFolderCount: init.workspace.folders.length, isWorkspaceTrusted: mode.trusted,
         workbenchState: init.workspace.configuration || init.workspace.folders.length > 1 ? 'workspace'
           : init.workspace.folders.length ? 'folder' : 'empty',
@@ -197,13 +216,14 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       }
       return {
         values,
+        known: key => Object.hasOwn(values, key) && !loose.has(key) || key === 'shareProviderCount' || key.startsWith('config.') || custom.has(key),
         getValue(key) {
           if (scope?.review && key === 'commentIsEmpty') return index === 0;
           if (scope && Object.hasOwn(scope.values, key)) return scope.values[key];
           if (Object.hasOwn(values, key)) return values[key];
           if (key === 'shareProviderCount') return shareProviderCount;
           if (key.startsWith('config.')) return setting(configuration, key.slice(7), language, folderSettings);
-          return custom.get(key);
+          return custom.has(key) ? custom.get(key) : given.get(key);
         },
       };
     });
@@ -227,8 +247,8 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       if (shared) masks.set(raw, result);
       return result;
     }
-    const enabled = id => id === 'workbench.action.share' && setting(configuration, 'workbench.experimental.share.enabled') === false
-      ? 0 : mask(enablement.get(id));
+    const refused = id => id === 'workbench.action.share' && setting(configuration, 'workbench.experimental.share.enabled') === false;
+    const enabled = id => refused(id) ? 0 : mask(enablement.get(id));
     function build(name, parents = [], evaluate = mask) {
       const title = ['editor/title', 'modalEditor/editorTitle', 'file/newFile', ...Object.values(notebookMenus), ...Object.values(interactiveMenus)].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
@@ -245,7 +265,9 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
         } else if (commands.has(entry.command)) {
           const id = entry.command;
           const action = scope || title ? viewActions.get(id) : undefined;
-          items.push({ id, title: commands.get(id), ...action, visible, enabled: evaluate(enablement.get(id)), ...order });
+          const other = commands.has(entry.alt) && entry.alt;
+          const alt = other ? { id: other, title: commands.get(other), ...viewActions.get(other), visible, enabled: evaluate(enablement.get(other)), group: '' } : undefined;
+          items.push({ id, title: commands.get(id), ...action, visible, enabled: evaluate(enablement.get(id)), alt, ...order });
         }
       }
       return items.sort(compare);
@@ -258,6 +280,10 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       return;
     }
     workbenchContext = contexts[0];
+    if (!hasAsked) {
+      hasAsked = true;
+      send({ type: 'conditionNames', names: asked() });
+    }
     toolsChanged?.(contexts[0], configuration.policy);
     scmChanged?.();
     const palette = Object.create(null);
@@ -324,13 +350,16 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       }
     } else notebook = undefined;
     groups = groupTabs.map(tab => ({ tab: tab.id, items: refresh(undefined, undefined, tab, 'editor/title') }));
+    const own = contexts.map(({ getValue }) => ({ getValue, known: key => mine.has(key) || key.startsWith('config.') || custom.has(key) }));
+    const answers = userRules.filter(text => expression(text)).map(text => [text, openBits(expression(text), own)]);
     send({
-      type: 'menus', notebook, groups, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
+      type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: currentTitle, modal: currentModal, create: build('file/newFile'),
-      bindings: bindings.map(({ id, key, args, when, owner }) => ({
-        id, key, args, owner, when: typeof when === 'string' ? when : undefined,
-        enabled: (mask(when) & enabled(id)) >>> 0,
-      })),
+      bindings: bindings.map(binding => {
+        const { id, when, removes } = binding, condition = shortcutCondition(removes ? { when } : binding);
+        return { ...binding, when: typeof when === 'string' ? when : undefined,
+          ...condition === null || refused(id) ? { enabled: 0 } : openBits(condition, contexts) };
+      }),
     });
   }
 
@@ -342,7 +371,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
 
   return {
     /** The conditions that are known here, and those that extensions made. */
-    contextKeys: () => [...names, ...custom.keys()],
+    contextKeys: () => [...names, ...Object.keys(inExplorer), ...custom.keys()],
     findView(id) {
       if (views.has(id)) {
         const view = views.get(id);
@@ -447,9 +476,10 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
         getValue: key => Object.hasOwn(values, key) ? values[key] : workbenchContext?.getValue(key),
       });
     },
-    setDebugContext(debugState, stepBackSupported) {
-      if (debugState === debug.debugState && stepBackSupported === debug.stepBackSupported) return;
-      debug = { inDebugMode: debugState !== 'inactive', debugState, stepBackSupported };
+    setDebugContext(debugState, stepBackSupported, debugType) {
+      const next = { inDebugMode: debugState !== 'inactive', debugState, stepBackSupported, debugType };
+      if (Object.keys(next).every(key => next[key] === debug[key])) return;
+      debug = next;
       refresh();
     },
     /** What extensions ask for in their conditions, as far as it has a name. */
@@ -473,6 +503,18 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     setMergeEditor(active) {
       if (active === !!custom.get('isMergeEditor')) return;
       custom.set('isMergeEditor', active);
+      refresh();
+    },
+    setRules(list) {
+      userRules = list;
+      refresh();
+    },
+    /** What the window says about the names that it was asked for. */
+    setGiven(values) {
+      given.clear();
+      for (const [key, value] of Object.entries(values)) {
+        given.set(key, value === 'true' ? true : value === 'false' ? false : /^\d+$/.test(value) ? Number(value) : value);
+      }
       refresh();
     },
     setContext(key, value) {

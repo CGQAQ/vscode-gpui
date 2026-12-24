@@ -69,7 +69,7 @@ test('built-in preview commands appear in Markdown menus and open a live side pa
   assert.ok(menus.palette[side]);
   assert.deepEqual(menus.title.filter(item => item.group === 'navigation').map(item => item.id), [side, 'markdown.reopenAsPreview']);
   const mod = process.platform === 'darwin' ? 'cmd' : 'ctrl';
-  assert.ok(menus.bindings.some(b => b.id === side && b.key === mod + '-k v' && b.enabled));
+  assert.ok(menus.bindings.some(b => b.id === side && b.key === mod + '-k v' && (b.enabled || b.open)));
   h.send({ type: 'editorTitleCommand', command: side, groupId: 1, mask: 1, resource: doc.path });
   const preview = await page(h);
   assert.equal(preview.first.column, -2);

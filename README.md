@@ -472,7 +472,7 @@ Use `cursorMove` to navigate by logical lines, wrapped rows, visible lines acros
   "args": { "to": "down", "by": "wrappedLine", "value": 3, "select": true } }
 ```
 
-User shortcuts can override native and extension bindings. Use a leading minus on the command ID to remove a matching binding. Common focus, language, selection, dirty state, resource and OS conditions work in `when`. Scan codes and the full set of VS Code context expressions are unavailable.
+User shortcuts can override native and extension bindings. Use a leading minus on the command ID to remove a matching binding. [Conditions](docs/settings.md#conditions-for-shortcuts) in `when` can use settings and what extensions set. Scan codes are unavailable.
 
 ## Restore local file history
 

@@ -1171,6 +1171,8 @@ const events = {
   semanticTokens(event) { dispatch(docs.semanticTokens.request(event)); },
   inspectTokens(event) { dispatch(docs.inspectTokens(event)); },
   grammarLog({ path }) { docs.logGrammars(path); },
+  conditions({ values }) { menus.setGiven(values); },
+  userConditions({ rules }) { menus.setRules(rules); },
   contextKeys() { send({ type: 'contextKeys', values: menus.contexts() }); },
   storedKeys() { send({ type: 'storedKeys', items: profileStorage.list() }); },
   startupInfo: runtime.startup,

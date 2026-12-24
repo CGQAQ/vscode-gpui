@@ -107,6 +107,31 @@ Run **Preferences: Open Keyboard Shortcuts (JSON)** and place the cursor between
 
 The new rule goes next to the cursor. Type the command, press Tab, and type the condition.
 
+## Conditions for shortcuts
+
+A shortcut with `when` only works while its condition is true:
+
+```json
+[
+    { "key": "ctrl+alt+7", "command": "editor.action.joinLines", "when": "editorTextFocus && config.editor.wordWrap == 'off'" },
+    { "key": "ctrl+s", "command": "-workbench.action.files.save", "when": "resourceFilename =~ /^draft/" }
+]
+```
+
+| In a condition | What it means |
+| --- | --- |
+| `editorTextFocus` | The name is true, or not empty |
+| `config.editor.wordWrap` | The value of a setting |
+| `==`, `!=` | The value is this text, or another one |
+| `<`, `<=`, `>`, `>=` | Compares numbers |
+| `=~ /^draft/` | The value matches a regular expression |
+| `in`, `not in` | The value is in a list or object that an extension sets |
+| `!`, `&&`, `\|\|`, `( )` | Not, and, or, groups |
+
+Names that extensions set work, too. To see the names for a place in the window, run [**Developer: Inspect Context Keys**](developer-tools.md). Settings, names of extensions, numbers, `=~` and `in` need the extension host. While it starts, shortcuts with them do nothing.
+
+A minus before the command takes the key away from it. Extensions can do the same with the default shortcuts and with those of other extensions, but not with yours.
+
 ## Defaults of extensions
 
 An extension can change the default of a setting, for everything or for some languages. For example, the built-in JSON support shows suggestions while you type in a string. Settings shows the changed default. What you set yourself wins, but a default for a language only gives way to a setting for that language, such as one in a `"[json]"` block.

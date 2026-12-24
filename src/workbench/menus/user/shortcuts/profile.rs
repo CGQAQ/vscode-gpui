@@ -102,8 +102,7 @@ impl Profile {
             .collect()
     }
 
-    /// `names` has what a condition can ask for.
-    fn edited(&self, row: &Row, edit: &Edit, names: &Keys, os: OperatingSystem) -> Result<String> {
+    fn edited(&self, row: &Row, edit: &Edit, os: OperatingSystem) -> Result<String> {
         ensure!(
             !row.id.is_empty() && !row.id.starts_with('-')
                 || matches!(edit, Edit::Remove | Edit::Reset),
@@ -126,7 +125,7 @@ impl Profile {
             let rule = Rule::parse(value, os)
                 .context("Unsupported shortcut or condition. Edit in JSON.")?;
             ensure!(
-                (rule.when.as_ref()).is_none_or(|when| supported(when, names)),
+                rule.when.as_ref().is_none_or(Clause::is_plain),
                 "Unsupported condition. Edit in JSON."
             );
             Ok(())
@@ -259,14 +258,8 @@ impl Profile {
         Ok(next)
     }
 
-    pub(super) fn save(
-        &self,
-        row: &Row,
-        edit: &Edit,
-        names: &Keys,
-        os: OperatingSystem,
-    ) -> Result<Bindings> {
-        let next = self.edited(row, edit, names, os)?;
+    pub(super) fn save(&self, row: &Row, edit: &Edit, os: OperatingSystem) -> Result<Bindings> {
+        let next = self.edited(row, edit, os)?;
         let parent = self.path.parent().context("Missing profile directory")?;
         ensure!(
             !parent.is_symlink() && !self.path.is_symlink(),
@@ -288,14 +281,10 @@ impl Profile {
     }
 }
 
-pub(super) fn supported(expr: &Predicate, names: &Keys) -> bool {
-    use Predicate::*;
-    match expr {
-        Identifier(k) | Equal(k, _) | NotEqual(k, _) => {
-            names.get(&k.replace("_dot_", ".")).is_some()
-        }
-        Not(a) => supported(a, names),
-        And(a, b) | Or(a, b) => supported(a, names) && supported(b, names),
-        Descendant(..) => false,
+impl Clause {
+    /// Whether it looks like a condition. The host knows more than this.
+    pub(super) fn is_plain(&self) -> bool {
+        const MORE: [&str; 5] = ["=~", " in ", "<", ">", "=="];
+        self.simple.is_some() || MORE.iter().any(|sign| self.text.contains(sign))
     }
 }

@@ -57,6 +57,12 @@ fn target(items: &[Highlight], caret: Pos, previous: bool) -> Option<Pos> {
     Some(items[next].start)
 }
 
+impl Highlights {
+    pub(super) fn is_shown(&self) -> bool {
+        self.visible.is_some()
+    }
+}
+
 impl Workbench {
     fn highlight_peers(&self) -> Vec<Peer> {
         let peer = |view: &linked::View| {

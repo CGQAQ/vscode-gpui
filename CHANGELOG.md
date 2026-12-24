@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.585.0
+
+The [roadmap](ROADMAP.md) says in plain words what works, what is missing, and what nobody has seen working yet. The README and the guides no longer name limits that are gone.
+
 ## 0.584.0
 
 Discussions of extensions can be in windows over the text instead of between the lines, with `comments.thread.experimental.style`. Drag them by the title and resize them at the edges.

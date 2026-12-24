@@ -1,0 +1,39 @@
+{
+  "publisher": "gpui",
+  "name": "test-conditions",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "contributes": {
+    "configuration": { "properties": { "conditions.on": { "type": "boolean", "default": true } } },
+    "commands": [
+      { "command": "conditions.mode", "title": "Set the Mode", "icon": "$(gear)" },
+      { "command": "conditions.plain", "title": "Plain" },
+      { "command": "conditions.held", "title": "Held", "enablement": "conditions.mode && !inlineSuggestionVisible" }
+    ],
+    "menus": {
+      "editor/title": [
+        { "command": "conditions.plain", "alt": "conditions.mode", "group": "navigation" },
+        { "command": "conditions.mode", "alt": "conditions.held", "group": "navigation@2" },
+        { "command": "conditions.mode", "alt": "conditions.missing", "group": "navigation@3" }
+      ],
+      "editor/context": [
+        { "command": "conditions.plain", "when": "panelPosition == left && parameterHintsVisible" },
+        { "command": "conditions.held", "when": "groupEditorsCount > 1" }
+      ]
+    },
+    "keybindings": [
+      { "command": "conditions.plain", "key": "enter", "when": "editorTextFocus && !suggestWidgetVisible && config.conditions.on" },
+      { "command": "conditions.plain", "key": "down", "when": "editorTextFocus && suggestWidgetVisible && config.conditions.on == false" },
+      { "command": "conditions.plain", "key": "up", "when": "listFocus || focusedView =~ /^scm\\./i || terminalFocus" },
+      { "command": "conditions.held", "key": "escape", "when": "editorTextFocus" },
+      { "command": "conditions.gone", "key": "ctrl+alt+a", "when": "editorTextFocus && editorReadonly" },
+      { "command": "conditions.gone", "key": "ctrl+alt+b", "when": "editorTextFocus" },
+      { "command": "conditions.gone", "key": "ctrl+k ctrl+alt+c" },
+      { "command": "-conditions.gone", "key": "ctrl+alt+a", "when": "editorTextFocus" },
+      { "command": "-conditions.gone", "key": "ctrl+alt+b", "when": "editorTextFocus && editorReadonly" },
+      { "command": "-conditions.gone", "key": "ctrl+k" },
+      { "command": "-workbench.action.files.save", "key": "ctrl+s", "when": "sideBarFocus" }
+    ]
+  }
+}

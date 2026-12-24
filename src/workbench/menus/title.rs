@@ -31,7 +31,7 @@ pub(in crate::workbench) struct TitleButton {
     pub art: TitleArt,
     pub tooltip: String,
     pub enabled: bool,
-    pub command: TitleCommand,
+    pub command: Choice<TitleCommand>,
 }
 
 pub(super) fn visible(item: &MenuEntry, mask: u32) -> bool {
@@ -77,7 +77,7 @@ pub(super) struct Sections<'a> {
 }
 
 /// What hides a button: its command, or the name of its menu.
-pub(super) fn name(item: &MenuEntry) -> &str {
+pub(in crate::workbench) fn name(item: &MenuEntry) -> &str {
     item.id.as_deref().unwrap_or(&item.title)
 }
 
@@ -86,6 +86,7 @@ pub(super) fn sections<'a>(
     mask: u32,
     limit: usize,
     theme: &file_icons::ProductIcons,
+    held: bool,
     hides: impl Fn(&str) -> bool,
 ) -> Sections<'a> {
     let mut result = Sections::default();
@@ -100,7 +101,7 @@ pub(super) fn sections<'a>(
                 (Some(only), None) if only.id.is_some() => only,
                 _ => entry,
             };
-            if let Some(art) = art(item, theme) {
+            if let Some(art) = art(item.shown(held, mask), theme) {
                 let action = match &item.id {
                     Some(id) => Action::Command(id.clone()),
                     None => Action::Submenu(index, item.title.clone()),
@@ -161,6 +162,7 @@ impl Workbench {
                 !self.has_split_tools(),
             ),
             &self.product_icons,
+            self.alt_held(),
             |name| bar.hides(name),
         )
     }
@@ -195,16 +197,23 @@ impl Workbench {
                     .id
                     .as_deref()
                     .and_then(|id| self.contributions.shortcut(id, mask));
+                let command = match action {
+                    Action::Command(_) => {
+                        let run = |id: &str| self.title_command(Action::Command(id.into()));
+                        Choice::new(item, mask, run)
+                    }
+                    action => {
+                        let open = enabled(item, mask).then(|| self.title_command(action));
+                        Choice::only(open)
+                    }
+                };
                 TitleButton {
                     name: name(item).to_owned(),
                     title: item.title.clone(),
                     art,
-                    tooltip: match shortcut {
-                        Some(label) => format!("{} ({label})", item.title),
-                        None => item.title.clone(),
-                    },
-                    enabled: enabled(item, mask),
-                    command: self.title_command(action),
+                    tooltip: item.hint(mask, shortcut),
+                    enabled: command.enabled(self.alt_held()),
+                    command,
                 }
             })
             .collect()
@@ -305,6 +314,7 @@ mod tests {
             visible: u32::MAX,
             enabled: u32::MAX,
             children: vec![],
+            alt: None,
         }
     }
 
@@ -317,7 +327,7 @@ mod tests {
         entries[5].group = "other".into();
         let icons = file_icons::ProductIcons::default();
         let sections =
-            |entries, mask, limit, icons| sections(entries, mask, limit, icons, |_| false);
+            |entries, mask, limit, icons| sections(entries, mask, limit, icons, false, |_| false);
         let compact = sections(&entries, 1, 2, &icons);
         assert_eq!(compact.primary.len(), 2);
         assert_eq!(compact.primary[0].0.title, "disabled");
@@ -344,7 +354,7 @@ mod tests {
         let mut entries = ["first", "second", "third"].map(item);
         entries[1].group = "other".into();
         let icons = file_icons::ProductIcons::default();
-        let sections = sections(&entries, 1, 1, &icons, |name| name == "first");
+        let sections = sections(&entries, 1, 1, &icons, false, |name| name == "first");
         let names =
             |entries: &[&MenuEntry]| entries.iter().map(|e| e.title.clone()).collect::<Vec<_>>();
         assert_eq!(sections.primary[0].0.title, "third");
@@ -362,7 +372,7 @@ mod tests {
         submenu.children[1].visible = 2;
         let entries = [submenu];
         let sections =
-            |entries, mask, limit, icons| sections(entries, mask, limit, icons, |_| false);
+            |entries, mask, limit, icons| sections(entries, mask, limit, icons, false, |_| false);
         assert_eq!(
             sections(&entries, 1, 1, &icons).primary[0].2,
             Action::Command("first".into())

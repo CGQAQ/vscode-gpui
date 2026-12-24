@@ -2,7 +2,11 @@
 //! bind arbitrary commands to the user's keystrokes.
 use super::*;
 use gpui::KeyBindingContextPredicate as Predicate;
+use host::conditions::Condition;
+use std::{borrow::Cow, collections::HashMap};
+mod facts;
 mod names;
+pub(super) use facts::Asked;
 pub(in crate::workbench) mod shortcuts;
 
 #[derive(Default)]
@@ -10,9 +14,16 @@ pub(super) struct Bindings(Vec<Rule>);
 
 struct Rule {
     shortcut: Shortcut,
-    when: Option<Predicate>,
+    when: Option<Clause>,
     remove: bool,
     removes_default: bool,
+}
+
+/// The extension host understands every condition. The window knows the simple
+/// ones by itself.
+struct Clause {
+    text: String,
+    simple: Option<Predicate>,
 }
 
 fn chord(key: &str) -> Option<String> {
@@ -128,7 +139,10 @@ impl Rule {
         let when = match value.get("when") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) if s.trim().is_empty() => None,
-            Some(Value::String(s)) if s.len() <= 512 => Some(condition(s)?),
+            Some(Value::String(s)) if s.len() <= 512 => Some(Clause {
+                text: s.trim().to_owned(),
+                simple: condition(s),
+            }),
             _ => return None,
         };
         let removes_default = remove && default_matches(&shortcut, os);
@@ -141,14 +155,29 @@ impl Rule {
     }
 
     fn applies(&self, ctx: &Keys) -> bool {
-        self.when
-            .as_ref()
-            .is_none_or(|when| ctx.evaluate(when) == Some(true))
+        if self.shortcut.binding.owner.is_some() {
+            return self.shortcut.holds(ctx);
+        }
+        self.when.as_ref().is_none_or(|when| {
+            let answer = ctx.answers.get(&when.text).filter(|_| ctx.mask != 0);
+            match (answer, &when.simple) {
+                (Some(answer), _) => ctx.agrees(answer.enabled, &answer.open),
+                (None, Some(simple)) => ctx.evaluate(simple) == Some(true),
+                (None, None) => false,
+            }
+        })
     }
 }
 
 #[derive(Default)]
 pub(in crate::workbench) struct Keys {
+    /// The state of the editor, see `menu_mask`.
+    pub(super) mask: u32,
+    /// What only conditions of extensions ask for.
+    facts: Vec<facts::Fact>,
+    answers: std::rc::Rc<HashMap<String, host::Answer>>,
+    /// Whether the keyboard is in a field.
+    typing: bool,
     focus: u16,
     lang: Option<String>,
     extension: Option<String>,
@@ -261,7 +290,22 @@ pub(in crate::workbench) struct Keys {
     page_find: [bool; 3],
 }
 
+impl Rule {
+    fn label(&self) -> &str {
+        &self.shortcut.label
+    }
+}
+
 impl Keys {
+    /// Only what buttons and menus know of the editor.
+    pub(super) fn state(mask: u32, answers: &std::rc::Rc<HashMap<String, host::Answer>>) -> Self {
+        Self {
+            mask,
+            answers: answers.clone(),
+            ..Self::default()
+        }
+    }
+
     pub(in crate::workbench) fn new(wb: &Workbench, focus: u16, window: &Window, cx: &App) -> Self {
         let tab = wb.tabs.get(wb.active);
         let doc = tab.and_then(Tab::doc);
@@ -283,7 +327,12 @@ impl Keys {
             Some(Tab::Image(page)) => Some(page.path.as_path()),
             _ => None,
         };
+        let typing = focus == 3 && wb.is_typing(window, cx);
         Self {
+            mask: wb.menu_mask(if typing { 1 } else { focus }, cx),
+            facts: wb.condition_facts(window, cx),
+            answers: wb.contributions.answers.clone(),
+            typing,
             quick: wb.quick_context(cx),
             focus,
             lang: doc
@@ -486,6 +535,12 @@ impl Keys {
                 Some(Tab::Images(_)) => "workbench_dot_editors_dot_binaryResourceDiffEditor",
                 Some(Tab::Changes(_)) => "multiDiffEditor",
                 Some(Tab::Carousel(_)) => "workbench_dot_editor_dot_imageCarousel",
+                Some(Tab::Settings(_)) => "workbench_dot_editor_dot_settings2",
+                Some(Tab::Shortcuts(_)) => "workbench_dot_editor_dot_keybindings",
+                Some(Tab::Extension(_)) => "workbench_dot_editor_dot_extension",
+                Some(Tab::Search(_)) => "workbench_dot_editor_dot_searchEditor",
+                Some(Tab::Profiles(_)) => "workbench_dot_editor_dot_userDataProfiles",
+                Some(Tab::Terminal(_)) => "terminalEditor",
                 _ => "",
             },
             page: (tab.filter(|tab| !matches!(tab, Tab::Custom(_))))
@@ -494,6 +549,23 @@ impl Keys {
             browser_storage: wb.browser_storage(),
             page_find: wb.page_find_state(window, cx),
         }
+    }
+
+    /// Whether a condition that the host has looked at is met.
+    pub(super) fn agrees(&self, enabled: u32, open: &[(u32, Condition)]) -> bool {
+        enabled & self.mask != 0
+            || open.iter().any(|(states, rest)| {
+                states & self.mask != 0 && rest.holds(&|name| self.value(name))
+            })
+    }
+
+    /// What a name stands for in the condition of an extension.
+    pub(super) fn value(&self, key: &str) -> Option<Cow<'_, str>> {
+        let value = self.get(key)?;
+        Some(match value.contains("_dot_") {
+            true => value.replace("_dot_", ".").into(),
+            false => value.into(),
+        })
     }
 
     fn get(&self, key: &str) -> Option<&str> {
@@ -553,7 +625,7 @@ impl Keys {
             "webviewFindWidgetFocused" => self.page_find[2],
             "editorFocus" | "editorTextFocus" => self.focus == 0,
             "inputFocus" | "textInputFocus" => {
-                self.focus <= 1 || self.debug_console || self.quick.open()
+                self.focus <= 1 || self.typing || self.debug_console || self.quick.open()
             }
             "searchInputBoxFocus" => self.focus == 1,
             "terminalFocus" => self.focus == 2,
@@ -656,7 +728,12 @@ impl Keys {
             "isWindows" => cfg!(target_os = "windows"),
             "true" => true,
             "false" => false,
-            _ => return None,
+            _ => {
+                let mut facts = self.facts.iter();
+                return facts
+                    .find(|(name, _)| *name == key)
+                    .map(|(_, value)| value.as_ref());
+            }
         };
         Some(if yes { "true" } else { "false" })
     }
@@ -695,6 +772,17 @@ impl Keys {
 }
 
 impl Bindings {
+    /// What extensions take away from commands of the app.
+    pub(super) fn removing(shortcuts: Vec<Shortcut>, os: OperatingSystem) -> Self {
+        let rule = |shortcut| Rule {
+            removes_default: default_matches(&shortcut, os),
+            remove: true,
+            when: None,
+            shortcut,
+        };
+        Self(shortcuts.into_iter().map(rule).collect())
+    }
+
     fn load(path: &Path, os: OperatingSystem) -> anyhow::Result<Self> {
         let value = settings::read(path, json!([]))?;
         let entries = value
@@ -768,6 +856,12 @@ impl Bindings {
         initial
     }
 
+    /// The conditions for the extension host.
+    fn conditions(&self) -> impl Iterator<Item = &str> {
+        let conditions = self.0.iter().filter_map(|rule| rule.when.as_ref());
+        conditions.map(|when| when.text.as_str())
+    }
+
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -789,10 +883,10 @@ impl Bindings {
         &self,
         ctx: &Keys,
         matches: impl Fn(&[KeybindingKeystroke]) -> bool,
-    ) -> Option<(&Shortcut, Option<&Predicate>)> {
+    ) -> Option<(&Shortcut, Option<&str>)> {
         let found = self.matched(ctx, matches)?;
         let rule = self.0.iter().find(|r| std::ptr::eq(&r.shortcut, found))?;
-        Some((found, rule.when.as_ref()))
+        Some((found, rule.when.as_ref().map(|when| when.text.as_str())))
     }
 
     pub(super) fn count(&self, matches: impl Fn(&[KeybindingKeystroke]) -> bool) -> usize {
@@ -855,6 +949,15 @@ impl Bindings {
     pub(super) fn shortcuts(&self) -> impl Iterator<Item = &Shortcut> {
         let rules = self.0.iter().filter(|rule| !rule.remove);
         rules.map(|rule| &rule.shortcut)
+    }
+
+    /// The shortcut of a command that works now, and one that works elsewhere.
+    pub(super) fn shown(&self, ctx: &Keys, id: &str) -> (Option<&str>, Option<&str>) {
+        let id = canonical(id);
+        let own = |r: &&Rule| !r.remove && canonical(&r.shortcut.binding.id) == id;
+        let mut rules = self.0.iter().rev().filter(own);
+        let now = rules.clone().find(|r| r.applies(ctx));
+        (now.map(Rule::label), rules.next().map(Rule::label))
     }
 
     pub(super) fn label(&self, ctx: &Keys, id: &str) -> Option<&str> {
@@ -1205,6 +1308,11 @@ mod tests {
             "workbench.action.files.save"
         );
         assert!(b.label(&ctx, "save").is_some());
+        // Buttons and menus also name a shortcut that only works elsewhere.
+        let (now, later) = b.shown(&ctx, "demo.insert");
+        assert!(now.is_none() && later.is_some());
+        assert!(b.shown(&ctx, "workbench.action.files.save").0.is_some());
+        assert_eq!(b.shown(&ctx, "demo.other"), (None, None));
         std::fs::write(&path, r#"[{"bad":1}"#).unwrap();
         assert!(Bindings::load(&path, MAC).is_err());
     }
@@ -1342,6 +1450,60 @@ mod tests {
             b.blocked(&ctx, |keys| keys == parse_strokes("cmd-b", MAC).unwrap()),
             None
         );
+    }
+
+    #[test]
+    fn the_extension_host_knows_more_conditions() {
+        let mode = "demo.mode =~ /^i/ && terminalFocus";
+        let answers: HashMap<String, host::Answer> = serde_json::from_value(json!({
+            "config.demo.on":{"enabled":1},
+            mode:{"enabled":0,"open":[[2,{"all":[{"is":"terminalFocus"},{"not":"inDebugMode"}]}]]},
+            "editorReadonly":{"enabled":0}
+        }))
+        .unwrap();
+        let mut ctx = Keys {
+            mask: 1,
+            readonly: true,
+            answers: answers.into(),
+            ..Default::default()
+        };
+        let applies = |ctx: &Keys, when: &str| {
+            let rule = json!({"key":"cmd+s", "command":"save", "when":when});
+            Rule::parse(&rule, MAC).unwrap().applies(ctx)
+        };
+        assert!(applies(&ctx, "config.demo.on"));
+        assert!(!applies(&ctx, mode));
+        // Its answer goes before what the window reads from the text.
+        assert!(!applies(&ctx, "editorReadonly"));
+        ctx.focus = 2;
+        assert!(!applies(&ctx, mode));
+        ctx.mask = 2;
+        assert!(applies(&ctx, mode) && !applies(&ctx, "config.demo.on"));
+        // It doesn't know this editor yet.
+        ctx.mask = 0;
+        ctx.focus = 0;
+        assert!(applies(&ctx, "editorReadonly") && !applies(&ctx, mode));
+    }
+
+    #[test]
+    fn an_extension_takes_keys_away_while_its_condition_holds() {
+        let removal = json!({
+            "owner":"demo", "id":"workbench.action.files.save", "key":"cmd-s", "removes":true,
+            "enabled":0, "open":[[3,{"is":"terminalFocus"}]]
+        });
+        let shortcut = Shortcut::parse(serde_json::from_value(removal).unwrap(), MAC).unwrap();
+        let map = Bindings::removing(vec![shortcut], MAC);
+        let save = parse_strokes("cmd-s", MAC).unwrap();
+        let mut ctx = Keys {
+            mask: 1,
+            ..Default::default()
+        };
+        assert!(map.blocked(&ctx, |keys| keys == save).is_none());
+        ctx.focus = 2;
+        assert_eq!(map.blocked(&ctx, |keys| keys == save), Some(1));
+        assert!(map.takes_away(&ctx, "save", |keys| keys == save));
+        assert!(!map.takes_away(&ctx, "saveAll", |keys| keys == save));
+        assert!(map.matched(&ctx, |keys| keys == save).is_none());
     }
 
     #[test]

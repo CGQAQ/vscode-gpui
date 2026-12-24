@@ -213,10 +213,10 @@ impl Workbench {
                 tool_button(("modal-title", index), action.tooltip, cx)
                     .child(toolbar_icon(action.art, cx))
                     .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
-                    .on_click(cx.listener(move |app, _, w, cx| {
+                    .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                         cx.stop_propagation();
-                        if action.enabled {
-                            app.run_editor_title(&action.command, w, cx);
+                        if let Some(command) = action.command.pick(event.modifiers()) {
+                            app.run_editor_title(command, w, cx);
                         }
                     })),
             );

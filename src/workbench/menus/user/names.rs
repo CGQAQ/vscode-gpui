@@ -59,6 +59,7 @@ impl Keys {
     pub(in crate::workbench) fn all(&self) -> BTreeMap<&str, String> {
         let names = (NAMES.split_whitespace())
             .chain(self.navigation.iter().map(|(name, _)| *name))
+            .chain(self.facts.iter().map(|(name, _)| *name))
             .chain(self.change_list.iter().map(|(name, _)| *name))
             .chain(self.offers.iter().map(|(name, _)| *name))
             .chain(self.ports.iter().map(|(name, _)| *name))
@@ -76,7 +77,9 @@ mod tests {
     /// The names before the arrows of the first `match key` with flags.
     fn asked(source: &str) -> Vec<&str> {
         let (_, rest) = source.split_once("let yes = match key {").unwrap();
-        let (arms, _) = rest.split_once("_ => return None").unwrap();
+        let ends = ["_ => return None", "_ => {\n"];
+        let end = ends.iter().filter_map(|end| rest.find(end)).min();
+        let arms = &rest[..end.unwrap()];
         (arms.lines())
             .filter(|line| line.starts_with("            \""))
             .map(|line| line.split("=>").next().unwrap())

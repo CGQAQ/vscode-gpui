@@ -72,12 +72,7 @@ fn rebinding_moves_only_selected_user_rule_to_last_preserving_bytes() -> Result<
     let file = Profile::read(path.clone())?;
     let mut target = row("demo", "cmd-d");
     target.slot = Some(0);
-    let map = file.save(
-        &target,
-        &Edit::Assign("cmd+k x".into()),
-        &Keys::default(),
-        MAC,
-    )?;
+    let map = file.save(&target, &Edit::Assign("cmd+k x".into()), MAC)?;
     let output = fs::read_to_string(&path)?;
     assert!(output.starts_with("\u{feff}[\r\n// lead,"));
     assert!(output.contains("/* nested */") && output.contains("/* comma, */"));
@@ -95,12 +90,8 @@ fn native_edit_creates_scoped_removal_then_reset_restores_defaults() -> Result<(
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("profile/keybindings.json");
     let target = row("wrap", "alt-z");
-    let map = Profile::read(path.clone())?.save(
-        &target,
-        &Edit::Assign("cmd+k cmd+t".into()),
-        &Keys::default(),
-        MAC,
-    )?;
+    let map =
+        Profile::read(path.clone())?.save(&target, &Edit::Assign("cmd+k cmd+t".into()), MAC)?;
     assert_eq!(
         map.blocked(&Keys::default(), |k| k == target.strokes),
         Some(1)
@@ -114,29 +105,23 @@ fn native_edit_creates_scoped_removal_then_reset_restores_defaults() -> Result<(
     );
     let file = Profile::read(path.clone())?;
     assert_eq!(file.for_command("wrap"), vec![0, 1]);
-    assert!(
-        file.save(&target, &Edit::Reset, &Keys::default(), MAC)?
-            .is_empty()
-    );
+    assert!(file.save(&target, &Edit::Reset, MAC)?.is_empty());
     assert!(Profile::read(path)?.entries.is_empty());
     Ok(())
 }
 
 #[test]
-fn scoped_extension_arguments_survive_and_unknown_conditions_are_refused() -> Result<()> {
+fn scoped_extension_arguments_survive_and_broken_conditions_are_refused() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("keybindings.json");
     let mut ext = row("demo.command", "cmd-k x");
     ext.args = Some(json!({"mode":"chord"}));
-    ext.when = "editorTextFocus && !demo.disabled".into();
+    ext.when = "editorTextFocus && ".into();
     let file = Profile::read(path.clone())?;
-    assert!(
-        file.save(&ext, &Edit::Assign("cmd+j".into()), &Keys::default(), MAC)
-            .is_err()
-    );
+    assert!(file.save(&ext, &Edit::Assign("cmd+j".into()), MAC).is_err());
     assert!(!path.exists());
     ext.when = "editorTextFocus && !editorReadonly".into();
-    let map = file.save(&ext, &Edit::Assign("cmd+j".into()), &Keys::default(), MAC)?;
+    let map = file.save(&ext, &Edit::Assign("cmd+j".into()), MAC)?;
     assert!(
         map.matched(
             &Keys {
@@ -164,9 +149,8 @@ fn scoped_extension_arguments_survive_and_unknown_conditions_are_refused() -> Re
 fn another_key_and_another_condition_keep_the_rest_of_a_rule() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("keybindings.json");
-    let names = Keys::default();
     let edit = |row: &Row, edit: Edit| -> Result<Value> {
-        Profile::read(path.clone())?.save(row, &edit, &names, MAC)?;
+        Profile::read(path.clone())?.save(row, &edit, MAC)?;
         crate::jsonc::jsonc(&fs::read_to_string(&path)?)
     };
     let mut ext = row("demo.command", "cmd-k x");
@@ -194,7 +178,7 @@ fn another_key_and_another_condition_keep_the_rest_of_a_rule() -> Result<()> {
     rule.as_object_mut().unwrap().remove("when");
     assert_eq!(edit(&ext, Edit::When(String::new()))?, json!([rule, other]));
     assert!(fs::read_to_string(&path)?.contains("/* mine */"));
-    for wrong in ["isMac &&", "demo.unknown"] {
+    for wrong in ["isMac &&", "(isMac"] {
         assert!(edit(&ext, Edit::When(wrong.into())).is_err(), "{wrong}");
     }
 
@@ -220,7 +204,7 @@ fn reset_resolves_aliases_and_preserves_unrelated_or_unrecognized_entries() -> R
     ]"#;
     fs::write(&path, text)?;
     let file = Profile::read(path.clone())?;
-    file.save(&row("save", "cmd-s"), &Edit::Reset, &Keys::default(), MAC)?;
+    file.save(&row("save", "cmd-s"), &Edit::Reset, MAC)?;
     let text = fs::read_to_string(path)?;
     assert!(text.contains("/* leave */") && text.contains("// keep me"));
     assert_eq!(crate::jsonc::jsonc(&text)?, json!([{"unsupported":"x]y"}]));
@@ -233,9 +217,7 @@ fn no_overwrite_on_stale_new_malformed_or_linked_profiles() -> Result<()> {
     let path = dir.path().join("keybindings.json");
     let first = Profile::read(path.clone())?;
     fs::write(&path, "[]")?;
-    let save = |profile: &Profile| {
-        profile.save(&row("save", "cmd-s"), &Edit::Remove, &Keys::default(), MAC)
-    };
+    let save = |profile: &Profile| profile.save(&row("save", "cmd-s"), &Edit::Remove, MAC);
     assert!(save(&first).is_err());
     let second = Profile::read(path.clone())?;
     fs::write(&path, "[bad")?;
@@ -261,12 +243,9 @@ fn hidden_rules_are_never_silently_deleted_by_reset() -> Result<()> {
     fs::write(&path, text)?;
     let file = Profile::read(path.clone())?;
     let target = row("save", "cmd-s");
-    assert!(
-        file.save(&target, &Edit::Reset, &Keys::default(), MAC)
-            .is_err()
-    );
+    assert!(file.save(&target, &Edit::Reset, MAC).is_err());
     assert_eq!(fs::read_to_string(&path)?, text);
-    file.save(&target, &Edit::Remove, &Keys::default(), MAC)?;
+    file.save(&target, &Edit::Remove, MAC)?;
     let updated = Profile::read(path)?;
     assert_eq!(updated.entries[..2], file.entries);
     Ok(())
@@ -294,13 +273,14 @@ fn transferred_shortcuts_report_overlaps_and_reject_rules_that_cannot_run() {
     for clear in [
         json!({"key":"cmd+k cmd+t","command":"-workbench.action.selectTheme"}),
         json!({"key":"alt+j","command":"cursorMove","args":{"to":"down"},"when":"editorTextFocus"}),
+        // The extension host answers these.
+        json!({"key":"cmd+j","command":"demo.run","when":"!vim.active && editorTextFocus"}),
+        json!({"key":"cmd+j","command":"demo.run","when":"resourcePath =~ /x/"}),
     ] {
         assert_eq!(check(clear).as_deref(), Some(""));
     }
     for unusable in [
-        json!({"key":"cmd+j","command":"demo.run","when":"vim.active"}),
-        json!({"key":"cmd+j","command":"demo.run","when":"!vim.active && editorTextFocus"}),
-        json!({"key":"cmd+j","command":"demo.run","when":"resourcePath =~ /x/"}),
+        json!({"key":"cmd+j","command":"demo.run","when":"vim.active &&"}),
         json!({"key":"cmd+[KeyJ]","command":"demo.run"}),
         json!({"key":"cmd+j"}),
     ] {

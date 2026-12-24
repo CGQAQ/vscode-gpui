@@ -138,7 +138,8 @@ pub(super) async fn exercise(
                     let names: Vec<_> = buttons.iter().map(|b| &b.tooltip).collect();
                     panic!("{name}: {names:?}")
                 });
-                app.run_editor_title(&found.command, w, cx);
+                let command = found.command.pick(Default::default()).unwrap();
+                app.run_editor_title(command, w, cx);
             })
             .unwrap();
         draw(cx, "");

@@ -1,4 +1,5 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
+mod alternatives;
 mod explorer;
 mod group_titles;
 mod notebook_toolbar;
@@ -9,6 +10,7 @@ mod title;
 mod tree;
 pub(super) mod user;
 use super::*;
+pub(super) use alternatives::Choice;
 #[cfg(feature = "smoke")]
 pub(super) use explorer::ExplorerAction;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
@@ -20,7 +22,7 @@ pub(super) use page::{PageCommand, Shown};
 pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
 use terminals::skip::Bound;
-pub(super) use title::TitleArt;
+pub(super) use title::{TitleArt, name as entry_name};
 pub(super) use tree::{TreeCommand, TreeTarget};
 pub(super) use user::{alias as native_id, shortcuts};
 
@@ -67,6 +69,12 @@ impl Shortcut {
             strokes,
             label,
         })
+    }
+
+    /// Whether the condition of the extension is met.
+    fn holds(&self, ctx: &user::Keys) -> bool {
+        let Binding { enabled, open, .. } = &self.binding;
+        ctx.agrees(*enabled, open)
     }
 }
 
@@ -165,6 +173,13 @@ pub(super) struct Contributions {
     pub(super) palette_focus: u16,
     pub(super) define: Option<shortcuts::Define>,
     shortcuts: Vec<Shortcut>,
+    /// Keys that extensions take away from commands of the app.
+    removals: user::Bindings,
+    /// What the host says about conditions of the user's own shortcuts.
+    answers: std::rc::Rc<std::collections::HashMap<String, host::Answer>>,
+    /// What extensions ask for in conditions, and the last answer.
+    pub(super) asked: user::Asked,
+    alt_held: bool,
     pending: Option<Pending>,
     explorer: Option<ExplorerRequest>,
     tab: Option<TabRequest>,
@@ -178,6 +193,38 @@ pub(super) struct Contributions {
 impl Contributions {
     pub(super) fn menus(&self) -> Option<&Menus> {
         self.state.as_ref()
+    }
+
+    /// Whether somebody took keys away or added some, except for extensions
+    /// that only add them.
+    fn has_rules(&self) -> bool {
+        !self.user.is_empty() || !self.removals.is_empty()
+    }
+
+    /// Whether this key no longer runs this command.
+    fn takes_away(
+        &self,
+        ctx: &user::Keys,
+        id: &str,
+        matches: impl Fn(&[KeybindingKeystroke]) -> bool,
+    ) -> bool {
+        self.user.takes_away(ctx, id, &matches) || self.removals.takes_away(ctx, id, &matches)
+    }
+
+    /// The length of a shortcut of the app that is gone.
+    fn blocked(
+        &self,
+        ctx: &user::Keys,
+        matches: impl Fn(&[KeybindingKeystroke]) -> bool,
+    ) -> Option<usize> {
+        let own = self.user.blocked(ctx, &matches);
+        own.or_else(|| self.removals.blocked(ctx, &matches))
+    }
+
+    /// How many conditions of the user the host has answered.
+    #[cfg(feature = "smoke")]
+    pub(super) fn answered(&self) -> usize {
+        self.answers.len()
     }
 
     #[cfg(feature = "smoke")]
@@ -288,7 +335,9 @@ impl Contributions {
                     }
                     return;
                 }
-                if wb.replacement_key(&event.keystroke,window,cx)
+                if (wb.extension_goes_first(&event.keystroke, window, cx)
+                    && wb.extension_key(&event.keystroke, window, cx))
+                    || wb.replacement_key(&event.keystroke,window,cx)
                     || wb.comment_key(&event.keystroke, window, cx)
                     || wb.console_key(&event.keystroke, window, cx)
                     // Tab accepts a visible suggestion or advances a snippet
@@ -334,6 +383,10 @@ impl Contributions {
             palette_focus: 0,
             define: None,
             shortcuts: vec![],
+            removals: Default::default(),
+            answers: Default::default(),
+            asked: Default::default(),
+            alt_held: false,
             pending: None,
             explorer: None,
             tab: None,
@@ -356,27 +409,35 @@ impl Contributions {
             self.pending = None;
         }
         self.shortcuts.clear();
+        self.removals = Default::default();
+        self.answers = Default::default();
         if menus.is_none() {
             self.explorer = None;
             self.tab = None;
+            self.asked = Default::default();
         }
         if let Some(state) = &mut menus {
-            self.shortcuts.extend(
-                state
-                    .bindings
-                    .drain(..)
-                    .filter_map(|binding| Shortcut::parse(binding, cx.platform_info().os)),
-            );
+            let os = cx.platform_info().os;
+            let (removals, added): (Vec<_>, Vec<_>) = (state.bindings.drain(..))
+                .filter_map(|binding| Shortcut::parse(binding, os))
+                .partition(|shortcut| shortcut.binding.removes);
+            self.answers = std::mem::take(&mut state.rules).into();
+            self.shortcuts = added;
+            self.removals = user::Bindings::removing(removals, os);
         }
         self.state = menus;
     }
 
+    /// The shortcut that buttons and menus name: the user's before those of extensions.
     fn shortcut(&self, id: &str, mask: u32) -> Option<&str> {
-        self.shortcuts
-            .iter()
-            .rev()
-            .find(|s| s.binding.id == id && s.binding.enabled & mask != 0)
-            .map(|s| s.label.as_str())
+        let keys = user::Keys::state(mask, &self.answers);
+        let (now, later) = self.user.shown(&keys, id);
+        let left = |s: &&Shortcut| s.binding.id == id && !self.user.removed(&keys, s);
+        let mut own = self.shortcuts.iter().rev().filter(left);
+        let first = own.clone().find(|s| s.binding.enabled & mask != 0);
+        let open = |s: &&Shortcut| s.binding.open.iter().any(|(states, _)| states & mask != 0);
+        let own = first.or_else(|| own.find(open)).map(|s| s.label.as_str());
+        now.or(own).or(later)
     }
 
     fn append(
@@ -537,8 +598,8 @@ impl Workbench {
         };
         let same = |strokes: &[KeybindingKeystroke]| strokes == keys;
         if bindings.matched(ctx, same).is_some()
-            || bindings.blocked(ctx, same).is_some()
-            || bindings.takes_away(ctx, id, same)
+            || self.contributions.blocked(ctx, same).is_some()
+            || self.contributions.takes_away(ctx, id, same)
         {
             return String::new();
         }
@@ -569,7 +630,7 @@ impl Workbench {
                             .rev()
                             .find(|s| {
                                 s.binding.id == cmd.id
-                                    && s.binding.enabled & mask != 0
+                                    && s.holds(keys)
                                     && !bindings.removed(keys, s)
                                     && bindings
                                         .matched(keys, |strokes| strokes == s.strokes)
@@ -1127,7 +1188,7 @@ impl Workbench {
     /// this command. Commands that only work in a list ask before they run.
     pub(super) fn takes_key(&self, id: &str, key: &Keystroke, window: &Window, cx: &App) -> bool {
         let bindings = &self.contributions.user;
-        if bindings.is_empty() {
+        if !self.contributions.has_rules() {
             return false;
         }
         let context = user::Keys::new(self, self.binding_focus(window, cx), window, cx);
@@ -1138,20 +1199,22 @@ impl Workbench {
                     || written.as_ref().is_some_and(|key| key.should_match(target))
             })
         };
-        bindings.matched(&context, matches).is_some() || bindings.takes_away(&context, id, matches)
+        bindings.matched(&context, matches).is_some()
+            || self.contributions.takes_away(&context, id, matches)
     }
 
     /// Whether the user took a key, which can be a sequence, away from this
     /// command.
     pub(super) fn is_removed(&self, id: &str, keys: &str, window: &Window, cx: &App) -> bool {
-        let bindings = &self.contributions.user;
-        if bindings.is_empty() {
+        let Contributions { user, removals, .. } = &self.contributions;
+        if !self.contributions.has_rules() {
             return false;
         }
         let os = cx.platform_info().os;
         let context = user::Keys::new(self, self.binding_focus(window, cx), window, cx);
-        parse_strokes(&user::native_keys(keys, os), os)
-            .is_some_and(|strokes| bindings.takes_away_all(&context, id, &strokes))
+        parse_strokes(&user::native_keys(keys, os), os).is_some_and(|strokes| {
+            [user, removals].map(|rules| rules.takes_away_all(&context, id, &strokes)) != [false; 2]
+        })
     }
 
     /// The ones of these conditions that shortcuts can use.
@@ -1174,13 +1237,7 @@ impl Workbench {
 
     /// What the user or an extension bound a key to.
     pub(super) fn bound_by_rules(&self, key: &Keystroke, window: &Window, cx: &App) -> Bound {
-        let kind = self.binding_focus(window, cx);
         let bindings = &self.contributions.user;
-        let context = if bindings.is_empty() {
-            user::Keys::default()
-        } else {
-            user::Keys::new(self, kind, window, cx)
-        };
         let written = shifted::written(key, cx);
         let matches = |keys: &[KeybindingKeystroke]| {
             keys.first().is_some_and(|target| {
@@ -1188,24 +1245,66 @@ impl Workbench {
                     || written.as_ref().is_some_and(|key| key.should_match(target))
             })
         };
-        let mask = self.menu_mask(kind, cx);
+        let context = self.condition_keys(matches, window, cx);
         let found = bindings.matched(&context, matches).or_else(|| {
             let mut shortcuts = self.contributions.shortcuts.iter().rev();
             shortcuts.find(|s| {
-                s.binding.enabled & mask != 0
-                    && matches(&s.strokes)
-                    && !bindings.removed(&context, s)
+                matches(&s.strokes) && s.holds(&context) && !bindings.removed(&context, s)
             })
         });
         match found {
             Some(found) if found.strokes.len() > 1 => Bound::Chord,
             Some(found) => Bound::Command(found.binding.id.clone()),
-            None => match bindings.blocked(&context, matches) {
+            None => match self.contributions.blocked(&context, matches) {
                 Some(1) => Bound::Removed,
                 Some(_) => Bound::Chord,
                 None => Bound::Nothing,
             },
         }
+    }
+
+    /// What conditions of shortcuts with these keys can ask for.
+    fn condition_keys(
+        &self,
+        matches: impl Fn(&[KeybindingKeystroke]) -> bool,
+        window: &Window,
+        cx: &App,
+    ) -> user::Keys {
+        let mut shortcuts = self.contributions.shortcuts.iter();
+        if self.contributions.has_rules() || shortcuts.any(|s| matches(&s.strokes)) {
+            user::Keys::new(self, self.binding_focus(window, cx), window, cx)
+        } else {
+            user::Keys::default()
+        }
+    }
+
+    /// Whether an extension has a shortcut for the key that works now. Lists
+    /// beside the cursor get the key only after that. Tab is different, or
+    /// Emmet would take it from the suggestions.
+    fn extension_goes_first(&self, key: &Keystroke, window: &Window, cx: &App) -> bool {
+        let Contributions {
+            user,
+            pending,
+            shortcuts,
+            ..
+        } = &self.contributions;
+        if shortcuts.is_empty() || pending.is_some() || key.key == "tab" {
+            return false;
+        }
+        let written = shifted::written(key, cx);
+        let matches = |keys: &[KeybindingKeystroke]| {
+            key.should_match(&keys[0])
+                || written
+                    .as_ref()
+                    .is_some_and(|key| key.should_match(&keys[0]))
+        };
+        let mut same = shortcuts.iter().filter(|s| matches(&s.strokes)).peekable();
+        if same.peek().is_none() {
+            return false;
+        }
+        let ctx = user::Keys::new(self, self.binding_focus(window, cx), window, cx);
+        user.matched(&ctx, matches).is_none()
+            && same.any(|s| s.holds(&ctx) && !user.removed(&ctx, s))
     }
 
     /// How to write the key of a command that only works in a list. The
@@ -1249,12 +1348,11 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        // Only the user's own shortcuts work while a list is open.
         let quick = self.picker.is_some();
         let word = user::word_key(key, cx.platform_info().os).filter(|_| !quick);
         if (word.is_none()
-            && (quick || self.contributions.shortcuts.is_empty())
-            && self.contributions.user.is_empty())
+            && self.contributions.shortcuts.is_empty()
+            && !self.contributions.has_rules())
             || self.explorer.edit.is_some()
             || self.local_history.edit.is_some()
         {
@@ -1273,13 +1371,6 @@ impl Workbench {
             self.contributions.pending = None;
             return false;
         }
-        let mask = self.menu_mask(kind, cx);
-        let bindings = &self.contributions.user;
-        let ctx = if bindings.is_empty() {
-            user::Keys::default()
-        } else {
-            user::Keys::new(self, kind, window, cx)
-        };
         let mut pressed = self
             .contributions
             .pending
@@ -1298,14 +1389,12 @@ impl Workbench {
                         || written.as_ref().is_some_and(|key| key.should_match(target))
                 })
         };
+        let ctx = self.condition_keys(matches, window, cx);
+        let bindings = &self.contributions.user;
         let custom = bindings.matched(&ctx, matches);
         if let Some(shortcut) = custom.or_else(|| {
-            self.contributions.shortcuts.iter().rev().find(|s| {
-                !quick
-                    && s.binding.enabled & mask != 0
-                    && matches(&s.strokes)
-                    && !bindings.removed(&ctx, s)
-            })
+            let mut shortcuts = self.contributions.shortcuts.iter().rev();
+            shortcuts.find(|s| matches(&s.strokes) && s.holds(&ctx) && !bindings.removed(&ctx, s))
         }) {
             if pressed.len() < shortcut.strokes.len() {
                 self.contributions.pending = Some(Pending {
@@ -1323,7 +1412,7 @@ impl Workbench {
         }
         // Removed native chords must still reserve their shared prefix, or
         // GPUI's global keymap could dispatch the removed command.
-        if let Some(len) = bindings.blocked(&ctx, matches) {
+        if let Some(len) = self.contributions.blocked(&ctx, matches) {
             if pressed.len() < len {
                 self.contributions.pending = Some(Pending {
                     strokes: pressed,

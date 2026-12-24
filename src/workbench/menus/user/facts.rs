@@ -1,0 +1,221 @@
+//! What only conditions of extensions ask for, and the answers that the
+//! extension host gets for its menus.
+use super::*;
+use parts::Part;
+use std::collections::BTreeMap;
+
+pub(super) type Fact = (&'static str, Cow<'static, str>);
+
+/// Names in conditions of menus and views that the host can't decide.
+#[derive(Default)]
+pub(in crate::workbench) struct Asked {
+    names: Vec<String>,
+    sent: BTreeMap<String, String>,
+    /// The conditions of the user's own shortcuts that the host has.
+    rules: Vec<String>,
+}
+
+impl Asked {
+    pub fn ask(&mut self, names: Vec<String>) {
+        (self.names, self.sent) = (names, Default::default());
+    }
+}
+
+/// What is the same all the time.
+const FIXED: [(&str, &str); 17] = [
+    ("emptyWorkspaceSupport", "true"),
+    ("enterMultiRootWorkspaceSupport", "true"),
+    ("openFolderWorkspaceSupport", "true"),
+    ("isWorkspaceTrustEnabled", "true"),
+    ("productQualityType", "stable"),
+    ("isDevelopment", "false"),
+    ("isWeb", "false"),
+    ("isIOS", "false"),
+    ("isMobile", "false"),
+    ("isAuxiliaryWindow", "false"),
+    ("isEmbeddedDiffEditor", "false"),
+    ("isInEmbeddedEditor", "false"),
+    ("editorSimpleInput", "false"),
+    ("remoteName", ""),
+    ("virtualWorkspace", ""),
+    ("temporaryWorkspace", "false"),
+    ("inlineEditIsVisible", "false"),
+];
+
+impl Workbench {
+    /// Whether the keyboard is in a field that is no editor.
+    pub(super) fn is_typing(&self, w: &Window, cx: &App) -> bool {
+        self.picker.is_some()
+            || self.console_focused(w, cx)
+            || w.context_stack().iter().any(|part| part.contains("Input"))
+    }
+
+    pub(super) fn condition_facts(&self, w: &Window, cx: &App) -> Vec<Fact> {
+        let tab = self.tabs.get(self.active);
+        let doc = tab.and_then(Tab::text);
+        let state = tab.and_then(Tab::editor).map(|editor| editor.read(cx));
+        let snippet = doc.and_then(|doc| doc.snippet.as_ref());
+        let hint = self.signatures.visible.as_ref();
+        let problem = doc.is_some_and(|doc| {
+            let at = doc.current_selection(cx).1;
+            doc.key()
+                .is_some_and(|path| problems::problem_at(&self.problems, path, at).is_some())
+        });
+        let strip = self.groups.indices(self.groups.focused()).len();
+        let cut = self.explorer.clipboard.as_ref();
+        let chosen = self.explorer.selection.cursor.as_ref();
+        let frame = (self.debug.frames.iter()).find(|frame| Some(frame.id) == self.debug.selected);
+        let paused = self.debug.status == host::debug::Status::Paused;
+        let tests = &self.testing.items;
+        let path = self.active_path();
+        let shown = |part| self.part_visible(part);
+        let page = |yes: fn(&Tab) -> bool| tab.is_some_and(yes);
+        let flags = [
+            ("isMacNative", cfg!(target_os = "macos")),
+            ("isFullscreen", w.is_fullscreen()),
+            ("titleBarVisible", !w.is_fullscreen()),
+            ("dirtyWorkingCopies", self.tabs.iter().any(Tab::dirty)),
+            ("canReopenClosedEditor", self.can_reopen()),
+            ("activeEditorCanRevert", path.is_some()),
+            ("resourceSet", path.is_some() || self.menu_uri().is_some()),
+            (
+                "editorAreaFocus",
+                self.focused_part(w, cx) == Some(Part::Editor),
+            ),
+            ("isComposing", state.is_some_and(|s| s.is_composing())),
+            (
+                "foldingEnabled",
+                self.settings.get("editor.folding", "") != false,
+            ),
+            ("inlineSuggestionVisible", self.inline.shown()),
+            ("parameterHintsVisible", hint.is_some()),
+            (
+                "parameterHintsMultipleSignatures",
+                hint.is_some_and(|hint| hint.help.signatures.len() > 1),
+            ),
+            ("hasNextTabstop", snippet.is_some_and(|s| !s.is_final())),
+            ("hasPrevTabstop", snippet.is_some_and(|s| !s.is_first())),
+            (
+                "inSnippetChoice",
+                snippet.is_some_and(|s| s.choices().is_some()),
+            ),
+            ("editorSelectionHasDiagnostics", problem),
+            ("markersNavigationVisible", self.problem_view.is_walking()),
+            ("hasWordHighlights", self.highlights.is_shown()),
+            (
+                "stickyScrollVisible",
+                self.sticky
+                    .panes
+                    .iter()
+                    .any(|pane| !pane.frame.borrow().rows.is_empty()),
+            ),
+            (
+                "explorerViewletVisible",
+                shown(Part::Primary) && self.sidebar == Sidebar::Explorer,
+            ),
+            (
+                "explorerResourceCut",
+                chosen.is_some_and(|path| cut.is_some_and(|cut| cut.cut(path))),
+            ),
+            ("fileCopied", cut.is_some()),
+            (
+                "explorerResourceMoveableToTrash",
+                chosen.is_some() && self.settings.get("files.enableTrash", "") != false,
+            ),
+            (
+                "inSettingsEditor",
+                page(|tab| matches!(tab, Tab::Settings(_))),
+            ),
+            (
+                "inKeybindings",
+                page(|tab| matches!(tab, Tab::Shortcuts(_))),
+            ),
+            (
+                "inSettingsSearch",
+                matches!(tab, Some(Tab::Settings(page)) if page.input_focused(w, cx)),
+            ),
+            (
+                "inKeybindingsSearch",
+                matches!(tab, Some(Tab::Shortcuts(page)) if page.query.focus_handle(cx).is_focused(w)),
+            ),
+            (
+                "debuggersAvailable",
+                (self.debug.languages.as_ref()).is_some_and(|languages| !languages.is_empty()),
+            ),
+            ("hasDebugged", self.debug.last_launch.is_some()),
+            ("callStackItemStopped", paused && frame.is_some()),
+            ("restartFrameSupported", self.debug.supports_restart),
+            ("jumpToCursorSupported", self.debug.supports_jump),
+            ("breakWhenValueChangesSupported", self.debug.supports_data),
+            ("testing.isRunning", self.testing.running),
+            (
+                "testing.hasRunnableTests",
+                tests.iter().any(|test| test.runnable),
+            ),
+            (
+                "testing.hasDebuggableTests",
+                tests.iter().any(|test| test.debugs),
+            ),
+            (
+                "testing.hasCoverableTests",
+                tests.iter().any(|test| test.covers),
+            ),
+            (
+                "testing.activeEditorHasTests",
+                path.is_some() && tests.iter().any(|test| test.path.as_deref() == path),
+            ),
+            (
+                "commentEditorFocused",
+                self.comments.focused_input(w, cx).is_some(),
+            ),
+        ];
+        let name = |setting: &str| {
+            let value = self.settings.get(setting, "");
+            value.as_str().unwrap_or_default().to_owned()
+        };
+        let texts = [
+            ("groupEditorsCount", strip.to_string()),
+            ("editorTabsVisible", name("workbench.editor.showTabs")),
+            ("currentProfile", self.profiles.id().to_owned()),
+            (
+                "activeOutputChannel",
+                self.channels.selected.clone().unwrap_or_default(),
+            ),
+            ("scmActiveRepositoryBranchName", self.git.branch.clone()),
+        ];
+        (FIXED.iter())
+            .map(|(name, value)| (*name, Cow::Borrowed(*value)))
+            .chain(flags.map(|(name, on)| (name, if on { "true" } else { "false" }.into())))
+            .chain(texts.map(|(name, text)| (name, text.into())))
+            .collect()
+    }
+
+    /// Tells the host what its menus and views ask for, if that changed.
+    pub(in crate::workbench) fn sync_conditions(&mut self, w: &Window, cx: &mut Context<Self>) {
+        if self.host.is_none() || self.contributions.state.is_none() {
+            return;
+        }
+        let rules: Vec<_> = self
+            .contributions
+            .user
+            .conditions()
+            .map(str::to_owned)
+            .collect();
+        if rules != self.contributions.asked.rules {
+            self.send(json!({"type":"userConditions","rules":rules}));
+            self.contributions.asked.rules = rules;
+        }
+        if self.contributions.asked.names.is_empty() {
+            return;
+        }
+        let keys = Keys::new(self, self.binding_focus(w, cx), w, cx);
+        let asked = &self.contributions.asked;
+        let values: BTreeMap<_, _> = (asked.names.iter())
+            .filter_map(|name| Some((name.clone(), keys.value(name)?.into_owned())))
+            .collect();
+        if values != asked.sent {
+            self.send(json!({"type":"conditions","values":values}));
+            self.contributions.asked.sent = values;
+        }
+    }
+}

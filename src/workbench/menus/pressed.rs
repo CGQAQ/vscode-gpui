@@ -79,7 +79,6 @@ impl Workbench {
 
     pub(in crate::workbench) fn pressed(&self, key: &Keystroke, w: &Window, cx: &App) -> Pressed {
         let os = cx.platform_info().os;
-        let kind = self.binding_focus(w, cx);
         let mut strokes = match &self.contributions.pending {
             Some(pending) if self.in_chord(w, cx) => pending.strokes.clone(),
             _ => (w.pending_input_keystrokes().unwrap_or_default().iter())
@@ -102,24 +101,18 @@ impl Workbench {
                         || written.as_ref().is_some_and(|key| key.should_match(target))
                 })
         };
-        let context = user::Keys::new(self, kind, w, cx);
-        let mask = self.menu_mask(kind, cx);
+        let context = user::Keys::new(self, self.binding_focus(w, cx), w, cx);
         let rules = &self.contributions.user;
         let mut entries = rules.count(matches);
-        let quick = self.picker.is_some();
         let mut found = rules
             .matched_rule(&context, matches)
-            .map(|(shortcut, when)| (shortcut, when.map(condition), "user".to_owned()));
+            .map(|(shortcut, when)| (shortcut, when.map(str::to_owned), "user".to_owned()));
         for shortcut in self.contributions.shortcuts.iter().rev() {
             if !matches(&shortcut.strokes) {
                 continue;
             }
             entries += 1;
-            if found.is_none()
-                && !quick
-                && shortcut.binding.enabled & mask != 0
-                && !rules.removed(&context, shortcut)
-            {
+            if found.is_none() && shortcut.holds(&context) && !rules.removed(&context, shortcut) {
                 let owner = shortcut.binding.owner.as_deref();
                 let source = owner.map_or("extension".into(), |id| format!("extension {id}"));
                 found = Some((shortcut, shortcut.binding.when.clone(), source));
@@ -140,7 +133,7 @@ impl Workbench {
                 },
                 more => Found::Waiting { more, when, source },
             },
-            None if rules.blocked(&context, matches).is_some() => Found::Removed,
+            None if self.contributions.blocked(&context, matches).is_some() => Found::Removed,
             None if place == 0
                 && let Some(id) = self.key_in_list(key, cx) =>
             {

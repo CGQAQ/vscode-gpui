@@ -87,7 +87,7 @@ exports.activate = context => {
       edit.set(other.uri, [N.updateNotebookMetadata({ title: 'also edited' })]);
     }
     edit.set(book.uri, batch);
-    if (mode === 'mixed') edit.insert(original.document.uri, new v.Position(0, 0), 'do not apply');
+    if (mode === 'mixed') edit.insert(original.document.uri, new v.Position(0, 0), 'first ');
     const applied = await v.workspace.applyEdit(edit);
     listener.dispose();
     await v.window.showInformationMessage(JSON.stringify({

@@ -459,6 +459,12 @@ The app itself reads the translations with the id `vscode` from a pack. A pack k
 
 The [menu adapter](src/menus.mjs) uses Code - OSS’s `ContextKeyExpr` and `KeybindingParser`. An extension can contribute `commandPalette`, `editor/context`, `editor/title`, `editor/title/context`, `openEditors/context` and `explorer/context` items. Menus pass the clicked resource as a `vscode.Uri`. Disabled commands are omitted from the palette and shown disabled in native menus. Explorer sorts contributed items into its own groups by `group` and `order`.
 
+The host decides all conditions that it can: settings, `setContext` values and what it knows about the active editor. What is left goes to the window, for example `suggestWidgetVisible` or `inQuickOpen`, and it decides when a key is pressed. For menus, the host asks the window for the names that extensions use and gets their new values when they change. [Conditions in the user's shortcuts](../docs/settings.md#conditions-for-shortcuts) work the same way. A condition that can't be read never applies.
+
+A shortcut in `contributes.keybindings` whose command starts with `-` takes the key away from default shortcuts and from other extensions if its own condition is true whenever theirs is. It never changes the user's shortcuts. When several extensions use a key, the one that loads later wins, and extensions win over the ones that come with the app.
+
+An entry with `alt` has a second command. In the buttons of editor titles, views, rows and Source Control, a click with Alt (⌥ on macOS) or Shift runs it. The tooltip names both, and the button shows the icon of the second one while Alt is held. Context menus only have the first command, as in VS Code.
+
 Extensions can run [file commands](../docs/explorer.md#commands-for-a-file) such as `revealFileInOS`, `copyFilePath` and `openInIntegratedTerminal` with a `vscode.Uri`. A command that cannot run for that file rejects.
 
 While Explorer has the keyboard, `undo` and `redo` apply to [its last file operations](../docs/explorer.md#undo-changes-to-files), and `list.find` opens its search field. Undoing one sends the ordinary file events. For example, bringing back a deleted file sends `onDidCreateFiles`.
@@ -471,7 +477,7 @@ For local text files, provider documents and diffs, the active group shows up to
 
 When multiple items are selected, the context menu for a selected row shows commands shared by the selection. Its commands, inline commands on selected rows and title commands receive the selected provider elements as a second argument. Actions on unselected rows target only that row. The menu context includes `listSupportsMultiselect`, `listHasSelectionOrFocus`, `listMultiSelection` and `listDoubleSelection`. Dragging a selected row sends the selection at drag start to the provider.
 
-Supported contexts cover platform constants, trusted local folders, file and language information, focus, selection, dirty state, Explorer resource type, `config.*` values and extension-defined keys set with `vscode.commands.executeCommand('setContext', key, value)`. Other keys may be undefined. Shortcuts use logical keys with per-platform overrides and a five-second chord timeout. Physical scan codes, custom keyboard layouts, modifier-only shortcuts, user keybinding files, arbitrary image icons and alternate commands are outside this implementation.
+Supported contexts cover platform constants, trusted local folders, file and language information, focus, selection, dirty state, Explorer resource type, `config.*` values and extension-defined keys set with `vscode.commands.executeCommand('setContext', key, value)`. Other keys may be undefined. Shortcuts use logical keys with per-platform overrides and a five-second chord timeout. Physical scan codes, custom keyboard layouts, modifier-only shortcuts and arbitrary image icons are outside this implementation.
 
 ### Color themes
 
@@ -508,6 +514,8 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `reviewComment` | `op` selects `create`, `active`, `reveal`, `collapse`, `command`, `reaction`, `move` or `discard`. Existing threads use `controller, handle`. Commands and reactions also carry `revision` and an optional comment ID. Creation uses `controller, uri` and an optional UTF-16 range |
 | `command` | `id, args, resource?, resourceUri?` activates and executes a command. A path or full resource URI supplies a single URI argument |
 | `editorTitleCommand` | `command, groupId, mask, resource?, resourceUri?` runs a visible and enabled editor title command for the active resource. The mask identifies the current focus, selection and dirty state. |
+| `conditions` | `values` has the names that the host asked for with `conditionNames` and that only the window knows |
+| `userConditions` | `rules` lists the conditions in the user's shortcuts. The next `menus` has the answers in `rules` |
 | `explorerMenu` | `id, path, folder, root, languageId?` evaluates conditions against a clicked Explorer item |
 | `debug` | `action` is `start` or `selectSession` with an optional active `file`, `focus` with `id`, `stopAll`, `stopGroup`, `stop`, `pause`, `continue`, `next`, `stepIn`, `stepOut`, `stepBack` or `reverseContinue` with `sessionId, threadId, revision`, `thread`, `pauseThread`, `continueThread` or `reverseContinueThread` with `sessionId, id, revision`, `evaluate`, `repl` with `context, expression`, `completions` with `context, id, text, offset` (UTF-16), `cancelCompletions` with `id`, `frame`, `restartFrame` or `variables` with `id, context`, `stepIntoTarget` or `callStackTop/Bottom/Up/Down/More` with `context`, `runToCursor` or `jumpToCursor` with `context, line, column` and `path` or `uri`, `toggle` with `path, line`, `edit` with `path, line, field, value`, or `sync` with `points` |
 | `format` | `path, part?` requests formatting. `part` is `true` for the primary selection, `"modified"` for the lines that differ from source control and absent for the document. An empty selection expands to the current line |
@@ -549,6 +557,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `ready` | `extensions` lists `id, name, version, commands`. Each command has `id, title` |
 | `menus` | `path?, palette, editor, title, explorer, bindings` replaces the active document’s command visibility, native menu entries and shortcut rules |
 | `explorerMenu` | `id, items` returns the Explorer context menu for that request |
+| `conditionNames` | `names` that conditions of menus and views use and that only the window knows. It answers with `conditions` whenever a value changes |
 | `themes` | `items, selected?` provides contributed theme IDs, names, source extensions, kinds, colors and token mappings |
 | `reviewShortcuts` | `requestId, rules` lists shortcuts offered by a profile transfer. The reply holds one entry per rule, null if this workbench could never run it, otherwise a description of overlapping commands or an empty string |
 | `quickInput` | For `pick` with `options.live`, send the current session and revision with value, active item, selection, button, accept or hide events. Accept keeps the prompt open until the extension hides or disposes it. Theme icon buttons use the native icon theme. File icons use a fallback with a tooltip. |
@@ -608,7 +617,7 @@ Placement for `open`, `diff`, `panel` and `reveal` uses optional `column` and `p
 | `acceptSuggestion` | `acceptSelectedSuggestion` and `acceptSelectedSuggestionOnEnter` choose the current item. `acceptAlternativeSelectedSuggestion` inverts the insert mode. |
 | `completionEdit` | `requestId, session, path, version, text, position, tabstops?` replaces the buffer in one undo step if the accepted session and selection still match. Publish the new snapshot and caret before returning success so any follow-up command sees the change |
 
-Menu visibility and enablement use 16-bit masks so GPUI can respond to a keypress or selection change without a host round trip. Test bit `4 * focus + 2 * dirty + hasSelection`, where focus values 0 through 3 mean editor, search input, terminal and other respectively. A switch of document or language, or a `setContext` call, recomputes the masks.
+Menu visibility and enablement use 32-bit masks so GPUI can respond to a keypress or selection change without a host round trip. Test bit `16 * severalCursors + 4 * focus + 2 * dirty + hasSelection`, where focus values 0 through 3 mean editor, search input, terminal and other respectively. A switch of document or language, or a `setContext` call, recomputes the masks.
 
 GPUI validates proposed edits against the current buffer version. For successful opens, edits and saves, send the matching document or save event before the result. This keeps a command awaiting an edit synchronized with the updated document. Workbench state changes are serialized, while commands and provider calls may wait for replies on the same pipe.
 

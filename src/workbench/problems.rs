@@ -139,6 +139,11 @@ pub(super) struct Panel {
 }
 
 impl Panel {
+    /// Whether the editor shows a problem that a command went to.
+    pub fn is_walking(&self) -> bool {
+        self.walked.is_some()
+    }
+
     pub fn new(w: &mut Window, cx: &mut Context<Workbench>) -> Self {
         let query = cx.new(|cx| {
             InputState::new(w, cx)

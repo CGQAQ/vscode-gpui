@@ -300,9 +300,14 @@ fn tool_base(
     colors: theme::Palette,
 ) -> Stateful<Div> {
     let title = title.into();
+    // The second line of a tooltip isn't part of the name.
+    let name = match title.split_once('\n') {
+        Some((name, _)) => name.to_owned().into(),
+        None => title.clone(),
+    };
     row()
         .id(id)
-        .named(Role::Button, title.clone())
+        .named(Role::Button, name)
         .size(px(23.))
         .flex_shrink_0()
         .justify_center()
@@ -2673,6 +2678,7 @@ impl Render for Workbench {
         self.sync_crumbs(window, cx);
         self.sync_search_marks(cx);
         self.sync_walked_problem(cx);
+        self.sync_conditions(window, cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_quick_diff(window, cx);
@@ -2834,6 +2840,7 @@ impl Workbench {
             .on_action(cx.listener(Self::session_command))
             .on_action(cx.listener(Self::run_debug_cursor))
             .on_action(cx.listener(Self::run_menu))
+            .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .on_action(cx.listener(Self::run_editor_title))
             .on_action(cx.listener(Self::run_group_command))
             .on_action(cx.listener(Self::run_notebook_toolbar))

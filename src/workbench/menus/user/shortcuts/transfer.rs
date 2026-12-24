@@ -1,6 +1,5 @@
 //! Read-only checks for keyboard shortcuts offered by a profile transfer.
 use super::*;
-use profile::supported;
 
 const LIMIT: usize = 1024;
 const LISTED: usize = 3;
@@ -9,8 +8,7 @@ const LISTED: usize = 3;
 // commands that share the same keys or a chord prefix.
 pub(super) fn inspect(value: &Value, rows: &[Row], os: OperatingSystem) -> Option<String> {
     let rule = Rule::parse(value, os)?;
-    let names = Keys::default();
-    if !(rule.when.as_ref()).is_none_or(|when| supported(when, &names)) {
+    if !rule.when.as_ref().is_none_or(Clause::is_plain) {
         return None;
     }
     if rule.remove {

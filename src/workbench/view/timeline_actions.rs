@@ -161,26 +161,24 @@ impl Workbench {
         let colors = theme::palette(cx);
         let mut buttons = row().flex_shrink_0().gap(px(1.));
         for (index, item) in actions.primary.iter().enumerate() {
-            let Some(id) = &item.id else {
-                continue;
-            };
-            let command = actions.command(id);
-            let enabled = item.enabled & 1 != 0;
-            let svg = item.icon.and_then(icons::codicon);
+            let commands = menus::Choice::new(item, 1, |id| actions.command(id));
+            let enabled = commands.enabled(self.alt_held());
+            let shown = item.shown(self.alt_held(), 1);
+            let svg = shown.icon.and_then(icons::codicon);
             let art = self.product_icons.get(
-                item.icon_id.as_deref().unwrap_or_default(),
+                shown.icon_id.as_deref().unwrap_or_default(),
                 svg.as_deref().unwrap_or(icons::GEAR),
             );
-            let button = tool_button(("timeline-action", index), item.title.clone(), cx)
+            let button = tool_button(("timeline-action", index), item.hint(1, None), cx)
                 .size(px(if key.is_some() { 19. } else { 22. }))
                 .child(icon(art, 15., colors.sidebar_text))
                 .when(!enabled, |s| s.opacity(0.5))
                 .on_click(cx.listener({
-                    let command = command.clone();
-                    move |app, _, w, cx| {
+                    let commands = commands.clone();
+                    move |app, event: &gpui::ClickEvent, w, cx| {
                         cx.stop_propagation();
-                        if enabled {
-                            app.run_timeline_menu(&command, w, cx);
+                        if let Some(command) = commands.pick(event.modifiers()) {
+                            app.run_timeline_menu(command, w, cx);
                         }
                     }
                 }));
@@ -190,7 +188,9 @@ impl Workbench {
             };
             buttons = buttons.children(match bar {
                 Some(bar) => {
-                    let run = enabled.then(|| Box::new(command) as Box<dyn gpui::Action>);
+                    let id = menus::entry_name(item);
+                    let own = commands.pick(Default::default()).cloned();
+                    let run = own.map(|command| Box::new(command) as Box<dyn gpui::Action>);
                     self.on_bar_as(bar, id, item.title.clone(), run, button, cx)
                 }
                 None => Some(button),

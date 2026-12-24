@@ -357,7 +357,7 @@ impl Workbench {
         cx.notify();
     }
 
-    fn save_shortcut(&mut self, w: &Window, cx: &mut Context<Self>) -> Result<()> {
+    fn save_shortcut(&mut self, cx: &mut Context<Self>) -> Result<()> {
         let Some(Tab::Shortcuts(page)) = self.tabs.get(self.active) else {
             return Ok(());
         };
@@ -387,8 +387,7 @@ impl Workbench {
             "Save or revert your keybindings.json edits first."
         );
         ensure!(!self.changing_files(), "Wait for file changes to finish.");
-        let names = Keys::new(self, self.binding_focus(w, cx), w, cx);
-        self.contributions.user = profile.save(row, &edit, &names, os)?;
+        self.contributions.user = profile.save(row, &edit, os)?;
         self.contributions.pending = None;
         self.refresh_shortcuts(cx);
         if let Some(page) = self.shortcut_page()
@@ -427,9 +426,9 @@ impl Workbench {
             w.focus(&page.focus, cx);
         }
         let result = match action {
-            Action::Apply => self.save_shortcut(w, cx),
+            Action::Apply => self.save_shortcut(cx),
             Action::Accept => {
-                let result = self.save_shortcut(w, cx);
+                let result = self.save_shortcut(cx);
                 if result.is_ok()
                     && let Some(page) = self.shortcut_page()
                 {

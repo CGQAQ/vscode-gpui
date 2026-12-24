@@ -1,5 +1,5 @@
 use super::*;
-use menus::{TreeCommand, TreeTarget};
+use menus::{Choice, TreeCommand, TreeTarget};
 
 impl Workbench {
     pub(super) fn tree_row_actions(
@@ -57,18 +57,18 @@ impl Workbench {
                 s.invisible().group_hover("tree-actions", |s| s.visible())
             });
         for (index, action) in actions.primary.iter().enumerate() {
-            let Some(id) = &action.id else { continue };
-            let command = TreeCommand {
+            let commands = Choice::new(action, 1, |id| TreeCommand {
                 target: target.clone(),
-                id: id.clone(),
-            };
-            let enabled = action.enabled != 0;
-            let svg = action.icon.and_then(icons::codicon);
-            let button = tool_button(("tree-action", index), action.title.clone(), cx)
+                id: id.into(),
+            });
+            let enabled = commands.enabled(self.alt_held());
+            let shown = action.shown(self.alt_held(), 1);
+            let svg = shown.icon.and_then(icons::codicon);
+            let button = tool_button(("tree-action", index), action.hint(1, None), cx)
                 .when(!title, |s| s.size(px(18.)))
                 .child(icon(
                     self.product_icons.get(
-                        action.icon_id.as_deref().unwrap_or_default(),
+                        shown.icon_id.as_deref().unwrap_or_default(),
                         svg.as_deref().unwrap_or(icons::GEAR),
                     ),
                     15.,
@@ -76,11 +76,11 @@ impl Workbench {
                 ))
                 .when(!enabled, |s| s.opacity(0.5))
                 .on_click(cx.listener({
-                    let command = command.clone();
-                    move |app, _, w, cx| {
+                    let commands = commands.clone();
+                    move |app, event: &gpui::ClickEvent, w, cx| {
                         cx.stop_propagation();
-                        if enabled {
-                            app.run_tree_menu(&command, w, cx);
+                        if let Some(command) = commands.pick(event.modifiers()) {
+                            app.run_tree_menu(command, w, cx);
                         }
                     }
                 }));
@@ -90,7 +90,9 @@ impl Workbench {
             };
             buttons = buttons.children(match bar {
                 Some(bar) => {
-                    let run = enabled.then(|| Box::new(command) as Box<dyn gpui::Action>);
+                    let id = menus::entry_name(action);
+                    let own = commands.pick(Default::default()).cloned();
+                    let run = own.map(|command| Box::new(command) as Box<dyn gpui::Action>);
                     self.on_bar_as(bar, id, action.title.clone(), run, button, cx)
                 }
                 None => Some(button),
