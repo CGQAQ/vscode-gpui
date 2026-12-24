@@ -318,6 +318,7 @@ const variants = new Map([
   ['window.newWindowDimensions', ['default', 'inherit', 'offset', 'maximized', 'fullscreen']],
   ['window.openFoldersInNewWindow', ['on', 'off', 'default']],
   ['window.confirmBeforeClose', ['always', 'keyboardOnly', 'never']],
+  ['update.mode', ['none', 'manual', 'start', 'default']],
   ['window.openWithoutArgumentsInNewWindow', ['on', 'off']],
   ['window.menuBarVisibility', ['classic', 'visible', 'toggle', 'hidden', 'compact']],
   ['window.customTitleBarVisibility', ['auto', 'windowed', 'never']],

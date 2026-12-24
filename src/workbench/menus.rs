@@ -950,6 +950,10 @@ impl Workbench {
             self.paste_action(false, arg, window, cx);
             return;
         }
+        if updates::handles(id) {
+            self.update_command(id, args, window, cx);
+            return;
+        }
         if tab_moves::handles(id) {
             self.move_editor_command(id, arg.as_ref().unwrap_or(&Value::Null), window, cx);
             return;

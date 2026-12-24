@@ -437,6 +437,22 @@ test('settings of the Extensions view are quiet by default', async t => {
   assert.deepEqual(await h.message(), [false, false, false, false, 'off', 12, [], false, false, 'auto', {}, {}]);
 });
 
+test('the app only looks for a new version when somebody asks it to', async t => {
+  const h = await run(t, project(t), async () => {
+    const config = v.workspace.getConfiguration('update');
+    const names = ['mode', 'enableWindowsBackgroundUpdates', 'titleBar', 'showReleaseNotes', 'showPostInstallInfo',
+      'showOutdatedBuildReminder'];
+    const commands = await v.commands.getCommands();
+    const ids = ['checkForUpdate', 'downloadUpdate', 'installUpdate', 'restartToUpdate', 'check', 'downloadNow', 'install',
+      'restart', 'showUpdateReleaseNotes', 'showCurrentReleaseNotes', 'showUpdateInfo'].map(id => 'update.' + id);
+    await v.window.showInformationMessage(JSON.stringify([
+      names.map(name => config.inspect(name).defaultValue),
+      [...ids, 'workbench.action.download', 'workbench.actions.updateIndicator'].filter(id => !commands.includes(id)),
+    ]));
+  });
+  assert.deepEqual(await h.message(), [['manual', true, true, true, false, true], []]);
+});
+
 test('Search Editors have the settings and commands of VS Code', async t => {
   const expected = { doubleClickBehaviour: 'goToLocation', focusResultsOnSearch: false,
     reusePriorSearchConfiguration: false, defaultNumberOfContextLines: 1 };

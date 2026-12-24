@@ -22,7 +22,7 @@ const NAMES: &str = "\
     inTextSearchPicker inViewsPicker inWorkspaceSymbolsPicker inZenMode \
     inlineCompletions.snoozed inputFocus interactiveInputCursorAtBoundary \
     interactiveWindowOpen isCenteredLayout isCompositeNotebook isInDiffEditor isInDiffLeftEditor \
-    isInDiffRightEditor isLinux isMac isWindows loadedScriptsItemType localHistoryItemSelectedForCompare mainEditorAreaVisible mergeEditorLayout \
+    isInDiffRightEditor isLinux isMac isWindows loadedScriptsItemType localHistoryItemSelectedForCompare mainEditorAreaVisible majorMinorUpdateAvailable mergeEditorLayout \
     mostRecentReplEditor multiCursorModifier multipleEditorGroups notebookCellEditable notebookCellEditorFocused \
     notebookCellExecuting notebookCellExecutionState notebookCellFocused \
     notebookCellHasOutputs notebookCellInputIsCollapsed notebookCellLineNumbers \
@@ -42,7 +42,7 @@ const NAMES: &str = "\
     suggestionCanResolve suggestionHasInsertAndReplaceRange suggestionInsertMode \
     suggestionMakesTextEdit terminalEditorActive terminalEditorFocus terminalFocus \
     testing.hasAnyResults testing.isContinuousModeOn testing.isPeekVisible \
-    testing.supportsContinuousRun textInputFocus timelineCanCompareSelection \
+    testing.supportsContinuousRun textInputFocus timelineCanCompareSelection updateState \
     git.timeline.selectedForCompare \
     variablesFocused watchExpressionsFocused watchItemType accessibleViewCurrentProviderId \
     activeWebviewPanelId activeCustomEditorId webviewFindWidgetEnabled \

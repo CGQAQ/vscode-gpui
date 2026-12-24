@@ -366,7 +366,7 @@ impl Workbench {
             Owner::Limits => self.close_limit(),
             Owner::Updates => self.gallery.auto.closed = true,
             Owner::Save(editor) => self.forget_failed_save(editor),
-            Owner::Progress(_) | Owner::Profile | Owner::Nobody => {}
+            Owner::Progress(_) | Owner::Profile | Owner::Version | Owner::Nobody => {}
         }
     }
 
@@ -427,6 +427,7 @@ impl Workbench {
             }
             (Act::Repository(answer), _) => self.answer_repository_note(answer, w, cx),
             (Act::Limit(answer), _) => self.answer_limit(answer, w, cx),
+            (Act::Update(id), _) => self.update_command(id, &Value::Null, w, cx),
             (Act::Updates("restart"), _) => {
                 self.manage_extensions(gallery::manage::RESTART, w, cx);
             }

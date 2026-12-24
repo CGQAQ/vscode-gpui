@@ -49,6 +49,7 @@ impl Workbench {
             Kind::Disassembly => self.disassembly_view(page, cx),
             Kind::Memory => self.memory_view(page, cx),
             Kind::Welcome => self.welcome_tab_view(page, width, cx),
+            Kind::Notes => self.release_notes_view(cx),
             // The form gives the keyboard to its own fields.
             Kind::Report => return self.report_view(cx),
         };

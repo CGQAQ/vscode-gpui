@@ -390,6 +390,7 @@ impl Workbench {
                 match kind {
                     // Their contents are still there.
                     Kind::Disassembly | Kind::Memory => self.show_tool(kind, w, cx),
+                    Kind::Notes => self.show_notes_page(w, cx),
                     _ => self.developer_command(kind.command(), w, cx),
                 }
             }

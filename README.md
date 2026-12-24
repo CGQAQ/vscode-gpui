@@ -1255,7 +1255,7 @@ Extensions can create, move and delete files alongside text edits. File operatio
 
 ## Releases
 
-The [roadmap](ROADMAP.md) tracks progress and priorities. The [milestone log](CHANGELOG.md) records each release. Use `node scripts/version.mjs --check` to check package and roadmap versions or `node scripts/version.mjs 0.x.0` with a numeric version to update them together. The app prints its version with `--version`.
+The [roadmap](ROADMAP.md) tracks progress and priorities. The [milestone log](CHANGELOG.md) records each release. Use `node scripts/version.mjs --check` to check package and roadmap versions or `node scripts/version.mjs 0.x.0` with a numeric version to update them together. The app prints its version with `--version`. The [guide to new versions](docs/updates.md) explains how it updates itself.
 
 ## Run desktop checks
 

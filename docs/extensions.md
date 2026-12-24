@@ -156,7 +156,7 @@ Click **Update** next to an extension to download the new version. You see its d
 
 ### Save data on a metered connection
 
-If your connection costs by volume, run **Configure Metered Connection** and choose **On**. Code GPUI then doesn't look for updates by itself, no extension updates itself, and Git doesn't fetch by itself. What you start yourself still works. Extensions can ask about this too, and then save data in their own way.
+If your connection costs by volume, run **Configure Metered Connection** and choose **On**. Code GPUI then doesn't look for new versions of itself or of extensions, no extension updates itself, and Git doesn't fetch by itself. What you start yourself still works. Extensions can ask about this too, and then save data in their own way.
 
 A small tower in the status bar shows that this is on. Click it to change it.
 

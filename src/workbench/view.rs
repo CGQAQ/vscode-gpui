@@ -59,6 +59,7 @@ mod profile_page;
 mod quick_diff;
 mod quick_rows;
 mod refactor_view;
+pub(super) mod release_notes;
 mod repl;
 mod replace_review;
 mod report;
@@ -93,6 +94,7 @@ mod tree_drag;
 pub(super) mod tree_lines;
 mod tree_row;
 mod unopened_view;
+pub(super) mod update_button;
 pub(super) mod viewport;
 mod walkthroughs_view;
 mod webview_find;
@@ -512,6 +514,7 @@ impl Workbench {
                 s.child(pin.mr(px(3.)))
             })
             .children(self.browser_button(cx))
+            .children(self.update_indicator(window, cx))
             .when(self.frame.layout, |s| s.child(self.layout_buttons(cx)))
             .when(self.bell_in_title() == Some(true), |s| {
                 s.child(self.title_bell(cx).mr(px(3.)))
@@ -3082,6 +3085,7 @@ impl Render for Workbench {
             .when_some(self.language_status.anchor, |s, anchor| {
                 s.child(self.language_status_popup(anchor, window, cx))
             })
+            .children(self.update_cards(window, cx))
             .when(self.inline.toolbar_visible(), |s| {
                 s.children(self.inline_toolbar(cx))
             })

@@ -19,13 +19,15 @@ fn line() -> MenuItem {
 pub fn menus(mac: bool) -> Vec<Menu> {
     let mut menus = vec![];
     if mac {
-        menus.push(Menu::new("Code GPUI").items([
-            item("About Code GPUI", frame::ABOUT),
+        let mut items = vec![item("About Code GPUI", frame::ABOUT)];
+        items.extend(update_step());
+        items.extend([
             line(),
             preferences(),
             line(),
             item("Quit Code GPUI", windows::QUIT),
-        ]));
+        ]);
+        menus.push(Menu::new("Code GPUI").items(items));
     }
     menus.extend([
         file(mac),
@@ -548,6 +550,12 @@ fn terminal() -> Menu {
     ])
 }
 
+/// What comes next for a new version.
+fn update_step() -> Option<MenuItem> {
+    let (title, id, runs) = updates::menu_step()?;
+    Some(item(title, id).disabled(!runs))
+}
+
 fn help(mac: bool) -> Menu {
     let mut items = vec![
         item("Welcome", walkthroughs::OPEN),
@@ -559,6 +567,7 @@ fn help(mac: bool) -> Menu {
             walkthroughs::ACCESS,
         ),
         item("Documentation", help::GUIDE),
+        item("Show Release Notes", updates::NOTES),
         line(),
         item("Keyboard Shortcuts Reference", help::KEYS),
         item("Video Tutorials", help::VIDEOS),
@@ -578,7 +587,9 @@ fn help(mac: bool) -> Menu {
         item("Report Issue…", developer::report::OPEN),
     ];
     if !mac {
-        items.extend([line(), item("About Code GPUI", frame::ABOUT)]);
+        items.push(line());
+        items.extend(update_step());
+        items.push(item("About Code GPUI", frame::ABOUT));
     }
     Menu::new(locale::menu("Help")).items(items)
 }

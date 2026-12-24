@@ -205,6 +205,7 @@ mod typing;
 mod typography;
 mod undo_all;
 mod unopened;
+mod updates;
 mod view;
 mod view_locations;
 mod view_states;
@@ -6178,6 +6179,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (windows::TOGGLE_QUESTION, "File: Confirm Before Close", ""),
     (windows::QUIT, "File: Exit", ""),
+    (updates::CHECK, "Code GPUI: Check for Updates...", ""),
+    (updates::DOWNLOAD, "Code GPUI: Download Update", ""),
+    (updates::INSTALL, "Code GPUI: Install Update", ""),
+    (updates::RESTART, "Code GPUI: Restart to Update", ""),
+    (updates::NOTES, "Code GPUI: Show Release Notes", ""),
+    (updates::INFO, "Developer: Show Update Info", ""),
+    (updates::PAGE, "Download Code GPUI", ""),
+    (updates::CHECK_NOW, "Check for Updates...", ""),
+    (updates::DOWNLOAD_NOW, "Download Update", ""),
+    (updates::INSTALL_NOW, "Install Update...", ""),
+    (updates::RESTART_NOW, "Restart to Update", ""),
+    (updates::NEW_NOTES, "Show Update Release Notes", ""),
+    (updates::INDICATOR, "Update", ""),
 ];
 
 #[derive(PartialEq, Clone, Copy, Debug)]
@@ -6425,6 +6439,7 @@ pub struct Workbench {
     modal: modal::Modal,
     halves: Vec<halves::Half>,
     guides: walkthroughs::Guides,
+    updates: updates::Shown,
     editor_types: Vec<host::EditorType>,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
@@ -6723,6 +6738,7 @@ impl Workbench {
             modal: modal::Modal::new(cx),
             halves: vec![],
             guides: Default::default(),
+            updates: Default::default(),
             editor_types: vec![],
             navigation: Default::default(),
             tab_focus: Default::default(),
@@ -6899,6 +6915,7 @@ impl Workbench {
         this.refresh_recommendations(cx);
         this.watch_extension_updates(window, cx);
         this.watch_connection(cx);
+        this.watch_updates(window, cx);
         Self::observe_zen(window, cx);
         Self::watch_named_layouts(window, cx);
         this.start_session(window, cx);
@@ -7285,6 +7302,7 @@ impl Workbench {
             id if navigation::handles(id) => self.navigate(id, window, cx),
             id if frame::handles(id) => self.frame_command(id, window, cx),
             id if help::handles(id) => self.help_command(id, window, cx),
+            id if updates::handles(id) => self.update_command(id, &Value::Null, window, cx),
             id if parts::handles(id) => self.part_command(id, window, cx),
             id if parts::banner::handles(id) => self.banner_command(id, window, cx),
             metered::CONFIGURE => self.pick_metered(window, cx),

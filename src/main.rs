@@ -10,6 +10,7 @@ mod pattern;
 mod processes;
 mod profile_lock;
 mod registry;
+mod releases;
 mod terminal;
 mod theme;
 mod vsix;

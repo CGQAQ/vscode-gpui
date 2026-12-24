@@ -49,10 +49,35 @@ Name: "{autodesktop}\{#Name}"; Filename: "{app}\{#Start}"; WorkingDir: "{%USERPR
 
 [Run]
 Filename: "{app}\{#Start}"; WorkingDir: "{%USERPROFILE}"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: nowait postinstall skipifsilent
+; An update works without questions, and the app comes back by itself.
+Filename: "{app}\{#Start}"; WorkingDir: "{%USERPROFILE}"; Flags: nowait; Check: IsRestart
 
 [Code]
 { Another folder can have a folder "Resources" that is not ours. }
 function IsUpdate: Boolean;
 begin
   Result := FileExists(ExpandConstant('{app}\code-gpui-bundle.json'));
+end;
+
+{ The app has downloaded this and runs it with /SILENT /UPDATE=1. }
+function IsRestart: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:update|0}') = '1');
+end;
+
+{ The app holds a mutex with this name until it is gone. Files that are still
+  in use after half a minute are a matter for CloseApplications. }
+function InitializeSetup: Boolean;
+var
+  Name: String;
+  Turns: Integer;
+begin
+  Name := ExpandConstant('{param:waitfor|}');
+  Turns := 120;
+  while (Name <> '') and (Turns > 0) and CheckForMutexes(Name) do
+  begin
+    Sleep(250);
+    Turns := Turns - 1;
+  end;
+  Result := True;
 end;

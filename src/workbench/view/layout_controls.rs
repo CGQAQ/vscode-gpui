@@ -118,7 +118,11 @@ impl Workbench {
                 .children(badge)
         });
         let gear = (self.product_icons).get("settings-gear", icons::SETTINGS_GEAR);
-        let gear = button(accounts::MANAGE, gear, self.manage_hint(), cx).mr(px(9.));
+        let mark = self.update_mark(cx);
+        let mark = mark.map(|mark| mark.absolute().right(px(-5.)).bottom(px(-4.)));
+        let gear = button(accounts::MANAGE, gear, self.manage_hint(cx), cx)
+            .mr(px(9.))
+            .children(mark);
         people.into_iter().chain([gear])
     }
 

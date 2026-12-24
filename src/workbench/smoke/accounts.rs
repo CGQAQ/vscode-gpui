@@ -124,11 +124,11 @@ pub(super) async fn exercise(
 
     cx.update(answers::install_all);
     wait_for!(|app: &Workbench, _: &App| names(app) == ["Alice", "Bob"]);
-    view.read_with(cx, |app, _| {
+    view.read_with(cx, |app, cx| {
         let ids = app.parts.activity.ids();
         assert_eq!(ids[ids.len() - 2..], [ACCOUNTS, MANAGE]);
         assert_eq!(app.accounts_hint(), "Accounts");
-        assert_eq!(app.manage_hint(), "Manage");
+        assert_eq!(app.manage_hint(cx), "Manage");
     });
 
     // An extension that asks for a session without a question gets a mark.

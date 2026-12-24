@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.545.0
+
+**Code GPUI: Check for Updates…** looks for a new version among the releases on GitHub. The app goes online for this only when you ask it to, or when you set `update.mode` to `start` or `default`.
+
+A new version shows an **Update** button in the title bar and a number on the gear. Rest the mouse on the button to see both versions, how far the download is, and what went wrong.
+
+An app that the setup program installed on Windows downloads the new version, and **Restart to Update** installs it and opens your windows again. On macOS the app downloads the disk image and opens it. A build of your own opens the page of the release.
+
+Each download is compared with the checksum of its release, to find files that are damaged. Older versions, drafts and pre-releases are never offered, and nothing is installed without your click, also when an extension asks for it.
+
+If GitHub shows no public release, the check says so and offers to open the page of the releases. A check that starts by itself stays quiet then.
+
+On a metered connection the app looks for new versions and downloads them only when you click.
+
+**Code GPUI: Show Release Notes** opens the changes of your version and of the ones before it, also without a connection. The page opens by itself after an update, unless you turn that off.
+
+An installed version that is more than two months old says so, at most once a month.
+
 ## 0.544.0
 
 Rest the mouse on a commit in the graph to see its card: who made it and when, the whole message, how many files and lines it changed, and all of its branches and tags. You can move the mouse into the card, click links in the message, open the commit or copy its ID.

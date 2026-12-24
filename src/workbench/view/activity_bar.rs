@@ -551,6 +551,8 @@ impl Workbench {
             }
             None => (gear, None),
         };
+        let update = self.update_mark(cx);
+        let badge = badge.filter(|_| update.is_none());
         let button = |glyph, id| {
             row()
                 .h(px(if small { 28. } else { 48. }))
@@ -604,7 +606,11 @@ impl Workbench {
                 .text_color(theme::line(cx, "profileBadge.foreground"))
                 .child(letters)
         }));
-        let manage = add(accounts::MANAGE, manage, self.manage_hint(), cx);
+        let manage = manage.children(update.map(|mark| {
+            let (right, bottom) = if small { (1., 1.) } else { (5., 6.) };
+            mark.absolute().right(px(right)).bottom(px(bottom))
+        }));
+        let manage = add(accounts::MANAGE, manage, self.manage_hint(cx), cx);
         // Icons of extensions may need more room than there is.
         let views = col()
             .id("activity-views")

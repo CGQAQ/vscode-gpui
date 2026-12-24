@@ -9,6 +9,12 @@ pub(in crate::workbench) static SMALL: LazyLock<Arc<Image>> = LazyLock::new(|| {
     Arc::new(Image::from_bytes(ImageFormat::Svg, drawing.to_vec()))
 });
 
+/// For a card.
+pub(in crate::workbench) static LARGE: LazyLock<Arc<Image>> = LazyLock::new(|| {
+    let drawing = include_bytes!("../../../assets/icon/code-gpui.svg");
+    Arc::new(Image::from_bytes(ImageFormat::Svg, drawing.to_vec()))
+});
+
 /// What the task bar of Linux shows for a window.
 pub(in crate::workbench) fn window() -> Option<Arc<image::RgbaImage>> {
     #[cfg(target_os = "linux")]

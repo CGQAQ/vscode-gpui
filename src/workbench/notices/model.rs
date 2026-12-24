@@ -71,6 +71,8 @@ pub enum Act {
     Limit(&'static str),
     /// What to do with updates that wait for a restart.
     Updates(&'static str),
+    /// A command for a new version of the app.
+    Update(&'static str),
     /// Helps with a save that failed.
     Save(Fix),
     /// Shows the app in this language.
@@ -97,6 +99,8 @@ pub enum Owner {
     Repositories,
     Limits,
     Updates,
+    /// This version is old.
+    Version,
     /// The save of an editor failed.
     Save(u64),
 }

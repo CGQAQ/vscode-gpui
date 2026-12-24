@@ -209,6 +209,7 @@ impl Workbench {
         self.refresh_preferences(cx);
         self.brackets.forget_rules();
         self.refresh_blinking(cx);
+        self.read_update_settings(cx);
         self.sync_debug_markers(cx);
         self.sync_diagnostics(cx);
         self.guides_check_settings(cx);

@@ -118,6 +118,10 @@ impl Workbench {
                 self.open_report(id, arg, w, cx);
                 return true;
             }
+            id if updates::handles(id) => {
+                self.call_update_command(id, arg, w, cx);
+                return true;
+            }
             debug::INSTALL_DEBUGGERS if arg.is_string() => {
                 self.find_debuggers(arg.as_str(), w, cx);
                 return true;

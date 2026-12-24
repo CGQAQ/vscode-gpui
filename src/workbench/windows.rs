@@ -151,7 +151,11 @@ pub(crate) fn start(
         Ok((store, earlier)) => {
             windows.last = store::last(&earlier);
             if !store.shared(&earlier) {
-                let how = Restore::read(&settings);
+                // An update brings back everything, as if nothing had closed.
+                let how = match bare && updates::returns(cx) {
+                    true => Restore::All,
+                    false => Restore::read(&settings),
+                };
                 restored = how.windows(bare, &earlier);
                 let known: Vec<_> = restored.iter().filter_map(Saved::empty).collect();
                 match session::windows_with_drafts(&known) {
@@ -421,6 +425,7 @@ pub(crate) fn closed(cx: &mut App) {
         // The list still has every window that was open.
         if last {
             windows.store = None;
+            updates::closed(cx);
         }
     } else {
         for saved in gone {
@@ -473,6 +478,20 @@ pub(super) fn stay(cx: &mut App) {
     windows.closing.clear();
     windows.quitting = false;
     save(cx);
+    updates::stayed(cx);
+}
+
+/// Closes all windows, one after another. Each can still ask for something.
+pub(super) fn quit(cx: &mut App) {
+    if !cx.has_global::<Windows>() {
+        return updates::stayed(cx);
+    }
+    save(cx);
+    let windows = cx.global_mut::<Windows>();
+    windows.quitting = true;
+    let open = windows.open.iter().rev();
+    windows.closing = open.map(|open| open.handle.window_id()).collect();
+    cx.defer(close_next);
 }
 
 /// Whether the process ends with this window.

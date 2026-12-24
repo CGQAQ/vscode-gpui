@@ -48,6 +48,8 @@ export const leftOut = [
     workbench.extensions.action.installPrereleaseAndDonotSync
     workbench.extensions.actions.gallery.signIn workbench.getCodeExchangeProxyEndpoints
     workbench.views.extensions.marketplaceAccess.focus`],
+  ['Updates from Microsoft', 'They choose how the server of Microsoft hands out VS Code, show a video about it, or restart the app without a click. This app takes its versions from its releases on GitHub, and only restarts when somebody says so.', `
+    update.channel update.enableEarlyStaging update.restartWhenIdle update.showReleaseHighlightsVideo`],
   ['Help of an AI', 'They need the chat of VS Code, its agents or its extension for speech.', `
     accessibility.signals.dictationDisconnected accessibility.signals.editsKept accessibility.signals.editsUndone
     accessibility.signals.voice* notebook.experimental.generate scm.editor.triggerSetup search.action.searchWithAI

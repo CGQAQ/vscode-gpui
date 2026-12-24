@@ -174,10 +174,14 @@ impl Workbench {
         }
     }
 
-    pub(super) fn manage_hint(&self) -> String {
-        match self.profiles.mark() {
+    pub(super) fn manage_hint(&self, cx: &gpui::App) -> String {
+        let hint = match self.profiles.mark() {
             Some((name, _)) => format!("Manage {name} (Profile)"),
             None => "Manage".into(),
+        };
+        match self.update_badge(cx) {
+            Some((news, _)) => format!("{} - {}", phrase(&hint), say(news)),
+            None => hint,
         }
     }
 
@@ -203,7 +207,16 @@ impl Workbench {
                 }
                 accounts_menu(&self.accounts.now, self.host.is_some())
             }
-            _ => manage_menu(self.profile_names(cx)),
+            _ => {
+                let mut menu = manage_menu(self.profile_names(cx));
+                let updates = updates::menu(cx);
+                menu.extend((!updates.is_empty()).then_some(Entry::Line));
+                menu.extend(updates.into_iter().map(|(text, id, runs)| match runs {
+                    true => Entry::Item(text, Step::Run(id)),
+                    false => Entry::Note(text),
+                }));
+                menu
+            }
         };
         let bar = self.activity_bar();
         let shown =

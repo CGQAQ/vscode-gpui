@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.544.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.545.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.545** · [New versions of the app](docs/updates.md): look for them, download them and restart.
 - [x] **0.544** · [A card for each commit](docs/graph.md), in the graph, the Timeline and the status bar.
 - [x] **0.543** · [Edit the modified side of a comparison](docs/comparisons.md) as in any other editor.
 - [x] **0.542** · [Grips to drag, and menus in the colors of the system](docs/window.md). Themes color more of the app.

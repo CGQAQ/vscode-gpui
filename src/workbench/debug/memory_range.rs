@@ -104,7 +104,7 @@ impl Workbench {
     }
 
     /// Ask for a text. Mistakes are named while the user types.
-    pub(super) fn ask_line(
+    pub(in crate::workbench) fn ask_line(
         &mut self,
         [prompt, placeholder]: [&str; 2],
         value: Option<String>,

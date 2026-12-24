@@ -4,7 +4,7 @@ use picker::Picker;
 
 pub(super) const CONFIGURE: &str = "workbench.action.configureMeteredConnection";
 pub(super) const SETTING: &str = "network.meteredConnection";
-pub(super) const TIP: &str = "Metered connection. Extensions don't look for updates or update themselves, and Git doesn't fetch by itself.";
+pub(super) const TIP: &str = "Metered connection. Code GPUI and its extensions don't look for updates or load them by themselves, and Git doesn't fetch by itself.";
 /// How often to ask the system.
 const PAUSE: Duration = Duration::from_secs(30);
 
@@ -111,6 +111,7 @@ impl Workbench {
                     if app.metered.system != system {
                         app.metered.system = system;
                         app.tell_metered();
+                        updates::connection(app.is_metered(), cx);
                         cx.notify();
                     }
                 });
@@ -140,6 +141,7 @@ impl Workbench {
         self.metered.watch = None;
         self.metered.system = system;
         self.tell_metered();
+        updates::connection(self.is_metered(), cx);
         cx.notify();
     }
 }

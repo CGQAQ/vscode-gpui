@@ -1276,7 +1276,7 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: metered::SETTING,
         title: "Network · Metered Connection",
-        help: "Whether the connection costs by volume: as the system says, always or never. While it does, extensions don't look for updates or update themselves, and Git doesn't fetch by itself. Only Windows can tell, so `auto` means never on macOS and Linux. User settings only.",
+        help: "Whether the connection costs by volume: as the system says, always or never. While it does, Code GPUI and its extensions don't look for updates or load them by themselves, and Git doesn't fetch by itself. Only Windows can tell, so `auto` means never on macOS and Linux. User settings only.",
         values: &["auto", "on", "off"],
     },
     Setting {
@@ -3721,6 +3721,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::signals::preferences())
         .chain(crate::workbench::accessible_view::preferences())
         .chain(crate::workbench::reading::preferences())
+        .chain(crate::workbench::updates::preferences())
 }
 
 #[test]

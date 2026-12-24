@@ -416,6 +416,8 @@ export const probes = [
     'Verified editor groups, copies and drafts in several windows, typing and saving there, compact and empty windows, and their return after a restart.'],
   ['editor', 'TAB_FOCUS', 'smoke/tab_focus.rs',
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
+  ['editor', 'UPDATES', 'smoke/updates.rs',
+    'Verified new versions of the app from a local server: checks, broken downloads, the button in the title bar, the restart, metered connections, copies that were not installed, reminders and release notes.'],
   ['editor', 'TAB_OPTIONS', 'smoke/tab_options.rs',
     'Verified places of files that open again and shared ones, sizes of split groups, buttons of groups without the keyboard, narrow tabs, scroll bars below tabs, tabs dropped outside the window, and a start without editors.'],
   ['editor', 'MODAL_EDITOR', 'smoke/modal_editor.rs',

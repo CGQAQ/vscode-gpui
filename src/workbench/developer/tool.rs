@@ -11,6 +11,7 @@ pub(in crate::workbench) enum Kind {
     Memory,
     Report,
     Welcome,
+    Notes,
 }
 
 impl Kind {
@@ -22,6 +23,7 @@ impl Kind {
             Self::Memory => "Memory",
             Self::Report => "Issue Reporter",
             Self::Welcome => "Welcome",
+            Self::Notes => "Release Notes",
         }
     }
 
@@ -44,6 +46,7 @@ impl Kind {
             Self::Memory => ("file-binary", &BYTES),
             Self::Report => ("report", &REPORT),
             Self::Welcome => ("compass", &WELCOME),
+            Self::Notes => ("book", icons::drawn('\u{eaa4}')),
         }
     }
 
@@ -55,6 +58,7 @@ impl Kind {
             Self::Memory => debug::memory::VIEW,
             Self::Report => report::OPEN,
             Self::Welcome => walkthroughs::OPEN,
+            Self::Notes => updates::NOTES,
         }
     }
 }
@@ -155,7 +159,7 @@ impl Workbench {
                 let rows = self.process_rows(cx).into_iter();
                 rows.map(|row| row.id.to_string()).collect()
             }
-            Kind::Report => vec![],
+            Kind::Report | Kind::Notes => vec![],
             Kind::Welcome => self.guide_steps(),
             Kind::Running => {
                 let list = &self.developer.running.list;
@@ -208,7 +212,7 @@ impl Workbench {
             Kind::Processes => self.process_menu(row, position, w, cx),
             Kind::Disassembly => self.instruction_menu(position, w, cx),
             Kind::Memory => {}
-            Kind::Report | Kind::Welcome => {}
+            Kind::Report | Kind::Welcome | Kind::Notes => {}
         }
     }
 
@@ -278,7 +282,7 @@ impl Workbench {
             }
             Kind::Processes => self.process_key(row, key, w, cx),
             Kind::Disassembly | Kind::Memory => false,
-            Kind::Report | Kind::Welcome => false,
+            Kind::Report | Kind::Welcome | Kind::Notes => false,
         }
     }
 }

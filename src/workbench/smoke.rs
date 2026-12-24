@@ -2380,6 +2380,8 @@ mod typography_probe;
 mod undo_all;
 #[path = "smoke/unopened.rs"]
 mod unopened_probe;
+#[path = "smoke/updates.rs"]
+mod updates_probe;
 #[path = "smoke/versions.rs"]
 mod versions_probe;
 #[path = "smoke/view_containers.rs"]
@@ -3295,6 +3297,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LANGUAGES_PROBE").is_some() {
         languages_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_UPDATES_PROBE").is_some() {
+        updates_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TAB_FOCUS_PROBE").is_some() {
