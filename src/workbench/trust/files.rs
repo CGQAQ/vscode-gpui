@@ -114,8 +114,9 @@ impl Workbench {
     pub(in crate::workbench) fn known_startup(
         &self,
         files: Vec<StartupEditor>,
+        waits: bool,
     ) -> (Vec<StartupEditor>, Vec<StartupEditor>) {
-        if self.cli_wait.is_some() {
+        if waits {
             return (files, vec![]);
         }
         files.into_iter().partition(|file| match file {

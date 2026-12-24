@@ -227,6 +227,7 @@ pub(crate) fn run(cx: &mut App) {
         || std::env::var_os("CODE_GPUI_PROFILE_TRANSFER_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_FILES_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_ARRIVALS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_SMALL_COMMANDS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_TERMINAL_SESSIONS_PROBE").is_some()
@@ -2345,7 +2346,7 @@ mod merge_editor_probe;
 mod own_folds_probe;
 #[path = "smoke/sites.rs"]
 mod sites_probe;
-pub(super) use menu_key_probe::keeps as keeps_menu;
+pub(super) use menu_key_probe::{keeps as keeps_menu, opened as opened_menus};
 #[path = "smoke/closed_cells.rs"]
 mod closed_cells;
 #[path = "smoke/conditions.rs"]

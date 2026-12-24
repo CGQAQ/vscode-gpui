@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.587.0
+
+Turn on `workbench.editor.newTabButton` for a **+** button after the last tab. It offers an untitled text file, a Markdown document and a page of the browser. What you picked last comes first.
+
+`code-gpui notes.txt` opens the file in a window that is already open: the one whose folder has the file, or the one you used last. The same goes for `--goto` and `--diff`. `--new-window` still opens a window of its own.
+
+`window.openFilesInNewWindow` decides whether files from dialogs, **Open Recent…** and the command line get a new window.
+
+Extensions and shortcuts can replace all folders of a window (`setRootFolder`), remove one (`removeRootFolder`), and take an entry off the list of recent folders (`vscode.removeFromRecentlyOpened`).
+
+More commands of VS Code work for shortcuts and extensions: `addRootFolder`, `workbench.action.files.openFolderViaWorkspace`, `workbench.action.showEditorsInGroup`, `openEditors.closeAll` and `openEditors.newUntitledFile`.
+
+A new file from a double click on the empty part of the tab bar now follows `files.encoding`.
+
 ## 0.586.0
 
 `@contribute:themes` in the Extensions view finds installed and built-in extensions that add themes. It works for commands, settings, languages, views and everything else that the page of an extension lists.
@@ -14,7 +28,17 @@ Click the time of an extension host profile in the status bar to stop it. The pa
 
 ## 0.585.0
 
-The [roadmap](ROADMAP.md) says in plain words what works, what is missing, and what nobody has seen working yet. The README and the guides no longer name limits that are gone.
+Conditions of extensions know the window: shortcuts and menu entries of extensions can ask for everything that conditions know in Code GPUI, for example `suggestWidgetVisible`, `inSnippetMode`, `findWidgetVisible`, `inQuickOpen`, `editorHasRenameProvider`, `groupEditorsCount`, `currentProfile` or `testing.isRunning`. Before, these names had no value, so a shortcut worked at the wrong time or never.
+
+Conditions of your shortcuts are those of VS Code: `when` in `keybindings.json` also takes settings (`config.editor.wordWrap == 'off'`), names that extensions set, `=~`, `in`, `not in` and comparisons of numbers.
+
+Extensions can take keys away: an entry in `contributes.keybindings` with a minus before the command removes the key from a default shortcut or from another extension. It never changes your own shortcuts.
+
+A second command for buttons: hold Alt (⌥ on macOS) or Shift and click a button of an extension above an editor, in a view, in a row or in Source Control. The tooltip names both commands. The built-in Git and Markdown use it.
+
+Shortcuts of extensions in lists: they work while suggestions, parameter hints or a quick pick are open if their condition asks for that. When several extensions use the same keys, the one that VS Code would choose runs.
+
+Your own shortcuts in menus: buttons and menu entries of extensions show the keys from your `keybindings.json`. Before, they only showed those that an extension brings, also if you had taken them away.
 
 ## 0.584.0
 
@@ -72,7 +96,7 @@ If a link names an extension that isn't installed, a message offers to show it.
 
 **Hidden lines are hidden on both sides, also while you type.** The bars in their place work as before: a click or a drag on an edge shows more lines, a double-click shows all of them. Lines that you change come into sight and stay there.
 
-**The cursor never disappears.** Arrow keys, **Page Down**, **Go to Line**, **F3** and Undo show the hidden lines that they lead to. Up and Down go over the hidden lines, as in VS Code.
+**The cursor never disappears.** Arrow keys go over the hidden lines, as in VS Code. **Go to Line**, **Ctrl+Home**, **F3** and Undo show the hidden lines that they lead to.
 
 **A new comparison of the same file keeps what you have opened.** Only lines that were hidden before are hidden again after you type, save or stage.
 

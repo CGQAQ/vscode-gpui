@@ -857,7 +857,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); typing.registered(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', 'registerWindowTitleVariable', ...multiDiff.commands.keys(), ...scm.lists.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, ...windowCommands.keys(), '_workbench.downloadResource', 'getContextKeyInfo', 'registerWindowTitleVariable', ...multiDiff.commands.keys(), ...scm.lists.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),

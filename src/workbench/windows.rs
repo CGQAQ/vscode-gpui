@@ -1,6 +1,7 @@
 //! The windows of this process, and the ones that open again next time.
 //! Every process keeps a list of its own. A start without arguments takes over
 //! the lists that no running process holds.
+pub(crate) mod arrivals;
 #[cfg(feature = "smoke")]
 pub(super) mod probe;
 mod store;
@@ -382,6 +383,15 @@ fn register(view: &Entity<Workbench>, w: &mut Window, cx: &mut App) {
     let profile = view.read(cx).profiles.held();
     let windows = cx.global_mut::<Windows>();
     windows.open.retain(|open| open.handle != handle);
+    // Other starts find this process from now on. The lists of earlier ones
+    // stay until all windows are open again.
+    if windows.open.is_empty()
+        && windows.kept.is_empty()
+        && let Some(store) = &windows.store
+        && let Err(error) = store.write(std::slice::from_ref(&saved))
+    {
+        eprintln!("Could not remember the open windows. {error:#}");
+    }
     windows.open.push(Open {
         handle,
         view: view.downgrade(),
@@ -948,6 +958,17 @@ impl Workbench {
                 let project = workspace::Project::open(paths);
                 self.open_with(project, request.files, place, w, cx)
             }
+            ("remove", paths) => match paths.first() {
+                Some(path) => {
+                    let mut folders = self.workspace.project.folders.iter();
+                    let folder = folders.find(|folder| recent::same_path(&folder.path, path));
+                    if let Some(path) = folder.map(|folder| folder.path.clone()) {
+                        self.change_folders(Some(&path), vec![], w, cx);
+                    }
+                }
+                None => self.project_command(projects::commands::REMOVE_ROOT, w, cx),
+            },
+            ("forget", paths) => self.forget_recent(&paths, cx),
             ("add", paths) if self.workspace.project.window.is_some() => {
                 match workspace::Project::open(paths) {
                     Ok(project) => self.move_to(project, w, cx),

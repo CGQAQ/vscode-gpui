@@ -116,6 +116,16 @@ fn main() -> Result<()> {
         {
             return Ok(());
         }
+        if asked.takes_files()
+            && ask == workbench::profiles::Ask::Usual
+            && windows::arrivals::hand_over(asked.launch.files.clone())
+        {
+            // The window shows the text while more of it comes.
+            if let Some(input) = &mut input {
+                input.finish();
+            }
+            return Ok(());
+        }
         let (wait, mode) = (asked.wait, asked.mode);
         let reply = worker.then(cli::wait::Reply::connect).transpose()?;
         let startup = if let cli::WindowMode::Reuse { explicit } = mode {

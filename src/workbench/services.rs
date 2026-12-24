@@ -238,10 +238,12 @@ impl Workbench {
 }
 
 pub(super) fn smoke_test() -> bool {
+    // A window that a command waits for has one word more in front.
+    let mut args = std::env::args_os().skip(1);
     cfg!(feature = "smoke")
-        && std::env::args_os()
-            .nth(1)
-            .is_some_and(|a| a == "--smoke-test")
+        && args
+            .find(|arg| *arg != crate::cli::wait::WORKER)
+            .is_some_and(|arg| arg == "--smoke-test")
 }
 
 #[cfg(test)]

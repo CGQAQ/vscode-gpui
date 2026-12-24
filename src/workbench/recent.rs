@@ -115,6 +115,23 @@ fn update(dir: &Path, entry: Option<&Entry>) -> Result<Vec<Entry>> {
     })
 }
 
+/// Extensions write the drive with a small letter.
+pub(super) fn same_path(a: &Path, b: &Path) -> bool {
+    a == b || (cfg!(windows) && a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
+}
+
+/// Files, folders and workspaces with these paths go.
+fn drop_paths(dir: &Path, paths: &[PathBuf]) -> Result<Vec<Entry>> {
+    let gone = |entry: &Entry| match entry {
+        Entry::Folders(_) => false,
+        entry => {
+            let is_gone = |path: &PathBuf| paths.iter().any(|gone| same_path(path, gone));
+            entry.paths().iter().any(is_gone)
+        }
+    };
+    change(dir, |entries| entries.retain(|entry| !gone(entry)))
+}
+
 fn change(dir: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> Result<Vec<Entry>> {
     let _lock = lock(dir)?;
     // Re-read under the lock so a stale window cannot overwrite newer entries.
@@ -220,6 +237,13 @@ impl Workbench {
         }
     }
 
+    pub(super) fn forget_recent(&mut self, paths: &[PathBuf], cx: &mut Context<Self>) {
+        match profile(cx).and_then(|dir| drop_paths(&dir, paths)) {
+            Ok(entries) => cx.set_global(List(entries)),
+            Err(err) => self.log(format!("Could not update recent items. {err}")),
+        }
+    }
+
     pub(super) fn open_recent(
         &mut self,
         entry: Entry,
@@ -234,6 +258,11 @@ impl Workbench {
                     format!("File unavailable · {}", path.display()),
                     cx,
                 );
+            } else if place != windows::Place::Same
+                && (place == windows::Place::New
+                    || windows::arrivals::apart(windows::arrivals::Source::Elsewhere, cx))
+            {
+                self.open_in_empty_window(vec![path.clone()], cx);
             } else {
                 self.open_file(path, None, window, cx);
             }
@@ -315,6 +344,13 @@ mod tests {
         update(root, Some(&doc))?;
         update(root, Some(&folder))?;
         assert_eq!(load(root)?, [folder.clone(), doc.clone()]);
+        let both = Entry::Folders(vec![root.into(), root.join("other")]);
+        update(root, Some(&both))?;
+        assert_eq!(drop_paths(root, &[root.join("missing")])?.len(), 3);
+        assert_eq!(drop_paths(root, &[root.into()])?, [both, doc.clone()]);
+        update(root, None)?;
+        update(root, Some(&doc))?;
+        update(root, Some(&folder))?;
         without(root, &[vec![root.into(), file.clone()]])?;
         assert_eq!(load(root)?, [folder, doc.clone()]);
         assert_eq!(without(root, &[vec![root.into()]])?, [doc]);

@@ -58,7 +58,9 @@ fn flags_separate_forwardable_file_opens_from_startup_operations() -> Result<()>
         assert_eq!(mode, WindowMode::Reuse { explicit: false });
         assert!(wait);
     }
-    assert_eq!(parse(&["--"])?.2, WindowMode::Default);
+    assert_eq!(parse(&["--"])?.2, WindowMode::Files);
+    let folder = Launch::parse_window([".".into(), file.clone()])?;
+    assert_eq!(folder.2, WindowMode::Default);
     assert!(parse(&["-r", "-n"]).is_err());
     assert!(parse(&["-r", "-m"]).is_err());
     assert!(parse(&["-r", "-d"]).is_err());

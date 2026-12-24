@@ -32,7 +32,7 @@ code-gpui --goto src/main.rs:42:5 "src/other file.rs:9"
 code-gpui --diff before.txt after.txt
 ```
 
-Without a folder, a file opens in its parent directory. Without any arguments, the [windows of the last session](docs/window.md#open-and-close-windows) return. Use `code-gpui .` for the current directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for the options. The guide to [the command line](docs/command-line.md) explains all of them, such as `--add` for another folder in an open window, `-` for standard input, and how to install extensions without a window.
+A file without a folder opens in a window that is already open, or in a new one for its parent directory. [`window.openFilesInNewWindow`](docs/window.md#what-comes-back-at-the-next-start) changes this, and `--new-window` (`-n`) always opens a window. Without any arguments, the [windows of the last session](docs/window.md#open-and-close-windows) return. Use `code-gpui .` for the current directory. Comparisons use restored edits when available and otherwise decode the files on disk. Each side is limited to 16 MiB of text and 100,000 lines. Use `--` before paths that start with a dash. Run `code-gpui --help` for the options. The guide to [the command line](docs/command-line.md) explains all of them, such as `--add` for another folder in an open window, `-` for standard input, and how to install extensions without a window.
 
 ### Choose a window from the shell
 
@@ -56,7 +56,7 @@ With `--wait`, saving the reviewed result returns success. Aborting or closing w
 
 Use `--wait` or `-w` to keep the calling command open until the requested files or comparison close. For example, `code-gpui --wait --goto notes.txt:12` opens line 12. Use `code-gpui -w --diff before.txt after.txt` to wait for a comparison.
 
-By default each invocation starts a new workbench. Closing one split of a requested file keeps the caller waiting while another linked view remains. Unrelated tabs can stay open. A folder-only invocation waits for the window. Saving alone does not release the caller. A failed launch returns a nonzero status. Asynchronous custom editors have 60 seconds to open initially. There is no timeout for editing.
+With `--wait`, each invocation starts a new workbench by default. Closing one split of a requested file keeps the caller waiting while another linked view remains. Unrelated tabs can stay open. A folder-only invocation waits for the window. Saving alone does not release the caller. A failed launch returns a nonzero status. Asynchronous custom editors have 60 seconds to open initially. There is no timeout for editing.
 
 ## Load or install an extension
 

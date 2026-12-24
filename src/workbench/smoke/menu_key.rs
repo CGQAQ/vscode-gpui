@@ -11,6 +11,7 @@ static OPENED: Mutex<Vec<(String, Point<Pixels>)>> = Mutex::new(Vec::new());
 pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
     let probes = [
         "ACCOUNTS",
+        "ARRIVALS",
         "HIDDEN_BUTTONS",
         "KEY_MENUS",
         "MENU_KEY",
@@ -27,7 +28,7 @@ pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
 }
 
 /// The menus since this was asked the last time.
-pub(super) fn opened() -> Vec<(String, Point<Pixels>)> {
+pub(in crate::workbench) fn opened() -> Vec<(String, Point<Pixels>)> {
     std::mem::take(&mut *OPENED.lock().unwrap())
 }
 

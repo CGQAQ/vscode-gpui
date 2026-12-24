@@ -115,6 +115,8 @@ export const probes = [
     'Verified windows that stay on top, their border and icon, saving folders as a workspace before they go, a second start that shows an open window, and questions about PATH.'],
   ['layout', 'FILES', 'windows/probe/files.rs',
     'Verified messages about conflicts, write-protected and guarded files and other failed saves, a file and a folder in new windows, the workspace file, and a duplicate that is saved or discarded.'],
+  ['layout', 'ARRIVALS', 'windows/probe/arrivals.rs',
+    'Verified the button for a new tab, folders that take the place of others, a recent folder that is forgotten, and files from dialogs, the recent list and a second start in the right window.'],
   ['layout', 'NAMED_LAYOUTS', 'windows/probe/layouts.rs',
     'Verified named layouts in two windows: names, switching, changes of both windows, a restart and deletion. Pages of the Help menu open.'],
   ['layout', 'SMALL_COMMANDS', 'windows/probe/commands.rs',

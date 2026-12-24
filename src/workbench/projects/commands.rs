@@ -1,7 +1,7 @@
 //! Commands that open files, folders and workspaces somewhere else, and those
 //! for the workspace itself.
 use super::{untitled, *};
-use crate::workbench::windows::Place;
+use crate::workbench::windows::{Place, arrivals};
 
 pub(in crate::workbench) const EITHER: &str = "workbench.action.files.openFileFolder";
 pub(in crate::workbench) const EITHER_NEW: &str =
@@ -11,11 +11,16 @@ pub(in crate::workbench) const FOLDER_NEW: &str = "workbench.action.files.openFo
 pub(in crate::workbench) const WORKSPACE_NEW: &str = "workbench.action.openWorkspaceInNewWindow";
 pub(in crate::workbench) const CONFIG: &str = "workbench.action.openWorkspaceConfigFile";
 pub(in crate::workbench) const REMOVE: &str = "workbench.action.removeRootFolder";
+pub(in crate::workbench) const REMOVE_ROOT: &str = "removeRootFolder";
+pub(in crate::workbench) const SET: &str = "setRootFolder";
 pub(in crate::workbench) const DUPLICATE: &str = "workbench.action.duplicateWorkspaceInNewWindow";
 
 /// Commands for keys, which the command palette leaves out.
 fn hidden(id: &str) -> bool {
-    matches!(id, EITHER_NEW | FILE_NEW | FOLDER_NEW | WORKSPACE_NEW)
+    matches!(
+        id,
+        EITHER_NEW | FILE_NEW | FOLDER_NEW | WORKSPACE_NEW | REMOVE_ROOT | SET
+    )
 }
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
@@ -73,12 +78,26 @@ impl Workbench {
                 }
                 None => self.message("info", "This window has no workspace file.", cx),
             },
-            REMOVE | DUPLICATE if project.is_empty() => {
+            REMOVE | REMOVE_ROOT | DUPLICATE if project.is_empty() => {
                 self.message("info", "This window has no folder open.", cx);
             }
             REMOVE => self.pick(Picker::RemoveFolder, w, cx),
+            REMOVE_ROOT => self.remove_root_folder(w, cx),
+            SET => self.prompt("setFolder", w, cx),
             DUPLICATE => self.duplicate_workspace(w, cx),
             _ => {}
+        }
+    }
+
+    /// The folder that is selected in Explorer goes. Otherwise a list asks.
+    fn remove_root_folder(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let selected = (self.explorer.focus.is_focused(w))
+            .then(|| self.explorer.selection.cursor.clone())
+            .flatten();
+        let folders = &self.workspace.project.folders;
+        match selected.filter(|path| folders.iter().any(|folder| folder.path == *path)) {
+            Some(path) => self.change_folders(Some(&path), vec![], w, cx),
+            None => self.pick(Picker::RemoveFolder, w, cx),
         }
     }
 
@@ -122,7 +141,9 @@ impl Workbench {
         let (projects, files) = sorted(paths);
         if !projects.is_empty() {
             self.open_with(Project::open(projects), files, place, w, cx);
-        } else if place == Place::New {
+        } else if place == Place::New
+            || (place == Place::Usual && arrivals::apart(arrivals::Source::Dialog, cx))
+        {
             self.open_in_empty_window(files, cx);
         } else {
             self.let_in(files, w, cx, |app, files, w, cx| {

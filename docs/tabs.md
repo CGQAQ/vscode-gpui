@@ -118,6 +118,7 @@ Right-click the empty part of the tab bar to show several tabs, one or none, and
 | --- | --- |
 | `workbench.editor.tabSizing` | `fit` shows whole names, `shrink` lets tabs get narrower, and `fixed` gives them equal widths between `tabSizingFixedMinWidth` and `tabSizingFixedMaxWidth`. |
 | `workbench.editor.wrapTabs` | Continues on another row instead of scrolling. |
+| `workbench.editor.newTabButton` | Shows **+** after the last tab. It offers an untitled text file, a Markdown document and a page of the [browser](browser.md). What you picked last comes first. The button for new files at the right end of the bar goes away. |
 | `workbench.editor.pinnedTabSizing` | Shows pinned tabs as icons with `compact`, or at one short width with `shrink`. |
 | `workbench.editor.pinnedTabsOnSeparateRow` | Puts pinned tabs in a row of their own. |
 | `window.density.editorTabHeight` | `compact` makes tabs lower. |

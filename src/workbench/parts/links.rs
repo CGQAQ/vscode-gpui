@@ -49,11 +49,20 @@ impl Links {
         menus.insert(id, (bar.clone(), name.to_owned()));
     }
 
-    /// Where a button was drawn last.
     #[cfg(feature = "smoke")]
-    pub fn place_for(&self, menu: &'static str, name: &str) -> ButtonPlace {
+    fn place_for(&self, menu: &'static str, name: &str) -> ButtonPlace {
         let mut places = self.places.borrow_mut();
         places.entry((menu, name.to_owned())).or_default().clone()
+    }
+
+    /// Put this in a button, so that a workflow can find it.
+    #[cfg(feature = "smoke")]
+    pub fn watch(&self, menu: &'static str, name: &str) -> gpui::AnyElement {
+        let place = self.place_for(menu, name);
+        gpui::canvas(move |bounds, _, _| place.set(Some(bounds)), |_, _, _, _| {})
+            .absolute()
+            .inset_0()
+            .into_any_element()
     }
 
     #[cfg(feature = "smoke")]
@@ -61,6 +70,7 @@ impl Links {
         self.places.borrow_mut().clear();
     }
 
+    /// Where a button was drawn last.
     #[cfg(feature = "smoke")]
     pub fn button_at(&self, menu: &'static str, name: &str) -> Option<gpui::Bounds<Pixels>> {
         self.place_for(menu, name).get()

@@ -95,6 +95,9 @@ test('extensions open folders and windows through the workbench', async t => {
   assert.deepEqual(await open('vscode.openFolder', folder, { forceReuseWindow: true, filesToOpen: [fileUri(p.path)] }),
     { op: 'open', paths: [p.dir], files: [p.path], place: 'same' });
   assert.deepEqual(await open('vscode.newWindow'), { op: 'new', place: 'new' });
+  assert.deepEqual(await open('removeRootFolder', folder), { op: 'remove', paths: [p.dir] });
+  assert.deepEqual(await open('vscode.removeFromRecentlyOpened', folder), { op: 'forget', paths: [p.dir] });
+  assert.deepEqual(await open('vscode.removeFromRecentlyOpened', 'vscode-remote://host/work'), { op: 'forget', paths: [] });
   assert.deepEqual(await open('vscode.newWindow', null, { reuseWindow: true }), { op: 'new', place: 'same' });
 
   h.send({ type: 'command', id: 'loose.open', args: ['vscode.openFolder', 'vscode-remote://host/work'] });

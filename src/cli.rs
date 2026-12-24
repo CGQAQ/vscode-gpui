@@ -33,6 +33,8 @@ use std::path::{Path, PathBuf};
 pub(crate) enum WindowMode {
     #[default]
     Default,
+    /// Files without a folder. A window that is open can take them.
+    Files,
     New,
     Reuse {
         explicit: bool,
@@ -46,14 +48,15 @@ pub(crate) struct Launch {
     pub disable_extensions: bool,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum StartupEditor {
     File(PathBuf, Option<Pos>),
     Diff(PathBuf, PathBuf),
+    #[serde(skip)]
     Merge(Box<MergePaths>),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MergePaths {
     pub current: PathBuf,
     pub incoming: PathBuf,
@@ -271,6 +274,8 @@ impl Asked {
             }
         } else if new {
             WindowMode::New
+        } else if !reuse && roots.is_empty() && !files.is_empty() {
+            WindowMode::Files
         } else {
             WindowMode::Default
         };
@@ -297,6 +302,16 @@ impl Asked {
             mode,
             roots,
         })
+    }
+
+    /// Whether its files can go to a window that is open. Whoever waits, and a
+    /// start with options for its windows, need one of their own.
+    pub fn takes_files(&self) -> bool {
+        self.mode == WindowMode::Files
+            && !self.wait
+            && !self.launch.disable_extensions
+            && self.launch.extensions.is_empty()
+            && *session() == session::Session::default()
     }
 
     /// Whether a window that is open already took it. `--add` and `--remove`

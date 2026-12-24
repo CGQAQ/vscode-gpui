@@ -113,6 +113,7 @@ mod navigation;
 mod negotiate;
 mod new_file;
 mod new_path;
+mod new_tab;
 mod notebook;
 mod notices;
 mod offers;
@@ -1484,6 +1485,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("recent", "File: Open Recent…", "ctrl-r"),
     ("clearRecent", "File: Clear Recently Opened", ""),
     ("addFolder", "File: Add Folder to Workspace…", ""),
+    (projects::commands::SET, "Workspaces: Replace Folders…", ""),
+    (new_tab::TEXT, "New Untitled Text File", ""),
+    (new_tab::MARKDOWN, "New Markdown Document", ""),
+    (new_tab::PAGE, "New Integrated Browser", ""),
+    (
+        projects::commands::REMOVE_ROOT,
+        "Workspaces: Remove Folder",
+        "",
+    ),
     ("saveWorkspaceAs", "File: Save Workspace As…", ""),
     ("openWorkspace", "File: Open Workspace from File…", ""),
     (projects::commands::EITHER, "File: Open…", ""),
@@ -7345,23 +7355,13 @@ impl Workbench {
         if launch.files.is_empty() {
             this.open_startup_editor(window, cx);
         }
-        let (files, strange) = this.known_startup(launch.files);
+        let (files, strange) = this.known_startup(launch.files, this.cli_wait.is_some());
         if !strange.is_empty() {
             cx.defer_here(window, |app, w, cx| app.let_in_startup(strange, w, cx));
         }
         for editor in files {
-            match editor {
-                crate::cli::StartupEditor::File(path, position) => {
-                    if !this.open_named(&path, position, window, cx) {
-                        this.cli_wait = None;
-                    }
-                }
-                crate::cli::StartupEditor::Merge(paths) => {
-                    this.open_cli_merge(*paths, window, cx);
-                }
-                crate::cli::StartupEditor::Diff(left, right) => {
-                    this.compare_files(left, right, window, cx);
-                }
+            if !this.open_startup(editor, window, cx) {
+                this.cli_wait = None;
             }
         }
         recent::Quiet::set(false, cx);
@@ -7370,6 +7370,23 @@ impl Workbench {
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         this.start_routing(cx);
         this
+    }
+
+    /// Open what the command line names. Files can turn out to be unreadable.
+    fn open_startup(
+        &mut self,
+        editor: crate::cli::StartupEditor,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match editor {
+            crate::cli::StartupEditor::File(path, position) => {
+                return self.open_named(&path, position, w, cx);
+            }
+            crate::cli::StartupEditor::Merge(paths) => self.open_cli_merge(*paths, w, cx),
+            crate::cli::StartupEditor::Diff(left, right) => self.compare_files(left, right, w, cx),
+        }
+        true
     }
 
     fn title(&mut self, window: &mut Window) {
@@ -7640,6 +7657,7 @@ impl Workbench {
                 self.smart_select(cmd.0 == "shrinkSelection", cx)
             }
             "new" => self.new_file(window, cx),
+            id if new_tab::handles(id) => self.new_tab(id, self.groups.focused(), window, cx),
             comparing::UNTITLED => self.compare_new_files(window, cx),
             new_file::LIST => self.show_new_files(window, cx),
             new_file::CREATE => self.create_new_file(&Value::Null, window, cx),

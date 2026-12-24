@@ -294,6 +294,7 @@ impl Workbench {
             || output::hidden(id)
             || self.hides_notice_command(id)
             || self.hides_project_command(id)
+            || new_tab::handles(id)
             || !self.task_command_listed(id)
             || !self.image_command_listed(id, cx)
             || !self.pdf_command_listed(id, cx)

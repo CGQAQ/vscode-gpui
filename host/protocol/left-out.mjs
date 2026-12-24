@@ -56,8 +56,9 @@ export const leftOut = [
     accessibility.signals.confetti accessibility.signals.dictationDisconnected accessibility.signals.editsKept accessibility.signals.editsUndone
     accessibility.signals.voice* editor.action.inlineSuggest.renameSymbol notebook.experimental.generate scm.editor.triggerSetup search.action.searchWithAI
     search.searchView.keywordSuggestions search.searchView.semanticSearchBehavior settings.action.toggleAiSearch
-    workbench.action.askVScode workbench.action.editorDictation.* workbench.action.terminal.startVoice
-    workbench.action.terminal.stopVoice workbench.commandPalette.experimental.enableNaturalLanguageSearch
+    workbench.action.askVScode workbench.action.editorDictation.* workbench.action.returnToPrimaryFolderLocation
+    workbench.action.switchFolderLocation workbench.action.terminal.startVoice workbench.action.terminal.stopVoice
+    workbench.action.toggleModalEditorSidebar workbench.commandPalette.experimental.enableNaturalLanguageSearch
     workbench.hover.reducedDelay
     workbench.settings.enableNaturalLanguageSearch workbench.settings.showAISearchToggle
     workbench.views.mcp.installed.focus workbench.views.mcp.marketplace.focus`],

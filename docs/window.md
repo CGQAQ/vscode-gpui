@@ -57,6 +57,7 @@ These settings go in your user settings:
 | `window.newWindowDimensions` | Center a new window (`default`), give it the size of the last one (`inherit`), move it a little (`offset`), or make it `maximized` or `fullscreen`. |
 | `window.newWindowProfile` | The name of the [profile](profiles.md) for new windows. Without one they get the profile of the window you used last. |
 | `window.openFoldersInNewWindow` | Set to `on` to open every folder in a new window. |
+| `window.openFilesInNewWindow` | Set to `on` to open every file from a dialog, **Open Recent…** or the command line in a new window. `default` does this for **Open Recent…** and the command line only, and not on macOS. |
 | `window.confirmBeforeClose` | Ask before a window closes: `always`, or `keyboardOnly` after a shortcut. **File: Confirm Before Close** turns the question on and off. |
 | `window.closeWhenEmpty` | Set to `true` to close a window without a folder along with its last editor. |
 | `window.confirmSaveUntitledWorkspace` | Set to `false` to forget groups of folders without a question. |
@@ -64,6 +65,8 @@ These settings go in your user settings:
 | `window.doubleClickIconToClose` | Set to `true` to close the window with two clicks on the icon at the left end of the title bar. You can then no longer drag the window by its icon. Not on macOS. |
 | `window.clickThroughInactive` | Set to `false` so that a click in a window behind others only brings it to the front. Only on macOS. |
 | `files.hotExit` | Keep unsaved text without asking when the app ends (`onExit`) or whenever a window with a folder closes (`onExitAndWindowClose`). With `off`, Code GPUI always asks. |
+
+`code-gpui notes.txt` uses a window that is already open: the one whose folder has the file, or the one you used last. Add `--new-window` for a window of its own.
 
 Each `code-gpui` command that opens a window starts a separate copy of the app. **Switch Window…**, **Exit** and the check for a folder that is already open cover the windows of one copy.
 
@@ -73,7 +76,7 @@ Several folders in one window belong together only until the window shows someth
 
 There is no question when the last window closes or you choose **Exit**, because the folders come back at the next start.
 
-**Workspaces: Remove Folder from Workspace…** lists the folders and takes one out. The folder stays on disk. **Workspaces: Open Workspace Configuration File** opens the workspace file as text.
+**Workspaces: Remove Folder from Workspace…** lists the folders and takes one out. The folder stays on disk. The command `setRootFolder` asks for folders that take the place of all others. It isn't in the Command Palette, but you can give it a shortcut. **Workspaces: Open Workspace Configuration File** opens the workspace file as text.
 
 The text of a workspace file that isn't open has a button **Open Workspace** in its lower right corner. It opens the workspace in this window.
 

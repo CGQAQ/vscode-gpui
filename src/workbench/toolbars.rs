@@ -288,9 +288,7 @@ impl Workbench {
         }
         #[cfg(feature = "smoke")]
         {
-            let place = self.parts.links.place_for(bar.menu, name);
-            let mark = gpui::canvas(move |bounds, _, _| place.set(Some(bounds)), |_, _, _, _| {});
-            button = button.child(mark.absolute().inset_0());
+            button = button.child(self.parts.links.watch(bar.menu, name));
         }
         let (bar, name) = (bar.clone(), name.to_owned());
         Some(button.on_mouse_down(

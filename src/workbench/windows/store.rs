@@ -9,6 +9,8 @@ const MAX_WINDOWS: usize = 100;
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 /// The ending of a file that asks something of a process.
 pub(super) const WAKE: &str = "wake";
+/// The ending of a file with files that a process shall open.
+pub(super) const FILES: &str = "open";
 
 /// One window, as it opens again.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -87,6 +89,24 @@ impl Saved {
 
     pub fn shows(&self, project: &workspace::Project) -> bool {
         self.entry.is_some() && self.entry == recent::Entry::project(project)
+    }
+
+    /// How well a file belongs here: to a workspace, to a near or a far folder,
+    /// or not at all.
+    pub fn fit(&self, path: &Path) -> usize {
+        match &self.entry {
+            Some(recent::Entry::Folder(folder)) if path.starts_with(folder) => {
+                folder.components().count()
+            }
+            Some(recent::Entry::Workspace(_) | recent::Entry::Folders(_)) => {
+                let holds = |project: workspace::Project| project.folder(path).is_some();
+                match self.project().is_some_and(holds) {
+                    true => usize::MAX,
+                    false => 0,
+                }
+            }
+            _ => 0,
+        }
     }
 
     /// Nothing when the folder no longer exists.
@@ -219,22 +239,40 @@ pub(super) fn holder(dir: &Path, number: u32) -> Option<PathBuf> {
 
 /// The lock of the running process whose window was used last.
 pub(super) fn latest(dir: &Path) -> Option<PathBuf> {
+    nearest(dir, None)
+}
+
+/// The same, but a window with the folder of a file goes first.
+pub(super) fn nearest(dir: &Path, file: Option<&Path>) -> Option<PathBuf> {
     let found = locks(dir).ok()?.into_iter().filter_map(|path| {
         let list = path.with_extension("json");
         let time = fs::metadata(&list).ok()?.modified().ok()?;
         let running = ProfileLock::acquire(&path, "In use").is_err();
-        let mut places = read(&list).into_iter().filter_map(|saved| saved.placement);
+        if !running {
+            return None;
+        }
+        let windows = read(&list);
+        let fits = windows
+            .iter()
+            .map(|saved| file.map_or(0, |file| saved.fit(file)));
+        let fit = fits.max().unwrap_or(0);
+        let mut places = windows.iter().filter_map(|saved| saved.placement.as_ref());
         let focused = places.any(|place| place.focused);
-        running.then_some((focused, time, path))
+        Some((fit, focused, time, path))
     });
-    let last = found.max_by_key(|(focused, time, _)| (*focused, *time))?;
-    Some(last.2)
+    let last = found.max_by_key(|(fit, focused, time, _)| (*fit, *focused, *time))?;
+    Some(last.3)
 }
 
 impl Store {
     /// The lock of this process. Requests for it stand beside.
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Where another start puts files for this process.
+    pub fn files(&self) -> PathBuf {
+        self.path.with_extension(FILES)
     }
 
     /// Also returns the lists of ended processes, the latest one last.

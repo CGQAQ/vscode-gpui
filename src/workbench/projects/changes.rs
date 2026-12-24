@@ -92,6 +92,19 @@ impl Workbench {
         self.review_folders(plan, None, w, cx);
     }
 
+    /// These folders take the place of all others.
+    pub(in crate::workbench) fn replace_folders(
+        &mut self,
+        paths: Vec<PathBuf>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = &self.workspace.project;
+        let folders = paths.into_iter().map(|path| (path, None)).collect();
+        let plan = FolderChange::plan(current, 0, current.folders.len(), folders);
+        self.review_folders(plan, None, w, cx);
+    }
+
     pub(in crate::workbench) fn move_folder(
         &mut self,
         path: &Path,

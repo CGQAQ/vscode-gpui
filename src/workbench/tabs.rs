@@ -556,17 +556,11 @@ impl Workbench {
             groups::MAIN => group,
             _ => self.groups.chosen_in(groups::MAIN),
         };
-        self.untitled += 1;
-        let ix = self.add_doc(None, Default::default(), w, cx);
-        self.place_tab(
-            ix,
-            host::Placement {
-                column: Some(group as i32),
-                ..Default::default()
-            },
-            w,
-            cx,
-        );
+        let place = host::Placement {
+            column: Some(group as i32),
+            ..Default::default()
+        };
+        self.new_file_at(place, w, cx);
     }
 
     pub(super) fn close_empty_group(

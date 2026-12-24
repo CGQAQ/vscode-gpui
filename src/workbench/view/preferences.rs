@@ -1093,6 +1093,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "workbench.editor.newTabButton",
+        title: "Workbench · New Tab Button",
+        help: "Show a button after the last tab for a new file, a Markdown document or a page of the browser.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "workbench.editor.scrollToSwitchTabs",
         title: "Workbench · Scroll To Switch Tabs",
         help: "Open tabs with the mouse wheel over the tab bar. Shift does the opposite of this setting.",
@@ -1285,6 +1291,12 @@ const SETTINGS: &[Setting] = &[
         title: "Window · Open Folders In New Window",
         help: "Open a folder you pick in this window, or always in a new one. User settings only.",
         values: &["default", "on", "off"],
+    },
+    Setting {
+        key: "window.openFilesInNewWindow",
+        title: "Window · Open Files In New Window",
+        help: "Open files from dialogs and the command line in a new window. Off uses a window that is open: the one whose folder has the file, or the last one. By default, files from the command line get a new window, except on macOS. User settings only.",
+        values: &["off", "default", "on"],
     },
     Setting {
         key: "window.confirmBeforeClose",

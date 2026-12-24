@@ -498,6 +498,15 @@ impl Workbench {
     }
 
     pub(super) fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_file_at(Default::default(), window, cx);
+    }
+
+    pub(super) fn new_file_at(
+        &mut self,
+        placement: host::Placement,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let language = self.new_file_language();
         self.untitled += 1;
         let format = self.settings.default_encoding(None);
@@ -514,7 +523,7 @@ impl Workbench {
         if let Some(language) = language {
             self.set_mode(ix, language, false, cx);
         }
-        self.place_tab(ix, Default::default(), window, cx);
+        self.place_tab(ix, placement, window, cx);
     }
     pub(super) fn add_doc(
         &mut self,
@@ -1314,7 +1323,7 @@ impl Workbench {
         );
         let (title, folder) = match kind {
             "folder" => ("Open Folder", self.folder_folder()),
-            "addFolder" => ("Add Folder to Workspace", self.folder_folder()),
+            "addFolder" | "setFolder" => ("Add Folder to Workspace", self.folder_folder()),
             "openWorkspace" => ("Open Workspace from File", self.workspace_folder()),
             "vsix" | "install" => ("Install from VSIX", self.file_folder()),
             "load" => ("Install Extension from Location", self.folder_folder()),
@@ -1326,9 +1335,12 @@ impl Workbench {
             _ => vec![],
         };
         let ask = Ask {
-            many: matches!(kind, "open" | "folder" | "addFolder" | "install"),
+            many: matches!(
+                kind,
+                "open" | "folder" | "addFolder" | "setFolder" | "install"
+            ),
             label: match kind {
-                "addFolder" => Some("Add".into()),
+                "addFolder" | "setFolder" => Some("Add".into()),
                 "vsix" | "install" => Some("Install".into()),
                 _ => None,
             },
@@ -1338,14 +1350,20 @@ impl Workbench {
         let pick = self.ask_paths(ask, window, cx);
         cx.spawn_in(window, async move |this, cx| {
             let Some(paths) = pick.await else { return };
-            if matches!(kind, "folder" | "openWorkspace" | "addFolder") {
+            if matches!(
+                kind,
+                "folder" | "openWorkspace" | "addFolder" | "setFolder"
+            ) {
                 let _ = this.update_here(cx, |this,window,cx| {
-                    if kind != "addFolder" {
+                    if matches!(kind, "folder" | "openWorkspace") {
                         let place = windows::Place::Usual;
                         return this.open_project(workspace::Project::open(paths), place, window, cx);
                     }
                     if this.workspace.project.window.is_none() {
-                        return this.change_folders(None, paths, window, cx);
+                        return match kind {
+                            "setFolder" => this.replace_folders(paths, window, cx),
+                            _ => this.change_folders(None, paths, window, cx),
+                        };
                     }
                     match workspace::Project::open(paths) {
                         Ok(project) => this.move_to(project, window, cx),
@@ -1360,6 +1378,9 @@ impl Workbench {
             }
             if kind == "open" {
                 let _ = this.update_here(cx, |this, window, cx| {
+                    if windows::arrivals::apart(windows::arrivals::Source::Dialog, cx) {
+                        return this.open_in_empty_window(paths, cx);
+                    }
                     this.let_in(paths, window, cx, |this, paths, window, cx| {
                         for path in paths {
                             this.open_file(&path, None, window, cx);

@@ -236,6 +236,7 @@ fn look(cx: &mut App) -> bool {
             let _ = view.update(cx, |app, cx| app.answer(request, w, cx));
         });
     }
+    arrivals::look(cx);
     true
 }
 

@@ -298,6 +298,20 @@ impl Workbench {
         Ok(())
     }
 
+    /// The same in one group, whatever the settings say.
+    pub(in crate::workbench) fn new_browser_in(
+        &mut self,
+        place: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<()> {
+        self.open_browser(BLANK, place, w, cx)?;
+        if let Some(page) = self.shown_browser() {
+            page.focus_address(w, cx);
+        }
+        Ok(())
+    }
+
     /// Show a file of the workspace the way a browser does.
     pub(super) fn open_page_file(&mut self, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
         let placement = self.browser_place(false);
