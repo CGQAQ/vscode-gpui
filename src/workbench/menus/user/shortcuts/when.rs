@@ -1,8 +1,10 @@
 //! The field for the condition of a shortcut, in its row.
 use super::*;
-use crate::workbench::offers::{Offers, Press};
+use crate::workbench::{
+    locale::Input,
+    offers::{Offers, Press},
+};
 use gpui::{IntoElement, div, px};
-use gpui_kit::component::input::Input;
 
 pub(super) struct When {
     pub input: Entity<InputState>,

@@ -1,10 +1,10 @@
 //! Per-pane terminal search. Keep the input outside the PTY's input handlers:
 //! pasting into Find or typing a query must never send bytes to a shell.
 use super::*;
-use crate::theme::Marks as _;
+use crate::{theme::Marks as _, workbench::locale::Input};
 use gpui::{Div, Modifiers, Task};
 use gpui_kit::component::{
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, InputState},
     tooltip::Tooltip,
 };
 use std::time::Duration;

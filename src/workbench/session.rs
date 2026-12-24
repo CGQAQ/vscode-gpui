@@ -1475,7 +1475,7 @@ impl Workbench {
             self.finish_cli_wait();
             return true;
         }
-        w.activate_window();
+        crate::workbench::front::bring(w, cx);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         {
             self.routes.closing = true;

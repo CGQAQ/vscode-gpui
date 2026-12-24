@@ -59,7 +59,7 @@ impl Workbench {
         if !self.asks_to_save_workspace(&next, w, cx) {
             return self.leave_now(next, w, cx);
         }
-        w.activate_window();
+        crate::workbench::front::bring(w, cx);
         let answer = w.ask(
             PromptLevel::Warning,
             QUESTION,

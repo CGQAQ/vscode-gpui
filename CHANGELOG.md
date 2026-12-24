@@ -1,5 +1,24 @@
 # Milestones
 
+## 0.566.0
+
+Code GPUI can use the title bar of your system. Set `window.titleBarStyle` to `native` and start the app again. The bar with the menus and the command box then stands below it.
+
+**Hide Custom Title Bar**, **Show Custom Title Bar** and **View > Appearance > Custom Title Bar** hide that second bar and bring it back. While it is hidden, one button at the top of the activity bar has all menus.
+
+On Windows and Linux, the app now draws the menus of a right click itself, in the colors of the theme and with the shortcuts beside the commands. `window.menuStyle` chooses between them and those of the system.
+
+With `window.dialogStyle` set to `custom`, questions look like the rest of the app too.
+
+`window.controlsStyle` removes the buttons to minimize, enlarge and close a window, or draws them without the layouts of Windows 11.
+
+A long menu has a scroll bar, and a submenu opens to the left if there is no room to the right. Both also count for the menu bar.
+
+Extensions can add names to `window.title` with the command `registerWindowTitleVariable`.
+
+
+On Windows, the keyboard stays in the text when the app brings one of its windows to the front. Before, it could end up on **File** in the menu bar.
+
 ## 0.565.0
 
 Right-click a button in the header of a view, above the editors, in the debug toolbar or among the layout buttons of the title bar to hide it. The same menu lists all buttons of that place and brings them back.

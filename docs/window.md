@@ -441,7 +441,7 @@ Zoom works on Windows only. On macOS and Linux, **Increase Editor Font Size** ma
 
 ## Fill the screen
 
-Press F11, or ⌃⌘F on macOS. While you debug, F11 steps into a function, so use **View: Toggle Full Screen**. The title bar stays visible. Set `window.customTitleBarVisibility` to `windowed` to hide it in full screen.
+Press F11, or ⌃⌘F on macOS. While you debug, F11 steps into a function, so use **View: Toggle Full Screen**. The title bar stays visible as long as it has something to show. Run **Hide Custom Title Bar In Full Screen** to hide it.
 
 ## Color the border
 
@@ -471,12 +471,30 @@ Separators disappear when there is nothing beside them. These variables have a v
 - **Git** · `activeRepositoryName` and `activeRepositoryBranchName`
 - **Window** · `appName`, `focusedView` and `profileName`, which is empty for the Default profile
 
-Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabled` to remove those buttons from the title bar.
+Extensions can add variables of their own with the command `registerWindowTitleVariable`. It takes the name for the title and the name of a context key, whose text it shows.
+
+## Choose the title bar, menus and dialogs
+
+Code GPUI draws its own title bar, with the menus, the command box and the buttons for the layout. If you prefer the one of your system, set `window.titleBarStyle` to `native` and start the app again. The bar of the app then stands below it.
+
+Hide that second bar with **Hide Custom Title Bar**, and bring it back with **Show Custom Title Bar**. While it is hidden, one button at the top of the activity bar has all menus. It also goes away by itself when nothing is left in it.
+
+| Setting | Values |
+| --- | --- |
+| `window.titleBarStyle` | `custom` (default) or `native`. Counts from the next start |
+| `window.customTitleBarVisibility` | `auto` (default), `windowed` to hide the bar of the app in full screen, or `never` to hide it whenever the system draws one |
+| `window.controlsStyle` | The buttons to minimize, enlarge and close a window. `native` (default) offers the layouts of Windows 11 when you point at the middle one, `custom` doesn't, and `hidden` removes them. Not on macOS |
+| `window.menuStyle` | Who draws the menus of a right click: `custom` for the app, `native` for the system, or `inherit` for the one who draws the title bar. `inherit` is the default, and `native` on macOS. Windows and Linux use native menus only with a native title bar |
+| `window.dialogStyle` | `native` (default) or `custom` for questions that look like the rest of the app |
+
+In a menu of the app, the arrow keys, Home and End move the selection, Enter runs it, and a letter goes to the next item that starts with it. Escape or a click beside the menu closes it. A menu of the app stays inside of the window and scrolls if it is too long. Dialogs for opening and saving files are always those of the system.
+
+Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabled` to remove those buttons from the title bar. With a native title bar, or in full screen, a right click on the bar of the app does it too.
 
 ## Not available yet
 
 - Zoom on macOS and Linux.
-- `window.titleBarStyle` and `window.controlsStyle`.
+- Native menus on Windows and Linux together with the title bar of the app.
 - Hiding the editors without a panel or the secondary side bar in their place.
 - One list of windows for several running copies.
 - Windows that stay on top and `window.border` on macOS and Linux.

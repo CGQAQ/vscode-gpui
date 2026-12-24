@@ -105,13 +105,13 @@ impl Workbench {
     }
 
     /// Come to the front when a program stops behind another application.
-    pub(super) fn raise_at_stop(&self, window: &Window) {
+    pub(super) fn raise_at_stop(&self, window: &Window, cx: &mut gpui::App) {
         let is_here = window.is_window_active() || self.detached.active();
         if !is_here
             && !services::smoke_test()
             && self.settings.get("debug.focusWindowOnBreak", "") != false
         {
-            window.activate_window();
+            crate::workbench::front::bring(window, cx);
         }
     }
 

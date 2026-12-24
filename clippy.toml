@@ -3,4 +3,5 @@ disallowed-methods = [
     { path = "gpui::Context::defer_in", reason = "it runs in the window that drew last; use defer_here" },
     { path = "gpui::Context::observe_in", reason = "it runs in the window that drew last; use observe_here" },
     { path = "gpui::Context::subscribe_in", reason = "it runs in the window that drew last; use subscribe_here" },
+    { path = "gpui::Window::activate_window", reason = "It presses Alt. Use front::bring" },
 ]

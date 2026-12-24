@@ -8,7 +8,7 @@ impl Workbench {
     /// Where the parts of the window begin, below its title.
     pub(in crate::workbench) fn window_top(&self) -> f32 {
         let banner = if self.banner_shown() { HEIGHT } else { 0. };
-        35. + banner
+        self.frame.top + banner
     }
 
     fn restricted_note(&self) -> &'static str {

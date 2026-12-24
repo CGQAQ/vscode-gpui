@@ -6,7 +6,7 @@ pub(super) const WIDTH: f32 = 35.;
 
 impl Workbench {
     pub(super) fn app_icon(&self, w: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        if cfg!(target_os = "macos") || w.is_fullscreen() {
+        if cfg!(target_os = "macos") || w.is_fullscreen() || self.frame.native {
             return None;
         }
         let cell = row()

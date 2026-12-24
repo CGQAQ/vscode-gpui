@@ -277,5 +277,6 @@ impl Render for Shell {
                         .children(self.pin(w, cx)),
                 )
             })
+            .children(popup_menu::sync(self.menus, w, cx))
     }
 }

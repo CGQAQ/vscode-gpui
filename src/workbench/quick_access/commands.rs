@@ -197,6 +197,7 @@ impl Workbench {
                 && !(id == editor_types::TOGGLE && self.toggles_cells()))
             || matches!(id, detached::COMPACT_ON | detached::COMPACT_OFF)
             || frame::on_top::hidden(id)
+            || self.hides_bar_command(id)
             || tree_find::handles(id)
             || finder::is_local(id)
             || webviews::handles(id)

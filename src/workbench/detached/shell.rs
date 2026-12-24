@@ -21,6 +21,8 @@ pub(in crate::workbench) struct Shell {
     pub fit: frame::Fit,
     pub border: frame::border::Border,
     pub edge: frame::border::Edge,
+    /// Whether the app draws the menus.
+    pub menus: bool,
     /// What the title of the window tells.
     told: Option<(u64, String, bool, Option<PathBuf>)>,
 }
@@ -137,6 +139,7 @@ impl Shell {
             fit: Default::default(),
             border: Default::default(),
             edge: Default::default(),
+            menus: false,
             told: None,
         }
     }
@@ -183,14 +186,14 @@ impl Shell {
         } else {
             vec![]
         };
-        let border = app.frame.border;
+        let (border, menus) = (app.frame.border, app.frame.menus);
         if (self.shown, self.compact, self.zoom) != (shown, compact, zoom)
-            || self.border != border
+            || (self.border, self.menus) != (border, menus)
             || self.tabs != tabs
             || self.files != files
         {
             (self.shown, self.compact, self.zoom) = (shown, compact, zoom);
-            self.border = border;
+            (self.border, self.menus) = (border, menus);
             self.tabs = tabs;
             self.files = files;
             w.refresh();
@@ -293,9 +296,10 @@ impl Shell {
                     .update_here(cx, |app, main, cx| app.frame_command(id, main, cx));
                 cx.notify();
             }
-            window_focus::FOCUS => w.activate_window(),
+            window_focus::FOCUS => crate::workbench::front::bring(w, cx),
             window_focus::MAIN => {
-                let _ = (self.owner).update_here(cx, |_, main, _| main.activate_window());
+                let _ = (self.owner)
+                    .update_here(cx, |_, main, cx| crate::workbench::front::bring(main, cx));
             }
             window_focus::BLUR => w.focus(&self.focus, cx),
             id if windows::handles(id) => {

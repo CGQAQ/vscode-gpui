@@ -432,6 +432,8 @@ export const probes = [
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
   ['editor', 'UPDATES', 'smoke/updates.rs',
     'Verified new versions of the app from a local server: checks, broken downloads, the button in the title bar, the restart, metered connections, copies that were not installed, reminders and release notes.'],
+  ['editor', 'TITLE_BAR', 'smoke/title_bar.rs',
+    'Verified the title bar of the app with one of the system, its commands and its menu, menus of a right click and questions that the app draws, and the title\'s names from extensions.'],
   ['editor', 'TRUST_PAGE', 'smoke/trust_page.rs',
     'Verified the page about trust, folders that are trusted because of others, and the questions before strange files and computers.'],
   ['editor', 'TAB_OPTIONS', 'smoke/tab_options.rs',

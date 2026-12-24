@@ -198,7 +198,11 @@ impl Contributions {
         let owner = cx.weak_entity();
         let handle = window.window_handle();
         let subscription = cx.intercept_keystrokes(move |event, window, cx| {
-            if window.window_handle() != handle {
+            // What the app draws over the window has all keys.
+            if window.window_handle() != handle
+                || window.has_active_prompt()
+                || view::popup_menu::is_open(window, cx)
+            {
                 return;
             }
             let _ = owner.update(cx, |wb, cx| {

@@ -18,7 +18,7 @@ impl Workbench {
     pub(super) fn focus_window(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         match id {
             BLUR => w.focus(&self.focus, cx),
-            _ => w.activate_window(),
+            _ => crate::workbench::front::bring(w, cx),
         }
     }
 }

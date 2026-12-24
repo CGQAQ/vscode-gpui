@@ -507,7 +507,7 @@ impl Workbench {
         }
         self.detached.drop_link(id, close, cx);
         if focus && let Some(ix) = slot {
-            w.activate_window();
+            crate::workbench::front::bring(w, cx);
             self.activate(ix, w, cx);
         } else if slot == Some(self.active) {
             self.focus_editor(w, cx);

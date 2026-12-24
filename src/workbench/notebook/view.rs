@@ -540,10 +540,9 @@ impl Notebook {
                     Editor::new(&cell.editor)
                         .aria_label(self.name_of(cell))
                         .readonly(self.is_past(cell))
-                        .context_menu(move |menu, _, cx| {
-                            owner
-                                .upgrade()
-                                .map_or(menu, |app| app.read(cx).editor_menu(false, cx).into())
+                        .context_menu(move |menu, w, cx| match owner.upgrade() {
+                            Some(app) => app.read(cx).editor_menu(false, cx).in_text(w, cx),
+                            None => menu,
                         })
                         .appearance(false)
                         .bordered(false)

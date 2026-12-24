@@ -6,6 +6,7 @@ impl Workbench {
         let colors = theme::palette(cx);
         let text = self.channels.editor.as_ref().map(|editor| {
             Editor::new(editor)
+                .context_menu(text_menu(editor))
                 .aria_label(format!("Output, {}", self.channels.label()))
                 .readonly(true)
                 .appearance(false)

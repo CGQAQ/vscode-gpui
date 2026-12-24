@@ -35,6 +35,7 @@ import { pickWorkspaceFolder } from './workspace-pick.mjs';
 import { createFileDecorations } from './file-decorations.mjs';
 import { createWatchers, fileOperation } from './watchers.mjs';
 import { createLanguageModelTools } from './language-model-tools.mjs';
+import { createTitleVariables } from './title-variables.mjs';
 import { createSpeech } from './speech.mjs';
 import { createMcp } from './mcp/index.mjs';
 import { createSemanticSearch, semanticCommand } from './search/semantic.mjs';
@@ -284,6 +285,7 @@ const walkthroughs = createWalkthroughs({
   entries: guides, enabled: when => menus.taskEnabled(when), folders: init.workspace?.folders ?? [], send, activate,
   exists: (...args) => search.methods.$checkExists(...args),
 });
+const titleVariables = createTitleVariables(send);
 const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel() {
     const panel = ui.panels.activeEditor();
@@ -291,7 +293,11 @@ const menus = createMenus({
   },
   contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, containers, welcome, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
-  timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
+  timelineChanged: () => timeline.refreshMenus(),
+  toolsChanged(context, policy) {
+    titleVariables.refresh(context);
+    languageModelTools.refresh(context, policy);
+  },
   commentsChanged: () => reviews.refresh(), guidesChanged: () => walkthroughs.refresh(),
 });
 const schemas = createSchemas({
@@ -703,6 +709,7 @@ async function execute(id, args = [], current) {
     dataChannels.setContext(...args);
     return menus.setContext(...args);
   }
+  if (id === 'registerWindowTitleVariable') return titleVariables.register(...args);
   if (terminalFind.has(id)) return terminals.find(id);
   if (id === 'workbench.action.terminal.showQuickFixes') return terminals.quickFixes();
   if (id === 'workbench.action.terminal.newWithProfile') return terminals.chooseProfile();
@@ -807,7 +814,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); typing.registered(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', ...multiDiff.commands.keys(), ...scm.lists.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', 'registerWindowTitleVariable', ...multiDiff.commands.keys(), ...scm.lists.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),

@@ -484,6 +484,7 @@ impl Workbench {
         self.status.clear();
         self.language_status.replace(0, vec![]);
         self.channels.host_stopped();
+        self.frame.variables.clear();
         self.reset_multi_diffs();
         for i in (0..self.tabs.len()).rev() {
             if let Tab::Virtual(doc) = &self.tabs[i]
@@ -918,6 +919,10 @@ impl Workbench {
             }
             Event::TokenInfo(info) => self.receive_token_info(info, cx),
             Event::ContextKeys { values } => self.receive_context_keys(values, cx),
+            Event::TitleVariables { values } => {
+                self.frame.variables = values;
+                cx.notify();
+            }
             Event::StoredKeys { items } => self.receive_stored_keys(items, cx),
             Event::StartupInfo { marks, extensions } => {
                 self.receive_startup(marks, extensions, window, cx);

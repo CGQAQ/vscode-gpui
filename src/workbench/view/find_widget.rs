@@ -3,14 +3,13 @@
 use super::*;
 use crate::workbench::{
     finder::{self, Finder},
+    locale::Textarea,
     search::history::Field,
 };
 use gpui::{App, ClickEvent, Focusable};
 use gpui_kit::component::{
     Sizable,
-    input::{
-        Enter, IndentInline, MoveDown, MoveUp, OutdentInline, RopeExt, Textarea, TextareaState,
-    },
+    input::{Enter, IndentInline, MoveDown, MoveUp, OutdentInline, RopeExt, TextareaState},
 };
 
 pub(in crate::workbench) const WIDTH: f32 = 419.;

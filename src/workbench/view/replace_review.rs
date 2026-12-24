@@ -298,7 +298,7 @@ impl Workbench {
         };
         let shortcut = with_keys("⌘ Enter", "Ctrl+Enter");
         let next = with_keys("⌥F5", "Alt+F5");
-        col().absolute().left_0().top_0().size_full().pt(px(35.)).occlude()
+        col().absolute().left_0().top_0().size_full().pt(px(self.frame.top)).occlude()
             .children(webview_cutout(cx))
             .child(col().flex_1().min_h_0().bg(rgb(colors.editor)).text_size(px(12.))
                 .child(actions)

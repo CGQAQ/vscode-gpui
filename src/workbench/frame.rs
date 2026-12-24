@@ -1,5 +1,6 @@
 //! The window around the workbench: its title, zoom, full screen and the
 //! parts of the title bar.
+pub(super) mod bar;
 pub(super) mod border;
 pub(super) mod mark;
 pub(super) mod on_top;
@@ -101,8 +102,18 @@ pub(super) struct Frame {
     pub(super) navigation: bool,
     pub(super) command_center: bool,
     pub(super) layout: bool,
-    /// Whether full screen has a title bar.
-    pub(super) bar: bool,
+    pub(super) visibility: bar::Visibility,
+    pub(super) controls: bar::Controls,
+    /// Whether the system draws a title bar, and whether the settings want it.
+    pub(super) native: bool,
+    wanted: Option<bool>,
+    /// Whether the app draws the menus of a right click.
+    pub(super) menus: bool,
+    /// The height of the drawn title bar.
+    pub(super) top: f32,
+    full_screen: bool,
+    /// The names for the title that extensions have added.
+    pub(super) variables: BTreeMap<String, String>,
 }
 
 impl Default for Frame {
@@ -119,18 +130,35 @@ impl Default for Frame {
             navigation: true,
             command_center: true,
             layout: true,
-            bar: true,
+            visibility: Default::default(),
+            controls: Default::default(),
+            native: false,
+            wanted: None,
+            menus: false,
+            top: bar::HEIGHT,
+            full_screen: false,
+            variables: BTreeMap::new(),
         }
     }
 }
 
 impl Frame {
+    pub(super) fn new(cx: &App) -> Self {
+        Self {
+            native: bar::native(cx),
+            ..Default::default()
+        }
+    }
+
     pub(super) fn read(&mut self, settings: &Settings) {
         let on = |key: &str| settings.get(key, "") != false;
         self.navigation = on("workbench.navigationControl.enabled");
         self.command_center = on("window.commandCenter");
         self.layout = on("workbench.layoutControl.enabled");
-        self.bar = settings.get("window.customTitleBarVisibility", "") != "windowed";
+        self.visibility = bar::Visibility::read(settings);
+        self.controls = bar::Controls::read(settings);
+        let style = &settings.user[bar::MENUS];
+        self.menus = bar::draws_menus(style, self.native, cfg!(target_os = "macos"));
         self.border = Border::read(settings);
         self.icon_closes = settings.user["window.doubleClickIconToClose"] == true;
         let level = valid(settings.get(ZOOM, "").as_f64().unwrap_or(0.));
@@ -164,6 +192,7 @@ pub(super) fn handles(id: &str) -> bool {
         id,
         ABOUT | FULL_SCREEN | MENU_BAR | ZOOM_IN | ZOOM_OUT | ZOOM_RESET
     ) || on_top::handles(id)
+        || bar::handles(id)
 }
 
 impl Workbench {
@@ -187,6 +216,7 @@ impl Workbench {
                     });
                 })
             }
+            id if bar::handles(id) => self.bar_command(id, w, cx),
             _ => self.change_zoom(id, cx),
         };
         if let Err(error) = result {

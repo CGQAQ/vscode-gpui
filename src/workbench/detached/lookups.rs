@@ -110,7 +110,7 @@ impl EditorWindow {
             }
             let opened = app.open_link_at(&source.clone(), at, held.alt, main, cx);
             if opened {
-                main.activate_window();
+                crate::workbench::front::bring(main, cx);
             }
             Some(opened)
         });
@@ -149,7 +149,7 @@ impl EditorWindow {
             }
             let source = app.detached.get(id).map(|link| link.source.clone());
             if source.is_some_and(|source| app.open_link_at(&source, at, false, main, cx)) {
-                main.activate_window();
+                crate::workbench::front::bring(main, cx);
             } else {
                 app.message("info", "No link at the cursor.", cx);
             }
@@ -247,7 +247,7 @@ impl Workbench {
         // The window can be the one that asks.
         cx.defer(move |cx| {
             let _ = window.update(cx, |_, w, cx| {
-                w.activate_window();
+                crate::workbench::front::bring(w, cx);
                 input.update(cx, |state, cx| {
                     let place = lsp_types::Position::new(at.line as u32, at.character as u32);
                     state.unfold_at(place, cx);

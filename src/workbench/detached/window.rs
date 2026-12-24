@@ -474,6 +474,7 @@ impl Render for EditorWindow {
                 .child(lookups::no_popover(input))
                 .child(
                     Editor::new(input)
+                        .context_menu(locale::text_menu(input))
                         .aria_label(self.name())
                         .readonly(self.readonly)
                         .appearance(false)

@@ -583,7 +583,7 @@ impl Workbench {
     ) {
         let places = shown.places;
         if shown.peek || places.list.len() > 1 && shown.several == Several::Peek {
-            w.activate_window();
+            crate::workbench::front::bring(w, cx);
             return self.pick_place(shown.title, places, w, cx);
         }
         let to = &places.list[places.best];
@@ -591,7 +591,7 @@ impl Workbench {
         if doc.is_some_and(|(doc, _)| doc.key() == Some(&to.path)) {
             return self.reveal_in_window(window, to.start, cx);
         }
-        w.activate_window();
+        crate::workbench::front::bring(w, cx);
         if self.open_place(to, (to.start, to.start), false, w, cx) {
             self.flash(to, cx);
         }

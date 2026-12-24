@@ -14,6 +14,7 @@ mod coverage_view;
 mod crumbs;
 pub(super) mod cursor_layer;
 mod debug;
+pub(super) mod dialog;
 pub(super) mod drop_area;
 mod empty_hint_layer;
 mod empty_view;
@@ -51,6 +52,7 @@ mod peek_view;
 mod pinned_rows;
 mod playground_view;
 pub(super) mod pointer;
+pub(super) mod popup_menu;
 pub(super) mod preferences;
 mod problem_list;
 mod problem_status;
@@ -110,14 +112,14 @@ pub(super) use source_control::pointing::Pointing;
 use super::*;
 use crate::workbench::debug::Toolbar;
 use crate::workbench::empty_view::Item;
-use crate::workbench::locale::Tooltip;
+use crate::workbench::locale::{Input, Tooltip, text_menu};
 use arrangement::ActivityBar;
 use browsers::OPEN_FILE;
 use gpui::{
     Div, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, NavigationDirection, Role,
     Stateful, WindowControlArea, div, px, relative, rgb, uniform_list,
 };
-use gpui_kit::component::input::{Editor, GutterStyle, Input, Redo, Undo};
+use gpui_kit::component::input::{Editor, GutterStyle, Redo, Undo};
 pub(super) use looks::floating_button;
 use looks::*;
 use roles::Spoken;
@@ -411,20 +413,21 @@ fn remark(level: &str, text: String, cx: &gpui::App) -> Div {
 
 impl Workbench {
     fn titlebar(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let actions = self.editor_actions() == tab_style::Actions::Title;
+        if !self.sync_title_bar(actions, window) {
+            return None;
+        }
         let title = title_color("Background", window, cx);
         let mut menus = self.menu_bar(window, cx);
         // Without a bar at the edge the menu button has no place there.
         if menus.is_none() && self.activity_bar() != ActivityBar::Side {
             menus = self.compact_menu(window, cx);
         }
-        if window.is_fullscreen() && !self.frame.bar && menus.is_none() {
-            return None;
-        }
         // Windows takes the first area under the pointer, so the buttons
         // must not be inside the one that drags the window.
         Some(
             row()
-                .h(px(35.))
+                .h(px(frame::bar::HEIGHT))
                 .flex_shrink_0()
                 .border_b_1()
                 .border_color(theme::line(cx, "titleBar.border"))
@@ -448,7 +451,14 @@ impl Workbench {
             .flex_1()
             .min_w_0()
             .text_color(rgb(text))
-            .window_control_area(WindowControlArea::Drag)
+            // The system moves a window by its own title bar.
+            .when(!self.frame.native, |s| {
+                s.window_control_area(WindowControlArea::Drag)
+            })
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|app, _, w, cx| app.title_bar_menu(w, cx)),
+            )
             .when_some(menus, |s, menus| s.pl(px(6.)).child(menus))
             .child(spacer())
             .when(self.frame.navigation, |s| {
@@ -2802,7 +2812,7 @@ impl Render for Workbench {
         let activity_width = self.activity_width();
         let status_height = self.status_height();
         let title = self.titlebar(window, cx);
-        let top = if title.is_some() { 35. } else { 0. };
+        let top = self.frame.top;
         col()
             .id("workbench")
             .size_full()
@@ -2959,6 +2969,9 @@ impl Render for Workbench {
             )
             .capture_key_down(cx.listener(|app, event, window, cx| {
                 app.note_activity(cx);
+                if popup_menu::is_open(window, cx) {
+                    return;
+                }
                 if app.menu_letter(event, window, cx) {
                     window.prevent_default();
                     cx.stop_propagation();
@@ -3172,6 +3185,7 @@ impl Render for Workbench {
             .children(self.action_overlay(cx))
             .children(self.linked_editors(window, cx))
             .children(self.developer_overlays(window, cx))
+            .children(popup_menu::sync(self.frame.menus, window, cx))
             .child(self.announcements())
             .child(self.motion.finish())
     }

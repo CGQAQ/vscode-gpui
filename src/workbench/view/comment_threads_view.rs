@@ -1,9 +1,10 @@
 //! Review widgets share the editor's display map with CodeLens. Render them
 //! after the editor has computed this frame's row bounds and scroll offset.
 use super::*;
+use crate::workbench::locale::Textarea;
 use comment_threads::Action;
 use gpui::{AnyElement, AvailableSpace, StyledText, canvas, point, size};
-use gpui_kit::component::input::{EditorMode, InputModeKind, Textarea};
+use gpui_kit::component::input::{EditorMode, InputModeKind};
 use host::review_comments::{Command, Comment, Key, Thread};
 
 #[derive(Clone, Copy)]

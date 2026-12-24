@@ -728,7 +728,7 @@ impl Workbench {
                 self.clear_debug_hover(cx);
                 self.preserve_console_focus(window, cx);
                 if stopped {
-                    self.raise_at_stop(window);
+                    self.raise_at_stop(window, cx);
                 }
                 self.debug.has_old_memory |= stopped;
                 let frame = frames.iter().find(|frame| frame.id == selected);

@@ -240,6 +240,9 @@ impl Workbench {
         self.read_hint_delay();
         crate::unc::configure(&self.settings.user);
         self.tell_trust_off(cx);
+        self.tell_title_style(cx);
+        let style = &self.settings.user[view::dialog::SETTING];
+        view::dialog::sync(style == "custom", cx);
         self.tell_metered();
         // A workspace must not choose which program runs.
         let browser = self.settings.user.get(external::SETTING);

@@ -62,6 +62,7 @@ mod folding;
 mod fonts;
 mod formatters;
 pub(crate) mod frame;
+mod front;
 mod gallery;
 mod goto;
 mod group_merge;
@@ -6317,6 +6318,31 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         },
     ),
     (frame::MENU_BAR, "View: Toggle Menu Bar", ""),
+    (frame::bar::SHOW, "Show Custom Title Bar", ""),
+    (frame::bar::HIDE, "Hide Custom Title Bar", ""),
+    (
+        frame::bar::HIDE_FULL,
+        "Hide Custom Title Bar In Full Screen",
+        "",
+    ),
+    (frame::bar::TOGGLE, "Custom Title Bar", ""),
+    (frame::bar::MENU_HIDE, "Hide Custom Title Bar", ""),
+    (
+        frame::bar::MENU_HIDE_FULL,
+        "Hide Custom Title Bar In Full Screen",
+        "",
+    ),
+    ("toggle.window.commandCenter", "Command Center", ""),
+    (
+        "toggle.workbench.navigationControl.enabled",
+        "Navigation Controls",
+        "",
+    ),
+    (
+        "toggle.workbench.layoutControl.enabled",
+        "Layout Controls",
+        "",
+    ),
     (frame::ZOOM_IN, "View: Zoom In", "cmd-="),
     (frame::ZOOM_OUT, "View: Zoom Out", "cmd--"),
     (frame::ZOOM_RESET, "View: Reset Zoom", ""),
@@ -6948,7 +6974,7 @@ impl Workbench {
             goto: Default::default(),
             peek: None,
             peek_layout: peek::Layout::load(),
-            frame: Default::default(),
+            frame: frame::Frame::new(cx),
             saved_as: None,
             menu_bar: view::menu_bar::MenuBar::new(cx),
             sidebar: Sidebar::Explorer,

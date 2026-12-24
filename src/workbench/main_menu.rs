@@ -228,6 +228,7 @@ fn view(mac: bool) -> Menu {
     ];
     if !mac {
         appearance.push(item("Menu Bar", frame::MENU_BAR));
+        appearance.push(item("Custom Title Bar", frame::bar::TOGGLE));
     }
     appearance.extend([
         item("Primary Side Bar", "sidebar"),

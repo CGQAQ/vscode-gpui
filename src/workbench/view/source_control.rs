@@ -11,9 +11,10 @@ mod submenus;
 mod together;
 use super::*;
 use crate::workbench::list_commands::List;
+use crate::workbench::locale::Textarea;
 use crate::workbench::source_control::{Change, changes::Key, finding, start};
 use gpui::{AnimationExt as _, ClickEvent, rgba};
-use gpui_kit::component::input::{Textarea, TextareaState};
+use gpui_kit::component::input::TextareaState;
 
 /// Repositories that are there, but do not open by themselves.
 fn found_elsewhere(around: usize, foreign: usize, closed: usize) -> Vec<Item> {

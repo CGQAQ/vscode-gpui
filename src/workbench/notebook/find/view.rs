@@ -1,11 +1,14 @@
 //! The box for a search in a notebook, over the top right corner of the page.
 use super::*;
 pub(super) use crate::workbench::view::selection_layer::Found;
-use crate::workbench::view::{find_widget, icon, tool_button, webview_cutout};
+use crate::workbench::{
+    locale::Input,
+    view::{find_widget, icon, tool_button, webview_cutout},
+};
 use gpui::{Div, Focusable, Stateful, div, rgb};
 use gpui_kit::component::{
     Sizable,
-    input::{Enter, IndentInline, Input, MoveDown, MoveUp, OutdentInline},
+    input::{Enter, IndentInline, MoveDown, MoveUp, OutdentInline},
 };
 use parts::row;
 

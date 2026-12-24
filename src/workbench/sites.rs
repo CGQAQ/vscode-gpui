@@ -222,7 +222,7 @@ async fn trust(app: &WeakEntity<Workbench>, url: &Url, cx: &mut gpui::AsyncApp) 
         input: Box::new(input),
     };
     let shown = app.update_here(cx, |app, w, cx| {
-        w.activate_window();
+        crate::workbench::front::bring(w, cx);
         app.open_extension_input(picker, Some(String::new()), w, cx);
     });
     if shown.is_err() {

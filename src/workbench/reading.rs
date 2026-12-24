@@ -224,6 +224,7 @@ impl Workbench {
             self.reading.beside = self.picker.is_some()
                 || self.accessible.is_open()
                 || self.menu_bar.active()
+                || view::popup_menu::is_open(w, cx)
                 || others.iter().any(|part| part.contains_focused(w, cx));
             let terminal = self.focused_terminal(w, cx);
             self.reading.terminal = terminal.map(Entity::entity_id);

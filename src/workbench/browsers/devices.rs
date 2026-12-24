@@ -1,6 +1,6 @@
 //! Pages as other devices show them: a size, a scale, touch and a name.
 use super::*;
-use crate::workbench::locale::{NativeMenu, phrase, say};
+use crate::workbench::locale::{Input, NativeMenu, phrase, say};
 use crate::{
     theme::Marks as _,
     webview::{Device, Screen},
@@ -10,7 +10,6 @@ use gpui::{
     Div, MouseButton, MouseDownEvent, Stateful, StatefulInteractiveElement as _, canvas, div, px,
     rgb,
 };
-use gpui_kit::component::input::Input;
 use std::cell::Cell;
 
 const AGENT: &str = "workbench.browser.userAgent";

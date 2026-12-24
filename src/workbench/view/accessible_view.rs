@@ -18,6 +18,7 @@ impl Workbench {
         let hidden = self.settings.get(HIDDEN, "") == true;
         let left = if hidden { -2. * width } else { left };
         let text = Editor::new(shown.editor)
+            .context_menu(text_menu(shown.editor))
             .readonly(true)
             .appearance(false)
             .bordered(false)

@@ -228,7 +228,7 @@ impl Workbench {
             Some(place) if bar.inside() => place.bottom_left(),
             Some(place) if self.side_right() => place.origin,
             Some(place) => place.top_right(),
-            None => point(px(0.), px(35.)),
+            None => point(px(0.), px(self.frame.top)),
         };
         self.open_menu_at(id, native(entries), at, w, cx);
     }

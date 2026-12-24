@@ -2,10 +2,13 @@
 use super::*;
 use crate::{
     window_picture,
-    workbench::developer::report::{self, Class, Form, Picture},
+    workbench::{
+        developer::report::{self, Class, Form, Picture},
+        locale::Textarea,
+    },
 };
 use gpui::{ObjectFit, StatefulInteractiveElement as _, StyledImage as _};
-use gpui_kit::component::{input::Textarea, scroll::ScrollableElement as _};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use running::{error, link};
 
 const LABEL: f32 = 90.;

@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.565.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.566.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.566** · [Menus and questions in the colors of the theme](docs/window.md), and the title bar of your system if you like it better.
 - [x] **0.565** · [Hide buttons](docs/window.md) in headers of views, above editors and in the title bar with a right click.
 - [x] **0.564** · [A faster start](docs/developer-tools.md), and no waiting for letters in long files.
 - [x] **0.563** · [More options on the command line](docs/command-line.md): read from a pipe, add folders to a window, or start with other data.

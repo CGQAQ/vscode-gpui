@@ -61,6 +61,8 @@ export const leftOut = [
     workbench.hover.reducedDelay
     workbench.settings.enableNaturalLanguageSearch workbench.settings.showAISearchToggle
     workbench.views.mcp.installed.focus workbench.views.mcp.marketplace.focus`],
+  ['The window of agent sessions', 'They move the parts of the grid that this window shows. The other windows of VS Code leave them out of the list of commands, and a shortcut for them only tells a screen reader that nothing can move there.', `
+    workbench.action.moveEditorIntoNewPart* workbench.action.moveEditorToPart workbench.action.movePart*`],
   ['Always so in this app', 'They ask for something that this app does anyway: a program that you debug gets a new terminal, and no part of a window looks like frosted glass.', `
     debug.terminal.clearBeforeReusing workbench.reduceTransparency`],
 ].map(([title, why, names]) => ({ title, why, names: names.trim().split(/\s+/) }));

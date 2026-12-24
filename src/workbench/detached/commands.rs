@@ -84,7 +84,7 @@ impl Workbench {
         let shown = peer.shown.and_then(|id| self.detached.get(id));
         let input = shown.map(|link| link.input.clone());
         let _ = peer.window.update(cx, |_, w, cx| {
-            w.activate_window();
+            crate::workbench::front::bring(w, cx);
             if let Some(input) = input {
                 w.focus(&input.focus_handle(cx), cx);
             }
@@ -156,7 +156,7 @@ impl Workbench {
                 return;
             }
         }
-        w.activate_window();
+        crate::workbench::front::bring(w, cx);
     }
 
     fn compact_window(&mut self, peer: u64, id: &str, cx: &mut Context<Self>) {
@@ -231,7 +231,7 @@ impl Workbench {
             Err(reason) => {
                 // The main window shows what it is.
                 self.activate(ix, w, cx);
-                w.activate_window();
+                crate::workbench::front::bring(w, cx);
                 self.message("info", reason, cx);
             }
         }
@@ -245,7 +245,7 @@ impl Workbench {
         };
         // The list inside of a window belongs to the main one.
         if self.simple_dialogs() {
-            w.activate_window();
+            crate::workbench::front::bring(w, cx);
         }
         let paths = self.ask_paths(ask, w, cx);
         cx.spawn_in(w, async move |app, cx| {
@@ -273,7 +273,7 @@ impl Workbench {
         }
         match self.index(&path) {
             Some(ix) => self.put_into_window(peer, ix, before, w, cx),
-            None => w.activate_window(),
+            None => crate::workbench::front::bring(w, cx),
         }
     }
 

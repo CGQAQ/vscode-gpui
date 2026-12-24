@@ -14,7 +14,7 @@ mod packs;
 mod parts;
 mod words;
 
-pub(crate) use parts::{Ask, NativeMenu, Tooltip, translated};
+pub(crate) use parts::{Ask, Input, NativeMenu, Textarea, Tooltip, text_menu, translated};
 pub(crate) use words::{foreign, menu, phrase, say};
 
 pub(super) const CHOOSE: &str = "workbench.action.configureLocale";

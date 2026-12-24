@@ -1039,7 +1039,7 @@ impl Workbench {
                 if let Some(item) = item.and_then(|index| items.get(index)) {
                     let handle = item.handle;
                     cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, w, _| w.activate_window());
+                        let _ = handle.update(cx, |_, w, cx| crate::workbench::front::bring(w, cx));
                     });
                 }
             }

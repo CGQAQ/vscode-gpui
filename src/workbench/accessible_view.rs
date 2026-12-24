@@ -467,6 +467,7 @@ impl Workbench {
             !shown.editor.focus_handle(cx).is_focused(w)
                 && self.picker.is_none()
                 && !self.menu_bar.active()
+                && !view::popup_menu::is_open(w, cx)
         });
         if left {
             self.close_accessible(false, w, cx);

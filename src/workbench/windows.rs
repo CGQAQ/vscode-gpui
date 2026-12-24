@@ -314,7 +314,7 @@ fn show(
         window_min_size: Some(size(px(400.), px(270.))),
         titlebar: Some(TitlebarOptions {
             title: Some(frame::APP.into()),
-            appears_transparent: true,
+            appears_transparent: !frame::bar::native(cx),
             traffic_light_position: Some(point(px(14.), px(11.))),
         }),
         ..base
@@ -891,7 +891,7 @@ impl Workbench {
         }) {
             let handle = open.handle;
             cx.defer(move |cx| {
-                let _ = handle.update(cx, |_, w, _| w.activate_window());
+                let _ = handle.update(cx, |_, w, cx| crate::workbench::front::bring(w, cx));
             });
             return;
         }

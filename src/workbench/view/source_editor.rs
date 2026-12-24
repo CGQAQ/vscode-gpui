@@ -87,10 +87,9 @@ impl Workbench {
                 s.aria_label(name)
             })
             .readonly(readonly)
-            .context_menu(move |menu, _, cx| {
-                owner
-                    .upgrade()
-                    .map_or(menu, |wb| wb.read(cx).editor_menu(false, cx).into())
+            .context_menu(move |menu, w, cx| match owner.upgrade() {
+                Some(app) => app.read(cx).editor_menu(false, cx).in_text(w, cx),
+                None => menu,
             })
             .appearance(false)
             .bordered(false)

@@ -148,7 +148,8 @@ impl Workbench {
                     // Its first picture has the editors already.
                     let handle = *handle;
                     cx.defer(move |cx| {
-                        let _ = handle.update(cx, |_, child, _| child.activate_window());
+                        let _ = handle
+                            .update(cx, |_, child, cx| crate::workbench::front::bring(child, cx));
                     });
                 }
                 true
@@ -219,6 +220,7 @@ impl Workbench {
                         typing.changed(app, input, w, cx);
                         app.pull_input(id, w, cx);
                     }
+                    InputEvent::Blur if view::popup_menu::is_open(w, cx) => {}
                     InputEvent::Blur => app.window_auto_save(id, saving::Reason::Blur, w, cx),
                     _ => {}
                 },

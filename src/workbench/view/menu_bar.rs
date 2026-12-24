@@ -2,11 +2,12 @@
 //! not draw them. The keys are the ones VS Code uses: Alt shows and selects
 //! the bar, Alt with a letter opens a menu and arrows move through it.
 use super::*;
-use crate::workbench::settings::Settings;
+use crate::workbench::{frame::bar::Controls, settings::Settings};
 use gpui::{
     App, ElementId, FocusHandle, KeyDownEvent, Modifiers, OwnedMenu, OwnedMenuItem, ScrollHandle,
     deferred,
 };
+use gpui_kit::component::scroll::ScrollableElement as _;
 use std::{cell::RefCell, rc::Rc};
 
 pub(in crate::workbench) const VISIBILITY: &str = "window.menuBarVisibility";
@@ -42,12 +43,12 @@ impl Mode {
 
 /// Which menu and which item in each open level is selected.
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Trail {
-    menu: usize,
-    levels: Vec<Option<usize>>,
+pub(super) struct Trail {
+    pub menu: usize,
+    pub levels: Vec<Option<usize>>,
 }
 
-fn selectable(item: &OwnedMenuItem) -> bool {
+pub(super) fn selectable(item: &OwnedMenuItem) -> bool {
     match item {
         OwnedMenuItem::Action { disabled, .. } => !disabled,
         OwnedMenuItem::Submenu(menu) => !menu.disabled && !menu.items.is_empty(),
@@ -55,7 +56,7 @@ fn selectable(item: &OwnedMenuItem) -> bool {
     }
 }
 
-fn label(item: &OwnedMenuItem) -> &str {
+pub(super) fn label(item: &OwnedMenuItem) -> &str {
     match item {
         OwnedMenuItem::Action { name, .. } => name,
         OwnedMenuItem::Submenu(menu) => &menu.name,
@@ -126,12 +127,12 @@ impl Trail {
         self.items(menus, self.levels.len().saturating_sub(1))
     }
 
-    fn selected<'a>(&self, menus: &'a [OwnedMenu]) -> Option<&'a OwnedMenuItem> {
+    pub fn selected<'a>(&self, menus: &'a [OwnedMenu]) -> Option<&'a OwnedMenuItem> {
         self.deepest(menus).get((*self.levels.last()?)?)
     }
 
     /// Open the menu, or the submenu that is selected in it.
-    fn enter(&mut self, menus: &[OwnedMenu]) {
+    pub fn enter(&mut self, menus: &[OwnedMenu]) {
         self.levels.push(None);
         let first = step(self.deepest(menus), None, false, |_| true);
         *self.levels.last_mut().expect("open level") = first;
@@ -139,9 +140,73 @@ impl Trail {
 
     /// The level and the row that the keys have reached. There is none while
     /// only a title is selected.
-    fn row(&self) -> Option<(usize, usize)> {
+    pub fn row(&self) -> Option<(usize, usize)> {
         let mut rows = self.levels.iter().enumerate().rev();
         rows.find_map(|(level, row)| Some((level, (*row)?)))
+    }
+
+    /// Move inside of the open menu.
+    pub fn walk(&mut self, menus: &[OwnedMenu], key: &str) {
+        let back = matches!(key, "up" | "end");
+        let items = self.deepest(menus);
+        let Some(level) = self.levels.last_mut() else {
+            return;
+        };
+        let from = level.filter(|_| !matches!(key, "home" | "end"));
+        *level = step(items, from, back, |_| true);
+    }
+
+    /// Bring what the keys have selected into view, with the edge of the menu
+    /// beside its first and last item.
+    pub fn reveal(&self, menus: &[OwnedMenu], scroll: impl Fn(usize) -> Option<ScrollHandle>) {
+        for (level, at) in self.levels.iter().enumerate() {
+            let (Some(at), Some(scroll)) = (at, scroll(level)) else {
+                continue;
+            };
+            if *at == 0 {
+                scroll.set_offset(Default::default());
+            } else if at + 1 == self.items(menus, level).len() {
+                scroll.scroll_to_bottom();
+            } else {
+                scroll.scroll_to_item(*at);
+            }
+        }
+    }
+
+    /// Go to the next item with this letter. If it is the only one, a submenu
+    /// opens, and this returns whether another item has to run.
+    pub fn jump(&mut self, menus: &[OwnedMenu], letter: char) -> bool {
+        let items = self.deepest(menus);
+        let named = |item: &OwnedMenuItem| starts(label(item), letter);
+        let Some(level) = self.levels.last_mut() else {
+            return false;
+        };
+        let Some(next) = step(items, *level, false, named) else {
+            return false;
+        };
+        *level = Some(next);
+        let mut all = items.iter().filter(|item| selectable(item) && named(item));
+        if all.nth(1).is_some() {
+            return false;
+        }
+        let nested = matches!(items[next], OwnedMenuItem::Submenu(_));
+        if nested {
+            self.enter(menus);
+        }
+        !nested
+    }
+
+    /// The pointer is over a row, so its submenu opens.
+    pub fn point(&mut self, menus: &[OwnedMenu], level: usize, ix: usize) -> bool {
+        if self.levels.get(level) == Some(&Some(ix)) && self.levels.len() > level + 1 {
+            return false;
+        }
+        self.levels.truncate(level);
+        self.levels.push(Some(ix));
+        if matches!(self.selected(menus), Some(OwnedMenuItem::Submenu(_))) {
+            self.levels.push(None);
+        }
+        true
     }
 
     fn sideways(&mut self, menus: &[OwnedMenu], back: bool) {
@@ -171,6 +236,8 @@ pub(in crate::workbench) struct MenuBar {
     /// How many menus have a place of their own.
     fit: usize,
     pub(in crate::workbench) mode: Mode,
+    /// The title bar is hidden, so the activity bar has one button for them.
+    pub(in crate::workbench) aside: bool,
     trail: Option<Trail>,
     alt: Alt,
     /// The user reached the bar by key, so show the letters.
@@ -198,6 +265,7 @@ impl MenuBar {
             shown: menus.clone(),
             menus,
             mode: Default::default(),
+            aside: false,
             trail: None,
             alt: Default::default(),
             letters: false,
@@ -243,13 +311,9 @@ impl MenuBar {
             .clone()
     }
 
-    /// Bring what the keys have selected into view.
     fn reveal(&self) {
-        let levels = self.trail.iter().flat_map(|trail| &trail.levels);
-        for (level, at) in levels.enumerate() {
-            if let Some(at) = at {
-                self.scroll(level).scroll_to_item(*at);
-            }
+        if let Some(trail) = &self.trail {
+            trail.reveal(&self.shown, |level| Some(self.scroll(level)));
         }
     }
 
@@ -283,6 +347,24 @@ impl MenuBar {
         names.join(" > ")
     }
 
+    /// Whether all menus are in one button.
+    fn compact(&self) -> bool {
+        self.mode == Mode::Compact || (self.aside && self.mode != Mode::Hidden)
+    }
+
+    /// Whether the title bar has the menus, or the button if it has no other
+    /// place.
+    pub(in crate::workbench) fn is_in_title(&self, full_screen: bool, button: bool) -> bool {
+        !self.menus.is_empty()
+            && match self.mode {
+                Mode::Visible => true,
+                Mode::Classic => !full_screen || self.active(),
+                Mode::Toggle => self.active(),
+                Mode::Hidden => false,
+                Mode::Compact => button,
+            }
+    }
+
     pub(in crate::workbench) fn active(&self) -> bool {
         self.trail.is_some()
     }
@@ -312,15 +394,6 @@ impl Workbench {
         bar.shown = bar.menus.clone();
         bar.fit = bar.menus.len();
         bar.trail = None;
-    }
-
-    fn menu_bar_shown(&self, full_screen: bool) -> bool {
-        match self.menu_bar.mode {
-            Mode::Visible => true,
-            Mode::Classic => !full_screen || self.menu_bar.active(),
-            Mode::Toggle => self.menu_bar.active(),
-            Mode::Hidden | Mode::Compact => false,
-        }
     }
 
     fn select_menu(&mut self, trail: Trail, w: &mut Window, cx: &mut Context<Self>) {
@@ -464,15 +537,7 @@ impl Workbench {
             "right" if nested => trail.enter(&menus),
             "right" => trail.sideways(&menus, false),
             "down" | "up" | "enter" | "space" if !open => trail.enter(&menus),
-            "down" | "up" | "home" | "end" if open => {
-                let back = matches!(stroke.key.as_str(), "up" | "end");
-                let from = match stroke.key.as_str() {
-                    "home" | "end" => None,
-                    _ => *trail.levels.last().expect("open level"),
-                };
-                let next = step(trail.deepest(&menus), from, back, |_| true);
-                *trail.levels.last_mut().expect("open level") = next;
-            }
+            "down" | "up" | "home" | "end" if open => trail.walk(&menus, &stroke.key),
             "enter" | "space" if nested => trail.enter(&menus),
             "enter" | "space" => {
                 if let Some(item) = trail.selected(&menus) {
@@ -491,22 +556,10 @@ impl Workbench {
                     }
                     return;
                 }
-                let items = trail.deepest(&menus);
-                let named = |item: &OwnedMenuItem| starts(label(item), letter);
-                let level = trail.levels.last_mut().expect("open level");
-                let Some(next) = step(items, *level, false, named) else {
-                    return;
-                };
-                *level = Some(next);
-                let only = items
-                    .iter()
-                    .filter(|item| selectable(item) && named(item))
-                    .count()
-                    == 1;
-                match &items[next] {
-                    OwnedMenuItem::Submenu(_) if only => trail.enter(&menus),
-                    item if only => return self.run_item(item, w, cx),
-                    _ => {}
+                if trail.jump(&menus, letter)
+                    && let Some(item) = trail.selected(&menus)
+                {
+                    return self.run_item(item, w, cx);
                 }
             }
         }
@@ -557,6 +610,7 @@ impl Workbench {
             control_letters::TOGGLE => self.settings.get(control_letters::KEY, "") != false,
             frame::FULL_SCREEN => w.is_fullscreen(),
             frame::MENU_BAR => matches!(self.menu_bar.mode, Mode::Classic | Mode::Visible),
+            frame::bar::TOGGLE => self.frame.top > 0.,
             id if arrangement::handles(id) => self.layout_checked(id),
             id => id
                 .strip_prefix("editor.action.renderWhitespace.")
@@ -602,6 +656,7 @@ impl Workbench {
             | detached::COPY_GROUP => tab.is_some(),
             detached::RESTORE => !self.window_command_hidden(id),
             id if halves::handles(id) => self.offers_halves(id),
+            frame::bar::TOGGLE => self.frame.native || w.is_fullscreen(),
             "reopenClosed" => self.can_reopen(),
             "debug.stop"
             | "debug.pause"
@@ -618,10 +673,10 @@ impl Workbench {
 
     pub(super) fn menu_bar(&mut self, w: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let width = f32::from(w.viewport_size().width);
-        if self.menu_bar.mode != Mode::Compact {
+        if !self.menu_bar.compact() {
             self.menu_bar.arrange(fitting(&self.menu_bar.menus, width));
         }
-        if self.menu_bar.menus.is_empty() || !self.menu_bar_shown(w.is_fullscreen()) {
+        if self.menu_bar.compact() || !self.menu_bar.is_in_title(w.is_fullscreen(), false) {
             return None;
         }
         let menus = self.menu_bar.shown.clone();
@@ -649,7 +704,7 @@ impl Workbench {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        if self.menu_bar.menus.is_empty() || self.menu_bar.mode != Mode::Compact {
+        if self.menu_bar.menus.is_empty() || !self.menu_bar.compact() {
             return None;
         }
         self.menu_bar.arrange(0);
@@ -695,7 +750,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let compact = self.menu_bar.mode == Mode::Compact;
+        let compact = self.menu_bar.compact();
         let trail = self.menu_bar.trail.as_ref();
         let selected = trail.is_some_and(|trail| trail.menu == ix);
         let open = selected && trail.is_some_and(|trail| !trail.levels.is_empty());
@@ -802,82 +857,20 @@ impl Workbench {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let colors = theme::palette(cx);
-        let border = theme::named_color(cx, "menu.border", colors.picker);
-        let rule = theme::named_color(cx, "menu.separatorBackground", colors.picker);
-        let back = theme::named_color(cx, "menu.background", colors.picker);
-        let back = back.unwrap_or(colors.picker);
-        let ink = theme::named_color(cx, "menu.foreground", back).unwrap_or(colors.text);
-        let levels = self.menu_bar.trail.as_ref().map(|trail| &trail.levels[..]);
-        let selected = levels.and_then(|levels| *levels.get(level)?);
-        let nested = levels.is_some_and(|levels| levels.len() > level + 1);
-        let mut offset = PAD;
-        let mut opened = None;
-        let mut rows = vec![];
-        for (ix, item) in menu.items.iter().enumerate() {
-            if matches!(item, OwnedMenuItem::Separator) {
-                rows.push(
-                    row()
-                        .h(px(LINE))
-                        .child(
-                            div()
-                                .w_full()
-                                .h(px(1.))
-                                .bg(rgb(rule.unwrap_or(colors.input_border))),
-                        )
-                        .into_any_element(),
-                );
-                offset += LINE;
-                continue;
-            }
-            if let (OwnedMenuItem::Submenu(menu), true, true) = (item, nested, selected == Some(ix))
-            {
-                opened = Some((offset, menu));
-            }
-            rows.push(self.menu_row(item, level, ix, selected == Some(ix), ink, w, cx));
-            offset += ROW;
-        }
-        // Long menus scroll. A submenu stays beside its row.
-        let scroll = self.menu_bar.scroll(level);
-        let room = f32::from(w.viewport_size().height) - 8.;
-        let height = (offset + PAD).min(room);
-        col()
-            .relative()
-            .min_w(px(WIDTH))
-            .child(
-                col()
-                    .id(ElementId::NamedInteger("menu-panel".into(), level as u64))
-                    .h(px(height))
-                    .overflow_y_scroll()
-                    .track_scroll(&scroll)
-                    .occlude()
-                    .children(webview_cutout(cx))
-                    .p(px(PAD))
-                    .named(Role::Menu, menu.name.clone())
-                    .bg(rgb(back))
-                    .border_1()
-                    .border_color(rgb(border.unwrap_or(colors.input_border)))
-                    .rounded(px(5.))
-                    .raised(colors)
-                    .text_size(px(13.))
-                    .text_color(rgb(ink))
-                    .children(rows),
-            )
-            .when_some(opened, |s, (top, menu)| {
-                s.child(
-                    div()
-                        .absolute()
-                        .left(relative(1.))
-                        .top(px((top - PAD + f32::from(scroll.offset().y))
-                            .clamp(0., (height - ROW).max(0.))))
-                        .child(
-                            gpui::anchored()
-                                .snap_to_window_with_margin(px(4.))
-                                .child(self.menu_level(menu, level + 1, w, cx)),
-                        ),
-                )
-            })
-            .into_any_element()
+        let trail = self.menu_bar.trail.as_ref();
+        let sheet = Sheet {
+            menu,
+            level,
+            levels: trail.map_or(&[], |trail| &trail.levels[..]),
+            scroll: self.menu_bar.scroll(level),
+            cutout: webview_cutout(cx),
+        };
+        sheet.draw(
+            w,
+            cx,
+            |item, ix, selected, cx| self.menu_row(item, level, ix, selected, w, cx),
+            |menu, cx| self.menu_level(menu, level + 1, w, cx),
+        )
     }
 
     /// Whether an item can run, and whether it has a check mark.
@@ -893,65 +886,24 @@ impl Workbench {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn menu_row(
         &self,
         item: &OwnedMenuItem,
         level: usize,
         ix: usize,
         selected: bool,
-        ink: u32,
         w: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let colors = theme::palette(cx);
-        let (enabled, checked) = self.row_state(item, w);
+        let state = self.row_state(item, w);
         let keys = match item {
-            OwnedMenuItem::Action { action, .. } => self.menu_keys(action.as_ref(), w, cx),
+            OwnedMenuItem::Action { action, .. } => {
+                self.menu_keys(action.as_ref(), self.menu_bar.back.as_ref(), w, cx)
+            }
             _ => String::new(),
         };
-        let nested = matches!(item, OwnedMenuItem::Submenu(_));
-        let lit = selected && enabled;
-        let back = theme::named_color(cx, "menu.selectionBackground", colors.picker)
-            .unwrap_or(colors.active);
-        let front =
-            theme::named_color(cx, "menu.selectionForeground", back).unwrap_or(colors.active_text);
-        let color = if lit { front } else { ink };
         let clicked = item.clone();
-        row()
-            .id(ElementId::NamedInteger(
-                "menu-row".into(),
-                (level * 1000 + ix) as u64,
-            ))
-            .h(px(ROW))
-            .flex_shrink_0()
-            .pr(px(8.))
-            .rounded(px(3.))
-            .whitespace_nowrap()
-            .role(gpui::Role::MenuItem)
-            .aria_label(row_words(item, enabled, checked))
-            .when(!keys.is_empty(), |s| s.aria_keyshortcuts(keys.clone()))
-            .when(nested, |s| s.aria_expanded(selected))
-            .text_color(rgb(color))
-            .when(!enabled, |s| s.opacity(0.45))
-            .when(lit, |s| {
-                s.bg(rgb(back))
-                    .lined(theme::ink(cx, "menu.selectionBorder", 0, 0))
-            })
-            .child(
-                row()
-                    .w(px(26.))
-                    .justify_center()
-                    .when(checked, |s| s.child(icon(&icons::CHECK, 14., color))),
-            )
-            .child(SharedString::from(label(item).to_owned()))
-            .child(spacer().min_w(px(24.)))
-            .when(!keys.is_empty(), |s| {
-                s.child(div().opacity(0.7).child(keys))
-            })
-            .when(nested, |s| {
-                s.child(icon(icons::CHEVRON_RIGHT, 14., color).mr(px(-4.)))
-            })
+        line(item, (level, ix), selected, state, keys, cx)
             .on_hover(cx.listener(move |app, over: &bool, _, cx| {
                 if !*over {
                     return;
@@ -960,15 +912,9 @@ impl Workbench {
                 let Some(trail) = &mut app.menu_bar.trail else {
                     return;
                 };
-                if trail.levels.get(level) == Some(&Some(ix)) && trail.levels.len() > level + 1 {
-                    return;
+                if trail.point(&menus, level, ix) {
+                    cx.notify();
                 }
-                trail.levels.truncate(level);
-                trail.levels.push(Some(ix));
-                if matches!(trail.selected(&menus), Some(OwnedMenuItem::Submenu(_))) {
-                    trail.levels.push(None);
-                }
-                cx.notify();
             }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_up(
@@ -982,7 +928,13 @@ impl Workbench {
     }
 
     /// The keys that run an item, including the ones the user has chosen.
-    fn menu_keys(&self, action: &dyn gpui::Action, w: &Window, cx: &App) -> String {
+    pub(super) fn menu_keys(
+        &self,
+        action: &dyn gpui::Action,
+        from: Option<&FocusHandle>,
+        w: &Window,
+        cx: &App,
+    ) -> String {
         if let Some(Cmd(id)) = action.as_any().downcast_ref() {
             return COMMANDS
                 .iter()
@@ -990,14 +942,7 @@ impl Workbench {
                 .map(|(_, _, keys)| self.palette_shortcut(id, keys, cx))
                 .unwrap_or_default();
         }
-        let binding = match &self.menu_bar.back {
-            Some(focus) => w.highest_precedence_binding_for_action_in(action, focus),
-            None => None,
-        }
-        .or_else(|| w.highest_precedence_binding_for_action(action));
-        binding.map_or_else(String::new, |binding| {
-            menus::key_label(binding.keystrokes(), cx.platform_info().os)
-        })
+        bound(action, from, w, cx)
     }
 
     /// Closes the menus on a click anywhere else in the window.
@@ -1011,7 +956,7 @@ impl Workbench {
                 div()
                     .id("menu-backdrop")
                     .absolute()
-                    .top(px(35.))
+                    .top(px(self.frame.top))
                     .bottom_0()
                     .left_0()
                     .right_0()
@@ -1031,7 +976,8 @@ impl Workbench {
         let drawn = cfg!(windows)
             || (cfg!(target_os = "linux")
                 && matches!(w.window_decorations(), gpui::Decorations::Client { .. }));
-        if !drawn || w.is_fullscreen() {
+        let controls = self.frame.controls;
+        if !drawn || w.is_fullscreen() || self.frame.native || controls == Controls::Hidden {
             return None;
         }
         let colors = theme::palette(cx);
@@ -1050,7 +996,8 @@ impl Workbench {
                     .hover(|s| s.bg(rgb(back)))
                     .child(icon(glyph, 16., colors.title_text))
                     .map(|s| {
-                        if cfg!(windows) {
+                        // Windows offers its layouts for these.
+                        if cfg!(windows) && controls == Controls::Native {
                             return s.window_control_area(area);
                         }
                         s.on_click(cx.listener(move |app, _, w, cx| match area {
@@ -1091,6 +1038,193 @@ impl Workbench {
                 )),
         )
     }
+}
+
+/// The keys that GPUI knows for an action.
+pub(super) fn bound(
+    action: &dyn gpui::Action,
+    from: Option<&FocusHandle>,
+    w: &Window,
+    cx: &App,
+) -> String {
+    let binding = match from {
+        Some(focus) => w.highest_precedence_binding_for_action_in(action, focus),
+        None => None,
+    }
+    .or_else(|| w.highest_precedence_binding_for_action(action));
+    binding.map_or_else(String::new, |binding| {
+        menus::key_label(binding.keystrokes(), cx.platform_info().os)
+    })
+}
+
+/// One open menu, with the one beside it.
+pub(super) struct Sheet<'a> {
+    pub menu: &'a OwnedMenu,
+    pub level: usize,
+    /// What is selected in each open menu.
+    pub levels: &'a [Option<usize>],
+    pub scroll: ScrollHandle,
+    pub cutout: Option<gpui::AnyElement>,
+}
+
+impl Sheet<'_> {
+    pub fn draw<T: 'static>(
+        self,
+        w: &Window,
+        cx: &mut Context<T>,
+        mut line: impl FnMut(&OwnedMenuItem, usize, bool, &mut Context<T>) -> gpui::AnyElement,
+        open: impl FnOnce(&OwnedMenu, &mut Context<T>) -> gpui::AnyElement,
+    ) -> gpui::AnyElement {
+        let colors = theme::palette(cx);
+        let border = theme::named_color(cx, "menu.border", colors.picker);
+        let rule = theme::named_color(cx, "menu.separatorBackground", colors.picker);
+        let back = theme::named_color(cx, "menu.background", colors.picker);
+        let back = back.unwrap_or(colors.picker);
+        let ink = theme::named_color(cx, "menu.foreground", back).unwrap_or(colors.text);
+        let selected = self.levels.get(self.level).copied().flatten();
+        let nested = self.levels.len() > self.level + 1;
+        let mut offset = PAD;
+        let mut opened = None;
+        let mut rows = vec![];
+        for (ix, item) in self.menu.items.iter().enumerate() {
+            if matches!(item, OwnedMenuItem::Separator) {
+                rows.push(
+                    row()
+                        .h(px(LINE))
+                        .flex_shrink_0()
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(1.))
+                                .bg(rgb(rule.unwrap_or(colors.input_border))),
+                        )
+                        .into_any_element(),
+                );
+                offset += LINE;
+                continue;
+            }
+            if let (OwnedMenuItem::Submenu(menu), true, true) = (item, nested, selected == Some(ix))
+            {
+                opened = Some((offset, menu));
+            }
+            rows.push(line(item, ix, selected == Some(ix), cx));
+            offset += ROW;
+        }
+        // Long menus scroll. A submenu stays beside its row.
+        let window = w.viewport_size();
+        let room = f32::from(window.height) - 8.;
+        let (whole, height) = (offset + PAD, (offset + PAD).min(room));
+        let scrolled = f32::from(self.scroll.offset().y);
+        let place = self.scroll.bounds();
+        let beside = opened.map(|(top, menu)| {
+            let top = (top - PAD + scrolled).clamp(0., (height - ROW).max(0.));
+            let menu = gpui::anchored().child(open(menu, cx));
+            // It goes to the left if there is more room. The first frame does
+            // not know yet where this menu is.
+            let menu = if place.size.width > px(0.) {
+                let row = gpui::Bounds::new(
+                    place.origin + gpui::point(px(0.), px(top)),
+                    gpui::size(place.size.width, px(ROW)),
+                );
+                menu.attach(row, gpui::Anchor::TopRight)
+            } else {
+                menu.snap_to_window_with_margin(px(4.))
+            };
+            (top, menu)
+        });
+        col()
+            .relative()
+            .min_w(px(WIDTH))
+            .max_w(window.width - px(8.))
+            // This is no child of the list, whose rows are counted.
+            .children(self.cutout)
+            .child(
+                col()
+                    .id(ElementId::NamedInteger(
+                        "menu-panel".into(),
+                        self.level as u64,
+                    ))
+                    .h(px(height))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .occlude()
+                    .p(px(PAD))
+                    .named(Role::Menu, self.menu.name.clone())
+                    .bg(rgb(back))
+                    .border_1()
+                    .border_color(rgb(border.unwrap_or(colors.input_border)))
+                    .rounded(px(5.))
+                    .raised(colors)
+                    .text_size(px(13.))
+                    .text_color(rgb(ink))
+                    .children(rows),
+            )
+            .when(whole > height, |s| s.vertical_scrollbar(&self.scroll))
+            .when_some(beside, |s, (top, menu)| {
+                s.child(div().absolute().left(relative(1.)).top(px(top)).child(menu))
+            })
+            .into_any_element()
+    }
+}
+
+/// One item with its check mark and its keys.
+pub(super) fn line(
+    item: &OwnedMenuItem,
+    (level, ix): (usize, usize),
+    selected: bool,
+    (enabled, checked): (bool, bool),
+    keys: String,
+    cx: &App,
+) -> Stateful<Div> {
+    let colors = theme::palette(cx);
+    let nested = matches!(item, OwnedMenuItem::Submenu(_));
+    let lit = selected && enabled;
+    let back = theme::named_color(cx, "menu.background", colors.picker).unwrap_or(colors.picker);
+    let ink = theme::named_color(cx, "menu.foreground", back).unwrap_or(colors.text);
+    let back =
+        theme::named_color(cx, "menu.selectionBackground", colors.picker).unwrap_or(colors.active);
+    let front =
+        theme::named_color(cx, "menu.selectionForeground", back).unwrap_or(colors.active_text);
+    let color = if lit { front } else { ink };
+    row()
+        .id(ElementId::NamedInteger(
+            "menu-row".into(),
+            (level * 1000 + ix) as u64,
+        ))
+        .h(px(ROW))
+        .flex_shrink_0()
+        .pr(px(8.))
+        .rounded(px(3.))
+        .whitespace_nowrap()
+        .role(gpui::Role::MenuItem)
+        .aria_label(row_words(item, enabled, checked))
+        .when(!keys.is_empty(), |s| s.aria_keyshortcuts(keys.clone()))
+        .when(nested, |s| s.aria_expanded(selected))
+        .text_color(rgb(color))
+        .when(!enabled, |s| s.opacity(0.45))
+        .when(lit, |s| {
+            s.bg(rgb(back))
+                .lined(theme::ink(cx, "menu.selectionBorder", 0, 0))
+        })
+        .child(
+            row()
+                .w(px(26.))
+                .justify_center()
+                .when(checked, |s| s.child(icon(&icons::CHECK, 14., color))),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .child(SharedString::from(label(item).to_owned())),
+        )
+        .child(spacer().min_w(px(24.)))
+        .when(!keys.is_empty(), |s| {
+            s.child(div().opacity(0.7).child(keys))
+        })
+        .when(nested, |s| {
+            s.child(icon(icons::CHEVRON_RIGHT, 14., color).mr(px(-4.)))
+        })
 }
 
 /// The name with a line under its first letter, which opens it.
@@ -1170,6 +1304,47 @@ mod tests {
         trail.sideways(&menus, true);
         assert_eq!((trail.menu, &trail.levels[..]), (1, &[Some(0)][..]));
         assert_eq!(label(trail.selected(&menus).unwrap()), "Undo");
+    }
+
+    #[test]
+    fn a_letter_selects_and_only_a_single_match_opens_or_runs() {
+        let mut menus = menus();
+        let mut trail = Trail {
+            menu: 0,
+            levels: vec![None],
+        };
+        // The disabled "Next" does not count.
+        assert!(trail.jump(&menus, 'n'));
+        assert_eq!(trail.levels, [Some(0)]);
+        assert!(!trail.jump(&menus, 'x'));
+        assert!(!trail.jump(&menus, 'p'));
+        assert_eq!(trail.levels, [Some(2), Some(0)]);
+        trail.walk(&menus, "end");
+        assert_eq!(trail.levels, [Some(2), Some(1)]);
+        trail.walk(&menus, "down");
+        assert_eq!(trail.levels, [Some(2), Some(0)]);
+        if let OwnedMenuItem::Action { disabled, .. } = &mut menus[0].items[3] {
+            *disabled = false;
+        }
+        trail.levels = vec![Some(0)];
+        assert!(!trail.jump(&menus, 'n'));
+        assert_eq!(trail.levels, [Some(3)]);
+    }
+
+    #[test]
+    fn the_pointer_opens_the_submenu_of_its_row_once() {
+        let menus = menus();
+        let mut trail = Trail {
+            menu: 0,
+            levels: vec![None],
+        };
+        assert!(trail.point(&menus, 0, 2));
+        assert_eq!(trail.levels, [Some(2), None]);
+        assert!(!trail.point(&menus, 0, 2));
+        assert!(trail.point(&menus, 1, 1));
+        assert_eq!(trail.levels, [Some(2), Some(1)]);
+        assert!(trail.point(&menus, 0, 0));
+        assert_eq!(trail.levels, [Some(0)]);
     }
 
     #[test]

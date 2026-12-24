@@ -1,7 +1,7 @@
 use super::*;
 use crate::workbench::{
     icons,
-    locale::Tooltip,
+    locale::{Input, Tooltip},
     page_keys,
     view::{
         self,
@@ -13,7 +13,6 @@ use gpui::{
     AnyElement, Div, FontWeight, MouseButton, MouseDownEvent, Role, Stateful, div, px, relative,
     rgb, uniform_list,
 };
-use gpui_kit::component::input::Input;
 
 pub(super) fn row() -> Div {
     div().flex().items_center().min_w_0().gap(px(8.))

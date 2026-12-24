@@ -1845,6 +1845,9 @@ pub enum Event {
     ContextKeys {
         values: BTreeMap<String, Value>,
     },
+    TitleVariables {
+        values: BTreeMap<String, String>,
+    },
     StoredKeys {
         items: Vec<StoredKeys>,
     },

@@ -1,0 +1,360 @@
+//! The title bar of the system and the one that the app draws: which of them
+//! a window has, and when the drawn one is there.
+use super::*;
+use std::sync::OnceLock;
+
+pub(in crate::workbench) const STYLE: &str = "window.titleBarStyle";
+pub(in crate::workbench) const VISIBILITY: &str = "window.customTitleBarVisibility";
+pub(in crate::workbench) const CONTROLS: &str = "window.controlsStyle";
+pub(in crate::workbench) const MENUS: &str = "window.menuStyle";
+pub(in crate::workbench) const SHOW: &str = "showCustomTitleBar";
+pub(in crate::workbench) const HIDE: &str = "hideCustomTitleBar";
+pub(in crate::workbench) const HIDE_FULL: &str = "hideCustomTitleBarInFullScreen";
+pub(in crate::workbench) const TOGGLE: &str = "toggle.toggleCustomTitleBar";
+/// The two in the menu of the title bar.
+pub(in crate::workbench) const MENU_HIDE: &str = "toggle.window.customTitleBarVisibility";
+pub(in crate::workbench) const MENU_HIDE_FULL: &str =
+    "toggle.window.customTitleBarVisibility.windowed";
+
+pub(in crate::workbench) const HEIGHT: f32 = 35.;
+
+/// All windows of the app keep what the setting said when it started.
+static NATIVE: OnceLock<bool> = OnceLock::new();
+
+pub(in crate::workbench) fn native(cx: &App) -> bool {
+    *NATIVE.get_or_init(|| windows::preferences(cx)[STYLE] == "native")
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::workbench) enum Visibility {
+    #[default]
+    Auto,
+    /// Not in full screen.
+    Windowed,
+    /// Not while the system draws one.
+    Never,
+}
+
+impl Visibility {
+    pub(super) fn read(settings: &Settings) -> Self {
+        match settings.user[VISIBILITY].as_str() {
+            Some("windowed") => Self::Windowed,
+            Some("never") => Self::Never,
+            _ => Self::Auto,
+        }
+    }
+}
+
+/// Who draws the buttons that close, minimize and enlarge a window.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::workbench) enum Controls {
+    /// They look like those of the system and offer its layouts.
+    #[default]
+    Native,
+    Custom,
+    Hidden,
+}
+
+impl Controls {
+    pub(super) fn read(settings: &Settings) -> Self {
+        match settings.user[CONTROLS].as_str() {
+            Some("custom") => Self::Custom,
+            Some("hidden") => Self::Hidden,
+            _ => Self::Native,
+        }
+    }
+}
+
+/// What decides about the drawn title bar.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::workbench) struct Bar {
+    pub visibility: Visibility,
+    pub native: bool,
+    pub full_screen: bool,
+    /// Whether it has more than the menus and the title.
+    pub filled: bool,
+    /// Whether the menus are in it.
+    pub menus: bool,
+    /// Whether Alt has selected them.
+    pub called: bool,
+}
+
+impl Bar {
+    /// Whether the user wants none here.
+    pub fn is_hidden(self) -> bool {
+        match self.visibility {
+            Visibility::Never => self.native,
+            Visibility::Windowed => self.full_screen,
+            Visibility::Auto => false,
+        }
+    }
+
+    pub fn is_shown(self) -> bool {
+        // Alt brings the menus back, wherever they are.
+        if self.is_hidden() {
+            return self.menus && self.called;
+        }
+        self.filled || self.menus || !(self.native || self.full_screen)
+    }
+}
+
+/// The value that a command writes, if it has anything to do.
+fn next(id: &str, now: Visibility, full_screen: bool) -> Option<&'static str> {
+    Some(match id {
+        SHOW => "auto",
+        HIDE | MENU_HIDE => "never",
+        HIDE_FULL | MENU_HIDE_FULL => "windowed",
+        TOGGLE => match now {
+            Visibility::Never => "auto",
+            Visibility::Windowed if full_screen => "auto",
+            _ => "never",
+        },
+        _ => return None,
+    })
+}
+
+/// The switches in the menu of the title bar, with their settings.
+pub(in crate::workbench) const PARTS: [(&str, &str); 3] = [
+    ("toggle.window.commandCenter", "window.commandCenter"),
+    (
+        "toggle.workbench.navigationControl.enabled",
+        "workbench.navigationControl.enabled",
+    ),
+    (
+        "toggle.workbench.layoutControl.enabled",
+        "workbench.layoutControl.enabled",
+    ),
+];
+
+fn part(id: &str) -> Option<&'static str> {
+    let part = PARTS.iter().find(|(command, _)| *command == id)?;
+    Some(part.1)
+}
+
+pub(in crate::workbench) fn handles(id: &str) -> bool {
+    next(id, Visibility::Auto, false).is_some() || part(id).is_some()
+}
+
+/// Whether the app draws the menus of a right click.
+pub(super) fn draws_menus(setting: &Value, native: bool, mac: bool) -> bool {
+    match setting.as_str() {
+        Some("custom") => true,
+        Some("inherit") => !native,
+        // With the title bar of the app, its menus look like it as well.
+        Some("native") => !mac && !native,
+        _ => !mac && !native,
+    }
+}
+
+impl Workbench {
+    pub(super) fn bar_command(
+        &mut self,
+        id: &str,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> anyhow::Result<()> {
+        if let Some(key) = part(id) {
+            let on = self.settings.get(key, "") != false;
+            return self.write_preference(false, key, json!(!on), cx);
+        }
+        match next(id, self.frame.visibility, w.is_fullscreen()) {
+            Some(value) => self.write_preference(false, VISIBILITY, json!(value), cx),
+            None => Ok(()),
+        }
+    }
+
+    /// Whether the drawn title bar is there, and how much room it takes. Call
+    /// this once for each frame, before anything asks for the room. `actions`
+    /// tells whether the buttons of the editor are in it.
+    pub(in crate::workbench) fn sync_title_bar(&mut self, actions: bool, w: &Window) -> bool {
+        use arrangement::ActivityBar;
+        use view::menu_bar::Mode;
+        let place = self.activity_bar();
+        let compact = self.menu_bar.mode == Mode::Compact;
+        let bar = Bar {
+            visibility: self.frame.visibility,
+            native: self.frame.native,
+            full_screen: w.is_fullscreen(),
+            filled: self.frame.command_center
+                || self.frame.layout
+                || matches!(place, ActivityBar::Top | ActivityBar::Bottom)
+                || (place == ActivityBar::Hidden && compact)
+                || actions,
+            menus: self
+                .menu_bar
+                .is_in_title(w.is_fullscreen(), place != ActivityBar::Side),
+            called: self.menu_bar.active(),
+        };
+        // All menus go into one button beside the views. Full screen has
+        // always been without them.
+        self.menu_bar.aside = bar.is_hidden() && !bar.full_screen && place == ActivityBar::Side;
+        let shown = bar.is_shown() && !(self.menu_bar.aside && bar.is_hidden());
+        self.frame.full_screen = bar.full_screen;
+        self.frame.top = if shown { HEIGHT } else { 0. };
+        shown
+    }
+
+    /// The title bar of the system comes and goes with a new start alone.
+    pub(in crate::workbench) fn tell_title_style(&mut self, cx: &mut Context<Self>) {
+        const LATER: &str = "Quit Code GPUI and start it again to change the title bar.";
+        let wanted = self.settings.user[STYLE] == "native";
+        let before = self.frame.wanted.replace(wanted);
+        if before.is_none_or(|before| before == wanted) {
+            return;
+        }
+        match wanted == self.frame.native {
+            true => self.retract(LATER),
+            false => self.message("info", LATER, cx),
+        }
+    }
+
+    /// What a right click on the title bar offers. Windows shows the menu of
+    /// the window instead while the title bar belongs to the app.
+    pub(in crate::workbench) fn title_bar_menu(&self, w: &mut Window, cx: &mut Context<Self>) {
+        let names = ["Command Center", "Navigation Controls", "Layout Controls"];
+        let mut menu =
+            PARTS
+                .iter()
+                .zip(names)
+                .fold(NativeMenu::new(), |menu, ((id, key), name)| {
+                    let on = self.settings.get(key, "") != false;
+                    menu.menu_with_check(name, on, Box::new(Cmd(id)))
+                });
+        if self.frame.native || w.is_fullscreen() {
+            menu = menu.separator();
+        }
+        if self.frame.native {
+            menu = menu.menu("Hide Custom Title Bar", Box::new(Cmd(MENU_HIDE)));
+        }
+        if w.is_fullscreen() {
+            let title = "Hide Custom Title Bar In Full Screen";
+            menu = menu.menu(title, Box::new(Cmd(MENU_HIDE_FULL)));
+        }
+        menu.show(w.mouse_position(), w, cx);
+    }
+
+    /// Whether a command has nothing to do now. The palette leaves it out.
+    pub(in crate::workbench) fn hides_bar_command(&self, id: &str) -> bool {
+        match id {
+            SHOW => self.frame.top > 0.,
+            HIDE => self.frame.top == 0.,
+            HIDE_FULL => self.frame.top == 0. || !self.frame.full_screen,
+            // They are in menus, as in VS Code.
+            _ => handles(id),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_drawn_title_bar_goes_away_only_where_something_else_does_its_work() {
+        let bar = Bar {
+            visibility: Visibility::Auto,
+            native: false,
+            full_screen: false,
+            filled: true,
+            menus: true,
+            called: false,
+        };
+        assert!(bar.is_shown());
+        let empty = Bar {
+            filled: false,
+            menus: false,
+            ..bar
+        };
+        // Somebody has to be able to move and close the window.
+        assert!(empty.is_shown());
+        assert!(
+            !Bar {
+                native: true,
+                ..empty
+            }
+            .is_shown()
+        );
+        assert!(
+            !Bar {
+                full_screen: true,
+                ..empty
+            }
+            .is_shown()
+        );
+        let never = Bar {
+            visibility: Visibility::Never,
+            ..bar
+        };
+        assert!(
+            never.is_shown()
+                && !Bar {
+                    native: true,
+                    ..never
+                }
+                .is_shown()
+        );
+        assert!(
+            Bar {
+                native: true,
+                called: true,
+                ..never
+            }
+            .is_shown()
+        );
+        let windowed = Bar {
+            visibility: Visibility::Windowed,
+            ..bar
+        };
+        assert!(
+            windowed.is_shown()
+                && !Bar {
+                    full_screen: true,
+                    ..windowed
+                }
+                .is_shown()
+        );
+    }
+
+    #[test]
+    fn the_toggle_goes_back_to_auto_from_wherever_the_bar_is_hidden() {
+        for (now, full_screen, wanted) in [
+            (Visibility::Auto, false, "never"),
+            (Visibility::Auto, true, "never"),
+            (Visibility::Never, false, "auto"),
+            (Visibility::Windowed, false, "never"),
+            (Visibility::Windowed, true, "auto"),
+        ] {
+            assert_eq!(next(TOGGLE, now, full_screen), Some(wanted));
+        }
+        assert!(
+            [SHOW, HIDE, HIDE_FULL, TOGGLE, MENU_HIDE, MENU_HIDE_FULL]
+                .iter()
+                .all(|id| handles(id))
+        );
+        assert!(!handles(STYLE));
+    }
+
+    #[test]
+    fn menus_look_like_the_title_bar_unless_somebody_says_otherwise() {
+        for (setting, native, mac, drawn) in [
+            ("inherit", false, false, true),
+            ("inherit", true, false, false),
+            ("inherit", false, true, true),
+            ("inherit", true, true, false),
+            ("custom", true, false, true),
+            ("custom", true, true, true),
+            // Windows has no choice with the title bar of the app.
+            ("native", false, false, true),
+            ("native", true, false, false),
+            ("native", false, true, false),
+        ] {
+            assert_eq!(
+                draws_menus(&json!(setting), native, mac),
+                drawn,
+                "{setting} {native} {mac}"
+            );
+        }
+        assert!(draws_menus(&Value::Null, false, false));
+        assert!(!draws_menus(&Value::Null, false, true));
+    }
+}

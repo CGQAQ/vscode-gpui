@@ -707,7 +707,7 @@ impl Workbench {
                 }
             }
             InputEvent::Blur => {
-                if !self.detaching_tab(ix) {
+                if !self.detaching_tab(ix) && !view::popup_menu::is_open(window, cx) {
                     self.auto_save(ix, saving::Reason::Blur, window, cx);
                 }
                 if ix == self.active {

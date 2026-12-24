@@ -123,7 +123,9 @@ impl Workbench {
             "activeRepositoryName" if !self.git.branch.is_empty() => self.git_folder_name(),
             "activeRepositoryBranchName" => self.git.branch.clone(),
             "activeEditorState" => path.map(|path| self.state_words(path)).unwrap_or_default(),
-            _ => String::new(),
+            // The names of VS Code count more than those of extensions.
+            "activeEditorShort" | "dirty" | "activeRepositoryName" => String::new(),
+            _ => self.frame.variables.get(name).cloned().unwrap_or_default(),
         }
     }
 

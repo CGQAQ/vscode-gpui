@@ -615,7 +615,7 @@ impl Memory {
         let input = cx.new(|cx| InputState::new(w, cx));
         // The name stays open while another program is in front.
         cx.on_blur(&input.focus_handle(cx), w, |app, w, cx| {
-            if w.is_window_active() {
+            if w.is_window_active() && !view::popup_menu::is_open(w, cx) {
                 app.finish_name(true, cx);
             }
         })

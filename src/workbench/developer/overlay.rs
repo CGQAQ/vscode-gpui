@@ -45,7 +45,7 @@ impl Workbench {
             let part = at.map(|at| self.part_at(at, w));
             let area = part.map(|part| match part {
                 Some(part) => self.area_of(part, w),
-                None => [0., 0., w.viewport_size().width.into(), 35.],
+                None => [0., 0., w.viewport_size().width.into(), self.frame.top],
             });
             let picker = div()
                 .id("context-picker")

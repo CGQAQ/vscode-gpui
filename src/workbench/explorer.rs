@@ -163,7 +163,7 @@ impl Explorer {
         let input = cx.new(|cx| InputState::new(window, cx));
         // The name stays open while another program is in front.
         cx.on_blur(&input.focus_handle(cx), window, |app, w, cx| {
-            if w.is_window_active() {
+            if w.is_window_active() && !view::popup_menu::is_open(w, cx) {
                 app.leave_entry(w, cx);
             }
         })

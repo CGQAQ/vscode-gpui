@@ -1,11 +1,17 @@
 //! Menus, questions and hints that say their texts in the language of the app.
 use super::phrase;
+use crate::workbench::view::popup_menu;
 use gpui::{
-    Action, App, IntoElement, Pixels, Point, PromptButton, PromptLevel, SharedString, Window,
+    Action, App, Entity, IntoElement, OwnedMenu, OwnedMenuItem, Pixels, Point, PromptButton,
+    PromptLevel, SharedString, Window,
 };
 use gpui_kit::{
-    base::input::InputContextMenuCapabilities,
-    component::{input, native_menu::NativeMenu as Native, tooltip},
+    base::input::{InputBaseState, InputContextMenuCapabilities},
+    component::{
+        input::{self, InputModeKind, InputState, TextareaState},
+        native_menu::NativeMenu as Native,
+        tooltip,
+    },
 };
 use std::pin::Pin;
 
@@ -18,22 +24,40 @@ pub(crate) fn translated(text: impl Into<SharedString>) -> SharedString {
     }
 }
 
-/// A menu that the system draws.
+/// A menu of a right click or of a button. `window.menuStyle` decides whether
+/// the system draws it or the app.
 #[derive(Default)]
-pub(crate) struct NativeMenu(Native);
+pub(crate) struct NativeMenu(Vec<OwnedMenuItem>);
 
 impl NativeMenu {
     pub fn new() -> Self {
         Self::default()
     }
 
+    fn item(
+        mut self,
+        label: SharedString,
+        checked: bool,
+        disabled: bool,
+        action: Box<dyn Action>,
+    ) -> Self {
+        self.0.push(OwnedMenuItem::Action {
+            name: label.into(),
+            action,
+            os_action: None,
+            checked,
+            disabled,
+        });
+        self
+    }
+
     pub fn menu(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self {
-        Self(self.0.menu(translated(label), action))
+        self.item(translated(label), false, false, action)
     }
 
     /// A name that somebody gave is the same in every language.
     pub fn name(self, label: impl Into<SharedString>, action: Box<dyn Action>) -> Self {
-        Self(self.0.menu(label, action))
+        self.item(label.into(), false, false, action)
     }
 
     pub fn menu_with_disabled(
@@ -42,10 +66,7 @@ impl NativeMenu {
         disabled: bool,
         action: Box<dyn Action>,
     ) -> Self {
-        Self(
-            self.0
-                .menu_with_disabled(translated(label), disabled, action),
-        )
+        self.item(translated(label), false, disabled, action)
     }
 
     pub fn menu_with_check(
@@ -54,15 +75,24 @@ impl NativeMenu {
         checked: bool,
         action: Box<dyn Action>,
     ) -> Self {
-        Self(self.0.menu_with_check(translated(label), checked, action))
+        self.item(translated(label), checked, false, action)
     }
 
-    pub fn separator(self) -> Self {
-        Self(self.0.separator())
+    pub fn separator(mut self) -> Self {
+        // One is enough, and none at the start.
+        if !matches!(self.0.last(), None | Some(OwnedMenuItem::Separator)) {
+            self.0.push(OwnedMenuItem::Separator);
+        }
+        self
     }
 
-    pub fn submenu(self, label: impl Into<SharedString>, menu: NativeMenu) -> Self {
-        Self(self.0.submenu(translated(label), menu.0))
+    pub fn submenu(mut self, label: impl Into<SharedString>, menu: NativeMenu) -> Self {
+        self.0.push(OwnedMenuItem::Submenu(OwnedMenu {
+            name: translated(label),
+            items: menu.0,
+            disabled: false,
+        }));
+        self
     }
 
     /// What every text offers, like `input::default_context_menu`.
@@ -99,15 +129,83 @@ impl NativeMenu {
     }
 
     pub fn show(self, position: Point<Pixels>, window: &mut Window, cx: &mut App) {
-        self.0.show(position, window, cx);
+        match popup_menu::draws(window, cx) {
+            true => popup_menu::open(self.0, position, window, cx),
+            false => native(self.0).show(position, window, cx),
+        }
+    }
+
+    /// For the menu that a text asks for. The text shows what this returns,
+    /// which is nothing if the app draws the menu.
+    pub fn in_text(self, window: &mut Window, cx: &mut App) -> Native {
+        if !popup_menu::draws(window, cx) {
+            return native(self.0);
+        }
+        let position = window.mouse_position();
+        window.defer(cx, move |window, cx| self.show(position, window, cx));
+        Native::new()
     }
 }
 
-/// For the menus that a text asks for.
-impl From<NativeMenu> for Native {
-    fn from(menu: NativeMenu) -> Self {
-        menu.0
+/// The menu of a text that has nothing of its own in it.
+pub(crate) fn text_menu<M: InputModeKind>(
+    state: &Entity<InputBaseState<M>>,
+) -> impl Fn(Native, &mut Window, &mut App) -> Native + 'static {
+    let state = state.downgrade();
+    move |menu, window, cx| {
+        let Some(state) = state.upgrade() else {
+            return menu;
+        };
+        let state = state.read(cx);
+        let text = state.context_menu_capabilities();
+        if popup_menu::draws(window, cx) {
+            return NativeMenu::new().text(text).in_text(window, cx);
+        }
+        let word = state.context_menu_misspelling(cx);
+        input::default_context_menu(input::spelling_context_menu(menu, word.as_ref()), text)
     }
+}
+
+/// A field for one line.
+pub(crate) struct Input;
+
+impl Input {
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(state: &Entity<InputState>) -> input::Input {
+        input::Input::new(state).context_menu(text_menu(state))
+    }
+}
+
+/// A field for several lines.
+pub(crate) struct Textarea;
+
+impl Textarea {
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(state: &Entity<TextareaState>) -> input::Textarea {
+        input::Textarea::new(state).context_menu(text_menu(state))
+    }
+}
+
+/// The same menu for the system.
+fn native(items: Vec<OwnedMenuItem>) -> Native {
+    items
+        .into_iter()
+        .fold(Native::new(), |menu, item| match item {
+            OwnedMenuItem::Separator => menu.separator(),
+            OwnedMenuItem::Submenu(inner) => menu.submenu(inner.name, native(inner.items)),
+            OwnedMenuItem::Action {
+                name,
+                action,
+                checked,
+                disabled,
+                ..
+            } => match checked {
+                true => menu.menu_with_check(name, true, action),
+                false => menu.menu_with_disabled(name, disabled, action),
+            },
+            // Only the bar at the top of macOS has these.
+            OwnedMenuItem::SystemMenu(_) => menu,
+        })
 }
 
 /// The text beside the pointer.

@@ -1,9 +1,12 @@
 //! Draws the widget for a breakpoint over rows that the editor leaves empty
 //! below its line.
 use super::*;
-use crate::workbench::debug::edit::{ACCEPT, AROUND, CONTEXT, Field, Part, Widget};
+use crate::workbench::{
+    debug::edit::{ACCEPT, AROUND, CONTEXT, Field, Part, Widget},
+    locale::Textarea,
+};
 use gpui::{AnyElement, AvailableSpace, ContentMask, point, rgba, size};
-use gpui_kit::component::{Sizable, input::Textarea};
+use gpui_kit::component::Sizable;
 
 /// The line above and below it. It has no name in themes.
 const EDGE: u32 = 0x007acc;

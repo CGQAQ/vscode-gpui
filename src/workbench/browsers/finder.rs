@@ -1,9 +1,11 @@
 //! Find in a page. The widget is below the address bar.
 use super::*;
 use crate::webview::{Hits, Search};
-use crate::workbench::view::{icon, tool_button};
+use crate::workbench::{
+    locale::Input,
+    view::{icon, tool_button},
+};
 use gpui::{Div, div, px, rgb};
-use gpui_kit::component::input::Input;
 
 /// The widget of a page. It keeps its text while it is closed.
 pub(super) struct Finder {

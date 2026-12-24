@@ -206,7 +206,7 @@ fn look(cx: &mut App) -> bool {
             continue;
         }
         let _ = handle.update(cx, |_, w, cx| {
-            w.activate_window();
+            crate::workbench::front::bring(w, cx);
             let _ = view.update(cx, |app, cx| app.answer(request, w, cx));
         });
     }

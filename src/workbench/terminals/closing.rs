@@ -103,7 +103,7 @@ impl Workbench {
         if !asks {
             return false;
         }
-        w.activate_window();
+        crate::workbench::front::bring(w, cx);
         #[cfg(any(target_os = "macos", target_os = "linux", windows))]
         {
             self.routes.closing = true;

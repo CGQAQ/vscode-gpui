@@ -115,6 +115,14 @@ const CURSORS: &[&str] = &[
     "underline",
     "underline-thin",
 ];
+
+/// The first one is the default.
+const MENU_STYLES: &[&str] = if cfg!(target_os = "macos") {
+    &["native", "custom", "inherit"]
+} else {
+    &["inherit", "custom", "native"]
+};
+
 const SETTINGS: &[Setting] = &[
     Setting {
         key: "files.autoSave",
@@ -1615,8 +1623,33 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "window.customTitleBarVisibility",
         title: "Window · Title Bar",
-        help: "Keep the title bar in full screen, or show it only outside full screen.",
-        values: &["auto", "windowed"],
+        help: "When the title bar of the app is there: whenever it has something to show, only outside full screen, or never. It needs window.titleBarStyle native to be hidden outside full screen.",
+        values: &["auto", "windowed", "never"],
+    },
+    Setting {
+        key: "window.titleBarStyle",
+        title: "Window · Title Bar Style",
+        help: "Use the title bar of the app, or that of the system. It changes when the app starts the next time. User settings only.",
+        values: &["custom", "native"],
+    },
+    #[cfg(not(target_os = "macos"))]
+    Setting {
+        key: "window.controlsStyle",
+        title: "Window · Controls Style",
+        help: "Let the system handle the buttons that minimize, enlarge and close a window, let the app do it, or hide them. User settings only.",
+        values: &["native", "custom", "hidden"],
+    },
+    Setting {
+        key: "window.menuStyle",
+        title: "Window · Menu Style",
+        help: "Who draws the menus of a right click: the system, the app, or the one who draws the title bar. Windows and Linux have native menus only with a native title bar. User settings only.",
+        values: MENU_STYLES,
+    },
+    Setting {
+        key: "window.dialogStyle",
+        title: "Window · Dialog Style",
+        help: "Ask questions in a dialog of the system or in one of the app. Dialogs for files are always those of the system. User settings only.",
+        values: &["native", "custom"],
     },
     Setting {
         key: "workbench.editor.limit.enabled",

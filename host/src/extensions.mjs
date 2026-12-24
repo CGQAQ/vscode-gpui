@@ -441,6 +441,8 @@ export async function setup(workspace, roots, report) {
     'newWindowProfile': null, 'autoDetectColorScheme': false, 'autoDetectHighContrast': true,
     'confirmSaveUntitledWorkspace': true, 'openWithoutArgumentsInNewWindow': mac ? 'off' : 'on',
     'doubleClickIconToClose': false, 'border': 'default',
+    'titleBarStyle': 'custom', 'menuStyle': mac ? 'native' : 'inherit', 'dialogStyle': 'native',
+    ...!mac && { 'controlsStyle': 'native' },
   };
   for (const [key, value] of Object.entries(frame)) defaults['window.' + key] = value;
   const themes = {
