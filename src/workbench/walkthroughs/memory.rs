@@ -121,6 +121,10 @@ impl Memory {
         };
     }
 
+    pub fn has_opened(&self, guide: &str) -> bool {
+        self.seen.get(guide).is_some_and(|seen| seen.opened)
+    }
+
     pub fn news(&self, guide: &Guide, time: u64) -> Option<News> {
         let seen = self.seen.get(&guide.id)?;
         if !seen.opened && time.saturating_sub(seen.first) < NEW {
@@ -187,7 +191,9 @@ mod tests {
         assert_eq!(memory.recency(&one.id, 1000 + 2 * NEW), 0.);
         note(&mut memory, &one, 9000);
         assert_eq!(memory.recency(&one.id, 1000), 1., "the first time counts");
+        assert!(!memory.has_opened(&one.id));
         open(&mut memory, &one, 2000);
+        assert!(memory.has_opened(&one.id));
         assert_eq!(memory.news(&one, 2000), None);
         let more = guide(&["1", "2"]);
         assert_eq!(memory.news(&more, 2000), Some(News::Updated));

@@ -5727,6 +5727,42 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.notebook.layout.select",
+        "Notebook: Select between Notebook Layouts",
+        "",
+    ),
+    (
+        "workbench.notebook.layout.configure",
+        "Notebook: Customize Notebook Layout",
+        "",
+    ),
+    (
+        "workbench.notebook.layout.configure.editorTitle",
+        "Notebook: Customize Notebook Layout",
+        "",
+    ),
+    (
+        "workbench.notebook.layout.webview.reset",
+        "Notebook: Reset Notebook Webview",
+        "",
+    ),
+    ("notebook.setProfile", "Set Profile", ""),
+    (
+        "notebook.toggleLineNumbersFromEditorTitle",
+        "Notebook: Toggle Notebook Line Numbers",
+        "",
+    ),
+    (
+        "notebook.toggleCellToolbarPositionFromEditorTitle",
+        "Notebook: Toggle Cell Toolbar Position",
+        "",
+    ),
+    (
+        "breadcrumbs.toggleFromEditorTitle",
+        "Notebook: Toggle Breadcrumbs",
+        "",
+    ),
+    (
         "notebook.focusNextEditor",
         "Notebook: Focus Next Cell Editor",
         "",

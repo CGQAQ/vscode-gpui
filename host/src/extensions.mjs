@@ -710,6 +710,8 @@ export async function setup(workspace, roots, report) {
     'notebook.output.fontFamily': '', 'notebook.output.fontSize': 0, 'notebook.output.lineHeight': 0,
     'notebook.markup.fontFamily': '', 'notebook.markup.fontSize': 0, 'notebook.markdown.lineHeight': 0,
     'notebook.lineNumbers': 'off', 'notebook.insertToolbarLocation': 'both', 'notebook.globalToolbar': true,
+    'notebook.globalToolbarShowLabel': 'always', 'notebook.experimental.insertToolbarAlignment': 'center',
+    'notebook.experimental.openGettingStarted': false,
     'notebook.cellToolbarLocation': { default: 'right' }, 'notebook.consolidatedRunButton': false,
     'notebook.navigation.allowNavigateToSurroundingCells': true, 'notebook.scrolling.revealNextCellOnExecute': 'fullCell',
     'notebook.output.textLineLimit': 30, 'notebook.output.scrolling': false, 'notebook.output.wordWrap': false,

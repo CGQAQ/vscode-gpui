@@ -12,7 +12,12 @@ const TOOLS: &str = "notebook.cellToolbarLocation";
 const DELETE_NOW: &str = "deleteCell.confirmed";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    let is = [interactive::handles, repls::handles, variables::handles];
+    let is = [
+        interactive::handles,
+        repls::handles,
+        variables::handles,
+        layout::handles,
+    ];
     (id.starts_with("notebook.") || is.iter().any(|is| is(id)))
         && !compare::handles(id)
         && COMMANDS.iter().any(|row| row.0 == id)
@@ -1036,6 +1041,15 @@ impl Workbench {
         (self.tabs.iter()).position(|tab| matches!(tab, Tab::Notebook(book) if is(book)))
     }
 
+    /// The notebook with an address, or the one in front.
+    pub(super) fn named_notebook(&self, document: &Value) -> Option<usize> {
+        match file_commands::named(document) {
+            Some(path) => self.notebook_index(&path),
+            None if document["scheme"] == "untitled" => self.untitled_notebook(document),
+            None => Some(self.active),
+        }
+    }
+
     /// A command from an extension, which can name the notebook and cells.
     pub(in crate::workbench) fn cell_call(
         &mut self,
@@ -1044,18 +1058,19 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if layout::handles(id) {
+            self.notebook_layout_command(id, arg, w, cx);
+            return true;
+        }
         let ranges = ranges(arg);
         // Interactive windows are named directly, and have no file.
         let document = match arg["document"].is_object() {
             true => &arg["document"],
             false => arg,
         };
-        let ix = match file_commands::named(document) {
-            Some(path) => self.notebook_index(&path),
-            None if document["scheme"] == "untitled" => self.untitled_notebook(document),
-            None => Some(self.active),
+        let Some(ix) = self.named_notebook(document) else {
+            return false;
         };
-        let Some(ix) = ix else { return false };
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
             return false;
         };

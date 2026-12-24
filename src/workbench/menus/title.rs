@@ -135,7 +135,13 @@ impl Workbench {
             self.title_entries(),
             mask,
             slots(
-                width - if self.groups.maximized() { 26. } else { 0. },
+                width
+                    - if self.groups.maximized() { 26. } else { 0. }
+                    - if self.customize_menu().is_some() {
+                        26.
+                    } else {
+                        0.
+                    },
                 !self.has_split_tools(),
             ),
             &self.product_icons,

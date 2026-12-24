@@ -12,6 +12,7 @@ mod folding;
 mod interactive;
 mod kept;
 mod keys;
+mod layout;
 mod links;
 mod look;
 mod opening;
@@ -44,8 +45,11 @@ pub(super) use find::Filter;
 pub(super) use find::is_local;
 pub use keys::bind;
 pub(super) use keys::{Pressed, key_of, listed};
+pub(super) use layout::{GUIDED, Labels};
+#[cfg(feature = "smoke")]
+pub(super) use layout::PROFILE;
 pub(super) use outline::{Before, SectionAction, Shown};
-pub(super) use preferences::preferences;
+pub(super) use preferences::{has_tag, preferences};
 pub(super) use sticky::TOGGLE as STICKY;
 pub(super) use texts::INDENTATION;
 #[cfg(feature = "smoke")]
@@ -445,6 +449,9 @@ impl Workbench {
         }
         if variables::handles(command) {
             return self.variables_command(command, window, cx);
+        }
+        if layout::handles(command) {
+            return self.notebook_layout_command(command, &Value::Null, window, cx);
         }
         if find::handles(command) {
             self.find_in_notebook(command, window, cx);

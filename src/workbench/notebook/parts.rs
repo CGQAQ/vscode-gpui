@@ -269,7 +269,7 @@ impl Notebook {
 }
 
 /// Buttons that insert a cell, which appear under the mouse.
-fn insert(handle: Option<u64>, cx: &mut Context<Workbench>) -> Div {
+fn insert(handle: Option<u64>, left: bool, cx: &mut Context<Workbench>) -> Div {
     let colors = crate::theme::palette(cx);
     let (code, markdown) = match handle {
         Some(_) => (
@@ -297,9 +297,11 @@ fn insert(handle: Option<u64>, cx: &mut Context<Workbench>) -> Div {
             .child(label);
         runs(button, command, handle, cx)
     };
-    row()
-        .size_full()
-        .justify_center()
+    let row = row().size_full();
+    if left {
+        return row.child(button(code, "+ Add Code"));
+    }
+    row.justify_center()
         .gap(px(6.))
         .child(button(code, "+ Code"))
         .child(button(markdown, "+ Markdown"))
@@ -312,7 +314,7 @@ pub(super) fn gap(handle: Option<u64>, options: &Options, cx: &mut Context<Workb
     if !options.between {
         return gap;
     }
-    let buttons = insert(handle, cx).invisible();
+    let buttons = insert(handle, options.insert_left, cx).invisible();
     gap.child(buttons.group_hover(id, |s| s.visible()))
 }
 

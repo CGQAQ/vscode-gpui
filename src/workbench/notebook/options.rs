@@ -32,6 +32,9 @@ pub(super) struct Options {
     pub between: bool,
     pub in_toolbar: bool,
     pub toolbar: bool,
+    /// Whether those between cells are at the left and only for code.
+    pub insert_left: bool,
+    pub labels: Labels,
     pub cell_tools: Side,
     /// The buttons of a cell, and the arrow of a section that is open.
     pub tools: Shows,
@@ -99,6 +102,8 @@ impl settings::Settings {
             between: !matches!(insert, "notebookToolbar" | "hidden"),
             in_toolbar: !matches!(insert, "betweenCells" | "hidden"),
             toolbar: get("notebook.globalToolbar") != false,
+            insert_left: get("notebook.experimental.insertToolbarAlignment") == "left",
+            labels: Labels::read(get("notebook.globalToolbarShowLabel")),
             cell_tools: match place {
                 Some("left") => Side::Left,
                 Some("hidden") => Side::Hidden,
@@ -180,6 +185,7 @@ mod tests {
             (Shows::Never, Shows::Hover)
         );
         assert!(options.compact && options.drags && !options.framed);
+        assert!(!options.insert_left && options.labels == Labels::Always);
         assert!(options.says_runs && !options.says_when);
         settings.user = json!({
             "notebook.lineNumbers": "on",
@@ -194,6 +200,8 @@ mod tests {
             "notebook.dragAndDropEnabled": false,
             "notebook.showCellStatusBar": "hidden",
             "notebook.cellExecutionTimeVerbosity": "verbose",
+            "notebook.globalToolbarShowLabel": "dynamic",
+            "notebook.experimental.insertToolbarAlignment": "left",
         });
         let options = settings.notebook(None, "jupyter-notebook");
         assert_eq!(
@@ -202,6 +210,7 @@ mod tests {
         );
         assert!(!options.compact && !options.drags && options.framed);
         assert!(!options.says_runs && options.says_when);
+        assert!(options.insert_left && options.labels == Labels::Dynamic);
         assert!(options.lines && !options.between && options.in_toolbar);
         assert_eq!(options.cell_tools, Side::Hidden);
         assert_eq!((options.reveal, options.text_lines), (Reveal::FirstLine, 1));

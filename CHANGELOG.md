@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.562.0
+
+The gear above a notebook has a menu for its look: line numbers, breadcrumbs, and the side of the buttons of a cell. **Customize Notebook Layout** opens the settings that change how notebooks look.
+
+`notebook.setProfile` changes the look of notebooks at once, to `default`, `jupyter` or `colab`. Use it in a keyboard shortcut with `"args": { "profile": "jupyter" }`.
+
+`notebook.globalToolbarShowLabel` decides whether the buttons above a notebook have names beside their icons: `always`, `never`, or with `dynamic` as many as there is room for.
+
+With `notebook.experimental.insertToolbarAlignment` at `left`, the button for a new cell between two cells is at the left.
+
+**Notebook: Reset Notebook Webview** starts the web pages among the outputs again.
+
+With `notebook.experimental.openGettingStarted`, a walkthrough shows the three layouts. **Notebook: Select between Notebook Layouts** opens it again.
+
 ## 0.561.0
 
 **Undo after closing works in notebooks too**: close a notebook and open it again, and every cell still knows its undo steps, as long as its text did not change on disk. Steps that add, move or delete cells are forgotten, as in VS Code. Set `files.restoreUndoStack` to `false` to forget all of them.

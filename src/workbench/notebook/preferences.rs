@@ -87,6 +87,24 @@ fn rows() -> Vec<Row> {
             on(),
         ),
         (
+            "notebook.globalToolbarShowLabel",
+            "Notebook · Global Toolbar Show Label",
+            "Show the names of the buttons in this toolbar: always, never, or as many as there is room for. Without names there is no button for Markdown.",
+            vec![json!("always"), json!("never"), json!("dynamic")],
+        ),
+        (
+            "notebook.experimental.insertToolbarAlignment",
+            "Notebook › Experimental: Insert Toolbar Alignment",
+            "Show the buttons between cells in the middle, or only one for code at the left.",
+            vec![json!("center"), json!("left")],
+        ),
+        (
+            layout::GUIDED,
+            "Notebook › Experimental: Open Getting Started",
+            "Offer a walkthrough with layouts for notebooks. It opens beside the first notebook.",
+            off(),
+        ),
+        (
             "notebook.cellToolbarVisibility",
             "Notebook · Cell Toolbar Visibility",
             "When to show the buttons of a cell: on the selected one, or also on the one under the mouse.",
@@ -267,6 +285,31 @@ fn rows() -> Vec<Row> {
             on(),
         ),
     ]
+}
+
+/// Settings that change how a notebook looks, and those only for its outputs.
+const LAYOUT: &str = "\
+    cellToolbarLocation showCellStatusBar cellExecutionTimeVerbosity diff.enablePreview \
+    diff.overviewRuler cellToolbarVisibility undoRedoPerCell compactView cellFocusIndicator \
+    insertToolbarLocation globalToolbar stickyScroll.enabled stickyScroll.mode \
+    consolidatedOutputButton showFoldingControls dragAndDropEnabled consolidatedRunButton \
+    globalToolbarShowLabel output.textLineLimit markup.fontSize markdown.lineHeight \
+    output.lineHeight output.fontSize output.fontFamily output.scrolling output.wordWrap \
+    formatOnSave.enabled insertFinalNewline find.filters markup.fontFamily \
+    experimental.insertToolbarAlignment";
+const OUTPUTS: &str = "\
+    output.textLineLimit output.linkifyFilePaths output.minimalErrorRendering output.lineHeight \
+    output.fontSize output.fontFamily output.scrolling output.wordWrap";
+
+/// Whether a setting has a tag that VS Code gives to those of notebooks.
+pub(in crate::workbench) fn has_tag(key: &str, tag: &str) -> bool {
+    let keys = match tag {
+        "notebooklayout" => LAYOUT,
+        "notebookoutputlayout" => OUTPUTS,
+        _ => return false,
+    };
+    let key = key.strip_prefix("notebook.");
+    key.is_some_and(|key| keys.split_whitespace().any(|own| own == key))
 }
 
 pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {

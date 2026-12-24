@@ -205,6 +205,12 @@ impl Workbench {
             placement.background |= is_new && self.active != ix;
             placement.preserve_focus |= is_new && !self.focus.is_focused(w);
         }
-        self.place_tab(ix, placement, w, cx)
+        let in_front = !placement.background;
+        let ix = self.place_tab(ix, placement, w, cx);
+        if in_front && self.guides.offers_layouts() {
+            // The caller still counts on the places of the tabs.
+            cx.defer_here(w, Self::show_layouts);
+        }
+        ix
     }
 }

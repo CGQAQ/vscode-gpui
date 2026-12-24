@@ -69,9 +69,31 @@ These commands are in the command palette as well. There they work on the output
 
 Extensions can inspect a local notebook with `workspace.openNotebookDocument` without opening a tab. Calling `window.showNotebookDocument` opens or moves the notebook in a chosen editor group and can leave focus in the original editor. Extensions receive the visible notebooks across groups and the active notebook in the focused group. Each notebook has one native editor. The first selection determines the active cell, and `revealRange` scrolls to the start of the requested range.
 
+## Layouts
+
+The gear above a notebook has a menu for its look: **Line Numbers**, **Breadcrumbs**, and the side of the buttons of a cell. **Customize Notebook Layout** in it lists all settings that change how notebooks look. **Notebook: Customize Notebook Layout** does the same from the command palette.
+
+The command `notebook.setProfile` changes seven of these settings at once. Its argument is a name in `profile`:
+
+| Name | Look |
+| --- | --- |
+| `default` | Buttons for new cells in the toolbar and between cells, those of a cell at its right |
+| `jupyter` | Buttons for new cells only in the toolbar, those of a cell at its left |
+| `colab` | No toolbar, no status bars of cells, and a border around the selected cell |
+
+For example, this line in `keybindings.json` gives a layout a shortcut:
+
+```json
+{ "key": "ctrl+alt+l", "command": "notebook.setProfile", "args": { "profile": "jupyter" } }
+```
+
+With `notebook.experimental.openGettingStarted`, a walkthrough with the three layouts opens beside the first notebook. **Notebook: Select between Notebook Layouts** opens it again.
+
+**Notebook: Reset Notebook Webview** starts all web pages among the outputs again, also those that failed.
+
 ## Toolbar actions
 
-The active notebook shows extension commands from `notebook/toolbar`. Navigation actions appear after the cell controls and status actions sit at the right edge. Open **More Notebook Actions** (…) for secondary commands or actions that do not fit. Hover over an icon for its label.
+The active notebook shows extension commands from `notebook/toolbar`. Navigation actions appear after the cell controls and status actions sit at the right edge. Open **More Notebook Actions** (…) for secondary commands or actions that do not fit. Hover over an icon for its label. `notebook.globalToolbarShowLabel` decides whether the names are beside the icons.
 
 Extensions can use conditions such as `notebookType == gpui.text-notebook`, `notebookCellType == code`, `notebookKernelSelected` and `!notebookHasRunningCell`. The command receives a context object with `ui: true`, `source: 'notebookToolbar'` and the active notebook’s URI in `notebookEditor.notebookUri`. The host checks the active notebook and command availability again after extension activation.
 
@@ -224,6 +246,9 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.lineNumbers` | `off` | Line numbers in cells. **Show Cell Line Numbers** changes one cell. |
 | `notebook.insertToolbarLocation` | `both` | Where the buttons that insert cells are: `betweenCells`, `notebookToolbar`, `both` or `hidden` |
 | `notebook.globalToolbar` | `true` | The toolbar above the cells. Without it, its actions are only in the command palette. |
+| `notebook.globalToolbarShowLabel` | `always` | Names beside the icons in this toolbar: `always`, `never`, or with `dynamic` as many as there is room for |
+| `notebook.experimental.insertToolbarAlignment` | `center` | Where the buttons between cells are. With `left` there is one button, for code. |
+| `notebook.experimental.openGettingStarted` | `false` | Offer a walkthrough with layouts for notebooks |
 | `notebook.cellToolbarLocation` | `{"default": "right"}` | Where the buttons of a cell are: `left`, `right` or `hidden`. A notebook type can have its own place. |
 | `notebook.cellToolbarVisibility` | `click` | When a cell shows its buttons: only when it is selected, or with `hover` also under the mouse |
 | `notebook.cellFocusIndicator` | `gutter` | Mark selected cells with a line at the left, or with a `border` around them |

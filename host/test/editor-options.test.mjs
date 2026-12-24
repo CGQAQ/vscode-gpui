@@ -605,6 +605,7 @@ test('settings for definitions and the peek view have the defaults of VS Code an
 test('notebook settings have the defaults of VS Code', async t => {
   const expected = {
     lineNumbers: 'off', insertToolbarLocation: 'both', globalToolbar: true, cellToolbarLocation: { default: 'right' },
+    globalToolbarShowLabel: 'always', 'experimental.insertToolbarAlignment': 'center', 'experimental.openGettingStarted': false,
     consolidatedRunButton: false, 'navigation.allowNavigateToSurroundingCells': true,
     'scrolling.revealNextCellOnExecute': 'fullCell', 'output.textLineLimit': 30, 'output.scrolling': false,
     'output.wordWrap': false, 'output.linkifyFilePaths': true, 'output.minimalErrorRendering': false,

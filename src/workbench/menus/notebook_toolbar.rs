@@ -2,6 +2,7 @@
 //! Token checks also apply to native popups that outlive an editor change.
 use super::*;
 use host::NotebookMenu;
+use notebook::Labels;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct CellTarget {
@@ -30,6 +31,8 @@ pub(in crate::workbench) struct NotebookButton {
     pub label: String,
     pub enabled: bool,
     pub art: Option<TitleArt>,
+    /// Whether the name is beside the picture.
+    pub named: bool,
     pub width: f32,
     pub action: NotebookAction,
 }
@@ -92,16 +95,28 @@ struct Sections<'a> {
     overflow: Vec<&'a MenuEntry>,
 }
 
+/// How wide a button is, with a picture or without one.
+fn wide(item: &MenuEntry, art: bool, named: bool) -> f32 {
+    let text = item.title.chars().count() as f32 * 7.;
+    match (art, named) {
+        (true, false) => 23.,
+        (true, true) => (text + 30.).min(140.),
+        (false, _) => (text + 12.).clamp(36., 116.),
+    }
+}
+
+/// The buttons for a toolbar. Those of a cell have no names.
 fn sections<'a>(
     menu: &NotebookMenu,
     items: &'a [MenuEntry],
-    cell: bool,
+    labels: Option<Labels>,
     width: f32,
     theme: &file_icons::ProductIcons,
 ) -> Sections<'a> {
     let mut result = Sections::default();
-    // Reserve space for the built-in controls, margins and overflow.
-    let mut available = width - if cell { 400. } else { 280. };
+    let cell = labels.is_none();
+    // Reserve space for the built-in controls of a cell.
+    let mut available = if cell { width - 400. } else { width };
     let mut entries = items
         .iter()
         .enumerate()
@@ -116,22 +131,35 @@ fn sections<'a>(
             _ => 3,
         });
     }
-    for (index, item) in entries {
-        let status = !cell && item.group.starts_with("status");
-        let primary = item
-            .group
-            .starts_with(if cell { "inline" } else { "navigation" });
-        if !status && !primary {
+    let gap = if cell { 6. } else { 4. };
+    let is_status = |item: &MenuEntry| !cell && item.group.starts_with("status");
+    let start = if cell { "inline" } else { "navigation" };
+    let entries: Vec<_> = (entries.into_iter())
+        .map(|(index, item)| {
+            let shown = is_status(item) || item.group.starts_with(start);
+            (index, item, shown, title::art(item, theme))
+        })
+        .collect();
+    let takes_name = |item: &MenuEntry, art: &Option<TitleArt>| {
+        art.is_some() && item.id.is_some() && !is_status(item)
+    };
+    let widths = entries.iter().filter(|(_, _, shown, _)| *shown);
+    let widths = widths.map(|(_, item, _, art)| {
+        let size = |named| wide(item, art.is_some(), named) + gap;
+        (size(takes_name(item, art)), size(false))
+    });
+    let widths: Vec<_> = widths.collect();
+    let mut names = labels.map_or(0, |labels| labels.count(&widths, available));
+    for (index, item, shown, art) in entries {
+        if !shown {
             result.overflow.push(item);
             continue;
         }
-        let art = title::art(item, theme);
-        let width = if art.is_some() {
-            23.
-        } else {
-            (item.title.chars().count() as f32 * 7. + 12.).clamp(36., 116.)
-        };
-        let slot = width + if cell { 6. } else { 4. };
+        let status = is_status(item);
+        let named = names > 0 && takes_name(item, &art);
+        names = names.saturating_sub(1);
+        let width = wide(item, art.is_some(), named);
+        let slot = width + gap;
         if available < slot {
             result.overflow.push(item);
             continue;
@@ -145,6 +173,7 @@ fn sections<'a>(
             label: item.title.clone(),
             enabled: title::enabled(item, 1),
             art,
+            named,
             width,
             action: menu.action(target),
         };
@@ -163,6 +192,7 @@ fn sections<'a>(
             }
             .into(),
             enabled: true,
+            named: false,
             width: 23.,
             art: Some(TitleArt::Glyph(
                 theme.get("ellipsis", icons::ELLIPSIS).to_vec(),
@@ -190,7 +220,8 @@ impl Workbench {
         let Some(menu) = self.notebook_menu(id) else {
             return Default::default();
         };
-        let actions = sections(menu, &menu.items, false, width, &self.product_icons);
+        let labels = Some(self.toolbar_labels());
+        let actions = sections(menu, &menu.items, labels, width, &self.product_icons);
         (actions.primary, actions.status)
     }
 
@@ -210,7 +241,7 @@ impl Workbench {
             tables: cells
                 .tables
                 .iter()
-                .map(|items| sections(menu, items, true, width, &self.product_icons).primary)
+                .map(|items| sections(menu, items, None, width, &self.product_icons).primary)
                 .collect(),
         }
     }
@@ -259,7 +290,7 @@ impl Workbench {
                 sections(
                     menu,
                     items,
-                    action.cell.is_some(),
+                    action.cell.is_none().then(|| self.toolbar_labels()),
                     *width,
                     &self.product_icons,
                 )
@@ -292,7 +323,7 @@ mod tests {
             ],[]]}})).unwrap();
         let cells = menu.cells.as_ref().unwrap();
         let theme = file_icons::ProductIcons::default();
-        let table = sections(&menu, &cells.tables[0], true, 750., &theme);
+        let table = sections(&menu, &cells.tables[0], None, 750., &theme);
         assert_eq!(table.primary.len(), 2);
         assert_eq!(table.primary[0].label, "Inspect");
         assert_eq!(table.primary[1].label, "More Cell Actions");
@@ -327,8 +358,19 @@ mod tests {
             {"title":"Tools","visible":1,"group":"tools","children":[{"id":"extra","title":"Extra","visible":1,"enabled":1,"group":""}]}
         ]})).unwrap();
         let theme = file_icons::ProductIcons::default();
-        let wide = sections(&menu, &menu.items, false, 810., &theme);
+        let of = |labels, width| sections(&menu, &menu.items, Some(labels), width, &theme);
+        let wide = of(Labels::Always, 530.);
         assert_eq!(wide.primary.len(), 3);
+        assert!(wide.primary[0].named && !wide.primary[1].named && !wide.status[0].named);
+        assert_eq!(wide.primary[0].width, 79.);
+        let bare = of(Labels::Never, 530.);
+        assert!(bare.primary.len() == 3 && !bare.primary[0].named);
+        // Names only go where every picture fits.
+        for (width, named) in [(218., true), (217., false)] {
+            let some = of(Labels::Dynamic, width);
+            assert_eq!((some.primary.len(), some.status.len()), (3, 1));
+            assert_eq!(some.primary[0].named, named, "{width}");
+        }
         assert_eq!(wide.primary[0].label, "Inspect");
         assert!(!wide.primary[0].enabled);
         assert!(wide.primary[0].art.is_some());
@@ -337,7 +379,7 @@ mod tests {
         assert_eq!(wide.status[0].label, "Controller");
         assert_eq!(wide.overflow.len(), 1);
         assert_eq!(wide.overflow[0].title, "Tools");
-        let small = sections(&menu, &menu.items, false, 280., &theme);
+        let small = of(Labels::Always, 0.);
         assert_eq!(small.primary.len(), 1);
         assert!(matches!(
             small.primary[0].action.target,

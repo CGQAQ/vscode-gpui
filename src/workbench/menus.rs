@@ -627,6 +627,9 @@ impl Workbench {
             } else if self.active_merge().is_some() {
                 menu = self.merge_menu(menu);
             } else {
+                if let Some(layout) = self.customize_menu() {
+                    menu = menu.submenu("Customize Notebook...", layout).separator();
+                }
                 if self.active_path().is_some() {
                     menu = menu.menu(
                         "Compare Active File with Saved",

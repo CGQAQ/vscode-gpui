@@ -151,6 +151,7 @@ fn tagged(item: &Preference, tag: &str) -> bool {
             && (item.key.starts_with("accessibility.") || ACCESSIBLE.contains(&item.key.as_str()))
         || tag == "advanced" && item.owner.is_empty() && ADVANCED.contains(&item.key.as_str())
         || tag == "workspacetrust" && item.key.starts_with("security.workspace.trust.")
+        || item.owner.is_empty() && notebook::has_tag(&item.key, tag)
 }
 
 /// Whether a search in lowercase asks for a setting, or for all like it.

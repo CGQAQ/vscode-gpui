@@ -3,6 +3,8 @@ use super::*;
 
 /// The walkthrough for people who use a screen reader or only the keyboard.
 pub(in crate::workbench) const ACCESSIBLE: &str = "SetupAccessibility";
+/// The one with layouts for notebooks, which needs a setting.
+pub(in crate::workbench) const NOTEBOOKS: &str = "notebooks";
 
 type Keys = &'static [(&'static str, &'static str)];
 
@@ -253,6 +255,19 @@ const ACCESS: &[Text] = &[
     ),
 ];
 
+const LAYOUTS: &[Text] = &[step(
+    "notebookProfile",
+    "Select the layout for your notebooks",
+    "Get notebooks to feel just the way you prefer. A layout changes several settings, and you can change each of them again.
+[Default](command:notebook.setProfile?%7B%22profile%22%3A%22default%22%7D)
+Buttons for new cells are in the toolbar and between the cells. Those of a cell are at its right.
+[Jupyter](command:notebook.setProfile?%7B%22profile%22%3A%22jupyter%22%7D)
+Buttons for new cells are only in the toolbar. Those of a cell are at its left.
+[Colab](command:notebook.setProfile?%7B%22profile%22%3A%22colab%22%7D)
+There is no toolbar, and the selected cell has a frame.",
+    &[],
+)];
+
 pub(super) fn guides() -> Vec<Guide> {
     [
         (
@@ -273,6 +288,12 @@ pub(super) fn guides() -> Vec<Guide> {
             "Use Code GPUI with a screen reader, with sounds or only with the keyboard",
             ACCESS,
         ),
+        (
+            NOTEBOOKS,
+            "Customize Notebooks",
+            "Choose how notebooks look",
+            LAYOUTS,
+        ),
     ]
     .map(|(id, title, description, steps)| Guide {
         id: id.into(),
@@ -292,6 +313,7 @@ impl Text {
         let buttons = lines.iter().filter(|line| line.button);
         let commands = buttons.filter_map(|line| line.nodes[0].href.as_deref());
         let commands = commands.filter_map(|href| href.strip_prefix("command:"));
+        let commands = commands.map(|href| href.split('?').next().unwrap_or_default());
         let mut events: Vec<_> = commands.map(|id| format!("onCommand:{id}")).collect();
         if events.is_empty() {
             events.push(format!("stepSelected:{id}"));
@@ -374,11 +396,12 @@ mod tests {
     fn every_command_of_the_own_walkthroughs_exists() {
         let known = |id: &str| COMMANDS.iter().any(|entry| entry.0 == canonical(id));
         for guide in guides() {
-            assert!(guide.steps.len() > 3);
+            assert!(guide.steps.len() > 3 || guide.id == NOTEBOOKS);
             for step in &guide.steps {
                 let links = step.lines.iter().flat_map(|line| &line.nodes);
                 for link in links.filter_map(|node| node.href.as_deref()) {
                     let id = link.strip_prefix("command:").unwrap();
+                    let id = id.split('?').next().unwrap();
                     assert!(known(id), "{id}");
                 }
                 if let Some(Media::Keys(keys)) = step.media {

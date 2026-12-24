@@ -72,11 +72,15 @@ impl Notebook {
         if interactive {
             (options.between, options.in_toolbar, options.toolbar) = (false, false, true);
         }
-        let is_wide = width >= 700.;
-        if is_wide && !self.cells.is_empty() && !interactive {
-            available -= 66.;
-        }
-        let (primary, trailing) = app.notebook_buttons(&self.id, available);
+        // Without the margins and the button for the rest.
+        available -= 51.;
+        let others = match options.labels {
+            layout::Labels::Dynamic => app.notebook_buttons(&self.id, f32::MAX).0.len(),
+            _ => 0,
+        };
+        let room = available - 27. * others as f32;
+        let (own, taken) = self.own_buttons(&options, width, room);
+        let (primary, trailing) = app.notebook_buttons(&self.id, available - taken);
         let offset = primary.len();
         let toolbar = row()
             .flex_shrink_0()
@@ -85,17 +89,7 @@ impl Notebook {
             .gap(px(4.))
             .border_b_1()
             .border_color(rgb(colors.border))
-            .when(options.in_toolbar, |row| {
-                row.child(action("addCode", None, "+ Code", cx))
-                    .child(action("addMarkdown", None, "+ Markdown", cx))
-            })
-            .when(
-                is_wide && !self.cells.is_empty() && !kernel.busy && !interactive,
-                |row| row.child(action("notebook.execute", None, "Run All", cx)),
-            )
-            .when(self.cells.len() > 1 && !interactive, |row| {
-                row.child(action("selectAllCells", None, "Select All", cx))
-            })
+            .children(own.into_iter().map(|own| layout::button(own, cx)))
             .children(
                 primary
                     .into_iter()

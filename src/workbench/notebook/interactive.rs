@@ -521,6 +521,9 @@ impl Workbench {
             variables::FOCUS => true,
             id if repls::handles(id) => !self.has_recent_repl(),
             id if handles(id) => true,
+            layout::CONFIGURE => false,
+            layout::SELECT => self.settings.get(layout::GUIDED, "") != true,
+            id if layout::handles(id) => true,
             id => commands::handles(id) && (book.is_none() || interactive && !allows(id)),
         }
     }

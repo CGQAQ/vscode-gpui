@@ -493,6 +493,17 @@ impl Notebook {
         pages.find(|page| page.info.token == token)
     }
 
+    /// Start all pages again, also those that failed.
+    pub(super) fn reset_pages(&mut self) {
+        if self.disconnected {
+            return;
+        }
+        for page in self.cells.iter_mut().flat_map(Cell::pages_mut) {
+            page.close();
+            page.live = Live::Waiting;
+        }
+    }
+
     pub(super) fn post_renderer_message(
         &mut self,
         token: &str,

@@ -151,6 +151,7 @@ impl Workbench {
                 "CODE_GPUI_NOTEBOOK_FIND_PROBE",
                 "CODE_GPUI_NOTEBOOK_FORMAT_PROBE",
                 "CODE_GPUI_NOTEBOOK_LOOK_PROBE",
+                "CODE_GPUI_NOTEBOOK_LAYOUT_PROBE",
                 "CODE_GPUI_NOTEBOOK_OUTLINE_PROBE",
             ]
             .iter()

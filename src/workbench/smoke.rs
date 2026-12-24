@@ -559,6 +559,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_compare_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_LAYOUT_PROBE").is_some() {
+        let launch = notebook_layout_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_LOOK_PROBE").is_some() {
         let launch = notebook_look_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2294,6 +2298,8 @@ mod notebook_files_probe;
 mod notebook_find_probe;
 #[path = "smoke/notebook_format.rs"]
 mod notebook_format_probe;
+#[path = "smoke/notebook_layout.rs"]
+mod notebook_layout_probe;
 #[path = "smoke/notebook_look.rs"]
 mod notebook_look_probe;
 #[cfg(feature = "smoke")]
@@ -3294,6 +3300,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_COMPARE_PROBE").is_some() {
         notebook_compare_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_LAYOUT_PROBE").is_some() {
+        notebook_layout_probe::exercise(handle, &view, cx, &root, draw, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_LOOK_PROBE").is_some() {
@@ -9923,7 +9933,7 @@ async fn exercise(
             assert_eq!(buttons[1].label, "Inspect");
             assert_eq!(buttons[2].label, "More Notebook Actions");
             assert_eq!(status[0].label, "Controller");
-            assert_eq!(app.notebook_buttons(&book.id, 275.).0.len(), 1);
+            assert_eq!(app.notebook_buttons(&book.id, 0.).0.len(), 1);
             book.id.clone()
         });
         draw(cx, "notebook-toolbar");

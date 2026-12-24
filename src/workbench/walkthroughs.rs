@@ -7,7 +7,7 @@ use empty_view::{Line, Look, Node};
 use gpui::App;
 pub(super) use memory::News;
 use memory::{Memory, now};
-pub(super) use own::lines;
+pub(super) use own::{NOTEBOOKS, lines};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -119,6 +119,8 @@ pub(super) struct Guides {
     own: Vec<Guide>,
     others: Vec<Guide>,
     memory: Memory,
+    /// Whether a setting offers the one with layouts for notebooks.
+    layouts: bool,
     /// The walkthrough on the page. Without one it is the start page.
     open: Option<String>,
     /// The start page lists all walkthroughs.
@@ -142,6 +144,7 @@ impl Default for Guides {
             own: own::guides(),
             others: Vec::new(),
             memory: Memory::load(),
+            layouts: false,
             open: None,
             all: false,
             installed: BTreeSet::new(),
@@ -157,7 +160,14 @@ impl Default for Guides {
 
 impl Guides {
     pub fn all(&self) -> impl Iterator<Item = &Guide> {
-        self.own.iter().chain(&self.others)
+        let own = self.own.iter();
+        own.filter(|guide| self.layouts || guide.id != NOTEBOOKS)
+            .chain(&self.others)
+    }
+
+    /// Whether the layouts for notebooks were never on the screen.
+    pub fn offers_layouts(&self) -> bool {
+        self.layouts && !self.memory.has_opened(NOTEBOOKS)
     }
 
     pub fn find(&self, id: &str) -> Option<&Guide> {
@@ -636,6 +646,7 @@ impl Workbench {
 
     /// Settings that changed can complete steps.
     pub(super) fn guides_check_settings(&mut self, cx: &mut Context<Self>) {
+        self.guides.layouts = self.settings.get(notebook::GUIDED, "") == true;
         let keys = self.guides.waits_for("onSettingChanged:");
         let values = keys.into_iter().map(|key| {
             let value = self.settings.get(&key, "").clone();

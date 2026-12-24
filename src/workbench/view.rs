@@ -240,7 +240,11 @@ pub(super) fn notebook_button(
 ) -> Stateful<Div> {
     let tool = tool_button(("notebook-action", index), button.label.clone(), cx);
     let tool = if let Some(art) = button.art {
-        tool.child(toolbar_icon(art, cx))
+        let tool = tool.child(toolbar_icon(art, cx));
+        tool.when(button.named, |tool| {
+            let label = div().min_w_0().truncate().child(button.label.clone());
+            tool.w(px(button.width)).px(px(5.)).gap(px(4.)).child(label)
+        })
     } else {
         tool.w(px(button.width))
             .px(px(5.))

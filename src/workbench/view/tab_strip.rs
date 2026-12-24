@@ -647,6 +647,7 @@ impl Workbench {
                 .child("Commit"),
             );
         }
+        tools = tools.children(self.customize_button(cx));
         for (index, action) in self
             .editor_title_actions(width, focus, cx)
             .into_iter()
