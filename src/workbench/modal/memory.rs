@@ -74,7 +74,7 @@ impl Memory {
     pub fn write(&self, dir: &Path) -> Result<()> {
         fs::create_dir_all(dir)?;
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(file.as_file_mut(), self)?;
+        crate::small_file::write(file.as_file_mut(), self)?;
         Ok(document::replace(file, &dir.join(FILE))?)
     }
 

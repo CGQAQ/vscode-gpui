@@ -63,7 +63,7 @@ impl Stored {
             Err(error) => return Err(error.into()),
         };
         ensure!(file.metadata()?.len() <= MAX_BYTES, "{FILE} is too large");
-        let mut stored: Self = serde_json::from_reader(file)?;
+        let mut stored: Self = crate::small_file::read(file)?;
         for field in [
             Field::Shortcuts,
             Field::Settings,
@@ -88,7 +88,7 @@ impl Stored {
         let mut stored = Self::read(dir).unwrap_or_default();
         change(&mut stored);
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(file.as_file_mut(), &stored)?;
+        crate::small_file::write(file.as_file_mut(), &stored)?;
         Ok(crate::document::replace(file, &dir.join(FILE))?)
     }
 }

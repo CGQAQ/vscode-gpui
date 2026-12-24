@@ -88,7 +88,7 @@ pub fn read(dir: &Path) -> Result<Channels> {
         meta.is_file() && meta.len() <= MAX_BYTES,
         "Invalid list of extension versions"
     );
-    serde_json::from_reader(File::open(path)?.take(MAX_BYTES + 1))
+    crate::small_file::read(File::open(path)?.take(MAX_BYTES + 1))
         .context("Cannot read which versions of extensions to use")
 }
 
@@ -115,7 +115,7 @@ pub fn change_locked(dir: &Path, change: impl FnOnce(&mut Channels)) -> Result<C
     change(&mut next);
     if next != before {
         let mut file = NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(&mut file, &next)?;
+        crate::small_file::write(&mut file, &next)?;
         crate::document::replace(file, &dir.join(FILE))?;
     }
     Ok(next)

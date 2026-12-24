@@ -9,14 +9,12 @@
 (literal_suffix) @keyword
 
 ; Functions
-(call_expression function: (identifier) @keyword.operator
+([function: (identifier) @keyword.operator]
   (#any-of? @keyword.operator "alignas" "const_cast" "dynamic_cast" "reinterpret_cast" "static_cast" "typeid"))
 (template_function name: (identifier) @keyword.operator
   (#any-of? @keyword.operator "const_cast" "dynamic_cast" "reinterpret_cast" "static_cast"))
-(call_expression function: (qualified_identifier name: (identifier) @function))
-(call_expression function: (qualified_identifier name: (qualified_identifier name: (identifier) @function)))
-(function_declarator declarator: (qualified_identifier name: (identifier) @function))
-(function_declarator declarator: (qualified_identifier name: (qualified_identifier name: (identifier) @function)))
+function: (_ name: [(identifier) @function (_ name: (identifier) @function !arguments)])
+(function_declarator declarator: (_ name: [(identifier) @function (_ name: (identifier) @function !arguments)]))
 (template_function name: (identifier) @function)
 (template_method name: (field_identifier) @function)
 (destructor_name) @function
@@ -28,9 +26,9 @@
 (namespace_definition name: (_) @type)
 (using_declaration (identifier) @type)
 (concept_definition name: (identifier) @type)
-(optional_parameter_declaration declarator: (identifier) @variable.parameter)
 (parameter_declaration declarator: (reference_declarator (identifier) @variable.parameter))
-(optional_parameter_declaration declarator: (reference_declarator (identifier) @variable.parameter))
+(optional_parameter_declaration declarator: [
+  (identifier) @variable.parameter (reference_declarator (identifier) @variable.parameter)])
 
 ; Words
 ["class" "concept" "decltype" "namespace" "template" "typename"] @storage

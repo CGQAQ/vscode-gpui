@@ -66,7 +66,7 @@ fn read(dir: &Path) -> Result<Record> {
         meta.is_file() && meta.len() <= MAX_BYTES,
         "Invalid list of extensions for all profiles"
     );
-    let record: Record = serde_json::from_reader(File::open(path)?.take(MAX_BYTES + 1))
+    let record: Record = crate::small_file::read(File::open(path)?.take(MAX_BYTES + 1))
         .context("Cannot read which extensions all profiles have")?;
     for id in record.keys() {
         ensure!(plan::identity(id)? == *id, "Invalid extension ID");
@@ -83,7 +83,7 @@ fn write(dir: &Path, record: &Record) -> Result<()> {
         };
     }
     let mut file = NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(&mut file, record)?;
+    crate::small_file::write(&mut file, record)?;
     Ok(document::replace(file, &path)?)
 }
 

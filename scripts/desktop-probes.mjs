@@ -520,6 +520,8 @@ export const probes = [
     'Verified names of regions and marks in the minimap, their settings, and a minimap that hides until the mouse or the text moves.'],
   ['editor', 'SNOOZE', 'smoke/snooze.rs',
     'Verified breaks from inline suggestions with a list and a typed time, their delay and toolbar, and suggestions in snippets.'],
+  ['editor', 'FAR_TABS', 'smoke/far_tabs.rs',
+    'Verified a strip with 62 tabs that builds only those near the window, while it scrolls, tabs change and settings change.'],
   ['editor', 'INLINE_EDITS', 'smoke/inline_edits.rs',
     'Verified changes elsewhere than at the cursor: words, lines, places, Tab, clicks, one after the other, their settings and colors.'],
   ['editor', 'LARGE_FILES', 'smoke/large_files.rs',

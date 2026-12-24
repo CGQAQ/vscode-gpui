@@ -8,31 +8,21 @@
 [(integer_literal) (float_literal)] @number
 
 ; Functions
-(macro_invocation macro: (identifier) @function)
-(macro_invocation macro: (scoped_identifier name: (identifier) @function))
+macro: [(identifier) @function (_ name: (identifier) @function)]
 (macro_invocation "!" @function)
 (macro_definition name: (identifier) @function)
 (function_item name: (identifier) @function)
 (function_signature_item name: (identifier) @function)
-(call_expression function: (identifier) @type (#match? @type "^[A-Z]"))
-(call_expression function: (scoped_identifier name: (identifier) @type) (#match? @type "^[A-Z]"))
-(call_expression function: (identifier) @function)
-(call_expression function: (field_expression field: (field_identifier) @function))
-(call_expression function: (scoped_identifier name: (identifier) @function))
-(generic_function function: (identifier) @function)
-(generic_function function: (scoped_identifier name: (identifier) @function))
-(generic_function function: (field_expression field: (field_identifier) @function))
+(call_expression function: [(identifier) @type (_ name: (identifier) @type)] (#match? @type "^[A-Z]"))
+function: [(identifier) @function (_ field: (field_identifier) @function) (_ name: (identifier) @function)]
 
 ; Names
 [(self) (metavariable)] @variable.language
 ((identifier) @constant (#match? @constant "^[A-Z][A-Z0-9_]+$"))
 ((identifier) @type (#match? @type "^_?[A-Z]"))
-(scoped_identifier path: (identifier) @type)
-(scoped_identifier path: (scoped_identifier name: (identifier) @type))
-(scoped_type_identifier path: (identifier) @type)
-(scoped_type_identifier path: (scoped_identifier name: (identifier) @type))
-(scoped_use_list path: (identifier) @type)
-(scoped_use_list path: (scoped_identifier name: (identifier) @type))
+(scoped_identifier path: [(identifier) @type (_ name: (identifier) @type)])
+(scoped_type_identifier path: [(identifier) @type (_ name: (identifier) @type)])
+(scoped_use_list path: [(identifier) @type (_ name: (identifier) @type)])
 (mod_item name: (identifier) @type)
 (lifetime ["'" (identifier)] @type)
 (label ["'" (identifier)] @type)

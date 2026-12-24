@@ -17,7 +17,7 @@ pub fn read(dir: &Path) -> Result<Vec<String>> {
                 size <= MAX_BYTES,
                 "Too many ignored extension recommendations"
             );
-            Ok(serde_json::from_reader(file)?)
+            Ok(crate::small_file::read(file)?)
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(vec![]),
         Err(error) => Err(error.into()),
@@ -36,7 +36,7 @@ pub fn change(dir: &Path, id: &str, ignored: bool) -> Result<Vec<String>> {
         ids.push(id.to_owned());
     }
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &ids)?;
+    crate::small_file::write(file.as_file_mut(), &ids)?;
     crate::document::replace(file, &dir.join(FILE))?;
     Ok(ids)
 }

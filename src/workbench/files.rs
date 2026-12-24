@@ -1508,6 +1508,7 @@ impl Workbench {
         self.left_tab(&tab);
         if let Some(doc) = tab.doc() {
             self.git_merges.remove(&doc.editor.entity_id().as_u64());
+            line_commands::trees::forget(&doc.text);
         }
         tab.release_preview_images(window, cx);
         if let Tab::Terminal(page) = &tab {

@@ -128,16 +128,32 @@ impl Workbench {
                 }))
                 .flex_1()
                 .min_w_0();
-            for slot in slots {
-                if self.passing(self.groups.indices(group)[slot]) {
-                    continue;
+            let selected = self.groups.selected(group);
+            let places: Vec<_> = slots
+                .map(|slot| (slot, self.groups.indices(group)[slot]))
+                .filter(|(_, ix)| !self.passing(*ix) && (!single || selected == Some(*ix)))
+                .map(|(slot, _)| place(slot))
+                .collect();
+            let known = self.groups.known_tabs(group);
+            let is_long = !single && !style.wrap && places.len() >= far_tabs::MANY;
+            if id != "tabs" || !is_long {
+                if id == "tabs" {
+                    known.borrow_mut().forget();
                 }
-                if !single || self.groups.selected(group) == Some(self.groups.indices(group)[slot])
-                {
-                    tabs = tabs.child(self.tab_view(place(slot), &style, cx));
-                }
+                return tabs
+                    .children((places.into_iter()).map(|place| self.tab_view(place, &style, cx)));
             }
-            tabs
+            let scroll = self.groups.scroll(group);
+            let keys = places.iter().map(|place| self.room_key(place, &style));
+            let chosen = places.iter().position(|place| selected == Some(place.ix));
+            let widths = (known.borrow_mut()).plan(keys.collect(), &style, scroll, chosen);
+            for (place, width) in places.into_iter().zip(widths) {
+                tabs = tabs.child(match width {
+                    Some(width) => self.far_tab(&place, width),
+                    None => self.tab_view(place, &style, cx),
+                });
+            }
+            tabs.child(far_tabs::watch(known.clone(), scroll.clone()))
         };
         let first = if single {
             0
@@ -245,6 +261,26 @@ impl Workbench {
                 )
             })
             .child(bar)
+    }
+
+    fn room_key(&self, place: &Place, style: &Style) -> u64 {
+        far_tabs::key((
+            self.tab_name(place.ix),
+            &place.folder,
+            place.pinned,
+            self.has_changes(place.ix),
+            style.index.then_some(place.slot),
+        ))
+    }
+
+    /// The room of a tab outside of the window, for screen readers too.
+    fn far_tab(&self, place: &Place, width: f32) -> Stateful<Div> {
+        div()
+            .id(place.ix)
+            .tab(self.editor_words(place.group, place.ix), false)
+            .aria_position_in_set(place.slot)
+            .flex_none()
+            .w(px(width))
     }
 
     fn tab_view(&self, place: Place, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {

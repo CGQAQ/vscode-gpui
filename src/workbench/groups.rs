@@ -41,6 +41,7 @@ struct Pane {
     preview: Option<usize>,
     scroll: gpui::ScrollHandle,
     pinned_scroll: gpui::ScrollHandle,
+    known_tabs: super::view::far_tabs::Shared,
     // Position within this strip. Removing from the other strip cannot move it.
     selected: usize,
 }
@@ -443,6 +444,11 @@ impl Groups {
 
     pub(super) fn scroll(&self, group: usize) -> &gpui::ScrollHandle {
         &self.panes[group].scroll
+    }
+
+    /// The widths of the tabs in a strip.
+    pub(super) fn known_tabs(&self, group: usize) -> &super::view::far_tabs::Shared {
+        &self.panes[group].known_tabs
     }
 
     pub(super) fn pinned_scroll(&self, group: usize) -> &gpui::ScrollHandle {

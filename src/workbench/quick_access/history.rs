@@ -102,7 +102,7 @@ pub fn stored(dir: &Path) -> Result<Stored> {
         Ok(file) => {
             let size = file.metadata()?.len();
             ensure!(size <= MAX_BYTES, "The Quick Open history is too large");
-            Ok(serde_json::from_reader(file)?)
+            Ok(crate::small_file::read(file)?)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Stored::default()),
         Err(error) => Err(error.into()),
@@ -120,7 +120,7 @@ pub fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<Stored> {
     change(&mut state);
     state.commands.truncate(MOST_COMMANDS);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &state)?;
+    crate::small_file::write(file.as_file_mut(), &state)?;
     crate::document::replace(file, &dir.join(FILE))?;
     Ok(state)
 }

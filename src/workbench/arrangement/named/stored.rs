@@ -42,7 +42,7 @@ pub fn read(dir: &Path) -> Result<Stored> {
                 file.metadata()?.len() <= MAX_BYTES,
                 "The file of the named layouts is too large"
             );
-            Ok(serde_json::from_reader(std::io::BufReader::new(file))?)
+            Ok(crate::small_file::read(file)?)
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(Stored::default()),
         Err(error) => Err(error.into()),
@@ -67,7 +67,7 @@ pub fn change<T>(dir: &Path, change: impl FnOnce(&mut Stored) -> T) -> Result<T>
     let result = change(&mut state);
     if state != before {
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(file.as_file_mut(), &state)?;
+        crate::small_file::write(file.as_file_mut(), &state)?;
         crate::document::replace(file, &dir.join(FILE))?;
     }
     Ok(result)

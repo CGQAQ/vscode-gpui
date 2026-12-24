@@ -13,6 +13,7 @@ mod profile_lock;
 mod registry;
 mod releases;
 mod shell_env;
+mod small_file;
 mod terminal;
 mod theme;
 mod unc;

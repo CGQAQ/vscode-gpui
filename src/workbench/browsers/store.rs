@@ -219,8 +219,7 @@ impl Stored {
             Ok(file) => {
                 let size = file.metadata()?.len();
                 ensure!(size <= MAX_BYTES, "The history of the browser is too large");
-                let file = std::io::BufReader::new(file);
-                Ok(serde_json::from_reader(file)?)
+                Ok(crate::small_file::read(file)?)
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error.into()),
@@ -242,7 +241,7 @@ pub(super) fn write(dir: &Path, edits: &[Edit]) -> Result<Stored> {
     }
     state.tidy();
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(std::io::BufWriter::new(file.as_file_mut()), &state)?;
+    crate::small_file::write(file.as_file_mut(), &state)?;
     crate::document::replace(file, &dir.join(FILE))?;
     Ok(state)
 }

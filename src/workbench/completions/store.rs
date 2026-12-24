@@ -26,7 +26,7 @@ fn read(dir: &Path) -> Result<Stored> {
                 file.metadata()?.len() <= MAX_BYTES,
                 "The suggestion history is too large"
             );
-            let stored: Stored = serde_json::from_reader(file)?;
+            let stored: Stored = crate::small_file::read(file)?;
             let fits =
                 |(w, h): &(f32, f32)| (1. ..10_000.).contains(w) && (1. ..10_000.).contains(h);
             Ok(Stored {
@@ -50,7 +50,7 @@ fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<Stored> {
     let mut state = read(dir).unwrap_or_default();
     change(&mut state);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &state)?;
+    crate::small_file::write(file.as_file_mut(), &state)?;
     crate::document::replace(file, &dir.join(FILE))?;
     Ok(state)
 }

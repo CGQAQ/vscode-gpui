@@ -9,6 +9,12 @@ pub const PARAGRAPH: &str = "markdown-inline";
 
 /// The query for a grammar. Where two patterns name the same node, the first
 /// one counts, so the parts that know a grammar better come first.
+///
+/// The component reads a query anew for every editor. Each node with something
+/// inside of it costs time then, up to 10 ms in a large grammar. So patterns
+/// for the same node are one with alternatives. A field without its node, or
+/// `_` in place of a node, costs nothing. Alternatives directly inside of
+/// others only work as the last one there.
 macro_rules! query {
     ($($file:literal),+) => { concat!($(include_str!(concat!("queries/", $file, ".scm"))),+) };
 }
@@ -42,6 +48,7 @@ fn injections(name: &str) -> Option<&'static str> {
         "c" => r#"((preproc_arg) @injection.content (#set! injection.language "c"))"#,
         "cpp" => r#"((preproc_arg) @injection.content (#set! injection.language "cpp"))"#,
         "html" => query!("html.injections"),
+        "javascript" | "typescript" => query!("ecma.injections"),
         "markdown" => query!("markdown.injections"),
         _ => return None,
     })
@@ -242,6 +249,107 @@ mod tests {
         ] {
             assert_eq!(shown(name, text, part)[0], expected, "{name}: {text}");
         }
+    }
+
+    #[test]
+    fn joined_patterns_find_every_alternative() {
+        /// The names of colors, and the parts of the text that have them.
+        type Roles = [(&'static str, &'static str)];
+        let all: &[(&str, &str, &Roles)] = &[
+            (
+                "typescript",
+                "class a1 extends b1.c1 { #d1? = 1; #e1() {} f1?() {} constructor() {} }",
+                &[
+                    ("type", "b1 c1"),
+                    ("variable.parameter", "#d1"),
+                    ("function", "#e1 f1"),
+                    ("storage", "constructor"),
+                ],
+            ),
+            (
+                "typescript",
+                "a1(b1.c1(), await d1, new e1.f1(), g1!()); h1.i1 = () => { j1.k1 };",
+                &[
+                    ("function", "a1 c1 f1 g1"),
+                    ("variable", "b1 d1 e1 h1 j1"),
+                    ("property", "k1"),
+                ],
+            ),
+            (
+                "typescript",
+                "function a1(b1, { c1, d1: e1, f1 = 1 }, [g1], ...h1) {}",
+                &[
+                    ("function", "a1"),
+                    ("variable.parameter", "b1 c1 e1 f1 g1 h1"),
+                ],
+            ),
+            (
+                "javascript",
+                "function a1(b1, { c1, d1: e1, f1 = 1 }, [g1], ...h1) {}",
+                &[
+                    ("function", "a1"),
+                    ("variable.parameter", "b1 c1 e1 f1 g1 h1"),
+                ],
+            ),
+            (
+                "tsx",
+                "a1 = <b1.C1 d1={1}><e1 /></b1.C1>",
+                &[
+                    ("type.builtin", "b1 C1"),
+                    ("attribute", "d1"),
+                    ("tag", "e1"),
+                ],
+            ),
+            (
+                "rust",
+                "fn a1() { b1(); C1(); d1::e1(); f1.g1(); h1::<i1>(); j1!(); k1::l1!(); m1::N1 }",
+                &[
+                    ("function", "a1 b1 e1 g1 h1 j1 l1"),
+                    ("type", "C1 d1 k1 m1"),
+                ],
+            ),
+            (
+                "cpp",
+                "unsigned a1(int b1, int *c1, int **d1, int e1[]) { f1::g1(); h1.i1(); j1(); }",
+                &[
+                    ("storage", "unsigned"),
+                    ("function", "a1 g1 i1 j1"),
+                    ("variable.parameter", "b1 c1 d1 e1"),
+                    ("type", "f1"),
+                ],
+            ),
+            (
+                "python",
+                "@a1.b1(c1)\nclass D1(E1, f1.G1): h1 = i1.Jj() + Kk() + l1()",
+                &[("function", "a1 b1 l1"), ("type", "D1 E1 G1 Jj Kk")],
+            ),
+            (
+                "bash",
+                "a1 -b1 c1 d1-1 22",
+                &[
+                    ("function", "a1"),
+                    ("boolean", "-b1"),
+                    ("string", "c1 d1 22"),
+                ],
+            ),
+            (
+                "typescript",
+                "css`a1 {}`; html`<b1>`",
+                &[("css.selector", "a1"), ("tag", "b1")],
+            ),
+        ];
+        let mut wrong = vec![];
+        for (name, text, roles) in all {
+            for (role, parts) in *roles {
+                for part in parts.split(" ") {
+                    let found = shown(name, text, part).swap_remove(0);
+                    if found != *role {
+                        wrong.push(format!("{name}: {part} is {found}, not {role}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     #[test]

@@ -69,7 +69,7 @@ pub fn read(dir: &Path) -> Result<Quiet> {
                 file.metadata()?.len() <= MAX_BYTES,
                 "The file of notification sources is too large"
             );
-            Ok(serde_json::from_reader(file)?)
+            Ok(crate::small_file::read(file)?)
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Quiet::default()),
         Err(error) => Err(error.into()),
@@ -86,7 +86,7 @@ pub fn change(dir: &Path, change: impl FnOnce(&mut Quiet)) -> Result<Quiet> {
     let mut state = read(dir).unwrap_or_default();
     change(&mut state);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &state)?;
+    crate::small_file::write(file.as_file_mut(), &state)?;
     crate::document::replace(file, &dir.join(FILE))?;
     Ok(state)
 }

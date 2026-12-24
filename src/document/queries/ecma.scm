@@ -30,42 +30,31 @@
 (function_expression name: (identifier) @function)
 (generator_function_declaration name: (identifier) @function)
 (generator_function name: (identifier) @function)
-((method_definition name: (property_identifier) @storage) (#eq? @storage "constructor"))
-(method_definition name: [(property_identifier) (private_property_identifier)] @function)
 ((pair key: (property_identifier) @function value: [(function_expression) (generator_function) (arrow_function)]) (#set! "highlight.allow-overlap"))
 ((assignment_expression
-  left: (member_expression property: [(property_identifier) (private_property_identifier)] @function)
+  left: [(identifier) @function (_ property: [(property_identifier) (private_property_identifier)] @function)]
   right: [(function_expression) (generator_function) (arrow_function)]) (#set! "highlight.allow-overlap"))
-((assignment_expression left: (identifier) @function right: [(function_expression) (generator_function) (arrow_function)]) (#set! "highlight.allow-overlap"))
 ((variable_declarator name: (identifier) @function value: [(function_expression) (generator_function) (arrow_function)]) (#set! "highlight.allow-overlap"))
-(call_expression function: (identifier) @function)
-(call_expression function: (member_expression property: [(property_identifier) (private_property_identifier)] @function))
-((call_expression function: (await_expression (identifier) @function)))
-(new_expression constructor: (identifier) @function)
-(new_expression constructor: (member_expression property: (property_identifier) @function))
-(decorator (identifier) @function)
-(decorator "@" @function)
-(decorator (call_expression function: (identifier) @function))
+constructor: [(identifier) @function (_ property: (property_identifier) @function)]
+(decorator ["@" @function (identifier) @function])
 (arrow_function parameter: (identifier) @variable.parameter)
 
 ; Types
-(class_declaration name: (_) @type)
-(class name: (_) @type)
-((member_expression object: (identifier) @type) (#eq? @type "Promise"))
+((member_expression [object: (identifier) @type property: (property_identifier) @property]) (#eq? @type "Promise"))
 
 ; Constants
 ([(identifier) (property_identifier) (shorthand_property_identifier) (shorthand_property_identifier_pattern)] @constant
   (#match? @constant "^[A-Z][A-Z0-9_$]*$"))
-(lexical_declaration "const" (variable_declarator name: (identifier) @constant))
-(lexical_declaration "const" (variable_declarator name: (array_pattern (identifier) @constant)))
-(lexical_declaration "const" (variable_declarator name: (object_pattern (shorthand_property_identifier_pattern) @constant)))
+(lexical_declaration "const" (variable_declarator name: [
+  (identifier) @constant
+  (array_pattern (identifier) @constant)
+  (object_pattern (shorthand_property_identifier_pattern) @constant)]))
 (for_in_statement kind: "const" left: (identifier) @constant)
 
 ; Properties
 ((pair key: (property_identifier) @property.key value: (_)) (#set! "highlight.allow-overlap"))
 (pair ":" @property.key)
 (pair key: (number) @number)
-(member_expression property: (property_identifier) @property)
 [(property_identifier) (private_property_identifier) (shorthand_property_identifier) (shorthand_property_identifier_pattern)] @variable
 (statement_identifier) @variable
 (identifier) @variable

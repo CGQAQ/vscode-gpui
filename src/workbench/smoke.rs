@@ -854,6 +854,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = snooze_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_FAR_TABS_PROBE").is_some() {
+        let launch = far_tabs_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_INLINE_EDITS_PROBE").is_some() {
         let launch = inline_edits_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2402,6 +2406,8 @@ mod extension_trees_probe;
 mod extension_updates_probe;
 #[path = "smoke/extension_views.rs"]
 mod extension_views_probe;
+#[path = "smoke/far_tabs.rs"]
+mod far_tabs_probe;
 #[path = "smoke/file_dialogs.rs"]
 mod file_dialogs_probe;
 #[path = "smoke/file_edits.rs"]
@@ -3927,6 +3933,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SNOOZE_PROBE").is_some() {
         snooze_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_FAR_TABS_PROBE").is_some() {
+        far_tabs_probe::exercise(&view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_INLINE_EDITS_PROBE").is_some() {

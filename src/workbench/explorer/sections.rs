@@ -74,7 +74,7 @@ const FILE: &str = "explorer-views.json";
 
 fn load(dir: &Path) -> Result<Shown> {
     match fs::File::open(dir.join(FILE)) {
-        Ok(file) => Ok(serde_json::from_reader(file)?),
+        Ok(file) => Ok(crate::small_file::read(file)?),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Shown::new()),
         Err(error) => Err(error.into()),
     }
@@ -90,7 +90,7 @@ fn store(dir: &Path, section: Section, shown: bool) -> Result<Shown> {
     let mut views = load(dir)?;
     views.insert(section, shown);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &views)?;
+    crate::small_file::write(file.as_file_mut(), &views)?;
     crate::document::replace(file, &dir.join(FILE))?;
     Ok(views)
 }

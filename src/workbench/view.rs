@@ -23,6 +23,7 @@ mod empty_hint_layer;
 mod empty_view;
 mod explorer_row;
 mod extension;
+pub(super) mod far_tabs;
 mod file_drop;
 mod find_row;
 pub(super) mod find_widget;

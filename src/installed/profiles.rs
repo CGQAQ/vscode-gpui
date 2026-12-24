@@ -312,7 +312,7 @@ impl Selection {
             "Invalid extension profile selection"
         );
         let approval: Approval =
-            serde_json::from_reader(open_config(parent(workspace)?, &path)?.take(LIMIT + 1))?;
+            crate::small_file::read(open_config(parent(workspace)?, &path)?.take(LIMIT + 1))?;
         key(&approval.name)?;
         Ok(Self(Set::Named(approval)))
     }
@@ -359,7 +359,7 @@ impl Selection {
         let path = workspace.with_extension("extension-profile");
         if let Set::Named(approval) = &next.0 {
             let mut tmp = NamedTempFile::new_in(parent(workspace)?)?;
-            serde_json::to_writer(&mut tmp, approval)?;
+            crate::small_file::write(&mut tmp, approval)?;
             ensure!(
                 tmp.as_file().metadata()?.len() <= LIMIT,
                 "Extension profile exceeds 1 MiB of metadata"

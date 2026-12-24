@@ -906,7 +906,7 @@ const FILE: &str = "extension-views.json";
 /// Views that someone hid or showed. They stay that way in every folder.
 pub(super) fn load(dir: &Path) -> Result<BTreeMap<String, bool>> {
     match fs::File::open(dir.join(FILE)) {
-        Ok(file) => Ok(serde_json::from_reader(file)?),
+        Ok(file) => Ok(crate::small_file::read(file)?),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
         Err(error) => Err(error.into()),
     }
@@ -922,7 +922,7 @@ fn store(dir: &Path, view: &str, hidden: bool) -> Result<BTreeMap<String, bool>>
     let mut views = load(dir)?;
     views.insert(view.to_owned(), hidden);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &views)?;
+    crate::small_file::write(file.as_file_mut(), &views)?;
     crate::document::replace(file, &dir.join(FILE))?;
     Ok(views)
 }

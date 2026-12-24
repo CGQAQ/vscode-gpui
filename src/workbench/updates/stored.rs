@@ -40,7 +40,7 @@ pub fn change(dir: &Path, change: impl FnOnce(&mut Stored)) -> Result<Stored> {
     change(&mut now);
     if now != before {
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(file.as_file_mut(), &now)?;
+        crate::small_file::write(file.as_file_mut(), &now)?;
         crate::long_path::persist(file, dir.join(FILE))?;
     }
     Ok(before)

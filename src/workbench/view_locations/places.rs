@@ -249,7 +249,7 @@ impl Places {
     /// Nothing if nobody has moved anything yet.
     pub fn load(dir: &Path) -> Result<Option<Self>> {
         match fs::File::open(dir.join(FILE)) {
-            Ok(file) => Ok(Some(serde_json::from_reader(file)?)),
+            Ok(file) => Ok(Some(crate::small_file::read(file)?)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -265,7 +265,7 @@ impl Places {
         let mut places = Self::load(dir)?.unwrap_or_default();
         change(&mut places);
         let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(file.as_file_mut(), &places)?;
+        crate::small_file::write(file.as_file_mut(), &places)?;
         crate::document::replace(file, &dir.join(FILE))?;
         Ok(places)
     }

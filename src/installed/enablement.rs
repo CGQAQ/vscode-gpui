@@ -17,7 +17,7 @@ pub fn read(dir: &Path) -> Result<Disabled> {
         meta.is_file() && meta.len() <= MAX_BYTES,
         "Invalid extension preferences"
     );
-    let disabled: Disabled = serde_json::from_reader(File::open(path)?.take(MAX_BYTES + 1))
+    let disabled: Disabled = crate::small_file::read(File::open(path)?.take(MAX_BYTES + 1))
         .context("Cannot read disabled extensions")?;
     for id in &disabled {
         ensure!(plan::identity(id)? == *id, "Invalid disabled extension ID");
@@ -46,7 +46,7 @@ pub fn change_all(dir: &Path, before: &Disabled, ids: &[&str], enabled: bool) ->
     }
     if next != *before {
         let mut tmp = NamedTempFile::new_in(dir)?;
-        serde_json::to_writer(&mut tmp, &next)?;
+        crate::small_file::write(&mut tmp, &next)?;
         ensure!(
             tmp.as_file().metadata()?.len() <= MAX_BYTES,
             "Too many disabled extensions"

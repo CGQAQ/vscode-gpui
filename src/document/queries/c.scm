@@ -1,7 +1,6 @@
 ; C, and what C++ has in common with it.
 (comment) @comment
 (string_literal) @string
-(concatenated_string (string_literal) @string)
 (system_lib_string) @string
 (char_literal) @string
 ((escape_sequence) @string.escape (#set! "highlight.allow-overlap"))
@@ -22,16 +21,14 @@
 "defined" @keyword.control
 
 ; Functions
-(call_expression function: (identifier) @function)
-(call_expression function: (field_expression field: (field_identifier) @function))
-(function_declarator declarator: (identifier) @function)
-(function_declarator declarator: (field_identifier) @function)
+function: [(identifier) @function (_ field: (field_identifier) @function)]
+(function_declarator declarator: [(identifier) (field_identifier)] @function)
 
 ; Names
-(parameter_declaration declarator: (identifier) @variable.parameter)
-(parameter_declaration declarator: (pointer_declarator (identifier) @variable.parameter))
-(parameter_declaration declarator: (pointer_declarator (pointer_declarator (identifier) @variable.parameter)))
-(parameter_declaration declarator: (array_declarator (identifier) @variable.parameter))
+(parameter_declaration declarator: [
+  (identifier) @variable.parameter
+  (pointer_declarator [(identifier) @variable.parameter (pointer_declarator (identifier) @variable.parameter)])
+  (array_declarator (identifier) @variable.parameter)])
 ((identifier) @constant (#match? @constant "^_*[A-Z][A-Z0-9_]+$"))
 (enumerator name: (identifier) @constant)
 (field_identifier) @property
@@ -40,7 +37,7 @@
 
 ; Types
 (primitive_type) @storage
-(sized_type_specifier ["long" "short" "signed" "unsigned"] @storage)
+((sized_type_specifier _ @storage) (#any-of? @storage "long" "short" "signed" "unsigned"))
 ((type_identifier) @storage (#match? @storage "^(u?int(8|16|32|64|ptr|max)|s?size|ptrdiff|wchar|char(8|16|32)|time|pthread(_[a-z]+)?|pid|off|uid|gid)_t$"))
 (type_identifier) @type
 

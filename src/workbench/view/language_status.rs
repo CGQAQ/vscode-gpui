@@ -10,7 +10,7 @@ const PINS: &str = "language-status.json";
 
 fn load_pins(dir: &Path) -> anyhow::Result<Pins> {
     match fs::File::open(dir.join(PINS)) {
-        Ok(file) => Ok(serde_json::from_reader(file)?),
+        Ok(file) => Ok(crate::small_file::read(file)?),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Pins::new()),
         Err(err) => Err(err.into()),
     }
@@ -29,7 +29,7 @@ fn set_pin(dir: &Path, id: &str, pinned: bool) -> anyhow::Result<Pins> {
         pins.remove(id);
     }
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &pins)?;
+    crate::small_file::write(file.as_file_mut(), &pins)?;
     crate::long_path::persist(file, dir.join(PINS))?;
     Ok(pins)
 }

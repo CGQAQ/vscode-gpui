@@ -16,7 +16,7 @@ pub(super) fn load<T: Default + DeserializeOwned>(dir: &Path, name: &str) -> Res
         other => other?,
     };
     ensure!(file.metadata()?.len() <= MAX_BYTES, "{name} is too large");
-    serde_json::from_reader(file.take(MAX_BYTES)).with_context(|| format!("Cannot read {name}"))
+    crate::small_file::read(file.take(MAX_BYTES)).with_context(|| format!("Cannot read {name}"))
 }
 
 /// Another window may have changed something else since this one read it.
@@ -31,7 +31,7 @@ pub(super) fn change<T: Default + DeserializeOwned + Serialize>(
     let mut kept = load(dir, name)?;
     change(&mut kept);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &kept)?;
+    crate::small_file::write(file.as_file_mut(), &kept)?;
     crate::document::replace(file, &dir.join(name))?;
     Ok(kept)
 }

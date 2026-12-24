@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.629.0
+
+**Files open faster.** A TypeScript file with 500 lines opens in about 70 instead of 140 milliseconds, and each of 200 files in about 65 instead of 180. The colors of TypeScript, JavaScript, C++, Rust and Python need less than half the time to get ready, and the app reads and writes its own small files in larger pieces.
+
+**Many tabs.** A strip with 24 or more tabs builds only those near the window. With 200 open tabs, a frame takes less than half the time.
+
 ## 0.628.0
 
 **Files that both sides renamed and changed** can be resolved in the app. The question now has **Open Files** too. Solve the conflicts in the file that you want to keep, save it and choose. This also works for binary files, links and files that you have edited.

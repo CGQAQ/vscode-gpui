@@ -89,7 +89,7 @@ fn load(dir: &Path) -> Result<Vec<Entry>> {
         file.metadata()?.len() <= MAX_BYTES,
         "Recent list is too large"
     );
-    let mut entries: Vec<Entry> = serde_json::from_reader(file)?;
+    let mut entries: Vec<Entry> = crate::small_file::read(file)?;
     entries.retain(Entry::valid);
     entries.truncate(MAX_ENTRIES);
     Ok(entries)
@@ -146,7 +146,7 @@ fn change(dir: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> Result<Vec<Entry>
 
 fn write(dir: &Path, entries: Vec<Entry>) -> Result<Vec<Entry>> {
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &entries)?;
+    crate::small_file::write(file.as_file_mut(), &entries)?;
     ensure!(
         file.as_file().metadata()?.len() <= MAX_BYTES,
         "Recent list is too large"

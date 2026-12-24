@@ -99,7 +99,7 @@ pub(super) struct Options {
 }
 
 pub(super) mod brackets;
-mod trees;
+pub(super) mod trees;
 pub(super) use brackets::valid as valid_brackets;
 mod case;
 mod comments;

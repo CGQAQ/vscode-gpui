@@ -396,7 +396,22 @@ pub(super) async fn exercise(
         idle(cx, "folder.results".into()).await;
         say("folder.memory", memory());
     }
-    if wants("churn") {
+    // The programs of terminals and pages end with them, the extension host stays.
+    let left = |name: String| {
+        let (count, others) = programs();
+        say(&format!("{name}.memory"), memory());
+        say(&format!("{name}.programs"), count);
+        say(&format!("{name}.others"), others);
+    };
+    // The same files without and with the extension host.
+    for name in ["churn", "hosted"].into_iter().filter(|name| wants(name)) {
+        if name == "hosted" {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| assert!(app.start_host(w, cx)))
+                .unwrap();
+            rest(cx, 10_000).await;
+            left("hosted.before".into());
+        }
         let folder = base.join("churn");
         fs::create_dir_all(&folder).unwrap();
         for file in 0..200 {
@@ -405,7 +420,7 @@ pub(super) async fn exercise(
         // What stays after the same work again and again.
         for round in 0..3 {
             let start = worked();
-            sampled!(format!("churn.open{round}"), {
+            sampled!(format!("{name}.open{round}"), {
                 for file in 0..200 {
                     let path = folder.join(format!("part{file}.ts"));
                     view.downgrade()
@@ -415,26 +430,19 @@ pub(super) async fn exercise(
                     rest(cx, 5).await;
                 }
             });
-            say(&format!("churn.open{round}"), worked() - start);
-            idle(cx, format!("churn.frame{round}")).await;
+            say(&format!("{name}.open{round}"), worked() - start);
+            idle(cx, format!("{name}.frame{round}")).await;
             let open = memory();
             let start = worked();
             command(cx, closing::ALL);
             draw(cx);
-            say(&format!("churn.close{round}"), worked() - start);
+            say(&format!("{name}.close{round}"), worked() - start);
             settle(cx).await;
             assert!(view.read_with(cx, |app, _| app.tabs.is_empty()));
-            say(&format!("churn.memory{round}.open"), open);
-            say(&format!("churn.memory{round}.closed"), memory());
+            say(&format!("{name}.memory{round}.open"), open);
+            left(format!("{name}.closed{round}"));
         }
     }
-    // The programs of terminals and pages end with them.
-    let left = |name: String| {
-        let (count, others) = programs();
-        say(&format!("{name}.memory"), memory());
-        say(&format!("{name}.programs"), count);
-        say(&format!("{name}.others"), others);
-    };
     if wants("terminals") {
         left("terminals.before".into());
         for round in 0..3 {

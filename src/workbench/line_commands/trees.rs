@@ -63,6 +63,13 @@ pub(in crate::workbench) fn parse(language: &str, text: &str) -> Option<Tree> {
     })
 }
 
+/// A file with this text was closed, so its tree has no use any more.
+pub(in crate::workbench) fn forget(text: &str) {
+    if text.len() >= LONG {
+        LAST.set(None);
+    }
+}
+
 /// The tree of an earlier text, with its places in the new one.
 fn moved(old: &str, new: &str, mut tree: Tree) -> Tree {
     let (before, after) = splice(old, new);
@@ -170,5 +177,15 @@ mod tests {
         assert!(!late(text.len(), Duration::ZERO));
         assert!(late(text.len() + 1, Duration::ZERO));
         assert!(late(text.len(), PAUSE));
+    }
+
+    #[test]
+    fn a_closed_long_file_leaves_no_tree() {
+        let text = "x = 1;\n".repeat(LONG / 7 + 1);
+        parse("javascript", &text);
+        forget("x = 1;");
+        assert!(LAST.with_borrow(Option::is_some));
+        forget(&text);
+        assert!(LAST.with_borrow(Option::is_none));
     }
 }

@@ -97,7 +97,7 @@ node scripts/colorize-tests.mjs "\.(ts|js)$" --differences
 
 ## Speed
 
-`scripts/speed.mjs` measures how long the app takes to start, how much the window works for a typed letter and a scrolled frame in files of 500, 10,000, 200,000 and 1,000,000 lines, how long a folder with 100,000 files takes in Explorer, Quick Open and Search, and how much memory stays after closing 200 files.
+`scripts/speed.mjs` measures how long the app takes to start, how much the window works for a typed letter and a scrolled frame in files of 500, 10,000, 200,000 and 1,000,000 lines, how long a folder with 100,000 files takes in Explorer, Quick Open and Search, and how much memory stays after closing 200 files, 50 terminals and 20 web pages. `hosted` opens the 200 files with the extension host. The lines with `programs` and `others` count the programs below the app and their memory.
 
 ```sh
 npm run build --prefix host

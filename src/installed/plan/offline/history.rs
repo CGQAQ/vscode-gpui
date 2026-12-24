@@ -63,7 +63,7 @@ impl Index {
             other => ensure!(other?.len() <= METADATA, "Extension cache index too large"),
         }
         let file = open_config(&cache, &path)?;
-        let index: Self = serde_json::from_reader(file.take(METADATA + 1))
+        let index: Self = crate::small_file::read(file.take(METADATA + 1))
             .context("Cannot read the offline extension index")?;
         for entry in index.active.iter().chain(&index.previous) {
             entry.validate()?;
@@ -192,7 +192,7 @@ impl History {
             staged.push((record.path(&self.dir), file));
         }
         let mut index = NamedTempFile::new_in(&cache)?;
-        serde_json::to_writer(&mut index, &self.after)?;
+        crate::small_file::write(&mut index, &self.after)?;
         ensure!(
             index.as_file().metadata()?.len() <= METADATA,
             "Extension receipts too large"

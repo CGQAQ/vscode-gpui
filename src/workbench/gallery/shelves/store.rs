@@ -58,7 +58,7 @@ impl Kept {
 
 pub(super) fn load(dir: &Path) -> Result<Kept> {
     match fs::File::open(dir.join(FILE)) {
-        Ok(file) => Ok(serde_json::from_reader(file)?),
+        Ok(file) => Ok(crate::small_file::read(file)?),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(Kept::default()),
         Err(error) => Err(error.into()),
     }
@@ -72,7 +72,7 @@ pub(super) fn change(dir: &Path, change: impl Fn(&mut Kept)) -> Result<Kept> {
     let mut kept = load(dir)?;
     change(&mut kept);
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer(file.as_file_mut(), &kept)?;
+    crate::small_file::write(file.as_file_mut(), &kept)?;
     crate::document::replace(file, &dir.join(FILE))?;
     Ok(kept)
 }
