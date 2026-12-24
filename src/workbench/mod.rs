@@ -2967,6 +2967,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.action.terminal.showEnvironmentContributions",
+        "Terminal: Show Environment Contributions",
+        "",
+    ),
+    (
         "workbench.action.terminal.newWithCwd",
         "Terminal: Create New Terminal Starting in a Custom Working Directory",
         "",

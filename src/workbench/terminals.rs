@@ -11,6 +11,7 @@ mod closing;
 pub(super) mod commands;
 mod debug;
 pub(super) mod editor;
+mod environment;
 mod history;
 pub(super) mod keys;
 mod label;
@@ -49,10 +50,13 @@ struct Pane {
     fixes: Option<u64>,
     /// Shown as long as this runs.
     bell: Option<gpui::Task<()>>,
+    added: environment::Added,
 }
 
 pub(super) struct Terminals {
     panes: BTreeMap<Id, Pane>,
+    /// What extensions add to the shells of each folder.
+    environment: Vec<host::terminals::Contribution>,
     reviews: BTreeMap<u64, debug::Reservation>,
     layout: Layout,
     list: list::List,
@@ -68,6 +72,7 @@ impl Terminals {
     pub(super) fn new(cx: &gpui::App) -> Self {
         Self {
             panes: Default::default(),
+            environment: vec![],
             reviews: Default::default(),
             layout: Default::default(),
             list: list::List::new(cx),
@@ -568,6 +573,7 @@ impl Workbench {
                         config.env.insert(name.to_owned(), Some(value));
                     }
                 }
+                self.localize(&mut config);
                 let terminal = match Terminal::open_extension(
                     &self.workspace.root,
                     &config,
@@ -641,6 +647,7 @@ impl Workbench {
                             .map_or(config.cwd, |folder| folder.path),
                         fixes: None,
                         bell: None,
+                        added: Default::default(),
                     },
                     cx,
                 );

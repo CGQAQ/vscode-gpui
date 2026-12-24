@@ -180,7 +180,12 @@ function shellCommand(execution, substitute, shell) {
   }).join(' ');
 }
 
-export function plan(task, layout, file, inputs) {
+// The shell for tasks that don't name one, from the settings of the person.
+// Those of a workspace could start anything.
+export const automation = 'terminal.integrated.automationProfile.'
+  + ({ win32: 'windows', darwin: 'osx' }[process.platform] ?? 'linux');
+
+export function plan(task, layout, file, inputs, shell) {
   const folder = taskFolder(task, layout);
   if (!folder && task.source.scope?.scheme) throw new Error('Unknown workspace folder for task ' + task.name);
   // Workspace and global tasks use the first root unless options.cwd overrides it.
@@ -191,10 +196,12 @@ export function plan(task, layout, file, inputs) {
   const sub = substitutions(layout, workspace, file, inputs);
   const { options = {} } = execution;
   const cwd = options.cwd == null ? workspace : resolve(workspace, sub(options.cwd));
+  const own = execution.process == null && !options.executable && typeof shell?.path === 'string' && shell.path ? shell : {};
   const env = { ...process.env };
-  const keys = Object.keys(options.env ?? {});
+  const changes = { ...own.env, ...options.env };
+  const keys = Object.keys(changes);
   for (const key of keys) {
-    const value = options.env[key];
+    const value = changes[key];
     if (value === null) delete env[key];
     else env[key] = sub(value);
   }
@@ -204,9 +211,11 @@ export function plan(task, layout, file, inputs) {
     executable = sub(execution.process);
     args = (execution.args ?? []).map(sub);
   } else {
-    executable = sub(options.executable || (process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/sh'));
-    const powershell = /^(powershell|pwsh)(?:\.exe)?$/.exec(basename(executable).toLowerCase())?.[1];
-    const defaults = powershell ? ['-NoProfile', '-NonInteractive', '-Command'] : ['-c'];
+    executable = sub(options.executable || own.path || (process.platform === 'win32' ? 'powershell.exe' : process.env.SHELL || '/bin/sh'));
+    const kind = /^(powershell|pwsh|cmd)(?:\.exe)?$/.exec(basename(executable).toLowerCase())?.[1];
+    const powershell = kind === 'cmd' ? undefined : kind;
+    const usual = own.path ? own.args ?? [] : powershell ? ['-NoProfile', '-NonInteractive'] : [];
+    const defaults = [...usual, ...powershell ? ['-Command'] : kind ? ['/d', '/c'] : ['-c']];
     const line = shellCommand(execution, sub, powershell);
     if (!line.trim()) throw new Error('The task command is empty');
     args = [...(options.shellArgs ?? defaults).map(sub), line];

@@ -352,6 +352,7 @@ impl Workbench {
                 self.kill_terminals(ids, w, cx);
             }
             "relaunch" => self.relaunch_terminal(cx),
+            "showEnvironmentContributions" => self.show_terminal_environment(w, cx),
             "newWithCwd" => self.shell_with_folder(arg, w, cx),
             "newInActiveWorkspace" => {
                 let folder = self.active_shell_folder();

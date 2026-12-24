@@ -2,6 +2,7 @@
 //! Local and extension-owned terminals share the VT renderer. Hiding a
 //! terminal preserves its session. A virtual terminal never spawns a shell.
 mod actions;
+mod answers;
 mod buffer;
 mod children;
 mod contrast;
@@ -495,6 +496,7 @@ impl Terminal {
         self.turn += 1;
         (self.shell, self.run) = (shell, Some(run));
         self.program = program;
+        self.prepare_buffer();
         self.mouse.forget();
         self.restart_suggestions(cx);
         self.walk = Default::default();
@@ -739,14 +741,19 @@ impl Terminal {
     }
 
     pub fn set_options(&mut self, options: Options, cx: &mut Context<Self>) {
-        let mut buffer = self.buffer();
-        buffer.keep(options.history);
-        buffer.set_tab(options.tab);
-        drop(buffer);
         if self.options != options {
             self.options = options;
             cx.notify();
         }
+        self.prepare_buffer();
+    }
+
+    /// A new shell gets a new buffer.
+    fn prepare_buffer(&self) {
+        let mut buffer = self.buffer();
+        buffer.keep(self.options.history);
+        buffer.set_tab(self.options.tab);
+        buffer.answers.set(&self.options.answers);
     }
 
     /// Tell when a program rang the bell.

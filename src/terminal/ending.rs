@@ -11,6 +11,8 @@ pub(super) struct Run {
     began: Instant,
     /// The last that was typed was Ctrl+D, which ends a shell on purpose.
     left: bool,
+    /// Someone typed something, or a command did.
+    touched: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -27,11 +29,17 @@ impl Run {
             line: line(words),
             began: Instant::now(),
             left: false,
+            touched: false,
         }
     }
 
     pub fn typed(&mut self, text: &str) {
         self.left = text == "\x04";
+        self.touched = true;
+    }
+
+    pub fn touched(&self) -> bool {
+        self.touched
     }
 
     pub fn end(&self, code: Option<u32>) -> End {

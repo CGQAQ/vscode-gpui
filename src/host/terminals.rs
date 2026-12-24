@@ -29,6 +29,36 @@ impl std::fmt::Debug for DebugRequest {
     }
 }
 
+/// What an extension does to a variable of the shells.
+#[derive(Clone, Deserialize, PartialEq)]
+pub struct Change {
+    pub extension: String,
+    pub variable: String,
+    pub value: String,
+    /// The number of the API: replace, append or prepend.
+    pub kind: u8,
+    /// Before the shell starts.
+    pub create: bool,
+    /// By the shell integration.
+    pub scripts: bool,
+}
+
+/// What all extensions add to the shells of a folder.
+#[derive(Clone, Default, Deserialize)]
+pub struct Contribution {
+    pub changes: Vec<Change>,
+    /// The names of the extensions by their ID, and what they say about it.
+    pub about: BTreeMap<String, String>,
+    /// All of it to read, as Markdown.
+    pub report: String,
+}
+
+impl std::fmt::Debug for Contribution {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Contribution { .. }")
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Launch {
     pub name: String,

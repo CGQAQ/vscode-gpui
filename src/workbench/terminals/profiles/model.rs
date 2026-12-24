@@ -4,6 +4,8 @@ use super::*;
 use sha2::{Digest, Sha256};
 use std::{env, fs};
 
+mod wsl;
+
 #[cfg(target_os = "macos")]
 const OS: &str = "osx";
 #[cfg(windows)]
@@ -23,7 +25,7 @@ pub(in crate::workbench::terminals) struct Selection {
 
 // Retain the requested path for argv[0] (for instance, /bin/sh), but also
 // fingerprint the destination so a retargeted symlink invalidates a picker.
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 struct Executable {
     requested: PathBuf,
     resolved: PathBuf,
@@ -298,7 +300,32 @@ impl Catalog {
             "Cannot load linked terminal settings."
         );
         let user = files.load().context("Check your user settings.json.")?;
-        Self::from_user(&user, &app.workspace.project)
+        let project = &app.workspace.project;
+        let mut catalog = Self::from_user(&user, project)?;
+        if user["terminal.integrated.useWslProfiles"] != false
+            && let Some(wsl) = resolve("${env:SystemRoot}\\System32\\wsl.exe", project)
+        {
+            catalog.add_linux(&wsl, wsl::systems(), &user);
+        }
+        Ok(catalog)
+    }
+
+    /// A shell for each Linux system of Windows. Someone can have a profile
+    /// with the same name, or null to leave it out.
+    fn add_linux(&mut self, wsl: &Executable, systems: Vec<String>, user: &Value) {
+        for system in systems {
+            let name = format!("{system} (WSL)");
+            if user[key("profiles")].get(&name).is_some() {
+                continue;
+            }
+            let shell = Shell {
+                path: Some(wsl.clone()),
+                face: Face::new(None, Some(wsl::icon(&system))),
+                args: vec!["-d".into(), system],
+                env: self.system.env.clone(),
+            };
+            self.profiles.insert(name, shell);
+        }
     }
 
     pub(super) fn restricted() -> Self {

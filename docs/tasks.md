@@ -12,7 +12,7 @@ Use `presentation.focus` to focus a task terminal automatically. `presentation.r
 
 Watch the output and exit status in **Tasks**, use **Copy Output** to copy it, and click **Stop** or run **Tasks: Terminate Task** to cancel. The same panel is available from **Tasks: Show Task Output**.
 
-On Windows, shell tasks default to Windows PowerShell without a startup profile. Use a process task to pass arguments directly to an executable. **Stop** uses Windows taskkill to end the running task and its child processes. If taskkill is unavailable, only the launched process is stopped.
+On Windows, shell tasks default to Windows PowerShell without a startup profile. You can [choose another shell](#choose-the-shell-for-tasks). Use a process task to pass arguments directly to an executable. **Stop** uses Windows taskkill to end the running task and its child processes. If taskkill is unavailable, only the launched process is stopped.
 
 The scripts of a `package.json` are in the list without any setup. [Gulp, Grunt and Jake](built-in-extensions.md#gulp-grunt-and-jake) can be there, too.
 
@@ -216,6 +216,20 @@ Use directory paths inside the workspace. The lookup skips symlinks, visits dire
 
 Running the task again clears its previous findings and leaves unrelated diagnostics intact. The panel accepts up to 8 matchers and 256 findings per run. It bounds retained output and regex evaluation time. Very long lines or bursts can be skipped.
 
+## Choose the shell for tasks
+
+Shell tasks that don't name a shell of their own run in the one of `terminal.integrated.automationProfile.windows`, `.osx` or `.linux` in your user settings:
+
+```json
+"terminal.integrated.automationProfile.windows": {
+  "path": "C:\\Program Files\\Git\\bin\\bash.exe",
+  "args": ["-l"],
+  "env": { "CI": "true" }
+}
+```
+
+Code GPUI adds the flag that runs a command: `-c`, `-Command` for PowerShell, or `/d /c` for the Command Prompt. The review before a task shows the whole command. The setting has no effect in the settings of a folder.
+
 ## See what happened
 
 **Tasks: Show Task Log** opens a log in [Output](output.md). It says when each task started, how it ended, and what is wrong with a `tasks.json` that cannot be read. The output of the tasks is in their terminals and in the Tasks panel.
@@ -225,7 +239,7 @@ Running the task again clears its previous findings and leaves unrelated diagnos
 - Local JSONC tasks use version 2.0.0, including process and shell tasks, group selection, platform overrides, environment, working directory, shell choice and common workspace, environment and active-file variables. Shell command lines are evaluated by the configured shell. Process arguments are passed directly.
 - The host uses the Code - OSS task APIs for provider activation, discovery, resolution, execution, task start and end, process start and end, and termination. It supports `ProcessExecution`, `ShellExecution` and `CustomExecution`. Custom executions use extension pseudoterminals. Each group has a separate plain-text log with up to 2,000 lines and 1 MiB of text. The panel retains up to 16 finished runs. High-volume output may be truncated.
 - Password configuration inputs are unavailable. The desktop PTY combines stdout and stderr. A standalone host without a desktop terminal uses separate output pipes and closed stdin.
-- Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host. Contributed profiles, links in extension terminals and session-scoped environment collections are supported. Extensions can split a terminal beside a parent terminal or the active pane.
+- Extensions can use `vscode.window.createTerminal` for a local process or a pseudoterminal. GPUI renders these sessions alongside **Shell**. The bridge handles open, show, hide, selection, keyboard input, `sendText`, resize, process ID, exit and disposal. The editor's own local shell is independent of the extension host, but gets the variables that extensions [add to shells](terminal.md#choose-the-shell-and-its-environment). Contributed profiles, links in extension terminals and environment collections are supported. Collections are not kept after the host ends, so an extension has to set them each time it starts. Extensions can split a terminal beside a parent terminal or the active pane.
 
 Only load trusted extensions. Task approval applies to the tasks API. Extensions can also start their own processes and terminals with your account's permissions. Closing the workbench or restarting its host ends the current task and extension terminals.
 

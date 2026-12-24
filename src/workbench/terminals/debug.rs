@@ -297,6 +297,7 @@ impl Workbench {
                 terminal,
                 fixes: None,
                 bell: None,
+                added: Default::default(),
             },
         );
         self.terminals.layout.open(key, None);

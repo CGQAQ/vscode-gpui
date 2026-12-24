@@ -2426,6 +2426,30 @@ const SETTINGS: &[Setting] = &[
         values: &["on", "off", "notRemote"],
     },
     Setting {
+        key: "terminal.integrated.environmentChangesRelaunch",
+        title: "Terminal · Environment Changes Relaunch",
+        help: "Start a shell again when extensions change its environment, if nobody has used it yet. All others get a warning sign.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.detectLocale",
+        title: "Terminal · Detect Locale",
+        help: "Set the variable LANG to en_US.UTF-8, because terminals only show UTF-8: if it has no such value yet, always, or never.",
+        values: &["auto", "off", "on"],
+    },
+    Setting {
+        key: "terminal.integrated.useWslProfiles",
+        title: "Terminal · Use WSL Profiles",
+        help: "Offer a shell for each Linux system of the Windows Subsystem for Linux.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.allowInUntrustedWorkspace",
+        title: "Terminal · Allow In Untrusted Workspace",
+        help: "Use your own profiles in Restricted Mode too, not just the shell of the system. This has a risk: a shell or its startup files can run something from a folder that you don't trust.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "terminal.integrated.tabStopWidth",
         title: "Terminal · Tab Stop Width",
         help: "The number of cells from one tab stop to the next. The console of Windows makes blanks of tabs by itself, so there this only changes terminals of extensions.",

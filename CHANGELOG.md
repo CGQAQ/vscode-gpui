@@ -1,5 +1,25 @@
 # Milestones
 
+## 0.495.0
+
+Shells of the terminal panel now get the environment variables that extensions add to terminals.
+
+When extensions change those variables later, a shell that you haven't used yet starts again by itself. All others get a warning sign, which tells what changed. Turn the new start off with `terminal.integrated.environmentChangesRelaunch`.
+
+**Terminal: Show Environment Contributions** lists the variables of all extensions.
+
+With `terminal.integrated.autoReplies`, terminals answer questions that programs ask again and again, such as `Terminate batch job (Y/N)`.
+
+Linux systems of WSL have terminal profiles. `terminal.integrated.useWslProfiles` hides them.
+
+Shell tasks can run in another shell, from `terminal.integrated.automationProfile.windows`, `.osx` or `.linux`.
+
+Shells get a `LANG` with UTF-8 if they have none. `terminal.integrated.detectLocale` changes that.
+
+With `terminal.integrated.allowInUntrustedWorkspace`, your own terminal profiles also work in Restricted Mode.
+
+A terminal keeps its scrollback size and tab width after its shell started again.
+
 ## 0.494.0
 
 **Refactor Preview** compares all files of a refactoring in one tab, as VS Code does. A row of the list goes to its file and line.

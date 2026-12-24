@@ -2,8 +2,8 @@
 //! of the screen, and those change whenever output scrolls. A line keeps its
 //! number until it falls out of the history, so a selection and the places of
 //! commands stay where they are.
-use super::{Replies, marks::Marks};
-use std::{ops::Range, sync::mpsc};
+use super::{Replies, answers::Answers, marks::Marks};
+use std::{ops::Range, sync::mpsc, time::Instant};
 use vt100::{Parser, Screen};
 
 /// Counted from the first line that the terminal ever showed.
@@ -23,6 +23,7 @@ pub(super) struct Buffer {
     lines: usize,
     /// Cells from one tab stop to the next.
     tab: u16,
+    pub answers: Answers,
 }
 
 impl Buffer {
@@ -45,6 +46,7 @@ impl Buffer {
             block: false,
             lines,
             tab: TAB,
+            answers: Answers::default(),
         }
     }
 
@@ -53,6 +55,7 @@ impl Buffer {
     }
 
     pub fn resize(&mut self, rows: u16, cols: u16) {
+        self.answers.resized();
         let screen = self.parser.screen_mut();
         let view = screen.scrollback();
         if cols < screen.size().1 {
@@ -106,6 +109,9 @@ impl Buffer {
     }
 
     pub fn process(&mut self, mut bytes: &[u8]) {
+        for answer in self.answers.read(bytes, Instant::now()) {
+            let _ = self.callbacks().input.send(answer);
+        }
         let mut view = self.screen().scrollback();
         // A piece must not scroll by as many lines as there can be.
         let most = (self.callbacks().history - 1).min(256);
@@ -346,6 +352,7 @@ impl Buffer {
 
     /// Input goes to the newest rows, and nothing is selected any more.
     pub fn typed(&mut self, text: &str) {
+        self.answers.typed();
         self.screen_mut().set_scrollback(0);
         self.clear_selection();
         if text == "\r" && !self.screen().alternate_screen() {

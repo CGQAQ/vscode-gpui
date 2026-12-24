@@ -197,6 +197,45 @@ A terminal keeps 1,000 lines above its screen. Change that with `terminal.integr
 
 With `terminal.integrated.enableVisualBell` a bell appears beside the name of a terminal when a program rings it. It stays for `bellDuration` milliseconds. Code GPUI makes no sound.
 
+## Choose the shell and its environment
+
+**Terminal: Select Default Profile** chooses the shell for new terminals, and **New Terminal With Profile...** opens one with another shell. On Windows, each Linux system of WSL has a profile too. Your own profiles belong into your user settings, never into those of a folder:
+
+```json
+"terminal.integrated.profiles.windows": {
+  "Quiet PowerShell": { "path": "pwsh.exe", "args": ["-NoLogo"], "env": { "EDITOR": "code" } }
+}
+```
+
+Extensions can add variables to your shells, such as a folder with their tools to `PATH`. **Terminal: Show Environment Contributions** shows all of them. A shell only gets them when it starts. If they change later, a shell that you haven't used yet starts again by itself. All others get a warning sign in the list of terminals. Rest the mouse on it to see which extension wants what, and choose **Relaunch Terminal** in its menu when you are done there.
+
+Terminals only show UTF-8. If the variable `LANG` doesn't say so, Code GPUI sets it to `en_US.UTF-8`.
+
+In Restricted Mode, terminals start the shell of the system and ignore your profiles.
+
+These settings start with `terminal.integrated`:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `environmentChangesRelaunch` | `true` | Start unused shells again when extensions change their environment |
+| `detectLocale` | `auto` | Set `LANG` if needed, always (`on`) or never (`off`) |
+| `useWslProfiles` | `true` | Offer the Linux systems of WSL |
+| `allowInUntrustedWorkspace` | `false` | Use your profiles in Restricted Mode too. A shell or its startup files can run something from a folder that you don't trust |
+
+The shell for tasks is [another setting](tasks.md#choose-the-shell-for-tasks).
+
+## Answer programs that always ask the same
+
+Some programs ask a question that you always answer in the same way. Give the text and the answer to `terminal.integrated.autoReplies`, with `\r` for Enter:
+
+```json
+"terminal.integrated.autoReplies": {
+  "Terminate batch job (Y/N)": "Y\r"
+}
+```
+
+The terminal types the answer as soon as the text appears, at most once in a second. Be careful with short texts, because they count wherever they appear.
+
 ## Choose where terminals start
 
 A new terminal starts in the workspace folder. With several folders you choose one, and that of the active file comes first. `terminal.integrated.cwd` names another place, such as `packages/web` or `${fileDirname}`. Text without a drive or a slash at its start is a path inside the workspace folder. If the folder does not exist, no terminal opens and a message says so.

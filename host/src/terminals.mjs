@@ -5,6 +5,7 @@ import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common
 import { basename, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { createTerminalCompletions } from './terminal-completions.mjs';
+import { createTerminalEnvironment } from './terminal-environment.mjs';
 import { createTerminalFixes } from './terminal-fixes.mjs';
 import { shellIntegration } from './terminal-shell.mjs';
 import { filePath } from './documents.mjs';
@@ -45,6 +46,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       }
     }
   }
+  const environment = createTerminalEnvironment({ collections, workspace, extensions, send });
   let sequence = 0;
   let active;
   let linkProvider = false;
@@ -166,7 +168,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     const env = Object.assign(Object.create(null), config.env);
     // Inherit only the values affected by a collection. Never mutate the host
     // environment or send its unrelated variables over the workbench pipe.
-    let environment;
+    let ready;
     if (!custom && !config.strictEnv && collections.size) {
       const folder = containingFolder(workspace.folders, cwd);
       const scope = folder && { workspaceFolder: folder };
@@ -175,15 +177,15 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       for (const key of merged.getVariableMap(scope).keys()) {
         inherited[key] = Object.hasOwn(env, key) ? env[key] : process.env[key];
       }
-      environment = merged.applyToProcessEnvironment(inherited, scope).then(() => {
+      ready = merged.applyToProcessEnvironment(inherited, scope).then(() => {
         for (const [key, value] of Object.entries(inherited)) {
           if (value !== process.env[key] || Object.hasOwn(env, key)) env[key] = value;
         }
       });
     }
     // Keep open/show/input ordered even when only the parent awaits a collection.
-    if (environment || parent?.preparing) {
-      term.preparing = Promise.all([environment, parent?.preparing]);
+    if (ready || parent?.preparing) {
+      term.preparing = Promise.all([ready, parent?.preparing]);
       await term.preparing;
       term.preparing = undefined;
     }
@@ -260,6 +262,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     task,
     desktopTask: taskTerminals && createTaskTerminals({ allocate, api, close, emit, start, input, reason: Reason }),
     refreshCompletions: completions.refresh,
+    refreshEnvironment: environment.refresh,
     quickFixes: () => fixes.showActive(active),
     async shutdown() {
       completions.cancel(active);
@@ -392,9 +395,10 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       $stopLinkProvider() { setLinkProvider(false); },
       $registerProfileProvider(id, owner) { profileProviders.set(id, { owner }); },
       $unregisterProfileProvider(id) { profileProviders.set(id, null); },
-      $setEnvironmentVariableCollection(id, _persistent, entries) {
-        if (entries?.length) collections.set(id, { map: new Map(entries) });
+      $setEnvironmentVariableCollection(id, _persistent, entries, descriptions) {
+        if (entries?.length) collections.set(id, { map: new Map(entries), descriptionMap: new Map(descriptions) });
         else collections.delete(id);
+        environment.refresh();
       },
       $createTerminal: open,
       $dispose: async id => close(await lookup(id), Reason.Extension),

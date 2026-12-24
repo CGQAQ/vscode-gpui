@@ -288,6 +288,7 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
   activeFile: docs.activeFile, userFile: join(dataDir, 'tasks.json'), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
+  ownSetting: key => configuration.userLocal.getValue(key),
   openFile: path => docs.showTextDocument(URI.file(path)), showProblems: () => execute('workbench.actions.view.problems') });
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
@@ -711,6 +712,7 @@ const folderChanges = createWorkspaceFolders({
     proxyAuth.revoke();
     debug.cancelReviews();
     tasks.workspaceChanged();
+    terminals.refreshEnvironment();
     watchers.rebind();
     gitExtension.rebind();
     return settings.rebind();

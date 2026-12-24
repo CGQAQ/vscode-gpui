@@ -41,6 +41,8 @@ pub struct Options {
     pub(super) signs: Shows,
     pub(super) sticky: Sticky,
     pub(super) file_links: bool,
+    /// Questions of programs, and what to type then.
+    pub(super) answers: Vec<(String, String)>,
     /// Alt opens links instead of Ctrl or Cmd.
     alt_opens: bool,
 }
@@ -89,6 +91,7 @@ impl Options {
             // It was true or false once.
             file_links: !matches!(get("enableFileLinks"), Value::Bool(false))
                 && get("enableFileLinks") != "off",
+            answers: answers(&get("autoReplies")),
             alt_opens: !alt,
         }
     }
@@ -102,6 +105,15 @@ impl Options {
             (false, false) => (Modifiers::secondary_key(cx), "Ctrl"),
         }
     }
+}
+
+fn answers(rules: &Value) -> Vec<(String, String)> {
+    let rules = rules.as_object().into_iter().flatten();
+    let rules = rules.filter_map(|(question, answer)| {
+        let answer = answer.as_str().filter(|answer| !answer.is_empty())?;
+        (!question.is_empty()).then(|| (question.clone(), answer.to_owned()))
+    });
+    rules.collect()
 }
 
 const SEPARATORS: &str = " ()[]{}',\"`─‘’“”|";
@@ -137,5 +149,8 @@ mod tests {
         assert!(!read(json!({ "enableFileLinks": false })).file_links);
         assert!(read(json!({ "enableFileLinks": "notRemote" })).file_links);
         assert_eq!(read(json!({ "tabStopWidth": "4" })).tab, 8);
+        let rules =
+            json!({ "autoReplies": { "Sure?": "y\r", "Off?": null, "": "y", "Empty?": "" } });
+        assert_eq!(read(rules).answers, [("Sure?".into(), "y\r".into())]);
     }
 }

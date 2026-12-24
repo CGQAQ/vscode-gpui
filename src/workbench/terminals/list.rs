@@ -63,6 +63,23 @@ impl List {
     }
 }
 
+impl Pane {
+    /// What the row says besides the name.
+    fn sign(&self) -> Option<(&'static str, &'static [u8])> {
+        if self.added.stale.is_some() {
+            return Some(("warning", icons::WARNING));
+        }
+        self.bell.as_ref().map(|_| ("bell", icons::BELL))
+    }
+
+    fn tip(&self, name: String) -> SharedString {
+        match &self.added.stale {
+            Some(why) => format!("{name}\n\n{why}").into(),
+            None => name.into(),
+        }
+    }
+}
+
 /// The row of a terminal goes away, so go to the one that takes its place.
 pub(super) fn leave(at: &mut Option<Id>, id: Id, all: &[Id]) {
     if *at == Some(id) {
@@ -211,8 +228,8 @@ impl Workbench {
             let system = w.text_system();
             let text = system.shape_line(text.into(), px(12.), &[run], None);
             let extra = 48. + if line.is_empty() { 0. } else { 14. };
-            let bell = if pane.bell.is_some() { 20. } else { 0. };
-            f32::from(text.width) + extra + bell
+            let sign = if pane.sign().is_some() { 20. } else { 0. };
+            f32::from(text.width) + extra + sign
         });
         let ideal = widest.fold(WIDE, f32::max).ceil().min(MOST);
         let place = self.list_place();
@@ -246,6 +263,12 @@ impl Workbench {
                 self.terminal_to_editor(w, cx);
             }
             "kill" => self.kill_terminals(vec![id], w, cx),
+            "relaunch" => {
+                if let Some(pane) = self.terminals.panes.get(&id) {
+                    let term = pane.terminal.clone();
+                    term.update(cx, |term, cx| term.relaunch(cx));
+                }
+            }
             name => self.ask_about_terminal(id, name, w, cx),
         }
     }
@@ -259,7 +282,9 @@ impl Workbench {
             .panes
             .get(&id)
             .is_none_or(|pane| pane.panel_only);
-        NativeMenu::new()
+        let pane = self.terminals.panes.get(&id);
+        let stale = pane.is_some_and(|pane| pane.added.stale.is_some());
+        let menu = NativeMenu::new()
             .menu("Split Terminal", run("split"))
             .menu_with_disabled("Move Terminal into Editor Area", fixed, run("editor"))
             .separator()
@@ -268,8 +293,12 @@ impl Workbench {
             .menu("Change Color...", run("changeColor"))
             .separator()
             .menu_with_disabled("Unsplit Terminal", alone, run("unsplit"))
-            .separator()
-            .menu("Kill Terminal", run("kill"))
+            .separator();
+        let menu = match stale {
+            true => menu.menu("Relaunch Terminal", run("relaunch")),
+            false => menu,
+        };
+        menu.menu("Kill Terminal", run("kill"))
     }
 
     /// Show another terminal while the list keeps the keyboard.
@@ -460,6 +489,12 @@ impl Workbench {
             .child(border)
     }
 
+    fn terminal_sign(&self, pane: &Pane, colors: Palette) -> Option<impl IntoElement + use<>> {
+        let (name, icon) = pane.sign()?;
+        let icon = self.product_icons.get(name, icon);
+        Some(view::icon(icon, 14., colors.text))
+    }
+
     fn terminal_row(
         &self,
         id: Id,
@@ -475,14 +510,8 @@ impl Workbench {
         let active = self.terminals.layout.selected == Some(id);
         let here = focused && self.terminals.list.at == Some(id);
         let edge = theme::named_color(cx, "terminal.tab.activeBorder", colors.panel);
-        let tip: SharedString = label.whole(" - ").into();
-        let bell = || {
-            view::icon(
-                self.product_icons.get("bell", icons::BELL),
-                14.,
-                colors.text,
-            )
-        };
+        let tip = pane.tip(label.whole(" - "));
+        let sign = self.terminal_sign(pane, colors);
         let row = div()
             .id(("terminal-row", pane.terminal.entity_id().as_u64()))
             .group("terminal-row")
@@ -523,10 +552,12 @@ impl Workbench {
                         .child(line),
                 )
             })
-            .child(match narrow && pane.bell.is_some() {
-                true => bell(),
-                false => self.terminal_icon(id, 15., colors.text, cx),
-            });
+            .map(
+                |s| match narrow.then(|| self.terminal_sign(pane, colors)).flatten() {
+                    Some(sign) => s.child(sign),
+                    None => s.child(self.terminal_icon(id, 15., colors.text, cx)),
+                },
+            );
         let row = row.when(!narrow, |s| {
             s.child(div().truncate().child(label.title.clone()))
                 .child(
@@ -538,7 +569,7 @@ impl Workbench {
                         .text_color(rgb(colors.dim))
                         .child(label.detail.clone()),
                 )
-                .when(pane.bell.is_some(), |s| s.child(bell()))
+                .children(sign)
         });
         let row =
             row.when(width > BUTTONS, |s| {
@@ -631,7 +662,7 @@ impl Workbench {
             .as_str()
             .unwrap_or(label::SEPARATOR);
         let label: SharedString = pane.face.label.whole(separator).into();
-        let tip = label.clone();
+        let tip = pane.tip(label.to_string());
         div()
             .id("terminal-active")
             .flex()
@@ -647,10 +678,7 @@ impl Workbench {
             .hover(|s| s.hovered(colors))
             .child(self.terminal_icon(id, 15., colors.text, cx))
             .child(div().truncate().child(label))
-            .when(pane.bell.is_some(), |s| {
-                let bell = self.product_icons.get("bell", icons::BELL);
-                s.child(view::icon(bell, 14., colors.text))
-            })
+            .children(self.terminal_sign(pane, colors))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
@@ -700,9 +728,9 @@ impl Workbench {
                 .when(!line.is_empty(), |s| {
                     s.child(div().text_color(rgb(colors.dim)).child(line))
                 })
-                .child(match pane.bell.is_some() {
-                    true => view::icon(icons::BELL, 14., colors.text),
-                    false => self.terminal_icon(id, 14., colors.text, cx),
+                .map(|s| match self.terminal_sign(pane, colors) {
+                    Some(sign) => s.child(sign),
+                    None => s.child(self.terminal_icon(id, 14., colors.text, cx)),
                 })
                 .child(div().truncate().child(pane.face.label.title.clone()))
                 .on_click(cx.listener(move |app, _, w, cx| {

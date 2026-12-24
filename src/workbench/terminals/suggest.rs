@@ -186,7 +186,7 @@ impl Workbench {
         }
     }
 
-    fn shells(&self) -> impl Iterator<Item = (&Id, &Pane)> {
+    pub(super) fn shells(&self) -> impl Iterator<Item = (&Id, &Pane)> {
         let panes = self.terminals.panes.iter();
         panes.filter(|(id, _)| matches!(id, Id::Shell(_)))
     }

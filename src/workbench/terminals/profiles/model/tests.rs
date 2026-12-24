@@ -51,6 +51,28 @@ fn fallback_executable_literal_argv_and_profile_environment_override() {
 }
 
 #[test]
+fn each_linux_system_has_a_shell_unless_the_settings_name_it() {
+    let (_dir, project, exe) = fixture();
+    let settings = json!({
+        (key("profiles")):{"Debian (WSL)":null, "Arch (WSL)":{"path":exe}},
+        (key("env")):{"GPUI_BASE":"ok"},
+        (key("defaultProfile")):"Ubuntu (WSL)"
+    });
+    let mut catalog = Catalog::from_user(&settings, &project).unwrap();
+    let systems = ["Ubuntu", "Debian", "Arch"].map(str::to_owned);
+    let wsl = resolve(exe.to_str().unwrap(), &project).unwrap();
+    catalog.add_linux(&wsl, systems.into(), &settings);
+    let cmd = catalog.command(&catalog.selected().unwrap()).unwrap();
+    let args = [exe.as_os_str(), OsStr::new("-d"), OsStr::new("Ubuntu")];
+    assert_eq!(cmd.get_argv(), &args);
+    assert_eq!(cmd.get_env("GPUI_BASE"), Some(OsStr::new("ok")));
+    let names: Vec<_> = catalog.choices().filter_map(|choice| choice.name).collect();
+    assert!(names.contains(&"Ubuntu (WSL)".to_owned()));
+    assert!(!names.contains(&"Debian (WSL)".to_owned()));
+    assert_eq!(catalog.profiles["Arch (WSL)"].args.len(), 0);
+}
+
+#[test]
 fn stale_and_restricted_launches_cannot_reuse_a_profile() {
     let (_dir, project, exe) = fixture();
     let mut settings = json!({
@@ -140,7 +162,7 @@ fn os_specific_user_settings_hide_builtins_and_exclude_other_scopes() {
     assert!(catalog.selected().unwrap().name.is_none());
     assert!(catalog.find(Some(known)).is_err());
     let prefs = preferences().collect::<Vec<_>>();
-    assert_eq!(prefs.len(), 3);
+    assert_eq!(prefs.len(), 4);
     for pref in prefs {
         assert!(pref.key.ends_with(OS));
         assert!(settings::Scope::User.supports(&pref, ""));

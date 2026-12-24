@@ -14,6 +14,7 @@ import { bundleDirectory, hostLanguage, packageMessages } from './localization.m
 import { registerModes } from './modes.mjs';
 import builtinModes from './languages.json' with { type: 'json' };
 import languageDefaults from './language-defaults.json' with { type: 'json' };
+import { automation } from './tasks/configuration.mjs';
 import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
 import { changedDefaults, messageDefaults } from './default-settings.mjs';
@@ -643,6 +644,9 @@ export async function setup(workspace, roots, report) {
     'terminal.integrated.focusAfterRun': 'none', 'terminal.integrated.tabStopWidth': 8,
     'terminal.integrated.customGlyphs': true, 'terminal.integrated.rescaleOverlappingGlyphs': true,
     'terminal.integrated.enableFileLinks': 'on',
+    'terminal.integrated.environmentChangesRelaunch': true, 'terminal.integrated.autoReplies': {},
+    'terminal.integrated.detectLocale': 'auto', 'terminal.integrated.useWslProfiles': true,
+    'terminal.integrated.allowInUntrustedWorkspace': false, [automation]: null,
     'terminal.integrated.allowedLinkSchemes': ['file', 'http', 'https', 'mailto', 'vscode', 'vscode-insiders'],
     'terminal.integrated.suggest.enabled': true, 'terminal.integrated.suggest.providers': {},
     'terminal.integrated.suggest.quickSuggestions': { commands: 'off', arguments: 'off', unknown: 'off' },

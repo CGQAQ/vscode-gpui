@@ -106,6 +106,16 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Commands that never stay at the top of a terminal. Write the whole command.",
             &IGNORED,
         ),
+        Preference {
+            key: "terminal.integrated.autoReplies".into(),
+            title: "Terminal · Auto Replies".into(),
+            help: "Text of programs, and what to type when it appears, such as \"Terminate batch job (Y/N)\" and \"Y\\r\". The \\r is Enter. Use null to turn one off.".into(),
+            kind: "object".into(),
+            scope: "window".into(),
+            default: json!({}),
+            collection: Some(collection::text_schema()),
+            ..Default::default()
+        },
         list(
             "terminal.integrated.allowedLinkSchemes",
             "Terminal · Allowed Link Schemes",

@@ -5,7 +5,7 @@ import { join, relative } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createProblemMatchers } from './problems.mjs';
 import { inputDefinitions, taskInputs } from './inputs.mjs';
-import { folderOrigin, taskFolder, unchanged, workspaceTasks } from './configuration.mjs';
+import { automation, folderOrigin, taskFolder, unchanged, workspaceTasks } from './configuration.mjs';
 import { containingFolder, firstFolder } from '../workspace.mjs';
 import { createTaskSystems } from './systems.mjs';
 import { completeCustomExecution } from './terminals.mjs';
@@ -18,7 +18,7 @@ const READY = Symbol('ready');
 const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 export function createTasks({ ext, menus, activate, resolveInputs, workspace, terminals, extensions, activeFile, diagnostics, isOpen,
-  userFile, send, request, report, dispatch: run, setting, ui, openFile, showProblems }) {
+  userFile, send, request, report, dispatch: run, setting, ownSetting, ui, openFile, showProblems }) {
   const api = ext.ExtHostTask;
   const systems = createTaskSystems(api, workspace, menus);
   const providers = new Map();
@@ -165,7 +165,7 @@ export function createTasks({ ext, menus, activate, resolveInputs, workspace, te
         run: group.run, name: task.name, source: source(task), cwd: folder(task).fsPath, folderToken,
       }), (task, variables) => systems.resolveVariables(folder(task), variables));
       if (!await resolveInputs(inputs.prompts, group.consent.token) || disconnected || group.cancelled) return;
-      await preparePlans(group, workspace, file, matchers, inputs.values, systems);
+      await preparePlans(group, workspace, file, matchers, inputs.values, systems, ownSetting(automation));
       if (disconnected || group.cancelled) return;
       for (const [index, job] of group.reviews.entries()) {
         const { plan: prepared, execution: { task } } = job;

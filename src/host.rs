@@ -1501,6 +1501,10 @@ pub struct FolderEdit {
 pub enum Event {
     BrowserTab(BrowserRequest),
     Power(power::Request),
+    /// One for each folder of the workspace, or one without a folder.
+    TerminalEnvironment {
+        folders: Vec<terminals::Contribution>,
+    },
     WorkspaceFolders(FolderEdit),
     ReviewComments(Box<review_comments::Snapshot>),
     FocusComments,

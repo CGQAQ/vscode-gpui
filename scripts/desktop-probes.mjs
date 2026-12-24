@@ -485,6 +485,8 @@ export const probes = [
     'Verified terminal quick fixes from a real Bash execution, shortcut, command arguments and insertion.'],
   ['terminals', 'TERMINAL_COMMANDS', 'smoke/terminal_commands.rs',
     'Verified terminal commands that scroll, select, copy, clear, send, rename, join, resize and list what ran, with their keys.'],
+  ['terminals', 'TERMINAL_ENVIRONMENT', 'smoke/terminal_environment.rs',
+    'Verified variables of extensions in shells, signs and new starts when they change, answers to programs, the language and profiles without trust.'],
   ['terminals', 'TERMINAL_KEYS', 'smoke/terminal_keys.rs',
     'Verified keys that go to the shell or skip it, Alt and function keys, selecting with the mouse, its other buttons, and pasting several lines.'],
   ['terminals', 'TERMINAL_LINKS', 'smoke/terminal_links.rs',

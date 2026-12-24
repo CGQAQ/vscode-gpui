@@ -953,6 +953,7 @@ impl Workbench {
             }
             Event::Task { event } => self.task_event(event, window, cx),
             Event::Terminal { event } => self.terminal_event(event, window, cx)?,
+            Event::TerminalEnvironment { folders } => self.accept_terminal_environment(folders, cx),
             Event::Output { text } => self.log(text),
             Event::OutputChannel(event)=>self.channel_event(event,window,cx),
             Event::ChannelAppend{id,offset,text}=>self.append_output(id,offset,text),

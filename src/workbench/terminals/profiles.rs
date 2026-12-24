@@ -35,6 +35,12 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = host::Preferen
             "User environment for private terminals. A null value removes a variable.",
             "json",
         ),
+        (
+            "automationProfile",
+            "Automation Profile",
+            "The shell for tasks, with a path, args and env. Without one it is Windows PowerShell on Windows and your usual shell elsewhere.",
+            "json",
+        ),
     ]
     .into_iter()
     .map(|(group, title, help, kind)| host::Preference {
@@ -73,7 +79,8 @@ pub(in crate::workbench) struct Menu {
 impl Menu {
     fn new(app: &Workbench, choosing_default: bool) -> Result<Self> {
         let trusted = app.trust.trusted;
-        let catalog = if trusted || choosing_default {
+        let own = trusted || choosing_default || app.own_shells_anyway();
+        let catalog = if own {
             Catalog::load(app)?
         } else {
             Catalog::restricted()
@@ -81,7 +88,7 @@ impl Menu {
         let mut current = None;
         let mut rows = vec![];
         for choice in catalog.choices() {
-            let mut detail: String = if !trusted && !choosing_default {
+            let mut detail: String = if !own {
                 "Restricted Mode".into()
             } else if choice.name.is_some() {
                 "Local shell".into()
@@ -263,6 +270,8 @@ impl Workbench {
         let catalog = if self.trust.trusted {
             ensure!(self.require_trust(cx), "Workspace trust changed.");
             Catalog::load(self)?
+        } else if self.own_shells_anyway() {
+            Catalog::load(self)?
         } else {
             Catalog::restricted()
         };
@@ -273,6 +282,12 @@ impl Workbench {
         let command = catalog.command(&selected)?;
         let face = catalog.face(&selected)?;
         Ok((selected, face, command))
+    }
+
+    /// The profiles of the person also count in Restricted Mode, where the
+    /// settings of the folder don't.
+    fn own_shells_anyway(&self) -> bool {
+        !self.trust.trusted && self.terminal_setting("allowInUntrustedWorkspace") == true
     }
 
     /// What makes a shell tell about its prompts, unless a setting is off.
@@ -299,6 +314,7 @@ impl Workbench {
         for (name, value) in self.git_env_of_terminal(window, cx) {
             command.env(name, value);
         }
+        let added = self.contribute(&folder.path, &mut command);
         let start = match start {
             Some(start) => start.to_owned(),
             None => self.usual_start(&folder.path, cx),
@@ -323,9 +339,14 @@ impl Workbench {
                         for (name, value) in env {
                             command.env(name, value);
                         }
+                        let added = app.contribute(&root, &mut command);
                         let scripts = app.shell_scripts();
                         term.update(cx, |term, cx| term.restart(command, scripts.as_deref(), cx))
-                            .context("Could not restart shell.")
+                            .context("Could not restart shell.")?;
+                        if let Some(pane) = app.terminals.panes.get_mut(&id) {
+                            pane.added = added;
+                        }
+                        Ok(())
                     });
                 if let Err(e) = result {
                     app.message("error", format!("Terminal restart cancelled. {e}"), cx);
@@ -345,6 +366,7 @@ impl Workbench {
                 folder: folder.path,
                 fixes: None,
                 bell: None,
+                added,
             },
             cx,
         );

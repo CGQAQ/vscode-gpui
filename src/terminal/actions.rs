@@ -385,6 +385,11 @@ impl Terminal {
         self.restart_dir.is_some()
     }
 
+    /// Nothing gets lost if this shell starts again.
+    pub fn untouched(&self) -> bool {
+        self.can_relaunch() && self.run.as_ref().is_some_and(|run| !run.touched())
+    }
+
     pub fn relaunch(&mut self, cx: &mut Context<Self>) {
         self.dismiss_suggestions(cx);
         self.session.close();
