@@ -70,7 +70,7 @@ impl<T> Default for List<T> {
 }
 
 impl<T> List<T> {
-    pub(super) fn new(cx: &mut App) -> Self {
+    pub(in crate::workbench) fn new(cx: &mut App) -> Self {
         Self {
             focus: Some(cx.focus_handle().tab_stop(true)),
             ..Self::default()

@@ -256,6 +256,11 @@ impl Workbench {
             let (count, at) = self.repository_place();
             return Some((Rows::Even(repositories.scroll.clone(), count), at));
         }
+        let variables = &self.variables;
+        if (variables.list.focus.as_ref()).is_some_and(|focus| focus.is_focused(w)) {
+            let rows = Rows::Even(variables.scroll.clone(), variables.rows.len());
+            return Some((rows, variables.place()));
+        }
         let selected = self.selected_line(w);
         selected
             .or_else(|| self.line_with_menu(w))

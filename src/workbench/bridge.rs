@@ -369,6 +369,7 @@ impl Workbench {
         self.disconnect_saves(cx);
         self.explorer.cancel_pending();
         self.timeline = timeline::Timeline::new(cx);
+        self.variables.disconnect();
         self.outline.disconnect();
         self.crumbs.disconnect();
         #[cfg(target_os = "macos")]
@@ -783,6 +784,7 @@ impl Workbench {
                     cx.notify();
                 }
             }
+            Event::NotebookVariables { repl, rows } => self.receive_variables(repl, rows, cx),
             Event::NotebookEdits { request_id, edits } => {
                 let selections = self.apply_notebook_edits(edits, window, cx);
                 self.reply(request_id, selections.is_some(), json!(selections));

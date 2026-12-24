@@ -2496,6 +2496,10 @@ pub enum Event {
         id: String,
         kernel: notebook::Kernel,
     },
+    NotebookVariables {
+        repl: bool,
+        rows: Vec<notebook::Variable>,
+    },
     NotebookEdits {
         request_id: u64,
         edits: Vec<notebook::Edit>,

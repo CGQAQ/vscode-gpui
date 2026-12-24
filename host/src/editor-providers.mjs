@@ -124,6 +124,16 @@ export function createEditorProviders(context) {
       }
     },
     typed, linkedEditing,
+    /** What the providers have for a cell that ran. Nothing if there are none. */
+    async cellValues(doc, range, context, token) {
+      await activate('onLanguage:' + doc.languageId);
+      const handles = providers(values, doc);
+      if (!handles.length || !fresh(doc)) return;
+      const uri = resourceOf(doc.path);
+      const lists = await Promise.all(handles.map(handle => features.$provideInlineValues(handle, uri, range, context, token)
+        .catch(error => { console.warn(error); })));
+      return lists.flatMap(list => list ?? []);
+    },
     api: new Set([valuesCommand, formatCommand, linkedCommand]),
     async execute(id, resource, ...args) {
       const doc = docs.at(resource);

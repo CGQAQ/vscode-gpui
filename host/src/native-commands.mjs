@@ -55,6 +55,7 @@ export const nativeCommands = new Set([
   'interactive.execute', 'interactive.input.clear', 'interactive.input.focus', 'interactive.history.previous',
   'interactive.history.next', 'interactive.history.focus', 'interactive.scrollToTop', 'interactive.scrollToBottom',
   'repl.execute', 'repl.focusLastItemExecuted', 'repl.input.focus', 'list.find.replInputFocus',
+  'workbench.notebook.variables.focus',
   'notebook.centerActiveCell', 'notebook.fold', 'notebook.unfold', 'notebook.cellOutput.copy',
   'notebook.cellOutput.openInTextEditor', 'notebook.cellOutput.saveImage', 'notebook.output.pickMimetype',
   'notebook.saveMimeTypeOrder', 'welcome.showNewFileEntries',

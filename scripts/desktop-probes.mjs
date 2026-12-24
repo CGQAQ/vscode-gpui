@@ -668,6 +668,8 @@ export const probes = [
     'Verified UTF-16 input defaults, asynchronous validation, correction, masked accept and cancellation.'],
   ['extensions', 'RECOMMENDATIONS', 'smoke.rs',
     'Verified workspace recommendations, refresh, local filters and keyboard preview without a registry search.'],
+  ['extensions', 'NOTEBOOK_VARIABLES', 'smoke/notebook_variables.rs',
+    'Verified variables of notebooks: a view that opens rows with keys, long lists in parts, a menu, values at the ends of lines and a REPL.'],
   ['extensions', 'RENDERER', 'smoke.rs',
     'Verified notebook renderer inheritance and messaging through output replacement.'],
   ['extensions', 'RESOURCE_LABEL', 'smoke.rs',

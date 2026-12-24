@@ -678,6 +678,7 @@ export async function setup(workspace, roots, report) {
     'notebook.output.textLineLimit': 30, 'notebook.output.scrolling': false, 'notebook.output.wordWrap': false,
     'notebook.output.linkifyFilePaths': true, 'notebook.output.minimalErrorRendering': false,
     'notebook.consolidatedOutputButton': true, 'notebook.displayOrder': [],
+    'notebook.variablesView': false, 'notebook.inlineValues': 'off',
     'notebook.confirmDeleteRunningCell': true, 'notebook.cellToolbarVisibility': 'click',
     'notebook.showFoldingControls': 'mouseover', 'notebook.cellFocusIndicator': 'gutter', 'notebook.compactView': true,
     'notebook.dragAndDropEnabled': true, 'notebook.cellExecutionTimeVerbosity': 'default',

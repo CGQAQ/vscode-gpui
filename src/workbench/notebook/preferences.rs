@@ -52,6 +52,18 @@ fn rows() -> Vec<Row> {
             vec![json!("input"), json!("lastExecution"), json!("none")],
         ),
         (
+            "notebook.variablesView",
+            "Notebook · Variables View",
+            "Show the variables of a notebook in Run and Debug, if its kernel tells them. A REPL shows them always. Turning this off counts from the next start.",
+            off(),
+        ),
+        (
+            "notebook.inlineValues",
+            "Notebook · Inline Values",
+            "Show values at the ends of lines when a cell has run: always, or with auto only those of an extension for the language.",
+            vec![json!("off"), json!("on"), json!("auto")],
+        ),
+        (
             "notebook.lineNumbers",
             "Notebook · Line Numbers",
             "Show line numbers in the cells of a notebook.",

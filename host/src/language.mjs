@@ -347,9 +347,9 @@ export function createLanguage({
       if (lookup && (id != null || current())) send(reply);
     }
   }
-  const { linkedEditing } = editorProviders;
+  const { linkedEditing, cellValues } = editorProviders;
   return {
-    services, unregister, hierarchies, renameSuggestions, linkedEditing, language, cancelLookup, invalidateLookup, api, runApi,
+    services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, language, cancelLookup, invalidateLookup, api, runApi,
     actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts,
   };
 }

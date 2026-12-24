@@ -289,6 +289,27 @@ A REPL without a file closes without a question, unless `interactiveWindow.promp
 
 With a screen reader, the output is read when code has run, and the keyboard goes to the box when an extension runs code in a REPL that you see. See [Accessibility](accessibility.md) for the two settings.
 
+## Variables
+
+Many kernels tell which variables there are. **Notebook: Show Variables** lists those of the notebook in front.
+
+With `notebook.variablesView`, they are also in **Run and Debug**, below the breakpoints. The view follows the cells that run. It shows the notebook that was in front last, and is empty when that closes. A REPL shows its variables there without the setting. Once the view is there, it stays until the next start, also if you turn the setting off. **Notebook: Show Variables** goes to the view then, and so does **Run and Debug: Focus on Notebook Variables View** from anywhere.
+
+| Key | In the list |
+| --- | --- |
+| **Up**, **Down**, **Home**, **End** | Choose a variable |
+| **Right**, **Left** | Open or close a variable with parts. **Left** also goes to the one that it is in. |
+| **Enter**, **Space** | Open or close it |
+
+Lists with more than 100 items come in parts. The menu of a variable has **Copy Value** and the commands that extensions add for it.
+
+Cells can show values too. After a cell has run, `notebook.inlineValues` puts the values of its variables at the ends of the lines where they are used last. Variables in functions, classes, comments and texts are left out. If an extension knows the values for the language, those are shown instead. They go when the text of the cell changes, when its output is cleared, or with **Notebook: Clear All Inline Values**. Nothing is shown while a program is being debugged.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `notebook.variablesView` | `false` | Show the variables of notebooks in Run and Debug |
+| `notebook.inlineValues` | `off` | Show values in cells after they ran. `on` always does, and `auto` only if an extension knows the values |
+
 ## Extension edits
 
 Extensions can apply `NotebookEdit` operations to one or more open notebooks in a single `WorkspaceEdit`. They can insert, replace or remove cells and replace notebook or cell metadata. Cells outside the changed ranges keep their editors and individual undo histories. The workbench checks the full batch first. It rejects overlapping replacements, stale versions, edits to removed cells and changes during a save or execution. A confirmation prompt appears for edits marked `needsConfirmation`.

@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.513.0
+
+**Run and Debug** has a view with the variables of a notebook, below the breakpoints, if `notebook.variablesView` is on and the kernel tells them. A REPL shows its variables there without the setting.
+
+The view follows the cells that run and keeps open what you opened. Lists with more than 100 items come in parts.
+
+The menu of a variable copies its value and has the commands that extensions add for it (`notebook/variables/context`).
+
+**Notebook: Show Variables** goes to this view when it is there. **Run and Debug: Focus on Notebook Variables View** goes to it from anywhere.
+
+Cells can show the values of their variables at the ends of the lines after they have run (`notebook.inlineValues`). They come from an extension for the language, or from the kernel. **Notebook: Clear All Inline Values** takes them away.
+
 ## 0.512.0
 
 An extension that you let inspect a browser tab now hears of changes to single elements, their attributes and text. It can also measure an element, on Windows. The question before that says so.

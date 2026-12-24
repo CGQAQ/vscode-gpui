@@ -97,6 +97,7 @@ The box at the bottom takes code. The cells above it are what ran, each with its
 
 - The box of the REPL that ran last: {repl.input.focus}
 - The last cell of it: {repl.focusLastItemExecuted}
+- The variables of the notebook in front: {notebook.openVariablesView}
 
 ## Settings
 

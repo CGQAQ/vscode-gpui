@@ -634,6 +634,19 @@ test('extensions read what a screen reader does in REPLs', async t => {
   await h.stop();
 });
 
+test('extensions read whether variables of notebooks are shown', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({ 'notebook.inlineValues': 'auto' }));
+  const h = await run(t, p, async () => {
+    const config = v.workspace.getConfiguration('notebook');
+    await v.window.showInformationMessage(JSON.stringify(['variablesView', 'inlineValues']
+      .map(name => [config.inspect(name).defaultValue, config.get(name)])));
+  });
+  assert.deepEqual(await h.message(), [[false, false], ['off', 'auto']]);
+  await h.stop();
+});
+
 test('whitespace commands await native settings writes and propagate failed updates', async t => {
   const h = await run(t, project(t), async () => {
     const config = v.workspace.getConfiguration('editor');

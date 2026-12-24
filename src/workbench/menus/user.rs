@@ -239,6 +239,7 @@ pub(in crate::workbench) struct Keys {
     quick: quick_access::keys::Context,
     notebook: Option<notebook::State>,
     interactive_open: bool,
+    has_variables: bool,
     recent_repl: Option<String>,
     /// What the editor is made of: its kind, and the type of a page.
     editor: &'static str,
@@ -422,6 +423,7 @@ impl Keys {
             debug_view: wb.debug.focused_view(window).or_else(|| {
                 let has = wb.repl.has_focus(window, cx);
                 let console = has.then_some("workbench.panel.repl.view");
+                let console = console.or(wb.variables.focused_view(window));
                 console.or_else(|| wb.refactor_focused(window).then_some("refactorPreview"))
             }),
             formatters: wb.formatters,
@@ -432,6 +434,7 @@ impl Keys {
             terminal_editor_focus: matches!(tab,Some(Tab::Terminal(page)) if wb.editor_terminal(page).is_some_and(|t| t.focus_handle(cx).is_focused(window))),
             notebook,
             interactive_open: wb.has_interactive_window(),
+            has_variables: wb.variables.is_known,
             recent_repl: wb.recent_repl_address(),
             editor: match tab {
                 Some(Tab::Doc(_)) => "workbench_dot_editors_dot_files_dot_textFileEditor",
@@ -500,6 +503,7 @@ impl Keys {
                 });
             }
             "interactiveWindowOpen" => self.interactive_open,
+            "notebookVariableViewEnabled" => self.has_variables,
             "mostRecentReplEditor" => return Some(self.recent_repl.as_deref().unwrap_or("")),
             "activeEditor" if !self.editor.is_empty() => return Some(self.editor),
             "activeCustomEditorId" => return Some(self.custom.as_deref().unwrap_or("")),

@@ -7,12 +7,13 @@ import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 import { URI } from 'vs/base/common/uri.js';
 import { variablePageSize } from 'vs/workbench/contrib/notebook/common/notebookKernelService.js';
 
-export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory, kernelChanged }) {
+export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory, kernelChanged, variablesChanged }) {
   const tasks = new Map();
   const sources = new Map();
   const affinities = new Map();
   const executions = new Map();
   const requests = new Map();
+  let rounds = 0;
   const key = uri => URI.revive(uri).toString();
   const find = uri => uri && [...books.values()].find(book => !book.closed && key(book.uri) === key(uri));
   const detecting = book => [...tasks.values()].includes(book.viewType);
@@ -214,6 +215,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
     const id = randomUUID();
     const rows = [];
     requests.set(id, rows);
+    if (!parent) rounds++;
     try {
       await controllers.$provideVariables(handle, id, book.uri, parent?.id, kind, start, token);
       return book.closed || book.kernel !== handle || token.isCancellationRequested ? [] : rows;
@@ -252,7 +254,10 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
   }
 
   return {
-    select, matching, likely, idOf, snapshot, variables, interrupt, dismiss, restore,
+    select, matching, likely, idOf, snapshot, variables, interrupt, dismiss, restore, fetch, busy,
+    provides: book => !!kernels.get(book.kernel)?.hasVariableProvider,
+    /** Each question for all variables makes the numbers of the last ones unknown. */
+    round: () => rounds,
     close(book) {
       dismiss(book);
       if (!book.path) memory.forget(book);
@@ -263,7 +268,6 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
       ['_notebook.selectKernel', options => select(options?.notebookEditorId ? books.get(options.notebookEditorId) : active(), options)],
       ['notebook.interruptExecution', () => interrupt(active())],
       ['notebook.clearNotebookKernelsMRUCache', () => memory.clear()],
-      ['notebook.openVariablesView', () => variables(active())],
       ['_executeNotebookVariableProvider', uri => {
         // The upstream host resets all parent ids on every root query.
         if (session?.kind === 'variables') dismiss();
@@ -342,6 +346,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
       $variablesUpdated(uri) {
         const book = find(uri);
         if (book && session?.kind === 'variables') dismiss(book, true);
+        if (book) variablesChanged(book);
       },
     },
   };

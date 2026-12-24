@@ -91,7 +91,7 @@ Set `debug.showBreakpointsInOverviewRuler` to `true` to mark their lines beside 
 
 ## Variables, Watch and Call Stack
 
-They are part of Run and Debug and have values while the program is paused. What you opened stays open after a step.
+They are part of Run and Debug and have values while the program is paused. What you opened stays open after a step. The variables of a notebook have [a view of their own](notebooks.md#variables) there.
 
 | Key in Variables or Watch | Action |
 | --- | --- |

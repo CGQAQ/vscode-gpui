@@ -19,6 +19,21 @@ pub struct RendererModule {
     pub script: Module,
 }
 
+/// A row in the view with the variables of a notebook.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Variable {
+    /// The names down to this one.
+    pub key: String,
+    pub depth: usize,
+    pub name: String,
+    pub value: String,
+    pub kind: Option<String>,
+    pub expands: bool,
+    pub open: bool,
+    pub menu: Vec<super::MenuEntry>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Renderer {
     pub id: String,

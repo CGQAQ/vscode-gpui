@@ -3,6 +3,7 @@ mod exception;
 mod exception_box;
 mod launcher;
 mod memory;
+mod notebook_variables;
 mod points;
 mod scripts;
 mod values;
@@ -45,13 +46,17 @@ fn section(
     side: Side,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
-    let colors = theme::palette(cx);
-    header_colors(row(), side, cx)
+    heading(title, collapsed, side, cx)
         .id(("debug-section", index))
         .named(Role::Button, title)
         .aria_expanded(!collapsed)
         .cursor_pointer()
         .on_click(cx.listener(move |app, _, _, cx| app.toggle_debug_section(index, cx)))
+}
+
+fn heading(title: &'static str, collapsed: bool, side: Side, cx: &gpui::App) -> Div {
+    let colors = theme::palette(cx);
+    header_colors(row(), side, cx)
         .flex_shrink_0()
         .h(px(27.))
         .gap(px(5.))
@@ -860,6 +865,7 @@ impl Workbench {
         if !points_closed {
             body = body.child(self.point_list(cx));
         }
+        body = body.children(self.notebook_variables(cx));
         list.child(body).child(
             row()
                 .px(px(8.))

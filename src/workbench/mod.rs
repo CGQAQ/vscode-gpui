@@ -5005,6 +5005,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("notebook.openVariablesView", "Notebook: Show Variables", ""),
     (
+        "workbench.notebook.variables.focus",
+        "Run and Debug: Focus on Notebook Variables View",
+        "",
+    ),
+    (
+        "notebook.clearAllInlineValues",
+        "Notebook: Clear All Inline Values",
+        "",
+    ),
+    (
         "interactive.execute",
         "Interactive Window: Execute Code",
         "",
@@ -6223,6 +6233,7 @@ pub struct Workbench {
     outline: outline::Outline,
     crumbs: crumbs::Crumbs,
     timeline: timeline::Timeline,
+    variables: notebook::Variables,
     local_history: local_history::Memory,
     contributions: menus::Contributions,
     color_themes: color_themes::State,
@@ -6509,6 +6520,7 @@ impl Workbench {
             outline: outline::Outline::new(window, cx),
             crumbs: crumbs::Crumbs::new(cx),
             timeline: timeline::Timeline::new(cx),
+            variables: notebook::Variables::new(cx),
             local_history: local_history::Memory::new(window, cx),
             contributions: menus::Contributions::new(keys, window, cx),
             color_themes: Default::default(),

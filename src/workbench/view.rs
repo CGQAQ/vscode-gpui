@@ -2713,6 +2713,7 @@ impl Render for Workbench {
         self.sync_graph(cx);
         self.sync_working_sets(window, cx);
         self.sync_timeline(cx);
+        self.sync_variables(cx);
         self.sync_test_filter(cx);
         self.sync_timeline_context(window);
         self.sync_hover(window, cx);

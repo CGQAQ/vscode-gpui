@@ -1042,7 +1042,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   }
 
   const {
-    language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, api, runApi,
+    language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, api, runApi,
     actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts,
   } = createLanguage({
     ...context, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read, tokenKinds,
@@ -1084,7 +1084,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     },
     formatting, format: formatting.format,
     /** What cells of notebooks share with documents. */
-    forCells: { docs, formatting, applyEdits, editTransaction, saveActions, runActions: saves.runActions, symbols: documentSymbols },
+    forCells: { docs, formatting, applyEdits, editTransaction, saveActions, runActions: saves.runActions, symbols: documentSymbols,
+      values: { provided: cellValues, show: inlayHints.setNotes, comments: comments.get } },
     focusLost: () => saves.focusLost(active),
     hasSelection() {
       const { anchor, activePosition } = texts.get(editorKey(active)) ?? {};

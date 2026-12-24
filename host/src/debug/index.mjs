@@ -860,6 +860,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     saved(path) {
       if (path === workspace.configuration?.fsPath || workspace.folders.some(folder => launchPath(folder) === path)) showLaunch();
     },
+    isActive: () => !!active,
     addWatch: expression => publish({ kind: 'addWatch', expression }),
     cancelReviews() { reviews.cancel(); terminals.reset(); },
     shutdown() { reviews.shutdown(); return stop(); },

@@ -58,6 +58,8 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
   const events = new Map();
   const queries = editorQueries(docs, send);
   const { fresh, cancel, invalidate, dismiss } = queries;
+  // What cells show after they ran, for one version of their text.
+  const notes = new Map();
   let frame, inlineProvider;
 
   function enabled(doc) {
@@ -66,7 +68,7 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
   }
 
   function notify() {
-    send({ type: 'refreshInlayHints', enabled: registry.size > 0 || !!frame });
+    send({ type: 'refreshInlayHints', enabled: registry.size > 0 || !!frame || notes.size > 0 });
   }
 
   function refresh() {
@@ -124,6 +126,8 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
       const positions = new EditPositions(doc.text);
       const range = new Range(start.line + 1, start.character + 1, end.line + 1, end.character + 1);
       const paused = frame?.path === path && frame.context === debugContext;
+      const own = notes.get(path);
+      const noted = own?.version === doc.version ? own.hints.filter(hint => range.containsPosition(hint.position)) : [];
       // Debug values share the editor's inline layout, but use a separate
       // setting and never appear in executeInlayHintProvider results.
       const [hints, inline] = await Promise.all([
@@ -137,8 +141,8 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
           longest: Number.isFinite(longest) ? Math.max(0, Math.trunc(longest)) : 43,
           padding: settings.getValue('editor.inlayHints.padding') === true,
         });
-        if (inline.length) {
-          const values = nativeItems(inline, positions);
+        if (inline.length || noted.length) {
+          const values = nativeItems([...inline, ...noted], positions);
           if (items.length + values.length > maxHints) items.length = maxHints - values.length;
           items.push(...values);
           items.sort((a, b) => a.position.line - b.position.line || a.position.character - b.position.character);
@@ -156,6 +160,12 @@ export function createInlayHints({ ext, docs, activate, providers, send, configu
       refresh();
     },
     refreshInlineValues() { if (frame) refresh(); },
+    setNotes(path, version, hints) {
+      for (const key of notes.keys()) if (!docs.get(key)) notes.delete(key);
+      if (hints?.length) notes.set(path, { version, hints });
+      else if (!notes.delete(path)) return;
+      refresh();
+    },
     services: {
       $registerInlayHintsProvider(handle, selector, _supportsResolve, eventHandle) {
         registry.set(handle, selector);

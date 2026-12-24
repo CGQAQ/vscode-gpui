@@ -33,6 +33,7 @@ mod sticky;
 mod text;
 mod texts;
 mod timing;
+mod variables;
 use selection::Selection;
 mod view;
 pub(super) use commands::{Copied, handles};
@@ -46,6 +47,9 @@ pub(super) use outline::{Before, SectionAction, Shown};
 pub(super) use preferences::preferences;
 pub(super) use sticky::TOGGLE as STICKY;
 pub(super) use texts::INDENTATION;
+#[cfg(feature = "smoke")]
+pub(super) use variables::COPY as COPY_VALUE;
+pub(super) use variables::{RowCommand, Variables};
 
 use super::*;
 use crate::host::notebook::{
@@ -432,6 +436,9 @@ impl Workbench {
         }
         if repls::handles(command) {
             return self.repl_command(command, window, cx);
+        }
+        if variables::handles(command) {
+            return self.variables_command(command, window, cx);
         }
         if find::handles(command) {
             self.find_in_notebook(command, window, cx);

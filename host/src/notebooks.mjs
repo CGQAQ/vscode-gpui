@@ -10,6 +10,8 @@ import { createTextChanges } from './notebook-texts.mjs';
 import { createKernelMemory } from './notebook-kernel-memory.mjs';
 import { interactiveMenus, notebookMenus } from './notebook-menus.mjs';
 import { createNotebookKernels } from './notebook-kernels.mjs';
+import { createNotebookVariables } from './notebook-variables.mjs';
+import { createCellValues } from './notebook-values.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { createOutputs } from './notebook-outputs.mjs';
@@ -104,7 +106,7 @@ function toModel(book, cell) {
 }
 
 export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
-  putCell, syncCells, kernelFile, setContext, storage }) {
+  putCell, syncCells, kernelFile, setContext, storage, variableMenu, isDebugging }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
@@ -123,8 +125,17 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return Array.isArray(order) ? order.filter(mime => typeof mime === 'string') : [];
   } });
   const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
-    active: () => active, menusChanged, refreshPreloads, memory: createKernelMemory(kernelFile, report),
-    kernelChanged: book => interactive.kernelChanged(book) });
+    active: () => active, menusChanged, refreshPreloads, memory: createKernelMemory(kernelFile, report), variablesChanged: book => variables.kernelChanged(book),
+    kernelChanged(book) {
+      interactive.kernelChanged(book);
+      variables.kernelChanged(book);
+    } });
+  const setting = name => documentSettings(configuration, {}).getValue(name);
+  const variables = createNotebookVariables({ kernels: runtime, active: () => active, isVisible: book => visible.has(book.id),
+    isBusy: runtime.busy, send, report, menu: variableMenu, execute, setContext,
+    isWanted: book => !!book.repl || !!setting('notebook.variablesView') || !!setting('notebook.experimental.variablesView') });
+  const values = createCellValues({ ...features.values, docs: features.docs, mode: () => setting('notebook.inlineValues'),
+    kernels: runtime, isDebugging, report });
   const interactive = createInteractive({ ext, books, serializers, register, reopen: create, show, close, kernels: () => runtime,
     configuration, send, putCell, changeModel, toModel, activate, dispatch, setContext, storage, report });
   function cellPreview(book, cell, budget = { bytes: richBudget }, changed = true) {
@@ -254,6 +265,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       if (active) runtime.dismiss(active);
       active = book;
       change.newActiveEditor = book?.id ?? null;
+      variables.activated(book);
     }
     if (visible.size !== editors.size || [...editors].some(id => !visible.has(id))) {
       visible = editors;
@@ -689,6 +701,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     book.closed = true;
     symbols.forget(book);
     runtime.close(book);
+    variables.closed(book);
+    values.clear(book);
     status.sync(book);
     const next = new Set(visible);
     next.delete(book.id);
@@ -819,9 +833,13 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     },
     settingsChanged() {
       if (outputs.reorder()) for (const book of books.values()) if (book.attached) refreshPreloads(book);
+      variables.settingsChanged();
+      if (setting('notebook.inlineValues') === 'off') for (const book of books.values()) values.clear(book);
     },
     syncEditors, saveTarget: path => saveTarget(byPath(path)), activeContext,
-    commands: new Map([...runtime.commands, ['_interactive.open', interactive.reveal]]),
+    commands: new Map([...runtime.commands, ['_interactive.open', interactive.reveal],
+      ['notebook.openVariablesView', () => variables.isKnown() ? execute('workbench.notebook.variables.focus', []) : runtime.variables(active)],
+      ['notebook.clearAllInlineValues', () => { if (active) values.clear(active); }]]),
     ...cellCommands({ active: () => active, byUri, run, cancel, show, notify, request }),
     untitled: uri => uri.scheme === 'untitled' && !!byUri(uri),
     saveUntitled: uri => saveUntitled(byUri(uri)),
@@ -831,7 +849,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       }
       return true;
     },
-    shutdown() { runtime.dismiss(); status.shutdown(); interactive.shutdown(); },
+    shutdown() { runtime.dismiss(); status.shutdown(); interactive.shutdown(); variables.shutdown(); },
     cellDocument, shownCells, showCell, setCellLanguage, cellText: uri => cellDocument(uri)?.source,
     dirtyTargets: () => [...books.values()].filter(b => b.path && b.attached && b.dirty).map(saveTarget),
     contentProviders() {
@@ -870,6 +888,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         }));
       }
       if (event.op === 'saveOrder') return dispatch(saveOrder());
+      if (event.op.startsWith('variable') && event.op !== 'variables') return dispatch(variables.handle(event));
       const book = books.get(event.id);
       if (event.op === 'focus') return focus(book);
       if (!book) return;
@@ -886,6 +905,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'clean': return !book.lasting && !book.saving && book.revision === event.revision && cleaned(book);
         case 'selectKernel': return dispatch(runtime.select(book));
         case 'variables': return dispatch(runtime.variables(book));
+        case 'clearValues': return values.clear(book);
         case 'interrupt': return dispatch(runtime.interrupt(book));
         case 'run': return dispatch(run(book, event));
         case 'format': return dispatch(formatting.format(book));
@@ -898,7 +918,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'language':
           await cells.language(book, event);
           return syncCells(book);
-        case 'copy': case 'clearOutputs': case 'look': return cells[event.op](book, event);
+        case 'clearOutputs':
+          values.clear(book, batch(book, event).map(({ cell }) => cell));
+          return cells.clearOutputs(book, event);
+        case 'copy': case 'look': return cells[event.op](book, event);
         case 'saveAs':
           return dispatch(save(book, event).catch(error => notify(book, 'failed', { message: error.message })));
         case 'save':
@@ -968,6 +991,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
           book.cellRevision++;
           executionMenusChanged();
           executions.set(handle, { book, cell });
+          variables.started(book);
           notify(book, 'output', { handle: cellHandle, ...cellPreview(book, cell, undefined, false), running: true, dirty: false });
         },
         $updateExecution(handle, { value }) {
@@ -981,6 +1005,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
           execution.cell.running = false;
           execution.book.cellRevision++;
           executionUpdate(execution, [value]);
+          variables.ended(execution.book);
+          dispatch(values.ended(execution.book, execution.cell));
         },
       },
     },

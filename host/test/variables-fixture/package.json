@@ -1,0 +1,18 @@
+{
+  "name": "variables-fixture",
+  "publisher": "gpui",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./index.cjs",
+  "activationEvents": ["*"],
+  "enabledApiProposals": ["notebookVariableProvider", "notebookReplDocument"],
+  "contributes": {
+    "commands": [
+      { "command": "test.names", "title": "Test Variables" },
+      { "command": "test.showRows", "title": "Show Rows" }
+    ],
+    "menus": {
+      "notebook/variables/context": [{ "command": "test.showRows", "when": "variableType == list && variableExtensionId == gpui.variables-fixture" }]
+    }
+  }
+}
