@@ -14,9 +14,9 @@ A walkthrough shows step by step what there is. Click one on the start page, or 
 
 Click a step, or press ↑ and ↓, to open it. Its buttons do what the step is about. Beside it are the commands with their keys, as they are now. Click one to run it.
 
-A step gets a check mark when you did what it is about, or when you saw it if there is nothing to do. Click the check mark to set it or take it away. **Mark Done** finishes all steps, and **Next Section** goes to the next walkthrough that is not finished. Escape goes back to the start page, and once more closes the tab.
+A step gets a check mark when you did what it is about, or when you saw it if there is nothing to do. Click the check mark or press Space to set it or take it away. **Mark Done** finishes all steps, and **Next Section** goes to the next walkthrough that is not finished. Escape goes back to the start page, and once more closes the tab. **Alt+F2** shows the steps as [texts to read line by line](accessibility.md#read-something-line-by-line).
 
-The start page shows five walkthroughs, and **More…** shows the others. The bar tells how much you have finished. Point at a walkthrough and click the cross to hide it. **Developer: Reset Welcome Page Walkthrough Progress** takes all check marks away and shows hidden ones again.
+The start page shows five walkthroughs, and **More…** shows the others. The bar tells how much you have finished. Point at a walkthrough and click the cross to hide it, or go to the cross with Tab. **Developer: Reset Welcome Page Walkthrough Progress** takes all check marks away and shows hidden ones again.
 
 If you open a folder from a walkthrough, it goes on in the window with that folder.
 

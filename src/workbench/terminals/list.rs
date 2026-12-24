@@ -147,6 +147,7 @@ fn button(name: &'static str, tip: &'static str, id: Id, colors: Palette) -> Sta
         .items_center()
         .justify_center()
         .rounded(px(3.))
+        .named(Role::Button, tip)
         .hover(|s| s.hovered(colors))
         .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
         .tooltip_show_delay(crate::workbench::view::tip_delay::delay())

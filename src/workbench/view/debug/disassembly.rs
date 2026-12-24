@@ -132,8 +132,11 @@ impl Workbench {
         };
         let text = text.unwrap_or_default().replace('\t', "    ");
         let path = item.path.clone();
+        let text = format!("{line}: {text}");
         div()
             .id(("disassembly-source", index))
+            .role(Role::ListItem)
+            .says(text.clone())
             .h(px(look.height))
             .w_full()
             .flex()
@@ -144,7 +147,7 @@ impl Workbench {
             .font(look.font.clone())
             .text_size(px(look.size))
             .text_color(rgb(colors.dim))
-            .child(format!("  {line}: {text}"))
+            .child(format!("  {text}"))
             .when_some(path, |s, path| {
                 s.on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
                     if event.click_count() > 1 {
@@ -204,8 +207,20 @@ impl Workbench {
             None => "Add Breakpoint",
         };
         let (menu, select) = (key.clone(), key);
+        let bytes = item.bytes.as_deref().map(|bytes| format!("Bytes: {bytes}"));
+        let spoken = roles::words([
+            &*format!("Address: {}", item.address),
+            &*bytes.unwrap_or_default(),
+            &*format!("Instruction: {}", item.text),
+            if is_top { "current instruction" } else { "" },
+            if point.is_some() { "breakpoint" } else { "" },
+        ]);
         row()
             .id(("disassembly-row", address))
+            .role(Role::ListItem)
+            .says(spoken)
+            .aria_selected(is_selected)
+            .follows(is_selected, self)
             .group("disassembly-row")
             .h(px(look.height))
             .w_full()
@@ -216,6 +231,7 @@ impl Workbench {
             .child(
                 row()
                     .id("disassembly-breakpoint")
+                    .named(Role::Button, title)
                     .relative()
                     .w(px(26.))
                     .h_full()

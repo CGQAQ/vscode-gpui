@@ -10,7 +10,37 @@ use std::ops::Range;
 /// How wide the letters of the editor are, for its size.
 const LETTER: f32 = 0.6;
 
+/// "48, H" for the byte 0x48
+fn byte_words(byte: Option<u8>) -> String {
+    match byte {
+        Some(number) => match letter(byte) {
+            '.' if number != b'.' => format!("{number:02x}"),
+            letter => format!("{number:02x}, {letter}"),
+        },
+        None => "unreadable".into(),
+    }
+}
+
 impl Workbench {
+    /// The byte with the cursor. The view keeps the keyboard.
+    pub(in crate::workbench::view) fn memory_byte(&self) -> Option<roles::Current> {
+        let state = &self.debug.memory;
+        let at = state.head();
+        let byte = state.bytes.get(at)?;
+        let more = match state.selected().len() {
+            0 | 1 => String::new(),
+            count => format!("{count} bytes selected"),
+        };
+        let place = format!("{:#x}", state.place(at));
+        Some(roles::Current {
+            role: Role::Cell,
+            name: roles::words([byte_words(*byte), place, more]),
+            index: at,
+            depth: 0,
+            open: None,
+        })
+    }
+
     pub(in crate::workbench::view) fn memory_view(
         &self,
         page: &Tool,
@@ -153,6 +183,14 @@ impl Workbench {
                     },
                     at,
                 ))
+                .named(
+                    Role::Cell,
+                    if in_text {
+                        text.clone()
+                    } else {
+                        byte_words(byte)
+                    },
+                )
                 .w(px(letter_width * if in_text { 1. } else { 3. }))
                 .h_full()
                 .flex()
@@ -169,6 +207,7 @@ impl Workbench {
         };
         let mut row = row()
             .id(("memory-row", line))
+            .named(Role::Row, format!("{:#010x}", state.place(first)))
             .h(px(metrics.height))
             .w_full()
             .px(px(14.))

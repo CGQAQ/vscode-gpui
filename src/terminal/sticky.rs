@@ -169,6 +169,8 @@ impl Terminal {
         let shadow = ink("scrollbar.shadow", 0x000000ff, 0xddddddff);
         div()
             .id("terminal-sticky-scroll")
+            .role(gpui::Role::Button)
+            .aria_label(crate::workbench::locale::translated("Navigate to Command"))
             .absolute()
             .left_0()
             .right(px(ruler::WIDTH))

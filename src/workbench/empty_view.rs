@@ -24,12 +24,29 @@ pub struct Line {
     pub nodes: Vec<Node>,
 }
 
+impl Line {
+    /// Without icons and links.
+    pub fn text(&self) -> String {
+        self.nodes.iter().map(Node::text).collect()
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct Node {
     pub parts: Vec<StatusPart>,
     pub href: Option<String>,
     pub title: Option<String>,
     pub look: Option<Look>,
+}
+
+impl Node {
+    pub fn text(&self) -> String {
+        let texts = self.parts.iter().filter_map(|part| match part {
+            StatusPart::Text { text } => Some(&**text),
+            StatusPart::Icon { .. } => None,
+        });
+        texts.collect()
+    }
 }
 
 /// How a walkthrough shows a part of its text.

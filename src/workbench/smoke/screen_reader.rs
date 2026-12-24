@@ -3,6 +3,8 @@
 use super::*;
 use gpui::AsyncApp;
 
+#[path = "reader_pages.rs"]
+mod pages;
 #[path = "reader_views.rs"]
 mod views;
 
@@ -12,7 +14,9 @@ pub(super) fn launch(root: &Path) -> Launch {
     fs::write(base.join("app/inner.steps"), "inner\n").unwrap();
     fs::write(base.join("main.steps"), "start\nbad\nodd\n").unwrap();
     fs::write(base.join("other.steps"), "other start\n").unwrap();
-    fs::write(base.join("zoo.cells"), "").unwrap();
+    // An empty file would be compared as a notebook without cells.
+    fs::write(base.join("zoo.cells"), "birds").unwrap();
+    fs::write(base.join("zoo.new.cells"), "birds").unwrap();
     views::files(root, &base);
     let extension = root.with_file_name("reader-extension");
     fs::create_dir(&extension).unwrap();
@@ -105,7 +109,7 @@ exports.activate = context => {
 }
 
 /// Ask for the tree as a screen reader does, and wait until it is there.
-async fn ask_for_tree(
+pub(super) async fn ask_for_tree(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
     draw: &impl Fn(&mut AsyncApp, &str),
@@ -124,6 +128,31 @@ async fn ask_for_tree(
         }
     }
     false
+}
+
+/// Everything that can be clicked needs a name. While a program reads the
+/// window, each workflow comes here with each frame.
+pub(super) fn check_names(w: &Window) {
+    if !w.is_a11y_active() {
+        return;
+    }
+    let tree = Tree(serde_json::from_str(&w.debug_a11y_tree_json().unwrap()).unwrap());
+    for node in tree.0["nodes"].as_object().unwrap().values() {
+        let aria = &node["aria"];
+        let actions = aria["on_action"].as_array();
+        let clicks = actions.is_some_and(|all| all.iter().any(|action| action == "Click"));
+        let named = ["label", "value"].iter().any(|key| {
+            let text = aria[*key].as_str();
+            text.is_some_and(|text| !text.trim().is_empty())
+        });
+        assert!(
+            !clicks || named,
+            "{} {} at {} has no name",
+            aria["role"],
+            node["element_id"],
+            node["source_location"]
+        );
+    }
 }
 
 /// Lets a program read the window, and returns what it finds. From now on the
@@ -393,7 +422,7 @@ pub(super) async fn exercise(
         let app = found.cursor().unwrap();
         assert_eq!(app["expanded"], true);
         assert_eq!(app["position_in_set"], 0);
-        assert_eq!(found.find("Tree", "Files Explorer")["size_of_set"], 12);
+        assert_eq!(found.find("Tree", "Files Explorer")["size_of_set"], 13);
         press(cx, &["down"]);
         row(cx, "Files Explorer", "inner.steps");
         press(cx, &["down", "down", "down", "down"]);
@@ -522,6 +551,7 @@ pub(super) async fn exercise(
         command(cx, "workbench.action.focusStatusBar");
         assert_eq!(tree(cx).row().0, "Status Bar");
         views::exercise(view, cx, &base, &draw, &key, &tree).await;
+        pages::exercise(view, cx, &base, &draw, &key, &tree).await;
     }
 
     // Views without the keyboard fade.

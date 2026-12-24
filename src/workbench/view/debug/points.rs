@@ -324,6 +324,7 @@ impl Workbench {
             .child(
                 div()
                     .id("switch-file")
+                    .ticked(Role::CheckBox, name(path), state == Some(true))
                     .w(px(18.))
                     .text_center()
                     .child(mark)

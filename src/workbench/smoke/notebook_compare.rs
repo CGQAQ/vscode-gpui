@@ -162,6 +162,8 @@ pub(super) async fn exercise(
     assert_eq!(sketch(cx), closed);
     draw(cx, "notebook-compare");
     draw(cx, "notebook-compare");
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    found.find("Button", "Show Unchanged Cells");
     view.read_with(cx, |app, cx| {
         // Names and texts in JSON have their own colors.
         let colors = app.compared_colors(1, cx);

@@ -956,6 +956,7 @@ impl Workbench {
         };
         row()
             .id(("exception-filter", index))
+            .ticked(Role::CheckBox, point.label.clone(), point.enabled)
             .w_full()
             .flex_shrink_0()
             .min_h(px(23.))
@@ -1031,6 +1032,7 @@ impl Workbench {
         let remove = FunctionEdit::at(&point.id, FunctionField::Remove);
         row()
             .id(("function-breakpoint", index))
+            .named(Role::Button, point.function_name.clone())
             .w_full()
             .flex_shrink_0()
             .min_h(px(23.))

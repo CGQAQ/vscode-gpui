@@ -2705,6 +2705,7 @@ async fn exercise(
         handle
             .update(cx, |_, window, cx| {
                 window.draw(cx).clear(cx);
+                screen_reader_probe::check_names(window);
                 if !snapshot.is_empty() {
                     window
                         .render_to_image()
@@ -2838,6 +2839,9 @@ async fn exercise(
             .unwrap();
     };
     draw(cx, "");
+    if std::env::var_os("CODE_GPUI_SMOKE_READER").is_some() {
+        screen_reader_probe::ask_for_tree(&view, cx, &draw).await;
+    }
     #[cfg(any(target_os = "macos", target_os = "linux", windows))]
     if std::env::var_os("CODE_GPUI_ROUTING_PROBE").is_some() {
         routing::probe::exercise(&view, &root, &file, cx).await;

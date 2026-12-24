@@ -256,6 +256,44 @@ impl Guide {
     }
 }
 
+impl Guide {
+    fn introduction(&self) -> String {
+        let lines = self.description.iter().map(Line::text);
+        let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+        let title = format!("Title: {}", self.title);
+        match lines.is_empty() {
+            true => title,
+            false => format!("{title}\nDescription: {}", lines.join("\n")),
+        }
+    }
+}
+
+impl Step {
+    /// All that the page says about the step.
+    fn words(&self, keys: &dyn Fn(&str) -> String) -> String {
+        let mut lines = vec![self.title.clone()];
+        lines.extend(self.lines.iter().map(Line::text));
+        match &self.media {
+            Some(Media::Keys(commands)) => {
+                let commands = commands.iter().map(|(id, text)| (text, keys(id)));
+                lines.extend(commands.map(|(text, key)| match key.is_empty() {
+                    true => format!("- {text}"),
+                    false => format!("- {text}: {key}"),
+                }));
+            }
+            Some(Media::Image { alt, .. } | Media::Svg { alt, .. }) => {
+                lines.extend(alt.as_ref().map(|alt| format!("Image: {alt}")));
+            }
+            Some(Media::Video { alt, .. }) => {
+                lines.extend(alt.as_ref().map(|alt| format!("Video: {alt}")));
+            }
+            Some(Media::Markdown { .. }) | None => {}
+        }
+        lines.retain(|line| !line.trim().is_empty());
+        lines.join("\n")
+    }
+}
+
 pub(super) fn first_line(lines: &[Line]) -> String {
     let nodes = lines.first().into_iter().flat_map(|line| &line.nodes);
     let parts = nodes.flat_map(|node| &node.parts);
@@ -514,6 +552,52 @@ impl Workbench {
 
     pub(super) fn finish_step(&mut self, id: &str, done: bool, cx: &mut Context<Self>) {
         self.remember_guides(|memory| memory.set_done(id, done), cx);
+        if done {
+            self.say_completed(&[id.to_owned()], cx);
+        }
+    }
+
+    pub(super) fn switch_step(&mut self, id: &str, cx: &mut Context<Self>) {
+        let steps = self.guides.current().into_iter();
+        let step = steps
+            .flat_map(|guide| &guide.steps)
+            .find(|step| step.id == id);
+        if let Some(done) = step.map(|step| self.guides.is_done(step)) {
+            self.finish_step(id, !done, cx);
+        }
+    }
+
+    /// The steps of the open walkthrough as texts, and which one is chosen.
+    pub(super) fn guide_texts(&self, cx: &App) -> Option<(Vec<(String, String)>, usize)> {
+        let guide = self.guides.current()?;
+        let steps: Vec<_> = guide.shown(self.has_folder()).collect();
+        let chosen = &self.tool_page(Kind::Welcome)?.selected;
+        let at = steps.iter().position(|step| step.id == *chosen);
+        let at = at.unwrap_or(0);
+        let keys = |id: &str| self.command_keys(id, cx);
+        let texts = steps.iter().enumerate().map(|(ix, step)| {
+            let about = (ix == at).then(|| guide.introduction());
+            let text = [about, Some(step.words(&keys))].into_iter().flatten();
+            let text: Vec<_> = text.collect();
+            let title = format!("Walkthrough: {}", guide.title);
+            (title, text.join("\n"))
+        });
+        let texts: Vec<_> = texts.collect();
+        (!texts.is_empty()).then_some((texts, at))
+    }
+
+    /// A check mark appears on the page. Not everybody sees it.
+    fn say_completed(&mut self, ids: &[String], cx: &mut Context<Self>) {
+        let guide = self.guides.current();
+        let guide = guide.filter(|_| self.tool_shown(Kind::Welcome));
+        let steps = guide.into_iter().flat_map(|guide| &guide.steps);
+        let steps = steps.filter(|step| ids.contains(&step.id));
+        let texts: Vec<_> = steps
+            .map(|step| format!("Step {} completed", locale::say(&step.title)))
+            .collect();
+        for text in texts {
+            self.announce(locale::phrase(&text).into_owned(), cx);
+        }
     }
 
     /// Something happened that may complete steps.
@@ -524,6 +608,7 @@ impl Workbench {
                 |memory| steps.iter().for_each(|step| memory.set_done(step, true)),
                 cx,
             );
+            self.say_completed(&steps, cx);
         }
     }
 
@@ -720,6 +805,40 @@ mod tests {
         assert_eq!(ids(guides.list()), ["d.e#f", "a.b#c", "Setup"]);
         guides.memory.opened(&new.id, new.outline(), 1);
         assert!(guides.memory.recency("a.b#c", now()) > 0.9);
+    }
+
+    #[test]
+    fn a_step_can_be_read_as_a_text() {
+        let line = |text: &str, href: Option<&str>| Line {
+            button: href.is_some(),
+            nodes: vec![empty_view::Node {
+                parts: vec![host::StatusPart::Text { text: text.into() }],
+                href: href.map(str::to_owned),
+                ..Default::default()
+            }],
+        };
+        let mut step = Step {
+            title: "Colors".into(),
+            lines: vec![line("Choose them.", None), line("Open", Some("command:a"))],
+            media: Some(Media::Keys(&[("a", "The list"), ("b", "Without a key")])),
+            ..Default::default()
+        };
+        let keys = |id: &str| (if id == "a" { "Ctrl+A" } else { "" }).to_owned();
+        let expected = "Colors\nChoose them.\nOpen\n- The list: Ctrl+A\n- Without a key";
+        assert_eq!(step.words(&keys), expected);
+        step.media = Some(Media::Image {
+            files: None,
+            alt: Some("A window".into()),
+        });
+        assert!(step.words(&keys).ends_with("Open\nImage: A window"));
+        let mut guide = guide("a", false);
+        guide.title = "Setup".into();
+        assert_eq!(guide.introduction(), "Title: Setup");
+        guide.description = vec![line("Two words.", None)];
+        assert_eq!(
+            guide.introduction(),
+            "Title: Setup\nDescription: Two words."
+        );
     }
 
     #[test]

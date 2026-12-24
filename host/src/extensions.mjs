@@ -788,7 +788,7 @@ export async function setup(workspace, roots, report) {
     defaults['accessibility.signalOptions.experimental.delays.' + name] = { sound, announcement: 3000 };
   }
   defaults['editor.accessibilitySupport'] = 'auto';
-  for (const name of ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'notebook', 'replEditor',
+  for (const name of ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'walkthrough', 'notebook', 'replEditor',
     'hover', 'notification', 'comments', 'debug', 'sourceControl', 'find', 'emptyEditorHint']) {
     defaults['accessibility.verbosity.' + name] = true;
   }

@@ -3,10 +3,13 @@
 use super::*;
 use crate::{
     theme::{self, Marks as _, Palette},
-    workbench::view::tool_button,
+    workbench::view::{
+        roles::{self, Spoken as _},
+        tool_button,
+    },
 };
 use commands as ids;
-use gpui::{AnyElement, Div, Rgba, Stateful, div, px, rgb, rgba, svg};
+use gpui::{AnyElement, Div, Rgba, Role, Stateful, div, px, rgb, rgba, svg};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use options::Options;
 use parts::{row, title};
@@ -335,6 +338,7 @@ impl Workbench {
             .child(
                 row()
                     .id("hidden-cells")
+                    .named(Role::Group, format!("{} hidden {unit}", run.len()))
                     .h(px(24.))
                     .px(px(4.))
                     .gap(px(6.))
@@ -576,7 +580,10 @@ impl Head {
         let head = row();
         #[cfg(feature = "smoke")]
         let head = head.relative().child(probe::mark(name, Some(&at)));
+        let spoken = roles::words([self.title, self.note.unwrap_or_default()]);
         head.id(name)
+            .named(Role::Button, spoken)
+            .aria_expanded(is_open)
             .h(px(HEADER))
             .px(px(4.))
             .gap(px(4.))

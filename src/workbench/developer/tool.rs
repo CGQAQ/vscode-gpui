@@ -298,8 +298,15 @@ impl Workbench {
             }
             Kind::Processes => self.process_key(row, key, w, cx),
             Kind::Trust => self.trusted_row_key(row, key, w, cx),
-            Kind::Disassembly | Kind::Memory => false,
-            Kind::Report | Kind::Welcome | Kind::Notes => false,
+            Kind::Welcome => {
+                // On a link of the page, the key belongs to the link.
+                let here = self.tool_page(kind).is_some_and(|p| p.focus.is_focused(w));
+                here && key.key == "space" && !key.modifiers.modified() && {
+                    self.switch_step(row, cx);
+                    true
+                }
+            }
+            Kind::Disassembly | Kind::Memory | Kind::Report | Kind::Notes => false,
         }
     }
 }

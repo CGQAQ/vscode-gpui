@@ -56,6 +56,7 @@ enum Topic {
     Search,
     Find,
     Shortcuts,
+    Walkthrough,
     Hover,
     Suggestion,
     Notification,
@@ -78,6 +79,7 @@ impl Topic {
             Self::Search => "Search",
             Self::Find => "Find",
             Self::Shortcuts => "Keyboard Shortcuts",
+            Self::Walkthrough => "Walkthrough",
             Self::Hover => "Hover",
             Self::Suggestion => "Inline Suggestion",
             Self::Notification => "Notification",
@@ -97,6 +99,7 @@ impl Topic {
             Self::Changes => "accessibility.verbosity.sourceControl",
             Self::Search | Self::Find => "accessibility.verbosity.find",
             Self::Shortcuts => "accessibility.verbosity.keybindingsEditor",
+            Self::Walkthrough => "accessibility.verbosity.walkthrough",
             Self::Hover => "accessibility.verbosity.hover",
             Self::Suggestion => "accessibility.verbosity.inlineCompletions",
             Self::Notification => "accessibility.verbosity.notification",
@@ -426,6 +429,11 @@ impl Workbench {
                 Some(focus) => w.focus(focus, cx),
                 None => self.focus_editor(w, cx),
             }
+            // The page goes on with the step that was read last.
+            let steps = (shown.topic == Topic::Walkthrough).then(|| self.guide_steps());
+            if let Some(step) = steps.and_then(|steps| steps.into_iter().nth(shown.page)) {
+                self.select_guide_step(&step, w, cx);
+            }
         }
         if suggested {
             match again {
@@ -515,6 +523,7 @@ impl Workbench {
             (Topic::Hover, _) => "hover",
             (Topic::Suggestion, _) => "inlineCompletions",
             (Topic::Notification, _) => "notification",
+            (Topic::Walkthrough, _) => "walkthrough",
             (Topic::Editor | Topic::View, _) => "editor",
         })
     }

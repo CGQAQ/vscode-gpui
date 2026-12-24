@@ -52,6 +52,9 @@ impl Workbench {
         let words = StyledText::new(line.text.clone()).with_highlights(places.map(|at| (at, mark)));
         let content = row()
             .id(("console-line", id))
+            .role(Role::ListItem)
+            .when(self.reading.asked(), |s| s.says(line.text.clone()))
+            .when_some(line.group, |s, open| s.aria_expanded(open))
             .relative()
             .w_full()
             .items_start()
@@ -270,6 +273,9 @@ impl Workbench {
                     let selected = ix == menu.selected;
                     row()
                         .id(("console-item", ix))
+                        .role(Role::ListBoxOption)
+                        .says(roles::words([&item.label, &item.detail]))
+                        .aria_selected(selected)
                         .w_full()
                         .h(px(23.))
                         .px(px(6.))

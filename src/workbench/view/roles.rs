@@ -2,7 +2,7 @@
 //! only if that has both an id and a role. A plain text has neither, but
 //! `gpui::text!` gives it both.
 use super::*;
-use crate::workbench::{reading, source_control::changes};
+use crate::workbench::{locale::say, reading, source_control::changes};
 use gpui::{
     Role,
     accesskit::{Node, NodeId},
@@ -29,12 +29,40 @@ pub(in crate::workbench) fn counted(count: usize, name: &str) -> String {
     }
 }
 
+/// A text of the app in its language. Others stay as they are.
+fn known(text: impl Into<SharedString>) -> SharedString {
+    let text = text.into();
+    match say(&text) {
+        same if same == text.as_ref() => text,
+        other => other.to_owned().into(),
+    }
+}
+
 /// A text that is read by itself. Only one of its kind can be in an element.
 pub(in crate::workbench) fn said(text: impl Into<SharedString>) -> Stateful<Div> {
-    let text = text.into();
+    let text = known(text);
     (div().id(text.clone()).role(Role::Paragraph))
         .aria_label(text.clone())
         .child(text)
+}
+
+/// The title of a part of a page. Screen readers can jump from one to the next.
+pub(in crate::workbench) fn title(text: impl Into<SharedString>) -> Stateful<Div> {
+    let text = known(text);
+    (div().id(text.clone()).role(Role::Heading))
+        .aria_label(text.clone())
+        .child(text)
+}
+
+/// Workflows stop here when the keyboard can reach something without a name.
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) fn check_name(id: &str, item: &Stateful<Div>) {
+    use gpui::Element as _;
+    let mut node = Node::new(Role::Unknown);
+    item.write_a11y_info(&mut node);
+    let name = node.label().unwrap_or_default().trim();
+    let named = item.a11y_role().is_some() && !name.is_empty();
+    assert!(named, "{id} has no role or no name for a screen reader");
 }
 
 /// The row with the cursor, if the list itself doesn't have the keyboard.
@@ -68,7 +96,11 @@ impl Current {
 }
 
 pub(in crate::workbench) trait Spoken: Sized {
+    /// What it is, and its name in the language of the app.
     fn named(self, role: Role, name: impl Into<SharedString>) -> Self;
+
+    /// Something that can be on or off.
+    fn ticked(self, role: Role, name: impl Into<SharedString>, on: bool) -> Self;
 
     /// A list with this many rows, all of which count, also those out of sight.
     fn rows(self, name: impl Into<SharedString>, count: usize) -> Self;
@@ -98,7 +130,11 @@ pub(in crate::workbench) trait Spoken: Sized {
 
 impl Spoken for Stateful<Div> {
     fn named(self, role: Role, name: impl Into<SharedString>) -> Self {
-        self.role(role).aria_label(name)
+        self.role(role).aria_label(known(name))
+    }
+
+    fn ticked(self, role: Role, name: impl Into<SharedString>, on: bool) -> Self {
+        self.named(role, name).aria_toggled(on.into())
     }
 
     fn rows(self, name: impl Into<SharedString>, count: usize) -> Self {
@@ -171,8 +207,9 @@ impl Workbench {
         if let Some(own) = own.filter(|name| !name.is_empty()) {
             return Some(own);
         }
-        if let Some(name) = self.merge_words(state) {
-            return Some(name);
+        let special = self.merge_words(state).or_else(|| self.piece_words(state));
+        if special.is_some() {
+            return special;
         }
         let shows = |tab: &Tab| tab.editor() == Some(state);
         // Others are parts of a view, like the text beside a list of places.

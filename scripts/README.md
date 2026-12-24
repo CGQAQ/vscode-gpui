@@ -68,7 +68,7 @@ $report = "target/desktop-windows-$(Get-Date -Format yyyyMMdd-HHmmss).json"
 node scripts/desktop-checks.mjs --report $report
 ```
 
-Keep the report with the tested release and review failed, skipped and unrun checks. To repeat just the window checks, use `node scripts/desktop-checks.mjs --probe ROUTING,WAIT,DETACH,DETACH_RESTORE --verbose`. Use the [Windows checklist](../ROADMAP.md#windows-verification) for the remaining manual checks. The release executable built above omits the desktop probes.
+Keep the report with the tested release and review failed, skipped and unrun checks. To repeat just the window checks, use `node scripts/desktop-checks.mjs --probe ROUTING,WAIT,DETACH,DETACH_RESTORE --verbose`. With `--reader`, every workflow also reads the window as a screen reader does and stops where something that can be clicked has no name. Use the [Windows checklist](../ROADMAP.md#windows-verification) for the remaining manual checks. The release executable built above omits the desktop probes.
 
 ## Tests of the extension API
 

@@ -42,7 +42,12 @@ fn milliseconds(micros: u64) -> String {
 }
 
 impl Workbench {
-    pub(super) fn tool_view(&self, page: &Tool, width: f32, cx: &mut Context<Self>) -> Div {
+    pub(super) fn tool_view(
+        &self,
+        page: &Tool,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         let view = match page.kind {
             Kind::Running => self.running_view(page, cx),
             Kind::Processes => self.processes_view(page, cx),
@@ -52,10 +57,14 @@ impl Workbench {
             Kind::Welcome => self.welcome_tab_view(page, width, cx),
             Kind::Notes => self.release_notes_view(cx),
             // The form gives the keyboard to its own fields.
-            Kind::Report => return self.report_view(cx),
+            Kind::Report => return self.report_view(cx).into_any_element(),
         };
-        // Without it the keys of the window would not work here.
-        view.track_focus(&page.focus)
+        // Without the focus the keys of the window would not work here.
+        view.id(("tool-page", page.kind as usize))
+            .named(Role::Group, page.title().to_owned())
+            .when(page.kind == Kind::Memory, |s| s.reads(self.memory_byte()))
+            .track_focus(&page.focus)
+            .into_any_element()
     }
 
     fn running_view(&self, page: &Tool, cx: &mut Context<Self>) -> Div {
@@ -217,6 +226,7 @@ impl Workbench {
                 .named(Role::ListItem, spoken)
                 .aria_position_in_set(ix)
                 .aria_selected(selected)
+                .follows(selected, self)
                 .w_full()
                 .h(px(ROW))
                 .px(px(22.))

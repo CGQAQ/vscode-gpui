@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     theme,
-    workbench::{age, icons::codicon},
+    workbench::{age, icons::codicon, locale::translated},
 };
 use gpui::{ClickEvent, Div, SharedString, Stateful, rgba};
 use gpui_kit::component::tooltip::Tooltip;
@@ -182,6 +182,8 @@ impl Terminal {
             let lamp = self
                 .icon(row, '\u{ea61}', rgba(color))
                 .id("terminal-fixes")
+                .role(gpui::Role::Button)
+                .aria_label(translated("Show Terminal Quick Fixes"))
                 .cursor_pointer()
                 .tooltip(|w, cx| Tooltip::new("Show Terminal Quick Fixes").build(w, cx))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -230,6 +232,12 @@ impl Terminal {
         }
         let line = command.prompt();
         let sign: Stateful<Div> = sign.id(("terminal-sign", line)).cursor_pointer();
+        let name = format!(
+            "{}, {}",
+            translated("Show Command Actions"),
+            about(&command, SystemTime::now())
+        );
+        let sign = sign.role(gpui::Role::Button).aria_label(name);
         sign.tooltip(move |w, cx| {
             let text = about(&command, SystemTime::now());
             let lines = ["Show Command Actions".into(), SharedString::from(text)];

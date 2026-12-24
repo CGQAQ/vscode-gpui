@@ -14,24 +14,26 @@ const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
 const usage = [
   'node scripts/desktop-checks.mjs [--binary FILE] [--area LIST | --probe LIST]',
-  '    [--jobs 1] [--timeout-ms 320000] [--report NEW.json] [--verbose] [--list]',
+  '    [--jobs 1] [--timeout-ms 320000] [--report NEW.json] [--reader] [--verbose] [--list]',
   'Build with cargo build --features smoke and build host/dist first.',
   'Use --binary to select a smoke build, including a staged bin/code-gpui.exe.',
   'Areas: ' + [...new Set(probes.map(p => p.area))].join(', '),
   'Use --list for a headless plan with all probe IDs. It never runs or credits a desktop check.',
   'Select comma-separated areas or exact IDs, for example --area git,editor or --probe GIT_MERGE.',
   '--jobs runs several workflows at a time, up to 16. One that fails then runs again by itself.',
+  '--reader reads the window as a screen reader does, and stops where a button has no name.',
   'JSON goes to stdout. Progress goes to stderr. --verbose also writes native output to stderr.',
 ].join('\n');
 
 export function parse(argv) {
   const result = {
     binary: resolve(root, process.env.CARGO_TARGET_DIR || 'target', 'debug', windows ? 'code-gpui.exe' : 'code-gpui'),
-    timeoutMs: 320000, jobs: 1, areas: [], ids: [], list: false, verbose: false
+    timeoutMs: 320000, jobs: 1, areas: [], ids: [], list: false, reader: false, verbose: false
   };
   for (let i = 0; i < argv.length; i++) {
     const flag = argv[i];
     if (flag === '--list') { result.list = true; continue; }
+    if (flag === '--reader') { result.reader = true; continue; }
     if (flag === '--verbose') { result.verbose = true; continue; }
     const arg = argv[++i];
     if (!arg || arg.startsWith('--')) throw new Error('Missing value or unsupported option ' + flag);
@@ -110,10 +112,11 @@ function terminate(child) {
   child.kill('SIGKILL');
 }
 
-export async function isolated(binary, args, { timeoutMs, signal, verbose, flag, vars }) {
+export async function isolated(binary, args, { timeoutMs, signal, verbose, flag, vars, reader }) {
   const dir = await mkdtemp(join(await realpath(tmpdir()), 'gpui-'));
   try {
     const env = { ...await environment(dir, flag), ...vars };
+    if (reader) env.CODE_GPUI_SMOKE_READER = '1';
     signal?.throwIfAborted();
     return await new Promise((resolveRun, reject) => {
       const child = spawn(binary, args, { env, cwd: dir, detached: !windows, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -269,7 +272,7 @@ async function run(options, signal) {
       await execute(checks, async row => {
         signal.throwIfAborted();
         console.error('Checking ' + row.id);
-        return isolated(binary, ['--smoke-test'], { ...config, flag: row.flag });
+        return isolated(binary, ['--smoke-test'], { ...config, flag: row.flag, reader: options.reader });
       }, (row, result) => {
         if (options.verbose && !alone) process.stderr.write(result.stdout + result.stderr);
         console.error(row.id + ' ' + row.status + (row.error ? ' (' + row.error + ')' : ''));

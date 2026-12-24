@@ -60,11 +60,19 @@ impl Workbench {
                 .when(name.is_some(), |s| {
                     s.child(dim().truncate().child(id.clone()))
                 });
+            let shown = name.as_deref().unwrap_or(&id);
+            let spoken = roles::words([shown, about.as_deref().unwrap_or_default(), label]);
             let button = row();
             #[cfg(feature = "smoke")]
             let button = measure_button(button, id.clone(), cx);
             button
                 .id(index)
+                .role(if available {
+                    Role::Link
+                } else {
+                    Role::Paragraph
+                })
+                .says(spoken)
                 .py(px(6.))
                 .pl(px(24. * depth as f32))
                 .gap(px(12.))

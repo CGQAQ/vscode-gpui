@@ -238,11 +238,13 @@ fn picker(
     glyph: &[u8],
     text: String,
     tip: String,
+    words: String,
     cx: &gpui::App,
 ) -> Stateful<Div> {
     let colors = theme::palette(cx);
     row()
         .id(id)
+        .named(Role::Button, words)
         .min_w(px(36.))
         .overflow_hidden()
         .h(px(20.))
@@ -416,7 +418,7 @@ impl Workbench {
             let glyph = self.product_icons.get("git-branch", icons::GIT_BRANCH);
             let id = ("graph-names", graph::NAMES);
             let words = roles::words(["History Item Reference Picker", &shown]);
-            tools.push(picker(id, glyph, shown, tip, cx).named(Role::Button, words));
+            tools.push(picker(id, glyph, shown, tip, words, cx));
             if state.has_head() {
                 tools.push(self.head_tool(
                     graph::CURRENT,
@@ -475,8 +477,8 @@ impl Workbench {
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
         let id = ("graph-repository", graph::REPOSITORY);
         let words = roles::words(["Repository", &repo.name]);
-        let picker = picker(id, glyph, repo.name.clone(), repo.name, cx);
-        Some(picker.named(Role::Button, words))
+        let name = repo.name.clone();
+        Some(picker(id, glyph, name, repo.name, words, cx))
     }
 
     /// To bring commits here, and to bring them to the remote.

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
-const hints = ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'notebook', 'hover',
+const hints = ['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'walkthrough', 'notebook', 'hover',
   'notification', 'comments', 'debug', 'sourceControl', 'find', 'emptyEditorHint'];
 const ids = [
   ...['', 'AcceptInlineCompletion', 'DisableHint', 'GoToSymbol', 'Next', 'Previous'].map(name => 'editor.action.accessibleView' + name),

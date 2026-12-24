@@ -37,19 +37,20 @@ impl Workbench {
                 row()
                     .gap(px(8.))
                     .child(self.reachable(format!("playground-to-{n}"), name, cx))
-                    .child(div().text_color(rgb(colors.dim)).child(section.about)),
+                    .child(roles::said(section.about).text_color(rgb(colors.dim))),
             );
         }
         let top = col()
             .gap(px(12.))
             .max_w(px(WIDEST))
-            .child(div().text_size(px(24.)).line_height(px(32.)).child(TITLE))
-            .child(
+            .child(roles::title(TITLE).text_size(px(24.)).line_height(px(32.)))
+            .child(roles::said(
                 "Try the editor here. Change the code as you like: nothing on this page is saved.",
-            )
+            ))
             .child(contents);
         let mut body = div()
             .id("playground")
+            .named(Role::Group, TITLE)
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&page.scroll)
@@ -94,7 +95,7 @@ impl Workbench {
             .pt(px(28.))
             .gap(px(8.))
             .max_w(px(WIDEST))
-            .child(div().text_size(px(18.)).child(section.title));
+            .child(roles::title(section.title).text_size(px(18.)));
         let paragraphs = words(section.text, |id| self.playground_key(id, cx));
         let glyphs = &self.empty_views.glyphs;
         for (index, line) in paragraphs.iter().enumerate() {

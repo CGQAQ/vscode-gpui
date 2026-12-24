@@ -137,6 +137,7 @@ impl Workbench {
                 s.child(
                     div()
                         .id(("check", row))
+                        .ticked(Role::CheckBox, item.label.clone(), checked)
                         .child(if checked { "☑" } else { "☐" })
                         .on_click(cx.listener(move |app, _, _, cx| {
                             cx.stop_propagation();

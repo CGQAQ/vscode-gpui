@@ -4,7 +4,10 @@ use crate::host::{
     Problem,
     review_comments::{Comment, Thread},
 };
-use crate::workbench::hovers::{Part as Piece, Says};
+use crate::workbench::{
+    developer::tool::Kind,
+    hovers::{Part as Piece, Says},
+};
 
 fn page(title: impl Into<String>, text: impl Into<String>) -> Page {
     Page {
@@ -113,6 +116,11 @@ impl Workbench {
             Some(Tab::Notebook(book)) if book.is_interactive() => Topic::Repl,
             Some(Tab::Notebook(_)) => Topic::Notebook,
             Some(Tab::Shortcuts(_)) => Topic::Shortcuts,
+            Some(Tab::Tool(page))
+                if page.kind == Kind::Welcome && self.guides.current().is_some() =>
+            {
+                Topic::Walkthrough
+            }
             _ => Topic::Editor,
         }
     }
@@ -175,6 +183,12 @@ impl Workbench {
             if !pages.is_empty() {
                 return Some(found(topic, pages, current));
             }
+        }
+        if topic == Topic::Walkthrough
+            && let Some((texts, current)) = self.guide_texts(cx)
+        {
+            let pages = texts.into_iter().map(|(title, text)| page(title, text));
+            return Some(found(topic, pages.collect(), current));
         }
         // Nothing here. Notifications that are gone can still be read.
         let pages = self.notice_pages();

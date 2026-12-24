@@ -62,6 +62,13 @@ fn distance(id: &str, font: f32, view: f32) -> f32 {
 }
 
 impl ProviderTab {
+    /// What the page says about one of its pieces of code.
+    fn piece_title(&self, editor: &Entity<EditorState>) -> Option<&'static str> {
+        let found = |n: &usize| self.piece(*n).is_some_and(|piece| piece.editor == *editor);
+        let n = (0..SECTIONS.len()).find(found)?;
+        Some(SECTIONS[n].title)
+    }
+
     /// The pieces of code that wait in this tab.
     pub(super) fn waiting(&self) -> impl Iterator<Item = &ProviderTab> {
         let page = self.page.iter();
@@ -99,6 +106,13 @@ impl Workbench {
             Tab::Virtual(doc) if doc.page.is_some() => Some(doc.as_mut()),
             _ => None,
         })
+    }
+
+    /// The name of an editor on the page for a screen reader.
+    pub(super) fn piece_words(&self, editor: &Entity<EditorState>) -> Option<String> {
+        let (_, doc, _) = self.playground()?;
+        let title = doc.piece_title(editor)?;
+        Some(format!("{TITLE}, {title}"))
     }
 
     /// Whether an editor has a piece of code. It is as high as its text.

@@ -18,6 +18,7 @@ impl Workbench {
             ),
         };
         let start_color = theme::named(cx, "debugIcon.startForeground", colors.sidebar);
+        let spoken = roles::words(["Debug Launch Configurations", &*name]);
         let start = tool_button("debug-launch", "Start Debugging", cx)
             .size(px(20.))
             .child(icon(RESUME, 14., start_color))
@@ -27,6 +28,7 @@ impl Workbench {
             }));
         let choice = row()
             .id("debug.chooseLaunch")
+            .named(Role::ComboBox, spoken)
             .min_w_0()
             .h(px(20.))
             .pl(px(3.))

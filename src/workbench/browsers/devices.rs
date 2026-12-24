@@ -1,13 +1,14 @@
 //! Pages as other devices show them: a size, a scale, touch and a name.
 use super::*;
-use crate::workbench::locale::NativeMenu;
+use crate::workbench::locale::{NativeMenu, phrase, say};
 use crate::{
     theme::Marks as _,
     webview::{Device, Screen},
     workbench::view::tool_button,
 };
 use gpui::{
-    Div, MouseButton, MouseDownEvent, StatefulInteractiveElement as _, canvas, div, px, rgb,
+    Div, MouseButton, MouseDownEvent, Stateful, StatefulInteractiveElement as _, canvas, div, px,
+    rgb,
 };
 use gpui_kit::component::input::Input;
 use std::cell::Cell;
@@ -467,23 +468,27 @@ impl Workbench {
             div()
                 .flex_shrink_0()
                 .text_color(rgb(colors.dim))
-                .child(text)
+                .child(say(text))
         };
-        let field = |state: &Entity<InputState>, width: f32| {
+        let field = |state: &Entity<InputState>, name: &'static str, width: f32| {
+            let field = Input::new(state).field(colors).h(px(24.));
             div()
                 .w(px(width))
                 .flex_shrink_0()
-                .child(Input::new(state).field(colors).h(px(24.)))
+                .child(field.aria_label(say(name)))
         };
         let group = || div().flex().items_center().gap(px(4.)).flex_shrink_0();
         let id = page.id.clone();
         let (chosen, auto) = (emulated.scale, emulated.scale.is_none());
+        let shown = phrase(&emulated.scale_text()).into_owned();
+        let spoken = format!("{}, {shown}", say("Zoom factor"));
         let fits = fitting(device, emulated.room.get());
-        let scale = tool_button("browser-scale", "Zoom Factor", cx)
+        let scale = tool_button("browser-scale", "Zoom factor", cx)
+            .aria_label(spoken)
             .w(px(96.))
             .px(px(6.))
             .justify_between()
-            .child(emulated.scale_text())
+            .child(shown)
             .child(self.drawn(("chevron-down", '\u{eab4}'), 14., colors.icon))
             .on_click(cx.listener(move |app, _, w, cx| {
                 if let Some(ix) = app.browser_index(&id)
@@ -500,6 +505,10 @@ impl Workbench {
                 }
                 menu.show(w.mouse_position(), w, cx);
             }));
+        let turned = |button: Stateful<Div>, on: bool| {
+            let button = button.aria_toggled(on.into());
+            button.when(on, |s| s.chosen(colors))
+        };
         let has_size = device.width.is_some() || device.height.is_some();
         let mut button =
             |id, title, picture, enabled| self.bar_button(page, id, title, picture, enabled, cx);
@@ -534,23 +543,23 @@ impl Workbench {
                 .child(
                     group()
                         .child(label("Dimensions:"))
-                        .child(field(&emulated.width, 60.))
+                        .child(field(&emulated.width, "Viewport width", 60.))
                         .child(swap)
-                        .child(field(&emulated.height, 60.)),
+                        .child(field(&emulated.height, "Viewport height", 60.)),
                 )
-                .child(
-                    group()
-                        .child(label("DPR:"))
-                        .child(field(&emulated.ratio, 52.)),
-                )
+                .child(group().child(label("DPR:")).child(field(
+                    &emulated.ratio,
+                    "Device pixel ratio",
+                    52.,
+                )))
                 .child(group().child(label("Scale:")).child(scale))
                 .child(div().flex_1())
                 .child(
                     group()
                         .gap(px(2.))
                         .child(presets)
-                        .child(agent.when(device.agent.is_some(), |s| s.chosen(colors)))
-                        .child(mobile.when(device.mobile, |s| s.chosen(colors)))
+                        .child(turned(agent, device.agent.is_some()))
+                        .child(turned(mobile, device.mobile))
                         .child(reset)
                         .child(close),
                 ),

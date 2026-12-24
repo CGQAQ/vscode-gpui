@@ -234,6 +234,13 @@ pub(super) async fn exercise(
         app.tabs.get(app.active),
         Some(Tab::Carousel(_))
     ));
+    wait_for!(|app: &Workbench, cx: &App| {
+        let Some(Tab::Carousel(page)) = app.tabs.get(app.active) else {
+            return false;
+        };
+        let viewer = page.carousel.read(cx).viewer();
+        viewer.is_some_and(|viewer| viewer.read(cx).shown().is_some())
+    });
     let found = show(cx, "reader-carousel");
     found.find("Image", "one.png, 40x30, Whole Image");
     found.find("ListBox", "Images");

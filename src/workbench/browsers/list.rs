@@ -1,8 +1,8 @@
 //! The lists of open browser tabs and of the pages that were open.
 use super::*;
 use crate::webview::{Right, origin};
-use crate::workbench::view::{icon, tool_button};
-use gpui::{Div, div, img, px, rgb};
+use crate::workbench::view::{icon, roles::Spoken as _, tool_button};
+use gpui::{Div, Role, div, img, px, rgb};
 use suggest::Icon;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -516,6 +516,7 @@ impl Workbench {
             };
             let save = div()
                 .id("save-permissions")
+                .named(Role::Button, text.clone())
                 .px(px(9.))
                 .py(px(2.))
                 .rounded(px(3.))

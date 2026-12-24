@@ -1714,7 +1714,7 @@ impl Workbench {
         let mut start = col()
             .gap(px(5.))
             .w(px(260.))
-            .child(div().text_size(px(18.)).mb(px(8.)).child(say("Start")));
+            .child(roles::title("Start").text_size(px(18.)).mb(px(8.)));
         for (id, symbol, text) in [
             (
                 new_file::LIST,
@@ -1748,17 +1748,16 @@ impl Workbench {
                 "Extensions…",
             ),
         ] {
-            start = start.child(
-                row()
-                    .id(id)
-                    .gap(px(8.))
-                    .text_color(rgb(colors.link))
-                    .cursor_pointer()
-                    .link(text, cx)
-                    .child(icon(symbol, 17., colors.link))
-                    .child(say(text))
-                    .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
-            );
+            let line = row()
+                .id(id)
+                .gap(px(8.))
+                .text_color(rgb(colors.link))
+                .cursor_pointer()
+                .link(text, cx)
+                .child(icon(symbol, 17., colors.link))
+                .child(say(text))
+                .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)));
+            start = start.child(self.reachable(format!("start-{id}"), line, cx));
         }
         if let Some(recent) = cx.try_global::<recent::List>() {
             let current = recent::Entry::project(&self.workspace.project);
@@ -1771,45 +1770,43 @@ impl Workbench {
                 .collect::<Vec<_>>();
             if !entries.is_empty() {
                 start = start.child(
-                    div()
+                    roles::title("Recent")
                         .mt(px(17.))
                         .mb(px(3.))
-                        .text_size(px(18.))
-                        .child(say("Recent")),
+                        .text_size(px(18.)),
                 );
             }
             for (i, entry) in entries.into_iter().enumerate() {
                 let tip = entry.detail();
-                start = start.child(
-                    row()
-                        .id(("recent", i))
-                        .gap(px(8.))
-                        .cursor_pointer()
-                        .text_color(rgb(colors.link))
-                        .link(entry.label(), cx)
-                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                        .tooltip_show_delay(tip_delay::delay())
-                        .child(div().truncate().max_w(px(156.)).child(entry.label()))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .truncate()
-                                .text_size(px(12.))
-                                .text_color(rgb(colors.dim))
-                                .child(entry.parent()),
-                        )
-                        .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                            let place = windows::place(event.modifiers(), cx);
-                            app.open_recent(entry.clone(), place, w, cx)
-                        })),
-                );
+                let line = row()
+                    .id(("recent", i))
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .text_color(rgb(colors.link))
+                    .link(roles::words([entry.label(), entry.parent()]), cx)
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
+                    .child(div().truncate().max_w(px(156.)).child(entry.label()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(rgb(colors.dim))
+                            .child(entry.parent()),
+                    )
+                    .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                        let place = windows::place(event.modifiers(), cx);
+                        app.open_recent(entry.clone(), place, w, cx)
+                    }));
+                start = start.child(self.reachable(format!("start-recent-{i}"), line, cx));
             }
         }
         let mut shortcuts = col()
             .gap(px(13.))
             .flex_1()
-            .child(div().text_size(px(18.)).child(say("Keyboard Shortcuts")));
+            .child(roles::title("Keyboard Shortcuts").text_size(px(18.)));
         for (id, text, mac, windows) in [
             ("commands", "Show All Commands", "⇧ ⌘ P", "Ctrl Shift P"),
             ("quick", "Go to File", "⌘ P", "Ctrl P"),
@@ -1821,31 +1818,30 @@ impl Workbench {
             } else {
                 windows
             };
-            shortcuts = shortcuts.child(
-                row()
-                    .id(SharedString::from(format!("welcome-{id}")))
-                    .named(Role::Button, text)
-                    .gap(px(16.))
-                    .cursor_pointer()
-                    .hover(|s| s.text_color(rgb(colors.bright)))
-                    .child(div().truncate().child(say(text)))
-                    .child(spacer())
-                    .child(
-                        row()
-                            .gap(px(3.))
-                            .children(keys.split_whitespace().map(|key| {
-                                row()
-                                    .h(px(21.))
-                                    .min_w(px(21.))
-                                    .px(px(3.))
-                                    .justify_center()
-                                    .rounded(px(3.))
-                                    .key_cap(cx)
-                                    .child(key)
-                            })),
-                    )
-                    .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
-            );
+            let line = row()
+                .id(SharedString::from(format!("welcome-{id}")))
+                .named(Role::Button, roles::words([say(text), keys]))
+                .gap(px(16.))
+                .cursor_pointer()
+                .hover(|s| s.text_color(rgb(colors.bright)))
+                .child(div().truncate().child(say(text)))
+                .child(spacer())
+                .child(
+                    row()
+                        .gap(px(3.))
+                        .children(keys.split_whitespace().map(|key| {
+                            row()
+                                .h(px(21.))
+                                .min_w(px(21.))
+                                .px(px(3.))
+                                .justify_center()
+                                .rounded(px(3.))
+                                .key_cap(cx)
+                                .child(key)
+                        })),
+                )
+                .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)));
+            shortcuts = shortcuts.child(self.reachable(format!("start-key-{id}"), line, cx));
         }
         let guides = shown.page.then(|| self.guide_list(cx)).flatten();
         let others = col()
@@ -1884,14 +1880,15 @@ impl Workbench {
                         .pb(px(68.))
                         .when(shown.page, |s| {
                             s.child(
-                                div()
+                                roles::title("Code GPUI")
                                     .text_size(px(36.))
                                     .line_height(px(49.))
-                                    .font_weight(FontWeight::LIGHT)
-                                    .child("Code GPUI"),
+                                    .font_weight(FontWeight::LIGHT),
                             )
                             .child(
                                 div()
+                                    .id("start-project")
+                                    .named(Role::Paragraph, self.workspace.project.name())
                                     .text_size(px(22.))
                                     .line_height(px(32.))
                                     .text_color(rgb(colors.dim))

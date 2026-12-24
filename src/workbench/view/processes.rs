@@ -113,6 +113,7 @@ impl Workbench {
                 .named(Role::TreeItem, spoken)
                 .branch(item.depth, item.open)
                 .aria_selected(selected)
+                .follows(selected, self)
                 .cursor_pointer()
                 .when(selected, |s| s.chosen(colors))
                 .when(!selected, |s| s.hover(|s| s.hovered(colors)))

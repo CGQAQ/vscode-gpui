@@ -27,6 +27,7 @@ impl Workbench {
             true => (DROP, "Show drop options..."),
             false => (PASTE, "Show paste options..."),
         };
+        let title = say(title);
         let mut keys = paste_choices::keys(cx.platform_info().os).into_iter();
         let keys = keys.find_map(|(name, keys)| (name == id).then_some(keys));
         let key = self.list_key(id, keys.into_iter(), w, cx);
@@ -36,6 +37,7 @@ impl Workbench {
         let editor = choices.editor.clone();
         let element = row()
             .id("paste-choices")
+            .named(Role::Button, title.clone())
             .size_full()
             .justify_center()
             .occlude()

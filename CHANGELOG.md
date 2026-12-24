@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.560.0
+
+**Walkthroughs and the welcome page for a screen reader.** A walkthrough is a list of steps with their state, such as "Choose your colors: not completed", and its links, boxes and pictures have names. The text of the open step can be read line by line in the Accessible View, with Alt+F2. Closing it chooses the step that you read last. When a step is done, a screen reader says so. `accessibility.verbosity.walkthrough` turns off the hint about this.
+
+The cards, links and recent folders of the welcome page can be reached with Tab.
+
+The editor playground, comparisons of notebooks, the bar that shows a page as another device, the list of ways to paste, the memory and the instructions of the debugger, running extensions, the Process Explorer and the lines at the top of a file or a notebook have names for a screen reader.
+
+Suggestions of the debug console and of the address bar of a browser tab are said while you go through them.
+
+The names and more texts of these pages follow the display language.
+
 ## 0.559.0
 
 **Fold any lines.** Select some lines and press **Ctrl+K Ctrl+,** (macOS: **⌘K ⌘,**), and they fold into the first one. Such a part wins over the parts of the language that it overlaps. It moves with the text, and it is still there when you open the file again. **Ctrl+K Ctrl+.** (macOS: **⌘K ⌘.**) removes the one at the cursor, or all of them.

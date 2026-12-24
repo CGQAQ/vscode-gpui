@@ -304,6 +304,7 @@ impl Workbench {
                 s.child(
                     div()
                         .id("suggestion-more")
+                        .named(Role::Button, "Read More")
                         .absolute()
                         .right(px(10.))
                         .size(px(18.))

@@ -305,6 +305,7 @@ impl Workbench {
             tabs = tabs.child(
                 row()
                     .id(("modal-tab", ix))
+                    .tab(self.editor_words(group, ix), active)
                     .group("modal-tab")
                     .h(px(24.))
                     .pl(px(8.))

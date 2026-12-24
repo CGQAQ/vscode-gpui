@@ -293,7 +293,8 @@ impl Workbench {
             .hover(|s| s.hovered(colors));
         content(button)
             .when(!tip.is_empty(), |s| {
-                s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                s.named(Role::Button, tip.clone())
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                     .tooltip_show_delay(tip_delay::delay())
             })
             .when_some(command, |s, command| {

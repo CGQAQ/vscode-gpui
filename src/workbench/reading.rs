@@ -146,7 +146,8 @@ impl Workbench {
         }
         let Some(menu) = self.completion.menu() else {
             let Some(terminal) = self.focused_terminal(w, cx) else {
-                return self.compared_line(w, cx);
+                let below = self.console_choice().or_else(|| self.address_choice(w, cx));
+                return below.or_else(|| self.compared_line(w, cx));
             };
             let (row, index, count) = terminal.read(cx).spoken_suggestion()?;
             return Some(row_words(&[&row], index, count));
@@ -162,6 +163,14 @@ impl Workbench {
             detail,
         ];
         Some(row_words(&parts, index, self.completion.rows()))
+    }
+
+    /// What the field of the console suggests.
+    fn console_choice(&self) -> Option<String> {
+        let menu = self.repl.menu.as_ref()?;
+        let item = menu.items.get(menu.selected)?;
+        let parts = [&*item.label, &*item.detail];
+        Some(row_words(&parts, menu.selected, menu.items.len()))
     }
 
     /// The line at the cursor of a comparison, which isn't an editor.

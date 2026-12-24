@@ -319,6 +319,7 @@ impl Workbench {
                             |glyph, title: &'static str, on: bool, more: bool| {
                                 div()
                                     .id((title, index))
+                                    .named(Role::Button, title)
                                     .size(px(16.))
                                     .when(!on, |s| s.opacity(0.4))
                                     .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))

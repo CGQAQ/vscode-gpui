@@ -200,6 +200,13 @@ pub(super) async fn exercise(
     run(cx, "workbench.browser.scale50");
     assert_eq!(device(cx).scale, 0.5);
     draw(cx, "browser-device-half");
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    for name in ["Viewport width", "Viewport height", "Device pixel ratio"] {
+        found.find("TextInput", name);
+    }
+    found.find("Button", "Zoom factor, 50%");
+    assert_eq!(found.find("Button", "Mobile Emulation")["toggled"], "True");
+    assert_eq!(found.find("Button", "Set User Agent...")["toggled"], "True");
     let [wide, high, ratio] = view.read_with(cx, |app, _| page(app).device_fields().unwrap());
     write(cx, &wide, "600");
     write(cx, &ratio, "2");

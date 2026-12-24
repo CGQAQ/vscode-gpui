@@ -4,12 +4,14 @@ use super::*;
 use crate::workbench::{
     developer::tool::Tool,
     empty_view::{Line, Node},
+    locale::phrase,
     walkthroughs::{Files, Guide, Media, SHOWN, Step, art, first_line},
 };
 use gpui_kit::component::text::TextView;
 
 /// With less room, pictures and keys go below the steps.
 const WIDE: f32 = 760.;
+const STARTUP: &str = "Show welcome page on startup";
 
 /// Something that is not a button in a list, such as "More…".
 pub(super) fn link(
@@ -17,12 +19,32 @@ pub(super) fn link(
     text: &'static str,
     cx: &gpui::App,
 ) -> Stateful<Div> {
+    link_as(id, text, say(text), cx)
+}
+
+/// The same with an arrow or something else that needs no words.
+fn link_as(
+    id: impl Into<gpui::ElementId>,
+    name: &'static str,
+    shown: impl Into<SharedString>,
+    cx: &gpui::App,
+) -> Stateful<Div> {
     div()
         .id(id)
         .text_color(rgb(theme::palette(cx).link))
         .cursor_pointer()
-        .hover(|s| s.underline())
-        .child(text)
+        .link(name, cx)
+        .child(shown.into())
+}
+
+/// How far somebody is, in words.
+fn progress_words((steps, done): (usize, usize)) -> String {
+    let text = match done {
+        0 => return String::new(),
+        _ if done == steps => format!("All {steps} steps complete!"),
+        _ => format!("{done} of {steps} steps complete"),
+    };
+    phrase(&text).into_owned()
 }
 
 impl Workbench {
@@ -40,7 +62,7 @@ impl Workbench {
         let list = col()
             .gap(px(8.))
             .mb(px(24.))
-            .child(div().text_size(px(18.)).child("Walkthroughs"))
+            .child(roles::title("Walkthroughs").text_size(px(18.)))
             .children(rows)
             .when(more, |s| {
                 let more =
@@ -68,13 +90,14 @@ impl Workbench {
             .when(on, |s| s.child(icon(&icons::CHECK, 14., colors.text)));
         let line = row()
             .id("startup-page")
+            .ticked(Role::CheckBox, STARTUP, on)
             .mt(px(30.))
             .gap(px(8.))
             .self_center()
             .text_color(rgb(colors.dim))
             .cursor_pointer()
             .child(square)
-            .child("Show this page when a window starts")
+            .child(say(STARTUP))
             .on_click(cx.listener(|app, _, _, cx| app.toggle_start_page(cx)));
         self.reachable("startup-page", line, cx)
     }
@@ -107,20 +130,34 @@ impl Workbench {
                 .text_size(px(11.))
                 .bg(rgb(colors.badge))
                 .text_color(rgb(colors.badge_text))
-                .child(text)
+                .child(say(text))
         };
-        let news = self.guides.news(guide).map(|news| badge(news.label()));
+        let news = self.guides.news(guide).map(|news| news.label());
+        let recommended = guide.featured.then_some("Recommended");
         let text = first_line(&guide.description);
+        let title = say(&guide.title).to_owned();
+        let spoken = roles::words(
+            [&*title, &progress_words((steps, done))]
+                .into_iter()
+                .chain(news.into_iter().chain(recommended).map(say)),
+        );
         let hide = {
             let id = id.clone();
-            row()
+            let key = SharedString::from(format!("guide-hide-{id}"));
+            // Tab goes from the guide to it, so it shows as soon as the guide
+            // has the keyboard.
+            let guide = SharedString::from(format!("guide-{id}"));
+            let reached = self.reached(&key) || self.reached(&guide);
+            let hide = row()
                 .id("hide")
+                .named(Role::Button, "Hide")
                 .size(px(18.))
                 .flex_shrink_0()
                 .justify_center()
                 .rounded(px(3.))
-                .invisible()
-                .group_hover("guide", |s| s.visible())
+                .when(!reached, |s| {
+                    s.invisible().group_hover("guide", |s| s.visible())
+                })
                 .hover(|s| s.bg(rgb(colors.hover)))
                 .tooltip(|w, cx| Tooltip::new("Hide").build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())
@@ -132,19 +169,21 @@ impl Workbench {
                 .on_click(cx.listener(move |app, _, _, cx| {
                     cx.stop_propagation();
                     app.hide_guide(&id, cx);
-                }))
+                }));
+            self.reachable(key, hide, cx)
         };
         let name = row()
             .gap(px(8.))
             .child(self.guide_icon(guide, 18., cx))
-            .child(div().min_w_0().truncate().child(guide.title.clone()))
-            .children(news)
-            .when(guide.featured, |s| s.child(badge("Recommended")))
+            .child(div().min_w_0().truncate().child(title))
+            .children(news.into_iter().chain(recommended).map(badge))
             .child(spacer())
             .child(hide);
         let share = done as f32 / steps.max(1) as f32;
         let item = col()
             .id(("guide", ix))
+            .named(Role::Button, spoken)
+            .aria_description(text.clone())
             .group("guide")
             .relative()
             .w_full()
@@ -205,7 +244,8 @@ impl Workbench {
         let glyphs = &self.guides.glyphs;
         let steps: Vec<_> = guide.shown(self.has_folder()).collect();
         let chosen = steps.iter().find(|step| step.id == page.selected).copied();
-        let back = link("guide-back", "‹ Welcome", cx)
+        let shown = format!("‹ {}", say("Welcome"));
+        let back = link_as("guide-back", "Welcome", shown, cx)
             .on_click(cx.listener(|app, _, w, cx| app.show_guides(w, cx)));
         let mut left = col()
             .gap(px(10.))
@@ -217,11 +257,10 @@ impl Workbench {
                     .mt(px(8.))
                     .child(self.guide_icon(guide, 32., cx))
                     .child(
-                        div()
+                        roles::title(guide.title.clone())
                             .min_w_0()
                             .text_size(px(24.))
-                            .line_height(px(32.))
-                            .child(guide.title.clone()),
+                            .line_height(px(32.)),
                     ),
             );
         for (index, line) in guide.description.iter().enumerate() {
@@ -236,7 +275,8 @@ impl Workbench {
             .on_click(cx.listener(|app, _, w, cx| app.finish_guide(w, cx)));
         let next = self.next_guide().map(|guide| {
             let id = guide.id.clone();
-            let next = link("guide-next", "Next Section ›", cx)
+            let shown = format!("{} ›", say("Next Section"));
+            let next = link_as("guide-next", "Next Section", shown, cx)
                 .on_click(cx.listener(move |app, _, w, cx| app.show_guide(&id, w, cx)));
             self.reachable("guide-next", next, cx)
         });
@@ -277,8 +317,14 @@ impl Workbench {
         let colors = theme::palette(cx);
         let done = self.guides.is_done(step);
         let id = step.id.clone();
+        let name = say(&step.title).to_owned();
+        let state = match done {
+            true => format!("{name}: Completed"),
+            false => format!("{name}: Not completed"),
+        };
         let mark = row()
             .id("done")
+            .ticked(Role::CheckBox, phrase(&state).into_owned(), done)
             .size(px(18.))
             .flex_shrink_0()
             .justify_center()
@@ -310,10 +356,13 @@ impl Workbench {
             div()
                 .min_w_0()
                 .when(chosen, |s| s.font_weight(FontWeight::SEMIBOLD))
-                .child(step.title.clone()),
+                .child(name.clone()),
         );
         let mut item = col()
             .id(("guide-step", ix))
+            .named(Role::Button, name)
+            .aria_expanded(chosen)
+            .follows(chosen, self)
             .w_full()
             .gap(px(8.))
             .px(px(12.))
@@ -370,6 +419,7 @@ impl Workbench {
             .hover(|s| s.bg(rgb(colors.button_hover)));
         let glyphs = &self.guides.glyphs;
         let button = self.status_label(button, &node.parts, glyphs, colors.button_text);
+        let button = button.named(Role::Button, empty_view::node_words(node));
         let button = self.empty_view_link(button, node, true, cx);
         let button = self.reachable(format!("guide-{step}-{index}"), button, cx);
         let command = node
@@ -380,15 +430,15 @@ impl Workbench {
         let keys = command.map(|id| self.command_keys(id, cx));
         col().gap(px(5.)).items_start().child(button).children(
             keys.filter(|keys| !keys.is_empty()).map(|keys| {
-                div()
+                let tip = say("Tip: Use keyboard shortcut ");
+                roles::said(format!("{tip}{keys}"))
                     .text_size(px(12.))
                     .text_color(rgb(colors.dim))
-                    .child(format!("Tip: The keyboard shortcut is {keys}"))
             }),
         )
     }
 
-    pub(super) fn command_keys(&self, id: &str, cx: &gpui::App) -> String {
+    pub(in crate::workbench) fn command_keys(&self, id: &str, cx: &gpui::App) -> String {
         let id = menus::user::canonical(id);
         let own = COMMANDS.iter().find(|entry| entry.0 == id);
         self.palette_shortcut(id, own.map_or("", |entry| entry.2), cx)
@@ -404,28 +454,32 @@ impl Workbench {
             let text = alt.clone().filter(|text| !text.is_empty());
             div()
                 .text_color(rgb(colors.dim))
-                .children(text)
+                .children(text.map(roles::said))
                 .into_any_element()
         };
-        let picture = |path: PathBuf| {
-            gpui::img(path)
+        // What an extension says about its picture is for those who can't see it.
+        let picture = |source: gpui::ImageSource, alt: &Option<String>| {
+            let shown = gpui::img(source)
                 .w_full()
                 .max_h(px(600.))
-                .object_fit(gpui::ObjectFit::Contain)
+                .object_fit(gpui::ObjectFit::Contain);
+            let alt = alt.clone().filter(|text| !text.is_empty());
+            div()
+                .id("guide-picture")
+                .w_full()
+                .when_some(alt, |s, alt| s.named(Role::Image, alt))
+                .child(shown)
+                .into_any_element()
         };
         match media {
             Media::Keys(keys) => self.guide_keys(keys, cx).into_any_element(),
             Media::Image { files, alt } => match pick(files) {
-                Some(path) => picture(path).into_any_element(),
+                Some(path) => picture(path.into(), alt),
                 None => instead(alt),
             },
             Media::Svg { files, alt } => {
                 match pick(files).and_then(|path| self.guides.art.drawing(&path, cx)) {
-                    Some(art::Shown::Drawing(image)) => gpui::img(image)
-                        .w_full()
-                        .max_h(px(600.))
-                        .object_fit(gpui::ObjectFit::Contain)
-                        .into_any_element(),
+                    Some(art::Shown::Drawing(image)) => picture(image.into(), alt),
                     _ => instead(alt),
                 }
             }
@@ -442,6 +496,7 @@ impl Workbench {
                 let play = pick(files).map(|path| {
                     row()
                         .id("guide-video")
+                        .named(Role::Button, "Play Video")
                         .h(px(26.))
                         .px(px(12.))
                         .filled(colors)
@@ -456,8 +511,8 @@ impl Workbench {
                 col()
                     .gap(px(12.))
                     .items_start()
-                    .children(pick(poster).map(picture))
-                    .children(alt.clone())
+                    .children(pick(poster).map(|path| picture(path.into(), &None)))
+                    .children(alt.clone().map(roles::said))
                     .children(play)
                     .into_any_element()
             }
@@ -478,6 +533,7 @@ impl Workbench {
                 let label = self.command_keys(id, cx);
                 let line = row()
                     .id(("guide-key", ix))
+                    .named(Role::Button, roles::words([*text, &label]))
                     .w_full()
                     .gap(px(16.))
                     .px(px(14.))

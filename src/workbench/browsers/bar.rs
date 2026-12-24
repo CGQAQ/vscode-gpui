@@ -2,11 +2,12 @@
 //! shows.
 use super::*;
 use crate::workbench::locale::NativeMenu;
+use crate::workbench::view::roles::{self, Spoken as _};
 use crate::{
     theme::Marks as _,
     workbench::view::{icon, tool_button, webview_cutout, with_keys},
 };
-use gpui::{Div, Stateful, StatefulInteractiveElement as _, deferred, div, img, px, rgb};
+use gpui::{Div, Role, Stateful, StatefulInteractiveElement as _, deferred, div, img, px, rgb};
 use gpui_kit::component::input::{Escape, Input, MoveDown, MoveUp};
 use suggest::{Icon, Row};
 
@@ -185,6 +186,9 @@ impl Workbench {
         let (id, act) = (id.to_owned(), item.act.clone());
         row()
             .id(("suggestion", ix))
+            .role(Role::ListBoxOption)
+            .says(roles::words([&item.title, &item.detail]))
+            .aria_selected(active)
             .group("suggestion")
             .h(px(24.))
             .px(px(7.))
@@ -234,6 +238,8 @@ impl Workbench {
         }
         let shown = col()
             .id("suggestions")
+            .named(Role::ListBox, "Suggestions")
+            .aria_size_of_set(list.rows.len())
             .absolute()
             .top(px(30.))
             .left_0()

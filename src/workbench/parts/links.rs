@@ -89,7 +89,10 @@ impl Workbench {
         item: Stateful<Div>,
         cx: &App,
     ) -> Stateful<Div> {
-        let focus = self.parts.links.focus(id.into(), cx);
+        let id = id.into();
+        #[cfg(feature = "smoke")]
+        view::roles::check_name(&id, &item);
+        let focus = self.parts.links.focus(id, cx);
         let shown = self.parts.links.at.as_ref() == Some(&focus);
         item.track_focus(&focus).when(shown, |item| {
             let color = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);

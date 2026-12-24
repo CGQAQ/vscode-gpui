@@ -67,6 +67,13 @@ pub(super) async fn exercise(
     paste(cx);
     wait_for!(|app: &Workbench, cx: &App| text(app) == "automatic auto" && shown(app, cx));
     draw(cx, "paste-choices");
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    let key_name = if cfg!(target_os = "macos") {
+        "⌘."
+    } else {
+        "Ctrl+."
+    };
+    found.find("Button", &format!("Show paste options... ({key_name})"));
     key(cx, "cmd-.");
     wait_for!(listed);
     view.read_with(cx, |app, _| {

@@ -10,9 +10,9 @@ On Windows, Code GPUI notices when a screen reader runs. On macOS and Linux it n
 
 While the window serves a screen reader, the status bar shows **Screen Reader Optimized**. Click it to switch this off.
 
-A screen reader finds names for the tabs, the side bars, the panel, the menus, the status bar and its items, buttons, links, notifications, pictures and terminals. In lists it reads the row at the cursor, with its place, its level and whether it is open: in the menus at the top, in the views of the side bars and the panel, in views of extensions, in the list of terminals, in the notification center, in settings and keyboard shortcuts, in breadcrumbs and in the places of a peek. In a notebook it reads the chosen cell with its first line. A tab also says that the file is modified, pinned or a preview, and in which group it is.
+A screen reader finds names for the tabs, the side bars, the panel, the menus, the status bar and its items, buttons, links, notifications, pictures and terminals. In lists it reads the row at the cursor, with its place, its level and whether it is open: in the menus at the top, in the views of the side bars and the panel, in views of extensions, in the list of terminals, in the notification center, in settings and keyboard shortcuts, in breadcrumbs, in the places of a peek, in the steps of a [walkthrough](welcome.md), and in the processes, instructions and bytes of the [debugger](debugging.md) and of the Process Explorer. In a notebook it reads the chosen cell with its first line. A tab also says that the file is modified, pinned or a preview, and in which group it is.
 
-Some lists leave the keyboard in a text: the Command Palette and other lists of choices, and suggestions, also those of a terminal. There the window itself says the chosen row, such as `walk, function, 1 of 2`. It does the same for the line at the cursor of a comparison, such as `let a = 2;, line 4, added`, for the chosen comment between the lines, and for the matches when you replace in files.
+Some lists leave the keyboard in a text: the Command Palette and other lists of choices, and suggestions, also those of a terminal, of the debug console and of the address bar of a browser tab. There the window itself says the chosen row, such as `walk, function, 1 of 2`. It does the same for the line at the cursor of a comparison, such as `let a = 2;, line 4, added`, for the chosen comment between the lines, and for the matches when you replace in files.
 
 **Announce Cursor Position**, **Ctrl+Alt+Shift+G**, says the line and the column. The key works while the window serves a screen reader. A new message is told when it appears.
 
@@ -81,7 +81,7 @@ On Linux the sounds need one of the programs `pw-play`, `paplay` or `aplay`.
 
 ## Help for each part of the window
 
-**Alt+F1**, or **Shift+Alt+F1** on Linux, opens a help for the part that has the keyboard: the text editor, a comparison, the merge editor, a notebook, a terminal, the debug console, Run and Debug, comments, Source Control, Search, Find or the keyboard shortcuts. It is a text with what you can do there and the keys for it, also those that you have changed. **Escape** closes it.
+**Alt+F1**, or **Shift+Alt+F1** on Linux, opens a help for the part that has the keyboard: the text editor, a comparison, the merge editor, a notebook, a terminal, the debug console, Run and Debug, comments, Source Control, Search, Find, the keyboard shortcuts or a walkthrough. It is a text with what you can do there and the keys for it, also those that you have changed. **Escape** closes it.
 
 In the help, **Alt+K** lists the commands that have no key, and **Alt+A** those that have one. Choose a command to go to it in the keyboard shortcuts.
 
@@ -99,6 +99,7 @@ In the help, **Alt+K** lists the commands that have no key, and **Alt+A** those 
 | The debug console | Its output |
 | A comparison | One text for each change, with `-` before removed lines and `+` before added ones |
 | A notebook | The output of the cells |
+| A walkthrough | One text for each step, with its commands and their keys. **Escape** goes to the step that you read last |
 
 If there is nothing to read, it shows the notifications of this session.
 
@@ -131,13 +132,13 @@ While the window serves a screen reader, Ctrl+Up in a terminal opens its output 
 
 ## Hints for a screen reader
 
-When you go to another part of the window, a screen reader says that there is help. It also says how to read a hover, a notification or an inline suggestion as a text. Turn these hints off one by one:
+When you go to another part of the window, a screen reader says that there is help. It also says how to read a hover, a notification, an inline suggestion or a walkthrough as a text. Turn these hints off one by one:
 
 | Setting after `accessibility.verbosity.` | The hint |
 | --- | --- |
 | `terminal`, `diffEditor`, `notebook`, `replEditor`, `comments`, `debug`, `sourceControl`, `find`, `keybindingsEditor` | There is help for this part. `debug` is for the debug console and Run and Debug, and `find` is also for Search |
 | `diffEditorActive` | The editor in front is a comparison |
-| `hover`, `notification`, `inlineCompletions` | How to read it as a text |
+| `hover`, `notification`, `inlineCompletions`, `walkthrough` | How to read it as a text |
 | `emptyEditorHint` | What you can do in an empty editor |
 
 `editor.screenReaderAnnounceInlineSuggestion` turns off that a screen reader says the inline suggestion itself.

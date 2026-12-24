@@ -274,6 +274,18 @@ This page lists all commands and their keys. Type a word in the field at the top
 - All of this as a menu: Shift+F10
 - Leave without a change: Escape";
 
+const WALKTHROUGH: &str = "\
+# The walkthrough
+
+A walkthrough has a few steps. Each has a text, and most have a button that shows what the step is about.
+
+- Next or previous step: Down or Up
+- Check a step off, or take the check mark away: Space
+- Go to the links and buttons of the step: Tab
+- Read all steps as texts: {editor.action.accessibleView}
+- Back to the start page: Escape
+- Another walkthrough: {workbench.action.openWalkthrough}";
+
 const VIEW: &str = "\
 # The accessible view
 
@@ -307,6 +319,7 @@ pub(super) fn guide(topic: Topic) -> &'static str {
         Topic::Search => SEARCH,
         Topic::Find => FIND,
         Topic::Shortcuts => SHORTCUTS,
+        Topic::Walkthrough => WALKTHROUGH,
         Topic::View => VIEW,
         Topic::Editor | Topic::Hover | Topic::Suggestion | Topic::Notification => EDITOR,
     }

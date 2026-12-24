@@ -20,7 +20,7 @@ const toggles = new Set([
   'editor.find.addExtraSpaceOnTop', 'editor.find.globalFindClipboard',
   'editor.emptySelectionClipboard', 'editor.autoIndentOnPaste', 'editor.autoIndentOnPasteWithinString', 'editor.useTabStops',
   'accessibility.signalOptions.debouncePositionChanges',
-  ...['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'notebook', 'replEditor', 'hover',
+  ...['terminal', 'diffEditor', 'diffEditorActive', 'inlineCompletions', 'keybindingsEditor', 'walkthrough', 'notebook', 'replEditor', 'hover',
     'notification', 'comments', 'debug', 'sourceControl', 'find', 'emptyEditorHint'].map(name => 'accessibility.verbosity.' + name),
   'accessibility.accessibleView.closeOnKeyPress', 'accessibility.hideAccessibleView',
   'accessibility.replEditor.readLastExecutionOutput',

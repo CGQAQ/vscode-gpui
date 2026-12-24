@@ -126,6 +126,19 @@ fn has(text: &str, typed: &str) -> bool {
 }
 
 impl Workbench {
+    /// The row that Enter would open, below the address with the keyboard.
+    pub(in crate::workbench) fn address_choice(&self, w: &Window, cx: &App) -> Option<String> {
+        let page = self.shown_browser()?;
+        let list = page.list.as_ref()?;
+        let at = list.active?;
+        let row = list.rows.get(at)?;
+        let here = page.address.focus_handle(cx).is_focused(w);
+        here.then(|| {
+            let place = format!("{} of {}", at + 1, list.rows.len());
+            view::roles::words([&row.title, &row.detail, &place])
+        })
+    }
+
     fn engine(&self) -> Option<Engine> {
         Engine::of(self.settings.get(ENGINE, "").as_str().unwrap_or("bing"))
     }

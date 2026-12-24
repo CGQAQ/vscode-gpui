@@ -161,6 +161,7 @@ impl Workbench {
             let button = measure_button(button, label.into(), cx);
             button
                 .id(label)
+                .tab(label, label == shown)
                 .flex_shrink_0()
                 .h(px(26.))
                 .px(px(9.))

@@ -1,11 +1,14 @@
 //! Pages that did not load, and certificates that are not valid.
 use super::*;
+use crate::workbench::view::roles::Spoken as _;
 use crate::{
     theme::Marks as _,
     webview::Certificate,
     workbench::view::{icon, webview_cutout},
 };
-use gpui::{Div, FontWeight, Stateful, StatefulInteractiveElement as _, deferred, div, px, rgb};
+use gpui::{
+    Div, FontWeight, Role, Stateful, StatefulInteractiveElement as _, deferred, div, px, rgb,
+};
 
 fn row() -> Div {
     div().flex().flex_row().items_center()
@@ -318,6 +321,7 @@ impl Workbench {
         Some(
             row()
                 .id("browser-not-secure")
+                .named(Role::Button, "Not Secure")
                 .flex_shrink_0()
                 .gap(px(4.))
                 .px(px(4.))
@@ -388,6 +392,7 @@ impl Workbench {
                         .id("browser-revoke")
                         .cursor_pointer()
                         .text_color(rgb(colors.link))
+                        .link("Revoke and Close", cx)
                         .child("Revoke and Close")
                         .on_click(cx.listener(move |app, _, w, cx| {
                             app.revoke_certificate(&other, w, cx);

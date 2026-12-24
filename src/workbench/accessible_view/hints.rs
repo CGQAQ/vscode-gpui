@@ -44,7 +44,7 @@ impl Workbench {
 
     fn hint(&self, topic: Topic, cx: &App) -> Option<String> {
         self.verbose(topic.verbosity()?).then(|| match topic {
-            Topic::Hover | Topic::Suggestion | Topic::Notification => {
+            Topic::Hover | Topic::Suggestion | Topic::Notification | Topic::Walkthrough => {
                 self.way_to(VIEW, "to read it as a text", cx)
             }
             _ => self.way_to(HELP, "for help", cx),

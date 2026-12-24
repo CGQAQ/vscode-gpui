@@ -518,6 +518,7 @@ impl Workbench {
         }
         Some(
             mark.rounded(px(4.))
+                .named(Role::Button, if pinned { "Unpin Editor" } else { "Close" })
                 .when(!active && !dirty && !pinned, |s| {
                     s.invisible().group_hover("editor-tab", |s| s.visible())
                 })

@@ -3,7 +3,8 @@
 use super::*;
 use crate::host::Symbol;
 use crate::workbench::locale::NativeMenu;
-use gpui::{Div, MouseButton, ScrollEvent, Stateful, div, point, px, rgb};
+use crate::workbench::view::roles::Spoken as _;
+use gpui::{Div, MouseButton, Role, ScrollEvent, Stateful, div, point, px, rgb};
 use outline::{EXPAND, FOLD, RUN, SectionAction, entries};
 
 pub(in crate::workbench) const TOGGLE: &str = "notebook.action.toggleNotebookStickyScroll";
@@ -128,9 +129,9 @@ impl Notebook {
                     _ => FOLD,
                 },
             );
-            let glyph = match folded {
-                Some(true) => icons::CHEVRON_RIGHT,
-                _ => icons::CHEVRON_DOWN,
+            let (glyph, turns) = match folded {
+                Some(true) => (icons::CHEVRON_RIGHT, "Expand"),
+                _ => (icons::CHEVRON_DOWN, "Collapse"),
             };
             let run = SectionAction(self.id.clone(), handle, RUN);
             let (id, to) = (self.id.clone(), entry.clone());
@@ -140,6 +141,7 @@ impl Notebook {
             };
             let arrow = div()
                 .id(("sticky-fold", row))
+                .named(Role::Button, turns)
                 .cursor_pointer()
                 .child(
                     gpui::svg()
@@ -162,6 +164,8 @@ impl Notebook {
                 .child(
                     div()
                         .id("name")
+                        .role(Role::Link)
+                        .says(entry.name.clone())
                         .flex_1()
                         .min_w_0()
                         .truncate()

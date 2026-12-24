@@ -268,9 +268,12 @@ impl Workbench {
                                     .child(icon(icons::CHEVRON_DOWN, 14., colors.line_number)),
                             );
                         }
+                        let words = editor.text().slice_line(line).to_string();
                         layer = layer.child(
                             div()
                                 .id(line)
+                                .role(Role::Button)
+                                .says(roles::words([words]))
                                 .absolute()
                                 .top(h.bounds.top() - area.top())
                                 .left_0()

@@ -114,6 +114,15 @@ pub(super) async fn exercise(
         ]
     );
     draw(cx, "language-french");
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.show_guide("Setup", w, cx))
+        .unwrap();
+    let found = screen_reader_probe::read(view, cx, &draw).await;
+    found.find("Link", "Section suivante");
+    found.find("Link", "Marquer comme terminé");
+    found.find("CheckBox", "Choose your colors : non terminé");
+    draw(cx, "language-walkthrough");
+    run(cx, "close");
     key(cx, "alt-g");
     draw(cx, "language-menu");
     key(cx, "escape");

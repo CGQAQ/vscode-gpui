@@ -3,16 +3,8 @@ use super::*;
 use crate::workbench::empty_view::{Item, Line, Look, Node, Piece};
 use host::StatusPart;
 
-fn node_text(node: &Node) -> String {
-    let texts = node.parts.iter().filter_map(|part| match part {
-        StatusPart::Text { text } => Some(&**text),
-        StatusPart::Icon { .. } => None,
-    });
-    texts.collect()
-}
-
-fn node_words(node: &Node) -> String {
-    roles::words([node_text(node)])
+pub(super) fn node_words(node: &Node) -> String {
+    roles::words([node.text()])
 }
 
 impl Workbench {
@@ -132,7 +124,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let words = roles::words([line.nodes.iter().map(node_text).collect::<String>()]);
+        let words = roles::words([line.text()]);
         let mut text = row()
             .id(SharedString::from(format!("{view}-text-{index}")))
             .named(Role::Paragraph, words)
