@@ -94,7 +94,7 @@ export async function launch(t, { dir, root, hosts, env, preload, handle }, ...e
   const observe = process.env.CODE_GPUI_PROTOCOL_TRACE ? ['--import', './protocol/observe.mjs'] : [];
   if (preload) observe.push('--import', preload);
   const child = spawn(process.execPath, [...observe, '--experimental-vm-modules', 'dist/host.mjs', root, ...extensions], {
-    env: { ...process.env, ...env, CODE_GPUI_DATA_DIR: join(dir, 'state') },
+    env: { ...process.env, CODE_GPUI_NO_INTERNET: '1', ...env, CODE_GPUI_DATA_DIR: join(dir, 'state') },
   });
   // Some error-path tests intentionally leave the host running. Close stdin
   // first so it can reap tasks, then bound teardown even if an extension hangs.

@@ -134,4 +134,4 @@ With the extension JavaScript Debugger there is the command **Debug: Toggle Auto
 
 In the `package.json` of an extension you get suggestions, descriptions and problems for everything that VS Code allows there, such as `contributes`. Conditions in `when` are checked, and so are pictures and activation events. Color themes, icon themes and language configurations are checked by their names, for example `my-color-theme.json` and `language-configuration.json`.
 
-Your extension can bring schemas for its own files with `contributes.jsonValidation`. Use a path that starts with `./`. Schemas from the web aren't loaded.
+Your extension can bring schemas for its own files with `contributes.jsonValidation`. A path that starts with `./` is a file of the extension. An address is [loaded from the web](json.md#schemas-from-the-web). `contributes.jsonValidationRegistry` names files with lists of schemas.

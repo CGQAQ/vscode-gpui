@@ -16,7 +16,7 @@ async function styles(doc, parts, { method, params = {}, settings }) {
   const request = { ...params };
   if (params.position) request.position = position(params.position);
   if (params.range) request.range = { start: position(params.range.start), end: position(params.range.end) };
-  const result = stylesheet(embedded, { method, params: request, settings: settings.css });
+  const result = await stylesheet(embedded, { method, params: request, settings: settings.css });
   if (!result) return;
   switch (method) {
     case 'fold': return result.flatMap(item => {

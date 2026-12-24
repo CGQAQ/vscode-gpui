@@ -1050,6 +1050,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = debug_lines_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_JSON_SCHEMAS_PROBE").is_some() {
+        let launch = json_schemas::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE").is_some() {
         answers::install_all(cx);
         let launch = typescript_projects_probe::launch(&root);
@@ -2512,6 +2516,8 @@ mod inline_edits_probe;
 mod inner_views_probe;
 #[path = "smoke/interactive.rs"]
 mod interactive_probe;
+#[path = "smoke/json_schemas.rs"]
+mod json_schemas;
 #[path = "smoke/key_commands.rs"]
 mod key_commands_probe;
 #[path = "smoke/leftovers.rs"]
@@ -4077,6 +4083,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEBUG_VALUES_PROBE").is_some() {
         debug_values_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_JSON_SCHEMAS_PROBE").is_some() {
+        json_schemas::exercise(&view, &root, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TYPESCRIPT_PROJECTS_PROBE").is_some() {

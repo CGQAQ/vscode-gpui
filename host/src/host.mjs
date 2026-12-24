@@ -227,7 +227,7 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
   confirm: (...args) => ui.modalMessage(...args),
   setFormatters: values => menus.setFormatters(values),
   updateSetting: settings.service.$updateConfigurationOption,
-  encodingOf: (...args) => encodings.read(...args),
+  encodingOf: (...args) => encodings.read(...args), schemaText: name => schemas.text(name),
   openLink: (uri, beside, token) => uri.scheme === 'mailto' ? ui.openExternal(uri, encodeURI(uri.toString(true)), true)
     : openers.open(uri, undefined, { allowContributedOpeners: true, openToSide: beside, clicked: true }, token),
   workspace: init.workspace, ext, request, send, languages, activate, report, execute, snippetFiles, configuration });

@@ -122,6 +122,7 @@ impl Workbench {
                 || practice("codeGPUI.json.enabled")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_EXTENSION_EDITING_PROBE")
+                || enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_SCHEMAS_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_LAUNCHER_PROBE")
                 || enabled(
                     "codeGPUI.json.enabled",

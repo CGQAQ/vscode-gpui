@@ -184,6 +184,44 @@ test('stylesheet imports stay inert and cannot supply definitions from another b
   await h.stop();
 });
 
+test('paths in stylesheets are links to files, and have suggestions', async t => {
+  const { h, root, edit, ask } = await editor(t);
+  mkdirSync(join(root, 'parts/deep'), { recursive: true });
+  for (const name of ['parts/_colors.scss', 'parts/base.scss', 'parts/cat.png', 'parts/.hidden']) writeFileSync(join(root, name), '');
+  // The first stylesheet starts the extension.
+  edit('main.scss', '');
+  await h.next('refreshDocumentLinks');
+  // A hover on a link says where it goes.
+  async function targets(name, source) {
+    const doc = edit(name, source), found = [];
+    for (const { start } of await ask('documentLinks', doc)) {
+      const { markdown } = await ask('language', doc, { feature: 'hover', position: pos(start.line, start.character + 1) });
+      found.push(decodeURIComponent(/ · (\S+)/.exec(markdown.replaceAll('\\', ''))?.[1] ?? markdown));
+    }
+    return found;
+  }
+  const file = name => decodeURIComponent(fileUri(join(root, name)));
+  // A module of Sass itself is no file. A part can leave out its mark and ending.
+  assert.deepEqual(await targets('main.scss', '@use "sass:math";\n@use "parts/colors";\n@forward "./parts/base";\n'
+    + '@import url("https://example.org/a.css");\n.a { background: url(/parts/cat.png); }'),
+  [file('parts/_colors.scss'), file('parts/base.scss'), 'https://example.org/a.css', file('parts/cat.png')]);
+  assert.deepEqual(await targets('main.less', '@import (reference) "parts/base";\n.a { background: url("data:image/png;base64,AA"); }'), [file('parts/base')]);
+  assert.deepEqual(await targets('parts/deep/main.css', '@import "../base.css";'), [file('parts/base.css')]);
+
+  for (const [name, source, wanted] of [
+    ['main.css', '.a { background: url(./parts/|) }', ['_colors.scss', 'base.scss', 'cat.png', 'deep/']],
+    ['main.css', '.a { background: url(/|) }', ['parts/']],
+    ['main.scss', '@use "parts/|";', ['_colors.scss', 'base.scss']],
+  ]) {
+    const at = pos(0, source.indexOf('|')), doc = edit(name, source.replace('|', ''), at);
+    h.send({ type: 'complete', session: 500, path: doc.path, version: doc.version, position: at, anchor: at });
+    const labels = (await h.next('completions')).items.map(item => item.label);
+    assert.deepEqual(wanted.filter(label => !labels.includes(label)), [], labels.join());
+    assert.ok(!labels.includes('.hidden'));
+  }
+  await h.stop();
+});
+
 test('JSON and CSS diagnostics are isolated across corrections, rapid edits and closing a document', async t => {
   const p = project(t);
   p.env = { CODE_GPUI_BUILTIN_JSON: '1', CODE_GPUI_BUILTIN_CSS: '1' };

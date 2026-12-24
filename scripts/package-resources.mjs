@@ -20,9 +20,9 @@ export const hostFiles = [
   ...['json', 'css', 'html'].flatMap(name =>
     ['extension.cjs', 'package.json'].map(file => 'builtin/' + name + '/' + file)),
   ...['json', 'css', 'html', 'markdown'].map(name => 'builtin/' + name + '/service.mjs'),
-  'builtin/css/settings.cjs', 'builtin/css/worker.mjs',
+  'builtin/css/settings.cjs', 'builtin/css/worker.mjs', 'builtin/css/files.mjs',
   'builtin/html/embedded.mjs', 'builtin/html/javascript.mjs', 'builtin/html/regions.mjs',
-  'builtin/json/contributed.cjs',
+  ...['associations', 'cache', 'downloads', 'status', 'trusted'].map(name => 'builtin/json/' + name + '.cjs'),
 ];
 
 // The build fills these with extensions, schemas, file icons and shell scripts of VS Code.

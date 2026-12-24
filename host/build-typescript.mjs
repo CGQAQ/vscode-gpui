@@ -1,7 +1,7 @@
 // Bundle VS Code's own JavaScript and TypeScript extension from the archive
 // of the extension host. It runs the tsserver of the shipped compiler.
 import { build } from 'esbuild';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { root as top, sha256, source } from './code-oss.mjs';
 import { unpack } from './unpack.mjs';
@@ -106,8 +106,6 @@ export async function buildTypeScript(license) {
     JSON.parse(readFileSync(root + '/package.json', 'utf8'));
   const { contributes } = manifest;
   contributes.languages = languages;
-  // What these say comes from the internet. The files here are nearly empty.
-  delete contributes.jsonValidation;
   // The server for the web, and one that is an extension of its own.
   const absent = /\.tsserver\.web\.|tsgo/i;
   contributes.commands = contributes.commands.filter(({ command }) => !absent.test(command));
@@ -121,6 +119,7 @@ export async function buildTypeScript(license) {
     }
   }
   mkdirSync(output, { recursive: true });
+  cpSync(root + '/schemas', output + '/schemas', { recursive: true });
   writeFileSync(output + '/package.json', JSON.stringify({ ...manifest, main: './extension.cjs' }));
   writeFileSync(output + '/package.nls.json', named(readFileSync(root + '/package.nls.json', 'utf8')));
   const applied = new Set();

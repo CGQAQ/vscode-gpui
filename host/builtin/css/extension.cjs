@@ -24,8 +24,10 @@ exports.activate = context => {
   const customData = createCustomData(v, context, 'css');
   registerLanguage(v, context, {
     languages: ['css', 'scss', 'less'], triggers: ['/', '-', ':'],
-    workerPath: join(__dirname, 'worker.mjs'), format, localFeatures: true,
-    snapshot: doc => ({ settings: stylesheetSettings(config(doc)) }),
+    workerPath: join(__dirname, 'worker.mjs'), format, localFeatures: true, links: true,
+    snapshot: doc => ({
+      settings: stylesheetSettings(config(doc)), folders: v.workspace.workspaceFolders?.map(folder => folder.uri.toString()),
+    }),
     validate: doc => config(doc).get('validate', true),
     prepare: async () => ({ customData: await customData.all() }), onDidChange: customData.onDidChange,
   });

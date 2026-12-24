@@ -3229,6 +3229,7 @@ impl Host {
             .nth(1)
             .is_some_and(|arg| arg == "--smoke-test")
         {
+            command.env("CODE_GPUI_NO_INTERNET", "1");
             if env::var_os("CODE_GPUI_PROXY_AUTH_PROBE").is_some() {
                 // Load a fail-closed transport before the Node proxy patches.
                 let mock = Path::new(env!("CARGO_MANIFEST_DIR"))

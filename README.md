@@ -663,9 +663,9 @@ To use a different provider, set `"codeGPUI.typescript.enabled": false` in setti
 
 ## JSON and JSON with Comments
 
-Open a saved JSON or JSONC file in a trusted workspace to get diagnostics, **Format Document**, **Format Selection** and **Go to Symbol in Editor**. JSONC permits comments and trailing commas. Workspace settings, `tsconfig.json` and `jsconfig.json` use this mode automatically.
+Open a saved JSON or JSONC file in a trusted workspace to get diagnostics, **Format Document**, **Format Selection** and **Go to Symbol in Editor**. JSONC permits comments. Workspace settings, `tsconfig.json` and `jsconfig.json` use this mode automatically.
 
-Point `"$schema"` at a local JSON file, or add an association to `.vscode/settings.json`. For example, this setting enables suggestions and type checks in `config.json`.
+Point `"$schema"` at a JSON file or a web address, or add an association to `.vscode/settings.json`. For example, this setting enables suggestions and type checks in `config.json`.
 
 ```json
 {
@@ -681,13 +681,13 @@ Point `"$schema"` at a local JSON file, or add an association to `.vscode/settin
 }
 ```
 
-Press **Control+Space** inside the object to complete a property. Hover over its name for the description. For a separate schema, replace the `schema` object with `"url": "./config.schema.json"`. Schema files must be regular JSON or JSONC files in the same workspace folder. Network downloads are disabled. To turn off the built-in provider, set `"codeGPUI.json.enabled": false` and reopen the folder.
+Press **Control+Space** inside the object to complete a property. Hover over its name for the description. For a separate schema, replace the `schema` object with `"url": "./config.schema.json"`. The [guide to JSON](docs/json.md) shows how schemas come from the web, and which places are asked. To turn off the built-in provider, set `"codeGPUI.json.enabled": false` and reopen the folder.
 
 ## CSS, SCSS and Less
 
 Open a saved `.css`, `.scss` or `.less` file in a trusted workspace. Type `dis` inside a rule and press **Control+Space** to complete `display`. Accept the property to see value suggestions. Hover over a property for documentation or use **Quick Fix** on a misspelling.
 
-Use **Go to Definition**, **Find All References** and **Rename Symbol** on a local CSS custom property, SCSS variable or Less variable. The built-in service works within the current file. It leaves imports and URLs unresolved, so it does not load external stylesheets or run a compiler. SCSS and Less use the CSS syntax highlighter.
+Use **Go to Definition**, **Find All References** and **Rename Symbol** on a local CSS custom property, SCSS variable or Less variable. The built-in service works within the current file. It does not load other stylesheets or run a compiler. Paths in `@import`, `@use`, `@forward` and `url()` are [links](docs/links.md), and **Control+Space** inside of one suggests files and folders. SCSS and Less use the CSS syntax highlighter.
 
 **Format Document** and **Format Selection** honor indentation and language settings. For example, set `"scss.format.braceStyle": "expand"` to move opening braces to their own lines. Use `"css.lint.unknownProperties": "error"` to report unknown CSS properties as errors. To turn off the bundled service for all three languages, set `"codeGPUI.css.enabled": false` and reopen the folder.
 

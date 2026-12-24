@@ -2,26 +2,184 @@
   "name": "json-language-features",
   "publisher": "gpui",
   "displayName": "JSON Language Features",
-  "description": "Local validation, schemas, IntelliSense and formatting for JSON and JSON with Comments.",
+  "description": "Provides rich language support for JSON files.",
   "version": "1.0.0",
-  "engines": { "vscode": "^1.100.0" },
-  "capabilities": { "virtualWorkspaces": true, "untrustedWorkspaces": { "supported": true } },
+  "engines": {
+    "vscode": "^1.100.0"
+  },
   "main": "./extension.cjs",
-  "activationEvents": ["onLanguage:json", "onLanguage:jsonc", "onLanguage:snippets"],
+  "activationEvents": [
+    "onLanguage:json",
+    "onLanguage:jsonc",
+    "onLanguage:snippets"
+  ],
+  "capabilities": {
+    "virtualWorkspaces": true,
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "The extension requires workspace trust to load schemas from http and https."
+    }
+  },
   "contributes": {
-    "languages": [{ "id": "json" }, { "id": "jsonc" }, { "id": "snippets" }],
+    "languages": [
+      {
+        "id": "json"
+      },
+      {
+        "id": "jsonc"
+      },
+      {
+        "id": "snippets"
+      }
+    ],
     "configurationDefaults": {
-      "[json]": { "editor.quickSuggestions": { "strings": true }, "editor.suggest.insertMode": "replace" },
-      "[jsonc]": { "editor.quickSuggestions": { "strings": true }, "editor.suggest.insertMode": "replace" }
+      "[json]": {
+        "editor.quickSuggestions": {
+          "strings": true
+        },
+        "editor.suggest.insertMode": "replace"
+      },
+      "[jsonc]": {
+        "editor.quickSuggestions": {
+          "strings": true
+        },
+        "editor.suggest.insertMode": "replace"
+      },
+      "[snippets]": {
+        "editor.quickSuggestions": {
+          "strings": true
+        },
+        "editor.suggest.insertMode": "replace"
+      }
     },
     "configuration": {
-      "scope": "resource",
+      "title": "JSON",
+      "order": 20,
       "properties": {
-        "json.schemas": { "type": "array", "default": [] },
-        "json.validate.enable": { "type": "boolean", "default": true },
-        "json.format.enable": { "type": "boolean", "default": true },
-        "json.format.keepLines": { "type": "boolean", "default": false }
+        "json.schemas": {
+          "type": "array",
+          "scope": "resource",
+          "default": [],
+          "description": "Associate schemas to JSON files in the current project.",
+          "items": {
+            "type": "object",
+            "default": {
+              "fileMatch": [
+                "/myfile"
+              ],
+              "url": "schemaURL"
+            },
+            "properties": {
+              "url": {
+                "type": "string",
+                "default": "/user.schema.json",
+                "markdownDescription": "A URL or absolute file path to a schema. Can be a relative path (starting with `./`) in workspace and workspace folder settings."
+              },
+              "fileMatch": {
+                "type": "array",
+                "minItems": 1,
+                "markdownDescription": "An array of file patterns to match against when resolving JSON files to schemas. `*` and `**` can be used as a wildcard. Exclusion patterns can also be defined and start with `!`. A file matches when there is at least one matching pattern and the last matching pattern is not an exclusion pattern. In workspace folder settings and single folder workspace settings, `${workspaceFolder}` at the beginning of a pattern expands to the workspace folder.",
+                "items": {
+                  "type": "string",
+                  "default": "MyFile.json",
+                  "markdownDescription": "A file pattern that can contain `*` and `**` to match against when resolving JSON files to schemas. When beginning with `!`, it defines an exclusion pattern."
+                }
+              },
+              "schema": {
+                "$ref": "http://json-schema.org/draft-07/schema#",
+                "description": "The schema definition for the given URL. The schema only needs to be provided to avoid accesses to the schema URL."
+              }
+            }
+          }
+        },
+        "json.validate.enable": {
+          "type": "boolean",
+          "scope": "window",
+          "default": true,
+          "description": "Enable/disable JSON validation."
+        },
+        "json.format.enable": {
+          "type": "boolean",
+          "scope": "window",
+          "default": true,
+          "description": "Enable/disable default JSON formatter"
+        },
+        "json.format.keepLines": {
+          "type": "boolean",
+          "scope": "window",
+          "default": false,
+          "description": "Keep all existing new lines when formatting."
+        },
+        "json.maxItemsComputed": {
+          "type": "number",
+          "default": 5000,
+          "description": "The maximum number of outline symbols and folding regions computed (limited for performance reasons)."
+        },
+        "json.schemaDownload.enable": {
+          "type": "boolean",
+          "default": true,
+          "tags": [
+            "usesOnlineServices"
+          ],
+          "description": "When enabled, JSON schemas can be fetched from http and https locations."
+        },
+        "json.schemaDownload.trustedDomains": {
+          "type": "object",
+          "default": {
+            "https://schemastore.azurewebsites.net/": true,
+            "https://raw.githubusercontent.com/microsoft/vscode/": true,
+            "https://raw.githubusercontent.com/devcontainers/spec/": true,
+            "https://www.schemastore.org/": true,
+            "https://json.schemastore.org/": true,
+            "https://spec.openapis.org/": true,
+            "https://json-schema.org/": true,
+            "https://developer.microsoft.com/json-schemas/": true
+          },
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "tags": [
+            "usesOnlineServices"
+          ],
+          "markdownDescription": "List of trusted domains for downloading JSON schemas over http(s). Use `*` to trust all domains. `*` can also be used as a wildcard in domain names."
+        }
       }
-    }
+    },
+    "jsonValidation": [
+      {
+        "fileMatch": "*.schema.json",
+        "url": "http://json-schema.org/draft-07/schema#"
+      },
+      {
+        "fileMatch": "arazzo.json",
+        "url": "https://www.schemastore.org/openapi-arazzo-1.X.json"
+      },
+      {
+        "fileMatch": [
+          "openapi.json",
+          "*.openapi.json"
+        ],
+        "url": "https://www.schemastore.org/openapi-3.X.json"
+      },
+      {
+        "fileMatch": [
+          "overlay.json",
+          "*.overlay.json"
+        ],
+        "url": "https://www.schemastore.org/openapi-overlay-1.X.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "json.clearCache",
+        "title": "Clear Schema Cache",
+        "category": "JSON"
+      },
+      {
+        "command": "json.sort",
+        "title": "Sort Document",
+        "category": "JSON"
+      }
+    ]
   }
 }

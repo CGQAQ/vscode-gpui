@@ -251,7 +251,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
 }
 
 export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, shownCells, openCell, saveNotebook, setCellLanguage, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
-  confirm, setFormatters, updateSetting, fileChoice, trusted, encodingOf }) {
+  confirm, setFormatters, updateSetting, fileChoice, trusted, encodingOf, schemaText }) {
   const { folders } = workspace;
   const docs = new Map();
   const quiet = createQuietDocuments({
@@ -273,7 +273,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     composeEdits(source, edits, eol, path, snippetContext, currentCrlf, tracking);
   const activating = new Set();
   const disk = createFileService({ ext, activate, request, trusted });
-  const virtual = createVirtualDocuments({ ext, activate, change, modelChanges, send, request, disk, labels, encodingOf,
+  const virtual = createVirtualDocuments({ ext, activate, change, modelChanges, send, request, disk, labels, encodingOf, schemaText,
     joinSave: event => saves.join(event),
     configuration, languages, activateLanguage, saveAsPrompt, compared: diffDocuments,
     activeLanguage: () => texts.get(editorKey(active))?.languageId, invalidate() {

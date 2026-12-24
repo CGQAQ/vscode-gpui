@@ -356,9 +356,9 @@ test('what comes with the app follows the same rule', async t => {
     ['vscode.git', 'trust'], ['vscode.php-language-features', 'trust'], ['vscode.terminal-suggest', 'trust'], ['vscode.typescript-language-features', 'trust'],
   ]);
   const limited = h.ready.builtins.filter(e => e.restricted && !e.restricted.off);
-  assert.deepEqual(limited.map(e => e.id).sort(), ['vscode.markdown-language-features', 'vscode.npm']);
+  assert.deepEqual(limited.map(e => e.id).sort(), ['gpui.json-language-features', 'vscode.markdown-language-features', 'vscode.npm']);
   for (const { id, restricted } of limited) assert.ok(restricted.text && !restricted.text.includes('%'), id);
   const others = h.ready.builtins.filter(e => !e.restricted).map(e => e.id);
-  for (const id of ['gpui.json-language-features', 'gpui.css-language-features', 'gpui.html-language-features', 'vscode.emmet']) assert.ok(others.includes(id), id);
+  for (const id of ['gpui.css-language-features', 'gpui.html-language-features', 'vscode.emmet']) assert.ok(others.includes(id), id);
   await h.stop();
 });

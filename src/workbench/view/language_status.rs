@@ -36,7 +36,7 @@ fn set_pin(dir: &Path, id: &str, pinned: bool) -> anyhow::Result<Pins> {
 
 #[derive(Default)]
 pub(in crate::workbench) struct LanguageStatus {
-    revision: u64,
+    pub(in crate::workbench) revision: u64,
     pub(in crate::workbench) items: Vec<LanguageStatusItem>,
     glyphs: BTreeMap<char, Vec<u8>>,
     pub(in crate::workbench) pinned: Pins,

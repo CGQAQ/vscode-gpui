@@ -64,15 +64,12 @@ function client(context, options) {
     if (worker) reset(worker);
     for (const job of jobs.splice(0)) job.resolve();
   } });
-  return async function request(doc, method, params, token) {
+  async function once(doc, method, params, token, lasting) {
     const { version, languageId } = doc;
     if (disposed || jobs.length >= 128) return;
-    // Suggestions still fit after another letter. They need the text from
-    // before it, which their position belongs to.
-    const lasting = method === 'complete' && snapshot(doc, method, params, options);
     const extra = await options.prepare?.(doc, method);
     if (disposed) return;
-    const complete = data => data && { ...data, ...extra };
+    const complete = data => data && { ...data, ...extra, loaded: options.loaded?.(doc) };
     return new Promise(resolve => {
       jobs.push({
         resolve, snapshot: () => complete(lasting || snapshot(doc, method, params, options)),
@@ -81,6 +78,19 @@ function client(context, options) {
       });
       pump();
     });
+  }
+  // A worker never waits for the web. It says which addresses it wants, and
+  // gets the job again when they are here.
+  return async function request(doc, method, params, token) {
+    // Suggestions still fit after another letter. They need the text from
+    // before it, which their position belongs to.
+    const lasting = method === 'complete' && snapshot(doc, method, params, options);
+    for (let round = 0; ; round++) {
+      const reply = await once(doc, method, params, token, lasting);
+      if (!reply?.wanted?.size || !options.load || round === 64) return reply;
+      await options.load(doc, reply.wanted);
+      if (disposed || doc.isClosed || token?.isCancellationRequested) return;
+    }
   };
 }
 
@@ -102,7 +112,7 @@ function validate(v, context, options, request, range) {
       if (revision !== dependencyRevision && response?.dependencies.size) return schedule(doc);
       timers.delete(doc);
       dependencies.set(doc, response?.dependencies ?? new Set());
-      diagnostics.set(doc.uri, (response?.result ?? []).map(item => {
+      const problems = (response?.result ?? []).map(item => {
         const d = new v.Diagnostic(range(item.range), item.message, (item.severity ?? 1) - 1);
         d.source = item.embeddedLanguage ?? doc.languageId;
         d.code = item.code;
@@ -111,14 +121,17 @@ function validate(v, context, options, request, range) {
         d.relatedInformation = item.relatedInformation?.map(({ location, message }) =>
           new v.DiagnosticRelatedInformation(new v.Location(v.Uri.parse(location.uri), range(location.range)), message));
         return d;
-      }));
+      });
+      diagnostics.set(doc.uri, options.validated?.(doc, problems) ?? problems);
     }, 100);
     timers.set(doc, timer);
   }
   function changed(uri) {
-    if (!watch || uri.scheme !== 'file' || !watch.matches(uri.fsPath)) return;
+    const file = uri.scheme === 'file';
+    if (!watch || (file ? !watch.matches(uri.fsPath) : !watch.changed?.(uri))) return;
+    const name = file ? uri.fsPath : uri.toString(true);
     dependencyRevision++;
-    for (const [doc, files] of dependencies) if (files.has(uri.fsPath)) schedule(doc);
+    for (const [doc, files] of dependencies) if (files.has(name)) schedule(doc);
   }
   function update(doc) { changed(doc.uri); schedule(doc); }
   if (watch) {
@@ -144,6 +157,7 @@ function validate(v, context, options, request, range) {
     { dispose() { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); } },
   );
   v.workspace.textDocuments.forEach(schedule);
+  return () => v.workspace.textDocuments.forEach(schedule);
 }
 
 // CSS and HTML expose locations and workspace edits confined to the
@@ -202,7 +216,7 @@ module.exports = function registerLanguage(v, context, options) {
   const range = ({ start, end }) => new v.Range(start.line, start.character, end.line, end.character);
   const edit = item => v.TextEdit.replace(range(item.range), item.newText);
   const request = client(context, options);
-  if (options.validate) validate(v, context, options, request, range);
+  const refresh = options.validate ? validate(v, context, options, request, range) : undefined;
   const query = async (...args) => (await request(...args))?.result;
 
   function completion(data) {
@@ -255,7 +269,17 @@ module.exports = function registerLanguage(v, context, options) {
     }),
     v.languages.registerDocumentSymbolProvider(selector, {
       async provideDocumentSymbols(doc, token) {
-        return (await query(doc, 'symbols', {}, token))?.map(symbol);
+        const items = await query(doc, 'symbols', {}, token);
+        if (items) options.outlined?.(doc, items);
+        return items?.map(symbol);
+      },
+    }),
+  );
+  if (options.links) context.subscriptions.push(
+    v.languages.registerDocumentLinkProvider(selector, {
+      async provideDocumentLinks(doc, token) {
+        const items = await query(doc, 'links', {}, token);
+        return items?.map(item => new v.DocumentLink(range(item.range), item.target && v.Uri.parse(item.target)));
       },
     }),
   );
@@ -297,7 +321,7 @@ module.exports = function registerLanguage(v, context, options) {
       },
     }),
   );
-  const adapter = { selector, query, range, position, edit };
+  const adapter = { selector, query, range, position, edit, refresh };
   if (options.localFeatures) localFeatures(v, context, adapter);
   return adapter;
 };

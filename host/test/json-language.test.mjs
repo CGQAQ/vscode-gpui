@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project, suggestions } from './helpers.mjs';
@@ -108,7 +108,8 @@ test('inline and relative json.schemas settings support JSONC, hierarchical symb
 });
 
 test('JSON flags comments and trailing commas, JSONC and VS Code settings permit both', async t => {
-  const { h, edit, diagnostics, settings } = await editor(t);
+  // It says which schema belongs to which file of the editor.
+  const { h, edit, diagnostics, settings } = await editor(t, (_write, p) => { p.env.CODE_GPUI_BUILTIN_EXTENSIONS = 'configuration-editing'; });
   const source = '{\n// a comment\n"x":true,\n}';
   const first = edit('plain.json', source);
   assert.equal((await h.next('mode')).languageId, 'json');
@@ -123,7 +124,11 @@ test('JSON flags comments and trailing commas, JSONC and VS Code settings permit
     if (name.endsWith('settings.json')) await settings();
     assert.ok((await diagnostics(bad.path)).every(i => i.source === 'jsonc'));
     edit(name, source);
-    assert.deepEqual(await diagnostics(), []);
+    // Only a schema can allow the comma, as those of the editor's own files do.
+    const rest = (await diagnostics()).filter(i => i.path === bad.path);
+    const wanted = { '.vscode/settings.json': [], 'folder.code-workspace': ['Missing property "folders".'] }[name];
+    assert.deepEqual(rest.map(i => i.message), wanted ?? ['Trailing comma']);
+    assert.ok(rest.every(i => i.severity === 'warn'));
   }
   await h.stop();
 });
@@ -144,24 +149,22 @@ test('changes to an unsaved local schema refresh validation and hover without mo
   await h.stop();
 });
 
-test('JSON schema references reject remote URLs, parent escapes, symlinks, unrelated files and nested roots', async t => {
+test('JSON schemas can be in other folders, and a missing or broken one says so', async t => {
   const { h, edit, ask, diagnostics } = await editor(t, (write, p) => {
-    const child = join(p.root, 'nested');
-    mkdirSync(child);
-    p.env.CODE_GPUI_WORKSPACE_FOLDERS = JSON.stringify([{ name: 'outer', path: p.root }, { name: 'inner', path: child }]);
+    mkdirSync(join(p.root, 'nested'));
     write('../outside.json', schema);
-    write('wrong.txt', schema);
     write('nested/schema.json', schema);
-    if (process.platform !== 'win32') symlinkSync(join(p.dir, 'outside.json'), join(p.root, 'link.json'));
+    write('nested/broken.json', '{"type":');
   });
-  for (const url of ['https://example.invalid/schema.json', '../outside.json', './nested/schema.json', './wrong.txt',
-    ...(process.platform === 'win32' ? [] : ['./link.json'])]) {
+  for (const url of ['../outside.json', './nested/schema.json']) {
     const text = JSON.stringify({ $schema: url, enabled: 42 });
     const doc = edit('test.json', text, pos(0, text.indexOf('enabled') + 2));
-    assert.equal(await ask('language', doc, { feature: 'hover' }), '');
-    const [issue] = await diagnostics(doc.path);
-    assert.match(issue.message, /workspace|symlink/i);
-    assert.doesNotMatch(issue.message, /boolean|ENOTFOUND/);
+    assert.match(await ask('language', doc, { feature: 'hover' }), /Run locally/);
+    assert.match((await diagnostics(doc.path))[0].message, /boolean/);
+  }
+  for (const [url, problem] of [['./none.json', /Unable to load schema from .*none\.json.*ENOENT/], ['./nested', /not a file/], ['./nested/broken.json', /Unable to parse content/]]) {
+    const [issue] = await diagnostics(edit('test.json', JSON.stringify({ $schema: url, enabled: 42 })).path);
+    assert.match(issue.message, problem);
   }
   await h.stop();
 });

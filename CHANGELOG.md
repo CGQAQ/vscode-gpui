@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.625.0
+
+**JSON files get their schemas from the web**, in a trusted folder and only from places that you trust. `json.schemaDownload.trustedDomains` lists them. For any other place the file gets a problem, and **Configure Trusted Domains...** in its quick fixes trusts the site or only this address. The `{}` in the status bar tells which schemas a file has and why one is missing.
+
+A schema can also be a file anywhere on the computer, part of `json.schemas`, or come from an extension with `contributes.jsonValidation` or `jsonValidationRegistry`. `package.json` and other well-known files have theirs without a setting, mostly from `schemastore.org`.
+
+**Paths in CSS, SCSS and Less are links**: `@import`, `@use`, `@forward` and `url()`. **Control+Space** in one suggests files and folders. The same works in `<style>` of HTML.
+
+**JSON: Sort Document** sorts the names in all objects of a file. `json.maxItemsComputed` limits the outline of large files, and the status bar says when it does.
+
 ## 0.624.0
 
 The changes of several files have a list of the files beside them. Click a file to go to its changes. The list marks the file that you see.

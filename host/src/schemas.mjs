@@ -228,13 +228,22 @@ function shortcutSchema(titles, ids) {
  */
 export function createSchemas({ extensions, defaults, languages, home, parts, commandIds, menuKeys }) {
   const infos = () => read('context-keys');
+  async function made() {
+    const { settings, themes, commands } = await parts([]);
+    return {
+      ...settingSchemas({ native: settings, themes, defaults, extensions, languages }),
+      launch: launchSchema(extensions), tasks: taskSchema(extensions), workspaceConfig: workspaceSchema, keybindings: shortcutSchema(commands, commandIds()),
+    };
+  }
   return {
     async all() {
-      const { settings, themes, commands } = await parts([]);
-      return { home, schemas: Object.fromEntries(Object.entries({
-        ...settingSchemas({ native: settings, themes, defaults, extensions, languages }),
-        launch: launchSchema(extensions), tasks: taskSchema(extensions), workspaceConfig: workspaceSchema, keybindings: shortcutSchema(commands, commandIds()),
-      }).map(([name, schema]) => [name, JSON.stringify(schema)])) };
+      return { home, schemas: Object.fromEntries(Object.entries(await made()).map(([name, schema]) => [name, JSON.stringify(schema)])) };
+    },
+    /** The text behind `vscode://schemas/name`, for people who want to read it. */
+    async text(name) {
+      let schema = (await made())[name];
+      if (!schema && /^[a-z-]+$/.test(name)) try { schema = read(name); } catch { /* There is none. */ }
+      return schema && JSON.stringify(schema, null, 2) + '\n';
     },
     /** Names for conditions, in shortcuts and in manifests. */
     async contextKeys() {

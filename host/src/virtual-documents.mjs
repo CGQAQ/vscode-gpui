@@ -19,7 +19,7 @@ function validate(text) {
 }
 
 export function createVirtualDocuments({ ext, activate, change, modelChanges, send, request, disk, invalidate, labels, encodingOf, joinSave,
-  configuration, languages, activateLanguage, activeLanguage, saveAsPrompt, compared }) {
+  configuration, languages, activateLanguage, activeLanguage, saveAsPrompt, compared, schemaText }) {
   const providers = new Map();
   const fileSystems = new Map();
   const documents = new Map();
@@ -42,6 +42,7 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
       if (!doc || doc.expired) throw new Error('Debug source is no longer available');
       return bytes ? Buffer.from(doc.text) : doc.text;
     }
+    if (uri.scheme === 'vscode' && uri.authority === 'schemas') return schemaText(uri.path.slice(1));
     await ensureProvider(uri);
     // The newest one comes first. One that doesn't know the text passes it on.
     const handles = [...providers].filter(([, scheme]) => scheme === uri.scheme).map(([handle]) => handle).reverse();

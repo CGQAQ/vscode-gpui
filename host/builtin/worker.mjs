@@ -5,13 +5,13 @@ import { TextDocument } from 'vscode-languageserver-textdocument';
 // exact unsaved text, including CRLFs, for the whole lifetime of a request.
 export function serve(execute) {
   parentPort.on('message', async job => {
-    const dependencies = new Set();
+    const dependencies = new Set(), wanted = new Set();
     try {
       const document = TextDocument.create(job.uri, job.languageId, job.version, job.text);
-      const result = await execute(document, job, dependencies);
-      parentPort.postMessage({ result, dependencies });
+      const result = await execute(document, job, dependencies, wanted);
+      parentPort.postMessage({ result, dependencies, wanted });
     } catch {
-      parentPort.postMessage({ dependencies });
+      parentPort.postMessage({ dependencies, wanted });
     }
   });
 }
