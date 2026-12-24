@@ -1,6 +1,6 @@
 use super::*;
 use crate::workbench::list_commands::List;
-use crate::workbench::search::results::Item;
+use crate::workbench::search::results::{Item, Key};
 use find_view as command;
 use gpui::{App, HighlightStyle, InteractiveText, StyledText, rgba};
 
@@ -211,13 +211,14 @@ impl Workbench {
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
-        option_button(id, title, active, cx)
+        let button = option_button(id, title, active, cx)
             .size(px(20.))
             .child(icon(glyph, 16., colors.option_icon(active)))
             .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
                 app.search_command(id, w, cx)
-            }))
+            }));
+        self.in_header(button, cx)
     }
 
     fn search_fields(&self, cx: &mut Context<Self>) -> Div {
@@ -271,6 +272,7 @@ impl Workbench {
                 w.focus(&field.focus_handle(cx), cx);
                 app.run_search(cx);
             }));
+        let replace = self.in_header(replace, cx);
         let query = Input::new(&state.query)
             .field(colors)
             .cleanable(true)
@@ -285,19 +287,19 @@ impl Workbench {
             || state.only_open
             || !state.include.read(cx).value().is_empty()
             || !state.exclude.read(cx).value().is_empty();
-        let details = row().mx(px(10.)).h(px(18.)).child(spacer()).child(
-            tool_button("search-filters", "Toggle Search Details", cx)
-                .h(px(18.))
-                .when(filtered && !state.filters, |s| s.chosen(colors))
-                .child(icon(
-                    self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                    16.,
-                    colors.icon,
-                ))
-                .on_click(cx.listener(|app, _, w, cx| {
-                    app.search_command(command::DETAILS, w, cx);
-                })),
-        );
+        let details = tool_button("search-filters", "Toggle Search Details", cx)
+            .h(px(18.))
+            .when(filtered && !state.filters, |s| s.chosen(colors))
+            .child(icon(
+                self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                16.,
+                colors.icon,
+            ))
+            .on_click(cx.listener(|app, _, w, cx| {
+                app.search_command(command::DETAILS, w, cx);
+            }));
+        let details = self.in_header(details, cx);
+        let details = (row().mx(px(10.)).h(px(18.)).child(spacer())).child(details);
         col()
             .flex_shrink_0()
             .gap(px(2.))
@@ -365,17 +367,19 @@ impl Workbench {
             .field(colors)
             .cleanable(true)
             .suffix(preserve);
+        let all = tool_button("search-all", title, cx)
+            .when(!ready, |s| s.opacity(0.4))
+            .child(icon(glyph, 16., colors.icon))
+            .on_click(cx.listener(move |app, _, w, cx| {
+                app.command(&Cmd(replacement::REVIEW), w, cx);
+            }));
         row()
             .gap(px(3.))
             .child(div().flex_1().min_w_0().child(input))
-            .child(
-                tool_button("search-all", title, cx)
-                    .when(!ready, |s| s.opacity(0.4))
-                    .child(icon(glyph, 16., colors.icon))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        app.command(&Cmd(replacement::REVIEW), w, cx);
-                    })),
-            )
+            .child(match ready {
+                true => self.in_header(all, cx),
+                false => all,
+            })
     }
 
     pub(super) fn search_view(&self, cx: &mut Context<Self>) -> Div {
@@ -501,8 +505,9 @@ impl Workbench {
             true => self.fold_mark((List::Search, ix), arrow, cx),
             false => chevron,
         };
-        let actions = self.search_actions(ix, found.item == Item::Hit, cx);
-        let actions = actions.when(!selected, |s| {
+        let at = cursor.then_some(&key);
+        let actions = self.search_actions(ix, found.item == Item::Hit, at, cx);
+        let actions = actions.when(!selected && !cursor, |s| {
             s.invisible().group_hover(group, |s| s.visible())
         });
         let (inline, aside) = match wide {
@@ -615,13 +620,20 @@ impl Workbench {
         (!folder.is_empty()).then(|| folder.into_owned())
     }
 
-    fn search_actions(&self, ix: usize, hit: bool, cx: &mut Context<Self>) -> Div {
+    fn search_actions(
+        &self,
+        ix: usize,
+        hit: bool,
+        at: Option<&Key>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let bar = self.row_buttons("search-row", at.map(|_| &self.found.focus), &at);
         let color = theme::palette(cx).sidebar_text;
         let generation = self.search.generation;
         let button =
             |id: &'static str, title: &'static str, name, glyph, cx: &mut Context<Self>| {
                 let glyph = self.product_icons.get(name, glyph);
-                tool_button(id, title, cx)
+                let button = tool_button(id, title, cx)
                     .size(px(20.))
                     .child(icon(glyph, 15., color))
                     .on_click(cx.listener(move |app, _, w, cx| {
@@ -629,7 +641,8 @@ impl Workbench {
                         if app.search.generation == generation {
                             app.run_on_row(ix, id, w, cx);
                         }
-                    }))
+                    }));
+                self.in_row(id, button, cx)
             };
         let replace = self.search.replacing.then(|| match hit {
             true => button(
@@ -648,11 +661,8 @@ impl Workbench {
             ),
         });
         let dismiss = button(command::REMOVE, "Dismiss", "close", icons::CLOSE, cx);
-        row()
-            .flex_shrink_0()
-            .gap(px(1.))
-            .children(replace)
-            .child(dismiss)
+        let buttons = row().flex_shrink_0().gap(px(1.));
+        bar.close(buttons.children(replace).child(dismiss), cx)
     }
 
     /// Buttons in the header of the view.
@@ -672,11 +682,6 @@ impl Workbench {
                         app.command(&Cmd(id), w, cx);
                     }
                 }));
-            // One that does nothing now is only there to be seen.
-            let button = match on {
-                true => self.in_header(button, cx),
-                false => button,
-            };
             let run = on.then(|| Box::new(Cmd(id)) as Box<dyn gpui::Action>);
             self.on_bar_as(bar, id, toolbars::plain(title), run, button, cx)
         };

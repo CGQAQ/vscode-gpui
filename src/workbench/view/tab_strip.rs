@@ -200,25 +200,26 @@ impl Workbench {
             // The tabs have the same line, or another one, on top of it.
             .when(!single, |s| s.relative().child(line_below(below)))
             .child(tabs);
-        let mut tools = row()
-            .h(px(style.height))
-            .px(px(7.))
-            .gap(px(3.))
-            .flex_shrink_0()
-            .when(self.groups.maximized(), |s| {
-                s.child(self.restore_group_button(cx))
-            })
-            .when(self.groups.locked(group), |s| {
-                s.child(self.unlock_button(group, cx))
-            });
-        if self.editor_actions() == Actions::Tabs && !self.groups.is_above(group) {
-            tools = if focused {
-                self.editor_tools(tools, width, focus, cx)
-            } else {
-                self.other_tools(tools, group, width, cx)
+        let tools = self.tool_row(format!("editor-{group}"), "Editor", cx, |cx| {
+            let tools = row()
+                .h(px(style.height))
+                .px(px(7.))
+                .gap(px(3.))
+                .flex_shrink_0()
+                .when(self.groups.maximized(), |s| {
+                    s.child(self.restore_group_button(cx))
+                })
+                .when(self.groups.locked(group), |s| {
+                    s.child(self.unlock_button(group, cx))
+                });
+            let tools = match focused {
+                _ if self.editor_actions() != Actions::Tabs || self.groups.is_above(group) => tools,
+                true => self.editor_tools(tools, width, focus, cx),
+                false => self.other_tools(tools, group, width, cx),
             };
-        }
-        bar = bar.child(tools.children(self.window_tools(group, cx)));
+            tools.children(self.window_tools(group, cx))
+        });
+        bar = bar.child(tools);
         col()
             .flex_shrink_0()
             .bg(rgb(back))
@@ -607,8 +608,25 @@ impl Workbench {
         Actions::read(self.settings.get(ACTIONS, ""), self.tab_mode())
     }
 
+    /// The toolbar above the editors of a group.
+    fn group_bar(&self, group: usize, cx: &gpui::App) -> Bar {
+        let bar = self.toolbar(toolbars::EDITOR, cx);
+        bar.at(&format!("group-{group}"))
+    }
+
+    /// A button above the editors of a group that nobody can hide.
+    pub(super) fn group_tool(
+        &self,
+        group: usize,
+        mut button: Stateful<Div>,
+        cx: &gpui::App,
+    ) -> Stateful<Div> {
+        let id = self.group_bar(group, cx).id_of(&mut button);
+        self.in_header_as(id, button, cx)
+    }
+
     fn unlock_button(&self, group: usize, cx: &mut Context<Self>) -> Stateful<Div> {
-        tool_button(("unlock", group), "Unlock Editor Group", cx)
+        let button = tool_button(("unlock", group), "Unlock Editor Group", cx)
             .child(icon(
                 self.product_icons.get("lock", icons::locked()),
                 16.,
@@ -617,7 +635,8 @@ impl Workbench {
             .on_click(cx.listener(move |app, _, _, cx| {
                 cx.stop_propagation();
                 app.lock_group(group, false, cx);
-            }))
+            }));
+        self.group_tool(group, button, cx)
     }
 
     /// The buttons that don't come from an extension, and their titles.
@@ -648,7 +667,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = theme::palette(cx);
-        let bar = self.toolbar(toolbars::EDITOR, cx);
+        let group = self.groups.focused();
+        let bar = self.group_bar(group, cx);
         if let Some(command) = self.image_switch() {
             static TEXT: std::sync::LazyLock<Vec<u8>> =
                 std::sync::LazyLock::new(|| icons::codicon('\u{ea94}').unwrap());
@@ -669,7 +689,8 @@ impl Workbench {
                 .child("Commit");
             tools = tools.children(self.on_bar(&bar, id, "Commit", button, cx));
         }
-        tools = tools.children(self.customize_button(cx));
+        let customize = self.customize_button(cx);
+        tools = tools.children(customize.map(|button| self.group_tool(group, button, cx)));
         for (index, action) in self
             .editor_title_actions(width, focus, cx)
             .into_iter()
@@ -707,19 +728,18 @@ impl Workbench {
                 tools = tools.children(self.on_bar(&bar, id, title, button, cx));
             }
         }
-        tools.child(
-            tool_button("more", "More Actions", cx)
-                .child(icon(
-                    self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                    16.,
-                    colors.icon,
-                ))
-                .on_click(cx.listener(move |app, _, w, cx| {
-                    let focus = app.binding_focus(w, cx);
-                    app.editor_menu_at(true, width, focus, cx)
-                        .show(w.mouse_position(), w, cx);
-                })),
-        )
+        let more = tool_button("more", "More Actions", cx)
+            .child(icon(
+                self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                16.,
+                colors.icon,
+            ))
+            .on_click(cx.listener(move |app, _, w, cx| {
+                let focus = app.binding_focus(w, cx);
+                let menu = app.editor_menu_at(true, width, focus, cx);
+                app.open_menu("editor", menu, w, cx);
+            }));
+        tools.child(self.group_tool(group, more, cx))
     }
 
     /// The button after the last tab takes the place of the one for new files.
@@ -763,7 +783,7 @@ impl Workbench {
     fn other_tools(&self, mut tools: Div, group: usize, width: f32, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         if self.shows_all_actions() {
-            let bar = self.toolbar(toolbars::EDITOR, cx);
+            let bar = self.group_bar(group, cx);
             let actions = self.title_buttons(group, width, &bar).into_iter();
             for (index, action) in actions.enumerate() {
                 let action = std::rc::Rc::new(action);
@@ -797,11 +817,12 @@ impl Workbench {
             }
         }
         let more = (self.product_icons).get("ellipsis", icons::ELLIPSIS);
-        tools.child(
-            tool_button("more", "More Actions", cx)
-                .child(icon(more, 16., colors.text))
-                .on_click(cx.listener(move |app, _, w, cx| app.group_menu(group, width, w, cx))),
-        )
+        let more = tool_button("more", "More Actions", cx)
+            .child(icon(more, 16., colors.text))
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                app.group_menu(group, width, event.position(), w, cx)
+            }));
+        tools.child(self.group_tool(group, more, cx))
     }
 
     /// Open the next tab with the mouse wheel. Shift turns this on or off,

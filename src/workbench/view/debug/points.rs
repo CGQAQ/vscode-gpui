@@ -148,6 +148,11 @@ impl Workbench {
             .when_some(self.debug.list.focus.as_ref(), |s, focus| {
                 s.track_focus(focus)
             });
+        let chosen = &self.debug.list;
+        let buttons = |row: &Row| {
+            let at = chosen.chosen.as_ref() == Some(row);
+            self.row_buttons("breakpoint", chosen.focus.as_ref().filter(|_| at), row)
+        };
         let mut index = 0;
         let mut add = |list: Stateful<Div>, row, name: String, inner, cx: &mut Context<Self>| {
             index += 1;
@@ -165,28 +170,32 @@ impl Workbench {
             let row = Row::Exception(point.filter.clone());
             let mode = self.debug.mode_label(point.mode.as_deref());
             let name = spoken_point(&point.label, mode.unwrap_or_default(), point.enabled);
-            let inner = Self::exception_row(i, point, mode, cx);
-            list = add(list, row, name, inner, cx);
+            let bar = buttons(&row);
+            let inner = self.exception_row(i, point, mode, cx);
+            list = add(list, row, name, bar.close(inner, cx), cx);
         }
         for (i, point) in self.debug.functions.iter().enumerate() {
             let row = Row::Function(point.id.clone());
-            let inner = Self::function_row(i, point, self.debug.is_inactive, cx);
+            let bar = buttons(&row);
+            let inner = self.function_row(i, point, self.debug.is_inactive, cx);
             let name = spoken_point(&point.function_name, "", point.enabled);
-            list = add(list, row, name, inner, cx);
+            list = add(list, row, name, bar.close(inner, cx), cx);
         }
         for (i, point) in self.debug.data.iter().enumerate() {
             let row = Row::Data(point.id.clone());
-            let inner = Self::data_row(i, point, self.debug.is_inactive, cx);
+            let bar = buttons(&row);
+            let inner = self.data_row(i, point, self.debug.is_inactive, cx);
             let name = spoken_point(&point.label, "", point.enabled);
-            list = add(list, row, name, inner, cx);
+            list = add(list, row, name, bar.close(inner, cx), cx);
         }
         for point in &self.debug.instructions {
             let row = Row::Instruction(point.id.clone());
+            let bar = buttons(&row);
             let inner = self.instruction_point(point, cx);
             let place = format!("Instruction at {}", point.address);
             let more = point.message.as_deref().unwrap_or_default();
             let name = spoken_point(&place, more, point.enabled);
-            list = add(list, row, name, inner, cx);
+            list = add(list, row, name, bar.close(inner, cx), cx);
         }
         for point in &self.debug.generated {
             let row = Row::Generated(point.id.clone());
@@ -201,6 +210,7 @@ impl Workbench {
             let place = format!("{}, line {}", point.title, binding.line);
             let name = spoken_point(&place, &summary, binding.enabled);
             let tone = binding.tone(self.debug.is_inactive);
+            let bar = buttons(&row);
             let inner = self.source_row(
                 &row,
                 (binding.glyph(), tone, binding.enabled),
@@ -213,14 +223,15 @@ impl Workbench {
                 format!("Debug source · {}:{}", point.title, binding.line),
                 cx,
             );
-            list = add(list, row, name, inner, cx);
+            list = add(list, row, name, bar.close(inner, cx), cx);
         }
         for row in self.debug.file_rows() {
             let point = match &row {
                 Row::File(path) => {
+                    let bar = buttons(&row);
                     let inner = self.file_row(path, cx);
                     let name = self.point_file_words(path);
-                    list = add(list, row, name, inner, cx);
+                    list = add(list, row, name, bar.close(inner, cx), cx);
                     continue;
                 }
                 Row::Source(id) => self.debug.point(id),
@@ -265,6 +276,7 @@ impl Workbench {
                 None => point.line.to_string(),
             };
             let place = badge(mode, place);
+            let bar = buttons(&row);
             let inner = self.source_row(
                 &row,
                 (glyph(marker), tone, point.enabled),
@@ -275,7 +287,7 @@ impl Workbench {
                 cx,
             );
             let inner = inner.when(is_tree, |s| s.pl(px(20. + self.indent_of(1))));
-            list = add(list, row, spoken, inner, cx);
+            list = add(list, row, spoken, bar.close(inner, cx), cx);
         }
         list
     }
@@ -298,6 +310,8 @@ impl Workbench {
     fn file_row(&self, path: &Path, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let is_open = self.debug.is_open(path);
+        let is_chosen = (self.debug.list.chosen.as_ref())
+            .is_some_and(|row| matches!(row, Row::File(other) if other == path));
         let state = tree::state(&self.debug.points_in(path));
         let relative = self.workspace.project.relative(path).display().to_string();
         let folder = (Path::new(&relative).parent())
@@ -349,15 +363,21 @@ impl Workbench {
                     .child(folder),
             )
             .child(
-                tool_button("remove-file", "Remove Breakpoints in File", cx)
-                    .size(px(18.))
-                    .invisible()
-                    .group_hover("breakpoint-file", |s| s.visible())
-                    .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.row_command("debug.removeBreakpoint", &removed, w, cx);
-                    })),
+                self.in_row(
+                    "remove",
+                    tool_button("remove-file", "Remove Breakpoints in File", cx)
+                        .size(px(18.))
+                        .when(!is_chosen, |s| {
+                            s.invisible()
+                                .group_hover("breakpoint-file", |s| s.visible())
+                        })
+                        .child(icon(icons::CLOSE, 14., colors.sidebar_text))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.row_command("debug.removeBreakpoint", &removed, w, cx);
+                        })),
+                    cx,
+                ),
             )
     }
 
@@ -432,13 +452,17 @@ impl Workbench {
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
             .child(
-                tool_button("enable-breakpoint", enable_title(enabled), cx)
-                    .size(px(18.))
-                    .child(icon(glyph, 13., tone.color(cx)))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.row_command("debug.toggleBreakpoint", &switched, w, cx);
-                    })),
+                self.in_row(
+                    "enable",
+                    tool_button("enable-breakpoint", enable_title(enabled), cx)
+                        .size(px(18.))
+                        .child(icon(glyph, 13., tone.color(cx)))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.row_command("debug.toggleBreakpoint", &switched, w, cx);
+                        })),
+                    cx,
+                ),
             )
             .child(
                 col()
@@ -458,13 +482,17 @@ impl Workbench {
             )
             .child(place)
             .child(
-                tool_button("remove-breakpoint", "Remove Breakpoint", cx)
-                    .size(px(18.))
-                    .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.row_command("debug.removeBreakpoint", &removed, w, cx);
-                    })),
+                self.in_row(
+                    "remove",
+                    tool_button("remove-breakpoint", "Remove Breakpoint", cx)
+                        .size(px(18.))
+                        .child(icon(icons::CLOSE, 14., colors.sidebar_text))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.row_command("debug.removeBreakpoint", &removed, w, cx);
+                        })),
+                    cx,
+                ),
             )
     }
 }

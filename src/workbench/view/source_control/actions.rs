@@ -19,18 +19,17 @@ impl Workbench {
         let colors = theme::palette(cx);
         row = row.group("scm-actions");
         if let Some((label, action)) = comparison {
-            row = row.child(
-                tool_button("scm-compare", label, cx)
-                    .size(px(18.))
-                    .child(icon(icons::DIFF, 15., colors.sidebar_text))
-                    .when(!shown, |s| {
-                        s.invisible().group_hover("scm-actions", |s| s.visible())
-                    })
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.run_scm_compare(&action, w, cx);
-                    })),
-            );
+            let button = tool_button("scm-compare", label, cx)
+                .size(px(18.))
+                .child(icon(icons::DIFF, 15., colors.sidebar_text))
+                .when(!shown, |s| {
+                    s.invisible().group_hover("scm-actions", |s| s.visible())
+                })
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.run_scm_compare(&action, w, cx);
+                }));
+            row = row.child(self.in_row("compare", button, cx));
         }
         let mut visible = 0;
         for (index, item) in actions.iter().enumerate() {
@@ -51,37 +50,38 @@ impl Workbench {
             });
             let enabled = commands.enabled(self.alt_held());
             visible += 1;
-            row = row.child(
-                tool_button(("scm-action", index), item.hint(1, None), cx)
-                    .size(px(18.))
-                    .child(icon(
-                        self.product_icons
-                            .get(shown_as.icon_id.as_deref().unwrap_or_default(), &svg),
-                        15.,
-                        colors.sidebar_text,
-                    ))
-                    .when(!shown, |s| {
-                        s.invisible().group_hover("scm-actions", |s| s.visible())
-                    })
-                    .when(!enabled, |s| s.opacity(0.5))
-                    .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                        cx.stop_propagation();
-                        if let Some(command) = commands.pick(event.modifiers()) {
-                            app.run_scm_menu(command, w, cx);
-                        }
-                    })),
-            );
+            let button = tool_button(("scm-action", index), item.hint(1, None), cx)
+                .size(px(18.))
+                .child(icon(
+                    self.product_icons
+                        .get(shown_as.icon_id.as_deref().unwrap_or_default(), &svg),
+                    15.,
+                    colors.sidebar_text,
+                ))
+                .when(!shown, |s| {
+                    s.invisible().group_hover("scm-actions", |s| s.visible())
+                })
+                .when(!enabled, |s| s.opacity(0.5))
+                .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                    cx.stop_propagation();
+                    if let Some(command) = commands.pick(event.modifiers()) {
+                        app.run_scm_menu(command, w, cx);
+                    }
+                }));
+            row = row.child(match enabled {
+                true => self.in_row(index, button, cx),
+                false => button,
+            });
         }
         if title && visible < actions.len() {
-            row = row.child(
-                tool_button("scm-more", "More Actions", cx)
-                    .size(px(18.))
-                    .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.scm_menu(target).show(w.mouse_position(), w, cx);
-                    })),
-            );
+            let button = tool_button("scm-more", "More Actions", cx)
+                .size(px(18.))
+                .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
+                .on_click(cx.listener(move |app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.open_menu("scm", app.scm_menu(target), w, cx);
+                }));
+            row = row.child(self.in_row("more", button, cx));
         }
         row
     }

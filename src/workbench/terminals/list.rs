@@ -539,7 +539,7 @@ impl Workbench {
                     "terminal-rows",
                     count,
                     cx.processor(move |app, range: Range<usize>, w: &mut Window, cx| {
-                        let focused = app.terminals.list.focus.is_focused(w);
+                        let focused = app.list_has_keys(&app.terminals.list.focus, w);
                         let rows = rows(&app.terminals.layout);
                         let first = range.start;
                         let rows = rows.get(range).unwrap_or_default().iter();
@@ -594,6 +594,7 @@ impl Workbench {
         let edge = theme::named_color(cx, "terminal.tab.activeBorder", colors.panel);
         let tip = pane.tip(label.whole(" - "));
         let sign = self.terminal_sign(pane, colors);
+        let bar = self.row_buttons("terminal", here.then_some(&self.terminals.list.focus), &id);
         let row = div()
             .id(("terminal-row", pane.terminal.entity_id().as_u64()))
             .named(Role::TreeItem, self.terminal_words(id, line))
@@ -659,11 +660,12 @@ impl Workbench {
         let row =
             row.when(width > BUTTONS, |s| {
                 let act = |button: Stateful<Div>, name: &'static str, cx: &mut Context<Self>| {
-                    button.on_click(cx.listener(move |app, _, w, cx| {
+                    let button = button.on_click(cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();
                         app.terminals.list.chosen.only(id);
                         app.terminal_tab_action(&ListAction(id, name), w, cx);
-                    }))
+                    }));
+                    self.in_row(name, button, cx)
                 };
                 let split = self.product_icons.get("split-horizontal", icons::SPLIT);
                 let trash = self.product_icons.get("trash", icons::TRASH);
@@ -679,8 +681,9 @@ impl Workbench {
                         } else {
                             colors.hover
                         }))
-                        .invisible()
-                        .group_hover("terminal-row", |s| s.visible())
+                        .when(!here, |s| {
+                            s.invisible().group_hover("terminal-row", |s| s.visible())
+                        })
                         .child(act(
                             button("terminal-row-split", "Split Terminal", id, colors)
                                 .child(view::icon(split, 14., colors.text)),
@@ -697,7 +700,8 @@ impl Workbench {
             });
         let row = self.drag_terminals(row, id, label.title.clone().into(), cx);
         let row = self.terminal_row_target(row, id, cx);
-        row.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        bar.close(row, cx)
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
                 cx.stop_propagation();

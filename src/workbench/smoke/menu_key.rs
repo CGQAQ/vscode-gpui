@@ -17,6 +17,7 @@ pub(in crate::workbench) fn keeps(about: &str, at: Point<Pixels>) -> bool {
         "MENU_KEY",
         "SETTINGS_PAGE",
         "SHORTCUTS_PAGE",
+        "TOOLBARS",
         "VIEW_KEYS",
     ];
     let is_set = |name| std::env::var_os(format!("CODE_GPUI_{name}_PROBE")).is_some();

@@ -21,15 +21,25 @@ impl Workbench {
         let header = section(SECTION, "LOADED SCRIPTS", is_closed, self.debug_side(), cx)
             .child(spacer())
             .pr(px(5.))
-            .children(self.header_button(
-                &bar,
-                "debug.loadedSources",
-                "Open Loaded Script…",
-                icons::SEARCH,
-                cx,
-            ))
-            .children(self.header_button(&bar, COLLAPSE, "Collapse All", icons::COLLAPSE, cx))
-            .children(self.hidden_button(&bar, "scripts-hidden", cx));
+            .child(self.tool_row("scripts", "Loaded Scripts", cx, |cx| {
+                let title = "Open Loaded Script…";
+                row()
+                    .children(self.header_button(
+                        &bar,
+                        "debug.loadedSources",
+                        title,
+                        icons::SEARCH,
+                        cx,
+                    ))
+                    .children(self.header_button(
+                        &bar,
+                        COLLAPSE,
+                        "Collapse All",
+                        icons::COLLAPSE,
+                        cx,
+                    ))
+                    .children(self.hidden_button(&bar, "scripts-hidden", cx))
+            }));
         let body = col().w_full().flex_shrink_0().child(header);
         if is_closed {
             return Some(body);

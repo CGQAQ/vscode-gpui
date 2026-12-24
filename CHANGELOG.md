@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.603.0
+
+The buttons at the top of a view, of the panel and of a group of editors are one stop for Tab, and so are those in the debug toolbar and for the layout in the title bar. ← and → go from one to the next, Home and End to the first and the last one, and Tab comes back to the button that you used last. The name of the button with the keyboard is below it. Shift+F10 on every one of them that can be hidden opens its menu, and a hidden button is no stop.
+
+The row that the keyboard is on shows its buttons without the mouse, such as **Stage Changes** in Source Control. Press Tab to go to them, and Escape to go back to the list. If a button takes its row away, or the list goes to another row by itself, the list has the keyboard again. This works in Open Editors, Search, Source Control, Testing, Test Results, Problems, Timeline, the lists of Run and Debug, the trees of extensions and the list of terminals.
+
+A screen reader finds each row of buttons as a toolbar with a name, such as "Explorer actions".
+
 ## 0.602.0
 
 Extensions that run files, such as those for Python or Go, now have a button beside the tabs. It has the command that you chose last in this folder, and an arrow lists them all. Alt can give it another command, and a right click hides it.

@@ -107,9 +107,13 @@ impl Workbench {
                     app.open_commit(commit, w, cx);
                 }
             }));
+        let button = self.in_row("commit", button, cx);
+        let above = row_files::above_end("timeline-row", selected, colors);
+        // The keyboard has no pointer that brings it.
+        let above = above.when(selected && !self.timeline.selection.many(), |s| s.visible());
         row.group("timeline-row")
             .relative()
-            .child(row_files::above_end("timeline-row", selected, colors).child(button))
+            .child(above.child(button))
     }
 
     /// The actions of the title that have no button.
@@ -182,10 +186,6 @@ impl Workbench {
                         }
                     }
                 }));
-            let button = match key.is_none() && enabled {
-                true => self.in_header(button, cx),
-                false => button,
-            };
             buttons = buttons.children(match bar {
                 Some(bar) => {
                     let id = menus::entry_name(item);
@@ -193,6 +193,7 @@ impl Workbench {
                     let run = own.map(|command| Box::new(command) as Box<dyn gpui::Action>);
                     self.on_bar_as(bar, id, item.title.clone(), run, button, cx)
                 }
+                None if enabled => Some(self.in_row(index, button, cx)),
                 None => Some(button),
             });
         }

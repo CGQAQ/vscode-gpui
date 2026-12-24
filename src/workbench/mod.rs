@@ -124,7 +124,7 @@ mod page_keys;
 mod page_reload;
 mod page_searches;
 mod panel_position;
-mod parts;
+pub(crate) mod parts;
 mod paste;
 mod paste_choices;
 mod peek;

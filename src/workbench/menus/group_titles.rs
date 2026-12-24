@@ -182,10 +182,10 @@ impl Workbench {
         &mut self,
         group: usize,
         width: f32,
+        at: gpui::Point<gpui::Pixels>,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let at = w.mouse_position();
         self.focus_group_at(group, w, cx);
         let id = self.groups.id(group);
         cx.spawn_in(w, async move |app, cx| {

@@ -196,23 +196,21 @@ impl Workbench {
                     .text_color(rgb(colors.dim))
                     .children(note),
             )
-            .child(
-                button(
+            .child(self.tool_row("console-find", "Find", cx, |cx| {
+                let previous = button(
                     "console-find-previous",
                     '\u{eaa1}',
                     "Previous Match (Shift+Enter)",
                     cx,
                 )
-                .on_click(cx.listener(|app, _, _, cx| app.step_console_find(true, cx))),
-            )
-            .child(
-                button("console-find-next", '\u{ea9a}', "Next Match (Enter)", cx)
-                    .on_click(cx.listener(|app, _, _, cx| app.step_console_find(false, cx))),
-            )
-            .child(
-                button("console-find-close", '\u{ea76}', "Close (Escape)", cx)
-                    .on_click(cx.listener(|app, _, w, cx| app.close_console_find(w, cx))),
-            )
+                .on_click(cx.listener(|app, _, _, cx| app.step_console_find(true, cx)));
+                let next = button("console-find-next", '\u{ea9a}', "Next Match (Enter)", cx)
+                    .on_click(cx.listener(|app, _, _, cx| app.step_console_find(false, cx)));
+                let close = button("console-find-close", '\u{ea76}', "Close (Escape)", cx)
+                    .on_click(cx.listener(|app, _, w, cx| app.close_console_find(w, cx)));
+                let buttons = [previous, next, close];
+                (row().gap(px(3.))).children(buttons.map(|button| self.in_header(button, cx)))
+            }))
     }
 
     /// The filter in the header of the panel, and how much it lets through.

@@ -31,7 +31,7 @@ impl Workbench {
         let button =
             |command: &'static str, name, glyph, title: &'static str, cx: &mut Context<Self>| {
                 let glyph = self.product_icons.get(name, icons::drawn(glyph));
-                tool(command, glyph, title, cx)
+                self.fixed_tool(command, glyph, title, cx)
             };
         let bar = row()
             .flex_shrink_0()
@@ -41,23 +41,30 @@ impl Workbench {
             .gap(px(2.))
             .border_b_1()
             .border_color(rgb(colors.border))
-            .child(label(shown.title).flex_1().min_w_0())
-            .when(shown.several, |bar| {
-                bar.child(button(PREVIOUS, "arrow-up", '\u{eaa1}', "Previous", cx))
-                    .child(button(NEXT, "arrow-down", '\u{ea9a}', "Next", cx))
-            })
-            .when(!shown.help, |bar| {
-                bar.child(button(HELP, "question", '\u{eb32}', "Help", cx))
-            })
-            .child(
-                tool_button("accessible-close", "Close", cx)
-                    .child(icon(
-                        self.product_icons.get("close", icons::CLOSE),
-                        16.,
-                        colors.text,
-                    ))
-                    .on_click(cx.listener(|app, _, w, cx| app.leave_accessible_view(w, cx))),
-            );
+            .child(label(shown.title.clone()).flex_1().min_w_0())
+            .child(self.tool_row("accessible-view", &shown.title, cx, |cx| {
+                row()
+                    .gap(px(2.))
+                    .when(shown.several, |bar| {
+                        bar.child(button(PREVIOUS, "arrow-up", '\u{eaa1}', "Previous", cx))
+                            .child(button(NEXT, "arrow-down", '\u{ea9a}', "Next", cx))
+                    })
+                    .when(!shown.help, |bar| {
+                        bar.child(button(HELP, "question", '\u{eb32}', "Help", cx))
+                    })
+                    .child({
+                        let close = tool_button("accessible-close", "Close", cx)
+                            .child(icon(
+                                self.product_icons.get("close", icons::CLOSE),
+                                16.,
+                                colors.text,
+                            ))
+                            .on_click(
+                                cx.listener(|app, _, w, cx| app.leave_accessible_view(w, cx)),
+                            );
+                        self.in_header(close, cx)
+                    })
+            }));
         Some(
             col()
                 .id("accessible-view")

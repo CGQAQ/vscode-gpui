@@ -333,15 +333,16 @@ impl Workbench {
                         )
                     }),
             )
-            .child(
-                tool_button("peek-close", "Close", cx)
+            .child({
+                let close = tool_button("peek-close", "Close", cx)
                     .size(px(height.min(20.)))
                     .child(icon(icons::CLOSE, 14., colors.text))
                     .on_click(cx.listener(|app, _, w, cx| {
                         app.close_peek(w, cx);
                         app.focus_editor(w, cx);
-                    })),
-            )
+                    }));
+                self.in_header(close, cx)
+            })
     }
 
     fn peek_preview(&self, peek: &Peek, cx: &mut Context<Self>) -> Div {

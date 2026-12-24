@@ -419,7 +419,8 @@ impl Workbench {
             let glyph = self.product_icons.get("git-branch", icons::GIT_BRANCH);
             let id = ("graph-names", graph::NAMES);
             let words = roles::words(["History Item Reference Picker", &shown]);
-            tools.push(picker(id, glyph, shown, tip, words, cx));
+            let names = picker(id, glyph, shown, tip, words, cx);
+            tools.push(self.in_header(names, cx));
             if state.has_head() {
                 tools.extend(self.head_tool(
                     &bar,
@@ -481,7 +482,8 @@ impl Workbench {
         let id = ("graph-repository", graph::REPOSITORY);
         let words = roles::words(["Repository", &repo.name]);
         let name = repo.name.clone();
-        Some(picker(id, glyph, name, repo.name, words, cx))
+        let button = picker(id, glyph, name, repo.name, words, cx);
+        Some(self.in_header(button, cx))
     }
 
     /// To bring commits here, and to bring them to the remote.

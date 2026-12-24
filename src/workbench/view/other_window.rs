@@ -58,14 +58,16 @@ impl Workbench {
             let editors = app.editor_view(w, Layout::whole(size), cx);
             let editors = app.drawn_from(id, editors, cx);
             let tools = (app.groups.is_compact(id)).then(|| {
-                row()
-                    .absolute()
-                    .top(px(4.))
-                    .right(px(16.))
-                    .gap(px(4.))
-                    .opacity(0.4)
-                    .bg(rgb(theme::palette(cx).editor))
-                    .children(app.frame_buttons(id, cx))
+                app.tool_row(format!("window-{id}"), "Window", cx, |cx| {
+                    row()
+                        .absolute()
+                        .top(px(4.))
+                        .right(px(16.))
+                        .gap(px(4.))
+                        .opacity(0.4)
+                        .bg(rgb(theme::palette(cx).editor))
+                        .children(app.frame_buttons(id, cx))
+                })
             });
             let asked = app.asked_view(id, cx);
             (app.root(cx).child(editors).children(tools).children(asked))
@@ -121,12 +123,13 @@ impl Workbench {
             buttons.push((detached::COMPACT_ON, "Turn On Compact Mode", glyph));
         }
         let buttons = buttons.into_iter().map(|(id, title, glyph)| {
-            tool_button(id, title, cx)
+            let button = tool_button(id, title, cx)
                 .child(icon(glyph, 16., color))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     app.command(&Cmd(id), w, cx);
-                }))
+                }));
+            self.in_header_as(format!("window-{window}-{id}"), button, cx)
         });
         buttons.collect()
     }

@@ -59,7 +59,9 @@ impl Workbench {
         let tools = self.section_tools(section);
         let header = self
             .section_header(section, state.label(), &state.focus, Some(height), cx)
-            .when(tools, |s| s.children(self.timeline_tools(cx)));
+            .when(tools, |s| {
+                s.child(self.section_toolbar(Inner::Timeline, cx))
+            });
         let [list, status] = match self.sections.open(section) {
             true => self.timeline_rows((!self.section_fills(section)).then_some(height), cx),
             false => [None, None],
@@ -258,47 +260,50 @@ impl Workbench {
         };
         let version = state.version;
         let selected = state.selection.contains(index);
-        Some(
-            list_row(index, selected, colors)
-                .says(roles::words([
-                    title.as_str(),
-                    detail,
-                    &age(now, entry.timestamp()),
-                ]))
-                .follows(state.selection.focus == Some(index), self)
-                .pl(px(12.))
-                .text_size(px(12.))
-                .text_color(rgb(colors.row_text(selected, colors.sidebar_text)))
-                .when(!clickable, |s| s.cursor_default())
-                .child(icon(glyph, 15., colors.dim))
-                .child(div().min_w_0().flex_1().truncate().child(title.clone()))
-                .when(!detail.is_empty() && self.timeline_width() >= 285., |r| {
-                    r.child(
-                        div()
-                            .max_w(relative(0.28))
-                            .truncate()
-                            .text_size(px(11.))
-                            .text_color(rgb(colors.dim))
-                            .child(detail.clone()),
-                    )
-                })
-                .child(
+        let at = selected && state.selection.focus == Some(index);
+        let bar = self.row_buttons("timeline", at.then_some(&state.focus), &(title, &tooltip));
+        let line = list_row(index, selected, colors)
+            .says(roles::words([
+                title.as_str(),
+                detail,
+                &age(now, entry.timestamp()),
+            ]))
+            .follows(state.selection.focus == Some(index), self)
+            .pl(px(12.))
+            .text_size(px(12.))
+            .text_color(rgb(colors.row_text(selected, colors.sidebar_text)))
+            .when(!clickable, |s| s.cursor_default())
+            .child(icon(glyph, 15., colors.dim))
+            .child(div().min_w_0().flex_1().truncate().child(title.clone()))
+            .when(!detail.is_empty() && self.timeline_width() >= 285., |r| {
+                r.child(
                     div()
-                        .flex_shrink_0()
+                        .max_w(relative(0.28))
+                        .truncate()
                         .text_size(px(11.))
                         .text_color(rgb(colors.dim))
-                        .child(age(now, entry.timestamp())),
+                        .child(detail.clone()),
                 )
-                .map(|row| match entry {
-                    Row::Provider(item) => {
-                        self.timeline_row_actions(row, index, item.key, selected, cx)
-                    }
-                    Row::Commit(_) => {
-                        let row = self.timeline_row_menu(row, index, cx);
-                        self.timeline_commit_button(row, index, selected, cx)
-                    }
-                    Row::Open(_) | Row::Local(_) => self.timeline_row_menu(row, index, cx),
-                })
+            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(11.))
+                    .text_color(rgb(colors.dim))
+                    .child(age(now, entry.timestamp())),
+            )
+            .map(|row| match entry {
+                Row::Provider(item) => {
+                    self.timeline_row_actions(row, index, item.key, selected, cx)
+                }
+                Row::Commit(_) => {
+                    let row = self.timeline_row_menu(row, index, cx);
+                    self.timeline_commit_button(row, index, selected, cx)
+                }
+                Row::Open(_) | Row::Local(_) => self.timeline_row_menu(row, index, cx),
+            });
+        Some(
+            bar.close(line, cx)
                 .map(|s| match entry {
                     Row::Commit(commit) => {
                         let s = self.hover_tip(s, (List::Timeline, index), tooltip.into(), cx);

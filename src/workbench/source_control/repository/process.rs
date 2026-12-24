@@ -58,6 +58,10 @@ fn follow(
         read_all(pipe, sender, Part::Err);
     }
     let (mut stdout, mut stderr) = (vec![], vec![]);
+    let warn = |bytes: Vec<u8>, stderr: &mut Vec<u8>| match hear {
+        Some(hear) => hear(String::from_utf8_lossy(&bytes).into_owned()),
+        None => stderr.extend(bytes),
+    };
     let mut open = 2;
     while open > 0 {
         if stop.load(Ordering::Relaxed) || stdout.len() + stderr.len() > MOST {
@@ -66,10 +70,7 @@ fn follow(
         }
         match parts.recv_timeout(Duration::from_millis(100)) {
             Ok(Part::Out(bytes)) => stdout.extend(bytes),
-            Ok(Part::Err(bytes)) => match hear {
-                Some(hear) => hear(String::from_utf8_lossy(&bytes).into_owned()),
-                None => stderr.extend(bytes),
-            },
+            Ok(Part::Err(bytes)) => warn(bytes, &mut stderr),
             Ok(Part::Closed) => open -= 1,
             Err(RecvTimeoutError::Timeout) => {
                 // Something that Git has started can keep the pipes, such
@@ -78,7 +79,7 @@ fn follow(
                     while let Ok(part) = parts.recv_timeout(Duration::from_millis(200)) {
                         match part {
                             Part::Out(bytes) => stdout.extend(bytes),
-                            Part::Err(bytes) => stderr.extend(bytes),
+                            Part::Err(bytes) => warn(bytes, &mut stderr),
                             Part::Closed => {}
                         }
                     }

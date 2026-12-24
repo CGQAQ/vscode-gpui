@@ -324,7 +324,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.repositories.focused = self.repositories.focus.is_focused(w);
+        self.repositories.focused = self.list_has_keys(&self.repositories.focus, w);
         self.sync_message_field(w, cx);
         self.sync_together(w, cx);
         if !self.trust.trusted {

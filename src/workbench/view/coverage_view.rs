@@ -128,8 +128,8 @@ impl Workbench {
             .pl(px(3.))
             .pr(px(6.))
             .flex_shrink_0()
-            .child(
-                row()
+            .child({
+                let heading = row()
                     .id("coverage-heading")
                     .named(Role::Button, "Test Coverage")
                     .aria_expanded(!closed)
@@ -143,33 +143,38 @@ impl Workbench {
                     .on_click(cx.listener(|app, _, _, cx| {
                         app.coverage.closed ^= true;
                         cx.notify();
-                    })),
-            )
-            .when(self.coverage.can_filter() && !closed, |row| {
-                row.child(tool(
-                    coverage::FILTER,
-                    testing::FILTER,
-                    "Filter Coverage by Test",
-                    cx,
-                ))
+                    }));
+                self.in_header(heading, cx)
             })
-            .when(!closed, |row| {
-                let sort = self.product_icons.get("sort-precedence", mark(SORT));
-                let collapse = self.product_icons.get("collapse-all", mark(COLLAPSE));
-                row.child(tool(coverage::SORT, sort, "Change Sort Order", cx))
-                    .child(tool(
-                        coverage::COLLAPSE,
-                        collapse,
-                        "Collapse All Coverage",
+            .child(self.tool_row("coverage", "Test Coverage", cx, |cx| {
+                row()
+                    .flex_shrink_0()
+                    .when(self.coverage.can_filter() && !closed, |row| {
+                        row.child(self.fixed_tool(
+                            coverage::FILTER,
+                            testing::FILTER,
+                            "Filter Coverage by Test",
+                            cx,
+                        ))
+                    })
+                    .when(!closed, |row| {
+                        let sort = self.product_icons.get("sort-precedence", mark(SORT));
+                        let collapse = self.product_icons.get("collapse-all", mark(COLLAPSE));
+                        row.child(self.fixed_tool(coverage::SORT, sort, "Change Sort Order", cx))
+                            .child(self.fixed_tool(
+                                coverage::COLLAPSE,
+                                collapse,
+                                "Collapse All Coverage",
+                                cx,
+                            ))
+                    })
+                    .child(self.fixed_tool(
+                        coverage::CLOSE,
+                        self.product_icons.get("close", icons::CLOSE),
+                        "Close Test Coverage",
                         cx,
                     ))
-            })
-            .child(tool(
-                coverage::CLOSE,
-                self.product_icons.get("close", icons::CLOSE),
-                "Close Test Coverage",
-                cx,
-            ));
+            }));
         let view = col()
             .border_t_1()
             .border_color(rgb(colors.border))
@@ -243,8 +248,8 @@ impl Workbench {
                 .pr(px(6.))
                 .flex_shrink_0()
                 .gap(px(5.))
-                .child(
-                    div()
+                .child({
+                    let test = div()
                         .id("coverage-selected-test")
                         .named(Role::Button, title.clone())
                         .min_w_0()
@@ -257,14 +262,10 @@ impl Workbench {
                         .child(title)
                         .on_click(
                             cx.listener(|app, _, w, cx| app.command(&Cmd(coverage::FILTER), w, cx)),
-                        ),
-                )
-                .child(tool(
-                    coverage::CLEAR_FILTER,
-                    icons::CLOSE,
-                    "Show All Tests",
-                    cx,
-                )),
+                        );
+                    self.in_header(test, cx)
+                })
+                .child(self.fixed_tool(coverage::CLEAR_FILTER, icons::CLOSE, "Show All Tests", cx)),
         )
     }
 

@@ -113,6 +113,11 @@ impl Workbench {
         let has_kind = item.kind.is_some() && self.shows_types();
         let click = trail.clone();
         let menu = trail.clone();
+        let bar = match pane {
+            Pane::Variables => "variable",
+            Pane::Watch => "watch",
+        };
+        let bar = self.row_buttons(bar, list.focus.as_ref().filter(|_| is_chosen), trail);
         let mut line = row()
             .id(("variable", index))
             .role(Role::TreeItem)
@@ -164,15 +169,14 @@ impl Workbench {
             && let Some(parent) = parent
         {
             let place = row_.index;
-            line = line.child(
-                tool_button("show-lazy", "Click to expand", cx)
-                    .size(px(17.))
-                    .child(icon(&EYE, 15., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, _, cx| {
-                        cx.stop_propagation();
-                        app.show_lazy(parent, place);
-                    })),
-            );
+            let button = tool_button("show-lazy", "Click to expand", cx)
+                .size(px(17.))
+                .child(icon(&EYE, 15., colors.sidebar_text))
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    cx.stop_propagation();
+                    app.show_lazy(parent, place);
+                }));
+            line = line.child(self.in_row("lazy", button, cx));
         }
         // The buttons cover the end of the text only while they are visible.
         let buttons = row()
@@ -183,14 +187,15 @@ impl Workbench {
             .pl(px(4.))
             .pr(px(5.))
             .gap(px(4.))
-            .invisible()
-            .group_hover("debug-value", |s| s.visible())
+            .when(!is_chosen, |s| {
+                s.invisible().group_hover("debug-value", |s| s.visible())
+            })
             .bg(rgb(match is_chosen {
                 true => colors.selected,
                 false => colors.hover,
             }))
             .children(self.value_buttons(pane, row_, cx));
-        line.child(buttons)
+        bar.close(line.child(buttons), cx)
     }
 
     /// What a pointer over the row brings up.
@@ -260,7 +265,8 @@ impl Workbench {
             let remove = button("remove-watch", "Remove Expression", icons::CLOSE, cx);
             buttons.push(run(remove, "debug.removeWatchExpression", cx));
         }
-        buttons
+        let reach = |(ix, button)| self.in_row(ix, button, cx);
+        buttons.into_iter().enumerate().map(reach).collect()
     }
 
     /// One click opens or closes the value, two clicks change it.

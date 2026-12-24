@@ -389,6 +389,11 @@ fn main() -> Result<()> {
                 Some("SelectionAnchor > Input"),
                 cx,
             );
+            // These press a button, whatever they do in the view around it.
+            for key in ["enter", "space"] {
+                let button = Some(workbench::parts::toolbar::CONTEXT);
+                cx.bind_keys([KeyBinding::new(key, gpui::NoAction, button)]);
+            }
             for (id, key) in workbench::modal::KEYS.into_iter().skip(1) {
                 bind(key, id, Some("ModalNavigation"), cx);
             }

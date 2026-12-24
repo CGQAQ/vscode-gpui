@@ -38,7 +38,8 @@ impl Workbench {
                 )
             })
             .when(self.section_tools(section), |s| {
-                s.children(self.open_editors_tools(cx))
+                let bar = self.section_toolbar(Inner::OpenEditors, cx);
+                s.child(bar)
             });
         let rows = self.open_editor_rows();
         let rows_count = rows.len();
@@ -132,9 +133,11 @@ impl Workbench {
             Row::Group(group) => roles::group_words(group),
             Row::Editor { group, ix } => self.editor_words(group, ix),
         };
+        let at = self.open_editors.selected.as_ref() == Some(&key);
+        let bar = self.row_buttons("open-editor", at.then_some(&self.open_editors.focus), &key);
         let base = list_row(index, selected, colors)
             .says(spoken)
-            .follows(self.open_editors.selected.as_ref() == Some(&key), self)
+            .follows(at, self)
             .group("open-editor")
             .relative()
             .h(px(ROW))
@@ -167,19 +170,21 @@ impl Workbench {
                 }
                 app.open_from_list(&clicked, !twice, side, w, cx);
             }));
-        Some(match row {
+        let line = match row {
             Row::Group(group) => {
                 let id = self.groups.id(group);
                 let action = |name: &'static str, glyph, tip, command, cx: &mut Context<Self>| {
-                    tool_button(name, tip, cx)
+                    let button = tool_button(name, tip, cx)
                         .size(px(20.))
-                        .invisible()
-                        .group_hover("open-editor", |s| s.visible())
+                        .when(!at, |s| {
+                            s.invisible().group_hover("open-editor", |s| s.visible())
+                        })
                         .child(icon(glyph, 15., colors.sidebar_text))
                         .on_click(cx.listener(move |app, _, w, cx| {
                             cx.stop_propagation();
                             app.group_action(&GroupAction(id, command), w, cx);
-                        }))
+                        }));
+                    self.in_row(name, button, cx)
                 };
                 let save = self.product_icons.get("save-all", icons::save_all());
                 let close = self.product_icons.get("close-all", icons::close_all());
@@ -253,7 +258,8 @@ impl Workbench {
                     .map(|s| self.drag_tab_row(s, ix, cx))
                     .map(|s| self.tab_row_target(s, group, Some(slot), cx))
             }
-        })
+        };
+        Some(bar.close(line, cx))
     }
 
     /// Close or unpin an editor. Unsaved ones show their mark until the
@@ -272,7 +278,7 @@ impl Workbench {
             .product_icons
             .get("circle-filled", icons::CIRCLE_FILLED);
         let center = || row().absolute().inset_0().items_center().justify_center();
-        div()
+        let button = div()
             .id("close-open-editor")
             .named(Role::Button, if pinned { "Unpin" } else { "Close" })
             .relative()
@@ -326,6 +332,7 @@ impl Workbench {
                 } else {
                     app.close(ix, w, cx);
                 }
-            }))
+            }));
+        self.in_row("close", button, cx)
     }
 }

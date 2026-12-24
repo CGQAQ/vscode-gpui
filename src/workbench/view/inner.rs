@@ -70,6 +70,14 @@ impl Workbench {
         )
     }
 
+    /// The buttons beside the title of a view that shares its place.
+    pub(super) fn section_toolbar(&self, inner: Inner, cx: &mut Context<Self>) -> Stateful<Div> {
+        self.tool_row(format!("pane-{}", inner.view()), inner.title(), cx, |cx| {
+            let row = row().flex_shrink_0().gap(px(3.));
+            row.children(self.inner_tools(inner, cx))
+        })
+    }
+
     pub(super) fn inner_tools(&self, inner: Inner, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let tools = match inner {
             Inner::Timeline => return self.timeline_tools(cx),

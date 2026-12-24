@@ -188,6 +188,8 @@ impl Workbench {
         let (own, menu_part) = (part.clone(), part.clone());
         let menu_name = name.clone();
         let spoken = roles::words([&*name, &about]);
+        let key = (repo.id, &part);
+        let bar = self.row_buttons("artifact", at.then_some(&self.repositories.focus), &key);
         let row = list_row(ix, at, colors)
             .says(spoken)
             .branch(line.depth, line.open)
@@ -244,8 +246,13 @@ impl Workbench {
                             app.artifact_command(command, w, cx);
                         }
                     }));
-                s.child(hidden(button))
-            })
+                s.child(hidden(match enabled {
+                    true => self.in_row("button", button, cx),
+                    false => button,
+                }))
+            });
+        let row = bar
+            .close(row, cx)
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 app.choose_artifact(id, own.clone(), w, cx);
                 match &own {

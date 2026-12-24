@@ -360,7 +360,7 @@ impl Workbench {
     pub(super) fn panel_header(
         &self,
         width: f32,
-        actions: Div,
+        actions: Stateful<Div>,
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
@@ -402,32 +402,32 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(|app, _, w, cx| app.panel_menu(None, w, cx)),
             )
-            .child(
-                bar.child(
-                    tool_button("panel-position", "Panel Position", cx)
-                        .child(icon(
-                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                            16.,
-                            colors.icon,
-                        ))
-                        .on_click(cx.listener(|app, _, w, cx| app.panel_menu(None, w, cx))),
-                )
-                .when(self.can_maximize(), |s| {
-                    let full = self.panel_maximized();
-                    let (name, glyph, title) = match full {
-                        true => ("screen-normal", '\u{eb4d}', "Restore Panel"),
-                        false => ("screen-full", '\u{eb4c}', "Maximize Panel"),
-                    };
-                    let glyph = self.product_icons.get(name, icons::drawn(glyph));
-                    s.child(tool(arrangement::MAXIMIZE, glyph, title, cx))
-                })
-                .child(tool(
-                    "panel",
-                    self.product_icons.get("close", icons::CLOSE),
-                    "Close Panel",
-                    cx,
-                )),
-            )
+            .child(bar.child(self.tool_row("panel", "Panel", cx, |cx| {
+                let place = tool_button("panel-position", "Panel Position", cx)
+                    .child(icon(
+                        self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                        16.,
+                        colors.icon,
+                    ))
+                    .on_click(cx.listener(|app, _, w, cx| app.panel_menu(None, w, cx)));
+                let bar = row().flex_shrink_0().gap(px(4.));
+                bar.child(self.in_header(place, cx))
+                    .when(self.can_maximize(), |s| {
+                        let full = self.panel_maximized();
+                        let (name, glyph, title) = match full {
+                            true => ("screen-normal", '\u{eb4d}', "Restore Panel"),
+                            false => ("screen-full", '\u{eb4c}', "Maximize Panel"),
+                        };
+                        let glyph = self.product_icons.get(name, icons::drawn(glyph));
+                        s.child(self.fixed_tool(arrangement::MAXIMIZE, glyph, title, cx))
+                    })
+                    .child(self.fixed_tool(
+                        "panel",
+                        self.product_icons.get("close", icons::CLOSE),
+                        "Close Panel",
+                        cx,
+                    ))
+            })))
             .children(second)
     }
 

@@ -193,7 +193,9 @@ The names at the top of the panel and of the secondary side bar have the same ke
 
 Shift+F10, or the menu key, opens the menu of an icon, a name or the header of a view.
 
-Tab and Shift+Tab also reach the buttons at the top of a view, such as **Refresh** in Explorer. A frame is around the button that has the keyboard. Press Enter or Space to use it. A click on such a button leaves the keyboard where it was.
+Tab and Shift+Tab also reach the buttons at the top of a view, of the panel and of a group of editors, such as **Refresh** in Explorer, and those in the debug toolbar and for the layout in the title bar. The buttons beside each other are one stop. There, ← and → go from one to the next, and Home and End to the first and the last one. Tab comes back to the button that you used last. A frame is around the button that has the keyboard, and its name is below it. Press Enter or Space to use it. A click on such a button leaves the keyboard where it was.
+
+Rows of lists have [buttons too](lists.md#use-the-buttons-of-a-row).
 
 ### Use the views of extensions
 
@@ -267,7 +269,7 @@ A right-click anywhere on a bar lists everything that belongs there, with a chec
 
 ### Hide buttons
 
-Right-click a button in the header of a view, above the editors, in the debug toolbar or among the layout buttons of the title bar. The menu lists all buttons of that place, with a check mark for those that show. **Hide** takes the button away, and a click on an entry without a check mark brings one back. With the keyboard, press Shift+F10 on a button in a header.
+Right-click a button in the header of a view, above the editors, in the debug toolbar or among the layout buttons of the title bar. The menu lists all buttons of that place, with a check mark for those that show. **Hide** takes the button away, and a click on an entry without a check mark brings one back. With the keyboard, [go to a button](#move-between-the-parts-of-the-window) and press Shift+F10.
 
 Hidden buttons are at the top of the **…** menu beside the others. If there was no such menu, one appears. Buttons above the editors leave their room to others that had none.
 

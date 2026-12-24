@@ -47,14 +47,13 @@ impl Workbench {
             .h(px(22.))
             .rounded(px(3.))
             .field(colors)
-            .child(start)
-            .child(choice);
+            .child(self.in_header(start, cx))
+            .child(self.in_header(choice, cx));
         let gear = self.product_icons.get("gear", icons::SETTINGS_GEAR);
         let bar = self.toolbar(toolbars::CONTAINER, cx);
-        let (id, title) = ("debug.configure", "Open 'launch.json'");
-        let gear = tool(id, gear, title, cx);
+        let title = "Open 'launch.json'";
         let line = (row().min_w_0().gap(px(2.)).child(field))
-            .children(self.on_bar(&bar, id, title, gear, cx))
+            .children(self.head_tool(&bar, "debug.configure", gear, title, cx))
             .children(self.hidden_button(&bar, "launcher-hidden", cx));
         Some(line)
     }

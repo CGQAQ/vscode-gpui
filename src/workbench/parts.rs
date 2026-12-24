@@ -10,6 +10,7 @@ mod bar;
 mod links;
 #[cfg(test)]
 mod tests;
+pub(crate) mod toolbar;
 
 pub(super) use bar::{Bar, Items, Lit, run};
 pub(super) use links::header_id;

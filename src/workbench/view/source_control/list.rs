@@ -64,6 +64,8 @@ impl Workbench {
             groups.find(|other| other.handle == group)
         });
         let selected = self.changes.is_selected(found);
+        let name = (found.repo, &key);
+        let bar = self.row_buttons("change", selected.then_some(&self.changes.focus), &name);
         let line = list_row(ix, selected, theme::palette(cx))
             .branch(found.depth, found.open)
             .follows(selected, self)
@@ -100,6 +102,7 @@ impl Workbench {
                 }
             },
         };
+        let line = bar.close(line, cx);
         Some(
             line.on_click(cx.listener(move |app, event, w, cx| {
                 if !app.takes_pinned(List::Changes, ix, event, w, cx) {

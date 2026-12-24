@@ -303,22 +303,21 @@ impl Workbench {
                 } else {
                     ("Open File", icons::GO_TO_FILE)
                 };
-                s.child(
-                    tool_button(("open-change", ix), tip, cx)
-                        .size(px(20.))
-                        .when(!shown, |s| {
-                            s.invisible().group_hover("change", |s| s.visible())
-                        })
-                        .child(icon(glyph, 15., colors.text))
-                        .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
-                            cx.stop_propagation();
-                            if compares {
-                                app.compare_change(open.clone(), true, w, cx);
-                            } else {
-                                app.open_change(&open, w, cx);
-                            }
-                        })),
-                )
+                let button = tool_button(("open-change", ix), tip, cx)
+                    .size(px(20.))
+                    .when(!shown, |s| {
+                        s.invisible().group_hover("change", |s| s.visible())
+                    })
+                    .child(icon(glyph, 15., colors.text))
+                    .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
+                        cx.stop_propagation();
+                        if compares {
+                            app.compare_change(open.clone(), true, w, cx);
+                        } else {
+                            app.open_change(&open, w, cx);
+                        }
+                    }));
+                s.child(self.in_row("open", button, cx))
             })
             .map(|s| match renamed {
                 true => s.child(self.rename_button(ix, change, shown, cx)),

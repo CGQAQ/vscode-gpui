@@ -36,6 +36,8 @@ impl Workbench {
             .overflow_x_scroll()
             .gap(px(14.));
         let open = self.shown_place(Side::Secondary);
+        let about = open.as_ref().map(|id| self.place_name(id));
+        let about = about.unwrap_or_else(|| "Secondary Side Bar".to_owned());
         if names && !glyphs {
             let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
             let items = self.parts.others.draw(ring, 0., w);
@@ -54,11 +56,6 @@ impl Workbench {
             tabs = tabs.child(self.bar_item(title, id, Side::Secondary, cx));
         }
         tabs = tabs.children(self.bar_rest(Side::Secondary, cx));
-        let actions = match (native, &shown) {
-            (Some(side), _) => self.sidebar_actions(side, Side::Secondary, cx),
-            (None, Some(stack)) => self.stack_actions(stack, Side::Secondary, cx),
-            (None, None) => row(),
-        };
         let full = self.secondary_maximized();
         let header = row()
             .id("secondary-view-header")
@@ -79,23 +76,27 @@ impl Workbench {
             } else {
                 tabs
             })
-            .child({
+            .child(self.tool_row("secondary", &about, cx, |cx| {
+                let actions = match (native, &shown) {
+                    (Some(side), _) => self.sidebar_actions(side, Side::Secondary, cx),
+                    (None, Some(stack)) => self.stack_actions(stack, Side::Secondary, cx),
+                    (None, None) => row(),
+                };
                 let (role, glyph, title) = match full {
                     true => ("screen-normal", '', "Restore Secondary Side Bar"),
                     false => ("screen-full", '', "Maximize Secondary Side Bar"),
                 };
                 let glyph = self.product_icons.get(role, icons::drawn(glyph));
-                let maximize = tool(maximized::TOGGLE, glyph, title, cx);
-                actions.child(maximize).child(
-                    tool_button("close-secondary", "Hide Secondary Side Bar", cx)
-                        .child(icon(
-                            self.product_icons.get("close", icons::CLOSE),
-                            16.,
-                            colors.text,
-                        ))
-                        .on_click(cx.listener(|app, _, w, cx| app.set_secondary(false, w, cx))),
-                )
-            });
+                let maximize = self.fixed_tool(maximized::TOGGLE, glyph, title, cx);
+                let close = tool_button("close-secondary", "Hide Secondary Side Bar", cx)
+                    .child(icon(
+                        self.product_icons.get("close", icons::CLOSE),
+                        16.,
+                        colors.text,
+                    ))
+                    .on_click(cx.listener(|app, _, w, cx| app.set_secondary(false, w, cx)));
+                (actions.child(maximize)).child(self.in_header(close, cx))
+            }));
         let mut body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
         if let Some(side) = native {
             body = body.flex().flex_col().child(self.side_body(side, cx).1);
@@ -288,7 +289,6 @@ impl Workbench {
                     action,
                     id: tree.id.clone(),
                 };
-                let button = self.in_header(button, cx);
                 self.on_bar_as(&bar, &name, label, Some(Box::new(run)), button, cx)
             };
             let refresh = (!tree_row::has_button(tree, "refresh"))
@@ -330,7 +330,6 @@ impl Workbench {
                         colors.text,
                     ))
                     .on_click(cx.listener(move |app, _, _, _| app.execute(&id)));
-                let button = self.in_header(button, cx);
                 let run = Box::new(ViewAction(action.id.clone()));
                 let title = action.title.clone();
                 let button = self.on_bar_as(&bar, &action.id, title, Some(run), button, cx);

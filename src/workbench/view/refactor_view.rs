@@ -164,8 +164,7 @@ impl Workbench {
             ),
         };
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
-        let button = tool(id, glyph, title, cx);
-        tools.children(self.on_bar(bar, id, title, button, cx))
+        tools.children(self.head_tool(bar, id, glyph, title, cx))
     }
 
     pub(super) fn refactor_row(

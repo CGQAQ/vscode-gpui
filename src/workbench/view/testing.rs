@@ -29,7 +29,7 @@ impl Workbench {
         let button = tool_button(id, title, cx)
             .child(icon(WATCHING, 16., theme::palette(cx).link))
             .on_click(cx.listener(move |app, _, w, cx| app.command(&Cmd(id), w, cx)));
-        self.on_bar(bar, id, title, self.in_header(button, cx), cx)
+        self.on_bar(bar, id, title, button, cx)
     }
 
     pub(super) fn testing_view(&self, cx: &mut Context<Self>) -> Div {
@@ -64,13 +64,14 @@ impl Workbench {
                     .child(
                         row()
                             .gap(px(5.))
-                            .child(
-                                tool_button("live-results", "Back to Live Results", cx)
+                            .child({
+                                let back = tool_button("live-results", "Back to Live Results", cx)
                                     .child(icon(icons::ARROW_LEFT, 16., colors.text))
                                     .on_click(cx.listener(|app, _, _, cx| {
                                         app.test_action("live", None, cx)
-                                    })),
-                            )
+                                    }));
+                                self.in_header(back, cx)
+                            })
                             .child(
                                 div()
                                     .flex_1()
@@ -79,13 +80,13 @@ impl Workbench {
                                     .child(past.title.clone()),
                             )
                             .when(!self.testing.running, |row| {
-                                row.child(
+                                let again =
                                     tool_button("rerun-historical", "Rerun These Tests", cx)
                                         .child(icon(RUN, 16., run_color(cx)))
                                         .on_click(cx.listener(move |app, _, _, cx| {
                                             app.test_action("rerun", Some(&id), cx)
-                                        })),
-                                )
+                                        }));
+                                row.child(self.in_header(again, cx))
                             }),
                     )
                     .child(
@@ -140,8 +141,8 @@ impl Workbench {
                         .cleanable(true),
                 ),
             )
-            .child(
-                tool_button("test-filters", "More Filters...", cx)
+            .child({
+                let filters = tool_button("test-filters", "More Filters...", cx)
                     .child(icon(FILTER, 16., colors.text))
                     .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                         let mut menu = NativeMenu::new();
@@ -156,8 +157,9 @@ impl Workbench {
                                 Box::new(Toggle(FUZZY)),
                             )
                             .show(event.position(), w, cx);
-                    })),
-            )
+                    }));
+                self.in_header(filters, cx)
+            })
     }
 
     /// Shown when the filter leaves no test.
@@ -174,11 +176,10 @@ impl Workbench {
                 "No tests match the filter."
             }))
             .when(file, |s| {
-                s.child(
-                    button_base("show-workspace-tests", "Show Workspace Tests", cx).on_click(
-                        cx.listener(|app, _, w, cx| app.toggle_test_filter("@doc", w, cx)),
-                    ),
-                )
+                let id = "show-workspace-tests";
+                let all = button_base(id, "Show Workspace Tests", cx)
+                    .on_click(cx.listener(|app, _, w, cx| app.toggle_test_filter("@doc", w, cx)));
+                s.child(self.reachable(id, all, cx))
             })
     }
 
@@ -212,6 +213,7 @@ impl Workbench {
             state.unwrap_or("not yet run"),
             &item.error,
         ]);
+        let bar = self.row_buttons("test", selected.then_some(&self.test_tree.focus), &id);
         let line = row()
             .id(("test", ix))
             .role(Role::TreeItem)
@@ -226,7 +228,8 @@ impl Workbench {
             .when(selected, |s| s.chosen(colors))
             .when(!selected, |s| s.hover(|s| s.hovered(colors)))
             .cursor_pointer();
-        self.tip(line, (List::Tests, ix), title, cx)
+        let line = self
+            .tip(line, (List::Tests, ix), title, cx)
             .on_click(cx.listener(move |app, event, w, cx| app.click_test(ix, event, w, cx)))
             .on_mouse_down(
                 MouseButton::Right,
@@ -290,47 +293,49 @@ impl Workbench {
                         colors.text,
                     ),
                 };
-                s.child(
-                    tool_button(("watch-test", ix), tip, cx)
-                        .size(px(20.))
-                        .child(icon(glyph, 15., tint))
-                        .when(watch != Watch::Active, |s| {
-                            s.invisible().group_hover("test-row", |s| s.visible())
-                        })
-                        .when(watch != Watch::Inherited, |s| {
-                            s.on_click(cx.listener(move |app, event: &gpui::ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                let op = if watch == Watch::Active {
-                                    "unwatch"
-                                } else if event.modifiers().shift {
-                                    "watchUsing"
-                                } else {
-                                    "watch"
-                                };
-                                app.test_action(op, Some(&id), cx);
-                            }))
-                        }),
-                )
+                let button = tool_button(("watch-test", ix), tip, cx)
+                    .size(px(20.))
+                    .child(icon(glyph, 15., tint))
+                    .when(watch != Watch::Active && !selected, |s| {
+                        s.invisible().group_hover("test-row", |s| s.visible())
+                    })
+                    .when(watch != Watch::Inherited, |s| {
+                        s.on_click(cx.listener(move |app, event: &gpui::ClickEvent, _, cx| {
+                            cx.stop_propagation();
+                            let op = if watch == Watch::Active {
+                                "unwatch"
+                            } else if event.modifiers().shift {
+                                "watchUsing"
+                            } else {
+                                "watch"
+                            };
+                            app.test_action(op, Some(&id), cx);
+                        }))
+                    });
+                s.child(match watch {
+                    Watch::Inherited => button,
+                    _ => self.in_row("watch", button, cx),
+                })
             })
             .when(item.runnable && !self.testing.running, |s| {
                 let id = item.id.clone();
-                s.child(
-                    row()
-                        .id(("run-test", ix))
-                        .named(Role::Button, "Run Test")
-                        .size(px(20.))
-                        .flex_shrink_0()
-                        .justify_center()
-                        .rounded(px(3.))
-                        .hover(|s| s.chosen(colors))
-                        .tooltip(|w, cx| Tooltip::new("Run Test").build(w, cx))
-                        .tooltip_show_delay(tip_delay::delay())
-                        .child(icon(RUN, 15., run_color(cx)))
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            cx.stop_propagation();
-                            app.test_action("run", Some(&id), cx);
-                        })),
-                )
-            })
+                let button = row()
+                    .id(("run-test", ix))
+                    .named(Role::Button, "Run Test")
+                    .size(px(20.))
+                    .flex_shrink_0()
+                    .justify_center()
+                    .rounded(px(3.))
+                    .hover(|s| s.chosen(colors))
+                    .tooltip(|w, cx| Tooltip::new("Run Test").build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
+                    .child(icon(RUN, 15., run_color(cx)))
+                    .on_click(cx.listener(move |app, _, _, cx| {
+                        cx.stop_propagation();
+                        app.test_action("run", Some(&id), cx);
+                    }));
+                s.child(self.in_row("run", button, cx))
+            });
+        bar.close(line, cx)
     }
 }

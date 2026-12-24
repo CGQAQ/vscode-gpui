@@ -54,14 +54,19 @@ pub(in crate::workbench) fn title(text: impl Into<SharedString>) -> Stateful<Div
         .child(text)
 }
 
+/// What a screen reader says for it.
+pub(in crate::workbench) fn name_of(item: &Stateful<Div>) -> String {
+    use gpui::Element as _;
+    let mut node = Node::new(Role::Unknown);
+    item.write_a11y_info(&mut node);
+    node.label().unwrap_or_default().to_owned()
+}
+
 /// Workflows stop here when the keyboard can reach something without a name.
 #[cfg(feature = "smoke")]
 pub(in crate::workbench) fn check_name(id: &str, item: &Stateful<Div>) {
     use gpui::Element as _;
-    let mut node = Node::new(Role::Unknown);
-    item.write_a11y_info(&mut node);
-    let name = node.label().unwrap_or_default().trim();
-    let named = item.a11y_role().is_some() && !name.is_empty();
+    let named = item.a11y_role().is_some() && !name_of(item).trim().is_empty();
     assert!(named, "{id} has no role or no name for a screen reader");
 }
 

@@ -78,6 +78,13 @@ impl Workbench {
                     .text_size(px(11.))
                     .child(text)
             }));
+        let tools = self.tool_row("problems", "Problems", cx, |cx| self.problem_tools(cx));
+        line.child(tools)
+    }
+
+    fn problem_tools(&self, cx: &mut Context<Self>) -> Div {
+        let panel = &self.problem_view;
+        let colors = theme::palette(cx);
         let mut buttons = row().flex_shrink_0().gap(px(4.));
         for (index, (id, label, level)) in [
             (problems::ERRORS, "Show Errors", "error"),
@@ -87,17 +94,16 @@ impl Workbench {
         .into_iter()
         .enumerate()
         {
-            buttons = buttons.child(
-                tool_button(id, label, cx)
-                    .w_auto()
-                    .px(px(5.))
-                    .gap(px(3.))
-                    .when(!panel.filter.hidden[index], |s| s.toggled(cx))
-                    .when(panel.filter.hidden[index], |s| s.opacity(0.5))
-                    .child(severity(level, cx))
-                    .child(panel.rows.counts[index].to_string())
-                    .on_click(cx.listener(move |app, _, w, cx| app.problem_command(id, w, cx))),
-            );
+            let button = tool_button(id, label, cx)
+                .w_auto()
+                .px(px(5.))
+                .gap(px(3.))
+                .when(!panel.filter.hidden[index], |s| s.toggled(cx))
+                .when(panel.filter.hidden[index], |s| s.opacity(0.5))
+                .child(severity(level, cx))
+                .child(panel.rows.counts[index].to_string())
+                .on_click(cx.listener(move |app, _, w, cx| app.problem_command(id, w, cx)));
+            buttons = buttons.child(self.in_header(button, cx));
         }
         for toggle in [
             Toggle {
@@ -117,7 +123,7 @@ impl Workbench {
         ] {
             let glyph = self.product_icons.get(toggle.name, toggle.glyph);
             buttons = buttons.child(
-                tool(toggle.id, glyph, toggle.title, cx)
+                self.fixed_tool(toggle.id, glyph, toggle.title, cx)
                     .when(toggle.on, |s| s.border_1().switched(colors)),
             );
         }
@@ -125,7 +131,8 @@ impl Workbench {
             let glyph = self
                 .product_icons
                 .get("clear-all", icons::drawn('\u{eabf}'));
-            buttons = buttons.child(tool(problems::RESET, glyph, "Clear All Filters", cx));
+            buttons =
+                buttons.child(self.fixed_tool(problems::RESET, glyph, "Clear All Filters", cx));
         }
         let table = panel.tree.table;
         let (id, title, name, glyph) = match table {
@@ -134,8 +141,7 @@ impl Workbench {
         };
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
         let bar = self.toolbar(toolbars::VIEW, cx);
-        let button = tool(id, glyph, title, cx);
-        buttons = buttons.children(self.on_bar(&bar, id, title, button, cx));
+        buttons = buttons.children(self.head_tool(&bar, id, glyph, title, cx));
         if !table && !panel.tree.rows.is_empty() {
             let (id, title, name, glyph) = match panel.tree.first_marker {
                 Some(_) => (
@@ -151,10 +157,10 @@ impl Workbench {
                     icons::expand_all(),
                 ),
             };
-            let button = tool(id, self.product_icons.get(name, glyph), title, cx);
-            buttons = buttons.children(self.on_bar(&bar, id, title, button, cx));
+            let glyph = self.product_icons.get(name, glyph);
+            buttons = buttons.children(self.head_tool(&bar, id, glyph, title, cx));
         }
-        line.child(buttons.children(self.hidden_button(&bar, "problems-hidden", cx)))
+        buttons.children(self.hidden_button(&bar, "problems-hidden", cx))
     }
 
     fn no_problems(&self, cx: &mut Context<Self>) -> Div {
@@ -251,6 +257,11 @@ impl Workbench {
             });
         let line = line.follows(cursor, self);
         let line = self.problem_named(line, &panel.tree.rows[i]);
+        let bar = self.row_buttons(
+            "problem",
+            cursor.then_some(&panel.focus),
+            &panel.tree.name(i),
+        );
         let (line, tooltip) =
             match panel.tree.rows[i] {
                 problems::Row::File {
@@ -299,6 +310,7 @@ impl Workbench {
                     (line, tooltip)
                 }
             };
+        let line = bar.close(line, cx);
         self.tip(line, (List::Problems, i), tooltip, cx)
             .on_mouse_down(
                 MouseButton::Right,
@@ -416,14 +428,14 @@ impl Workbench {
         let color = theme::palette(cx).link;
         let glyph = self.product_icons.get("light-bulb", icons::lightbulb());
         let button = tool_button(("problem-fix", i), "Show fixes", cx).size(px(18.));
-        Some(
+        let button =
             button
                 .child(icon(glyph, 15., color))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
                     app.run_on_problem(generation, i, problems::FIX, w, cx);
-                })),
-        )
+                }));
+        Some(self.in_row("fix", button, cx))
     }
 
     /// A problem below its file, with everything on its first line.
@@ -481,13 +493,14 @@ impl Workbench {
                 false => ("Show message in multiple lines", "chevron-down", '\u{eab4}'),
             };
             let glyph = self.product_icons.get(name, icons::drawn(glyph));
-            tool_button(("problem-lines", i), title, cx)
+            let button = tool_button(("problem-lines", i), title, cx)
                 .size(px(18.))
                 .child(icon(glyph, 14., colors.icon))
                 .on_click(cx.listener(move |app, _, _, cx| {
                     cx.stop_propagation();
                     app.toggle_problem(generation, i, true, cx);
-                }))
+                }));
+            self.in_row("lines", button, cx)
         });
         let line = line
             .pl(px(8. + self.indent_of(1)))

@@ -22,6 +22,7 @@ use host::{Binding, MenuEntry, Menus};
 pub(super) use notebook_toolbar::NotebookButton;
 #[cfg(all(windows, feature = "smoke"))]
 pub(super) use page::{PageCommand, Shown};
+use parts::toolbar::Pressed;
 pub(super) use places::PlaceButton;
 pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
@@ -327,6 +328,14 @@ impl Contributions {
                     window.prevent_default();
                     cx.stop_propagation();
                     return;
+                }
+                match wb.toolbar_key(&event.keystroke, window, cx) {
+                    Pressed::Done => {
+                        window.prevent_default();
+                        return cx.stop_propagation();
+                    }
+                    Pressed::Button => return,
+                    Pressed::Other => {}
                 }
                 if event.input_preference == gpui::InputPreference::CharacterInput {
                     // A chord may deliberately end in a printable key. Only

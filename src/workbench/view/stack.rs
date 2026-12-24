@@ -251,7 +251,10 @@ impl Workbench {
                     .map(|s| self.carried_view(s, view, cx)),
             )
             .when(open && self.pane_tools(view), |s| {
-                let tools = div().flex_shrink_0().child(self.view_actions(view, cx));
+                let title = self.view_title(view);
+                let tools = self.tool_row(format!("pane-{view}"), &title, cx, |cx| {
+                    div().flex_shrink_0().child(self.view_actions(view, cx))
+                });
                 s.child(tools.when_some(focus, |s, focus| s.track_focus(&focus.tools)))
             })
             .on_mouse_down(
@@ -501,7 +504,9 @@ impl Workbench {
                         .px(px(10.))
                         .flex_shrink_0()
                         .overflow_hidden()
-                        .child(self.tab_actions(tab, cx).flex_1()),
+                        .child(self.tool_row("panel-tab", tab.title(), cx, |cx| {
+                            self.tab_actions(tab, cx).flex_1()
+                        })),
                 )
             })
             .child(

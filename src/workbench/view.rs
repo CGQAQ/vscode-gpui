@@ -333,7 +333,7 @@ fn tool(
         .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
 }
 impl Workbench {
-    /// A `tool` in the header of a view, which Tab reaches.
+    /// A `tool` in the header of a view.
     fn head_tool(
         &self,
         bar: &Bar,
@@ -342,8 +342,18 @@ impl Workbench {
         title: &'static str,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let button = self.in_header(tool(id, glyph, title, cx), cx);
-        self.on_bar(bar, id, title, button, cx)
+        self.on_bar(bar, id, title, tool(id, glyph, title, cx), cx)
+    }
+
+    /// The same for one that nobody can hide.
+    fn fixed_tool(
+        &self,
+        id: &'static str,
+        glyph: &[u8],
+        title: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.in_header(tool(id, glyph, title, cx), cx)
     }
 
     /// The button of a toolbar for what is hidden, if it has no other menu.
@@ -579,8 +589,10 @@ impl Workbench {
                 !self.tabs.is_empty() && self.editor_actions() == tab_style::Actions::Title,
                 |s| {
                     let focus = self.binding_focus(window, cx);
-                    let tools = row().gap(px(3.)).mr(px(6.));
-                    s.child(self.editor_tools(tools, 400., focus, cx))
+                    s.child(self.tool_row("editor-title", "Editor", cx, |cx| {
+                        let tools = row().gap(px(3.)).mr(px(6.));
+                        self.editor_tools(tools, 400., focus, cx)
+                    }))
                 },
             )
             .when(frame::on_top::now(window), |s| {
@@ -590,7 +602,9 @@ impl Workbench {
             })
             .children(self.browser_button(cx))
             .children(self.update_indicator(window, cx))
-            .when(self.frame.layout, |s| s.child(self.layout_buttons(cx)))
+            .when(self.frame.layout, |s| {
+                s.child(self.tool_row("layout", "Layout", cx, |cx| self.layout_buttons(cx)))
+            })
             .when(self.bell_in_title() == Some(true), |s| {
                 s.child(self.title_bell(cx).mr(px(3.)))
             })
@@ -657,18 +671,15 @@ impl Workbench {
                 } else {
                     "editor.closeTypeHierarchy"
                 };
-                let own = |id, glyph: &[u8], title, cx: &mut _| {
-                    self.in_header(view::tool(id, glyph, title, cx), cx)
-                };
                 s.when(page.back, |s| {
-                    s.child(own(
+                    s.child(self.fixed_tool(
                         "hierarchy.back",
                         self.product_icons.get("arrow-left", icons::ARROW_LEFT),
                         "Go Back",
                         cx,
                     ))
                 })
-                .child(own(
+                .child(self.fixed_tool(
                     close,
                     self.product_icons.get("close", icons::CLOSE),
                     "Close Hierarchy",
@@ -748,7 +759,6 @@ impl Workbench {
                             colors.icon,
                         ))
                         .on_click(cx.listener(move |app, _, _, cx| app.refresh_side(side, cx)));
-                    let refresh = self.in_header(refresh, cx);
                     let (id, title) = match side {
                         Sidebar::Git => ("git.refresh", "Refresh"),
                         _ => ("refresh", "Refresh Explorer"),
@@ -811,7 +821,10 @@ impl Workbench {
                     [view] => self.view_description(view),
                     _ => None,
                 };
-                let actions = self.stack_actions(stack, Side::Primary, cx);
+                let about = self.shown_title(cx);
+                let actions = self.tool_row("side-bar", &about, cx, |cx| {
+                    self.stack_actions(stack, Side::Primary, cx)
+                });
                 let title = self.stack_heading(stack).to_uppercase();
                 (
                     title,
@@ -821,7 +834,10 @@ impl Workbench {
                 )
             }
             None => {
-                let actions = self.sidebar_actions(self.sidebar, Side::Primary, cx);
+                let about = self.shown_title(cx);
+                let actions = self.tool_row("side-bar", &about, cx, |cx| {
+                    self.sidebar_actions(self.sidebar, Side::Primary, cx)
+                });
                 let (title, body) = self.side_body(self.sidebar, cx);
                 let title = match self.sidebar.builtin() {
                     Some(kind) if locale::foreign() => kind.title().to_uppercase(),
@@ -1260,12 +1276,13 @@ impl Workbench {
     fn restore_group_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         static RESTORE: std::sync::LazyLock<Vec<u8>> =
             std::sync::LazyLock::new(|| icons::codicon('\u{eb4d}').unwrap());
-        tool(
+        let button = tool(
             group_sizing::MAXIMIZE,
             self.product_icons.get("screen-normal", &RESTORE),
             "Unmaximize Editor Group",
             cx,
-        )
+        );
+        self.group_tool(self.groups.focused(), button, cx)
     }
 
     pub(super) fn clamp_parts(&mut self, window: &Window) {
@@ -1561,26 +1578,25 @@ impl Workbench {
                     }))
                     .when(tabs != "none", |s| {
                         s.child(
-                            row()
-                                .h(px(self.tab_style().height))
-                                .bg(theme::line(cx, "editorGroupHeader.tabsBackground"))
-                                .px(px(5.))
-                                .child(spacer())
-                                .when(self.groups.maximized(), |s| {
-                                    s.child(self.restore_group_button(cx))
-                                })
-                                .child(
-                                    tool_button(("empty-new", group), "New Text File", cx)
-                                        .child(icon(
-                                            self.product_icons.get("add", icons::ADD),
-                                            16.,
-                                            colors.icon,
-                                        ))
-                                        .on_click(cx.listener(move |app, _, w, cx| {
-                                            app.new_in_group(group, w, cx)
-                                        })),
-                                )
-                                .child(
+                            self.tool_row(format!("editor-{group}"), "Editor", cx, |cx| {
+                                let bar = row()
+                                    .h(px(self.tab_style().height))
+                                    .bg(theme::line(cx, "editorGroupHeader.tabsBackground"))
+                                    .px(px(5.))
+                                    .child(spacer())
+                                    .when(self.groups.maximized(), |s| {
+                                        s.child(self.restore_group_button(cx))
+                                    });
+                                let new = tool_button(("empty-new", group), "New Text File", cx)
+                                    .child(icon(
+                                        self.product_icons.get("add", icons::ADD),
+                                        16.,
+                                        colors.icon,
+                                    ))
+                                    .on_click(cx.listener(move |app, _, w, cx| {
+                                        app.new_in_group(group, w, cx)
+                                    }));
+                                let close =
                                     tool_button(("empty-close", group), "Close Editor Group", cx)
                                         .child(icon(
                                             self.product_icons.get("close", icons::CLOSE),
@@ -1589,9 +1605,11 @@ impl Workbench {
                                         ))
                                         .on_click(cx.listener(move |app, _, w, cx| {
                                             app.close_empty_group(group, w, cx)
-                                        })),
-                                )
-                                .children(self.window_tools(group, cx)),
+                                        }));
+                                bar.child(self.in_header(new, cx))
+                                    .child(self.in_header(close, cx))
+                                    .children(self.window_tools(group, cx))
+                            }),
                         )
                     }),
             );
@@ -2009,9 +2027,7 @@ impl Workbench {
     /// The buttons and lists of a tab.
     fn tab_actions(&self, tab: Bottom, cx: &mut Context<Self>) -> Div {
         let bar = self.toolbar(toolbars::VIEW, cx);
-        let tool = |id, glyph: &[u8], title, cx: &mut Context<Self>| {
-            self.on_bar(&bar, id, title, view::tool(id, glyph, title, cx), cx)
-        };
+        let tool = |id, glyph: &[u8], title, cx: &mut _| self.head_tool(&bar, id, glyph, title, cx);
         static CLEAR: std::sync::LazyLock<Vec<u8>> =
             std::sync::LazyLock::new(|| icons::codicon('\u{eabf}').unwrap());
         static COPY: std::sync::LazyLock<Vec<u8>> =
@@ -2022,8 +2038,8 @@ impl Workbench {
             .min_w_0()
             .when(tab == Bottom::Tasks, |s| {
                 s.when_some(self.tasks.label(), |s, label| {
-                    s.child(
-                        row()
+                    s.child({
+                        let button = row()
                             .id("task-run-list")
                             .named(Role::Button, roles::words(["Task", &label]))
                             .gap(px(5.))
@@ -2042,15 +2058,16 @@ impl Workbench {
                             ))
                             .on_click(
                                 cx.listener(|app, _, w, cx| app.command(&Cmd("switchTask"), w, cx)),
-                            ),
-                    )
+                            );
+                        self.in_header(button, cx)
+                    })
                 })
             })
             .when(tab == Bottom::Debug, |s| {
                 s.children(self.console_filter(cx))
                     .when_some(self.repl.label(), |s, label| {
-                        s.child(
-                            row()
+                        s.child({
+                            let button = row()
                                 .id("debug-console-list")
                                 .named(Role::Button, roles::words(["Debug Console", &label]))
                                 .gap(px(5.))
@@ -2069,8 +2086,9 @@ impl Workbench {
                                 ))
                                 .on_click(cx.listener(|app, _, w, cx| {
                                     app.command(&Cmd("debug.selectConsole"), w, cx)
-                                })),
-                        )
+                                }));
+                            self.in_header(button, cx)
+                        })
                     })
                     .children(tool(
                         "debug.copyConsole",
@@ -2090,8 +2108,8 @@ impl Workbench {
                     std::sync::LazyLock::new(|| icons::codicon('\u{ea75}').unwrap());
                 static UNLOCK: std::sync::LazyLock<Vec<u8>> =
                     std::sync::LazyLock::new(|| icons::codicon('\u{eb74}').unwrap());
-                s.child(
-                    row()
+                s.child({
+                    let button = row()
                         .id("channel-list")
                         .named(
                             Role::Button,
@@ -2118,13 +2136,14 @@ impl Workbench {
                         ))
                         .on_click(cx.listener(|app, _, w, cx| {
                             app.command(&Cmd("workbench.action.showOutputChannels"), w, cx)
-                        })),
-                )
+                        }));
+                    self.in_header(button, cx)
+                })
                 .when_some(
                     (self.channels.level()).and_then(|level| output::LEVELS.get(level)),
                     |s, level| {
-                        s.child(
-                            row()
+                        s.child({
+                            let button = row()
                                 .id("output.level")
                                 .named(Role::Button, format!("{level}, Set Log Level"))
                                 .text_size(px(11.))
@@ -2134,8 +2153,9 @@ impl Workbench {
                                 .tooltip_show_delay(tip_delay::delay())
                                 .on_click(cx.listener(|app, _, w, cx| {
                                     app.command(&Cmd("output.level"), w, cx)
-                                })),
-                        )
+                                }));
+                            self.in_header(button, cx)
+                        })
                     },
                 )
                 .children(tool(
@@ -2263,14 +2283,17 @@ impl Workbench {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let actions = match (self.header_tab(), self.shown_builtin(Side::Panel)) {
-            (Some(tab), _) => self.tab_actions(tab, cx),
-            (None, Some(kind)) => self.sidebar_actions(kind.sidebar(), Side::Panel, cx),
-            (None, None) => match self.shown_stack(Side::Panel) {
-                Some(stack) => self.stack_actions(&stack, Side::Panel, cx),
-                None => row(),
-            },
-        };
+        let about = self.panel_tab_name(&self.shown_panel_tab());
+        let actions = self.tool_row("panel-view", &about, cx, |cx| {
+            match (self.header_tab(), self.shown_builtin(Side::Panel)) {
+                (Some(tab), _) => self.tab_actions(tab, cx),
+                (None, Some(kind)) => self.sidebar_actions(kind.sidebar(), Side::Panel, cx),
+                (None, None) => match self.shown_stack(Side::Panel) {
+                    Some(stack) => self.stack_actions(&stack, Side::Panel, cx),
+                    None => row(),
+                },
+            }
+        });
         let strip = self.panel_header(layout.panel[0], actions, w, cx);
         let body = self.tab_body(self.bottom, layout.panel[1], cx);
         self.panel_frame(layout, strip, body, cx)

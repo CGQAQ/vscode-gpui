@@ -5,7 +5,8 @@ use super::*;
 use crate::workbench::debug::values::Pane;
 use gpui::{AnyWindowHandle, AsyncApp, Bounds, Pixels, PlatformInput, Point};
 
-/// The button in the title of the primary side bar.
+/// Buttons in the title of the primary side bar.
+const FIRST: &str = "header-move-view-0";
 const REFRESH: &str = "header-refresh-0";
 const MATH: &str = "// Math\nfunction divide(a, b) {\n  return check(a / b);\n}\n\n// Tests\ntest('divides', () => {\n  divide(1, 0);\n});\n";
 
@@ -236,7 +237,13 @@ pub(super) async fn exercise(
         w.focus(&app.explorer.focus, cx);
     });
     fs::write(base.join("late.txt"), "late\n").unwrap();
-    reach(cx, REFRESH, true);
+    // The buttons are one stop for Tab, and the arrows go on from there.
+    reach(cx, FIRST, true);
+    for _ in 0..20 {
+        if !has(cx, REFRESH) {
+            press(cx, "right");
+        }
+    }
     draw(cx, "key-menus-refresh");
     press(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| {

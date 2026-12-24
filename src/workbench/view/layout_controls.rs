@@ -30,11 +30,10 @@ impl Workbench {
         let controls = self.layout_controls();
         if controls == Controls::Menu {
             let colors = theme::palette(cx);
-            return buttons.child(
-                tool_button("configure-layout", "Configure Layout", cx)
-                    .child(icon(layout, 16., colors.icon))
-                    .on_click(cx.listener(|app, _, w, cx| app.layout_menu(w, cx))),
-            );
+            let button = tool_button("configure-layout", "Configure Layout", cx)
+                .child(icon(layout, 16., colors.icon))
+                .on_click(cx.listener(|app, _, w, cx| app.layout_menu(w, cx)));
+            return buttons.child(self.in_header(button, cx));
         }
         let right = self.side_right();
         let left_glyph =
@@ -52,22 +51,21 @@ impl Workbench {
             };
             self.on_bar(&bar, id, title, button, cx)
         };
-        let primary = place("sidebar", "Toggle Primary Side Bar", primary, cx);
-        let secondary = place("secondary", "Toggle Secondary Side Bar", secondary, cx);
-        let (first, last) = match right {
-            true => (secondary, primary),
-            false => (primary, secondary),
-        };
+        let primary = ("sidebar", "Toggle Primary Side Bar", primary);
+        let secondary = ("secondary", "Toggle Secondary Side Bar", secondary);
         let glyph = (self.product_icons).get("layout-panel", icons::LAYOUT_PANEL);
-        let panel = place("panel", "Toggle Panel", glyph, cx);
+        let panel = ("panel", "Toggle Panel", glyph);
+        // The arrow keys go through them in the order that they get here.
+        let order = match right {
+            true => [secondary, panel, primary],
+            false => [primary, panel, secondary],
+        };
+        let places = order.map(|(id, title, glyph)| place(id, title, glyph, cx));
         let customize =
             (controls == Controls::Both).then(|| place(CUSTOMIZE, "Customize Layout…", layout, cx));
         buttons
-            .children(
-                [first, panel, last, customize.flatten()]
-                    .into_iter()
-                    .flatten(),
-            )
+            .children(places.into_iter().flatten())
+            .children(customize.flatten())
             .children(self.hidden_button(&bar, "layout-hidden", cx))
     }
 
@@ -144,16 +142,17 @@ impl Workbench {
                 menu.menu_with_check(label, on, Box::new(Cmd(id)))
             });
         let places = Alignment::MENU.map(|(label, id, _)| (label, id));
-        menu.menu_with_check(
-            "Status Bar",
-            self.status_shown(),
-            Box::new(Cmd(arrangement::TOGGLE_STATUS)),
-        )
-        .separator()
-        .submenu("Align Panel", self.checked_menu(places))
-        .separator()
-        .menu("Customize Layout…", Box::new(Cmd(CUSTOMIZE)))
-        .show(w.mouse_position(), w, cx);
+        let menu = menu
+            .menu_with_check(
+                "Status Bar",
+                self.status_shown(),
+                Box::new(Cmd(arrangement::TOGGLE_STATUS)),
+            )
+            .separator()
+            .submenu("Align Panel", self.checked_menu(places))
+            .separator()
+            .menu("Customize Layout…", Box::new(Cmd(CUSTOMIZE)));
+        self.open_menu("layout", menu, w, cx);
     }
 
     /// The title of Customize Layout and its two buttons.

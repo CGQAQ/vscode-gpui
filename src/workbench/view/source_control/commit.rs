@@ -293,12 +293,14 @@ impl Workbench {
                 Act::Discard => "discard",
                 _ => "index",
             };
-            self.act_button((name, ix), act.title(), act, shown, cx)
+            let button = self
+                .act_button((name, ix), act.title(), act, shown, cx)
                 .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                     cx.stop_propagation();
                     let changes = app.changes_below(group, &path);
                     app.act_on_changes(act, changes, w, cx);
-                }))
+                }));
+            self.in_row(name, button, cx)
         }))
     }
 
@@ -311,7 +313,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let change = change.clone();
-        tool_button(("index", ix), "Resolve Rename Conflict", cx)
+        let button = tool_button(("index", ix), "Resolve Rename Conflict", cx)
             .size(px(20.))
             .when(!shown, |s| {
                 s.invisible().group_hover("change", |s| s.visible())
@@ -320,7 +322,8 @@ impl Workbench {
             .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                 cx.stop_propagation();
                 app.compare_change(change.clone(), true, w, cx);
-            }))
+            }));
+        self.in_row("index", button, cx)
     }
 
     pub(super) fn group_buttons(
@@ -332,22 +335,25 @@ impl Workbench {
     ) -> Stateful<Div> {
         let actions = self.group_actions(group).into_iter();
         let view = several::command_of(group).map(|(id, title)| {
-            self.files_button((id, group), title, cx)
+            let button = self
+                .files_button((id, group), title, cx)
                 .when(!shown, |s| {
                     s.invisible().group_hover("change", |s| s.visible())
                 })
                 .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                     cx.stop_propagation();
                     app.git_command(id, w, cx);
-                }))
+                }));
+            self.in_row(id, button, cx)
         });
         line.children(view)
             .children(actions.map(|(id, title, act)| {
-                self.act_button((id, group), title, act, shown, cx)
-                    .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
-                        cx.stop_propagation();
-                        app.git_command(id, w, cx);
-                    }))
+                let button = self.act_button((id, group), title, act, shown, cx);
+                let button = button.on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
+                    cx.stop_propagation();
+                    app.git_command(id, w, cx);
+                }));
+                self.in_row(id, button, cx)
             }))
     }
 

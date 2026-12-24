@@ -963,6 +963,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = key_menus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TOOLBARS_PROBE").is_some() {
+        let launch = toolbars_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2416,6 +2420,8 @@ mod own_folds_probe;
 mod placed_cursors_probe;
 #[path = "smoke/sites.rs"]
 mod sites_probe;
+#[path = "smoke/toolbars.rs"]
+mod toolbars_probe;
 pub(super) use menu_key_probe::{keeps as keeps_menu, opened as opened_menus};
 #[path = "smoke/closed_cells.rs"]
 mod closed_cells;
@@ -3103,6 +3109,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_KEY_MENUS_PROBE").is_some() {
         key_menus_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TOOLBARS_PROBE").is_some() {
+        toolbars_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_RECOMMENDATIONS_PROBE").is_some() {

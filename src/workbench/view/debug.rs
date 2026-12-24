@@ -129,7 +129,7 @@ impl Workbench {
                 cx.stop_propagation();
                 app.command(&Cmd(id), w, cx);
             }));
-        self.on_bar(bar, id, title, self.in_header(button, cx), cx)
+        self.on_bar(bar, id, title, button, cx)
     }
 }
 
@@ -194,7 +194,12 @@ impl Workbench {
             id,
             thread.reason.as_deref().unwrap_or("Running")
         );
-        row()
+        let bar = self.row_buttons(
+            "thread",
+            self.debug.stack.focus.as_ref().filter(|_| is_chosen),
+            &id,
+        );
+        let line = row()
             .id(("debug-thread", index))
             .role(Role::TreeItem)
             .says(roles::words([
@@ -283,19 +288,33 @@ impl Workbench {
                 |s| {
                     let session = session.clone();
                     s.child(
-                        tool_button("reverseContinueThread", "Reverse Continue This Thread", cx)
+                        self.in_row(
+                            "reverse",
+                            tool_button(
+                                "reverseContinueThread",
+                                "Reverse Continue This Thread",
+                                cx,
+                            )
                             .size(px(19.))
                             .child(icon(
                                 self.product_icons.get("debug-reverse-continue", &REVERSE),
                                 14.,
                                 colors.link,
                             ))
-                            .on_click(cx.listener(move |app, _, _, cx| {
-                                cx.stop_propagation();
-                                if app.debug.session_id == session {
-                                    app.debug_thread_action("reverseContinueThread", id, revision);
-                                }
-                            })),
+                            .on_click(cx.listener(
+                                move |app, _, _, cx| {
+                                    cx.stop_propagation();
+                                    if app.debug.session_id == session {
+                                        app.debug_thread_action(
+                                            "reverseContinueThread",
+                                            id,
+                                            revision,
+                                        );
+                                    }
+                                },
+                            )),
+                            cx,
+                        ),
                     )
                 },
             )
@@ -306,17 +325,22 @@ impl Workbench {
                     ("pauseThread", PAUSE, "Pause This Thread")
                 };
                 s.child(
-                    tool_button(action, title, cx)
-                        .size(px(19.))
-                        .child(icon(glyph, 14., colors.link))
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            cx.stop_propagation();
-                            if app.debug.session_id == session {
-                                app.debug_thread_action(action, id, revision);
-                            }
-                        })),
+                    self.in_row(
+                        "run",
+                        tool_button(action, title, cx)
+                            .size(px(19.))
+                            .child(icon(glyph, 14., colors.link))
+                            .on_click(cx.listener(move |app, _, _, cx| {
+                                cx.stop_propagation();
+                                if app.debug.session_id == session {
+                                    app.debug_thread_action(action, id, revision);
+                                }
+                            })),
+                        cx,
+                    ),
                 )
-            })
+            });
+        bar.close(line, cx)
     }
 
     fn frame_rows(
@@ -343,65 +367,74 @@ impl Workbench {
                         .map(|s| format!("{s}:{}", frame.line))
                 })
                 .unwrap_or_default();
-            body = body.child(
-                list_row(i, is_selected, colors)
-                    .says(roles::words([&*frame.name, &location]))
-                    .follows(is_chosen, self)
-                    .group("debug-frame")
-                    .relative()
-                    .flex_shrink_0()
-                    .pl(px(indent))
-                    .when(is_chosen, |s| {
-                        s.when(!is_selected, |s| s.bg(rgb(colors.hover)).outlined(colors))
-                            .child(in_view(
-                                &self.debug.stack,
-                                self.debug_scroll(Inner::CallStack),
-                            ))
+            let bar = self.row_buttons(
+                "frame",
+                self.debug.stack.focus.as_ref().filter(|_| is_chosen),
+                &id,
+            );
+            let line = list_row(i, is_selected, colors)
+                .says(roles::words([&*frame.name, &location]))
+                .follows(is_chosen, self)
+                .group("debug-frame")
+                .relative()
+                .flex_shrink_0()
+                .pl(px(indent))
+                .when(is_chosen, |s| {
+                    s.when(!is_selected, |s| s.bg(rgb(colors.hover)).outlined(colors))
+                        .child(in_view(
+                            &self.debug.stack,
+                            self.debug_scroll(Inner::CallStack),
+                        ))
+                })
+                .child(div().truncate().child(frame.name.clone()))
+                .child(spacer())
+                .child(div().truncate().text_color(rgb(colors.dim)).child(location))
+                .on_mouse_down(MouseButton::Right, {
+                    let restart = restart.clone();
+                    cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                        cx.stop_propagation();
+                        app.choose_stack_row(StackRow::Frame(id), w, cx);
+                        let mut menu = NativeMenu::new();
+                        if let Some(target) = &restart {
+                            menu = menu.menu("Restart Frame", Box::new(target.clone()));
+                        }
+                        let mut frames = app.debug.frames.iter();
+                        if (frames.find(|f| f.id == id))
+                            .is_some_and(|frame| app.debug.frame_disassembles(frame))
+                        {
+                            let open = Box::new(Cmd(OPEN_DISASSEMBLY));
+                            menu = menu.menu("Open Disassembly View", open);
+                        }
+                        let menu =
+                            menu.menu("Copy Call Stack", Box::new(Cmd("debug.copyStackTrace")));
+                        menu_key::show("frame", menu, event.position, w, cx);
                     })
-                    .child(div().truncate().child(frame.name.clone()))
-                    .child(spacer())
-                    .child(div().truncate().text_color(rgb(colors.dim)).child(location))
-                    .on_mouse_down(MouseButton::Right, {
-                        let restart = restart.clone();
-                        cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
-                            cx.stop_propagation();
-                            app.choose_stack_row(StackRow::Frame(id), w, cx);
-                            let mut menu = NativeMenu::new();
-                            if let Some(target) = &restart {
-                                menu = menu.menu("Restart Frame", Box::new(target.clone()));
-                            }
-                            let mut frames = app.debug.frames.iter();
-                            if (frames.find(|f| f.id == id))
-                                .is_some_and(|frame| app.debug.frame_disassembles(frame))
-                            {
-                                let open = Box::new(Cmd(OPEN_DISASSEMBLY));
-                                menu = menu.menu("Open Disassembly View", open);
-                            }
-                            let menu =
-                                menu.menu("Copy Call Stack", Box::new(Cmd("debug.copyStackTrace")));
-                            menu_key::show("frame", menu, event.position, w, cx);
-                        })
-                    })
-                    .when_some(restart, |s, action| {
-                        s.child(
+                })
+                .when_some(restart, |s, action| {
+                    s.child(
+                        self.in_row(
+                            "restart",
                             tool_button(("restart-frame", i), "Restart Frame", cx)
                                 .size(px(17.))
-                                .invisible()
-                                .group_hover("debug-frame", |s| s.visible())
+                                .when(!is_chosen, |s| {
+                                    s.invisible().group_hover("debug-frame", |s| s.visible())
+                                })
                                 .child(icon(&RESTART_FRAME, 15., colors.sidebar_text))
                                 .on_click(cx.listener(move |app, _, w, cx| {
                                     cx.stop_propagation();
                                     app.restart_debug_frame(&action, w, cx);
                                 })),
-                        )
-                    })
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.choose_stack_row(StackRow::Frame(id), w, cx);
-                        if this.debug.context == context {
-                            this.select_debug_frame(id);
-                        }
-                    })),
-            );
+                            cx,
+                        ),
+                    )
+                })
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    this.choose_stack_row(StackRow::Frame(id), w, cx);
+                    if this.debug.context == context {
+                        this.select_debug_frame(id);
+                    }
+                }));
+            body = body.child(bar.close(line, cx));
         }
         body.when(self.debug.more_frames, |s| {
             let context = self.debug.context.clone();
@@ -431,6 +464,18 @@ impl Workbench {
     }
 
     pub(super) fn debug_toolbar(
+        &self,
+        location: Toolbar,
+        width: f32,
+        height: f32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        self.tool_row("debug", "Debug", cx, |cx| {
+            self.debug_buttons(location, width, height, cx)
+        })
+    }
+
+    fn debug_buttons(
         &self,
         location: Toolbar,
         width: f32,
@@ -631,27 +676,25 @@ impl Workbench {
                 );
         }
         bar.children(controls).when(switch, |s| {
-            s.child(
-                control(
-                    "debug.selectToolbarSession",
-                    row()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(2.))
-                        .child(
-                            div()
-                                .flex_1()
-                                .truncate()
-                                .text_size(px(12.))
-                                .child(session_name),
-                        )
-                        .child(icon(icons::CHEVRON_DOWN, 12., colors.text)),
-                    "Select Debug Session",
-                    cx,
-                )
-                .w(px(120.))
-                .text_color(rgb(colors.text)),
-            )
+            let session = control(
+                "debug.selectToolbarSession",
+                row()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .text_size(px(12.))
+                            .child(session_name),
+                    )
+                    .child(icon(icons::CHEVRON_DOWN, 12., colors.text)),
+                "Select Debug Session",
+                cx,
+            );
+            let session = session.w(px(120.)).text_color(rgb(colors.text));
+            s.child(self.in_header(session, cx))
         })
     }
 
@@ -899,11 +942,12 @@ impl Workbench {
 
     fn debug_header(&self, inner: Inner, closed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let list = inner.list().unwrap_or_default();
+        let tools = self.section_toolbar(inner, cx);
         let title = inner.title().to_uppercase();
         let header = section(list, title, closed, self.debug_side(), cx)
             .child(spacer())
             .pr(px(5.))
-            .children(self.debug_tools(inner, cx));
+            .child(tools);
         let header = self.carried_view(header, inner.view(), cx);
         self.inner_menu(header, inner.view(), cx)
     }
@@ -942,6 +986,7 @@ impl Workbench {
     }
 
     fn exception_row(
+        &self,
         index: usize,
         point: &host::debug::ExceptionFilter,
         mode: Option<&str>,
@@ -1005,18 +1050,23 @@ impl Workbench {
                     ("Clear Unsupported Condition", icons::CLOSE)
                 };
                 s.child(
-                    tool_button(("edit-exception", index), title, cx)
-                        .size(px(18.))
-                        .child(icon(glyph, 14., colors.sidebar_text))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            app.edit_exception(index, true, w, cx);
-                        })),
+                    self.in_row(
+                        "edit",
+                        tool_button(("edit-exception", index), title, cx)
+                            .size(px(18.))
+                            .child(icon(glyph, 14., colors.sidebar_text))
+                            .on_click(cx.listener(move |app, _, w, cx| {
+                                cx.stop_propagation();
+                                app.edit_exception(index, true, w, cx);
+                            })),
+                        cx,
+                    ),
                 )
             })
     }
 
     fn function_row(
+        &self,
         index: usize,
         point: &host::debug::FunctionBreakpoint,
         is_inactive: bool,
@@ -1057,17 +1107,21 @@ impl Workbench {
                 }
             }))
             .child(
-                tool_button(
-                    ("enable-function", index),
-                    points::enable_title(point.enabled),
+                self.in_row(
+                    "enable",
+                    tool_button(
+                        ("enable-function", index),
+                        points::enable_title(point.enabled),
+                        cx,
+                    )
+                    .size(px(18.))
+                    .child(icon(glyph, 16., color))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.edit_function(&toggle, w, cx);
+                    })),
                     cx,
-                )
-                .size(px(18.))
-                .child(icon(glyph, 16., color))
-                .on_click(cx.listener(move |app, _, w, cx| {
-                    cx.stop_propagation();
-                    app.edit_function(&toggle, w, cx);
-                })),
+                ),
             )
             .child(
                 col()
@@ -1086,26 +1140,35 @@ impl Workbench {
                     }),
             )
             .child(
-                tool_button(("edit-function", index), "Edit Function Breakpoint", cx)
-                    .size(px(18.))
-                    .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
-                    .on_click(move |_, w, cx| {
-                        cx.stop_propagation();
-                        function_menu(&menu_id).show(w.mouse_position(), w, cx);
-                    }),
+                self.in_row(
+                    "edit",
+                    tool_button(("edit-function", index), "Edit Function Breakpoint", cx)
+                        .size(px(18.))
+                        .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.open_menu("breakpoint", function_menu(&menu_id), w, cx);
+                        })),
+                    cx,
+                ),
             )
             .child(
-                tool_button(("remove-function", index), "Remove Function Breakpoint", cx)
-                    .size(px(18.))
-                    .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.edit_function(&remove, w, cx);
-                    })),
+                self.in_row(
+                    "remove",
+                    tool_button(("remove-function", index), "Remove Function Breakpoint", cx)
+                        .size(px(18.))
+                        .child(icon(icons::CLOSE, 14., colors.sidebar_text))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.edit_function(&remove, w, cx);
+                        })),
+                    cx,
+                ),
             )
     }
 
     fn data_row(
+        &self,
         index: usize,
         point: &host::debug::DataBreakpoint,
         is_inactive: bool,
@@ -1139,17 +1202,21 @@ impl Workbench {
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
             .child(
-                tool_button(
-                    ("enable-data", index),
-                    points::enable_title(point.enabled),
+                self.in_row(
+                    "enable",
+                    tool_button(
+                        ("enable-data", index),
+                        points::enable_title(point.enabled),
+                        cx,
+                    )
+                    .size(px(18.))
+                    .child(icon(glyph, 16., color))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.edit_data(&toggle, w, cx);
+                    })),
                     cx,
-                )
-                .size(px(18.))
-                .child(icon(glyph, 16., color))
-                .on_click(cx.listener(move |app, _, w, cx| {
-                    cx.stop_propagation();
-                    app.edit_data(&toggle, w, cx);
-                })),
+                ),
             )
             .child(
                 col()
@@ -1166,22 +1233,30 @@ impl Workbench {
                     ),
             )
             .child(
-                tool_button(("edit-data", index), "Edit Data Breakpoint", cx)
-                    .size(px(18.))
-                    .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
-                    .on_click(move |_, w, cx| {
-                        cx.stop_propagation();
-                        data_menu(&menu_id, has_address).show(w.mouse_position(), w, cx);
-                    }),
+                self.in_row(
+                    "edit",
+                    tool_button(("edit-data", index), "Edit Data Breakpoint", cx)
+                        .size(px(18.))
+                        .child(icon(icons::ELLIPSIS, 15., colors.sidebar_text))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.open_menu("breakpoint", data_menu(&menu_id, has_address), w, cx);
+                        })),
+                    cx,
+                ),
             )
             .child(
-                tool_button(("remove-data", index), "Remove Data Breakpoint", cx)
-                    .size(px(18.))
-                    .child(icon(icons::CLOSE, 14., colors.sidebar_text))
-                    .on_click(cx.listener(move |app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.edit_data(&remove, w, cx);
-                    })),
+                self.in_row(
+                    "remove",
+                    tool_button(("remove-data", index), "Remove Data Breakpoint", cx)
+                        .size(px(18.))
+                        .child(icon(icons::CLOSE, 14., colors.sidebar_text))
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.edit_data(&remove, w, cx);
+                        })),
+                    cx,
+                ),
             )
     }
 }

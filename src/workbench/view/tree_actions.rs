@@ -29,9 +29,14 @@ impl Workbench {
         if actions.primary.is_empty() {
             return row;
         }
-        row.group("tree-actions")
-            .child(spacer())
-            .children(self.tree_buttons(tree, Some(index), None, cx))
+        // The arrow keys only move the cursor. Other rows can be selected.
+        let at = tree.at() == Some(index);
+        let focus = self.view_locations.panes.focus(&tree.id).filter(|_| at);
+        let (name, key) = (format!("tree-{}", tree.id), &tree.rows[index].handle);
+        let bar = self.row_buttons(name, focus.map(|focus| &focus.body), key);
+        let buttons = self.tree_buttons(tree, Some(index), None, cx);
+        let row = row.group("tree-actions").child(spacer()).children(buttons);
+        bar.close(row, cx)
     }
 
     pub(super) fn tree_buttons(
@@ -48,7 +53,8 @@ impl Workbench {
         }
         let target = TreeTarget::new(tree, row);
         let colors = theme::palette(cx);
-        let selected = row.is_some_and(|i| tree.selection.contains(&tree.rows[i].handle));
+        let selected = row
+            .is_some_and(|i| tree.at() == Some(i) || tree.selection.contains(&tree.rows[i].handle));
         let mut buttons = div()
             .flex()
             .flex_shrink_0()
@@ -64,7 +70,12 @@ impl Workbench {
             let enabled = commands.enabled(self.alt_held());
             let shown = action.shown(self.alt_held(), 1);
             let svg = shown.icon.and_then(icons::codicon);
-            let button = tool_button(("tree-action", index), action.hint(1, None), cx)
+            // Several trees can be in one side bar.
+            let name = match title {
+                true => SharedString::from(format!("tree-{index}-{}", tree.id)).into(),
+                false => gpui::ElementId::from(("tree-action", index)),
+            };
+            let button = tool_button(name, action.hint(1, None), cx)
                 .when(!title, |s| s.size(px(18.)))
                 .child(icon(
                     self.product_icons.get(
@@ -84,10 +95,6 @@ impl Workbench {
                         }
                     }
                 }));
-            let button = match title && enabled {
-                true => self.in_header_as(format!("tree-{index}-{}", tree.id), button, cx),
-                false => button,
-            };
             buttons = buttons.children(match bar {
                 Some(bar) => {
                     let id = menus::entry_name(action);
@@ -95,6 +102,7 @@ impl Workbench {
                     let run = own.map(|command| Box::new(command) as Box<dyn gpui::Action>);
                     self.on_bar_as(bar, id, action.title.clone(), run, button, cx)
                 }
+                None if enabled => Some(self.in_row(index, button, cx)),
                 None => Some(button),
             });
         }

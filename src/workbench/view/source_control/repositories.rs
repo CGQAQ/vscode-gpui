@@ -134,6 +134,7 @@ impl Workbench {
         let (id, tip) = (repo.id, repo.title());
         let count = roles::counted(repo.count as usize, "change");
         let (open, turned) = (line.open, id);
+        let bar = self.row_buttons("repository", own.then_some(&self.repositories.focus), &id);
         let line = list_row(ix, chosen, colors)
             .says(roles::words([&*repo.name, &repo.note, &count]))
             .branch(line.depth, open)
@@ -161,7 +162,8 @@ impl Workbench {
             .when(at, |s| s.border_color(rgb(colors.accent)))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay());
-        self.repository_content(line, (ix, glyph), &repo, provider, cx)
+        let line = self.repository_content(line, (ix, glyph), &repo, provider, cx);
+        bar.close(line, cx)
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 app.choose_repository(id, event.modifiers(), w, cx);
                 w.focus(&app.repositories.focus, cx);
@@ -291,7 +293,8 @@ impl Workbench {
             .rounded(px(3.))
             .text_size(px(12.))
             .hover(|s| s.hovered(colors));
-        content(button)
+        let named = !tip.is_empty();
+        let button = content(button)
             .when(!tip.is_empty(), |s| {
                 s.named(Role::Button, tip.clone())
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
@@ -305,7 +308,11 @@ impl Workbench {
                             app.git_command(command, w, cx);
                         }
                     }))
-            })
+            });
+        match command.is_some() && named {
+            true => self.in_row(name, button, cx),
+            false => button,
+        }
     }
 
     fn repository_menu(&self, repo: &Repo, provider: Option<ScmTarget>) -> NativeMenu {

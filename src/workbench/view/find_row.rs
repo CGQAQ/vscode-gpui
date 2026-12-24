@@ -13,10 +13,11 @@ impl Workbench {
     ) -> Div {
         let colors = theme::palette(cx);
         let button = |id: &'static str, glyph: &[u8], tip, on: bool, cx: &mut Context<Self>| {
-            tool_button((id, place as usize), tip, cx)
+            let button = tool_button((id, place as usize), tip, cx)
                 .when(on, |s| s.toggled(cx))
                 .child(icon(glyph, 16., colors.icon))
-                .on_click(cx.listener(move |app, _, w, cx| app.find_in(place, id, w, cx)))
+                .on_click(cx.listener(move |app, _, w, cx| app.find_in(place, id, w, cx)));
+            self.in_header(button, cx)
         };
         let icons = &self.product_icons;
         row()
@@ -30,27 +31,33 @@ impl Workbench {
                     .min_w_0()
                     .child(Input::new(input).field(colors)),
             )
-            .child(button(
-                tree_find::MODE,
-                icons.get("list-filter", icons::list_filter()),
-                "Filter",
-                filter,
-                cx,
-            ))
-            .child(button(
-                tree_find::MATCH,
-                icons.get("search-fuzzy", icons::search_fuzzy()),
-                "Fuzzy Match",
-                fuzzy,
-                cx,
-            ))
-            .child(button(
-                tree_find::CLOSE,
-                icons.get("close", icons::CLOSE),
-                "Close",
-                false,
-                cx,
-            ))
+            .child(
+                self.tool_row(format!("find-{}", place as usize), "Find", cx, |cx| {
+                    row()
+                        .gap(px(2.))
+                        .child(button(
+                            tree_find::MODE,
+                            icons.get("list-filter", icons::list_filter()),
+                            "Filter",
+                            filter,
+                            cx,
+                        ))
+                        .child(button(
+                            tree_find::MATCH,
+                            icons.get("search-fuzzy", icons::search_fuzzy()),
+                            "Fuzzy Match",
+                            fuzzy,
+                            cx,
+                        ))
+                        .child(button(
+                            tree_find::CLOSE,
+                            icons.get("close", icons::CLOSE),
+                            "Close",
+                            false,
+                            cx,
+                        ))
+                }),
+            )
     }
 
     /// The field above the files, with a word about what it found.

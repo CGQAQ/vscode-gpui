@@ -41,7 +41,8 @@ impl Workbench {
         let header = self
             .section_header(section, None, &state.focus, Some(rows), cx)
             .when(self.section_tools(section), |s| {
-                s.children(self.outline_tools(cx))
+                let bar = self.section_toolbar(Inner::Outline, cx);
+                s.child(bar)
             });
         let body = open.then(|| self.outline_body(cx));
         let fill = self.section_fills(section);
@@ -87,17 +88,7 @@ impl Workbench {
                 "Collapse All",
             )
         };
-        let ready = state.status == Status::Ready && !state.tree.is_empty();
-        let all = ready.then(|| self.head_tool(&bar, command, glyph, tip, cx));
-        let more = tool_button("outline-more", "Views and More Actions…", cx)
-            .child(icon(
-                icons.get("ellipsis", icons::ELLIPSIS),
-                16.,
-                theme::palette(cx).text,
-            ))
-            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                app.outline_menu(bar.above(), event.position(), w, cx)
-            }));
+        // The arrow keys go through them in the order that they are made in.
         let filter = state.book().is_some().then(|| {
             let filter = tool_button("outline-filter", "Filter Entries", cx).child(icon(
                 icons.get("filter", icons::filter()),
@@ -110,6 +101,17 @@ impl Workbench {
                 },
             ))
         });
+        let ready = state.status == Status::Ready && !state.tree.is_empty();
+        let all = ready.then(|| self.head_tool(&bar, command, glyph, tip, cx));
+        let more = tool_button("outline-more", "Views and More Actions…", cx)
+            .child(icon(
+                icons.get("ellipsis", icons::ELLIPSIS),
+                16.,
+                theme::palette(cx).text,
+            ))
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                app.outline_menu(bar.above(), event.position(), w, cx)
+            }));
         (filter.into_iter().chain(all.flatten()))
             .chain([self.in_header(more, cx)])
             .collect()

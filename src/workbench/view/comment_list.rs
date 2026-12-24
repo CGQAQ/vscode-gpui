@@ -114,8 +114,8 @@ impl Workbench {
                     colors,
                 ))
             })
-            .child(
-                tool_button("comment-filters", "More Filters...", cx)
+            .child(self.tool_row("comments", "Comments", cx, |cx| {
+                let filters = tool_button("comment-filters", "More Filters...", cx)
                     .when(hides, |s| s.chosen(colors))
                     .child(icon(icons::list_filter(), 16., colors.text))
                     .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
@@ -133,18 +133,19 @@ impl Workbench {
                         menu.separator()
                             .submenu("Sort By", sort)
                             .show(event.position(), w, cx);
-                    })),
-            )
-            .children({
+                    }));
+                let filters = self.in_header(filters, cx);
                 let bar = self.toolbar(toolbars::VIEW, cx);
                 let (id, glyph, title) = match list.any_open() {
                     true => (COLLAPSE, icons::COLLAPSE, "Collapse All"),
                     false => (EXPAND, icons::expand_all(), "Expand All"),
                 };
-                let button = tool(id, glyph, title, cx);
-                (self.on_bar(&bar, id, title, button, cx))
-                    .or_else(|| self.hidden_button(&bar, "comments-hidden", cx))
-            })
+                let fold = (self.head_tool(&bar, id, glyph, title, cx))
+                    .or_else(|| self.hidden_button(&bar, "comments-hidden", cx));
+                (row().flex_shrink_0().gap(px(4.)))
+                    .child(filters)
+                    .children(fold)
+            }))
     }
 
     pub(super) fn comment_row(&self, ix: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {

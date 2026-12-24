@@ -284,7 +284,7 @@ impl Workbench {
             .on_click(cx.listener(|app, _, w, cx| {
                 cx.stop_propagation();
                 if let Some(menu) = app.customize_menu() {
-                    menu.show(w.mouse_position(), w, cx);
+                    app.open_menu("customize", menu, w, cx);
                 }
             }));
         Some(button)

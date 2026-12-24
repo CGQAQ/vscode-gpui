@@ -29,6 +29,14 @@ The menu keys also work for changes, repositories and commits in Source Control,
 
 A thin border shows the row that the keyboard is on when that row isn't the only selected one.
 
+### Use the buttons of a row
+
+Some rows have buttons at their end, such as **Stage Changes** in Source Control. The row that the keyboard is on shows them without the mouse. Tab goes from the list to its buttons, ← and → go from one to the next, and Enter or Space presses one. Escape goes back to the list. ↑, ↓ and all other keys do what they do in the list.
+
+If a button takes its row away, or the list goes to another row by itself, the keyboard is back in the list. Tab then goes to the same button of the row that is chosen now.
+
+This works in Open Editors, Search, Source Control, Testing, Test Results, Problems, Timeline, the lists of Run and Debug, the trees of extensions and the list of terminals.
+
 ### Change the keys
 
 Every key above belongs to a command whose name starts with `list.`, such as `list.focusDown`. The command palette leaves them out, but you can give them other keys in **Preferences: Open Keyboard Shortcuts**. These commands have no key at first:

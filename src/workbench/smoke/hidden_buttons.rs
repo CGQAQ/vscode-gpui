@@ -161,8 +161,9 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| assert!(!shown(app, LAYOUT, panel)));
     draw(cx, "hidden-buttons");
 
-    // The keyboard gets the same menu.
-    let reached = "header-explorer.folder";
+    // The keyboard gets the same menu. Tab goes to the first button, and the
+    // arrow keys to the next one that shows.
+    let first = "header-move-view-0";
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             app.show_side(Sidebar::Explorer, w, cx);
@@ -172,10 +173,14 @@ pub(super) async fn exercise(
     for _ in 0..40 {
         key(cx, "tab");
         draw(cx, "");
-        if view.read_with(cx, |app, _| app.reached(&reached.into())) {
+        if view.read_with(cx, |app, _| app.reached(&first.into())) {
             break;
         }
     }
+    key(cx, "right");
+    draw(cx, "");
+    let folder = "header-explorer.folder";
+    assert!(view.read_with(cx, |app, _| app.reached(&folder.into())));
     opened();
     key(cx, "shift-f10");
     let menus = opened();

@@ -39,33 +39,35 @@ impl Workbench {
             .text_size(px(12.))
             .child(div().flex_1().min_w_0().mr(px(6.)).child(query));
         let shown = |name, glyph| icon(self.product_icons.get(name, glyph), 16., colors.icon);
-        let bar = bar.when(self.channels.is_log(), |bar| {
-            let hides = self.channels.hidden_levels().contains(&true);
-            let (name, glyph) = match hides {
-                true => ("filter-filled", '\u{ebce}'),
-                false => ("filter", '\u{eaf1}'),
-            };
-            let button = tool_button("output-levels", "Filter by Level", cx)
-                .child(shown(name, icons::drawn(glyph)))
-                .when(hides, |s| s.toggled(cx));
-            bar.child(
-                button.on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
-                    app.output_levels(event.position(), w, cx);
-                })),
-            )
+        let tools = self.tool_row("output", "Output", cx, |cx| {
+            let bar = row().flex_shrink_0().gap(px(4.));
+            let bar = bar.when(self.channels.is_log(), |bar| {
+                let hides = self.channels.hidden_levels().contains(&true);
+                let (name, glyph) = match hides {
+                    true => ("filter-filled", '\u{ebce}'),
+                    false => ("filter", '\u{eaf1}'),
+                };
+                let button = tool_button("output-levels", "Filter by Level", cx)
+                    .child(shown(name, icons::drawn(glyph)))
+                    .when(hides, |s| s.toggled(cx));
+                let button =
+                    button.on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
+                        app.output_levels(event.position(), w, cx);
+                    }));
+                bar.child(self.in_header(button, cx))
+            });
+            let more = tool_button("output-more", "More Actions…", cx)
+                .child(shown("ellipsis", icons::drawn('\u{ea7c}')))
+                .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
+                    app.output_menu(event.position(), w, cx);
+                }));
+            let glyph = icons::drawn('\u{ea94}');
+            let glyph = self.product_icons.get("go-to-file", glyph);
+            // The menu behind the dots always has this one.
+            let own = self.toolbar(toolbars::VIEW, cx);
+            bar.children(self.head_tool(&own, output::EDITOR, glyph, "Open Output in Editor", cx))
+                .child(self.in_header(more, cx))
         });
-        let more = tool_button("output-more", "More Actions…", cx)
-            .child(shown("ellipsis", icons::drawn('\u{ea7c}')))
-            .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
-                app.output_menu(event.position(), w, cx);
-            }));
-        let glyph = icons::drawn('\u{ea94}');
-        let glyph = self.product_icons.get("go-to-file", glyph);
-        let (id, title) = (output::EDITOR, "Open Output in Editor");
-        let button = tool(id, glyph, title, cx);
-        // The menu behind the dots always has this one.
-        let own = self.toolbar(toolbars::VIEW, cx);
-        bar.children(self.on_bar(&own, id, title, button, cx))
-            .child(more)
+        bar.child(tools)
     }
 }

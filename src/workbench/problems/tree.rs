@@ -456,6 +456,11 @@ impl Tree {
         }
     }
 
+    /// What names a row while others come and go.
+    pub fn name(&self, row: usize) -> impl std::fmt::Debug {
+        &self.keys[row]
+    }
+
     /// The problems that a copy is about: the chosen ones, all of a file, or
     /// everything while nothing is chosen.
     pub fn markers(&self, items: &[Problem], found: &Rows) -> Vec<usize> {

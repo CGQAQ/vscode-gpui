@@ -38,7 +38,7 @@ impl Workbench {
         let button = tool_button(id, title, cx)
             .child(icon(self.product_icons.get(name, glyph), 16., color))
             .on_click(cx.listener(move |app, _, w, cx| app.changes_command(id, w, cx)));
-        self.on_bar(bar, id, title, self.in_header(button, cx), cx)
+        self.on_bar(bar, id, title, button, cx)
     }
 
     /// A row of the list, whatever repository it belongs to. The first row on
@@ -71,6 +71,8 @@ impl Workbench {
         let (name, glyph) = repo.kind.glyph();
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
         let provider = self.title_of(repo.id);
+        let name = (found.repo, &found.key);
+        let bar = self.row_buttons("change", selected.then_some(&self.changes.focus), &name);
         let line = list_row(ix, selected, theme::palette(cx))
             .says(roles::words([&*repo.name, &repo.note, &count]))
             .branch(found.depth, found.open)
@@ -79,7 +81,8 @@ impl Workbench {
             .pl(px(4.))
             .child(self.fold_mark((List::Changes, ix), self.chevron(found.open, cx), cx));
         let line = self.tip(line, (List::Changes, ix), repo.title(), cx);
-        self.repository_content(line, (ix, glyph), &repo, provider, cx)
+        let line = self.repository_content(line, (ix, glyph), &repo, provider, cx);
+        bar.close(line, cx)
             .on_click(cx.listener(move |app, event, w, cx| {
                 if !app.takes_pinned(List::Changes, ix, event, w, cx) {
                     app.open_change_row(ix, true, w, cx);

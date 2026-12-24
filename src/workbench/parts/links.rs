@@ -30,6 +30,7 @@ pub(in crate::workbench) struct Links {
     scrolls: RefCell<HashMap<String, ScrollHandle>>,
     /// The bar with the keyboard. The others still know what was chosen there.
     pub bar: Option<Side>,
+    pub bars: toolbar::Bars,
     /// The lower left corner of what has the keyboard. Menus open there.
     corner: Rc<Cell<Point<Pixels>>>,
     lost: Option<gpui::Subscription>,
@@ -84,6 +85,13 @@ impl Links {
         Some((bar, name, self.corner.get()))
     }
 
+    /// The one that has the keyboard now.
+    pub fn focused(&self, w: &Window) -> Option<SharedString> {
+        let all = self.all.borrow();
+        let mut all = all.iter().filter(|(_, focus)| focus.is_focused(w));
+        all.next().map(|(id, _)| id.clone())
+    }
+
     /// Where the lines of an empty view are.
     pub fn scroll(&self, view: &str) -> ScrollHandle {
         let mut scrolls = self.scrolls.borrow_mut();
@@ -112,6 +120,7 @@ impl Links {
 impl Workbench {
     pub(in crate::workbench) fn sync_links(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let links = &mut self.parts.links;
+        links.bars.hold(links.focused(w));
         let at = w.focused(cx).filter(|_| w.last_input_was_keyboard());
         let new = at.as_ref().filter(|at| links.at.as_ref() != Some(at));
         let all = links.all.get_mut().iter();
@@ -119,6 +128,10 @@ impl Workbench {
             let mut all = all.filter(|(_, focus)| *focus == at);
             all.next().map(|(id, _)| id.clone())
         });
+        if new.is_some() {
+            let button = links.reached.as_ref().filter(|id| links.bars.has(id));
+            links.bars.tip = button.cloned();
+        }
         links.at = at;
         if links.lost.is_some() {
             return;
@@ -126,8 +139,12 @@ impl Workbench {
         links.lost = Some(cx.on_focus_lost(w, |app, w, cx| {
             // A button is gone after someone used it, for example because its
             // view has content now. The view keeps the keyboard.
-            let ours = (app.parts.links.all.borrow().values()).any(|focus| focus.is_focused(w));
-            if ours && let Some(focus) = w.focus_lost_restore_target(cx) {
+            let links = &app.parts.links;
+            let Some(id) = links.focused(w) else {
+                return;
+            };
+            let list = links.bars.list_of(&id);
+            if let Some(focus) = list.or_else(|| w.focus_lost_restore_target(cx)) {
                 w.focus(&focus, cx);
             }
         }));
@@ -141,16 +158,25 @@ impl Workbench {
         item: Stateful<Div>,
         cx: &App,
     ) -> Stateful<Div> {
-        let id = id.into();
+        self.reach(id.into(), item, true, cx)
+    }
+
+    fn reach(&self, id: SharedString, item: Stateful<Div>, stop: bool, cx: &App) -> Stateful<Div> {
         #[cfg(feature = "smoke")]
         view::roles::check_name(&id, &item);
-        let focus = self.parts.links.focus(id, cx);
+        let focus = self.parts.links.focus(id, cx).tab_stop(stop);
         let shown = self.parts.links.at.as_ref() == Some(&focus);
         item.track_focus(&focus).when(shown, |item| {
             let color = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
-            // Around it, because many buttons have the same color.
+            // Around it, because many buttons have the same color. A row of a
+            // list has no room for that.
+            let gap = if self.parts.links.bars.row().is_some() {
+                0.
+            } else {
+                -3.
+            };
             (item.relative())
-                .child(bar::outline(color).inset(gpui::px(-3.)))
+                .child(bar::outline(color).inset(gpui::px(gap)))
                 .child(self.parts.links.mark())
         })
     }
@@ -175,7 +201,19 @@ impl Workbench {
         cx: &App,
     ) -> Stateful<Div> {
         let item = item.capture_any_mouse_down(|_, w, _| w.prevent_default());
-        self.reachable(id, item, cx)
+        self.join_row(id.into(), item, cx)
+    }
+
+    /// A button of the toolbar that is being drawn, if there is one.
+    pub(super) fn join_row(
+        &self,
+        id: SharedString,
+        item: Stateful<Div>,
+        cx: &App,
+    ) -> Stateful<Div> {
+        let tip = self.button_tip(&id, &item, cx);
+        let stop = self.parts.links.bars.add(&id);
+        self.reach(id, item, stop, cx).children(tip)
     }
 
     /// Whether a link has the keyboard. It may be longer than one row.

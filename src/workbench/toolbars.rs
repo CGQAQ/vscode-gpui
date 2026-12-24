@@ -112,6 +112,8 @@ struct Item {
 #[derive(Clone)]
 pub(super) struct Bar {
     menu: &'static str,
+    /// Tells buttons apart whose ids exist in several toolbars.
+    place: Option<Rc<str>>,
     hidden: Rc<Hidden>,
     items: Rc<RefCell<Vec<Item>>>,
 }
@@ -130,6 +132,20 @@ enum Line {
 }
 
 impl Bar {
+    pub fn at(self, place: &str) -> Self {
+        let place = Some(place.into());
+        Self { place, ..self }
+    }
+
+    /// The name that a button has in `Links`.
+    pub fn id_of(&self, button: &mut Stateful<Div>) -> SharedString {
+        let id = button.interactivity().element_id.as_ref();
+        id.map_or_else(SharedString::default, |id| match &self.place {
+            Some(place) => format!("{place}-{id}").into(),
+            None => parts::header_id(id),
+        })
+    }
+
     pub fn hides(&self, name: &str) -> bool {
         self.hidden.has(self.menu, name)
     }
@@ -256,12 +272,14 @@ impl Workbench {
     pub(super) fn toolbar(&self, menu: &'static str, cx: &App) -> Bar {
         Bar {
             menu,
+            place: None,
             hidden: self.hidden_buttons(cx),
             items: Rc::default(),
         }
     }
 
-    /// A button that runs a command of the app, unless it is hidden.
+    /// A button that runs a command of the app, unless it is hidden. Tab and
+    /// the arrow keys reach it, as with `in_header`.
     pub(super) fn on_bar(
         &self,
         bar: &Bar,
@@ -286,10 +304,9 @@ impl Workbench {
         if !bar.note(name, title, run) {
             return None;
         }
-        if let Some(id) = &button.interactivity().element_id {
-            let id = parts::header_id(id);
-            self.parts.links.has_menu(id, bar, name);
-        }
+        let id = bar.id_of(&mut button);
+        self.parts.links.has_menu(id.clone(), bar, name);
+        button = self.in_header_as(id, button, cx);
         #[cfg(feature = "smoke")]
         {
             button = button.child(self.parts.links.watch(bar.menu, name));
@@ -386,6 +403,7 @@ mod tests {
         }
         Bar {
             menu: VIEW,
+            place: None,
             hidden: Rc::new(state),
             items: Rc::default(),
         }
@@ -397,6 +415,14 @@ mod tests {
             name: name.into(),
             shown,
         }
+    }
+
+    #[test]
+    fn the_same_button_in_two_places_has_two_names() {
+        let mut button = gpui::div().id("split");
+        assert_eq!(bar(&[]).id_of(&mut button), "header-split");
+        let place = bar(&[]).at("group-1");
+        assert_eq!(place.id_of(&mut button), "group-1-split");
     }
 
     #[test]

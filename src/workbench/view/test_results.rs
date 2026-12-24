@@ -539,78 +539,86 @@ impl Workbench {
         let busy = self.testing.running;
         let menu = acts.clone();
         let menu_key = key.clone();
-        Some(
-            list_row(ix, selected, colors)
-                .says(roles::words([&*label, &description, state_words(state)]))
-                .branch(row.depth, row.open)
-                .follows(selected, self)
-                .group("result-row")
-                .pl(px(6. + self.indent_of(row.depth)))
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                .tooltip_show_delay(tip_delay::delay())
-                .child(
-                    div()
-                        .w(px(14.))
-                        .flex_shrink_0()
-                        .children(row.open.map(|open| {
-                            icon(
-                                if open {
-                                    icons::CHEVRON_DOWN
-                                } else {
-                                    icons::CHEVRON_RIGHT
-                                },
-                                14.,
-                                colors.text,
-                            )
-                        })),
-                )
-                .children(state.map(|state| self.state_mark(state, cx)))
-                .when(row.kind == Kind::Coverage, |s| {
-                    let glyph = if open { icons::CLOSE } else { mark(REPORT) };
-                    s.child(icon(glyph, 16., colors.text))
-                })
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .max_w(relative(0.7))
-                        .truncate()
-                        .child(label),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.))
-                        .text_color(rgb(colors.dim))
-                        .child(description),
-                )
-                .children(acts.into_iter().enumerate().map(|(at, act)| {
-                    let action = RowAction {
+        let focus = match &results.peek {
+            Some(peek) if spot == Spot::Peek => &peek.focus,
+            _ => &results.focus,
+        };
+        let name = format!("result-{}", spot as usize);
+        let bar = self.row_buttons(name, selected.then_some(focus), &key);
+        let line = list_row(ix, selected, colors)
+            .says(roles::words([&*label, &description, state_words(state)]))
+            .branch(row.depth, row.open)
+            .follows(selected, self)
+            .group("result-row")
+            .pl(px(6. + self.indent_of(row.depth)))
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
+            .child(
+                div()
+                    .w(px(14.))
+                    .flex_shrink_0()
+                    .children(row.open.map(|open| {
+                        icon(
+                            if open {
+                                icons::CHEVRON_DOWN
+                            } else {
+                                icons::CHEVRON_RIGHT
+                            },
+                            14.,
+                            colors.text,
+                        )
+                    })),
+            )
+            .children(state.map(|state| self.state_mark(state, cx)))
+            .when(row.kind == Kind::Coverage, |s| {
+                let glyph = if open { icons::CLOSE } else { mark(REPORT) };
+                s.child(icon(glyph, 16., colors.text))
+            })
+            .child(
+                div()
+                    .flex_shrink_0()
+                    .max_w(relative(0.7))
+                    .truncate()
+                    .child(label),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(rgb(colors.dim))
+                    .child(description),
+            )
+            .children(acts.into_iter().enumerate().map(|(at, act)| {
+                let action = RowAction {
+                    act,
+                    spot,
+                    key: key.clone(),
+                };
+                // Nothing else can run now.
+                let off = busy
+                    && !matches!(
                         act,
-                        spot,
-                        key: key.clone(),
-                    };
-                    // Nothing else can run now.
-                    let off = busy
-                        && !matches!(
-                            act,
-                            Act::Output | Act::Cancel | Act::GoToTest | Act::GoToMessage
-                        );
-                    tool_button(("result-act", at), act.title(past), cx)
-                        .size(px(20.))
-                        .invisible()
-                        .group_hover("result-row", |s| s.visible())
-                        .when(selected, |s| s.visible())
-                        .when(off, |s| s.opacity(0.4))
-                        .child(icon(mark(act_mark(act)), 16., colors.text))
-                        .on_click(cx.listener(move |app, _, w, cx| {
-                            cx.stop_propagation();
-                            if !off {
-                                app.act_on_result(&action, w, cx);
-                            }
-                        }))
-                }))
+                        Act::Output | Act::Cancel | Act::GoToTest | Act::GoToMessage
+                    );
+                let button = tool_button(("result-act", at), act.title(past), cx)
+                    .size(px(20.))
+                    .invisible()
+                    .group_hover("result-row", |s| s.visible())
+                    .when(selected, |s| s.visible())
+                    .when(off, |s| s.opacity(0.4))
+                    .child(icon(mark(act_mark(act)), 16., colors.text))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        if !off {
+                            app.act_on_result(&action, w, cx);
+                        }
+                    }));
+                self.in_row(at, button, cx)
+            }));
+        Some(
+            bar.close(line, cx)
                 .on_mouse_down(MouseButton::Right, move |_, w, cx| {
                     if menu.is_empty() {
                         return;
@@ -642,9 +650,7 @@ impl Workbench {
 
     /// Buttons beside the tabs of the panel.
     pub(super) fn results_tools(&self, s: Div, bar: &Bar, cx: &mut Context<Self>) -> Div {
-        let tool = |id, glyph: &[u8], title, cx: &mut Context<Self>| {
-            self.on_bar(bar, id, title, view::tool(id, glyph, title, cx), cx)
-        };
+        let tool = |id, glyph: &[u8], title, cx: &mut _| self.head_tool(bar, id, glyph, title, cx);
         s.children(tool(
             "testing.toggleResultsViewLayout",
             mark(TREE),
@@ -753,51 +759,51 @@ impl Workbench {
                     .text_color(rgb(colors.dim))
                     .child(about),
             )
-            .child(
+            .child(self.tool_row("test-peek", "Test Results", cx, |cx| {
                 row()
                     .flex_shrink_0()
                     .gap(px(2.))
                     .when(several, |s| {
-                        s.child(tool(
+                        s.child(self.fixed_tool(
                             "testing.goToPreviousMessage",
                             mark(UP),
                             "Go to Previous Test Failure",
                             cx,
                         ))
-                        .child(tool(
+                        .child(self.fixed_tool(
                             "testing.goToNextMessage",
                             mark(DOWN),
                             "Go to Next Test Failure",
                             cx,
                         ))
                     })
-                    .child(tool(
+                    .child(self.fixed_tool(
                         "testing.toggleTestingPeekHistory",
                         mark(QUEUED),
                         "Toggle Test History in Peek",
                         cx,
                     ))
                     .when(stack, |s| {
-                        s.child(tool(
+                        s.child(self.fixed_tool(
                             "testing.collapsePeekStack",
                             mark(COLLAPSE),
                             "Collapse Stack Frames",
                             cx,
                         ))
                     })
-                    .child(tool(
+                    .child(self.fixed_tool(
                         "testing.openMessageInEditor",
                         mark(GO_TO),
                         "Open in Editor",
                         cx,
                     ))
-                    .child(tool(
+                    .child(self.fixed_tool(
                         "editor.closeTestPeek",
                         self.product_icons.get("close", icons::CLOSE),
                         "Close",
                         cx,
-                    )),
-            );
+                    ))
+            }));
         Some(
             col()
                 .id("test-peek")

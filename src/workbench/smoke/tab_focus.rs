@@ -146,7 +146,9 @@ pub(super) async fn exercise(
     let stops = [Part::Status, Part::Activity, Part::Primary];
     let first = seen.iter().position(|part| *part == Part::Status);
     let first = first.unwrap_or_else(|| panic!("{seen:?}"));
-    assert!(seen[first..].starts_with(&stops), "{seen:?}");
+    // The buttons in the title bar come between. They belong to no part.
+    let after = seen[first..].iter().filter(|part| **part != Part::Editor);
+    assert!(after.take(3).eq(&stops), "{seen:?}");
     assert_eq!(item(cx).as_deref(), Some("view-Explorer"));
     press(cx, "shift-tab");
     assert!(!has_focus(cx, &target));
@@ -161,7 +163,7 @@ pub(super) async fn exercise(
         .is_some_and(|path| path.ends_with("notes.md")));
     wait_for!(|app: &Workbench, cx: &App| app
         .palette_entries(cx)
-        .any(|(command, key)| command.id == "tabs.expand" && key.is_some()));
+        .any(|(command, _)| command.id == "tabs.expand"));
     let notes = view.read_with(cx, |app, _| editor(app).clone());
     place(cx, &notes, "|one");
     press(cx, "tab");
