@@ -544,7 +544,9 @@ impl Workbench {
         doc.version += 1;
         let crlf = doc.crlf;
         doc.save_point(text, crlf);
+        let (editor, edits) = (doc.editor.entity_id(), doc.edits.clone());
         let event = doc.change_event(&spans, reload);
+        self.folds_edited(editor, &edits);
         self.send(event);
         self.virtual_selection(ix, cx);
         if let Tab::Virtual(doc) = &mut self.tabs[ix] {

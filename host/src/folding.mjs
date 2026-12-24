@@ -10,12 +10,14 @@ export const foldingCommands = [
   'editor.foldRecursively', 'editor.unfoldRecursively', 'editor.toggleFoldRecursively',
   'editor.foldAll', 'editor.unfoldAll', 'editor.foldAllExcept', 'editor.unfoldAllExcept',
   'editor.foldAllBlockComments', 'editor.foldAllMarkerRegions', 'editor.unfoldAllMarkerRegions',
-  'editor.toggleImportFold', ...Array.from({ length: 7 }, (_, i) => 'editor.foldLevel' + (i + 1)),
+  'editor.toggleImportFold', 'editor.createFoldingRangeFromSelection', 'editor.removeManualFoldingRanges',
+  'editor.gotoParentFold', 'editor.gotoPreviousFold', 'editor.gotoNextFold', ...Array.from({ length: 7 }, (_, i) => 'editor.foldLevel' + (i + 1)),
 ];
 
 export function createFolding({ ext, providers, configuration, docs, activate, send }) {
   const registry = new Map();
   const events = new Map();
+  const owners = new Map();
   let revision = 0;
 
   const pending = new Map();
@@ -30,6 +32,14 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
     pending.delete(session);
   }
 
+  // All of them, or only those of the extension that the user has chosen.
+  function matching(doc) {
+    const chosen = documentSettings(configuration, doc).getValue('editor.defaultFoldingRangeProvider');
+    const all = providers(registry, doc);
+    if (typeof chosen !== 'string' || !chosen) return all;
+    return all.filter(handle => owners.get(handle) === chosen.toLowerCase());
+  }
+
   function refresh() {
     revision++;
     send({ type: 'refreshFolding', enabled: !!registry.size });
@@ -40,7 +50,7 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
     if (!fresh(doc) || token.isCancellationRequested) return [];
     // GPUI already has a local highlighter. An unmatched selector must not
     // replace its syntax folds with an unrelated provider's fallback.
-    if (native && !providers(registry, doc).length) return null;
+    if (native && !matching(doc).length) return null;
     const settings = documentSettings(configuration, doc);
     if (settings.getValue('editor.folding') === false) return [];
     const lines = doc.text.split(/\r\n|\r|\n/);
@@ -54,7 +64,7 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
       // result. Retry once so a noisy provider cannot hold the command open.
       for (let attempt = 0; attempt < 2; attempt++) {
         const start = revision;
-        const lists = await Promise.all(providers(registry, doc).map(async (handle, rank) => {
+        const lists = await Promise.all(matching(doc).map(async (handle, rank) => {
           try {
             const ranges = await ext.ExtHostLanguageFeatures.$provideFoldingRanges(handle, uri, {}, token);
             return ranges?.filter(r => Number.isInteger(r.start) && Number.isInteger(r.end)
@@ -118,8 +128,9 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
       return doc ? query(doc, CancellationToken.None) : [];
     },
     services: {
-      $registerFoldingRangeProvider(handle, selector, _extension, event) {
+      $registerFoldingRangeProvider(handle, selector, extension, event) {
         registry.set(handle, selector);
+        owners.set(handle, String(extension?.value ?? extension).toLowerCase());
         if (event != null) events.set(event, handle);
         refresh();
       },
@@ -133,6 +144,7 @@ export function createFolding({ ext, providers, configuration, docs, activate, s
     },
     unregister(handle) {
       if (!registry.delete(handle)) return;
+      owners.delete(handle);
       for (const [id, owner] of events) if (owner === handle) events.delete(id);
       refresh();
     },

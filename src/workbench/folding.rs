@@ -9,6 +9,7 @@ use std::{
 };
 
 mod lines;
+mod own;
 pub(super) use lines::Rules;
 
 #[derive(Default)]
@@ -20,6 +21,7 @@ pub(super) struct Folding {
     earlier: Vec<Session>,
     /// Editors whose imports were folded once.
     imports: HashSet<gpui::EntityId>,
+    own: own::Store,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -89,14 +91,37 @@ impl Session {
         }
     }
 
-    fn enforce(&self, cx: &mut Context<Workbench>) {
+    fn enforce(&self, own: &own::Store, cx: &mut Context<Workbench>) {
         // A background syntax parse can complete after the provider. Keep the
         // provider authoritative, including when it explicitly returned [].
-        if let Some(ranges) = &self.ranges
-            && self.editor.read(cx).fold_candidates() != ranges.folds
-        {
-            self.editor.update(cx, |state, cx| ranges.apply(state, cx));
+        let state = self.editor.read(cx);
+        let source = Source {
+            ranges: self.ranges.clone(),
+            own: own.of(&self.editor, state.text()),
+        };
+        if let Some(folds) = source.missing(state) {
+            self.editor.update(cx, |state, cx| apply(folds, state, cx));
         }
+    }
+}
+
+/// What can be folded, as far as that is not up to the syntax alone.
+#[derive(Default)]
+pub(super) struct Source {
+    ranges: Option<Rc<Ranges>>,
+    own: Vec<own::Lines>,
+}
+
+impl Source {
+    /// The folds of an editor, unless it has them already.
+    fn missing(&self, state: &EditorState) -> Option<Vec<FoldRange>> {
+        let now = state.fold_candidates();
+        let found = self.ranges.as_ref().map_or(now, |ranges| &ranges.folds);
+        if self.own.is_empty() {
+            return (found != now).then(|| found.to_vec());
+        }
+        let all = own::merge(found, &self.own, state.text().lines_len()).0;
+        (all != now).then_some(all)
     }
 }
 
@@ -104,17 +129,15 @@ impl Session {
 /// that when hints or colors change, and it opens the folds it did not find.
 pub(super) fn keep(
     state: &Entity<EditorState>,
-    ranges: Option<Rc<Ranges>>,
+    source: Source,
     cx: &App,
 ) -> impl IntoElement + use<> {
     let (state, folds) = (state.clone(), tracked::Folds::capture(state.read(cx)));
     gpui::canvas(
         move |_, _, cx| {
             state.update(cx, |state, cx| {
-                if let Some(ranges) =
-                    ranges.filter(|ranges| state.fold_candidates() != ranges.folds)
-                {
-                    ranges.apply(state, cx);
+                if let Some(folds) = source.missing(state) {
+                    apply(folds, state, cx);
                 }
                 folds.restore(state, &document::Tracked::default(), None, cx);
             });
@@ -179,28 +202,28 @@ impl Ranges {
             .map(|fold| fold.start_line)
             .collect()
     }
+}
 
-    fn apply(&self, state: &mut EditorState, cx: &mut Context<EditorState>) {
-        // GPUI keys a fold by its header. Reapply open/closed state when a
-        // refreshed provider moves the end of an already collapsed region.
-        let changed: Vec<_> = state
-            .display_map()
-            .folded_ranges()
-            .iter()
-            .filter(|old| {
-                self.folds
-                    .binary_search_by_key(&old.start_line, |r| r.start_line)
-                    .is_ok_and(|i| self.folds[i].end_line != old.end_line)
-            })
-            .map(|r| r.start_line)
-            .collect();
-        for &line in &changed {
-            state.set_folded(line, false, cx);
-        }
-        state.apply_highlighter_fold_candidates(self.folds.clone(), cx);
-        for line in changed {
-            state.set_folded(line, true, cx);
-        }
+fn apply(folds: Vec<FoldRange>, state: &mut EditorState, cx: &mut Context<EditorState>) {
+    // GPUI keys a fold by its header. Reapply open/closed state when a
+    // refreshed provider moves the end of an already collapsed region.
+    let changed: Vec<_> = state
+        .display_map()
+        .folded_ranges()
+        .iter()
+        .filter(|old| {
+            folds
+                .binary_search_by_key(&old.start_line, |r| r.start_line)
+                .is_ok_and(|i| folds[i].end_line != old.end_line)
+        })
+        .map(|r| r.start_line)
+        .collect();
+    for &line in &changed {
+        state.set_folded(line, false, cx);
+    }
+    state.apply_highlighter_fold_candidates(folds, cx);
+    for line in changed {
+        state.set_folded(line, true, cx);
     }
 }
 
@@ -209,10 +232,35 @@ pub(super) fn indent_candidates(text: &str, size: usize, rules: &Rules) -> Vec<F
 }
 
 impl Workbench {
-    pub(super) fn fold_ranges(&self, editor: &Entity<EditorState>) -> Option<Rc<Ranges>> {
+    pub(super) fn fold_source(&self, editor: &Entity<EditorState>, cx: &App) -> Source {
         let mut sessions = self.folding.visible.iter();
-        let session = sessions.find(|session| session.editor == *editor)?;
-        session.ranges.clone().filter(|_| session.options.enabled)
+        let session = sessions.find(|session| session.editor == *editor);
+        let session = session.filter(|session| session.options.enabled);
+        session.map_or_else(Source::default, |session| Source {
+            ranges: session.ranges.clone(),
+            own: self.folding.own.of(editor, editor.read(cx).text()),
+        })
+    }
+
+    /// The text of an editor changed.
+    pub(super) fn folds_edited(&mut self, editor: gpui::EntityId, edits: &document::Tracked) {
+        self.folding.own.follow(editor, edits);
+    }
+
+    /// The lines of parts that someone chose to fold.
+    pub(super) fn own_folds(&self, editor: &Entity<EditorState>, cx: &App) -> Vec<(usize, usize)> {
+        let own = self.folding.own.of(editor, editor.read(cx).text());
+        own.into_iter().map(|part| (part.start, part.end)).collect()
+    }
+
+    pub(super) fn recall_folds(
+        &mut self,
+        editor: &Entity<EditorState>,
+        own: &[(usize, usize)],
+        cx: &App,
+    ) {
+        let own: Vec<_> = own.iter().map(|&(start, end)| start..end).collect();
+        self.folding.own.set(editor, &own, editor.read(cx).text());
     }
 
     pub(super) fn refresh_folding(&mut self, providers: bool, cx: &mut Context<Self>) {
@@ -268,7 +316,7 @@ impl Workbench {
         let earlier = std::mem::take(&mut self.folding.earlier);
         for (doc, options, rules) in docs {
             if let Some(session) = self.folding.visible.iter().find(|s| s.matches(doc)) {
-                session.enforce(cx);
+                session.enforce(&self.folding.own, cx);
                 continue;
             }
             self.folding.sequence += 1;
@@ -297,7 +345,7 @@ impl Workbench {
                         };
                         if let Some(ranges) = fallback {
                             s.ranges = Some(Rc::new(ranges));
-                            s.enforce(cx);
+                            s.enforce(&app.folding.own, cx);
                         }
                         if provider && let Some(host) = &app.host {
                             host.send(json!({"type":"foldingRanges","session":id,"path":s.path,"version":s.version}));
@@ -350,7 +398,7 @@ impl Workbench {
             let count = doc.editor.read(cx).text().lines_len();
             let ranges = Ranges::from_host(items, count, session.options.limit);
             session.ranges = Some(Rc::new(ranges));
-            session.enforce(cx);
+            session.enforce(&self.folding.own, cx);
             let wanted = self.settings.at(
                 doc.path.as_deref(),
                 "editor.foldingImportsByDefault",
@@ -376,7 +424,7 @@ impl Workbench {
             && ix == self.active
             && selection == doc.current_selection(cx)
         {
-            session.run(&command, doc, cx);
+            session.run(&command, doc, &self.folding.own, cx);
         }
     }
 }
@@ -388,6 +436,7 @@ pub(super) fn is_command(id: &str) -> bool {
             id,
             "editor.toggleFold" | "editor.toggleFoldRecursively" | "editor.toggleImportFold"
         )
+        || own::handles(id)
 }
 
 fn contains(range: &FoldRange, line: usize) -> bool {
@@ -516,7 +565,8 @@ fn apply_command(
 }
 
 impl Session {
-    fn run(&mut self, id: &str, doc: &Document, cx: &mut Context<Workbench>) {
+    /// Fold or unfold. Before the cursor moves, this only looks for the folds.
+    fn run(&mut self, id: &str, doc: &Document, own: &own::Store, cx: &mut Context<Workbench>) {
         let empty = self.editor.read(cx).fold_candidates().is_empty();
         // A shortcut can arrive before a language provider's first result.
         // Replay only in the same document, at the same selection.
@@ -528,11 +578,20 @@ impl Session {
             let Options { size, limit, .. } = self.options;
             let fallback = lines::ranges(&doc.text, size, limit, &self.rules);
             self.editor
-                .update(cx, |state, cx| fallback.apply(state, cx));
+                .update(cx, |state, cx| apply(fallback.folds, state, cx));
+            self.enforce(own, cx);
         }
-        let kinds = self.ranges.as_ref().map(|r| &r.kinds);
+        if own::goes(id) {
+            return;
+        }
+        let mut kinds = self.ranges.as_ref().map(|r| r.kinds.clone());
+        if let Some(kinds) = &mut kinds {
+            for part in own.of(&self.editor, self.editor.read(cx).text()) {
+                kinds.remove(&part.start);
+            }
+        }
         self.editor
-            .update(cx, |state, cx| apply_command(id, state, kinds, cx));
+            .update(cx, |state, cx| apply_command(id, state, kinds.as_ref(), cx));
     }
 }
 
@@ -550,9 +609,91 @@ impl Workbench {
         else {
             return;
         };
-        session.run(id, doc, cx);
+        let editor = doc.editor.clone();
+        match id {
+            own::CREATE | own::REMOVE => self.change_own_folds(id == own::CREATE, &editor, cx),
+            _ => session.run(id, doc, &self.folding.own, cx),
+        }
+        if own::goes(id) {
+            let state = editor.read(cx);
+            let line = state
+                .text()
+                .offset_to_point(state.selected_range().start)
+                .row;
+            if let Some(line) = own::target(id, state.fold_candidates(), line) {
+                let at = Pos { line, character: 0 };
+                self.set_selection(self.active, at, at, cx);
+            }
+        }
         self.focus_editor(w, cx);
         cx.notify();
+    }
+
+    /// Fold what is selected, or take back what someone folded that way.
+    fn change_own_folds(
+        &mut self,
+        adds: bool,
+        editor: &Entity<EditorState>,
+        cx: &mut Context<Self>,
+    ) {
+        let state = editor.read(cx);
+        let text = state.text().clone();
+        let old = self.folding.own.of(editor, &text);
+        let selections: Vec<_> = state
+            .selections()
+            .into_iter()
+            .map(|(range, _)| range)
+            .collect();
+        if adds {
+            let mut new = own::chosen(&selections, &text);
+            let Some(last) = new.last().map(|part| part.start) else {
+                return;
+            };
+            new.sort_unstable_by_key(|part| part.start);
+            let old: Vec<_> = old
+                .iter()
+                .map(|part| FoldRange::new(part.start, part.end))
+                .collect();
+            let all = own::merge(&old, &new, text.lines_len()).0;
+            let all: Vec<_> = all
+                .iter()
+                .map(|part| part.start_line..part.end_line)
+                .collect();
+            self.folding.own.set(editor, &all, &text);
+            self.enforce_folds(editor, cx);
+            editor.update(cx, |state, cx| {
+                for part in new {
+                    state.set_folded(part.start, true, cx);
+                }
+                let at = text.line_start_offset(last);
+                state.set_selections(vec![(at..at, false)], cx);
+            });
+            return;
+        }
+        let left = own::without(&old, &selections, &text);
+        self.folding.own.set(editor, &left, &text);
+        editor.update(cx, |state, cx| {
+            for part in old.iter().filter(|part| !left.contains(part)) {
+                state.set_folded(part.start, false, cx);
+            }
+            let gone = |fold: &FoldRange| {
+                let lines = fold.start_line..fold.end_line;
+                old.contains(&lines) && !left.contains(&lines)
+            };
+            let mut folds = state.fold_candidates().to_vec();
+            folds.retain(|fold| !gone(fold));
+            state.apply_highlighter_fold_candidates(folds, cx);
+            // The syntax finds again what these parts had covered.
+            state.refresh(cx);
+        });
+        self.enforce_folds(editor, cx);
+    }
+
+    fn enforce_folds(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
+        let mut sessions = self.folding.visible.iter();
+        if let Some(session) = sessions.find(|session| session.editor == *editor) {
+            session.enforce(&self.folding.own, cx);
+        }
     }
 }
 

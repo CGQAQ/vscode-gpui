@@ -16,6 +16,8 @@ struct State {
     top: f64,
     #[serde(default)]
     folds: tracked::Folds,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    own_folds: Vec<(usize, usize)>,
     /// The folds fit only a text of this length.
     size: usize,
 }
@@ -30,6 +32,7 @@ impl State {
             left: f32::from(editor.scroll_offset().x),
             top: editor.scroll_y_f64(),
             folds: tracked::Folds::capture(editor),
+            own_folds: vec![],
             size: editor.text().len(),
         }
     }
@@ -149,7 +152,8 @@ impl Workbench {
             // One that was never drawn doesn't know where it is.
             && editor.read(cx).visible_row_range().is_some()
         {
-            let state = State::capture(editor.read(cx));
+            let mut state = State::capture(editor.read(cx));
+            state.own_folds = self.own_folds(editor, cx);
             (self.view_states.closed).keep(path, self.groups.id(group), state);
         }
     }
@@ -183,7 +187,11 @@ impl Workbench {
             return;
         }
         let (left, top) = state.as_ref().map_or((0., 0.), |s| (s.left, s.top));
-        editor.clone().update(cx, |editor, cx| {
+        let editor = editor.clone();
+        if let Some(state) = (state.as_ref()).filter(|s| s.size == editor.read(cx).text().len()) {
+            self.recall_folds(&editor, &state.own_folds, cx);
+        }
+        editor.update(cx, |editor, cx| {
             // An editor that comes back with its undo steps still has them.
             editor.unfold_all(cx);
             match state {
@@ -234,6 +242,7 @@ mod tests {
             left: 0.,
             top: line as f64 * -20.,
             folds: Default::default(),
+            own_folds: vec![],
             size: 7,
         }
     }

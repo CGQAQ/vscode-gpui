@@ -859,6 +859,7 @@ impl Workbench {
         let old = std::mem::replace(&mut doc.text, text);
         let editor = doc.editor.entity_id();
         self.colors_edited(editor, &edits);
+        self.folds_edited(editor, &edits);
         self.publish_change(ix, &spans, window, cx);
         self.merge_edited(ix, is_replayed, cx);
         self.draft_changed(ix, window, cx);

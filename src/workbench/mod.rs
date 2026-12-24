@@ -5168,6 +5168,23 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-k cmd-9",
     ),
     ("editor.toggleImportFold", "Toggle Import Fold", ""),
+    (
+        "editor.createFoldingRangeFromSelection",
+        "Create Folding Range from Selection",
+        "cmd-k cmd-,",
+    ),
+    (
+        "editor.removeManualFoldingRanges",
+        "Remove Manual Folding Ranges",
+        "cmd-k cmd-.",
+    ),
+    ("editor.gotoParentFold", "Go to Parent Fold", ""),
+    (
+        "editor.gotoPreviousFold",
+        "Go to Previous Folding Range",
+        "",
+    ),
+    ("editor.gotoNextFold", "Go to Next Folding Range", ""),
     ("editor.foldLevel1", "Fold Level 1", "cmd-k cmd-1"),
     ("editor.foldLevel2", "Fold Level 2", "cmd-k cmd-2"),
     ("editor.foldLevel3", "Fold Level 3", "cmd-k cmd-3"),

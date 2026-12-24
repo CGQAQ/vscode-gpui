@@ -821,7 +821,7 @@ export async function setup(workspace, roots, report) {
     'files.simpleDialog.enable': false, 'files.simpleDialog.selectInitialPath': 'auto', 'files.watcherInclude': [],
     'files.watcherExclude': Object.fromEntries(['', '*/'].flatMap(start =>
       ['.git/objects', '.git/subtree-cache', '.hg/store'].map(folder => [`${start}${folder}/**`, true]))),
-    'editor.formatOnSaveMode': 'file', 'editor.defaultFormatter': null, 'editor.codeActionsOnSave': {},
+    'editor.formatOnSaveMode': 'file', 'editor.defaultFormatter': null, 'editor.defaultFoldingRangeProvider': null, 'editor.codeActionsOnSave': {},
     'workbench.diffEditorAssociations': {}, 'imageCarousel.explorerContextMenu.enabled': true,
     'mediaPreview.video.autoPlay': false, 'mediaPreview.video.loop': false,
   };

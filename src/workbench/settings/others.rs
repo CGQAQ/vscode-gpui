@@ -82,6 +82,13 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             None,
         ),
         (
+            "editor.defaultFoldingRangeProvider",
+            "Editor · Default Folding Range Provider",
+            "The ID of the extension that says what can be folded. Without one, all extensions do.",
+            Value::Null,
+            None,
+        ),
+        (
             ICON_THEME,
             "Workbench · File Icon Theme",
             "The icons of files and folders. An empty text means a few simple icons, and `null` no icons.",

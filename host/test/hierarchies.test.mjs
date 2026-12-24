@@ -272,6 +272,22 @@ test('native folding uses validated exclusive GPUI boundaries and preserves lang
   await h.stop();
 });
 
+test('only the chosen extension tells what can be folded', async t => {
+  const chosen = 'editor.defaultFoldingRangeProvider';
+  for (const [config, count] of [
+    // Without an answer the editor decides on its own.
+    [{ [chosen]: 'other.extension' }, undefined],
+    [{ [chosen]: 'other.extension', '[javascript]': { [chosen]: 'GPUI.hierarchy-test' } }, 2],
+  ]) {
+    const { h, doc } = await setup(t, config);
+    h.command('hierarchy.ready');
+    assert.equal(await h.message(), 'ready');
+    h.send({ type: 'foldingRanges', session: 1, version: doc.version, path: doc.path });
+    assert.equal((await h.next('foldingRanges')).items?.length, count);
+    await h.stop();
+  }
+});
+
 test('a replaced editor cancels a pending folding provider without returning stale candidates', async t => {
   const { h, doc } = await setup(t);
   h.send({ ...doc, text: 'waiting for folds', version: 2 });

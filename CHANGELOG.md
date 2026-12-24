@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.559.0
+
+**Fold any lines.** Select some lines and press **Ctrl+K Ctrl+,** (macOS: **⌘K ⌘,**), and they fold into the first one. Such a part wins over the parts of the language that it overlaps. It moves with the text, and it is still there when you open the file again. **Ctrl+K Ctrl+.** (macOS: **⌘K ⌘.**) removes the one at the cursor, or all of them.
+
+**From fold to fold.** **Go to Parent Fold**, **Go to Next Folding Range** and **Go to Previous Folding Range** move the cursor.
+
+`editor.defaultFoldingRangeProvider` names the extension that says what can be folded, also for one language.
+
 ## 0.558.0
 
 **Extensions can change all files, as in VS Code**: a `WorkspaceEdit` now creates, moves, replaces and deletes whole folders, files outside of the workspace and files in file systems of extensions, together with edits of texts and notebooks. The order, the events and the errors are those of VS Code. Editors go along with a moved file and keep unsaved text and undo steps.

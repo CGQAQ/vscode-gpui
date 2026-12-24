@@ -510,6 +510,8 @@ export const probes = [
     'Verified bracket colors, wrong brackets, pairs at the cursors, guide lines, embedded languages and closing.'],
   ['languages', 'ACTION_LIST', 'smoke/action_list.rs',
     'Verified the list of code actions: keys, groups that close, a filter, disabled actions, pages, the mouse, own shortcuts and a preview.'],
+  ['languages', 'OWN_FOLDS', 'smoke/own_folds.rs',
+    'Verified parts that someone chose to fold: creating, following the text, winning over others, coming back with the file, removing, and going from fold to fold.'],
   ['languages', 'HOVERS', 'smoke/hovers.rs',
     'Verified hovers with the mouse, the keyboard and commands, their settings, problems, fixes and levels, the lightbulb, code action commands and long inlay hints.'],
   ['layout', 'ACCOUNTS', 'smoke/accounts.rs',

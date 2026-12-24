@@ -68,6 +68,18 @@ CREATE TABLE orders (
 
 **Fold All Regions** closes these parts. With `"editor.foldingStrategy": "indentation"` every language folds this way.
 
+You can also choose the lines yourself. Select them and press **Ctrl+K Ctrl+,** (macOS: **⌘K ⌘,**), and they fold into the first one. Such a part takes the place of others that it overlaps. It moves along when you change the text, and it is still there when you open the file again. **Ctrl+K Ctrl+.** (macOS: **⌘K ⌘.**) removes the one at the cursor. With a selection it removes all parts in it, and with the cursor outside of them it removes all of the file.
+
+These commands move the cursor. They have no keys until you give them some in Keyboard Shortcuts.
+
+| Command | Where it goes |
+| --- | --- |
+| **Go to Parent Fold** | To the start of the part, and from there to the part around it |
+| **Go to Next Folding Range** | To the next part on the same level |
+| **Go to Previous Folding Range** | To the previous part on the same level |
+
+If several extensions tell what can be folded, all of them count. To listen to only one, put its ID into `editor.defaultFoldingRangeProvider`. This can differ for each language.
+
 ## Colors
 
 The window colors C, C++, CSS, Go, HTML, JavaScript, JSON, Markdown, Python, Rust, shell scripts, TOML, TypeScript and YAML itself. The grammars of VS Code color the other languages, with the same colors as in VS Code. They need the extension host, so files stay plain in Restricted Mode.
