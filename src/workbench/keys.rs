@@ -23,7 +23,7 @@ impl Keys {
         }
     }
 
-    fn handler<A: 'static>(
+    pub(super) fn handler<A: 'static>(
         &self,
         take: Take,
     ) -> impl Fn(&A, &mut Window, &mut App) + 'static + use<A> {

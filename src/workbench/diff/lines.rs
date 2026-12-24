@@ -15,6 +15,8 @@ pub(super) struct Lines {
     pub revert: bool,
     /// Whether changes can be chosen for Git.
     pub actionable: bool,
+    /// Whether an editor is on top. The controls are above it.
+    pub live: bool,
     pub owner: WeakEntity<Workbench>,
 }
 
@@ -79,6 +81,7 @@ impl Lines {
         let (style, layout) = (*style, style.layout);
         let (i, part) = match self.rows.item(index) {
             Item::Line { row, part } => (row, part),
+            Item::Hidden(_) if self.live => return div().h(px(LINE)).into_any_element(),
             Item::Inset => return div().h(px(LINE)).w_full().into_any_element(),
             Item::Lenses(lines) => return self.lens_row(lines),
             Item::Hidden(region) => return toolbar::hidden(state, region, index, style, owner),

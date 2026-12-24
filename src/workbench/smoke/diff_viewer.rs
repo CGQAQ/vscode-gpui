@@ -275,23 +275,22 @@ pub(super) async fn exercise(
     assert!(shown(cx).is_none());
 
     // A text that can only be read has the viewer, too.
-    let hide = |cx: &mut AsyncApp, on: bool| {
+    let only_read = |cx: &mut AsyncApp, on: bool| {
         view.update(cx, |app, cx| {
-            let name = "diffEditor.hideUnchangedRegions.enabled";
-            app.write_preference(false, name, json!(on), cx).unwrap();
-            app.apply_settings(cx);
+            app.read_comparisons_only(on);
+            cx.notify();
         });
         draw(cx, "");
         draw(cx, "");
     };
-    hide(cx, true);
+    only_read(cx, true);
     view.read_with(cx, |app, _| assert!(!diff(app).unwrap().is_live()));
     press(cx, &["f7", "down", "down"]);
     assert_eq!(shown(cx).unwrap().line, 2);
     press(cx, &["shift-f7", "escape"]);
     assert!(shown(cx).is_none());
     assert!(!cursor(cx).0);
-    hide(cx, false);
+    only_read(cx, false);
     view.read_with(cx, |app, _| assert!(diff(app).unwrap().is_live()));
 
     // Without changes there is nothing to open.

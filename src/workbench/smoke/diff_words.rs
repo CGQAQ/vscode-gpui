@@ -98,11 +98,8 @@ pub(super) async fn exercise(
     let rows = |cx: &mut AsyncApp| view.read_with(cx, |app, _| diff(app).shown().rows);
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.texts"));
     run(cx, "sidebar");
-    // Nothing is long enough to be hidden, but the text is only to be read.
-    let hide = "diffEditor.hideUnchangedRegions.enabled";
-    let minimum = "diffEditor.hideUnchangedRegions.minimumLineCount";
-    set(cx, minimum, json!(99));
-    set(cx, hide, json!(true));
+    // First the texts are only to be read.
+    view.update(cx, |app, _| app.read_comparisons_only(true));
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             let files = ["before.notes", "after.notes"].map(|name| base.join(name));
@@ -183,7 +180,7 @@ pub(super) async fn exercise(
 
     // An editor on the right has room above its lines for code lenses, and
     // both texts in lines of their own.
-    set(cx, hide, json!(false));
+    view.update(cx, |app, _| app.read_comparisons_only(false));
     wait_for!(|app: &Workbench, _: &App| diff(app).is_live());
     set(cx, "diffEditor.codeLens", json!(true));
     // The empty line at the end is a row, too.

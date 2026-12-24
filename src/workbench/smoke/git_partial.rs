@@ -29,9 +29,7 @@ pub(super) async fn exercise(
     view.update(cx, |app, cx| {
         // With two columns, one row has both sides of a replaced line.
         app.sidebar_visible = false;
-        // Then no side is an editor.
-        let name = "diffEditor.hideUnchangedRegions.enabled";
-        app.write_preference(false, name, true.into(), cx).unwrap();
+        app.read_comparisons_only(true);
         app.refresh_git(cx);
     });
     wait_until!(view, cx, |app: &Workbench, _: &App| app

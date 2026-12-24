@@ -40,6 +40,13 @@ pub(in crate::workbench) enum Spot {
     Link,
 }
 
+impl Workbench {
+    /// Show both sides of a comparison as texts to read, as those of a commit.
+    pub(in crate::workbench) fn read_comparisons_only(&mut self, on: bool) {
+        self.rights.1 = on;
+    }
+}
+
 impl DiffEditor {
     /// If the rows are the ones of this text in the modified side.
     pub(in crate::workbench) fn compared_with(&self, version: u64, saved: bool) -> bool {

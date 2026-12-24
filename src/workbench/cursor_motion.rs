@@ -455,6 +455,7 @@ impl Workbench {
         let stops = self.settings.tab_stops(path, language, tab_size);
         let rows = Rows::new(state, text, tab_size)
             .showing(shown)
+            .below(self.hides_first_line(editor))
             .stopping(stops.is_some());
         let (next, goals): (Vec<_>, Vec<_>) = selections
             .iter()

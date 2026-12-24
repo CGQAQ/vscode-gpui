@@ -69,15 +69,15 @@ pub(super) async fn exercise(
     // A comparison without an editor in it keeps its tab ID when it comes
     // again, but has other texts. The old inset must be disposed before the
     // new one can be used.
-    let hide = |cx: &mut AsyncApp, value: bool| {
+    let only_read = |cx: &mut AsyncApp, on: bool| {
         view.update(cx, |app, cx| {
-            let name = "diffEditor.hideUnchangedRegions.enabled";
-            app.write_preference(false, name, value.into(), cx).unwrap();
+            app.read_comparisons_only(on);
+            cx.notify();
         });
         draw(cx, "");
         draw(cx, "");
     };
-    hide(cx, true);
+    only_read(cx, true);
     let modified = url::Url::from_file_path(&path).unwrap().to_string();
     let after = fs::read_to_string(path).unwrap();
     let compare = |cx: &mut AsyncApp| {
@@ -123,7 +123,7 @@ pub(super) async fn exercise(
         && count(app, "disposed") == 2);
     println!("Verified modified-side comparison inset scrolling, messaging and snapshot disposal.");
     // With an editor in it, the inset belongs to that and stays.
-    hide(cx, false);
+    only_read(cx, false);
     wait_until!(view, cx, |app: &Workbench, _: &App| app
         .groups
         .is_inner(app.active));

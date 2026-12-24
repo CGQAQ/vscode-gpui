@@ -209,6 +209,13 @@ impl State {
         true
     }
 
+    /// What is hidden while all changes are shown.
+    pub(super) fn all_regions(&self) -> Regions {
+        let whole = self.moving.whole.borrow();
+        let regions = whole.as_ref().map(|(_, regions)| regions.clone());
+        regions.unwrap_or_else(|| self.regions.borrow().clone())
+    }
+
     fn compare_move(&self, block: usize) {
         self.leave_move();
         let whole = self.model();

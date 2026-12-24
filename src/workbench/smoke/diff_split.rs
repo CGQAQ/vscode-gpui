@@ -232,9 +232,15 @@ pub(super) async fn exercise(
     assert_eq!(halves(cx), chosen);
 
     // It is the same without an editor.
-    let hide = "diffEditor.hideUnchangedRegions";
-    set(cx, &format!("{hide}.minimumLineCount"), json!(99));
-    set(cx, &format!("{hide}.enabled"), json!(true));
+    let only_read = |cx: &mut AsyncApp, on: bool| {
+        view.update(cx, |app, cx| {
+            app.read_comparisons_only(on);
+            cx.notify();
+        });
+        draw(cx, "");
+        draw(cx, "");
+    };
+    only_read(cx, true);
     assert!(!is_live(cx));
     assert_eq!(halves(cx), chosen);
     let at = line(cx);
@@ -243,7 +249,7 @@ pub(super) async fn exercise(
     let next = letter(cx, false, 0, 6);
     assert!((f32::from(next.x - first.x) - 60.).abs() < 2., "{next:?}");
     level(cx, 4);
-    set(cx, &format!("{hide}.enabled"), json!(false));
+    only_read(cx, false);
     assert!(is_live(cx));
     let chosen = halves(cx);
 

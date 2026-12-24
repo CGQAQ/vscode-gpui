@@ -146,12 +146,7 @@ pub(super) async fn exercise(
     };
     wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.texts"));
     run(cx, "sidebar");
-    // The modified side is not an editor while lines can be hidden.
-    view.update(cx, |app, cx| {
-        let name = "diffEditor.hideUnchangedRegions.enabled";
-        app.write_preference(false, name, true.into(), cx).unwrap();
-        app.apply_settings(cx);
-    });
+    view.update(cx, |app, _| app.read_comparisons_only(true));
     compare(cx, "before.notes", "plan.notes");
     wait_for!(|app: &Workbench, _: &App| known(app));
     fn linked(app: &Workbench) -> bool {

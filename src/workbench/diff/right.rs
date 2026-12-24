@@ -22,6 +22,8 @@ const PATIENCE: Duration = Duration::from_millis(12);
 /// Beside the text are the scroll bar and buttons.
 const ROOM: [f32; 2] = [22., 36.];
 const EMPTY: f32 = 3.;
+/// What the editor needs left of its text for a cursor.
+const EDGE: f32 = 2.;
 
 /// How far a text is scrolled, across and down.
 type Place = (Pixels, f64);
@@ -55,11 +57,17 @@ pub(in crate::workbench) struct Right {
     lines: Cell<Option<(usize, [usize; 2])>>,
     /// The version of the text that Git was asked about.
     reviewed: Cell<Option<u64>>,
+    pub(super) hiding: hiding::Hiding,
 }
 
 /// The editors of all comparisons, by the number of their tab.
 #[derive(Default)]
-pub(in crate::workbench) struct Rights(HashMap<u64, Rc<Right>>);
+pub(in crate::workbench) struct Rights(
+    HashMap<u64, Rc<Right>>,
+    /// Workflows can have comparisons without an editor.
+    #[cfg(feature = "smoke")]
+    pub(super) bool,
+);
 
 /// How the editor looks, so that its lines fit to those of the list.
 #[derive(Clone, Copy)]
@@ -78,24 +86,26 @@ struct Spacers {
 
 impl Spacers {
     fn new(rows: &Rows, spaces: &[(usize, usize)], lines: usize) -> Self {
-        // The rows that the editor has for itself are right below their line.
-        let own = |line: usize| {
-            let at = spaces.binary_search_by_key(&line, |space| space.0);
-            at.map_or(0, |at| spaces[at].1)
+        let folded = rows.folded();
+        let shows = |line: usize| {
+            let at = folded.partition_point(|lines| lines.end <= line);
+            !folded.get(at).is_some_and(|lines| lines.contains(&line))
         };
+        // The rows that the editor has for itself are right below their line.
         let mut below: Vec<_> = (spaces.iter())
             .copied()
-            .filter(|(line, rows)| *line < lines && *rows > 0)
+            .filter(|(line, rows)| *line < lines && *rows > 0 && shows(*line))
             .collect();
-        let mut above = Vec::new();
-        for (line, rows) in rows.above() {
-            let rows = rows.saturating_sub(line.checked_sub(1).map_or(0, own));
-            if rows == 0 {
-                continue;
-            }
-            match line.checked_sub(1) {
-                Some(last) if line >= lines => below.push((last, rows)),
-                _ => above.push((line, rows)),
+        let (mut above, rest) = rows.above();
+        if rest > 0 {
+            let end = rows.lines();
+            if end < lines && shows(end) {
+                above.push((end, rest));
+            } else {
+                // No line is there that they could be above.
+                let last = folded.last().filter(|lines| lines.end >= end);
+                let last = last.map_or(end, |lines| lines.start).saturating_sub(1);
+                below.push((last, rest));
             }
         }
         Self { above, below }
@@ -125,7 +135,8 @@ fn differ(a: Place, b: Place) -> bool {
 impl Right {
     fn new(editor: Entity<EditorState>, w: &mut Window, cx: &mut App) -> Self {
         let words = editor.update(cx, |state, cx| {
-            state.set_folding(false, w, cx);
+            // Hidden lines are folded away.
+            state.set_folding(true, w, cx);
             state.create_decorations_collection(Vec::new(), cx)
         });
         Self {
@@ -143,25 +154,29 @@ impl Right {
             seen: Cell::new([(px(0.), -1.); 2]),
             leads: Default::default(),
             trails: Default::default(),
-            // What the narrowest numbers and the column to fold need.
-            gutter: Cell::new(px(2.)),
+            gutter: Cell::new(px(28.)),
             lines: Default::default(),
             reviewed: Default::default(),
+            hiding: Default::default(),
         }
     }
 
     /// Another tab shows this editor now.
-    fn leave(&self, cx: &mut App) {
+    fn leave(&self, w: &mut Window, cx: &mut App) {
         self.words.clear(cx);
-        self.editor
-            .update(cx, |state, cx| state.set_spacer_provider(None, cx));
+        self.editor.update(cx, |state, cx| {
+            state.set_spacer_provider(None, cx);
+            state.set_folding(false, w, cx);
+            state.refresh(cx);
+        });
     }
 
     /// What the rows of the list need to know about the editor.
     pub(super) fn extra(&self, model: &Model, extra: Extra) -> Extra {
         let spaces = self.spaces.borrow();
         let count = model.new.len();
-        let tail = model.new.ends_line().then(|| {
+        let is_hidden = hiding::hides_end(model, &extra);
+        let tail = (model.new.ends_line() && !is_hidden).then(|| {
             let own = spaces.iter().find(|space| space.0 == count);
             1 + own.map_or(0, |space| space.1)
         });
@@ -189,6 +204,12 @@ impl Right {
 
     pub(super) fn leads(&self) -> bool {
         self.leads.get()
+    }
+
+    /// The list has its place, and the editor goes there.
+    pub(super) fn follow_list(&self) {
+        self.leads.set(false);
+        self.trails.set(true);
     }
 
     /// Put the cursor at the start of a line that the list goes to.
@@ -460,6 +481,7 @@ impl DiffEditor {
     /// Put the editor beside the lines of the list, as they are now.
     pub(super) fn fit_right(&self, rows: &Rows, style: &Style, cx: &mut App) {
         let Some(right) = &self.right else { return };
+        right.set_folds(rows, cx);
         right.set_spacers(rows, cx);
         let model = self.state.model();
         right.mark(&model, style.empty_marks, style.inks.added, cx);
@@ -480,11 +502,14 @@ impl DiffEditor {
             true => style.gutter,
             false => style.old_gutter + style.gutter,
         };
+        // Its own gutter would be in the way of the buttons beside the text.
+        let gutter = right.gutter.get();
+        let edge = gutter.min(px(EDGE));
         let layer = div()
             .absolute()
             .top_0()
             .bottom_0()
-            .left(numbers + px(line::SIGN) - right.gutter.get())
+            .left(numbers + px(line::SIGN) - edge)
             .right(px(room));
         let (before, after, target) = (right.clone(), right.clone(), right.editor.clone());
         let states = [self.state.clone(), self.state.clone(), self.state.clone()];
@@ -496,6 +521,7 @@ impl DiffEditor {
         // The list has the scroll bar, so there is no track in the editor.
         let text = div().absolute().inset_0().right(-Scrollbar::width());
         let text = text.child((place.workbench).right_text(&right.editor, width, cx)?);
+        let layer = place.workbench.keys_over_hidden(&right.editor, layer, cx);
         let layer = layer
             .overflow_hidden()
             // A click has to know whose text it hits before the editor.
@@ -513,10 +539,15 @@ impl DiffEditor {
             .on_any_mouse_down(|_, w, _| w.prevent_default())
             .capture_any_mouse_up(cx.listener(move |app, _, w, cx| {
                 app.right_released(&target, w, cx);
-            }))
+            }));
+        let inner = div().absolute().inset_0().left(edge - gutter);
+        let inner = inner
             .child(
                 canvas(
-                    move |_, _, cx| _ = before.settle(&first, cx),
+                    move |_, _, cx| {
+                        before.fold(cx);
+                        before.settle(&first, cx);
+                    },
                     |_, _, _, _| (),
                 )
                 .absolute()
@@ -535,6 +566,7 @@ impl DiffEditor {
                 .absolute()
                 .inset_0(),
             );
+        let layer = layer.child(inner);
         let layer = match split {
             true => style.over(div(), div().relative().h_full().child(layer)),
             false => layer,
@@ -595,7 +627,7 @@ impl Workbench {
     }
 
     /// The comparison around an editor.
-    fn around(&self, editor: &Entity<EditorState>) -> Option<&DiffEditor> {
+    pub(super) fn around(&self, editor: &Entity<EditorState>) -> Option<&DiffEditor> {
         let mut rights = self.rights.0.iter();
         let (id, _) = rights.find(|(_, right)| right.editor == *editor)?;
         self.tabs.iter().find_map(|tab| match tab {
@@ -638,16 +670,18 @@ impl Workbench {
 
     /// The file whose text can be edited in this comparison.
     fn right_path(&self, ix: usize) -> Option<PathBuf> {
+        #[cfg(feature = "smoke")]
+        if self.rights.1 {
+            return None;
+        }
         let Tab::Diff(diff, _) = &self.tabs[ix] else {
             return None;
         };
-        let options = self.diff_options(&diff.modified);
         // The cells of a notebook, or its text beside them, cannot change here.
         if diff.state.stuck.get()
             || diff.cells.is_some()
             || diff.as_text
             || !diff.writable()
-            || options.hide.is_some()
             || diff.state.model.borrow().limited
             || self.compared_type(diff).is_some()
         {
@@ -739,7 +773,7 @@ impl Workbench {
             let editor = inner.and_then(|inner| self.tabs[inner].editor());
             let stays = editor == Some(&right.editor);
             if !stays {
-                right.leave(cx);
+                right.leave(w, cx);
             }
             stays
         });
@@ -865,7 +899,7 @@ impl Workbench {
             Some(right) if right.editor == editor => right.clone(),
             last => {
                 if let Some(last) = last {
-                    last.leave(cx);
+                    last.leave(w, cx);
                 }
                 let right = Rc::new(Right::new(editor, w, cx));
                 self.rights.0.insert(id, right.clone());
@@ -914,6 +948,7 @@ impl Workbench {
             // The lines of the other side can be chosen by now.
             right.lines.set(None);
         }
+        self.reveal_cursors(ix, &right, now, cx);
         self.review_right(ix, cx);
     }
 
@@ -1176,6 +1211,17 @@ mod tests {
         // At the end there may be no line that they could be above.
         assert_eq!(spacers("a\nx\n", "a\n", &[]), (vec![(1, 1)], vec![]));
         assert_eq!(spacers("a\nx", "a", &[]), (vec![], vec![(0, 1)]));
+        // The control in place of the last lines is below the one before them.
+        let model = editor("x\nb\nc\nd\n", "a\nb\nc\nd\n").state.model();
+        let extra = Extra {
+            hidden: vec![(0, 2..4)],
+            spaces: vec![(1, 1), (3, 1)],
+            ..Default::default()
+        };
+        let spaces = extra.spaces.clone();
+        let rows = Rows::new(model, Layout::Split, extra, |_| 1);
+        let made = Spacers::new(&rows, &spaces, 5);
+        assert_eq!((made.above, made.below), (vec![], vec![(1, 1), (1, 1)]));
     }
 
     #[test]

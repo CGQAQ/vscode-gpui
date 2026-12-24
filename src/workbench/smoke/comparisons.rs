@@ -175,10 +175,7 @@ pub(super) async fn exercise(
     settle!(|shown| shown.changes == 4);
 
     // Unchanged lines go away, and come back piece by piece.
-    // While lines can be hidden, the modified side is no editor. An editor
-    // also has the empty line at the end.
-    let live = shown(cx).rows;
-    let all = live - 1;
+    let all = shown(cx).rows;
     press(cx, Spot::Tool(1));
     let folded = shown(cx);
     let (count, lines) = (folded.hidden.len(), folded.hidden.iter().sum::<usize>());
@@ -210,12 +207,12 @@ pub(super) async fn exercise(
     assert_eq!(shown(cx).hidden[0], 30 - 2 * 3 - 2);
     run(cx, ids::COLLAPSE);
     draw(cx, "");
-    assert_eq!(shown(cx).rows, live);
+    assert_eq!(shown(cx).rows, all);
 
     // Moved lines have a label that leads to their other place.
     run(cx, ids::MOVES);
     settle!(|shown| shown.moves == 1);
-    assert_eq!(shown(cx).rows, live + 2);
+    assert_eq!(shown(cx).rows, all + 2);
     key(cx, "alt-f5");
     draw(cx, "");
     draw(cx, "comparison-moved");
@@ -308,7 +305,8 @@ pub(super) async fn exercise(
     };
     front(cx, true);
     assert_eq!(shown(cx).changes, 4);
-    run(cx, ids::COLLAPSE);
+    view.update(cx, |app, _| app.read_comparisons_only(true));
+    draw(cx, "");
     front(cx, false);
     key(cx, "cmd-end");
     key(cx, "enter");
@@ -324,7 +322,8 @@ pub(super) async fn exercise(
     front(cx, false);
     key(cx, "cmd-z");
     front(cx, true);
-    run(cx, ids::COLLAPSE);
+    view.update(cx, |app, _| app.read_comparisons_only(false));
+    draw(cx, "");
     draw(cx, "");
     assert_eq!(text(cx), Some((right.clone(), false)));
     assert_eq!(shown(cx).changes, 4);

@@ -217,17 +217,15 @@ pub(in crate::workbench) fn under(
             };
             editor.update(cx, |state, cx| {
                 state.set_editor_style(style);
-                state.set_fold_background(lines.shade_folds.then(|| rgba(shade).into()), cx);
-                state.set_fold_placeholder_renderer(
-                    Some(Rc::new(move |_| {
-                        div()
-                            .px(px(3.))
-                            .text_color(rgba(mark))
-                            .child("⋯")
-                            .into_any_element()
-                    })),
-                    cx,
-                );
+                // A comparison has a control in place of the lines it hides.
+                let shades = lines.folding && lines.shade_folds;
+                state.set_fold_background(shades.then(|| rgba(shade).into()), cx);
+                let render = move |_| {
+                    let mark = div().px(px(3.)).text_color(rgba(mark));
+                    mark.child("⋯").into_any_element()
+                };
+                let render = lines.folding.then(|| Rc::new(render) as Rc<_>);
+                state.set_fold_placeholder_renderer(render, cx);
             });
         },
         move |_, _, w, cx| highlight(state.read(cx), &lines, w, cx),

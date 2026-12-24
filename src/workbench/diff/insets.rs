@@ -87,7 +87,11 @@ impl State {
                 || current.anchor(&next, target.item_index),
                 |(row, from)| current.target(&next, row, from),
             );
-            self.scroll.scroll_to_item_strict(row, target.strategy);
+            if target.scroll_strict {
+                self.scroll.scroll_to_item_strict(row, target.strategy);
+            } else {
+                self.scroll.scroll_to_item(row, target.strategy);
+            }
         } else if top > 0. {
             let first = top as usize;
             let row = current.anchor(&next, first);

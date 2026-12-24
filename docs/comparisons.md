@@ -64,7 +64,7 @@ When the modified side is a text file on your computer, you can type there. It i
 - While the file is also open beside the comparison, inlay hints and color boxes are only in the editor that you used last, as with a split editor.
 - After a restart, unsaved changes are in a tab of the file.
 
-The modified side can only be read while `diffEditor.hideUnchangedRegions.enabled` hides lines, in a list of several files, in a notebook, and while the file is open in another window.
+The modified side can only be read in a list of several files, in a notebook, and while the file is open in another window.
 
 ## Ask about the code
 
@@ -91,6 +91,8 @@ For documents that are open already, use their menus under **Open Editors** in E
 Spaces and tabs at the start and end of lines do not count as a change. Click **Show Leading/Trailing Whitespace Differences** in the header, or set `diffEditor.ignoreTrimWhitespace` to `false`, to see them. If only such changes exist, the comparison says so and has a link that shows them.
 
 Click **Toggle Collapse Unchanged Regions** to hide lines that are far from a change. A bar shows how many lines are missing. Its buttons show all of them, or more at one end. A double-click on the bar shows all, too. Then a button beside the first line hides them again. **Diff Editor: Show All Unchanged Regions** and **Diff Editor: Collapse All Unchanged Regions** do this for the whole comparison.
+
+You can type in the modified side then, too. The same lines stay hidden while you do. Arrow keys go over them, and hidden lines come into sight when the cursor goes there in another way: with Find, **Go to Line**, **Ctrl+Home** or Undo.
 
 | Setting | Default | What it does |
 | --- | --- | --- |

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.580.0
+
+**You can edit a comparison that hides unchanged lines.** With `diffEditor.hideUnchangedRegions.enabled` the modified side is the same editor as without it: typing, Undo, suggestions, several cursors and Find work there. Before, this setting made both sides read-only.
+
+**Hidden lines are hidden on both sides, also while you type.** The bars in their place work as before: a click or a drag on an edge shows more lines, a double-click shows all of them. Lines that you change come into sight and stay there.
+
+**The cursor never disappears.** Arrow keys, **Page Down**, **Go to Line**, **F3** and Undo show the hidden lines that they lead to. Up and Down go over the hidden lines, as in VS Code.
+
+**A new comparison of the same file keeps what you have opened.** Only lines that were hidden before are hidden again after you type, save or stage.
+
 ## 0.579.0
 
 **The Ports view.** The panel has a tab **Ports** with a row for every forwarded port: its name, its local address, and who asked for it. Forward another one from the last row. The buttons of a row name it, stop it, copy its address, open it in your browser or show it in an editor. Right-click a row to change its local port, or to use `https` for its links. F2 names the chosen port, Delete stops it and Ctrl+C copies its address.

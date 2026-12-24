@@ -92,7 +92,10 @@ impl Rows {
             .iter()
             .filter_map(|(region, lines)| {
                 let row = model.modified_row(lines.start, layout)?;
-                (!lines.is_empty()).then(|| gap(Kind::Hidden(*region), row, lines.len(), 1))
+                // The control lies on the first line in an editor.
+                let heights = extra.heights.as_ref().filter(|_| lines.start == 0);
+                let height = heights.and_then(|rows| rows.first().copied()).unwrap_or(1);
+                (!lines.is_empty()).then(|| gap(Kind::Hidden(*region), row, lines.len(), height))
             })
             .collect::<Vec<_>>();
         let covers = |row: usize| {
@@ -108,7 +111,9 @@ impl Rows {
             }
         }
         for &(line, height) in &extra.spaces {
-            if let Some(row) = model.modified_row(line, layout) {
+            if let Some(row) = model.modified_row(line, layout)
+                && !covers(row)
+            {
                 gaps.push(gap(Kind::Space, row + 1, 0, height));
             }
         }
@@ -181,6 +186,11 @@ impl Rows {
 
     pub fn layout(&self) -> Layout {
         self.layout
+    }
+
+    /// How many lines the modified text has.
+    pub fn lines(&self) -> usize {
+        self.model.new.len()
     }
 
     fn before(&self, index: usize) -> Option<&Gap> {
@@ -288,16 +298,28 @@ impl Rows {
 
     /// The empty rows that an editor needs above each line of the modified text
     /// to have it in the same row, and those at its end. A line that is not in
-    /// the list has none.
-    pub fn above(&self) -> Vec<(usize, usize)> {
+    /// the list has none, and neither have the rows that the editor has for
+    /// itself below a line.
+    pub fn above(&self) -> (Vec<(usize, usize)>, usize) {
         let mut spaces = Vec::new();
         let mut used = 0;
-        let count = self.model.new.len();
         let height = |line: usize| {
             let own = self.extra.heights.as_ref().and_then(|rows| rows.get(line));
             own.copied().unwrap_or(1)
         };
-        for line in 0..count {
+        let own = |line: usize| {
+            let spaces = &self.extra.spaces;
+            let at = spaces.binary_search_by_key(&line, |space| space.0);
+            at.map_or(0, |at| spaces[at].1)
+        };
+        let mut hidden = self.hidden().peekable();
+        for line in 0..self.model.new.len() {
+            while hidden.next_if(|lines| lines.end <= line).is_some() {}
+            let is_hidden = hidden.peek().is_some_and(|lines| lines.contains(&line));
+            // The first line is always there, below the control.
+            if is_hidden && line > 0 {
+                continue;
+            }
             let Some(row) = self.model.modified_row(line, self.layout) else {
                 break;
             };
@@ -306,12 +328,44 @@ impl Rows {
                 spaces.push((line, at - used));
             }
             used = at.max(used) + height(line);
+            if !is_hidden {
+                used += own(line);
+            }
         }
-        let end = self.end();
-        if end > used {
-            spaces.push((count, end - used));
+        (spaces, self.end().saturating_sub(used))
+    }
+
+    fn hidden(&self) -> impl Iterator<Item = &Range<usize>> {
+        let lines = self.extra.hidden.iter().map(|(_, lines)| lines);
+        lines.filter(|lines| !lines.is_empty())
+    }
+
+    /// The lines of the modified text that are not in the list, with the empty
+    /// one at the end.
+    pub fn folded(&self) -> Vec<Range<usize>> {
+        let mut folded = Vec::from_iter(self.hidden().cloned());
+        let new = &self.model.new;
+        if self.extra.tail == 0
+            && new.ends_line()
+            && let Some(last) = folded.last_mut().filter(|last| last.end == new.len())
+        {
+            last.end += 1;
         }
-        spaces
+        folded
+    }
+
+    /// The first line of the modified text that no control hides.
+    pub fn first(&self) -> usize {
+        let first = self.hidden().next().filter(|lines| lines.start == 0);
+        first.map_or(0, |lines| lines.end)
+    }
+
+    /// The controls in place of hidden lines, by the index of their region.
+    pub fn controls(&self) -> impl Iterator<Item = (usize, Range<usize>)> {
+        self.gaps.iter().filter_map(|gap| match gap.kind {
+            Kind::Hidden(region) => Some((region, gap.at..gap.at + gap.height)),
+            _ => None,
+        })
     }
 
     pub fn insets(&self) -> impl Iterator<Item = (u64, Range<usize>)> {
@@ -422,7 +476,7 @@ mod tests {
                     if row == 0 { 4 } else { new }
                 });
                 let mut at = 0;
-                let spaces = rows.above();
+                let (spaces, rest) = rows.above();
                 let above = |line| {
                     let own = spaces.iter().find(|(own, _)| *own == line);
                     own.map_or(0, |(_, rows)| *rows)
@@ -434,7 +488,7 @@ mod tests {
                     assert_eq!(at, rows.display(row), "{layout:?} {line}");
                     at += height;
                 }
-                at += above(model.new.len());
+                at += rest;
                 assert_eq!(at + 2, rows.len());
                 assert_eq!(rows.item(at - 1), line_part(&rows, at - 1));
                 assert_eq!(
@@ -488,6 +542,49 @@ mod tests {
             assert_eq!(rows.anchor(&plain, control), start);
             assert_eq!(rows.anchor(&plain, control + 1), start + 3);
         }
+    }
+
+    #[test]
+    fn an_editor_folds_the_hidden_lines() {
+        let model = Arc::new(Model::new(
+            "a\nb\nc\nx\nd\ne\nf\n".into(),
+            "a\nb\nc\ny\nd\ne\nf\n".into(),
+        ));
+        let wrap = Some(("mono".into(), [gpui::px(80.); 2]));
+        for layout in LAYOUTS {
+            for (wrap, first) in [(None, 1), (wrap.clone(), 3)] {
+                let extra = Extra {
+                    heights: Some(Rc::from([first, 1, 1, 1, 1, 1, 1])),
+                    wrap,
+                    hidden: vec![(0, 0..2), (4, 4..4), (5, 5..7)],
+                    // The rows of a hidden line are not there.
+                    spaces: vec![(2, 1), (5, 2)],
+                    ..Default::default()
+                };
+                let rows = Rows::new(model.clone(), layout, extra, |_| 1);
+                assert_eq!(rows.first(), 2);
+                // The empty line at the end goes with the others.
+                assert_eq!(rows.folded(), [0..2, 5..8]);
+                let after = model.rows(layout) - 4 + first + 1;
+                let controls = Vec::from_iter(rows.controls());
+                assert_eq!(controls, [(0, 0..first), (5, after..after + 1)]);
+                assert_eq!(rows.len(), after + 1);
+                // The first line is below the control and takes as many rows.
+                let (spaces, rest) = rows.above();
+                let removed = usize::from(layout == Layout::Unified);
+                assert_eq!(spaces, Vec::from_iter((removed > 0).then_some((3, 1))));
+                assert_eq!(rest, 1);
+                assert_eq!(rows.display(model.modified_row(2, layout).unwrap()), first);
+            }
+        }
+        let extra = Extra {
+            hidden: vec![(0, 5..7)],
+            tail: 1,
+            ..Default::default()
+        };
+        let rows = Rows::new(model, Layout::Split, extra, |_| 1);
+        assert_eq!(rows.first(), 0);
+        assert_eq!(rows.folded().iter().collect::<Vec<_>>(), [&(5..7)]);
     }
 
     #[test]

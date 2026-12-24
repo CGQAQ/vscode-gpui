@@ -12,6 +12,8 @@ pub(super) struct Rows<'a> {
     viewport: OnceCell<Range<usize>>,
     /// Left and Right stop only where a tab would end.
     stops: bool,
+    /// Something else is in place of the first line.
+    covered: bool,
 }
 
 impl<'a> Rows<'a> {
@@ -24,7 +26,12 @@ impl<'a> Rows<'a> {
             mapped: map.wrap_row_count() > 0 && map.text().len() == text.len(),
             viewport: OnceCell::new(),
             stops: false,
+            covered: false,
         }
+    }
+
+    pub(super) fn below(self, covered: bool) -> Self {
+        Self { covered, ..self }
     }
 
     pub(super) fn stopping(self, stops: bool) -> Self {
@@ -102,7 +109,8 @@ impl<'a> Rows<'a> {
         let mut next = row;
         loop {
             next = if down { next + 1 } else { next.checked_sub(1)? };
-            if next >= count {
+            let is_covered = self.covered && !down && self.mapped;
+            if next >= count || is_covered && map.display_row_to_buffer_line(next) == 0 {
                 return None;
             }
             if !self.mapped || !map.is_spacer_row(next) {
@@ -215,6 +223,16 @@ impl<'a> Rows<'a> {
         (target < rope.lines_len()).then(|| self.logical(target))
     }
 
+    /// The start of the first line in sight.
+    fn top(&self) -> usize {
+        let map = self.state.display_map();
+        let last = map
+            .buffer_line_to_display_row_range(0)
+            .filter(|_| self.mapped);
+        let next = last.and_then(|rows| self.step(rows.end - 1, true));
+        next.map_or(0, |row| self.fragment(row).start)
+    }
+
     fn align(&self, target: Range<usize>, column: usize, goal: &mut Goal) -> usize {
         let (byte, actual) = columns::offset(&self.text[target.clone()], column, self.tab_size);
         let offset = target.start + byte;
@@ -252,7 +270,11 @@ impl<'a> Rows<'a> {
         }
         // Overshooting moves to the document boundary. Hitting that same
         // boundary again discards any preferred column.
-        let edge = if down { self.text.len() } else { 0 };
+        let edge = match down {
+            true => self.text.len(),
+            false if self.covered => self.top(),
+            false => 0,
+        };
         if head != edge {
             let actual = columns::visible(&self.text[row(edge, down).start..edge], self.tab_size);
             goal.remember(column, actual);

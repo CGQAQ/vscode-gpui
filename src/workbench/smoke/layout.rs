@@ -866,12 +866,7 @@ pub(super) async fn diff_document(
     };
     hide_sidebar(view, cx);
     // Then the comparison has no editor and keeps its texts.
-    view.update(cx, |app, cx| {
-        for (name, value) in [("enabled", json!(true)), ("minimumLineCount", json!(1000))] {
-            let name = format!("diffEditor.hideUnchangedRegions.{name}");
-            app.write_preference(false, &name, value, cx).unwrap();
-        }
-    });
+    view.update(cx, |app, _| app.read_comparisons_only(true));
     let opened = run_test(view, cx, INSPECT, json!(["open"])).await;
     check_snapshot(&opened);
     let diff_id = view.read_with(cx, |a, _| {

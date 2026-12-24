@@ -203,6 +203,7 @@ impl Workbench {
                 lenses: Default::default(),
                 revert,
                 actionable: false,
+                live: false,
                 owner: cx.weak_entity(),
             },
             before,

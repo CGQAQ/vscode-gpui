@@ -175,17 +175,10 @@ pub(super) async fn exercise(
             .unwrap();
     };
 
-    // The modified side is no editor while lines can be hidden.
     let only_read = |cx: &mut AsyncApp, on: bool| {
         view.update(cx, |app, cx| {
-            for (name, value) in [
-                ("enabled", json!(on)),
-                ("minimumLineCount", json!(if on { 99 } else { 3 })),
-            ] {
-                let name = format!("diffEditor.hideUnchangedRegions.{name}");
-                app.write_preference(false, &name, value, cx).unwrap();
-            }
-            app.apply_settings(cx);
+            app.read_comparisons_only(on);
+            cx.notify();
         });
     };
     only_read(cx, true);

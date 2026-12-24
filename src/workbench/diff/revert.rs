@@ -52,7 +52,6 @@ impl DiffEditor {
     pub(in crate::workbench) fn renewed(&self, Prepared(model): Prepared) -> Self {
         let state = &self.state;
         let model = Arc::new(model);
-        let regions = state.regions.borrow();
         let next = State {
             viewport: Cell::new(state.viewport.get()),
             rows: RefCell::new(state.rows.borrow().clone()),
@@ -61,10 +60,7 @@ impl DiffEditor {
             model: RefCell::new(state.model()),
             wanted: Cell::new(None),
             options: state.options.clone(),
-            regions: RefCell::new(Regions {
-                list: regions.list.clone(),
-                of: None,
-            }),
+            regions: RefCell::new(state.all_regions()),
             selected: Cell::new(None),
             scroll: state.scroll.clone(),
             goal: Cell::new(None),

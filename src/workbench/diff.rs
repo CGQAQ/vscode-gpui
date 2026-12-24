@@ -4,6 +4,7 @@ mod advanced;
 pub(super) mod cell;
 pub(super) mod colors;
 pub(super) mod commands;
+mod hiding;
 mod inks;
 mod inline;
 mod insets;
@@ -174,7 +175,7 @@ struct State {
     moving: moves::Moving,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Regions {
     list: Vec<Region>,
     of: Option<(Arc<Model>, options::Hide)>,
@@ -248,15 +249,7 @@ impl State {
             *regions = Regions::default();
             return;
         };
-        let model = self.model();
-        let same = regions
-            .of
-            .as_ref()
-            .is_some_and(|(of, last)| Arc::ptr_eq(of, &model) && *last == hide);
-        if !same {
-            regions.list = regions::find(&model, hide, &regions.list);
-            regions.of = Some((model, hide));
-        }
+        regions.sync(&self.model(), hide);
     }
 }
 
@@ -490,6 +483,7 @@ impl DiffEditor {
             self.fit_right(&rows, &style, cx);
             self.right_layer(place, &style, cx)
         });
+        let controls = right.map(|_| hiding::layer(state, &rows, style, &family, cx));
         let (count, lines) = (rows.len(), rows.end());
         let moved = moves::layer(state, &model, &rows, style, true);
         let widths = style.text_widths(state.width.get());
@@ -505,6 +499,7 @@ impl DiffEditor {
                 lenses,
                 revert,
                 actionable,
+                live: right.is_some(),
                 owner: cx.weak_entity(),
             };
             move |range, w, cx| {
@@ -561,6 +556,7 @@ impl DiffEditor {
             })
             .child(list)
             .children(text)
+            .children(controls)
             .children(moved)
             .children(overlay)
             .children(place.as_ref().and_then(|place| {
