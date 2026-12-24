@@ -40,12 +40,24 @@ A click chooses a line, too. Commands work with the change at that line, such as
 
 A screen reader reads each line with its numbers, and a [sound](accessibility.md#sounds-and-announcements) can tell added from removed lines.
 
+## Select, copy and find text
+
+Drag over the text of one side to select it. A double-click selects a word, a third click the line, and a fourth one everything. **Shift** and a click go on from the last place, and a click on a line number selects that line. While you drag above or below the text, it scrolls. Other places with the selected text are marked, as in an editor.
+
+The keys of an editor move the cursor and select in the side that you clicked: arrows, **Home**, **End**, **Page Up** and **Page Down**, with **Ctrl** for words and with **Shift** to select. **Ctrl+A** selects everything there. **Ctrl+C** copies the selection, or the line with the cursor if nothing is selected. **Escape** ends a selection.
+
+**Ctrl+F** searches in the side with the cursor. **F3** and **Shift+F3** go to the next and the previous match.
+
+In a comparison of Git, the lines with selected text are the ones that **Stage Lines**, **Unstage Lines** and **Revert Lines** work with, also if they belong to several changes. Without a selection these buttons work with the line that you clicked. There **Up** and **Down** alone go from one changed line to the next.
+
+A right-click has the commands for the text: its definition and references, those of Git and of your extensions, and **Copy**.
+
 ## Ask about the code
 
 Both sides have the colors of their language. The language of the modified file also works in the comparison:
 
 - Move the mouse over a name to see what it is, or over an underlined mistake to read the problem.
-- Click a name to put the cursor there, and press **F12** for its definition or **Shift+F12** for its references. **Ctrl** and a click do the same as F12. A right-click has these commands, too.
+- Click a name to put the cursor there, and press **F12** for its definition or **Shift+F12** for its references. **Ctrl** and a click do the same as F12.
 - **Ctrl** and a click also open an underlined link.
 
 A place in the modified file stays in the comparison. Other places open in their own tab, and several places open in a list. The status bar shows the line and column of the cursor. Click it to go to a line of the modified side.
@@ -104,7 +116,8 @@ Files are read when they come into sight, so a list can have thousands of them. 
 
 - **Alt+F5** and **Shift+Alt+F5** go through the changes of all files. After the last file they begin again with the first one.
 - Click a header, or press **Enter**, to close or open a file. **Collapse All Diffs** and **Expand All Diffs** do it for all of them.
-- Double-click a line to open the file there. A click on the name in the header, or on the button at its right end, opens it too.
+- A click on the name in the header, or on the button at its right end, opens the file.
+- Click a line to [select and copy text](#select-copy-and-find-text) there. The keys go to the text until you click a header. **Ctrl+F** does not work in a list.
 - The arrow between the columns takes a change back, as in other comparisons.
 - The list follows edits in other tabs and changes by other programs. **Save** saves all files of the list that have unsaved edits.
 
@@ -118,8 +131,9 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 
 ## Limits
 
-- You cannot type or select text in a comparison. Open the file or the untitled document to edit it, to rename something or to fix a problem.
-- Comparisons do not have inlay hints or colored brackets, and lists of several files do not have code lenses.
+- You cannot type in a comparison. Open the file or the untitled document to edit it, to rename something or to fix a problem.
+- Comparisons do not have several cursors, inlay hints, colored brackets or sticky scroll, and lists of several files do not have code lenses.
+- The box of Find can cover the first two lines.
 - Each side can have up to 16 MB and 100,000 lines, whatever `diffEditor.maxFileSize` says.
 - Git can stage single hunks and lines only while the file is saved.
 - The [merge editor](merging.md) and comparisons inside other views do not use these settings.

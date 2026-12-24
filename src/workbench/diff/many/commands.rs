@@ -305,13 +305,13 @@ impl Workbench {
     ) {
         let at = event.position;
         let look = self.multi_diff_look();
-        let number = page;
         let Some(page) = self.multi_diff(page) else {
             return;
         };
         let list = &page.list;
         let Some(ix) = list.position(id) else { return };
         list.active.set(Some(id));
+        list.in_text.set(false);
         cx.notify();
         let viewer = list.files[ix].text();
         if let Some(focus) = viewer.and_then(|diff| diff.state.viewer.focus()) {
@@ -353,10 +353,12 @@ impl Workbench {
             false => Side::New,
         };
         state.side.set(side);
-        let opens = event.button == gpui::MouseButton::Left && event.click_count == 2;
-        if opens && matches!(rows.item(index), rows::Item::Line { .. }) {
+        if matches!(rows.item(index), rows::Item::Line { .. }) {
             drop(rows);
-            self.open_listed_file(number, id, w, cx);
+            list.in_text.set(true);
+            let version = diff.version;
+            self.make_compared_texts(version, w, cx);
+            self.press_text(version, event, w, cx);
         }
     }
 
@@ -364,9 +366,13 @@ impl Workbench {
     pub(super) fn multi_diff_key(
         &mut self,
         event: &KeyDownEvent,
-        _: &mut Window,
+        w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.comparison_key(event, w, cx);
+        if w.default_prevented() || self.reads_comparison(w) {
+            return;
+        }
         let key = &event.keystroke;
         let held = key.modifiers;
         let Some(page) = self.active_multi_diff() else {

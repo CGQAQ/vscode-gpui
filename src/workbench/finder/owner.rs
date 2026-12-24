@@ -77,6 +77,12 @@ impl Workbench {
             let rules = Rules::read(&self.settings, None, "jsonc", line);
             return Some((editor, rules));
         }
+        if let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) {
+            let doc = diff.searched_text()?;
+            let path = doc.path.as_deref();
+            let rules = Rules::read(&self.settings, path, doc.language(), 20.);
+            return Some((&doc.editor, rules));
+        }
         Some((self.tabs.get(ix)?.editor()?, self.find_rules(ix)?))
     }
 

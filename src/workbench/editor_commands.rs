@@ -316,6 +316,7 @@ impl Workbench {
             || self.find_in_editor(id, args, w, cx)
             || self.hover_command(id, args, w, cx)
             || self.code_action(id, args, cx)
+            || self.read_comparison(id, args, w, cx)
         {
             return true;
         }

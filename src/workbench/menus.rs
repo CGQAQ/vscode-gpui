@@ -125,6 +125,17 @@ fn parse_strokes(key: &str, os: OperatingSystem) -> Option<Vec<KeybindingKeystro
         .filter(|v| !v.is_empty())
 }
 
+/// The keys that an editor has of its own, with what they run.
+pub(super) fn text_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
+    shortcuts::extra_keys(os)
+}
+
+/// Whether a pressed key is the one that a list of keys names.
+pub(super) fn is_key(key: &Keystroke, name: &str, os: OperatingSystem) -> bool {
+    let strokes = parse_strokes(&user::native_keys(name, os), os);
+    strokes.is_some_and(|all| matches!(all.as_slice(), [only] if key.should_match(only)))
+}
+
 struct Pending {
     // Each key as reported, and as a shortcut file spells it if that differs.
     strokes: Vec<(Keystroke, Option<Keystroke>)>,
@@ -420,6 +431,8 @@ impl Workbench {
     }
 
     // Each bit represents one combination of focus, dirty state and selection.
+    // The bit for several selections says in a comparison that the cursor is
+    // in the original side.
     // Keep the bit order in sync with host/src/menus.mjs.
     pub(super) fn menu_mask(&self, focus: u16, cx: &App) -> u32 {
         let Some(state) = &self.contributions.state else {
@@ -453,6 +466,11 @@ impl Workbench {
         }
         if cell.is_some_and(|cell| !cell.read(cx).selected_range().is_empty()) {
             index |= 1;
+        }
+        if self.active_comparison().is_some()
+            && let Some((is_old, selects)) = self.compared_selection(cx)
+        {
+            index |= u16::from(selects) | u16::from(is_old) << 4;
         }
         if let Some(Tab::Virtual(doc)) = self.tabs.get(self.active) {
             if !doc.editor.read(cx).selected_range().is_empty() {
@@ -534,6 +552,16 @@ impl Workbench {
         self.editor_menu_at(title, 0., 0, cx)
     }
 
+    /// What extensions have in the menu of an editor.
+    pub(super) fn contributed_menu(&self, mask: u32) -> NativeMenu {
+        match &self.contributions.state {
+            Some(state) => {
+                (self.contributions).append(&state.editor, mask, self.active_path(), false)
+            }
+            None => NativeMenu::new(),
+        }
+    }
+
     pub(super) fn editor_menu_at(
         &self,
         title: bool,
@@ -544,11 +572,8 @@ impl Workbench {
         let mask = self.menu_mask(focus, cx);
         let mut menu = if title {
             self.title_overflow(width, mask)
-        } else if let Some(state) = &self.contributions.state {
-            self.contributions
-                .append(&state.editor, mask, self.active_path(), false)
         } else {
-            NativeMenu::new()
+            self.contributed_menu(mask)
         };
         if !menu.is_empty() {
             menu = menu.separator();

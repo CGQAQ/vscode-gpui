@@ -161,7 +161,10 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         ...debug, ...taskContext, terminalProcessSupported,
         editorFocus: editor, editorTextFocus: editor, textInputFocus: editor || focus === 1,
         inputFocus: editor || focus === 1, terminalFocus: focus === 2,
-        editorHasSelection: !book && !!editorPath && !!(i & 1), editorHasMultipleSelections: !book && !!editorPath && !!(i & 16),
+        editorHasSelection: !book && !!editorPath && !!(i & 1),
+        // A comparison has one selection. There the bit says that the cursor is in the original side.
+        editorHasMultipleSelections: !book && !diff && !!editorPath && !!(i & 16),
+        isInDiffLeftEditor: !!diff && editor && !!(i & 16), isInDiffRightEditor: !!diff && editor && !(i & 16),
         editorReadonly: readonly, editorLangId: editorLanguage, resourceLangId: language,
         isInDiffEditor: !!diff, inDiffEditor: !!diff, textCompareEditorVisible: !!diff, textCompareEditorActive: !!diff,
         resourceScheme: resource?.scheme, resourcePath: path, resourceFilename: path && basename(path),

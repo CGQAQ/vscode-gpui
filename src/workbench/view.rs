@@ -2841,6 +2841,17 @@ impl Render for Workbench {
             .text_color(rgb(colors.text))
             .line_height(px(19.))
             .on_action(cx.listener(Self::command))
+            .on_key_down(cx.listener(Self::comparison_key))
+            .on_action(
+                cx.listener(|app, _: &gpui_kit::component::input::Copy, w, cx| {
+                    app.comparison_action(true, w, cx);
+                }),
+            )
+            .on_action(
+                cx.listener(|app, _: &gpui_kit::component::input::SelectAll, w, cx| {
+                    app.comparison_action(false, w, cx);
+                }),
+            )
             .on_action(cx.listener(Self::find_by_action))
             .on_action(cx.listener(Self::tab_action))
             .on_action(cx.listener(Self::group_action))

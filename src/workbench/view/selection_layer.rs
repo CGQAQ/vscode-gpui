@@ -15,7 +15,7 @@ use gpui_kit::component::input::{
 use std::{cell::RefCell, collections::HashMap, ops::Range, rc::Rc};
 
 /// More places than these have no mark, as in VS Code.
-const MOST_ECHOES: usize = 999;
+pub(in crate::workbench) const MOST_ECHOES: usize = 999;
 /// A longer document has no marks for the selected text.
 const MOST_BYTES: usize = 20_000_000;
 
@@ -411,7 +411,7 @@ pub(in crate::workbench) struct Needle {
 impl Needle {
     /// What is selected, unless the settings leave it out or the find widget
     /// marks the same text.
-    fn selected(editor: &EditorState, rule: Rule, found: Option<&str>) -> Option<Self> {
+    pub fn selected(editor: &EditorState, rule: Rule, found: Option<&str>) -> Option<Self> {
         let selections = editor.selections();
         let text = editor.text();
         let (first, _) = selections.first()?;

@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.532.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.533.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1611/1852 (87.0%) | 241 |
-| Settings | 874/1016 (86.0%) | 142 |
+| Commands | 1585/1851 (85.6%) | 266 |
+| Settings | 863/1016 (84.9%) | 153 |
 <!-- parity:end -->
 
 Known means that this editor has the command, or a row for the setting or reads it. The behavior can still differ. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.533** · [Select, copy and find text in comparisons](docs/comparisons.md), and stage the lines that you select.
 - [x] **0.532** · [Extensions of each profile](docs/profiles.md): a profile can have its own set.
 - [x] **0.531** · [Several repositories](docs/git.md) show their changes in one list, each with its own message and button.
 - [x] **0.530** · [Terminals come back](docs/terminal.md) with their text after a restart, and shells go on while a window reloads.

@@ -21,6 +21,8 @@ pub(super) mod probe;
 mod regions;
 mod revert;
 mod rows;
+mod select;
+pub(super) use select::COPY;
 pub(super) mod sides;
 mod strips;
 mod toolbar;
@@ -46,7 +48,7 @@ use gpui::{
 };
 use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement};
 use inks::{Ink, Inks};
-use line::{Paint, Style, Wrapper};
+use line::{Paint, Style, Tones, Wrapper};
 use lines::Lines;
 use model::{Layout, Model, Side, Source};
 use options::Options;
@@ -156,6 +158,7 @@ struct State {
     strips: RefCell<Vec<strips::Strip>>,
     viewer: viewer::Viewer,
     lenses: RefCell<lenses::Lenses>,
+    select: select::Selecting,
 }
 
 #[derive(Default)]
@@ -289,6 +292,7 @@ impl DiffEditor {
                 strips: Default::default(),
                 viewer: Default::default(),
                 lenses: Default::default(),
+                select: Default::default(),
             }),
         }
     }
@@ -402,7 +406,10 @@ impl DiffEditor {
         }
         state.strips.borrow_mut().clear();
         let in_cell = cell.is_some();
-        let paint = cell.or_else(|| Some(self.paint(place.as_ref()?, cx)));
+        let paint = cell.or_else(|| {
+            let place = place.as_ref()?;
+            Some(self.paint(place.workbench, place.focused, cx))
+        });
         let key = Rc::as_ptr(state) as usize;
         let mut style = state.style(&model, hide_line_numbers, cx);
         if in_cell {
@@ -512,9 +519,11 @@ impl DiffEditor {
                     }
                 }))
                 .children(self.listen(cx))
+                .children(self.track_drag(cx))
             })
             .child(list)
             .children(overlay)
+            .children(place.as_ref().and_then(|place| self.find_widget(place, cx)))
             .vertical_scrollbar(&state.scroll);
         area.child(body)
             .on_children_prepainted(move |bounds, window, _| {
@@ -524,6 +533,7 @@ impl DiffEditor {
                 let size = body.size;
                 let width = size.width;
                 resize.height.set(size.height);
+                resize.select.frame.set(*body);
                 let top = -resize.scroll.0.borrow().base_handle.offset().y / px(LINE);
                 resize
                     .viewport
@@ -542,6 +552,12 @@ impl DiffEditor {
                         }
                     }));
                 resize.measured.set(true);
+                if DiffEditor::bring_across(&resize, &style) {
+                    let owner = owner.clone();
+                    window.on_next_frame(move |_, cx| {
+                        let _ = owner.update(cx, |_, cx| cx.notify());
+                    });
+                }
                 if width == resize.width.replace(width) {
                     return;
                 }

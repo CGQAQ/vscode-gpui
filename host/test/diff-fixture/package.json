@@ -17,6 +17,10 @@
       "editor/title": [
         { "command": "test.acceptDiff", "group": "navigation@1", "when": "test.reviewingDiff && resourceScheme == _test_right && isInDiffEditor" },
         { "command": "test.rejectDiff", "group": "navigation@2", "when": "test.reviewingDiff && resourceScheme == _test_right && isInDiffEditor" }
+      ],
+      "editor/context": [
+        { "command": "test.acceptDiff", "when": "isInDiffRightEditor && editorHasSelection" },
+        { "command": "test.rejectDiff", "when": "isInDiffLeftEditor && !editorHasMultipleSelections" }
       ]
     }
   }

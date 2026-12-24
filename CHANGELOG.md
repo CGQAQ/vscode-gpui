@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.533.0
+
+Select text in both sides of a comparison, also in a tab with several files: drag, double-click a word, or use Shift with the arrow keys. Ctrl+C copies it, or the line with the cursor if nothing is selected. Ctrl+A selects everything in that side.
+
+The keys of an editor move the cursor in a comparison: arrows, words, Home, End, Page Up and Page Down.
+
+Ctrl+F finds text in the side of a comparison that has the cursor.
+
+Select several changed lines in a comparison of Git to stage, unstage or revert them together, also from more than one change.
+
+The right-click menu in a comparison also has Copy, the commands of Git, the Command Palette and what extensions add. It works in a tab with several files, too.
+
+The files in a tab with several files have the colors of their language.
+
+**Changed:** a double-click on a line in a tab with several files selects a word and no longer opens the file. Click the name of the file or the button at the right end of its header instead.
+
 ## 0.532.0
 
 **Extensions for each profile**: a profile can have its own extensions now. They go with it to every folder that you open with it. What you install, update, disable or remove in one of its windows counts for all of them.

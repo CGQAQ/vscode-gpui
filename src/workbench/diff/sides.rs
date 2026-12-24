@@ -8,7 +8,9 @@ use crate::{
     host::{self, Problem},
     workbench::{COMMANDS, Cmd, EditorState, Tab, layers::Spans, menu_key},
 };
-use gpui::{App, Bounds, Entity, HighlightStyle, MouseButton, MouseDownEvent, UnderlineStyle};
+use gpui::{
+    App, Bounds, Entity, Focusable, HighlightStyle, MouseButton, MouseDownEvent, UnderlineStyle,
+};
 use gpui::{Window, point, rgba};
 use gpui_kit::component::input::{Rope, RopeExt};
 
@@ -36,7 +38,15 @@ pub(super) struct Marks {
     pub links: Vec<Range<usize>>,
     pub problems: Vec<(Range<usize>, HighlightStyle)>,
     pub hovered: Option<Range<usize>>,
-    pub cursor: Option<usize>,
+    /// Whether the keyboard works in this side.
+    pub focused: bool,
+    pub cursors: Vec<usize>,
+    pub selected: Vec<Range<usize>>,
+    /// Other places with the selected text, and their color.
+    pub same: (Vec<Range<usize>>, gpui::Hsla),
+    /// What Find has found, and where it is now.
+    pub found: Vec<Range<usize>>,
+    pub current: Option<Range<usize>>,
 }
 
 /// One side of a comparison in place of an editor.
@@ -109,6 +119,11 @@ impl DiffEditor {
     pub(in crate::workbench) fn chosen_text(&self) -> Option<&Document> {
         let texts = self.texts.as_ref()?;
         Some(&texts.docs[self.state.side.get().index()])
+    }
+
+    /// The text for Find, unless the list of changes covers it.
+    pub(in crate::workbench) fn searched_text(&self) -> Option<&Document> {
+        self.chosen_text().filter(|_| !self.state.viewer.is_open())
     }
 
     pub(in crate::workbench) fn modified_text(&self) -> Option<&Document> {
@@ -187,9 +202,20 @@ impl DiffEditor {
         }
     }
 
-    /// What the frame shows in the texts besides their changes.
-    pub(super) fn paint(&self, place: &Place, cx: &App) -> Paint {
-        let app = place.workbench;
+    /// The widget of Find over the side that it searches.
+    pub(super) fn find_widget(&self, place: &Place, cx: &mut Context<Workbench>) -> Option<Div> {
+        let doc = self.searched_text()?;
+        let area = self.state.area(self.state.side.get());
+        let left = area.left() - self.state.origin.get().x;
+        let room = (f32::from(area.size.width), 0.);
+        let widget = place.workbench.finder_over(&doc.editor, room, cx)?;
+        let frame = div().absolute().top_0().bottom_0();
+        Some(frame.left(left).w(area.size.width).child(widget))
+    }
+
+    /// What the frame shows in the texts besides their changes. The side with
+    /// the cursor has the keyboard if the comparison has it.
+    pub(super) fn paint(&self, app: &Workbench, focused: bool, cx: &App) -> Paint {
         let hover = crate::theme::ink(
             cx,
             "editor.hoverHighlightBackground",
@@ -201,9 +227,8 @@ impl DiffEditor {
             marks: Side::BOTH.map(|side| app.side_marks(self, side, cx)),
             theme: cx.theme().highlight_theme.clone(),
             hover: rgba(hover).into(),
-            cursor: place.focused.then(|| cx.theme().caret),
-            // A click on a row of Git chooses the change.
-            typed: self.partial.is_none(),
+            tones: tones(cx),
+            cursor: focused.then(|| cx.theme().caret),
         }
     }
 
@@ -261,19 +286,38 @@ impl Workbench {
     ) {
         let shown = (0..self.groups.len()).filter_map(|group| self.groups.selected(group));
         for ix in shown.collect::<Vec<_>>() {
-            let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) else {
-                continue;
+            let version = match self.tabs.get(ix) {
+                Some(Tab::Diff(diff, _)) if diff.cells.is_none() => diff.version,
+                Some(Tab::Changes(page)) => {
+                    let diff = page.list.chosen().filter(|diff| diff.texts.is_some());
+                    if let Some(diff) = diff {
+                        self.follow_texts(diff.version, w, cx);
+                    }
+                    continue;
+                }
+                _ => continue,
             };
-            if diff.cells.is_some() {
-                continue;
-            }
-            let version = diff.version;
-            if diff.texts.is_none() {
-                self.make_compared_texts(ix, w, cx);
-            }
+            self.make_compared_texts(version, w, cx);
             for side in Side::BOTH {
                 self.color_side(version, side, cx);
             }
+            self.follow_texts(version, w, cx);
+        }
+    }
+
+    /// Commands and Find work in editors that nobody sees. The comparison
+    /// goes where their cursor is, and it keeps the keyboard.
+    fn follow_texts(&mut self, version: u64, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(diff) = self.comparison(version) else {
+            return;
+        };
+        let has_focus = |doc: &Document| doc.editor.focus_handle(cx).is_focused(w);
+        let took_focus = { diff.texts() }.any(has_focus);
+        if let Some((side, at)) = diff.follow_cursor(cx) {
+            self.bring_cursor(version, side, at);
+        }
+        if took_focus {
+            self.focus_comparison(version, w, cx);
         }
     }
 
@@ -287,11 +331,18 @@ impl Workbench {
         .flatten()
     }
 
-    fn make_compared_texts(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
-        let Tab::Diff(diff, _) = &self.tabs[ix] else {
+    /// Make the documents of a comparison, if it has none.
+    pub(super) fn make_compared_texts(
+        &mut self,
+        version: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let diff = self.comparison(version);
+        let Some(diff) = diff.filter(|diff| diff.texts.is_none()) else {
             return;
         };
-        let (version, title) = (diff.version, diff.title.clone());
+        let title = diff.title.clone();
         let sources = [diff.state.old.clone(), diff.state.new.clone()];
         let languages =
             [&diff.original, &diff.modified].map(|uri| self.comparison_language(uri).1.to_owned());
@@ -319,7 +370,7 @@ impl Workbench {
             });
             doc
         });
-        if let Tab::Diff(diff, _) = &mut self.tabs[ix] {
+        if let Some(diff) = self.comparison_mut(version) {
             diff.texts = Some(Box::new(Texts {
                 docs,
                 colored: [None, None],
@@ -365,8 +416,18 @@ impl Workbench {
     fn comparison_mut(&mut self, version: u64) -> Option<&mut DiffEditor> {
         self.tabs.iter_mut().find_map(|tab| match tab {
             Tab::Diff(diff, _) if diff.version == version => Some(&mut **diff),
+            Tab::Changes(page) => page.list.comparison_mut(version),
             _ => None,
         })
+    }
+
+    /// The colors of a file in a list, by its grammar.
+    pub(super) fn color_listed(&self, diff: &DiffEditor, cx: &mut Context<Self>) {
+        for (side, uri) in Side::BOTH.into_iter().zip([&diff.original, &diff.modified]) {
+            let (_, language) = self.comparison_language(uri);
+            let text = diff.state.text(side);
+            read_code(diff, side, language, &text, cx);
+        }
     }
 
     /// Read the code of a side, and ask extensions about its colors.
@@ -376,33 +437,22 @@ impl Workbench {
             return;
         };
         let state = diff.state.clone();
-        let Some(texts) = &mut diff.texts else { return };
-        let doc = &texts.docs[side.index()];
+        let Some(doc) = diff.text(side) else { return };
         let text = doc.editor.read(cx).text().clone();
-        let mut colors = state.colors[side.index()].borrow_mut();
-        if let Some(parse) = colors.parse(doc.language(), &text) {
-            let work = cx.background_spawn(async move { parse.run() });
-            cx.spawn(async move |this, cx| {
-                let done = work.await;
-                let _ = this.update(cx, |app, cx| {
-                    if let Some(diff) = app.comparison(version) {
-                        diff.state.colors[side.index()].borrow_mut().parsed(done);
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-        }
-        let wanted = doc.key().map(|_| (round, doc.language().to_owned()));
+        let language = doc.language().to_owned();
+        let editor = doc.editor.clone();
+        let wanted = doc.key().map(|_| (round, language.clone()));
+        read_code(diff, side, &language, &text, cx);
+        let Some(texts) = &mut diff.texts else { return };
         if texts.colored[side.index()] == wanted || text.lines_len() > MOST_LINES {
             return;
         }
         texts.colored[side.index()] = wanted.clone();
         if wanted.is_none() {
+            let mut colors = state.colors[side.index()].borrow_mut();
             colors.set_spans(Spans::default());
             return;
         }
-        let editor = doc.editor.clone();
         cx.spawn(async move |this, cx| {
             let Some(spans) = cx.update(|cx| Spans::ask(&this, &editor, cx)) else {
                 return;
@@ -445,16 +495,32 @@ impl Workbench {
     /// What to show in the text of a side besides its colors.
     pub(super) fn side_marks(&self, diff: &DiffEditor, side: Side, cx: &App) -> Marks {
         let Some(doc) = diff.text(side) else {
-            return Marks::default();
+            return Marks {
+                text: diff.state.text(side),
+                ..Default::default()
+            };
         };
         let editor = doc.editor.read(cx);
         let text = editor.text().clone();
+        let selections = editor.selections();
+        let focused = diff.state.side.get() == side;
+        let heads = selections.iter().map(|selection| select::ends(selection).1);
         let mut marks = Marks {
             hovered: self.hovers.marked(&doc.editor),
             links: self.links_of(doc).to_vec(),
-            cursor: (diff.state.side.get() == side).then(|| editor.cursor()),
+            focused,
+            cursors: if focused { heads.collect() } else { Vec::new() },
+            same: self.same_text(diff, side, doc, cx),
             ..Default::default()
         };
+        let selected = selections.into_iter().map(|(range, _)| range);
+        marks.selected = selected.filter(|range| !range.is_empty()).collect();
+        let finder = crate::workbench::finder::of(doc.editor.entity_id(), cx);
+        if let Some(finder) = finder {
+            let (found, current) = finder.read(cx).found();
+            marks.found = found.to_vec();
+            marks.current = current.cloned();
+        }
         if let Some(key) = doc.key() {
             let version = self.problem_version(doc);
             let mine = |problem: &&Problem| problem.path == subject(key);
@@ -527,26 +593,56 @@ impl Workbench {
         }
         // The rest is about the editor in front.
         self.focus_comparison(version, w, cx);
-        let Some(hit) = hit else { return };
+        self.press_text(version, event, w, cx);
+    }
+
+    /// The mouse goes down in the text of a comparison, or on the number of
+    /// a line.
+    pub(super) fn press_text(
+        &mut self,
+        version: u64,
+        event: &MouseDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(diff) = self.comparison(version) else {
             return;
         };
-        let Some(doc) = diff.text(hit.side) else {
+        let state = &diff.state;
+        let hit = state.hit(event.position);
+        let place = match &hit {
+            Some(hit) => Some((hit.side, hit.line, hit.cursor)),
+            None => (state.numbered(event.position)).map(|(side, line)| (side, line, 0)),
+        };
+        let Some((side, line, byte)) = place else {
             return;
         };
-        let text = doc.editor.read(cx).text();
-        let Some(start) = line_start(text, hit.line) else {
+        let Some(doc) = diff.text(side) else { return };
+        let Some(start) = line_start(doc.editor.read(cx).text(), line) else {
             return;
         };
-        let (offset, letter) = (start + hit.cursor, hit.letter);
-        let editor = doc.editor.clone();
-        diff.set_cursor(hit.side, offset, cx);
+        let (offset, editor) = (start + byte, doc.editor.clone());
+        state.side.set(side);
+        if event.button == MouseButton::Left {
+            let separators = self.compared_separators(diff);
+            diff.start_selecting((side, offset), event, hit.is_none(), &separators, cx);
+        } else if !diff.has_selected(side, offset, cx) {
+            diff.set_cursor(side, offset, cx);
+        }
+        cx.notify();
+        let Some(letter) = hit.map(|hit| hit.letter) else {
+            return;
+        };
         let modifiers = event.modifiers;
         if event.button == MouseButton::Left
             && modifiers.secondary(cx)
             && !modifiers.shift
             && let Some(letter) = letter
         {
+            // A new tab can come in front before the button is up.
+            if let Some(diff) = self.comparison(version) {
+                diff.state.select.stop();
+            }
             let beside = modifiers.alt;
             let at = start + letter.start;
             if !self.open_link_at(&editor, at, beside, w, cx) {
@@ -565,10 +661,20 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let entries = self.compared_text_menu(version, cx).into_iter();
-        let menu = entries.fold(NativeMenu::new(), |menu, (title, id)| {
-            menu.menu(title, Box::new(Cmd(id)))
-        });
+        // Extensions know the comparison in front, not the files of a list.
+        let is_front = self.active_comparison().map(|diff| diff.version) == Some(version);
+        let mut menu = match is_front {
+            true => self.contributed_menu(self.menu_mask(0, cx)),
+            false => NativeMenu::new(),
+        };
+        for group in self.compared_text_menu(version, cx) {
+            if !menu.is_empty() {
+                menu = menu.separator();
+            }
+            for (title, id) in group {
+                menu = menu.menu(title, Box::new(Cmd(id)));
+            }
+        }
         menu_key::show("comparison", menu, at, w, cx);
     }
 
@@ -578,10 +684,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(Tab::Diff(diff, _)) = self.tabs.get(self.active) else {
+        let Some(diff) = self.front_comparison() else {
             return false;
         };
-        let is_mine = self.focus.is_focused(w) && diff.texts.is_some();
+        let is_mine = self.reads_comparison(w) && diff.texts.is_some();
         if is_mine {
             self.show_comparison_menu(diff.version, diff.below_cursor(cx), w, cx);
         }
@@ -626,24 +732,80 @@ impl Workbench {
         true
     }
 
-    /// The titles and commands of the menu for the text of a side.
+    /// The titles and commands of the menu for the text of a side, in groups.
     pub(in crate::workbench) fn compared_text_menu(
         &self,
         version: u64,
         cx: &App,
-    ) -> Vec<(&'static str, &'static str)> {
+    ) -> Vec<Vec<(&'static str, &'static str)>> {
         let doc = self.comparison(version).and_then(DiffEditor::chosen_text);
         let ids: &[&str] = match doc.and_then(Document::key) {
             Some(_) => &["definition", "references"],
             None => &[],
         };
-        let link = ("Open Link", "editor.action.openLink");
-        let mut menu = Vec::from_iter(self.link_at_cursor(cx).then_some(link));
-        for id in ids.iter().chain(&[commands::OPEN_SIDE]) {
+        let title = |id: &&'static str| {
             let command = COMMANDS.iter().find(|entry| entry.0 == *id);
-            menu.extend(command.map(|(_, title, _)| (*title, *id)));
-        }
-        menu
+            // The menu has no names of categories.
+            command.map(|(_, title, _)| (title.trim_start_matches("Git: "), *id))
+        };
+        let link = ("Open Link", "editor.action.openLink");
+        let mut places = Vec::from_iter(self.link_at_cursor(cx).then_some(link));
+        places.extend(ids.iter().filter_map(title));
+        let git = [
+            "git.stageSelectedRanges",
+            "git.unstageSelectedRanges",
+            "git.revertSelectedRanges",
+        ];
+        let is_front = self.active_comparison().map(|diff| diff.version) == Some(version);
+        let git = git.iter().filter(|id| self.partial_available(id));
+        let git = git.filter_map(title).filter(|_| is_front);
+        let mut groups = vec![
+            places,
+            git.collect(),
+            vec![("Copy", select::COPY)],
+            Vec::from_iter(title(&commands::OPEN_SIDE)),
+            vec![("Command Palette...", "commands")],
+        ];
+        groups.retain(|group| !group.is_empty());
+        groups
+    }
+}
+
+/// Read the code of a side with the grammar of its language.
+fn read_code(
+    diff: &DiffEditor,
+    side: Side,
+    language: &str,
+    text: &Rope,
+    cx: &mut Context<Workbench>,
+) {
+    let version = diff.version;
+    let mut colors = diff.state.colors[side.index()].borrow_mut();
+    let Some(parse) = colors.parse(language, text) else {
+        return;
+    };
+    let work = cx.background_spawn(async move { parse.run() });
+    cx.spawn(async move |this, cx| {
+        let done = work.await;
+        let _ = this.update(cx, |app, cx| {
+            if let Some(diff) = app.comparison(version) {
+                diff.state.colors[side.index()].borrow_mut().parsed(done);
+                cx.notify();
+            }
+        });
+    })
+    .detach();
+}
+
+/// The colors that editors have behind their text.
+pub(super) fn tones(cx: &App) -> Tones {
+    let ink = |name, dark, light| rgba(crate::theme::ink(cx, name, dark, light)).into();
+    let mark = |name| rgba(crate::theme::mark(cx, name, 0x55)).into();
+    Tones {
+        selection: ink("editor.selectionBackground", 0x264f78ff, 0xadd6ffff),
+        idle: ink("editor.inactiveSelectionBackground", 0x3a3d41ff, 0xe5ebf1ff),
+        found: mark("editor.findMatchHighlightBackground"),
+        current: mark("editor.findMatchBackground"),
     }
 }
 

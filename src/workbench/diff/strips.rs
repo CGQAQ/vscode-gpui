@@ -59,6 +59,32 @@ impl Strip {
         Some(self.lost.split(self.part.start + at))
     }
 
+    fn letter(&self, source: &Source, x: Pixels) -> Option<Range<usize>> {
+        source.letter(self.line, self.display(x)?)
+    }
+
+    /// The place for a cursor that is nearest to this one, in bytes of the
+    /// line.
+    pub fn cursor(&self, source: &Source, x: Pixels) -> usize {
+        let line = self.line;
+        let Some(letter) = self.letter(source, x) else {
+            let display = match x < self.left {
+                true => self.part.start,
+                false => self.part.end,
+            };
+            let letter = source.letter(line, self.lost.split(display));
+            return letter.map_or(source.shown_len(line), |letter| letter.start);
+        };
+        let [start, end] = [letter.start, letter.end].map(|byte| source.display_offset(line, byte));
+        // A lost text can be between a letter and the next one.
+        let right = self.lost.joined(start) + end - start;
+        let is_second = match (self.x(start), self.at(right)) {
+            (Some(start), Some(end)) if start < end => x > (start + end) / 2.,
+            _ => false,
+        };
+        if is_second { letter.end } else { letter.start }
+    }
+
     fn holds(&self, display: usize, is_last: bool) -> bool {
         let at = self.lost.joined(display);
         self.part.contains(&at) || is_last && at == self.part.end
@@ -66,7 +92,7 @@ impl Strip {
 }
 
 impl State {
-    fn source(&self, side: Side) -> &Source {
+    pub(super) fn source(&self, side: Side) -> &Source {
         match side {
             Side::Old => &self.old,
             Side::New => &self.new,
@@ -76,38 +102,12 @@ impl State {
     pub(super) fn hit(&self, at: Point<Pixels>) -> Option<Hit> {
         let strips = self.strips.borrow();
         let strip = strips.iter().find(|strip| strip.area.contains(&at))?;
-        let (side, line) = (strip.side, strip.line);
-        let source = self.source(side);
-        let letter = strip
-            .display(at.x)
-            .and_then(|display| source.letter(line, display));
-        let cursor = match &letter {
-            Some(letter) => {
-                let [start, end] =
-                    [letter.start, letter.end].map(|byte| source.display_offset(line, byte));
-                // A lost text can be between a letter and the next one.
-                let right = strip.lost.joined(start) + end - start;
-                let is_second = match (strip.x(start), strip.at(right)) {
-                    (Some(start), Some(end)) if start < end => at.x > (start + end) / 2.,
-                    _ => false,
-                };
-                if is_second { letter.end } else { letter.start }
-            }
-            None => {
-                let display = match at.x < strip.left {
-                    true => strip.part.start,
-                    false => strip.part.end,
-                };
-                let display = strip.lost.split(display);
-                let letter = source.letter(line, display);
-                letter.map_or(source.shown_len(line), |letter| letter.start)
-            }
-        };
+        let source = self.source(strip.side);
         Some(Hit {
-            side,
-            line,
-            letter,
-            cursor,
+            side: strip.side,
+            line: strip.line,
+            letter: strip.letter(source, at.x),
+            cursor: strip.cursor(source, at.x),
         })
     }
 

@@ -10,19 +10,25 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub(in crate::workbench) struct Selection {
     model: Arc<Model>,
-    old: Range<usize>,
-    new: Range<usize>,
+    /// Lines of the original and what is there now, in order.
+    parts: Vec<(Range<usize>, Range<usize>)>,
 }
 
 impl Selection {
     /// All lines of a change.
     pub(super) fn whole(model: Arc<Model>, change: usize) -> Option<Self> {
-        let (old, new) = model.changes.get(change)?.ranges();
-        Some(Self { model, old, new })
+        let parts = vec![model.changes.get(change)?.ranges()];
+        Some(Self { model, parts })
+    }
+
+    /// Whether it has more than one line of a text.
+    pub fn is_long(&self) -> bool {
+        let count = |(old, new): &(Range<usize>, Range<usize>)| old.len().max(new.len());
+        self.parts.iter().map(count).sum::<usize>() > 1
     }
 
     pub fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.model, &other.model) && self.old == other.old && self.new == other.new
+        Arc::ptr_eq(&self.model, &other.model) && self.parts == other.parts
     }
 
     pub fn sides(&self) -> (&str, &str) {
@@ -30,10 +36,18 @@ impl Selection {
     }
 
     pub fn description(&self, staged: bool) -> String {
-        let (side, range) = if self.new.is_empty() {
-            (if staged { "HEAD" } else { "Index" }, &self.old)
-        } else {
-            (if staged { "Index" } else { "Working tree" }, &self.new)
+        let hull = |ranges: Vec<&Range<usize>>| {
+            let shown = || ranges.iter().filter(|range| !range.is_empty());
+            Some(shown().next()?.start..shown().next_back()?.end)
+        };
+        let new = hull(self.parts.iter().map(|(_, new)| new).collect());
+        let old = hull(self.parts.iter().map(|(old, _)| old).collect());
+        let (side, range) = match new {
+            Some(new) => (if staged { "Index" } else { "Working tree" }, new),
+            None => (
+                if staged { "HEAD" } else { "Index" },
+                old.unwrap_or_default(),
+            ),
         };
         if range.len() == 1 {
             format!("{side} line {}", range.start + 1)
@@ -44,47 +58,42 @@ impl Selection {
 
     pub fn splice(&self, reverse: bool) -> Result<String> {
         let model = &self.model;
-        let old = (&model.old, self.old.clone());
-        let new = (&model.new, self.new.clone());
-        let ((target, remove), (source, add)) = if reverse { (new, old) } else { (old, new) };
-        let left = target.raw(0..remove.start);
-        let insert = source.raw(add);
-        let right = target.raw(remove.end..target.len());
+        let (target, source) = match reverse {
+            true => (&model.new, &model.old),
+            false => (&model.old, &model.new),
+        };
         // The viewer compares lines independently of CRLF spelling. Preserve
         // the destination convention if both sides have uniform, different
         // endings (e.g. an LF index and autocrlf checkout).
-        let normalized;
-        let insert = if !insert.is_empty() && target.text.contains('\n') {
-            let lf = |s: &str| !s.contains('\r');
-            let crlf =
-                |s: &str| s.contains("\r\n") && !s.replace("\r\n", "").contains(['\r', '\n']);
-            if lf(&target.text) && crlf(&source.text) {
-                normalized = insert.replace("\r\n", "\n");
-                &normalized
-            } else if lf(&source.text) && crlf(&target.text) {
-                normalized = insert.replace('\n', "\r\n");
-                &normalized
-            } else {
-                insert
-            }
-        } else {
-            insert
+        let lf = |s: &str| !s.contains('\r');
+        let crlf = |s: &str| s.contains("\r\n") && !s.replace("\r\n", "").contains(['\r', '\n']);
+        let has_lines = target.text.contains('\n');
+        let shorter = has_lines && lf(&target.text) && crlf(&source.text);
+        let longer = has_lines && lf(&source.text) && crlf(&target.text);
+        let normalized = |insert: &str| match (shorter, longer) {
+            (true, _) => insert.replace("\r\n", "\n"),
+            (_, true) => insert.replace('\n', "\r\n"),
+            _ => insert.to_owned(),
         };
+        let mut pieces = vec![];
+        let mut end = 0;
+        for (old, new) in &self.parts {
+            let (remove, add) = if reverse { (new, old) } else { (old, new) };
+            pieces.push(target.raw(end..remove.start).to_owned());
+            pieces.push(normalized(source.raw(add.clone())));
+            end = remove.end;
+        }
+        pieces.push(target.raw(end..target.len()).to_owned());
+        pieces.retain(|piece| !piece.is_empty());
         // Selecting one half of an EOF replacement must never join two lines
         // or create a CRLF out of separate terminators without showing it.
-        for (a, b) in [
-            (left, if insert.is_empty() { right } else { insert }),
-            (insert, right),
-        ] {
+        for pair in pieces.windows(2) {
             ensure!(
-                a.is_empty()
-                    || b.is_empty()
-                    || a.ends_with('\n')
-                    || (a.ends_with('\r') && !b.starts_with('\n')),
+                pair[0].ends_with('\n') || (pair[0].ends_with('\r') && !pair[1].starts_with('\n')),
                 "Select the entire hunk to preserve line boundaries."
             );
         }
-        Ok([left, insert, right].concat())
+        Ok(pieces.concat())
     }
 }
 
@@ -96,20 +105,41 @@ impl State {
         };
         self.current.set(current);
         self.selected.set(Some(index));
+        self.select.rows.take();
+    }
+
+    /// The rows of the chosen line, or of the selected text around it.
+    pub(super) fn chosen_rows(&self) -> Option<Range<usize>> {
+        let row = self.selected.get()?;
+        let rows = self.select.rows.borrow().clone();
+        let around = rows.filter(|rows| rows.contains(&row));
+        Some(around.unwrap_or(row..row + 1))
+    }
+
+    /// Choose the changed lines in these rows, if there are any.
+    pub(super) fn choose_rows(&self, rows: Range<usize>) {
+        let (model, layout) = (self.model(), self.layout());
+        let touches = |change: &model::Change| change.ranges_in(&rows, layout).is_some();
+        let change = model.changes.iter().position(touches);
+        if let Some(change) = change {
+            self.current.set(change);
+        }
+        let row = change.map(|change| rows.start.max(model.changes[change].start(layout)));
+        self.selected.set(row);
+        self.select.rows.replace(Some(rows));
     }
 
     fn selection(&self, line: bool) -> Option<Selection> {
         let model = self.model();
-        let change = model.changes.get(self.current.get())?;
-        let (old, new) = if line {
-            change.row_ranges(self.selected.get()?, self.layout())?
-        } else {
-            change.ranges()
-        };
-        Some(Selection {
+        if !line {
+            return Selection::whole(model.clone(), self.current.get());
+        }
+        let (rows, layout) = (self.chosen_rows()?, self.layout());
+        let changes = model.changes.iter();
+        let parts = Vec::from_iter(changes.filter_map(|change| change.ranges_in(&rows, layout)));
+        (!parts.is_empty()).then(|| Selection {
             model: model.clone(),
-            old,
-            new,
+            parts,
         })
     }
 }
@@ -152,6 +182,9 @@ impl DiffEditor {
         let version = self.version;
         let staged = matches!(self.git, Some((_, true)));
         let selected = self.state.selected.get().is_some();
+        let shown = self.state.selection(selected).unwrap();
+        let is_long = selected && shown.is_long();
+        let label = |one, more| if is_long { more } else { one };
         let mut bar = row()
             .h(px(28.))
             .flex_shrink_0()
@@ -181,19 +214,22 @@ impl DiffEditor {
         if staged {
             bar = bar.child(command("Unstage Hunk", "git.unstageChange", cx));
             if selected {
-                bar = bar.child(command("Unstage Line", "git.unstageSelectedRanges", cx));
+                let label = label("Unstage Line", "Unstage Lines");
+                bar = bar.child(command(label, "git.unstageSelectedRanges", cx));
             }
         } else {
             bar = bar
                 .child(command("Stage Hunk", "git.stageChange", cx))
                 .child(command("Revert Hunk…", "git.revertChange", cx));
             if selected {
+                let stage = label("Stage Line", "Stage Lines");
+                let revert = label("Revert Line…", "Revert Lines…");
                 bar = bar
-                    .child(command("Stage Line", "git.stageSelectedRanges", cx))
-                    .child(command("Revert Line…", "git.revertSelectedRanges", cx));
+                    .child(command(stage, "git.stageSelectedRanges", cx))
+                    .child(command(revert, "git.revertSelectedRanges", cx));
             }
         }
-        let label = self.state.selection(selected).unwrap().description(staged);
+        let label = shown.description(staged);
         let caption = if selected {
             label
         } else {
@@ -242,6 +278,35 @@ mod tests {
             diff.selection(false).is_none(),
             "non-Git comparisons stay read-only"
         );
+    }
+
+    #[test]
+    fn selected_lines_of_several_changes_go_together() {
+        let diff = sample("a\nb\nc\nd\ne\nf\n", "a\n1\n2\nd\ne\n3\nf\n", false);
+        let state = &diff.state;
+        let texts = |rows| {
+            state.choose_rows(rows);
+            let selection = state.selection(true)?;
+            let [stage, revert] = [false, true].map(|back| selection.splice(back).unwrap());
+            Some((stage, revert, selection.description(false)))
+        };
+        let both = texts(2..6).unwrap();
+        assert_eq!(both.0, "a\nb\n2\nd\ne\n3\nf\n");
+        assert_eq!(both.1, "a\n1\nc\nd\ne\nf\n");
+        assert_eq!(both.2, "Working tree lines 3–6");
+        assert_eq!((state.current.get(), state.selected.get()), (0, Some(2)));
+        assert!(state.selection(true).unwrap().is_long());
+        let one = texts(4..7).unwrap();
+        assert_eq!(one.0, "a\nb\nc\nd\ne\n3\nf\n");
+        assert_eq!(one.2, "Working tree line 6");
+        assert_eq!(state.current.get(), 1);
+        assert!(!state.selection(true).unwrap().is_long());
+        // Text without changes leaves nothing to stage by lines.
+        assert!(texts(3..5).is_none());
+        // A click chooses one line again.
+        state.choose_rows(0..7);
+        state.select(1);
+        assert_eq!(state.chosen_rows(), Some(1..2));
     }
 
     #[test]

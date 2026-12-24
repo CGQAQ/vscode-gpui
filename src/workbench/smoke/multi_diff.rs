@@ -287,12 +287,16 @@ pub(super) async fn exercise(
     settle!();
     assert!(!find(cx, "first.rs").collapsed);
 
-    // A double click on a line and the name in the header open the file.
+    // The button in the header opens the file at the cursor, and the name
+    // opens it, too. A double click only selects a word.
     let caret = |app: &Workbench| {
         let doc = app.tabs.get(app.active).and_then(Tab::doc)?;
         Some((doc.title.to_string(), doc.selection.1.line))
     };
     press(cx, "first.rs", Spot::Row(5), 2);
+    settle!();
+    view.read_with(cx, |app, _| assert!(app.active_multi_diff().is_some()));
+    press(cx, "first.rs", Spot::Open, 1);
     settle!(|app: &Workbench, _: &App| caret(app) == Some(("first.rs".into(), 5)));
     show(cx, "Review", &files);
     settle!();

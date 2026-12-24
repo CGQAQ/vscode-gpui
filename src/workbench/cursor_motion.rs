@@ -70,6 +70,43 @@ pub(super) struct Memory {
     goals: Vec<Goal>,
 }
 
+/// Moves the cursors of a text that nobody can change and no editor shows.
+#[derive(Default)]
+pub(super) struct Reader {
+    selections: Vec<Selection>,
+    goals: Vec<Goal>,
+}
+
+impl Reader {
+    /// The selections after a command, if it moves cursors.
+    pub(super) fn go(
+        &mut self,
+        state: &EditorState,
+        (id, args): (&str, &Value),
+        page: usize,
+        separators: &str,
+        tab_size: usize,
+    ) -> Option<Vec<Selection>> {
+        let motion = Motion::parse(id, args, page)?;
+        let text = state.value();
+        let rows = Rows::new(state, &text, tab_size);
+        let selections = state.selections();
+        if self.selections != selections {
+            self.goals.clear();
+        }
+        let goals = self.goals.iter().copied().map(Some);
+        let goals = goals.chain(std::iter::repeat(None));
+        let (next, goals) = (selections.iter().zip(goals))
+            .map(|(selection, goal)| {
+                let goal = goal.unwrap_or_default();
+                motion.apply(&rows, selection, goal, separators, selections.len() > 1)
+            })
+            .unzip();
+        (self.selections, self.goals) = (next, goals);
+        Some(self.selections.clone())
+    }
+}
+
 #[derive(Debug, PartialEq)]
 enum Unit {
     Logical,
@@ -330,6 +367,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.compares_in_front() {
+            return self.read_comparison(id, args, window, cx);
+        }
         let page = self
             .tabs
             .get(self.active)

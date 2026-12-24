@@ -7049,6 +7049,9 @@ impl Workbench {
                 }
             }
             id if webviews::handles(id) => self.page_find(id, window, cx),
+            diff::COPY => {
+                self.read_comparison(diff::COPY, &Value::Null, window, cx);
+            }
             id if editor_commands::handles(id) => {
                 self.editor_command(id, &Value::Null, false, window, cx);
             }

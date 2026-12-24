@@ -134,6 +134,7 @@ impl Workbench {
         };
         let Some((operation, line)) = action(id) else {
             editor.select_line(id == "git.selectNextChangedLine");
+            editor.follow_chosen(cx);
             cx.notify();
             return;
         };
@@ -151,7 +152,7 @@ impl Workbench {
         let prompt = (operation == Operation::Revert).then(|| {
             let detail = format!("{}\n{}\nReplace only this change on disk with the index version. Staged changes will be kept.",
                 path.to_string_lossy().escape_debug(), request.selection.description(false));
-            w.ask(PromptLevel::Warning, if line { "Revert selected line?" } else { "Revert current hunk?" },
+            w.ask(PromptLevel::Warning, if line && request.selection.is_long() { "Revert selected lines?" } else if line { "Revert selected line?" } else { "Revert current hunk?" },
                 Some(&detail), &["Cancel","Revert"], cx)
         });
         self.git_update = Some(path.clone());

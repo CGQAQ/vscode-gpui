@@ -197,6 +197,19 @@ impl Change {
         })
     }
 
+    /// The lines of both texts in those of the rows that belong to it.
+    pub(super) fn ranges_in(
+        &self,
+        rows: &Range<usize>,
+        layout: Layout,
+    ) -> Option<(Range<usize>, Range<usize>)> {
+        let rows = rows.start.max(self.start(layout))..rows.end.min(self.end(layout));
+        let last = rows.end.checked_sub(1).filter(|&last| last >= rows.start)?;
+        let (old, new) = self.row_ranges(rows.start, layout)?;
+        let (old_end, new_end) = self.row_ranges(last, layout)?;
+        Some((old.start..old_end.end, new.start..new_end.end))
+    }
+
     pub(super) fn end(&self, layout: Layout) -> usize {
         match layout {
             Layout::Split => self.split + self.old.len().max(self.new.len()),

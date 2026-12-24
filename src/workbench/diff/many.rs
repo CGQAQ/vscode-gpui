@@ -196,6 +196,8 @@ pub(super) enum Goal {
     Header,
     /// The line that the open viewer has.
     Viewer,
+    /// The cursor of the side with the keyboard.
+    Cursor,
 }
 
 pub(in crate::workbench) struct List {
@@ -205,6 +207,8 @@ pub(in crate::workbench) struct List {
     track: Rc<Track>,
     active: Cell<Option<u64>>,
     goal: Cell<Option<(u64, Goal)>>,
+    /// The keyboard is in the text of the active file, not in the list.
+    in_text: Cell<bool>,
 }
 
 pub(in crate::workbench) struct Page {
@@ -269,6 +273,7 @@ impl List {
             track: Rc::default(),
             active: Cell::new(None),
             goal: Cell::new(None),
+            in_text: Cell::new(false),
         }
     }
 
@@ -280,6 +285,22 @@ impl List {
     pub fn active(&self) -> Option<&File> {
         let ix = self.position(self.active.get()?)?;
         self.files.get(ix)
+    }
+
+    /// Whether the keys of an editor work in the active file.
+    pub fn in_text(&self) -> bool {
+        let shows = |file: &File| !file.collapsed.get() && file.text().is_some();
+        self.in_text.get() && self.active().is_some_and(shows)
+    }
+
+    /// Scroll to the cursor of a comparison.
+    pub fn bring(&self, version: u64) {
+        let file = self.file_of(version);
+        self.goal.set(file.map(|file| (file.id, Goal::Cursor)));
+    }
+
+    pub fn scroll(&self, by: f64) {
+        self.track.scroll(by);
     }
 
     pub fn all_collapsed(&self) -> bool {

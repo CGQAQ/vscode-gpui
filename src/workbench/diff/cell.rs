@@ -51,8 +51,8 @@ impl DiffEditor {
             }),
             theme: cx.theme().highlight_theme.clone(),
             hover: Hsla::default(),
+            tones: super::sides::tones(cx),
             cursor: None,
-            typed: false,
         };
         self.show(true, None, Some(paint), cx)
     }

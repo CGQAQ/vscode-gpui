@@ -118,6 +118,23 @@ fn run(finder: &Entity<Finder>, id: &'static str, w: &mut Window, cx: &mut App) 
 }
 
 impl Workbench {
+    /// The find widget of an editor while it shows.
+    pub(in crate::workbench) fn finder_over(
+        &self,
+        editor: &Entity<EditorState>,
+        room: (f32, f32),
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
+        let finder = finder::of(editor.entity_id(), cx)?;
+        let get = |(name, glyph)| self.product_icons.get(name, icons::drawn(glyph)).to_vec();
+        let art = ART.map(get).to_vec();
+        finder.update(cx, |finder, _| {
+            finder.room = room;
+            finder.art = art;
+        });
+        Some(over(&finder, cx)?.children(webview_cutout(cx)))
+    }
+
     /// Lay the find widget over an editor while it shows.
     pub(super) fn with_finder(
         &self,
@@ -126,16 +143,7 @@ impl Workbench {
         content: Div,
         cx: &mut Context<Self>,
     ) -> Div {
-        let Some(finder) = finder::of(editor.entity_id(), cx) else {
-            return content;
-        };
-        let get = |(name, glyph)| self.product_icons.get(name, icons::drawn(glyph)).to_vec();
-        let art = ART.map(get).to_vec();
-        finder.update(cx, |finder, _| {
-            finder.room = room;
-            finder.art = art;
-        });
-        let Some(widget) = over(&finder, cx) else {
+        let Some(widget) = self.finder_over(editor, room, cx) else {
             return content;
         };
         col()
@@ -143,7 +151,7 @@ impl Workbench {
             .flex_1()
             .min_h_0()
             .child(content)
-            .child(widget.children(webview_cutout(cx)))
+            .child(widget)
     }
 }
 

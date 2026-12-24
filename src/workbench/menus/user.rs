@@ -182,6 +182,8 @@ pub(in crate::workbench) struct Keys {
     navigation: Vec<(&'static str, bool)>,
     merge_layout: Option<&'static str>,
     diff: bool,
+    /// Whether the keyboard is in the original side, or in the modified one.
+    diff_side: Option<bool>,
     /// A comparison of pictures.
     pair: bool,
     /// The editor for the file, if it is not the one for text.
@@ -300,7 +302,10 @@ impl Keys {
                 }),
             readonly: provider.is_some_and(|doc| !doc.writable) || wb.active_readonly().is_some(),
             selection: state.is_some_and(|s| !s.selected_range().is_empty())
-                || notebook.as_ref().is_some_and(|s| s.selection),
+                || notebook.as_ref().is_some_and(|s| s.selection)
+                || wb
+                    .compared_selection(cx)
+                    .is_some_and(|(_, selects)| selects),
             tab_moves: wb.tab_focus.on,
             columns: tab
                 .and_then(Tab::editor)
@@ -372,6 +377,7 @@ impl Keys {
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),
             diff: wb.diff_uri().is_some(),
+            diff_side: wb.compared_side(window),
             pair: matches!(tab, Some(Tab::Images(_))),
             custom: tab.and_then(Tab::custom_editor).map(normalized),
             conflict: wb.active_conflict().is_some(),
@@ -549,6 +555,8 @@ impl Keys {
             "editorReadonly" | "activeEditorIsReadonly" => self.diff || self.pair || self.readonly,
             "activeEditorCanToggleReadonly" => self.scheme.as_deref() == Some("file"),
             "isInDiffEditor" => self.diff,
+            "isInDiffLeftEditor" => self.diff_side == Some(true),
+            "isInDiffRightEditor" => self.diff_side == Some(false),
             "saveConflictResolutionContext" => self.conflict,
             "activeEditorIsDirty" => self.dirty,
             "activeEditorIsPinned" => self.pinned,

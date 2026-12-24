@@ -183,6 +183,10 @@ impl Workbench {
             self.reveal_row(list, ix, before + at as f32 * LINE, LINE, look);
         }
         let revert = diff.reverts() && options.reverts(layout);
+        self.color_listed(diff, cx);
+        state.strips.borrow_mut().clear();
+        let front = self.active_multi_diff().map(|front| front.id) == Some(page.id);
+        let paint = diff.paint(self, active && front && list.in_text(), cx);
         Some(Drawn {
             lines: Lines {
                 state: state.clone(),
@@ -190,7 +194,7 @@ impl Workbench {
                 model,
                 style,
                 version: diff.version,
-                paint: None,
+                paint: Some(paint),
                 lenses: Default::default(),
                 revert,
                 actionable: false,
@@ -236,7 +240,27 @@ impl Workbench {
             let start = change.start(layout);
             (start, change.end(layout) - start)
         };
-        if let Goal::Line(line) = goal {
+        let mut line = match goal {
+            Goal::Line(line) => Some(line),
+            _ => None,
+        };
+        if goal == Goal::Cursor {
+            let state = &lines.state;
+            state.select.bring_across();
+            let side = state.side.get();
+            let at = state.cursors[side.index()].get().unwrap_or_default();
+            // A removed line has a row of its own.
+            let row = match side {
+                Side::Old => model.original_row(at.line, layout),
+                Side::New => None,
+            };
+            line = Some(state.twin_of(side, at.line));
+            if let Some(row) = row.filter(|&row| model.change_at(row, layout).is_some()) {
+                line = None;
+                (first, count) = (row, 1);
+            }
+        }
+        if let Some(line) = line {
             let line = line.min(model.new.len().saturating_sub(1));
             let hidden = {
                 let mut regions = lines.state.regions.borrow_mut();
@@ -250,7 +274,7 @@ impl Workbench {
                     .set(model.modified_row(line, layout).map(|row| (row, layout)));
             }
             (first, count) = (model.modified_row(line, layout).unwrap_or(0), 1);
-        } else {
+        } else if goal != Goal::Cursor {
             lines.state.current.set(change);
         }
         file.row.set(Some((first, layout)));
@@ -604,6 +628,11 @@ impl Workbench {
         let row = |y: f32| ((y - first_y) / LINE).max(0.);
         let from = (row(top) as usize).min(count);
         let to = (row(end).ceil() as usize).min(count).max(from);
+        let view = page.list.track.view.get();
+        let corner = point(px(look.left + look.edge()), px(first_y));
+        lines.state.origin.set(view.origin + corner);
+        lines.state.select.frame.set(view);
+        let tracks = file.text().and_then(|diff| diff.track_drag(cx));
         let family = cx.theme().mono_font_family.clone();
         let style = lines.style;
         let width = style.text_width(lines.state.width.get());
@@ -631,6 +660,18 @@ impl Workbench {
                     .line_height(px(LINE))
                     .children(shown),
             )
+            .children(tracks)
+            .on_children_prepainted({
+                let (state, owner) = (lines.state.clone(), cx.weak_entity());
+                move |_, w, _| {
+                    if DiffEditor::bring_across(&state, &style) {
+                        let owner = owner.clone();
+                        w.on_next_frame(move |_, cx| {
+                            let _ = owner.update(cx, |_, cx| cx.notify());
+                        });
+                    }
+                }
+            })
     }
 
     fn binary_change(&self, page: &Page, file: &File, cx: &mut Context<Self>) -> Div {

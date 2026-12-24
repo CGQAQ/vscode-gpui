@@ -391,6 +391,8 @@ test('Provider-backed diff exposes virtual editors, title actions and a stable t
   const menu = await h.next('menus');
   assert.equal(menu.diffUri, modified);
   assert.deepEqual(menu.title.map(item => item.id), ['test.acceptDiff', 'test.rejectDiff']);
+  // The side with the cursor has a bit of its own, and so does its selection.
+  assert.deepEqual(menu.editor.map(item => item.visible), [0xa, 0xf0000]);
   for (const [index, verb] of ['Accepted', 'Rejected'].entries()) {
     const item = menu.title[index];
     assert.equal(item.icon.length, 1);

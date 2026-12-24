@@ -116,10 +116,34 @@ pub(super) struct Paint {
     pub marks: [Marks; 2],
     pub theme: Arc<HighlightTheme>,
     pub hover: Hsla,
+    pub tones: Tones,
     /// The color of the cursor while the comparison has the focus.
     pub cursor: Option<Hsla>,
-    /// Whether the mouse looks like over other text.
-    pub typed: bool,
+}
+
+/// The colors behind parts of the texts.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Tones {
+    /// What is selected where the keyboard is, and elsewhere.
+    pub selection: Hsla,
+    pub idle: Hsla,
+    /// What Find has found, and where it is now.
+    pub found: Hsla,
+    pub current: Hsla,
+}
+
+fn behind(color: Hsla) -> HighlightStyle {
+    HighlightStyle {
+        background_color: Some(color),
+        ..Default::default()
+    }
+}
+
+/// Those of the ranges in order that touch another one.
+fn near<'a>(all: &'a [Range<usize>], range: &Range<usize>) -> &'a [Range<usize>] {
+    let start = all.partition_point(|at| at.end < range.start);
+    let count = all[start..].partition_point(|at| at.start <= range.end);
+    &all[start..start + count]
 }
 
 impl Paint {
@@ -129,10 +153,16 @@ impl Paint {
         let Some(mut range) = line_range(&marks.text, line) else {
             return Look::default();
         };
-        let cursor = marks
-            .cursor
-            .filter(|at| (range.start..=range.end).contains(at));
-        let cursor = cursor.map(|at| source.display_offset(line, at - range.start));
+        let cursors = (marks.cursors.iter())
+            .filter(|&at| self.cursor.is_some() && (range.start..=range.end).contains(at))
+            .map(|at| source.display_offset(line, at - range.start))
+            .collect();
+        let selection = match marks.focused && self.cursor.is_some() {
+            true => self.tones.selection,
+            false => self.tones.idle,
+        };
+        let goes_on = |at: &Range<usize>| at.start <= range.end && at.end > range.end;
+        let tail = marks.selected.iter().any(goes_on).then_some(selection);
         range.end = range.start + source.shown_len(line);
         let colors = &self.state.colors[side.index()];
         let mut layers = vec![
@@ -153,11 +183,20 @@ impl Paint {
         // Problems can be inside of each other.
         let problems = marks.problems.iter().cloned();
         layers.extend(problems.map(|problem| within(vec![problem], &range)));
-        let hover = HighlightStyle {
-            background_color: Some(self.hover),
-            ..Default::default()
+        let tinted = |ranges: &[Range<usize>], color| {
+            let styles = ranges.iter().map(|at| (at.clone(), behind(color)));
+            within(styles.collect(), &range)
         };
-        let hovered = marks.hovered.clone().map(|at| (at, hover));
+        let same = near(&marks.same.0, &range);
+        let mut over = vec![
+            tinted(same, marks.same.1),
+            tinted(near(&marks.found, &range), self.tones.found),
+        ];
+        // Several cursors can select parts in any order.
+        let selected = marks.selected.iter();
+        over.extend(selected.map(|at| tinted(std::slice::from_ref(at), selection)));
+        over.push(tinted(marks.current.as_slice(), self.tones.current));
+        over.push(tinted(marks.hovered.as_slice(), self.hover));
         let show = |mut styles: Vec<Colored>| {
             for (range, _) in &mut styles {
                 range.start = source.display_offset(line, range.start);
@@ -167,8 +206,9 @@ impl Paint {
         };
         Look {
             styles: show(merge(&layers)),
-            hovered: show(within(hovered.into_iter().collect(), &range)),
-            cursor: self.cursor.and(cursor),
+            over: show(merge(&over)),
+            cursors,
+            tail,
         }
     }
 }
@@ -176,17 +216,22 @@ impl Paint {
 #[derive(Default)]
 struct Look {
     styles: Vec<Colored>,
-    hovered: Vec<Colored>,
-    cursor: Option<usize>,
+    /// Colors on top of the ones for changes.
+    over: Vec<Colored>,
+    cursors: Vec<usize>,
+    /// The color of a selection that goes on in the next line.
+    tail: Option<Hsla>,
 }
 
 impl Look {
     /// The same in a line with texts of the original.
     fn joined(mut self, lost: &Lost) -> Self {
-        for (range, _) in self.styles.iter_mut().chain(&mut self.hovered) {
+        for (range, _) in self.styles.iter_mut().chain(&mut self.over) {
             *range = lost.range(range);
         }
-        self.cursor = self.cursor.map(|at| lost.joined(at));
+        for at in &mut self.cursors {
+            *at = lost.joined(*at);
+        }
         self
     }
 
@@ -202,13 +247,13 @@ impl Look {
             styles
         };
         // A cursor between two parts belongs to the second one.
-        let cursor = self
-            .cursor
-            .filter(|at| range.contains(at) || *at == range.end);
+        let cursors = self.cursors.into_iter();
+        let cursors = cursors.filter(|at| range.contains(at) || *at == range.end);
         Self {
             styles: cut(self.styles),
-            hovered: cut(self.hovered),
-            cursor: cursor.map(|at| at - range.start + indent),
+            over: cut(self.over),
+            cursors: cursors.map(|at| at - range.start + indent).collect(),
+            tail: self.tail,
         }
     }
 }
@@ -286,6 +331,16 @@ impl Style {
         }
     }
 
+    /// Where the text of a side begins in the window, and its room.
+    pub fn text_area(&self, side: Side, state: &State) -> (Pixels, Pixels) {
+        let numbers = match self.layout {
+            Layout::Split => self.gutter,
+            Layout::Unified => self.old_gutter + self.gutter,
+        };
+        let left = state.area(side).left() + numbers + px(SIGN);
+        (left, self.text_width(state.width.get()))
+    }
+
     /// The sides that a row shows in this layout.
     fn sides(&self, item: &Row) -> [Option<usize>; 2] {
         sides(self.layout, item)
@@ -356,8 +411,10 @@ impl Style {
                         let parts = wrapper.parts(&text);
                         let is_last = part + 1 >= parts.len();
                         look = look.part(parts.get(part));
-                        if !is_last && look.cursor == Some(parts[part].0.len() + parts[part].1) {
-                            look.cursor = None;
+                        if !is_last {
+                            let end = parts[part].0.len() + parts[part].1;
+                            look.cursors.retain(|at| *at != end);
+                            look.tail = None;
                         }
                         place = parts
                             .get(part)
@@ -468,10 +525,7 @@ impl Style {
         let struck = shown.struck.into_iter().map(|at| (at, strike)).collect();
         let (code, pieces) = code(shown.text, shown.marks, struck, shown.look, ink, caret);
         let pane = pane.child(margin.child(numbers).child(sign)).child(
-            body.when(paint.is_some_and(|paint| paint.typed), |text| {
-                text.cursor_text()
-            })
-            .child(
+            body.when(paint.is_some(), |text| text.cursor_text()).child(
                 row()
                     .relative()
                     .left(-self.x)
@@ -555,7 +609,7 @@ fn strike(ink: Ink) -> HighlightStyle {
 // A mark without characters is a thin line between two pieces of text, and so
 // is the cursor.
 fn code(
-    text: String,
+    mut text: String,
     marks: Vec<Range<usize>>,
     struck: Vec<Colored>,
     look: Look,
@@ -573,14 +627,21 @@ fn code(
     };
     let changed = |mark: &Range<usize>| (!mark.is_empty()).then(|| (mark.clone(), strong));
     let changes = marks.iter().filter_map(changed).collect();
-    let styles = merge(&[look.styles, changes, struck, look.hovered]);
+    let mut over = look.over;
+    if let Some(color) = look.tail {
+        over.push((text.len()..text.len() + 1, behind(color)));
+    }
+    let styles = merge(&[look.styles, changes, struck, over]);
     let mut ends: Vec<_> = marks
         .iter()
         .filter(|mark| mark.is_empty())
         .map(|empty| (empty.start, mark(ink)))
-        .chain(look.cursor.map(|at| (at.min(text.len()), cursor(caret))))
+        .chain((look.cursors.iter()).map(|at| (*at.min(&text.len()), cursor(caret))))
         .collect();
     ends.sort_by_key(|(at, _)| *at);
+    if look.tail.is_some() {
+        text.push(' ');
+    }
     let ends = ends.into_iter().map(|(at, bar)| (at, Some(bar)));
     let (mut elements, mut pieces) = (Vec::new(), Vec::new());
     let mut start = 0;
@@ -661,7 +722,7 @@ mod tests {
     fn empty_marks_split_the_text_without_changing_it() {
         let code = |text: &str, marks: Vec<Range<usize>>, cursor| {
             let look = Look {
-                cursor,
+                cursors: Vec::from_iter(cursor),
                 ..Default::default()
             };
             let ink = Ink::default();
@@ -689,15 +750,46 @@ mod tests {
         };
         let look = |cursor| Look {
             styles: vec![(4..13, bold)],
-            hovered: vec![(11..12, bold)],
-            cursor: Some(cursor),
+            over: vec![(11..12, bold)],
+            cursors: vec![cursor],
+            tail: Some(gpui::red()),
         };
         let second = look(12).part(Some(&(10..16, 4)));
         assert_eq!(second.styles, [(4..7, bold)]);
-        assert_eq!(second.hovered, [(5..6, bold)]);
-        assert_eq!(second.cursor, Some(6));
+        assert_eq!(second.over, [(5..6, bold)]);
+        assert_eq!(second.cursors, [6]);
+        assert_eq!(second.tail, Some(gpui::red()));
         let first = look(12).part(Some(&(0..10, 0)));
-        assert_eq!((first.styles, first.cursor), (vec![(4..10, bold)], None));
+        assert_eq!((first.styles, first.cursors), (vec![(4..10, bold)], vec![]));
         assert!(look(0).part(None).styles.is_empty());
+    }
+
+    #[test]
+    fn a_line_has_only_what_is_near_it() {
+        let all = [0..2, 3..5, 5..9, 12..14];
+        assert_eq!(near(&all, &(4..6)), [3..5, 5..9]);
+        assert_eq!(near(&all, &(9..12)), [5..9, 12..14]);
+        assert!(near(&all, &(10..11)).is_empty());
+        assert!(near(&all, &(20..30)).is_empty());
+        assert!(near(&[], &(0..5)).is_empty());
+    }
+
+    #[test]
+    fn a_selection_that_goes_on_has_an_end_of_its_own() {
+        let look = |tail| Look {
+            tail,
+            ..Default::default()
+        };
+        let count = |text: &str, tail| {
+            let ink = Ink::default();
+            code(text.into(), vec![], vec![], look(tail), ink, gpui::black())
+                .0
+                .len()
+        };
+        assert_eq!(count("text", None), 1);
+        // It is a part of the text, so there is no gap before it.
+        assert_eq!(count("text", Some(gpui::red())), 1);
+        assert_eq!(count("", None), 0);
+        assert_eq!(count("", Some(gpui::red())), 1);
     }
 }

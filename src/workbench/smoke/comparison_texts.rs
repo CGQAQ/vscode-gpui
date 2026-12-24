@@ -217,11 +217,17 @@ pub(super) async fn exercise(
     let menu = |cx: &mut AsyncApp| {
         view.read_with(cx, |app, cx| {
             let menu = app.compared_text_menu(diff(app).unwrap().version, cx);
-            Vec::from_iter(menu.into_iter().map(|(_, id)| id))
+            Vec::from_iter(menu.into_iter().flatten().map(|(_, id)| id))
         })
     };
     click(cx, false, 1, 5);
-    let ids = ["definition", "references", diff::commands::OPEN_SIDE];
+    let ids = [
+        "definition",
+        "references",
+        "editor.action.clipboardCopyAction",
+        diff::commands::OPEN_SIDE,
+        "commands",
+    ];
     assert_eq!(menu(cx), ids);
     click(cx, false, 3, 6);
     assert_eq!(menu(cx)[0], "editor.action.openLink");

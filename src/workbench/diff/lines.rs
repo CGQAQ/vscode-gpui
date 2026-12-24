@@ -106,8 +106,9 @@ impl Lines {
             return line.into_any_element();
         }
         let (target, owner) = (state.clone(), owner.clone());
-        line.cursor_pointer()
-            .when(state.selected.get() == Some(i), |line| {
+        line.when(
+            state.chosen_rows().is_some_and(|rows| rows.contains(&i)),
+            |line| {
                 line.child(
                     div()
                         .absolute()
@@ -115,13 +116,15 @@ impl Lines {
                         .border_1()
                         .border_color(rgb(style.colors.accent)),
                 )
-            })
-            .on_click(move |_, _, cx| {
-                if layout == target.layout() {
-                    target.select(i);
-                    let _ = owner.update(cx, |_, cx| cx.notify());
-                }
-            })
-            .into_any_element()
+            },
+        )
+        .on_click(move |_, _, cx| {
+            // The mouse can have selected text instead.
+            if !target.select.took_click() && layout == target.layout() {
+                target.select(i);
+                let _ = owner.update(cx, |_, cx| cx.notify());
+            }
+        })
+        .into_any_element()
     }
 }

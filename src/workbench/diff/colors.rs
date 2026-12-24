@@ -18,6 +18,8 @@ const KEPT_LINES: usize = 4096;
 #[derive(Default)]
 pub(super) struct Colors {
     language: Option<String>,
+    /// The text of a comparison that has no editors.
+    text: Option<Rope>,
     grammar: Option<SyntaxHighlighter>,
     spans: Spans,
     theme: Option<Arc<HighlightTheme>>,
@@ -47,6 +49,11 @@ impl Parse {
 }
 
 impl Colors {
+    /// The same text as an editor would have.
+    pub fn text(&mut self, read: impl FnOnce() -> String) -> Rope {
+        self.text.get_or_insert_with(|| Rope::from(read())).clone()
+    }
+
     /// What is left to do for the text in this language.
     pub fn parse(&mut self, language: &str, text: &Rope) -> Option<Parse> {
         if self.language.as_deref() == Some(language) {
