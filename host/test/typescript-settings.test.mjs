@@ -100,10 +100,10 @@ test('imports are written with the wanted quotes, paths and endings', async t =>
       const doc = open('src/app/main.ts', text);
       await problems(items => items.some(item => item.message.startsWith('Cannot find name')));
       h.send({ type: 'language', feature: 'codeAction', path: doc.path, position: doc.activePosition, version: doc.version });
-      const pick = await h.next('pick');
-      const item = pick.items.find(item => item.label.startsWith(label));
-      h.result(pick, item?.handle, !!item);
-      if (!item) return pick.items.map(item => item.label);
+      const pick = await h.next('codeActionList');
+      const index = pick.items.findIndex(item => item.label.startsWith(label));
+      h.result(pick, { index }, index >= 0);
+      if (index < 0) return pick.items.map(item => item.label);
       const change = await h.next('edit');
       h.result(change);
       return change.text.split(/\r?\n/)[0];

@@ -100,7 +100,7 @@ impl Workbench {
                     w.prevent_default();
                     cx.stop_propagation();
                     w.focus(&editor.focus_handle(cx), cx);
-                    app.code_action(FIX, &Value::Null, cx);
+                    app.code_action(FIX, &json!({"lightbulb":true}), cx);
                 }),
             );
         Some(element.into_any_element())

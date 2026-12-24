@@ -3165,6 +3165,18 @@ const SETTINGS: &[Setting] = &[
         values: &["onCode", "on", "off"],
     },
     Setting {
+        key: "editor.codeActionWidget.showHeaders",
+        title: "Editor · Code Action Widget: Show Headers",
+        help: "Put fixes, refactorings and other code actions into groups with a title.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.codeActionWidget.includeNearbyQuickFixes",
+        title: "Editor · Code Action Widget: Include Nearby Quick Fixes",
+        help: "Also offer fixes for the nearest problem on the line if the cursor is beside it.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "testing.automaticallyOpenTestResults",
         title: "Testing · Automatically Open Test Results",
         help: "Show the results in the panel when a run starts or when a test fails, or show Testing when a run starts.",

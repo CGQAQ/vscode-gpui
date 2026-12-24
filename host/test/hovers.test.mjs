@@ -19,9 +19,9 @@ async function setup(t, text, settings) {
   h.send(doc);
   const ask = (feature, more) => h.send({ type: 'language', feature, path: p.path, version: 1, position: pos(0, 0), ...more });
   const run = (command, more) => ask('codeAction', { command, ...more });
-  const choose = async (value, ok = true) => {
-    const list = await h.next('pick');
-    h.result(list, value, ok);
+  const choose = async (index, ok = true) => {
+    const list = await h.next('codeActionList');
+    h.result(list, { index }, ok);
     return list;
   };
   return { h, doc, ask, run, choose };
@@ -127,13 +127,38 @@ test('conditions know what the active editor can do', async t => {
 test('quick fixes are in groups, and disabled ones are not offered', async t => {
   const { h, run, choose } = await setup(t, 'mix\n');
   run('editor.action.quickFix');
-  const { title, items } = await choose(1);
+  const { title, items, groups } = await choose(1);
   assert.equal(title, 'Quick Fix');
-  assert.deepEqual(items.map(item => [item.group, item.label]), [
-    ['Quick Fix', 'Fix it'], ['Extract', 'Extract it'], ['Inline', 'Inline it'], ['More Actions...', 'Do more'],
-    ['More Actions...', 'In a notebook'],
+  assert.deepEqual(groups.map(group => [group.title, group.icon]), [
+    ['Quick Fix', undefined], ['Extract', 'wrench'], ['Inline', 'wrench'], ['More Actions...', undefined],
+  ]);
+  assert.deepEqual(items.map(item => [item.group, item.label, item.kind, item.preview]), [
+    [0, 'Fix it', 'quickfix', false], [1, 'Extract it', 'refactor.extract', true], [2, 'Inline it', 'refactor.inline', true],
+    [3, 'Do more', 'other', false], [3, 'In a notebook', 'notebook', false],
   ]);
   assert.equal(await h.message(), 'Extract it');
+  await h.stop();
+});
+
+test('a list has a page about its actions, and tells what they are for', async t => {
+  const { h, run, choose } = await setup(t, 'help\n');
+  const at = { line: 0, character: 0 }, end = { line: 0, character: 4 };
+  run('editor.action.refactor');
+  let list = await choose(undefined, false);
+  // The page for the most specific kind counts.
+  assert.deepEqual(list.documentation, [{ title: 'About refactoring' }]);
+  assert.deepEqual(list.items.map(item => [item.label, item.disabled]), [['Turn it', undefined], ['Move it', 'Not now']]);
+  run('editor.action.quickFix', { args: { lightbulb: true } });
+  assert.deepEqual((await choose(undefined, false)).documentation, []);
+  run('editor.action.quickFix');
+  list = await h.next('codeActionList');
+  // A disabled action is only there if someone asks for its kind.
+  assert.deepEqual(list.items.map(item => [item.label, item.marks, item.problem]), [
+    ['Mend it', [[at, end]], at], ['Turn it', [], undefined],
+  ]);
+  assert.equal(list.documentation[0].title, 'About fixes');
+  h.result(list, { documentation: 0 });
+  assert.equal(await h.message(), 'page');
   await h.stop();
 });
 
@@ -142,9 +167,9 @@ test('each command asks for its kind of action', async t => {
   const text = async () => (await h.next('message')).text;
   run('editor.action.refactor');
   const list = await choose(undefined, false);
-  assert.deepEqual(list.items.map(item => [item.group, item.label]), [[undefined, 'Inline it'], [undefined, 'Extract it']]);
+  assert.deepEqual(list.items.map(item => [item.group, item.label]), [[undefined, 'Inline it'], [undefined, 'Extract it'], [undefined, 'Select a symbol first']]);
   run('editor.action.refactor', { args: { kind: 'refactor.move' } });
-  assert.deepEqual((await choose(undefined, false)).items.map(item => item.description), ['Select a symbol first']);
+  assert.deepEqual((await choose(undefined, false)).items.map(item => item.disabled), ['Select a symbol first']);
   run('editor.action.refactor', { args: { kind: 'refactor.move', apply: 'first' } });
   assert.equal(await text(), 'Select a symbol first');
   run('editor.action.refactor', { args: { kind: 'refactor.inline', apply: 'ifSingle' } });

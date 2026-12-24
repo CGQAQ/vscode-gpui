@@ -121,9 +121,9 @@ test('stylesheet diagnostics respect lint severity and quick fixes change just t
   assert.match(diagnostic.message, /Unknown property/);
   assert.equal(diagnostic.source, 'css');
   send('language', doc, { feature: 'codeAction' });
-  const prompt = await h.next('pick');
+  const prompt = await h.next('codeActionList');
   assert.equal(prompt.items[0].label, "Rename to 'color'");
-  h.result(prompt, prompt.items[0].handle);
+  h.result(prompt, { index: 0 });
   const change = await h.next('edit');
   assert.equal(change.text, text.replace('colr', 'color'));
   edit('typo.css', change.text);

@@ -40,6 +40,25 @@ The lightbulb appears close to the cursor a moment after the cursor stops. It ta
 
 These commands need an extension that offers such actions for the file.
 
+### Choose from the list
+
+The list opens at the cursor. The text that an action is about is marked while the action is selected.
+
+| Key in the list | Action |
+| --- | --- |
+| **↑**, **↓** | Go to another action |
+| **Enter** | Run it |
+| **⌘Enter** or **Ctrl+Enter** | Show what it would change first |
+| **←**, **→** | Close or open the group of the action |
+| **Space** | Open a closed group, or run the action |
+| **Esc** | Clear the filter, or close the list |
+
+Type a few letters to filter the list. It then shows every action whose title has these letters, also from closed groups. A click on the title of a group closes it.
+
+An action can have its own shortcut on the right. See [Use other keys](#use-other-keys).
+
+The line below the actions can have links to pages about them. **Show Disabled** appears after you asked for one kind of action, such as refactorings. It adds those that can't run here. Rest the mouse on one of them to read why.
+
 ## Settings
 
 | Setting | Effect |
@@ -50,13 +69,15 @@ These commands need an extension that offers such actions for the file.
 | `editor.hover.hidingDelay` | Milliseconds until a hover hides after the mouse left it |
 | `editor.hover.above` | Set to `false` to show hovers below the line first |
 | `editor.hover.showLongLineWarning` | Set to `false` to hide the note that a very long line has no colors |
+| `editor.codeActionWidget.showHeaders` | Set to `false` for a list without groups |
+| `editor.codeActionWidget.includeNearbyQuickFixes` | Set to `false` to leave out fixes for a problem elsewhere on the line |
 | `editor.lightbulb.enabled` | `onCode` shows it only beside code, `on` everywhere, `off` never |
 | `editor.inlayHints.maximumLength` | Letters of all inlay hints on one line before the rest is cut off. `0` never cuts |
 | `editor.inlayHints.padding` | Leave a little space around inlay hints |
 
 ## Use other keys
 
-Search for `hover` in Keyboard Shortcuts to give these commands other keys. In a `when` clause, `editorHoverVisible` is true while a hover is open and `editorHoverFocused` while it has the keyboard. `editorHasHoverProvider` and `editorHasCodeActionsProvider` tell whether an extension has something for the file.
+Search for `hover` in Keyboard Shortcuts to give these commands other keys. In a `when` clause, `editorHoverVisible` is true while a hover is open and `editorHoverFocused` while it has the keyboard. `codeActionMenuVisible` is true while the list of actions is open, and `codeActionMenuFilterFocused` while you filter it. `editorHasHoverProvider` and `editorHasCodeActionsProvider` tell whether an extension has something for the file.
 
 You can give one kind of action its own key:
 
@@ -67,5 +88,7 @@ You can give one kind of action its own key:
   "args": { "kind": "refactor.extract", "apply": "first" }
 }
 ```
+
+The list shows this key beside the actions of that kind.
 
 With `apply`, `first` takes the first action, `ifSingle` only one that is alone, and `never` always shows the list.

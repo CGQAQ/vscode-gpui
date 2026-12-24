@@ -1246,11 +1246,7 @@ impl Workbench {
                 ..
             } => {
                 self.clear_masked_input(window, cx);
-                let previews = input.options.preview
-                    && match items.is_none() {
-                        true => how.preview,
-                        false => how.keep,
-                    };
+                let previews = input.options.preview && how.preview;
                 let answer = |value: Value| match previews {
                     true => json!({"preview":value}),
                     false => value,

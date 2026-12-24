@@ -108,22 +108,24 @@ export async function launch(t, { dir, root, hosts, env, preload, handle }, ...e
   let log = '';
   child.stderr.setEncoding('utf8').on('data', chunk => { log += chunk; });
   const queue = [];
-  async function next(type) {
+  /** The next event of a type, or of one of several. */
+  async function next(...types) {
+    const wanted = event => types.includes(event.type);
     const timeout = setTimeout(() => child.kill('SIGKILL'), 10000);
     try {
-      while (!queue.some(event => event.type === type)) {
+      while (!queue.some(wanted)) {
         const { value, done } = await lines.next();
-        if (done) assert.fail(`Expected ${type}. Queued ${JSON.stringify(queue)}. Log ${log}`);
+        if (done) assert.fail(`Expected ${types.join(' or ')}. Queued ${JSON.stringify(queue)}. Log ${log}`);
         const event = JSON.parse(value);
         if (handle?.(event)) continue;
         // A modal error is an interactive request awaiting an answer.
         if (event.type === 'message' && event.level === 'error') {
-          if (type !== 'error') assert.fail(event.text + '\n' + log);
+          if (!types.includes('error')) assert.fail(event.text + '\n' + log);
           event.type = 'error';
         }
         queue.push(event);
       }
-      return queue.splice(queue.findIndex(item => item.type === type), 1)[0];
+      return queue.splice(queue.findIndex(wanted), 1)[0];
     } finally { clearTimeout(timeout); }
   }
   const send = event => child.stdin.write(JSON.stringify(event) + '\n');

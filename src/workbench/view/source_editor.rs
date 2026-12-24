@@ -171,6 +171,7 @@ impl Workbench {
                 selection_layer::Marked {
                     hovered: self.hovers.marked(state),
                     names: self.linked_names(state).to_vec(),
+                    acted: self.action_marks(state, cx),
                     found: None,
                 },
             ))

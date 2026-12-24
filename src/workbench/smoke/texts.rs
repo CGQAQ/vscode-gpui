@@ -175,9 +175,8 @@ pub(super) async fn exercise(
     });
     place(cx, 2, 1);
     run(cx, code_actions::FIX);
-    wait_for!(
-        |app: &Workbench, _: &App| app.picker.is_some() || text(app).contains("\ngood word\n")
-    );
+    wait_for!(|app: &Workbench, _: &App| app.action_list.open.is_some()
+        || text(app).contains("\ngood word\n"));
     draw(cx, "texts-new-fix");
     if view.read_with(cx, |app, _| !text(app).contains("\ngood word\n")) {
         key(cx, "enter");

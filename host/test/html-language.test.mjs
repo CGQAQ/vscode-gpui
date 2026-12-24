@@ -242,9 +242,9 @@ test('stylesheet diagnostics, quick fixes, colors and rename track original inli
   assert.deepEqual(colors.map(c => c.range.start), [pos(0, style.indexOf('#')), pos(1, inline.indexOf('#'))]);
   assert.deepEqual(colors[1].color, { red: 0.2, green: 0.4, blue: 0.6, alpha: 1 });
   send('language', doc, { feature: 'codeAction' });
-  const fixes = await h.next('pick');
+  const fixes = await h.next('codeActionList');
   assert.equal(fixes.items[0].label, "Rename to 'color'");
-  h.result(fixes, fixes.items[0].handle);
+  h.result(fixes, { index: 0 });
   const fixed = await h.next('edit');
   assert.equal(fixed.text, text.replace('colr', 'color'));
   const current = edit('page.html', fixed.text, pos(1, inline.indexOf('--tone') + 4));

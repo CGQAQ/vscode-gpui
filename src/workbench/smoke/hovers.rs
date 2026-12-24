@@ -442,10 +442,10 @@ pub(super) async fn exercise(
         draw(cx, "");
     };
     status(cx, 150.);
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some() && app.choices.len() == 2);
+    wait_for!(|app: &Workbench, _: &App| app.action_list.titles().len() == 2);
     draw(cx, "hover-fixes");
     view.read_with(cx, |app, _| {
-        assert_eq!(app.choices[0].title, "Say sorry");
+        assert_eq!(app.action_list.titles()[0], "Say sorry");
         assert!(app.hovers.card.is_none());
     });
     key(cx, "enter");
@@ -484,7 +484,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| text(app).matches("sorry\n").count() == 2);
     cursor(cx, 1, 6);
     key(cx, "ctrl-shift-r");
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some() && app.choices.len() == 2);
+    wait_for!(|app: &Workbench, _: &App| app.action_list.titles().len() == 2);
     draw(cx, "refactor");
     key(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| last(app) == "extracted");
@@ -510,7 +510,7 @@ pub(super) async fn exercise(
     let (_, there) = view.read_with(cx, |app, _| bulb(app).unwrap());
     assert!((f32::from(there.center().y) - row).abs() < 3., "{there:?}");
     click(cx, there.center().x.into(), there.center().y.into());
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some() && app.choices.len() == 2);
+    wait_for!(|app: &Workbench, _: &App| app.action_list.titles().len() == 2);
     draw(cx, "lightbulb-list");
     cursor(cx, 1, 6);
     wait_for!(|app: &Workbench, _: &App| bulb(app).is_some_and(|(preferred, _)| !preferred));

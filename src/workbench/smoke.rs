@@ -772,6 +772,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = brackets_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_ACTION_LIST_PROBE").is_some() {
+        let launch = action_list_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {
         let launch = hovers_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1954,6 +1958,8 @@ macro_rules! wait_until {
 mod accessible_view_probe;
 #[path = "smoke/accounts.rs"]
 mod accounts_probe;
+#[path = "smoke/action_list.rs"]
+mod action_list_probe;
 #[path = "smoke/arrange.rs"]
 mod arrange_probe;
 #[path = "smoke/auto_indent.rs"]
@@ -3405,6 +3411,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_BRACKET_COLORS_PROBE").is_some() {
         brackets_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_ACTION_LIST_PROBE").is_some() {
+        action_list_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {
@@ -13432,8 +13442,8 @@ async fn exercise(
         })
         .unwrap();
     key(cx, "cmd-.");
-    wait_for!(|a: &Workbench, _: &App| a.picker.is_some()
-        && a.choices.first().is_some_and(|c| c.title == "Replace new"));
+    wait_for!(|a: &Workbench, _: &App| a.action_list.titles().first() == Some(&"Replace new"));
+    draw(cx, "");
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.tabs[0].doc().unwrap().text.as_ref() == "fix 😀\n");
     if cfg!(target_os = "macos") {

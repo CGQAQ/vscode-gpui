@@ -92,14 +92,14 @@ test('discarded changes leave everything as it was and run no command', async t 
   h.result(await h.next('pick'), { preview: 'term' });
   h.result(await h.next('refactorPreview'), null, false);
   ask('codeAction', { command: 'editor.action.refactor' });
-  const list = await h.next('pick');
-  assert.deepEqual([list.items[0].label, list.options.preview], ['Use text', true]);
-  h.result(list, { preview: 0 });
+  const list = await h.next('codeActionList');
+  assert.deepEqual([list.items[0].label, list.items[0].preview], ['Use text', true]);
+  h.result(list, { index: 0, preview: true });
   const preview = await h.next('refactorPreview');
   assert.deepEqual(preview.edits.map(edit => edit.text), ['text']);
   h.result(preview, null, false);
   ask('codeAction', { command: 'editor.action.refactor' });
-  h.result(await h.next('pick'), { preview: 0 });
+  h.result(await h.next('codeActionList'), { index: 0, preview: true });
   h.result(await h.next('refactorPreview'), [0]);
   const edit = await h.next('edit');
   assert.equal(edit.text, 'text = word');

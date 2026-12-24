@@ -145,7 +145,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git', 'extensionRequest'];
+    const interactive = ['saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'codeActionList', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git', 'extensionRequest'];
     const browserPrompt = message.type === 'browserTab' && ['open', 'attach'].includes(message.op);
     const timer = interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {

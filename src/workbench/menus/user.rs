@@ -365,6 +365,7 @@ impl Keys {
                 .chain(wb.comment_context(window, cx))
                 .chain(wb.image_context(cx))
                 .chain(wb.color_context(window, cx))
+                .chain(wb.action_list.context())
                 .chain(wb.accessible_context(cx))
                 .chain(wb.notice_context(window))
                 .chain(wb.modal_context(window, cx))
@@ -812,6 +813,11 @@ impl Bindings {
             .iter()
             .find(|r| r.removes_default && matches(&r.shortcut.strokes) && r.applies(ctx))
             .map(|r| r.shortcut.strokes.len())
+    }
+
+    pub(super) fn shortcuts(&self) -> impl Iterator<Item = &Shortcut> {
+        let rules = self.0.iter().filter(|rule| !rule.remove);
+        rules.map(|rule| &rule.shortcut)
     }
 
     pub(super) fn label(&self, ctx: &Keys, id: &str) -> Option<&str> {

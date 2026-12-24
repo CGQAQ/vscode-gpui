@@ -191,10 +191,10 @@ test('TypeScript quick fixes provide a plain text edit for a misspelled property
   const doc = edit('app.ts', 'const data = { length: 3 };\ndata.lenght;');
   await problems(items => items.some(item => /length/.test(item.message)));
   h.send({ type: 'language', feature: 'codeAction', path: doc.path, position: pos(1, 7), version: doc.version });
-  const picker = await h.next('pick');
-  const fix = picker.items.find(item => item.label.includes('length'));
-  assert.ok(fix);
-  h.result(picker, fix.handle);
+  const picker = await h.next('codeActionList');
+  const index = picker.items.findIndex(item => item.label.includes('length'));
+  assert.ok(index >= 0);
+  h.result(picker, { index });
   const action = await h.next('edit');
   assert.equal(action.text, 'const data = { length: 3 };\ndata.length;');
   h.result(action);

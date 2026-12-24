@@ -71,6 +71,7 @@ export function createLanguage({
   const resolveAction = new Set();
   const actionKinds = new Map();
   const actionOwners = new Map();
+  const actionPages = new Map();
   const register = name => {
     const registry = registries[name] = new Map();
     return (handle, selector) => {
@@ -85,7 +86,7 @@ export function createLanguage({
   });
   const action = register('codeAction');
   const codeActions = createCodeActions({
-    features, docs, registry: registries.codeAction, kinds: actionKinds, resolvable: resolveAction,
+    features, docs, registry: registries.codeAction, kinds: actionKinds, pages: actionPages, resolvable: resolveAction,
     activate, providers, send, request, execute, applyEdits, configuration,
   });
   const services = {
@@ -107,6 +108,7 @@ export function createLanguage({
     $registerCodeActionSupport(handle, selector, metadata, label, extension, canResolve) {
       action(handle, selector);
       actionKinds.set(handle, metadata?.providedKinds);
+      actionPages.set(handle, metadata?.documentation);
       actionOwners.set(handle, extension?.value?.toLowerCase());
       if (canResolve) resolveAction.add(handle);
     },
@@ -120,6 +122,7 @@ export function createLanguage({
     prepareRename.delete(handle);
     resolveAction.delete(handle);
     actionKinds.delete(handle);
+    actionPages.delete(handle);
     actionOwners.delete(handle);
   }
 

@@ -674,6 +674,8 @@ impl Echoes {
 pub(in crate::workbench) struct Marked {
     pub hovered: Option<Range<usize>>,
     pub names: Vec<Range<usize>>,
+    /// What the chosen code action is about.
+    pub acted: Vec<Range<usize>>,
     /// The search of a notebook, whose cells have no find widget of their own.
     pub found: Option<Found>,
 }
@@ -718,6 +720,7 @@ fn paint(
     let Marked {
         hovered,
         names,
+        acted,
         found: other,
     } = marked;
     let editor = state.read(cx);
@@ -739,7 +742,7 @@ fn paint(
     let selections = editor.selections();
     let is_empty = selections.iter().all(|(range, _)| range.is_empty());
     let is_plain = found.is_empty() && scopes.is_empty() && names.is_empty();
-    if is_empty && is_plain && hovered.is_none() {
+    if is_empty && is_plain && hovered.is_none() && acted.is_empty() {
         return;
     }
     let Some(layout) = guide_layer::Layout::new(editor, letters, w) else {
@@ -764,6 +767,7 @@ fn paint(
             false => colors.found,
         };
         rows.paint_all(found.iter(), look, w);
+        rows.paint_all(acted.iter(), |_| colors.found, w);
         rows.paint_all(hovered.iter(), |_| Look::Plain(colors.hover), w);
         let selected = selections.iter().map(|(range, _)| range);
         let look = |_: &Range<usize>| match rounded {

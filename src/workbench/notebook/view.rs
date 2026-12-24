@@ -526,6 +526,7 @@ impl Notebook {
                     selection_layer::Marked {
                         hovered: app.hovers.marked(&cell.editor),
                         names: app.linked_names(&cell.editor).to_vec(),
+                        acted: app.action_marks(&cell.editor, cx),
                         found: find.and_then(|find| find.in_text(cell.handle)),
                     },
                 ))

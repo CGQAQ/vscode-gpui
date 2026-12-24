@@ -231,7 +231,8 @@ pub(super) async fn exercise(
 
     // Several types, one of which waits for a check.
     run(cx, code_actions::REFACTOR);
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some() && app.choices.len() == 1);
+    wait_for!(|app: &Workbench, _: &App| app.action_list.titles().len() == 1);
+    draw(cx, "");
     key(cx, "secondary-enter");
     wait_for!(previewing);
     draw(cx, "refactor-by-file");

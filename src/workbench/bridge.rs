@@ -428,6 +428,7 @@ impl Workbench {
         self.file_decorations = Default::default();
         self.hide_hover(cx);
         self.code_actions = Default::default();
+        self.forget_actions(window, cx);
         self.language = Default::default();
         self.disconnect_notebooks();
         self.tasks.disconnected();
@@ -1092,6 +1093,7 @@ impl Workbench {
             Event::HoverParts { id, hovers } => self.hover_answer(id, hovers, false, cx),
             Event::HoverChanged { key, hover } => self.hover_changed(key, hover, cx),
             Event::CodeActions(found) => self.code_actions_found(found, cx),
+            Event::CodeActionList(list) => self.show_actions(list, window, cx),
             Event::EditorFeatures { contexts } => self.set_editor_features(contexts, cx),
             Event::ShowLocations { request_id, shown } => {
                 let ok = self.show_locations(shown, window, cx);

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.541.0
+
+**A list of its own for fixes and refactorings.** Quick Fix, Refactor and the lightbulb open a list at the cursor. Actions are in groups with a title, such as **Quick Fix**, **Extract** and **Source Action**. Click a title, or press Left and Right, to close and open a group. Type a few letters to filter the list.
+
+While an action is selected, the text that it is about is marked. An action with a shortcut of its own shows it on the right. The line below has links to pages of extensions about their actions, and **Show Disabled** adds the ones that can't run here. Rest the mouse on one of them to read why.
+
+`editor.codeActionWidget.showHeaders` turns the groups off, and `editor.codeActionWidget.includeNearbyQuickFixes` leaves out fixes for a problem elsewhere on the line.
+
+The commands of the list, such as `selectNextCodeAction` and `toggleSectionCodeAction`, can have shortcuts of their own. `codeActionMenuVisible` and `codeActionMenuFilterFocused` tell where a shortcut works.
+
 ## 0.540.0
 
 **Show Unchanged Cells** and **Hide Unchanged Cells** in the toolbar of a comparison of notebooks open and close all hidden cells at once.

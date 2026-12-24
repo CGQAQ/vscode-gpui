@@ -1,4 +1,5 @@
 mod accessible_view;
+mod action_list_view;
 mod activity_bar;
 mod app_icon;
 mod bars;
@@ -2757,6 +2758,7 @@ impl Render for Workbench {
         self.sync_timeline_context(window);
         self.sync_hover(window, cx);
         self.sync_color_picker(window, cx);
+        self.sync_actions(window, cx);
         self.sync_lightbulb(window, cx);
         self.sync_developer(cx);
         self.sync_signals(window, cx);
@@ -3141,6 +3143,7 @@ impl Render for Workbench {
                 s.children(self.hover_overlay(cx))
             })
             .children(self.color_overlay(cx))
+            .children(self.action_overlay(cx))
             .children(self.linked_editors(window, cx))
             .children(self.developer_overlays(window, cx))
             .child(self.announcements())

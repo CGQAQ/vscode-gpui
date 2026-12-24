@@ -14,6 +14,7 @@ exports.activate = context => {
     result.command = { command: 'hovers.done', title, arguments: [title] };
     return Object.assign(result, more);
   };
+  const page = title => ({ command: 'hovers.done', title, arguments: ['page'] });
   const problems = languages.createDiagnosticCollection('hovers');
   const { Empty, QuickFix, RefactorExtract, RefactorInline, SourceOrganizeImports, SourceFixAll, Notebook } = CodeActionKind;
   const actions = {
@@ -24,6 +25,11 @@ exports.activate = context => {
       action('Move it', CodeActionKind.RefactorMove, { disabled: { reason: 'Select a symbol first' } }),
     ],
     all: [action('Repair everything', SourceFixAll)],
+    help: [
+      action('Mend it', QuickFix, { diagnostics: [new Diagnostic(range(0, 4), 'Broken')] }),
+      action('Turn it', CodeActionKind.RefactorRewrite),
+      action('Move it', CodeActionKind.RefactorMove, { disabled: { reason: 'Not now' } }),
+    ],
   };
   context.subscriptions.push(
     problems,
@@ -58,7 +64,13 @@ exports.activate = context => {
         const word = doc.getText(doc.getWordRangeAtPosition(at.start));
         return (actions[word] ?? []).map(item => Object.assign(new CodeAction(item.title, item.kind), item));
       },
-    }, { providedCodeActionKinds: [QuickFix, CodeActionKind.Refactor, CodeActionKind.Source, Empty.append('other')] }),
+    }, {
+      providedCodeActionKinds: [QuickFix, CodeActionKind.Refactor, CodeActionKind.Source, Empty.append('other')],
+      documentation: [
+        { kind: QuickFix, command: page('About fixes') }, { kind: Empty, command: page('About everything') },
+        { kind: CodeActionKind.Refactor, command: page('About refactoring') },
+      ],
+    }),
     commands.registerCommand('hovers.done', report),
     commands.registerCommand('hovers.finish', () => finish()),
     commands.registerCommand('hovers.problem', () => {

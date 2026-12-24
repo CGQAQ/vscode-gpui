@@ -24,16 +24,31 @@ async function setup(t, text = sample, settings) {
   h.send(doc);
   const refresh = async () => (await h.next('refreshSemanticTokens')).enabled;
   assert.equal(await refresh(), true); // built-in grammars
+  assert.equal(await refresh(), true); // theme
   assert.equal(await refresh(), true); // document provider
   assert.equal(await refresh(), true); // range provider
-  const request = (session, file = doc, start = pos(0, 0), end = pos(1, 0)) =>
-    h.send({ type: 'semanticTokens', session, path: file.path, version: file.version, start, end });
+  let newest;
+  const request = (session, file = doc, start = pos(0, 0), end = pos(1, 0)) => {
+    newest = { type: 'semanticTokens', session, path: file.path, version: file.version, start, end };
+    h.send(newest);
+  };
   const result = async (session, file = doc) => {
-    const reply = await h.next('semanticTokens');
-    assert.equal(reply.session, session);
-    assert.equal(reply.path, file.path);
-    assert.equal(reply.version, file.version);
-    return { legend: reply.legend, data: reply.data };
+    assert.equal(newest.session, session);
+    // A change drops a request without an answer. The window asks again then,
+    // and only the answer to its newest request counts.
+    const dropped = new Set();
+    for (;;) {
+      const reply = await h.next('semanticTokens', 'refreshSemanticTokens');
+      if (reply.type !== 'semanticTokens') {
+        dropped.add(newest.session);
+        h.send(newest = { ...newest, session: newest.session + 100 });
+      } else if (!dropped.has(reply.session)) {
+        assert.equal(reply.session, newest.session);
+        assert.equal(reply.path, file.path);
+        assert.equal(reply.version, file.version);
+        return { legend: reply.legend, data: reply.data };
+      }
+    }
   };
   const wait = async session => {
     h.command('test.pauseSemanticTokens');

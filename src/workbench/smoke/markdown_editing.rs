@@ -88,16 +88,10 @@ pub(super) async fn exercise(
             .unwrap();
         let title = title.to_owned();
         async move |view: &Entity<Workbench>, cx: &mut AsyncApp| {
-            wait_until!(view, cx, |app: &Workbench, _: &App| app
-                .choices
-                .iter()
-                .any(|choice| choice.title == title));
-            let row = view.read_with(cx, |app, _| {
-                app.choices.iter().position(|choice| choice.title == title)
+            wait_until!(view, cx, |app: &Workbench, _: &App| {
+                app.action_list.titles().contains(&title.as_str())
             });
-            view.downgrade()
-                .update_in(cx, |app, _, _| app.selected = row.unwrap())
-                .unwrap();
+            view.update(cx, |app, cx| app.point_at_title(&title, cx));
         }
     };
 

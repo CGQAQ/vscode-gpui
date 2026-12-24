@@ -138,7 +138,7 @@ pub(super) async fn exercise(
         })
         .unwrap();
     key(cx, "cmd-.");
-    assert!(view.read_with(cx, |app, _| app.picker.is_none()));
+    assert!(view.read_with(cx, |app, _| app.action_list.open.is_none()));
     // F8 starts at the cursor of the editor, whatever the list shows.
     let selected = |cx: &mut AsyncApp| {
         view.read_with(cx, |app, cx| {
@@ -274,11 +274,10 @@ pub(super) async fn exercise(
     key(cx, "end");
     key(cx, "up");
     key(cx, "cmd-.");
-    wait_until!(view, cx, |app: &Workbench, _: &App| app.picker.is_some()
-        && app
-            .choices
-            .first()
-            .is_some_and(|choice| choice.title == "Correct selected word"));
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        app.action_list.titles().first() == Some(&"Correct selected word")
+    });
+    draw(cx, "problems-fixes");
     key(cx, "enter");
     wait_until!(view, cx, |app: &Workbench, _: &App| app.tabs[0]
         .doc()
@@ -300,7 +299,7 @@ pub(super) async fn exercise(
     });
     key(cx, "cmd-.");
     view.read_with(cx, |app, _| {
-        assert!(app.picker.is_none());
+        assert!(app.action_list.open.is_none());
         assert!(
             app.toast
                 .as_ref()

@@ -14,13 +14,18 @@ const { IfSingle, Never } = CodeActionAutoApply;
 
 const groups = [
   [CodeActionKind.QuickFix, 'Quick Fix'],
-  [CodeActionKind.RefactorExtract, 'Extract'],
-  [CodeActionKind.RefactorInline, 'Inline'],
-  [CodeActionKind.RefactorRewrite, 'Rewrite'],
-  [CodeActionKind.RefactorMove, 'Move'],
-  [CodeActionKind.SurroundWith, 'Surround With'],
-  [CodeActionKind.Source, 'Source Action'],
+  [CodeActionKind.RefactorExtract, 'Extract', 'wrench'],
+  [CodeActionKind.RefactorInline, 'Inline', 'wrench'],
+  [CodeActionKind.RefactorRewrite, 'Rewrite', 'wrench'],
+  [CodeActionKind.RefactorMove, 'Move', 'wrench'],
+  [CodeActionKind.SurroundWith, 'Surround With', 'surround-with'],
+  [CodeActionKind.Source, 'Source Action', 'symbol-file'],
   [HierarchicalKind.Empty, 'More Actions...'],
+];
+// Actions that may show their changes first, even if they come without any.
+const previewed = [
+  CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline, CodeActionKind.RefactorRewrite,
+  CodeActionKind.RefactorMove, CodeActionKind.Source,
 ];
 
 // "No refactorings available", or "No preferred refactorings for 'kind' available".
@@ -91,16 +96,54 @@ function headings(items) {
     const kind = item.action.kind ? new HierarchicalKind(item.action.kind) : HierarchicalKind.None;
     lists[groups.findIndex(([group]) => group.contains(kind))]?.push(item);
   }
-  return lists.flatMap((list, index) => list.map(item => ({ ...item, group: groups[index][1] })));
+  const used = groups.filter((_, index) => lists[index].length);
+  return {
+    groups: used.map(([, title, icon]) => ({ title, icon })),
+    rows: lists.filter(list => list.length).flatMap((list, group) => list.map(item => ({ ...item, group }))),
+  };
+}
+
+const span = range => [
+  { line: range.startLineNumber - 1, character: range.startColumn - 1 },
+  { line: range.endLineNumber - 1, character: range.endColumn - 1 },
+];
+
+/** What the list shows of an action. */
+function row({ action, group }) {
+  const { diagnostics = [], ranges = [] } = action;
+  const kind = action.kind && new HierarchicalKind(action.kind);
+  const label = action.title.replace(/\r\n|\r|\n/g, ' ');
+  return {
+    group,
+    // Without groups a reason takes the place of the title.
+    label: group === undefined && action.disabled || label,
+    kind: action.kind, preferred: !!action.isPreferred, disabled: action.disabled,
+    icon: action.isAI && group !== undefined ? 'sparkle' : undefined,
+    preview: !!action.edit?.edits.length || !!kind && group !== undefined && previewed.some(other => other.contains(kind)),
+    // A fix for several problems shows all of them.
+    marks: (ranges.length && diagnostics.length < 2 ? ranges : diagnostics).map(span),
+    problem: diagnostics.length ? span(diagnostics[0])[0] : undefined,
+  };
+}
+
+/** The page of a provider about the wanted kind, or else about one of its actions. */
+function documentation(pages, actions, only) {
+  const all = (pages ?? []).map(({ kind, command }) => ({ kind: new HierarchicalKind(kind), command }));
+  const about = only ? all.filter(({ kind }) => kind.contains(only)) : [];
+  if (about.length) return about.reduce((best, page) => best.kind.contains(page.kind) ? page : best).command;
+  for (const { kind } of actions) {
+    const page = kind && all.find(page => page.kind.contains(new HierarchicalKind(kind)));
+    if (page) return page.command;
+  }
 }
 
 export function createCodeActions({
-  features, docs, registry, kinds, resolvable, activate, providers, send, request, execute, applyEdits, configuration,
+  features, docs, registry, kinds, pages, resolvable, activate, providers, send, request, execute, applyEdits, configuration,
 }) {
   const queries = { lightbulb: editorQueries(docs, send), hover: editorQueries(docs, send) };
 
   async function collect(handles, uri, range, trigger, filter, token) {
-    const lists = new Map();
+    const lists = new Map(), help = new Map();
     handles = handles.filter(handle => !kinds.get(handle)
       || kinds.get(handle).some(kind => mayIncludeActionsOfKind(filter, new HierarchicalKind(kind))));
     const found = await Promise.all(handles.map(async handle => {
@@ -108,7 +151,10 @@ export function createCodeActions({
         const list = await features.$provideCodeActions(handle, uri, range, { only: filter.include?.value, trigger }, token);
         if (!list) return [];
         lists.set(handle, list.cacheId);
-        return list.actions.filter(action => filtersAction(filter, action)).map(action => ({ action, handle }));
+        const actions = list.actions.filter(action => filtersAction(filter, action));
+        const page = documentation(pages.get(handle), actions, filter.include);
+        if (page) help.set(handle, page);
+        return actions.map(action => ({ action, handle }));
       } catch (error) {
         if (!token.isCancellationRequested) console.warn(error);
         return [];
@@ -117,6 +163,7 @@ export function createCodeActions({
     const items = found.flat().sort(compare);
     return {
       items, valid: items.filter(({ action }) => !action.disabled),
+      help: handles.flatMap(handle => help.get(handle) ?? []),
       release() { for (const [handle, id] of lists) features.$releaseCodeActions(handle, id).catch(console.warn); },
     };
   }
@@ -143,7 +190,7 @@ export function createCodeActions({
       }
       distance = away;
     }
-    return { items, valid: valid.filter(byTitle) };
+    return { items, valid: valid.filter(byTitle), help: here.help };
   }
 
   async function apply({ action, handle }, current, versions, preview) {
@@ -167,7 +214,7 @@ export function createCodeActions({
       const results = [await collect(handles, uri, range, Invoke, filter, none)];
       try {
         if (!current()) return;
-        const { items, valid } = nearby.length && (looks || filter.include?.contains(CodeActionKind.QuickFix))
+        const { items, valid, help } = nearby.length && (looks || filter.include?.contains(CodeActionKind.QuickFix))
           && setting(doc, 'includeNearbyQuickFixes')
           ? await searchLine(handles, uri, range, filter, nearby, results) : results[0];
         if (!current()) return;
@@ -182,19 +229,22 @@ export function createCodeActions({
           const reason = refused && items.find(({ action }) => action.disabled)?.action.disabled;
           if (reason) return inform(reason);
         }
-        const shown = kind && !valid.length ? items : valid;
+        // Without a wanted kind nobody asks why something can't run.
+        const shown = kind ? items : valid;
         if (!shown.length) return inform(message);
-        const rows = setting(doc, 'showHeaders') ? headings(shown) : shown;
+        const { rows, groups } = setting(doc, 'showHeaders') ? headings(shown) : { rows: shown, groups: [] };
+        const pages = args?.lightbulb ? [] : help;
         const { ok, value } = await request({
-          type: 'pick', title, placeholder: 'Select a code action', options: { preview: true },
-          items: rows.map(({ action, group }, handle) => ({
-            handle, group, label: action.title.replace(/\r\n|\r|\n/g, ' '), description: action.disabled,
-          })),
+          type: 'codeActionList', path: doc.path, title, groups, items: rows.map(row),
+          documentation: pages.map(({ title, tooltip }) => ({ title, tooltip })),
         });
-        const chosen = rows[value?.preview ?? value];
-        if (!ok || !current() || !chosen) return;
+        if (!ok) return;
+        const page = pages[value?.documentation];
+        if (page) return await execute(page.id, page.arguments);
+        const chosen = rows[value?.index];
+        if (!current() || !chosen) return;
         if (chosen.action.disabled) throw new Error(chosen.action.disabled);
-        await apply(chosen, current, versions, value.preview !== undefined);
+        await apply(chosen, current, versions, !!value.preview);
       } finally {
         for (const { release } of results) release();
       }

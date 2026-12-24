@@ -202,6 +202,50 @@ pub struct CodeActions {
     pub preferred: bool,
 }
 
+/// Code actions to choose from.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionList {
+    pub request_id: u64,
+    pub path: PathBuf,
+    pub title: String,
+    pub groups: Vec<ActionGroup>,
+    pub items: Vec<ActionItem>,
+    pub documentation: Vec<ActionHelp>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ActionGroup {
+    pub title: String,
+    pub icon: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ActionItem {
+    pub label: String,
+    pub kind: Option<String>,
+    pub preferred: bool,
+    /// Why it can't run.
+    pub disabled: Option<String>,
+    pub group: Option<usize>,
+    /// Another picture than that of its group.
+    pub icon: Option<String>,
+    /// Whether another key shows what it would change.
+    pub preview: bool,
+    /// The text that it is about.
+    pub marks: Vec<[Pos; 2]>,
+    /// The problem that it is for.
+    pub problem: Option<Pos>,
+}
+
+/// A page about the actions of an extension.
+#[derive(Debug, Deserialize)]
+pub struct ActionHelp {
+    pub title: String,
+    pub tooltip: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct FoldingRange {
     pub start: usize,
@@ -1880,6 +1924,7 @@ pub enum Event {
         hover: Option<Hover>,
     },
     CodeActions(CodeActions),
+    CodeActionList(ActionList),
     EditorFeatures {
         contexts: EditorFeatures,
     },

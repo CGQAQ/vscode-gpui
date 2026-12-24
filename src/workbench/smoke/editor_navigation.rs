@@ -186,11 +186,10 @@ pub(super) async fn exercise(
         );
     });
     key(cx, "cmd-.");
-    wait_until!(view, cx, |app: &Workbench, _: &App| app.picker.is_some()
-        && app
-            .choices
-            .first()
-            .is_some_and(|item| item.title == "Correct selected word"));
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        app.action_list.titles().first() == Some(&"Correct selected word")
+    });
+    draw(cx, "");
     editor.read_with(cx, |s, _| assert_eq!(s.selected_text(), "wrong"));
     key(cx, "enter");
     let after = before.replace("wrong", "fixed");
@@ -218,7 +217,7 @@ pub(super) async fn exercise(
         .unwrap();
     key(cx, "cmd-.");
     view.read_with(cx, |app, _| {
-        assert!(app.picker.is_none());
+        assert!(app.action_list.open.is_none());
         assert!(
             app.toast
                 .as_ref()

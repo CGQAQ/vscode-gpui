@@ -1,5 +1,6 @@
 pub(crate) mod accessible_view;
 mod accounts;
+mod action_list;
 mod activity;
 mod arrangement;
 mod auto_indent;
@@ -875,11 +876,6 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "acceptRenameInputWithPreview",
         "Rename: Preview Changes",
-        "",
-    ),
-    (
-        "previewSelectedCodeAction",
-        "Code Actions: Preview Changes",
         "",
     ),
     (
@@ -5199,6 +5195,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (code_actions::IMPORTS, "Organize Imports", "alt-shift-o"),
     (code_actions::AUTO, "Auto Fix…", code_actions::AUTO_KEY),
     (code_actions::ALL, "Fix All", ""),
+    ("acceptSelectedCodeAction", "Accept selected action", ""),
+    ("previewSelectedCodeAction", "Preview selected action", ""),
+    ("hideCodeActionWidget", "Hide action widget", ""),
+    (
+        "clearFilterCodeActionWidget",
+        "Clear action widget filter",
+        "",
+    ),
+    ("selectNextCodeAction", "Select next action", ""),
+    ("selectPrevCodeAction", "Select previous action", ""),
+    ("collapseSectionCodeAction", "Collapse section", ""),
+    ("expandSectionCodeAction", "Expand section", ""),
+    ("toggleSectionCodeAction", "Toggle section", ""),
     ("format", "Format Document", "alt-shift-f"),
     (formatters::DOCUMENT_WITH, "Format Document With...", ""),
     (formatters::SELECTION_WITH, "Format Selection With...", ""),
@@ -6480,6 +6489,7 @@ pub struct Workbench {
     hovers: hovers::Hovers,
     colors: colors::Colors,
     code_actions: code_actions::CodeActions,
+    action_list: action_list::ActionList,
     inline: inline::Inline,
     signatures: signatures::Signatures,
     smart_select: smart_select::SmartSelect,
@@ -6771,6 +6781,7 @@ impl Workbench {
             hovers: hovers::Hovers::new(cx),
             colors: Default::default(),
             code_actions: Default::default(),
+            action_list: Default::default(),
             inline: Default::default(),
             signatures: Default::default(),
             smart_select: Default::default(),
@@ -7529,6 +7540,9 @@ impl Workbench {
             }
             id if code_actions::handles(id) => {
                 self.code_action(id, &Value::Null, cx);
+            }
+            id if action_list::handles(id) => {
+                self.action_list_command(id, window, cx);
             }
             linked_editing::START => self.link_names(cx),
             linked_editing::CANCEL => self.unlink_names(cx),

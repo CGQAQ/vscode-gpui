@@ -39,10 +39,10 @@ async function setup(t, files = {}, settings = {}) {
   const written = () => JSON.parse(readFileSync(at('.vscode/settings.json'), 'utf8'));
   async function action(doc, label, command) {
     h.send({ type: 'language', feature: 'codeAction', path: doc.path, version: doc.version, position: doc.activePosition, anchor: doc.anchor, command });
-    const pick = await h.next('pick');
-    const row = pick.items.find(item => item.label === label);
-    assert.ok(row, label + ' is not in ' + pick.items.map(item => item.label).join(', '));
-    h.result(pick, row.handle);
+    const pick = await h.next('codeActionList');
+    const index = pick.items.findIndex(item => item.label === label);
+    assert.ok(index >= 0, label + ' is not in ' + pick.items.map(item => item.label).join(', '));
+    h.result(pick, { index });
   }
   return { h, at, edit, supports, paste, written, action, dir: p.dir };
 }

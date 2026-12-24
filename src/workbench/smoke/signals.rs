@@ -379,16 +379,17 @@ pub(super) async fn exercise(
     heard(cx, line!(), &["format", "save"], &["Save"]).await;
     set(cx, "editor.formatOnSave", json!(false));
 
-    // A code action, a second after it is done.
+    // A code action, a second after it is done. The list has the keyboard, so
+    // a screen reader follows it without a text.
     place(cx, 6, 0);
     command(cx, "codeAction");
-    wait_for!(|app: &Workbench, _: &App| app.choices.iter().any(|row| row.title == "Repair"));
+    wait_for!(|app: &Workbench, _: &App| app.action_list.titles().contains(&"Repair"));
     press(cx, &["enter"]);
     heard(
         cx,
         line!(),
         &["codeActionTriggered", "codeActionApplied"],
-        &["Repair, 1 of 1"],
+        &[],
     )
     .await;
     press(cx, &["cmd-s"]);

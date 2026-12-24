@@ -241,10 +241,10 @@ pub(super) async fn exercise(
     // Quick Fix has the same snippets.
     key(cx, "cmd-a");
     key(cx, "cmd-.");
-    wait_for!(|app: &Workbench, _: &App| choosing(app, "Quick Fix"));
+    wait_for!(|app: &Workbench, _: &App| app.action_list.is_about("Quick Fix"));
     draw(cx, "snippet-quick-fix");
     view.read_with(cx, |app, _| {
-        let titles: Vec<_> = rows(app).into_iter().map(|row| row.0).collect();
+        let titles = app.action_list.titles();
         assert_eq!(titles[..2], ["Log", "Only if"]);
         assert_eq!(titles[4..], ["More..."]);
     });
@@ -265,13 +265,17 @@ pub(super) async fn exercise(
     fs::write(&more, format!("{{ {list} }}")).unwrap();
     key(cx, "cmd-a");
     key(cx, "cmd-.");
-    wait_for!(|app: &Workbench, _: &App| choosing(app, "Quick Fix"));
+    wait_for!(|app: &Workbench, _: &App| app.action_list.is_about("Quick Fix"));
     draw(cx, "snippet-more");
     view.read_with(cx, |app, _| {
-        let titles: Vec<_> = rows(app).into_iter().map(|row| row.0).collect();
+        let titles = app.action_list.titles();
         assert_eq!(titles, ["Log", "Only if", "a", "b", "More..."]);
     });
-    typed(cx, "more");
+    for letter in ["m", "o", "r", "e"] {
+        key(cx, letter);
+        draw(cx, "");
+    }
+    draw(cx, "snippet-more-found");
     key(cx, "enter");
     wait_for!(|app: &Workbench, _: &App| choosing(app, "Surround with Snippet"));
     view.read_with(cx, |app, _| assert!(rows(app).len() > 5));
@@ -297,8 +301,10 @@ pub(super) async fn exercise(
     key(cx, "backspace");
     wait_for!(|app: &Workbench, cx: &App| text(app, cx).is_empty());
     key(cx, "cmd-.");
-    wait_for!(|app: &Workbench, _: &App| choosing(app, "Quick Fix"));
-    view.read_with(cx, |app, _| assert_eq!(rows(app)[0].0, "Start with: Page"));
+    wait_for!(|app: &Workbench, _: &App| app.action_list.is_about("Quick Fix"));
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.action_list.titles()[0], "Start with: Page")
+    });
     key(cx, "enter");
     wait_for!(|app: &Workbench, cx: &App| text(app, cx) == "<h1>Title</h1>\n");
     println!(

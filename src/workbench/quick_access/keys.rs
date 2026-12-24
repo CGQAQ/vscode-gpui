@@ -34,7 +34,6 @@ pub(in crate::workbench) fn keys(
 }
 
 const PREVIEW_NAME: &str = "acceptRenameInputWithPreview";
-const PREVIEW_ACTION: &str = "previewSelectedCodeAction";
 
 /// In a list that is held open by a modifier key these go to the next row.
 const NEXT_GROUP: &str = "quickInput.nextSeparatorWithQuickAccessFallback";
@@ -86,7 +85,7 @@ pub(in crate::workbench) const CENTER: &str = "workbench.action.alignQuickInputC
 /// Commands that mean nothing without an open list.
 pub(in crate::workbench) fn list_only(id: &str) -> bool {
     let Some(name) = id.strip_prefix("workbench.action.") else {
-        return id.starts_with("quickInput.") || id == PREVIEW_NAME || id == PREVIEW_ACTION;
+        return id.starts_with("quickInput.") || id == PREVIEW_NAME;
     };
     id.starts_with(NAVIGATE)
         || matches!(
@@ -248,14 +247,13 @@ impl Workbench {
             "quickInput.first" => self.select_near(0, false, cx),
             "quickInput.last" => self.select_near(last, true, cx),
             "quickInput.accept" => self.choose_with(self.selected, how, w, cx),
-            PREVIEW_NAME | PREVIEW_ACTION => {
+            PREVIEW_NAME => {
                 let input = self.picker.as_ref().and_then(Picker::input);
                 if !input.is_some_and(|input| input.options.preview) {
                     return false;
                 }
                 let how = How {
-                    keep: id == PREVIEW_ACTION,
-                    preview: id == PREVIEW_NAME,
+                    preview: true,
                     ..how
                 };
                 self.choose_with(self.selected, how, w, cx);

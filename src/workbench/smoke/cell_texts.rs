@@ -158,8 +158,9 @@ pub(super) async fn exercise(
     place(cx, 1, 2, 1);
     run(cx, code_actions::FIX);
     wait_for!(|app: &Workbench, _: &App| {
-        app.picker.is_some() || text(app, 1).contains("\ngood  word\n")
+        app.action_list.open.is_some() || text(app, 1).contains("\ngood  word\n")
     });
+    draw(cx, "cells-fixes");
     if view.read_with(cx, |app, _| !text(app, 1).contains("\ngood  word\n")) {
         key(cx, "enter");
     }

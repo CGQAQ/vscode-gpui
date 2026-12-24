@@ -73,9 +73,9 @@ test('rename preselects the symbol, stages a single atomic edit, never writes fi
 test('resolves actions lazily and executes the associated command after edits', async t => {
   const { h, ask, document } = await fixture(t);
   ask('codeAction', { anchor: { line: 0, character: 3 } });
-  const prompt = await h.next('pick');
+  const prompt = await h.next('codeActionList');
   assert.equal(prompt.items[0].label, 'Replace abc');
-  h.result(prompt, 0);
+  h.result(prompt, { index: 0 });
   const edit = await h.next('edit');
   assert.equal(edit.text, 'fix\n');
   h.send({ ...document, version: 5, text: edit.text });

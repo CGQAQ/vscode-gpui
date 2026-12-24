@@ -244,7 +244,8 @@ impl Contributions {
                     cx.stop_propagation();
                     return;
                 }
-                if wb.accessible_key(&event.keystroke, window, cx)
+                if wb.action_list_key(&event.keystroke, window, cx)
+                    || wb.accessible_key(&event.keystroke, window, cx)
                     || wb.hover_key(&event.keystroke, window, cx)
                     || wb.color_key(&event.keystroke, window, cx)
                 {
@@ -1171,6 +1172,20 @@ impl Workbench {
             (!self.takes_key(id, &key, window, cx)).then_some(key)
         })?;
         Some(key_label(&[KeybindingKeystroke::from_keystroke(key)], os))
+    }
+
+    /// Shortcuts that run one of these commands with arguments. A later one
+    /// counts more.
+    pub(super) fn keys_with_args(&self, ids: &[&str]) -> Vec<(String, Value, String)> {
+        let own = self.contributions.user.shortcuts();
+        let all = self.contributions.shortcuts.iter().chain(own);
+        all.filter(|shortcut| ids.contains(&shortcut.binding.id.as_str()))
+            .map(|shortcut| {
+                let Binding { id, args, .. } = &shortcut.binding;
+                let args = args.clone().unwrap_or_default();
+                (id.clone(), args, shortcut.label.clone())
+            })
+            .collect()
     }
 
     fn extension_key(

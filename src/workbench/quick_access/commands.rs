@@ -207,6 +207,7 @@ impl Workbench {
             || !self.snippets_available(id)
             || id.starts_with("workbench.statusBar.")
             || keys::list_only(id)
+            || action_list::handles(id)
             || completions::keys::list_only(id)
             || self.terminal_command_hidden(id, cx)
             || !self.developer.offers(id)
