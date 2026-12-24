@@ -8,18 +8,27 @@ use crate::webview::{
 use anyhow::{Context as _, Result, ensure};
 use gpui::{App, FutureExt};
 use host::BrowserAction;
-use std::{collections::BTreeSet, rc::Rc, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+    sync::Arc,
+};
 
 mod address;
 mod bar;
 mod commands;
 mod failures;
+mod finder;
 pub(super) mod list;
 mod menu;
 #[cfg(feature = "smoke")]
 mod probe;
+mod refresh;
+mod rights;
+mod storage;
 mod store;
 mod suggest;
+mod zoom;
 
 pub(super) use commands::*;
 pub(crate) use commands::{keys, open_key};
@@ -38,9 +47,16 @@ pub(super) struct State {
     saving: Option<Task<()>>,
     /// Writes the last changes when the window closes.
     quit: Option<gpui::Subscription>,
-    trust: Rc<Trust>,
+    /// By their key, without those of private tabs.
+    storages: BTreeMap<String, Rc<storage::Shared>>,
+    clearing: Option<Task<()>>,
     /// The menu that was opened last in a page.
     menu: Option<(String, Vec<menu::Act>)>,
+    /// The questions of pages in a workflow, and the button for them.
+    #[cfg(feature = "smoke")]
+    asked: Vec<String>,
+    #[cfg(feature = "smoke")]
+    answer: usize,
 }
 
 pub(super) struct Page {
@@ -52,6 +68,15 @@ pub(super) struct Page {
     pub address: Entity<InputState>,
     /// The tab belongs to a file and shows nothing else.
     pub file: Option<PathBuf>,
+    shared: Rc<storage::Shared>,
+    /// A step of `zoom::FACTORS`.
+    zoom: usize,
+    /// Whether the size that was just chosen is at least the usual one.
+    zoomed: Option<(bool, Task<()>)>,
+    finder: Option<finder::Finder>,
+    questions: rights::Questions,
+    /// Whether the page follows its file, if not as the setting says.
+    refreshes: Option<bool>,
     icon: Option<Arc<gpui::Image>>,
     png: Option<Vec<u8>>,
     /// The address that loads.
@@ -74,6 +99,7 @@ pub(super) struct Page {
     approved: BTreeSet<String>,
     loads: u64,
     _events: Task<()>,
+    _file: Option<Task<()>>,
     _location: Option<Task<()>>,
     _focus: gpui::Subscription,
     _input: gpui::Subscription,
@@ -196,6 +222,7 @@ impl Page {
         match phase {
             Phase::Loading(url) => {
                 self.uncover();
+                self.questions.forget();
                 self.notice = false;
                 self.loading = Some(url);
             }
@@ -327,8 +354,20 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Value> {
+        self.open_browser_with(url, None, placement, w, cx)
+    }
+
+    /// The same, with the storage of another tab.
+    fn open_browser_with(
+        &mut self,
+        url: &str,
+        shared: Option<Rc<storage::Shared>>,
+        placement: host::Placement,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<Value> {
         let url = browser_url(url)?;
-        self.start_browser(url, None, placement, w, cx)
+        self.start_browser(url, None, shared, placement, w, cx)
     }
 
     /// The page can use other files of the folders that the user trusts.
@@ -346,13 +385,14 @@ impl Workbench {
         };
         let files = Files::new(path, &roots)?;
         let url = files.url().to_owned();
-        self.start_browser(url, Some((path.to_owned(), files)), placement, w, cx)
+        self.start_browser(url, Some((path.to_owned(), files)), None, placement, w, cx)
     }
 
     fn start_browser(
         &mut self,
         url: String,
         file: Option<(PathBuf, Files)>,
+        shared: Option<Rc<storage::Shared>>,
         placement: host::Placement,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -367,8 +407,14 @@ impl Workbench {
         });
         let id = format!("browser:{}", address.entity_id().as_u64());
         let (reporter, woken) = Reporter::new();
-        let trust = self.browsers.trust.clone();
-        let browser = Browser::new(&url, files, trust, &reporter, w, cx)?;
+        self.forget_private();
+        let shared = match shared {
+            Some(shared) => shared,
+            None => self.new_storage(cx)?,
+        };
+        let trust = shared.trust.clone();
+        let browser = Browser::new(&url, files, &shared.place, trust, &reporter, w, cx)?;
+        let _file = (file.clone()).map(|path| Self::follow_file(id.clone(), path, cx));
         // WKWebView does not say that a script changed the address.
         let _location = cfg!(target_os = "macos").then(|| {
             let executor = cx.background_executor().clone();
@@ -434,6 +480,12 @@ impl Workbench {
             browser,
             address,
             file,
+            shared,
+            zoom: 7,
+            zoomed: None,
+            finder: None,
+            questions: Default::default(),
+            refreshes: None,
             icon: None,
             png: None,
             loading: (url != BLANK).then(|| url.clone()),
@@ -451,6 +503,7 @@ impl Workbench {
             _focus,
             _input,
             _events,
+            _file,
             _location,
         });
         page.set_address(w, cx);
@@ -465,9 +518,11 @@ impl Workbench {
             return;
         };
         page.loads += news.loads;
+        let mut changed = news.hits.is_some_and(|hits| page.set_hits(hits, w, cx));
+        let searches = news.loads > 0 && page.shown_finder().is_some();
         let inspected = news.loads > 0 && !page.approved.is_empty();
         let was = page.url.clone();
-        let mut changed = page.progress(news.phase);
+        changed |= page.progress(news.phase);
         if let Some(icon) = news.icon {
             page.set_icon(icon);
             changed = true;
@@ -481,6 +536,9 @@ impl Workbench {
             self.note_visit(id, cx);
         } else if named || changed {
             self.describe_visit(id, cx);
+        }
+        if searches {
+            self.search_loaded(id, w, cx);
         }
         if changed {
             self.title(w);
@@ -503,6 +561,13 @@ impl Workbench {
                 return;
             }
             Ask::Menu(menu) => return self.show_page_menu(id, menu, w, cx),
+            Ask::Permission(request) => {
+                return self.ask_for_page(id, rights::Question::Right(request), w, cx);
+            }
+            Ask::Download(file) => {
+                return self.ask_for_page(id, rights::Question::Download(file), w, cx);
+            }
+            Ask::Downloaded { path, complete } => return self.downloaded(&path, complete, cx),
             Ask::Open { url, behind } => self.open_beside_page(ix, &url, behind, w, cx),
             Ask::Follow(url) => self.open_beside_page(ix, &url, false, w, cx),
         };
@@ -521,7 +586,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<()> {
-        let from_file = matches!(&self.tabs[ix], Tab::Browser(page) if page.file.is_some());
+        let (from_file, shared) = match &self.tabs[ix] {
+            Tab::Browser(page) => (page.file.is_some(), Some(page.shared.clone())),
+            _ => (false, None),
+        };
         let group = self.groups.group_of(ix);
         let placement = host::Placement {
             column: group.map(|group| group as i32),
@@ -533,7 +601,7 @@ impl Workbench {
         // Only a file leads to other files.
         match crate::webview::file_path(url).filter(|_| from_file) {
             Some(path) => self.open_browser_file(&path, placement, w, cx)?,
-            None => self.open_browser(url, placement, w, cx)?,
+            None => self.open_browser_with(url, shared, placement, w, cx)?,
         };
         Ok(())
     }
@@ -593,6 +661,9 @@ impl Workbench {
     fn load_browser_store(&mut self, cx: &mut Context<Self>) {
         if let Some(dir) = store::dir() {
             self.browsers.store.refresh(&dir);
+        }
+        for shared in self.browsers.storages.values() {
+            self.renew_trust(shared);
         }
         if self.browsers.quit.is_none() {
             self.browsers.quit = Some(cx.on_app_quit(|app, _| {
@@ -718,13 +789,14 @@ impl Workbench {
         if most == 0 || visit.url != page.url || page.loading.is_some() {
             return;
         }
+        let scope = page.shared.key.clone();
         let icon = page.png.as_ref();
-        let icon = icon.and_then(|png| self.browsers.store.keep_icon(png));
+        let icon = icon.and_then(|png| self.browsers.store.keep_icon(&scope, png));
         let title = match page.title == host_label(&page.url) {
             true => String::new(),
             false => page.title.clone(),
         };
-        let known = self.browsers.store.visits(store::GLOBAL).iter();
+        let known = self.browsers.store.visits(&scope).iter();
         let known = known.rev().find(|old| old.id == visit.id);
         visit.title = title;
         visit.icon = icon;
@@ -732,7 +804,7 @@ impl Workbench {
             return;
         }
         let edit = store::Edit::Visit {
-            scope: store::GLOBAL.to_owned(),
+            scope,
             visit: visit.clone(),
             most,
         };

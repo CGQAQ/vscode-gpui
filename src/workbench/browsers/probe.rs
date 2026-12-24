@@ -15,9 +15,41 @@ impl Page {
     pub fn failed(&self) -> Option<&str> {
         self.failure.as_ref().map(|failure| &*failure.code)
     }
+
+    /// The size of the page.
+    pub fn size(&self) -> String {
+        zoom::percent(self.zoom)
+    }
+
+    pub fn find_field(&self) -> Option<Entity<InputState>> {
+        self.shown_finder().map(|finder| finder.query.clone())
+    }
+
+    /// The marked match and how many there are, if the find widget is open.
+    pub fn found(&self) -> Option<(usize, usize)> {
+        self.shown_finder().map(finder::Finder::found)
+    }
 }
 
 impl Workbench {
+    /// Press this button at the next questions of pages.
+    pub(in crate::workbench) fn answer_pages(&mut self, button: usize) {
+        self.browsers.answer = button;
+    }
+
+    pub(in crate::workbench) fn asked_pages(&self) -> usize {
+        self.browsers.asked.len()
+    }
+
+    /// What pages asked since the last time.
+    pub(in crate::workbench) fn page_questions(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.browsers.asked)
+    }
+
+    pub(in crate::workbench) fn clears_storage(&self) -> bool {
+        self.browsers.clearing.is_some()
+    }
+
     /// How many entries the last menu of a page has.
     pub(in crate::workbench) fn page_menu_size(&self) -> Option<usize> {
         self.browsers.menu.as_ref().map(|(_, acts)| acts.len())

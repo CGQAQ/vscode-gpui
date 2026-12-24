@@ -20,6 +20,22 @@ pub(in crate::workbench) const SETTINGS: &str = "workbench.action.browser.openSe
 pub(in crate::workbench) const DUPLICATE: &str = "workbench.action.browser.duplicateTab";
 pub(in crate::workbench) const CLOSE_ALL: &str = "workbench.action.browser.closeAll";
 pub(in crate::workbench) const CLOSE_GROUP: &str = "workbench.action.browser.closeAllInGroup";
+pub(in crate::workbench) const ZOOM_IN: &str = "workbench.action.browser.zoomIn";
+pub(in crate::workbench) const ZOOM_OUT: &str = "workbench.action.browser.zoomOut";
+pub(in crate::workbench) const ZOOM_RESET: &str = "workbench.action.browser.resetZoom";
+pub(in crate::workbench) const FIND: &str = "workbench.action.browser.showFind";
+pub(in crate::workbench) const FIND_CLOSE: &str = "workbench.action.browser.hideFind";
+pub(in crate::workbench) const FIND_NEXT: &str = "workbench.action.browser.findNext";
+pub(in crate::workbench) const FIND_PREVIOUS: &str = "workbench.action.browser.findPrevious";
+pub(in crate::workbench) const TOOLS: &str = "workbench.action.browser.toggleDevTools";
+pub(in crate::workbench) const RIGHTS: &str = "workbench.action.browser.managePermissions";
+pub(in crate::workbench) const CLEAR_GLOBAL: &str = "workbench.action.browser.clearGlobalStorage";
+pub(in crate::workbench) const CLEAR_WORKSPACE: &str =
+    "workbench.action.browser.clearWorkspaceStorage";
+pub(in crate::workbench) const CLEAR_PRIVATE: &str =
+    "workbench.action.browser.clearEphemeralStorage";
+/// Only the menu of the bar has this.
+pub(in crate::workbench) const FOLLOW: &str = "workbench.browser.toggleAutoReload";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     matches!(
@@ -41,6 +57,19 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
             | DUPLICATE
             | CLOSE_ALL
             | CLOSE_GROUP
+            | ZOOM_IN
+            | ZOOM_OUT
+            | ZOOM_RESET
+            | FIND
+            | FIND_CLOSE
+            | FIND_NEXT
+            | FIND_PREVIOUS
+            | TOOLS
+            | RIGHTS
+            | CLEAR_GLOBAL
+            | CLEAR_WORKSPACE
+            | CLEAR_PRIVATE
+            | FOLLOW
     )
 }
 
@@ -48,6 +77,8 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 pub fn keys(os: gpui::OperatingSystem) -> Vec<(&'static str, String, &'static str)> {
     const PAGE: &str = "IntegratedBrowser";
     const ALL: &str = "IntegratedBrowser || (IntegratedBrowser > Input)";
+    const FOUND: &str = "BrowserFound || (BrowserFound > Input)";
+    const FINDER: &str = "BrowserFind > Input";
     let is_mac = os == gpui::OperatingSystem::Mac;
     let more: &[_] = match is_mac {
         true => &[
@@ -55,18 +86,30 @@ pub fn keys(os: gpui::OperatingSystem) -> Vec<(&'static str, String, &'static st
             (BACK, "cmd-left", PAGE),
             (FORWARD, "cmd-right", PAGE),
             (HISTORY, "cmd-y", ALL),
+            (FIND_NEXT, "cmd-g", FOUND),
+            (FIND_PREVIOUS, "cmd-shift-g", FOUND),
         ],
         false => &[
             (RELOAD, "f5", ALL),
             (HARD_RELOAD, "ctrl-f5", ALL),
             (HISTORY, "ctrl-h", ALL),
+            (FIND_NEXT, "f3", FOUND),
+            (FIND_PREVIOUS, "shift-f3", FOUND),
         ],
     };
+    let both = [
+        (ZOOM_IN, "cmd-shift-=", ALL),
+        (ZOOM_OUT, "cmd-shift--", ALL),
+        (FIND_NEXT, "enter", FINDER),
+        (FIND_PREVIOUS, "shift-enter", FINDER),
+        (FIND_CLOSE, "escape", "BrowserFound"),
+        (FIND_CLOSE, "escape", FINDER),
+    ];
     let listed = COMMANDS
         .iter()
         .filter(|(id, _, key)| id.starts_with("workbench.action.browser.") && !key.is_empty());
     let listed = listed.map(|&(id, _, key)| (id, key, ALL));
-    let keys = listed.chain(more.iter().copied());
+    let keys = listed.chain(more.iter().copied()).chain(both);
     keys.map(|(id, key, context)| {
         let key = match is_mac {
             true => key.to_owned(),
@@ -86,7 +129,7 @@ pub fn open_key(os: gpui::OperatingSystem) -> (&'static str, &'static str) {
 }
 
 impl Workbench {
-    fn shown_browser(&self) -> Option<&Page> {
+    pub(super) fn shown_browser(&self) -> Option<&Page> {
         match self.tabs.get(self.active)? {
             Tab::Browser(page) => Some(page),
             _ => None,
@@ -129,9 +172,14 @@ impl Workbench {
             BACK => page.is_some_and(|page| page.ways.0 || page.failure.is_some()),
             FORWARD => page.is_some_and(|page| page.ways.1),
             STOP => page.is_some_and(|page| page.loading.is_some()),
-            FAVORITE | OUTSIDE => page.is_some_and(|page| page.url != BLANK),
+            FAVORITE | OUTSIDE | RIGHTS => page.is_some_and(|page| page.url != BLANK),
+            ZOOM_IN | ZOOM_OUT | ZOOM_RESET | FIND | TOOLS => {
+                page.is_some_and(|page| page.url != BLANK && page.failure.is_none())
+            }
+            CLEAR_GLOBAL | CLEAR_WORKSPACE => true,
+            CLEAR_PRIVATE => page.is_some_and(|page| page.shared.kind == storage::Kind::Ephemeral),
             // The palette of VS Code leaves them out too.
-            OPEN_OR_LIST | SETTINGS | DUPLICATE => false,
+            OPEN_OR_LIST | SETTINGS | DUPLICATE | FIND_CLOSE | FIND_NEXT | FIND_PREVIOUS => false,
             _ => page.is_some(),
         }
     }
@@ -154,8 +202,22 @@ impl Workbench {
             ("browserCanGoBack", page.is_some_and(|page| page.ways.0)),
             ("browserCanGoForward", page.is_some_and(|page| page.ways.1)),
             ("browserUrlIsFavorited", favorite),
+            (
+                "browserCanZoomIn",
+                page.is_none_or(|page| page.next_zoom(true).is_some()),
+            ),
+            (
+                "browserCanZoomOut",
+                page.is_none_or(|page| page.next_zoom(false).is_some()),
+            ),
         ]
         .into_iter()
+    }
+
+    /// The kind of storage that the browser tab in the editor has.
+    pub(in crate::workbench) fn browser_storage(&self) -> &'static str {
+        self.shown_browser()
+            .map_or("", |page| page.shared.kind.name())
     }
 
     /// Where the settings want a new browser tab.
@@ -238,6 +300,7 @@ impl Workbench {
             return Ok(());
         };
         let (url, file) = (page.url.clone(), page.file.clone());
+        let shared = Some(page.shared.clone());
         let source = self.active;
         let group = self.groups.group_of(source);
         let slot = group.and_then(|group| {
@@ -251,7 +314,7 @@ impl Workbench {
         };
         match file {
             Some(path) => self.open_browser_file(&path, placement, w, cx)?,
-            None => self.open_browser(&url, placement, w, cx)?,
+            None => self.open_browser_with(&url, shared, placement, w, cx)?,
         };
         if let (Some(group), Some(slot)) = (group, slot) {
             self.groups.insert_at(self.active, group, slot + 1);
@@ -319,6 +382,9 @@ impl Workbench {
             CLOSE_ALL => self.close_browsers(None, w, cx),
             CLOSE_GROUP => self.close_browsers(self.groups.group_of(self.active), w, cx),
             SETTINGS => self.show_settings(Some("@id:workbench.browser.*"), w, cx),
+            CLEAR_GLOBAL => self.clear_storage(storage::Kind::Global, w, cx),
+            CLEAR_WORKSPACE => self.clear_storage(storage::Kind::Workspace, w, cx),
+            CLEAR_PRIVATE => self.clear_storage(storage::Kind::Ephemeral, w, cx),
             _ => {}
         }
         let Some(page) = self.shown_browser() else {
@@ -338,6 +404,20 @@ impl Workbench {
                 self.set_favorite(&url, on, cx);
             }
             HISTORY => self.list_history(w, cx),
+            RIGHTS => self.list_rights(w, cx),
+            FIND => self.show_page_finder(w, cx),
+            FIND_CLOSE => self.hide_page_finder(w, cx),
+            FIND_NEXT | FIND_PREVIOUS => self.step_page_finder(id == FIND_PREVIOUS, w, cx),
+            ZOOM_IN | ZOOM_OUT | ZOOM_RESET if page.url != BLANK && page.failure.is_none() => {
+                let page = page.id.clone();
+                let larger = (id != ZOOM_RESET).then_some(id == ZOOM_IN);
+                self.zoom_page(&page, larger, w, cx);
+            }
+            TOOLS if page.url != BLANK && page.failure.is_none() => page.browser.show_devtools()?,
+            FOLLOW => {
+                let page = page.id.clone();
+                self.toggle_refresh(&page, cx);
+            }
             OUTSIDE if page.url != BLANK => {
                 let url = page.url.clone();
                 self.visit(&url, sites::From::Elsewhere, w, cx).detach();

@@ -21,6 +21,11 @@ While you type, a list offers pages from the history, your favorites and, in an 
 | Ctrl+Shift+A | Cmd+Shift+A | List the browser tabs |
 | Ctrl+D | Cmd+D | Add the page to the favorites, or remove it |
 | Ctrl+H | Cmd+Y | Show the history |
+| Ctrl+F | Cmd+F | Find in the page |
+| F3, Shift+F3 | Cmd+G, Cmd+Shift+G | Go to the next or previous match |
+| Ctrl+=, Ctrl+- | Cmd+=, Cmd+- | Make the page larger or smaller |
+| Ctrl+0 on the number pad | Cmd+0 | Go back to the usual size |
+| F12 | F12 | Open the developer tools (Windows only) |
 
 While a page loads, the reload button stops it. A click on that button with Alt loads everything again. The other commands are in the menu at the end of the bar and in the palette under **Browser**.
 
@@ -34,17 +39,55 @@ Right-click a page for its menu: open or copy links and pictures, and cut, copy 
 
 Browser tabs do not come back after a restart.
 
+## Size
+
+A page has the zoom of the window. To use another size for all pages, set `workbench.browser.pageZoom`. If you zoom a page, all pages of its site get this size, and they keep it.
+
+## Find in a page
+
+Press Ctrl+F (Cmd+F on macOS) and type. On Windows the number of matches stands beside the field. Enter goes to the next one and Shift+Enter to the previous one. The button in the field is for capital letters. Escape closes the search.
+
 ## Files
 
 Right-click an HTML file in Explorer or on its tab and choose **Open in Integrated Browser**, or click the globe above the editor. The page can use the other files of your workspace. It can't read files outside of it. The folder has to be [trusted](extensions.md).
 
 The address of such a tab can't be changed. Its links open in tabs of their own.
 
+When a program changes the file, the page loads again. The reload button then has two arrows. Turn this off for a tab with **Refresh Automatically** in the menu at the end of the bar, or for all with `workbench.browser.autoReloadOnFileChange`.
+
 This works on Windows only.
+
+## Cookies and other data
+
+Sites can store data such as cookies. `workbench.browser.dataStorage` says where:
+
+| Value | Where |
+| --- | --- |
+| `default`, `global` | In one place for all folders |
+| `workspace` | In a place of its own for each folder |
+| `ephemeral` | Nowhere. When the tab closes, everything is gone |
+
+The setting is for new tabs. A tab that opens from a page shares the data of this page. In a folder that you don't [trust](extensions.md), tabs are always `ephemeral`.
+
+The history, permissions and accepted certificates belong to the data too. **Clear Storage** in the menu at the end of the bar removes all of it. The palette has a command for each place.
+
+On macOS sites always lose their data when the tab closes.
+
+## Permissions
+
+A page has to ask before it uses your location, camera, microphone or clipboard, or shows notifications. **Allow** and **Block** count for the whole site from then on. **Cancel** says no until you load the page again.
+
+**Browser: Site Permissions** lists what the site of the page may do. Use the buttons of a row to allow or block something, or to go back to the question. Then choose **Save Changes** or press Enter.
+
+Pages can't use devices such as USB, serial ports or Bluetooth.
+
+## Downloads
+
+When a page wants to save a file, Code GPUI asks you first, with the name, size and site. Then you choose the place. A message tells you when the file is there.
 
 ## History and favorites
 
-The history has the pages and files that you opened in browser tabs, for all folders together. Favorites belong to the folder that is open. Both are in the file `browser.json` in the data folder of Code GPUI, and nothing of them leaves your computer.
+The history has the pages and files that you opened in browser tabs. Each [place for data](#cookies-and-other-data) has its own, so that of `ephemeral` tabs goes away with them. Favorites belong to the folder that is open. Both are in the file `browser.json` in the data folder of Code GPUI, and nothing of them leaves your computer.
 
 **Browser: History** lists the pages by day. Its buttons remove a page, a day or everything.
 
@@ -52,7 +95,7 @@ The history has the pages and files that you opened in browser tabs, for all fol
 
 If a page can't be loaded, the tab shows the reason and its code, such as `ERR_CONNECTION_REFUSED (-102)`.
 
-If the certificate of a site is not valid, the page stays closed. The tab shows the certificate. **Proceed anyway (unsafe)** accepts it for this site for a week, or until you close the window. The address bar then says **Not Secure**. Click that and choose **Revoke and Close** to take it back. This works on Windows only.
+If the certificate of a site is not valid, the page stays closed. The tab shows the certificate. **Proceed anyway (unsafe)** accepts it for this site for a week. The address bar then says **Not Secure**. Click that and choose **Revoke and Close** to take it back. This works on Windows only.
 
 ## Settings
 
@@ -62,10 +105,13 @@ If the certificate of a site is not valid, the page stays closed. The tab shows 
 | `workbench.browser.searchEngine` | `bing`, `google`, `yahoo`, `duckduckgo` or `none` |
 | `workbench.browser.newTabPlacement` | `sideGroup` opens browser tabs in a group to the side. The group is locked, so files open elsewhere. |
 | `workbench.browser.showInTitleBar` | Show the globe in the title bar: `true`, `false`, or `whenOpen` while a browser tab is open |
+| `workbench.browser.pageZoom` | `Match Window`, or a size from `25%` to `500%` |
+| `workbench.browser.dataStorage` | Where sites [store data](#cookies-and-other-data): `default`, `global`, `workspace` or `ephemeral` |
+| `workbench.browser.autoReloadOnFileChange` | Load the page of a file again when the file changes |
 | `workbench.browser.maxHistoryEntries` | How many pages the history keeps, up to 10,000. With `0` it keeps none. |
 
 VS Code can also open browser tabs in a window of their own. That is not available.
 
 ## What a page can't do
 
-A page has no access to the editor, to extensions or to files. It can't open windows without a click, and it can't download files. The [guide to pages in tabs](built-in-extensions.md#pages-in-a-tab) shows how to choose what opens an address.
+A page has no access to the editor, to extensions or to files. It can't open windows without a click, and it can't save files without a question. The [guide to pages in tabs](built-in-extensions.md#pages-in-a-tab) shows how to choose what opens an address.

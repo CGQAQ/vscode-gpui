@@ -628,6 +628,38 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (browsers::OUTSIDE, "Browser: Open in External Browser", ""),
     (browsers::SETTINGS, "Browser: Browser Settings", ""),
     (browsers::DUPLICATE, "Browser: Duplicate Tab", ""),
+    (browsers::ZOOM_IN, "Browser: Zoom In", "cmd-="),
+    (browsers::ZOOM_OUT, "Browser: Zoom Out", "cmd--"),
+    (
+        browsers::ZOOM_RESET,
+        "Browser: Reset Zoom",
+        if cfg!(target_os = "macos") {
+            "cmd-0"
+        } else {
+            "ctrl-numpad0"
+        },
+    ),
+    (browsers::FIND, "Browser: Find in Page", "cmd-f"),
+    (browsers::FIND_CLOSE, "Browser: Close Find Widget", ""),
+    (browsers::FIND_NEXT, "Browser: Find Next", ""),
+    (browsers::FIND_PREVIOUS, "Browser: Find Previous", ""),
+    (browsers::TOOLS, "Browser: Developer Tools", "f12"),
+    (browsers::RIGHTS, "Browser: Site Permissions", ""),
+    (
+        browsers::CLEAR_GLOBAL,
+        "Browser: Clear Storage (Global)",
+        "",
+    ),
+    (
+        browsers::CLEAR_WORKSPACE,
+        "Browser: Clear Storage (Workspace)",
+        "",
+    ),
+    (
+        browsers::CLEAR_PRIVATE,
+        "Browser: Clear Storage (Ephemeral)",
+        "",
+    ),
     (browsers::CLOSE_ALL, "Browser: Close All Browser Tabs", ""),
     (
         browsers::CLOSE_GROUP,

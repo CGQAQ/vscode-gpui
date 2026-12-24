@@ -50,7 +50,7 @@ impl Workbench {
         self.row_icon(&picture, tint)
     }
 
-    fn bar_button(
+    pub(super) fn bar_button(
         &self,
         page: &Page,
         command: &'static str,
@@ -77,6 +77,30 @@ impl Workbench {
         }))
     }
 
+    /// The size that was just chosen.
+    fn zoom_pill(&self, page: &Page, cx: &gpui::App) -> Option<Div> {
+        let (larger, _) = page.zoomed.as_ref()?;
+        let colors = theme::palette(cx);
+        let picture = match larger {
+            true => ("zoom-in", '\u{eb81}'),
+            false => ("zoom-out", '\u{eb82}'),
+        };
+        Some(
+            row()
+                .flex_shrink_0()
+                .gap(px(4.))
+                .px(px(7.))
+                .h(px(22.))
+                .rounded(px(11.))
+                .bg(rgb(colors.input))
+                .border_1()
+                .border_color(rgb(colors.input_border))
+                .text_size(px(12.))
+                .child(self.drawn(picture, 14., colors.text))
+                .child(zoom::percent(page.zoom)),
+        )
+    }
+
     /// The commands that have no button of their own.
     fn show_bar_menu(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         let Some(ix) = self.browser_index(id) else {
@@ -89,20 +113,39 @@ impl Workbench {
             return;
         };
         let has_url = page.url != BLANK;
+        let shown = has_url && page.failure.is_none();
+        let can_zoom = |larger| shown && page.next_zoom(larger).is_some();
+        let (larger, smaller) = (can_zoom(true), can_zoom(false));
+        let clear = match page.shared.kind {
+            storage::Kind::Global => ("Clear Storage (Global)", CLEAR_GLOBAL),
+            storage::Kind::Workspace => ("Clear Storage (Workspace)", CLEAR_WORKSPACE),
+            storage::Kind::Ephemeral => ("Clear Storage (Ephemeral)", CLEAR_PRIVATE),
+        };
+        let follows = page.file.is_some().then(|| self.refreshes(page));
         let star = match self.is_favorite(&page.url) {
             true => "Remove from Favorites",
             false => "Add to Favorites",
         };
         let run = |id: &'static str| Box::new(Cmd(id));
-        NativeMenu::new()
+        let mut menu = NativeMenu::new()
             .menu("New Tab", run(NEW))
             .menu("Quick Open Browser Tab...", run(LIST))
             .separator()
-            .menu("Hard Reload", run(HARD_RELOAD))
-            .menu_with_disabled("Open in External Browser", !has_url, run(OUTSIDE))
+            .menu("Hard Reload", run(HARD_RELOAD));
+        if let Some(on) = follows {
+            menu = menu.menu_with_check("Refresh Automatically", on, run(FOLLOW));
+        }
+        menu.menu_with_disabled("Open in External Browser", !has_url, run(OUTSIDE))
+            .separator()
+            .menu_with_disabled("Find in Page", !shown, run(FIND))
+            .menu_with_disabled("Zoom In", !larger, run(ZOOM_IN))
+            .menu_with_disabled("Zoom Out", !smaller, run(ZOOM_OUT))
+            .menu_with_disabled("Reset Zoom", !shown, run(ZOOM_RESET))
             .separator()
             .menu("History", run(HISTORY))
             .menu_with_disabled(star, !has_url, run(FAVORITE))
+            .menu_with_disabled("Site Permissions", !has_url, run(RIGHTS))
+            .menu(clear.0, run(clear.1))
             .separator()
             .menu("Browser Settings", run(SETTINGS))
             .show(w.mouse_position(), w, cx);
@@ -341,19 +384,19 @@ impl Workbench {
         let (back, forward) = page.ways;
         let kept = page.failure.as_ref().is_some_and(|failure| failure.kept);
         let back = back || (kept && page.has_page());
+        let follows = self.refreshes(page);
         let load = match page.loading.is_some() {
             true => self.bar_button(page, STOP, "Stop", ("close", '\u{ea76}'), true, cx),
             false => {
-                let picture = ("refresh", '\u{eb37}');
+                let (picture, title) = match follows {
+                    true => (("sync", '\u{ea77}'), "Reload (Automatic Refresh Enabled)"),
+                    false => (
+                        ("refresh", '\u{eb37}'),
+                        "Reload (Alt+Click for Hard Reload)",
+                    ),
+                };
                 let enabled = page.url != BLANK;
-                self.bar_button(
-                    page,
-                    RELOAD,
-                    "Reload (Alt+Click for Hard Reload)",
-                    picture,
-                    enabled,
-                    cx,
-                )
+                self.bar_button(page, RELOAD, title, picture, enabled, cx)
             }
         };
         let id = page.id.clone();
@@ -382,6 +425,15 @@ impl Workbench {
             ))
             .child(load)
             .child(self.address_field(page, cx))
+            .children(self.zoom_pill(page, cx))
+            .child(self.bar_button(
+                page,
+                TOOLS,
+                "Developer Tools",
+                ("tools", '\u{eb6d}'),
+                page.url != BLANK && page.failure.is_none(),
+                cx,
+            ))
             .child(more);
         // What stands in for a page has its keyboard too.
         let instead = match &page.failure {
@@ -397,9 +449,14 @@ impl Workbench {
                 .into_any_element(),
             None => page.browser.element(),
         };
-        area.key_context("IntegratedBrowser")
-            .on_action(cx.listener(Self::run_page_act))
-            .child(bar)
-            .child(div().flex_1().min_h_0().size_full().child(content))
+        let finder = self.finder_bar(page, cx);
+        area.key_context(match finder {
+            Some(_) => "IntegratedBrowser BrowserFound",
+            None => "IntegratedBrowser",
+        })
+        .on_action(cx.listener(Self::run_page_act))
+        .child(bar)
+        .children(finder)
+        .child(div().flex_1().min_h_0().size_full().child(content))
     }
 }

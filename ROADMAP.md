@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.498.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.499.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1280/1587 (80.7%) | 307 |
+| Commands | 1283/1587 (80.8%) | 304 |
 | Settings | 724/905 (80.0%) | 181 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.499** · [Browser tabs find text and keep the size of a site](docs/browser.md), and ask before a page uses your camera or saves a file.
 - [x] **0.498** · [Start debugging with one click](docs/debugging.md), and see the scripts that a program has loaded.
 - [x] **0.497** · [New files get their language from the text](docs/language-detection.md) that you paste or type.
 - [x] **0.496** · [Extensions can ask to install others](docs/extensions.md), and you decide.

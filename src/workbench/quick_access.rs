@@ -682,10 +682,8 @@ impl Workbench {
         };
         let row = self.quick.rows.get(choice.index).cloned();
         match (button, row) {
-            (Button::Forget | Button::Day, _)
-                if matches!(self.picker, Some(Picker::Browser(_))) =>
-            {
-                self.forget_page(choice.index, button == Button::Day, w, cx);
+            (_, _) if matches!(self.picker, Some(Picker::Browser(_))) => {
+                self.press_page_button(choice.index, button, w, cx);
             }
             (Button::Zero, _) => {
                 self.change_stored(|state| state.zero_offset ^= true, cx);
@@ -960,6 +958,10 @@ pub(super) enum Button {
     Forget,
     /// Forget everything of a day.
     Day,
+    /// Decide about a permission of a site, or take that back.
+    Allow,
+    Block,
+    Reset,
     Keys,
     Panel,
     Zero,

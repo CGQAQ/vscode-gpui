@@ -86,13 +86,19 @@ thread_local! {
 }
 
 pub(super) fn profile(cx: &App) -> Result<(wry::WebContext, async_channel::Sender<()>)> {
+    let (folder, open) = private_folder(cx)?;
+    Ok((wry::WebContext::new(Some(folder)), open))
+}
+
+/// A folder that goes away after the last sender.
+pub(super) fn private_folder(cx: &App) -> Result<(PathBuf, async_channel::Sender<()>)> {
     let directory = PROFILES.with_borrow_mut(|root| -> std::io::Result<_> {
         if root.is_none() {
             *root = Some(tempfile::TempDir::with_prefix("code-gpui-webview-")?);
         }
         tempfile::tempdir_in(root.as_ref().unwrap())
     })?;
-    let context = wry::WebContext::new(Some(directory.path().to_owned()));
+    let folder = directory.path().to_owned();
     let (open, closed) = async_channel::bounded(1);
     let executor = cx.background_executor().clone();
     cx.background_spawn(async move {
@@ -102,7 +108,7 @@ pub(super) fn profile(cx: &App) -> Result<(wry::WebContext, async_channel::Sende
         drop(directory);
     })
     .detach();
-    Ok((context, open))
+    Ok((folder, open))
 }
 
 // GPUI's executor can stop before the last browser exits. Only wait after
@@ -142,6 +148,8 @@ struct Surface {
     navigation: Cell<bool>,
     // Whether the page can be searched, and whether its find widget shows.
     find: Cell<Option<bool>>,
+    /// Browser tabs have a size of their own. Others follow the window.
+    zoom: Cell<Option<f64>>,
     overlays: RefCell<Option<Vec<Bounds<Pixels>>>>,
     mounted: RefCell<Weak<Mounted>>,
 }
@@ -218,7 +226,7 @@ impl Surface {
                 (mount.clone(), mount)
             })
         });
-        let zoom = zoom(window);
+        let zoom = self.zoom.get().unwrap_or_else(|| zoom(window));
         if mounted.zoom.replace(zoom) != zoom {
             browser.zoom(zoom)?;
         }
@@ -323,6 +331,7 @@ impl Child {
             wanted: Cell::new(false),
             navigation: Cell::new(false),
             find: Cell::new(None),
+            zoom: Cell::new(None),
             overlays: RefCell::default(),
             mounted: RefCell::default(),
         });
@@ -454,6 +463,10 @@ impl Child {
         self.surface.navigation.set(true);
     }
 
+    pub fn set_zoom(&self, zoom: f64) {
+        self.surface.zoom.set(Some(zoom));
+    }
+
     pub fn reserve_find(&self, open: bool) {
         self.surface.find.set(Some(open));
     }
@@ -492,8 +505,9 @@ pub(super) fn behind() -> bool {
 }
 
 // Leave text editing, clipboard shortcuts and page input with the browser.
-fn browser_shortcut(key: VIRTUAL_KEY, modifiers: Modifiers) -> Option<Keystroke> {
-    let key = match (modifiers.control, modifiers.alt, modifiers.shift, key) {
+fn browser_shortcut(key: VIRTUAL_KEY, mut modifiers: Modifiers) -> Option<Keystroke> {
+    let held = (modifiers.control, modifiers.alt, modifiers.shift);
+    let key = match (held.0, held.1, held.2, key) {
         (true, false, false, VK_L) => "l",
         (true, false, _, VK_R) => "r",
         (true, false, false, VK_T) => "t",
@@ -502,6 +516,21 @@ fn browser_shortcut(key: VIRTUAL_KEY, modifiers: Modifiers) -> Option<Keystroke>
         (true, false, true, VK_A) => "a",
         (true, true, false, VK_OEM_2) => "/",
         (_, false, false, VK_F5) => "f5",
+        (false, false, _, VK_F3) => "f3",
+        (false, false, false, VK_F12) => "f12",
+        (true, false, false, VK_OEM_PLUS | VK_ADD) => "=",
+        (true, false, false, VK_OEM_MINUS | VK_SUBTRACT) => "-",
+        // GPUI reports a shifted symbol without Shift.
+        (true, false, true, VK_OEM_PLUS) => {
+            modifiers.shift = false;
+            "+"
+        }
+        (true, false, true, VK_OEM_MINUS) => {
+            modifiers.shift = false;
+            "_"
+        }
+        // Only a page can tell this key from the 0 above the letters.
+        (true, false, false, VK_NUMPAD0) => "numpad0",
         (false, true, false, VK_LEFT) => "left",
         (false, true, false, VK_RIGHT) => "right",
         _ => return None,
@@ -613,6 +642,11 @@ mod tests {
             (VK_OEM_2, "ctrl-alt-/"),
             (VK_F5, "f5"),
             (VK_F5, "ctrl-f5"),
+            (VK_F3, "shift-f3"),
+            (VK_F12, "f12"),
+            (VK_ADD, "ctrl-="),
+            (VK_OEM_MINUS, "ctrl--"),
+            (VK_NUMPAD0, "ctrl-numpad0"),
         ] {
             let expected = Keystroke::parse(chord).unwrap();
             assert!(shortcut(key, expected.modifiers, false).is_none());

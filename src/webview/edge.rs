@@ -1,6 +1,7 @@
 //! What WebView2 says about a page beyond what Wry passes on: how a load
 //! ended, bad certificates, icons, menus, and the files a page asks for.
 use super::*;
+use crate::webview::{Download, Request, Right, Verdict, origin};
 use ::windows::{
     Win32::{Foundation::E_POINTER, System::Com::IStream, UI::Shell::SHCreateMemStream},
     core::{BOOL, HSTRING, Interface, PWSTR, w},
@@ -22,6 +23,10 @@ pub(super) const ARGS: &str =
 const MOST_ICON_BYTES: usize = 256 * 1024;
 
 type Reply = ::windows::core::Result<()>;
+
+#[path = "edge/asks.rs"]
+mod asks;
+pub(in crate::webview) use asks::{clear, set_right};
 
 /// Ask WebView2 itself. Only our own fixed calls use this.
 pub(super) async fn ask(view: &ICoreWebView2, method: &str, params: Value) -> Result<Value> {
@@ -234,7 +239,9 @@ pub(super) fn attach(
         watch_icon(&core, &state)?;
         watch_files(&core, view.environment(), &state)?;
         watch_menu(&core, &state)?;
-        watch_windows(&core, &state)
+        watch_windows(&core, &state)?;
+        asks::watch_permissions(&core, &state)?;
+        asks::watch_downloads(&core, &state)
     }
 }
 

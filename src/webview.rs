@@ -7,14 +7,19 @@ use std::path::PathBuf;
 
 pub const MAX_STATE_BYTES: usize = 1024 * 1024;
 
+#[allow(dead_code)]
+#[path = "webview/asks.rs"]
+mod asks;
+#[allow(unused_imports)]
+pub use asks::{Download, Request, Right, Verdict, origin};
 // The standalone panel example does not use browser tabs.
 #[allow(dead_code)]
 #[path = "webview/browser.rs"]
 mod browser;
 #[allow(unused_imports)]
 pub use browser::{
-    Ask, Browser, Certificate, Failure, Files, News, PageMenu, Phase, Reporter, Trust, browser_url,
-    file_path, now,
+    Ask, Browser, Certificate, Failure, Files, News, PageMenu, Phase, Reporter, Storage, Trust,
+    Work, browser_url, file_path, now,
 };
 #[allow(dead_code)]
 #[path = "webview/dom.rs"]
@@ -41,6 +46,14 @@ pub enum PageEvent {
     /// Whether the page has the text that was looked for.
     #[serde(skip)]
     Found(bool),
+}
+
+/// The match that is marked, counted from one, and how many there are. A
+/// runtime that can't count leaves out the first.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Hits {
+    pub at: usize,
+    pub count: usize,
 }
 
 #[cfg(any(target_os = "macos", windows))]

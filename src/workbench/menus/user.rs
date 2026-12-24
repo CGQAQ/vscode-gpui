@@ -241,6 +241,7 @@ pub(in crate::workbench) struct Keys {
     /// What the editor is made of: its kind, and the type of a page.
     editor: &'static str,
     page: Option<String>,
+    browser_storage: &'static str,
     page_find: [bool; 3],
 }
 
@@ -355,6 +356,7 @@ impl Keys {
                 .chain(wb.notice_context(window))
                 .chain(wb.modal_context(window, cx))
                 .chain(wb.browser_facts())
+                .chain(wb.page_finder_facts(window, cx))
                 .collect(),
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),
@@ -442,6 +444,7 @@ impl Keys {
             page: (tab.filter(|tab| !matches!(tab, Tab::Custom(_))))
                 .and_then(Tab::pane)
                 .map(|pane| normalized(pane.view_type.as_deref().unwrap_or(""))),
+            browser_storage: wb.browser_storage(),
             page_find: wb.page_find_state(window, cx),
         }
     }
@@ -480,6 +483,7 @@ impl Keys {
         }
         let yes = match key {
             "mergeEditorLayout" => return self.merge_layout,
+            "browserStorageScope" => return Some(self.browser_storage),
             "accessibleViewCurrentProviderId" => return Some(self.read.unwrap_or("")),
             // Dots are written like this in conditions, see `normalized`.
             "activeEditor" if self.notebook.is_some() => {

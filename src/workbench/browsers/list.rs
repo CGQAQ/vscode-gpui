@@ -1,5 +1,6 @@
 //! The lists of open browser tabs and of the pages that were open.
 use super::*;
+use crate::webview::{Right, origin};
 use crate::workbench::view::{icon, tool_button};
 use gpui::{Div, div, img, px, rgb};
 use suggest::Icon;
@@ -8,6 +9,8 @@ use suggest::Icon;
 enum Kind {
     Tabs,
     History,
+    /// What a site may use.
+    Rights,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -15,6 +18,14 @@ enum Target {
     Tab(String),
     New,
     Visit(u64, String),
+    Right(Right, Option<bool>),
+}
+
+/// The site of a list of permissions, and what changes when it is saved.
+struct Site {
+    shared: Rc<storage::Shared>,
+    origin: String,
+    changes: BTreeMap<Right, Option<bool>>,
 }
 
 struct Row {
@@ -29,13 +40,15 @@ struct Row {
 pub(in crate::workbench) struct Menu {
     kind: Kind,
     rows: Vec<Row>,
+    site: Option<Site>,
 }
 
 impl Menu {
-    pub fn title(&self) -> &'static str {
-        match self.kind {
-            Kind::Tabs => "Browser Tabs",
-            Kind::History => "Browser History",
+    pub fn title(&self) -> String {
+        match &self.site {
+            Some(site) => format!("Permissions for {}", rights::displayed(&site.origin)),
+            None if self.kind == Kind::Tabs => "Browser Tabs".into(),
+            None => "Browser History".into(),
         }
     }
 
@@ -43,6 +56,7 @@ impl Menu {
         match self.kind {
             Kind::Tabs => "Select a browser tab",
             Kind::History => "Filter browser history",
+            Kind::Rights => "Filter permissions",
         }
     }
 
@@ -53,6 +67,20 @@ impl Menu {
                 vec![Button::Forget, Button::Day]
             }
             Some(Target::Visit(..) | Target::Tab(_)) => vec![Button::Forget],
+            Some(Target::Right(right, decision)) => {
+                let allowed = decision.or(right.is_free().then_some(true));
+                let mut buttons = vec![];
+                if allowed != Some(true) {
+                    buttons.push(Button::Allow);
+                }
+                if allowed != Some(false) {
+                    buttons.push(Button::Block);
+                }
+                if decision.is_some() {
+                    buttons.push(Button::Reset);
+                }
+                buttons
+            }
             _ => vec![],
         }
     }
@@ -61,14 +89,14 @@ impl Menu {
     pub fn tip(&self) -> &'static str {
         match self.kind {
             Kind::Tabs => "Close",
-            Kind::History => "Remove from History",
+            _ => "Remove from History",
         }
     }
 
     fn clear_tip(&self) -> &'static str {
         match self.kind {
             Kind::Tabs => "Close All",
-            Kind::History => "Clear All History",
+            _ => "Clear All History",
         }
     }
 }
@@ -102,9 +130,65 @@ impl Workbench {
         self.show_pages(Kind::History, w, cx);
     }
 
-    fn show_pages(&mut self, kind: Kind, w: &mut Window, cx: &mut Context<Self>) {
-        let menu = Menu { kind, rows: vec![] };
+    pub(super) fn list_rights(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.load_browser_store(cx);
+        let Some(page) = self.shown_browser() else {
+            return;
+        };
+        let Some(origin) = origin(&page.url) else {
+            let text = "Permissions can only be managed for web pages.";
+            return self.message("info", text, cx);
+        };
+        let site = Site {
+            shared: page.shared.clone(),
+            origin,
+            changes: BTreeMap::new(),
+        };
+        let menu = Menu {
+            kind: Kind::Rights,
+            rows: vec![],
+            site: Some(site),
+        };
         self.pick(Picker::Browser(Box::new(menu)), w, cx);
+    }
+
+    fn show_pages(&mut self, kind: Kind, w: &mut Window, cx: &mut Context<Self>) {
+        let menu = Menu {
+            kind,
+            rows: vec![],
+            site: None,
+        };
+        self.pick(Picker::Browser(Box::new(menu)), w, cx);
+    }
+
+    fn right_rows(&self, site: &Site) -> Vec<Row> {
+        let rows = Right::ALL.into_iter().map(|right| {
+            let store = &self.browsers.store;
+            let stored = store.right(&site.shared.key, &site.origin, right);
+            let decision = site.changes.get(&right).copied().unwrap_or(stored);
+            let (title, what) = rights::words(right);
+            Row {
+                target: Target::Right(right, decision),
+                icon: match right {
+                    Right::Location => Icon::Drawn("location", '\u{eb1a}'),
+                    Right::Camera => Icon::Drawn("device-camera", '\u{eada}'),
+                    Right::Microphone => Icon::Drawn("mic", '\u{ec12}'),
+                    Right::Sensors => Icon::Drawn("compass", '\u{ebd5}'),
+                    Right::Clipboard => Icon::Drawn("clippy", '\u{eac0}'),
+                    Right::Notifications => Icon::Drawn("bell", '\u{eaa2}'),
+                },
+                title: title.to_owned(),
+                detail: format!("{} · {what}", rights::state(right, decision)),
+                group: String::new(),
+            }
+        });
+        rows.collect()
+    }
+
+    /// The history of the page in the editor, or of new tabs.
+    fn visits_scope(&self) -> &str {
+        self.shown_browser()
+            .map_or(store::GLOBAL, |page| &page.shared.key)
     }
 
     fn tab_rows(&self) -> Vec<Row> {
@@ -134,7 +218,7 @@ impl Workbench {
 
     fn history_rows(&self) -> Vec<Row> {
         let now = jiff::Zoned::now();
-        let visits = self.browsers.store.visits(store::GLOBAL);
+        let visits = self.browsers.store.visits(self.visits_scope());
         // Several can have the same second. The last one of them comes first.
         let mut visits: Vec<_> = visits.iter().rev().collect();
         visits.sort_by_key(|visit| std::cmp::Reverse(visit.time));
@@ -165,6 +249,10 @@ impl Workbench {
         let mut rows = match kind {
             Kind::Tabs => self.tab_rows(),
             Kind::History => self.history_rows(),
+            Kind::Rights => match &menu.site {
+                Some(site) => self.right_rows(site),
+                None => vec![],
+            },
         };
         let query = self.query.read(cx).value().to_lowercase();
         let mut group = String::new();
@@ -229,6 +317,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(site) = menu.site {
+            // Enter saves, as the button does.
+            return self.set_rights(&site.shared, &site.origin, &site.changes, cx);
+        }
         let row = item.and_then(|index| menu.rows.into_iter().nth(index));
         match row.map(|row| row.target) {
             Some(Target::Tab(id)) => {
@@ -250,7 +342,7 @@ impl Workbench {
                     self.message("warn", error.to_string(), cx);
                 }
             }
-            None => {}
+            Some(Target::Right(..)) | None => {}
         }
     }
 
@@ -264,18 +356,25 @@ impl Workbench {
         Ok(())
     }
 
-    /// Close the tab of a row, or forget its visit or its whole day. The list
-    /// stays open.
-    pub(in crate::workbench) fn forget_page(
+    /// Close the tab of a row, forget its visit or its whole day, or change a
+    /// permission. The list stays open.
+    pub(in crate::workbench) fn press_page_button(
         &mut self,
         index: usize,
-        day: bool,
+        button: quick_access::Button,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(Picker::Browser(menu)) = &self.picker else {
+        use quick_access::Button;
+        let decision = match button {
+            Button::Allow => Some(true),
+            Button::Block => Some(false),
+            _ => None,
+        };
+        let Some(Picker::Browser(menu)) = &mut self.picker else {
             return;
         };
+        let day = button == Button::Day;
         match menu.rows.get(index).map(|row| row.target.clone()) {
             Some(Target::Tab(id)) => {
                 if let Some(ix) = self.browser_index(&id) {
@@ -289,9 +388,20 @@ impl Workbench {
                     Target::Visit(id, _) => Some(id),
                     _ => None,
                 });
-                self.forget_visits(ids.collect(), cx);
+                let ids = ids.collect();
+                self.forget_visits(ids, cx);
             }
             Some(Target::Visit(id, _)) => self.forget_visits([id].into(), cx),
+            Some(Target::Right(right, _)) => {
+                if let Some(site) = &mut menu.site {
+                    let store = &self.browsers.store;
+                    let stored = store.right(&site.shared.key, &site.origin, right);
+                    match stored == decision {
+                        true => site.changes.remove(&right),
+                        false => site.changes.insert(right, decision),
+                    };
+                }
+            }
             _ => return,
         }
         self.stay_in_list(w, cx);
@@ -306,7 +416,7 @@ impl Workbench {
                 page.visit = None;
             }
         }
-        let scope = store::GLOBAL.to_owned();
+        let scope = self.visits_scope().to_owned();
         self.change_browser_store(store::Edit::Forget { scope, ids }, cx);
     }
 
@@ -322,13 +432,14 @@ impl Workbench {
                     }
                 }
             }
+            Kind::Rights => {}
             Kind::History => {
                 for tab in &mut self.tabs {
                     if let Tab::Browser(page) = tab {
                         page.visit = None;
                     }
                 }
-                let scope = store::GLOBAL.to_owned();
+                let scope = self.visits_scope().to_owned();
                 self.change_browser_store(store::Edit::Clear { scope }, cx);
             }
         }
@@ -344,25 +455,49 @@ impl Workbench {
 
     pub(in crate::workbench) fn pages_header(&self, menu: &Menu, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let glyph = match menu.kind {
-            Kind::Tabs => ("close-all", '\u{eac1}'),
-            Kind::History => ("trash", '\u{ea81}'),
-        };
-        let glyph = self.product_icons.get(glyph.0, icons::drawn(glyph.1));
-        div()
+        let header = div()
             .flex()
             .flex_row()
             .items_center()
             .pb(px(6.))
-            .child(div().flex_1().child(menu.title()))
-            .child(
-                tool_button("clear-pages", menu.clear_tip(), cx)
-                    .child(icon(glyph, 15., colors.text))
-                    .on_click(cx.listener(|app, _, w, cx| {
-                        cx.stop_propagation();
-                        app.clear_pages(w, cx);
-                    })),
-            )
+            .child(div().flex_1().child(menu.title()));
+        if let Some(site) = &menu.site {
+            let count = site.changes.len();
+            let text = match count {
+                1 => "Save 1 Change".to_owned(),
+                _ => format!("Save {count} Changes"),
+            };
+            let save = div()
+                .id("save-permissions")
+                .px(px(9.))
+                .py(px(2.))
+                .rounded(px(3.))
+                .cursor_pointer()
+                .filled(colors)
+                .hover(|s| s.bg(rgb(colors.button_hover)))
+                .text_size(px(12.))
+                .child(text)
+                .on_click(cx.listener(|app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.choose(app.selected, w, cx);
+                }));
+            return header
+                .min_h(px(28.))
+                .when(count > 0, |header| header.child(save));
+        }
+        let glyph = match menu.kind {
+            Kind::Tabs => ("close-all", '\u{eac1}'),
+            _ => ("trash", '\u{ea81}'),
+        };
+        let glyph = self.product_icons.get(glyph.0, icons::drawn(glyph.1));
+        header.child(
+            tool_button("clear-pages", menu.clear_tip(), cx)
+                .child(icon(glyph, 15., colors.text))
+                .on_click(cx.listener(|app, _, w, cx| {
+                    cx.stop_propagation();
+                    app.clear_pages(w, cx);
+                })),
+        )
     }
 
     pub(in crate::workbench) fn page_icon(

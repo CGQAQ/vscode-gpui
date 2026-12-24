@@ -161,24 +161,24 @@ pub(super) fn launch(root: &Path) -> Launch {
     }
 }
 
-fn page(app: &Workbench) -> &Page {
+pub(super) fn page(app: &Workbench) -> &Page {
     match &app.tabs[app.active] {
         Tab::Browser(page) => page,
         tab => panic!("{} is no browser tab", tab.title()),
     }
 }
 
-fn shows(title: &'static str) -> impl Fn(&Workbench, &App) -> bool {
+pub(super) fn shows(title: &'static str) -> impl Fn(&Workbench, &App) -> bool {
     move |app, _| matches!(&app.tabs[app.active], Tab::Browser(page) if page.title == title && !page.loads_now())
 }
 
-fn count(app: &Workbench) -> usize {
+pub(super) fn count(app: &Workbench) -> usize {
     let tabs = app.tabs.iter();
     tabs.filter(|tab| matches!(tab, Tab::Browser(_))).count()
 }
 
 /// What a failed check needs to say.
-fn state(app: &Workbench) -> String {
+pub(super) fn state(app: &Workbench) -> String {
     let tabs = app.tabs.iter().enumerate().map(|(ix, tab)| {
         let mark = if ix == app.active { "* " } else { "" };
         let more = match tab {

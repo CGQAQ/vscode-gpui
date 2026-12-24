@@ -157,7 +157,7 @@ impl Workbench {
                 ..row
             }));
         };
-        let visits = self.browsers.store.visits(store::GLOBAL);
+        let visits = self.browsers.store.visits(&page.shared.key);
         let visits = store::suggested(visits, typed, &page.url).into_iter();
         let visits = visits.map(|visit| {
             let (title, detail) = match visit.title.is_empty() {
@@ -299,9 +299,11 @@ impl Workbench {
         match extra {
             Extra::Engine => return self.show_settings(Some(&format!("@id:{ENGINE}")), w, cx),
             Extra::Forget(visit) => {
-                let scope = store::GLOBAL.to_owned();
-                let ids = BTreeSet::from([visit]);
-                self.change_browser_store(store::Edit::Forget { scope, ids }, cx);
+                if let Some(page) = self.browser_page(id) {
+                    let scope = page.shared.key.clone();
+                    let ids = BTreeSet::from([visit]);
+                    self.change_browser_store(store::Edit::Forget { scope, ids }, cx);
+                }
             }
             Extra::Unstar(url) => self.set_favorite(&url, false, cx),
         }

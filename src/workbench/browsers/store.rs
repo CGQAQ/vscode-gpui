@@ -1,5 +1,7 @@
-//! The pages that were open and the favorites. They stay in the data folder
-//! of the profile, where the windows share them.
+//! The pages that were open, the favorites and what the user decided about
+//! sites. All of it stays in the data folder of the profile, where the
+//! windows share it.
+use crate::webview::{Certificate, Right};
 use anyhow::{Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,8 @@ const MOST_FAVORITES: usize = 1_000;
 pub(super) const WAIT: Duration = Duration::from_secs(2);
 /// The history that all folders share.
 pub(super) const GLOBAL: &str = "global";
+/// Names of storages that start like this are never written.
+pub(super) const PRIVATE: &str = "private:";
 
 /// A visit to a page.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -38,6 +42,16 @@ pub(super) struct Visit {
     pub explicit: bool,
 }
 
+/// A certificate that is wrong, but that the user accepts for a while.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(super) struct Accepted {
+    pub certificate: Certificate,
+    /// Seconds since 1970.
+    pub until: i64,
+}
+
+type Rights = BTreeMap<String, BTreeMap<Right, bool>>;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(super) struct Stored {
@@ -47,6 +61,11 @@ pub(super) struct Stored {
     icons: BTreeMap<String, String>,
     /// Addresses by workspace, in the order they were added.
     favorites: BTreeMap<String, Vec<String>>,
+    /// Sites that have a size of their own, in percent.
+    zoom: BTreeMap<String, u32>,
+    /// What sites may use, for each kind of storage.
+    rights: BTreeMap<String, Rights>,
+    certificates: BTreeMap<String, Vec<Accepted>>,
 }
 
 #[derive(Clone, Debug)]
@@ -70,6 +89,42 @@ pub(super) enum Edit {
         url: String,
         on: bool,
     },
+    Zoom {
+        scope: String,
+        site: String,
+        percent: Option<u32>,
+    },
+    Right {
+        scope: String,
+        origin: String,
+        right: Right,
+        decision: Option<bool>,
+    },
+    Certificate {
+        scope: String,
+        certificate: Certificate,
+        /// Until when it is accepted.
+        until: Option<i64>,
+    },
+    /// Forget everything about a storage.
+    Wipe {
+        scope: String,
+    },
+}
+
+impl Edit {
+    fn is_private(&self) -> bool {
+        match self {
+            Self::Icon(..) | Self::Favorite { .. } => false,
+            Self::Visit { scope, .. }
+            | Self::Forget { scope, .. }
+            | Self::Clear { scope }
+            | Self::Zoom { scope, .. }
+            | Self::Right { scope, .. }
+            | Self::Certificate { scope, .. }
+            | Self::Wipe { scope } => scope.starts_with(PRIVATE),
+        }
+    }
 }
 
 impl Stored {
@@ -101,6 +156,42 @@ impl Stored {
                     urls.push(url.clone());
                 }
             }
+            Edit::Zoom { site, percent, .. } => {
+                match percent {
+                    Some(percent) => self.zoom.insert(site.clone(), *percent),
+                    None => self.zoom.remove(site),
+                };
+            }
+            Edit::Right {
+                scope,
+                origin,
+                right,
+                decision,
+            } => {
+                let sites = self.rights.entry(scope.clone()).or_default();
+                let rights = sites.entry(origin.clone()).or_default();
+                match decision {
+                    Some(yes) => rights.insert(*right, *yes),
+                    None => rights.remove(right),
+                };
+            }
+            Edit::Certificate {
+                scope,
+                certificate,
+                until,
+            } => {
+                let accepted = self.certificates.entry(scope.clone()).or_default();
+                accepted.retain(|old| old.certificate.host != certificate.host);
+                accepted.extend(until.map(|until| Accepted {
+                    certificate: certificate.clone(),
+                    until,
+                }));
+            }
+            Edit::Wipe { scope } => {
+                self.history.remove(scope);
+                self.rights.remove(scope);
+                self.certificates.remove(scope);
+            }
         }
     }
 
@@ -108,6 +199,15 @@ impl Stored {
     fn tidy(&mut self) {
         self.history.retain(|_, visits| !visits.is_empty());
         self.favorites.retain(|_, urls| !urls.is_empty());
+        for sites in self.rights.values_mut() {
+            sites.retain(|_, rights| !rights.is_empty());
+        }
+        self.rights.retain(|_, sites| !sites.is_empty());
+        let now = crate::webview::now();
+        for accepted in self.certificates.values_mut() {
+            accepted.retain(|accepted| accepted.until >= now);
+        }
+        self.certificates.retain(|_, all| !all.is_empty());
         let used: BTreeSet<_> = (self.history.values().flatten())
             .filter_map(|visit| visit.icon.as_ref())
             .collect();
@@ -151,6 +251,8 @@ pub(super) fn write(dir: &Path, edits: &[Edit]) -> Result<Stored> {
 #[derive(Default)]
 pub(super) struct Store {
     state: Stored,
+    /// The storages that go away with their tabs.
+    private: Stored,
     edits: Vec<Edit>,
     /// The size and age of the file that was read.
     seen: Option<(u64, SystemTime)>,
@@ -180,6 +282,13 @@ impl Store {
     }
 
     pub fn change(&mut self, edit: Edit) {
+        if edit.is_private() {
+            return self.private.apply(&edit);
+        }
+        if let Edit::Zoom { site, .. } = &edit {
+            // A change elsewhere counts for these too.
+            self.private.zoom.remove(site);
+        }
         self.state.apply(&edit);
         if let (Edit::Visit { visit: new, .. }, Some(Edit::Visit { visit: old, .. })) =
             (&edit, self.edits.last())
@@ -210,27 +319,65 @@ impl Store {
         self.last
     }
 
+    /// Forget the storages whose tabs are closed.
+    pub fn keep_private(&mut self, open: &BTreeSet<String>) {
+        self.private.history.retain(|scope, _| open.contains(scope));
+        self.private.rights.retain(|scope, _| open.contains(scope));
+        let certificates = &mut self.private.certificates;
+        certificates.retain(|scope, _| open.contains(scope));
+        self.private.tidy();
+    }
+
+    fn part(&self, scope: &str) -> &Stored {
+        match scope.starts_with(PRIVATE) {
+            true => &self.private,
+            false => &self.state,
+        }
+    }
+
+    /// The size of a site in percent. Private tabs start with what others use.
+    pub fn zoom(&self, scope: &str, site: &str) -> Option<u32> {
+        let own = self.part(scope).zoom.get(site);
+        own.or_else(|| self.state.zoom.get(site)).copied()
+    }
+
+    pub fn right(&self, scope: &str, origin: &str, right: Right) -> Option<bool> {
+        let sites = self.part(scope).rights.get(scope)?;
+        sites.get(origin)?.get(&right).copied()
+    }
+
+    pub fn accepted(&self, scope: &str) -> &[Accepted] {
+        let accepted = self.part(scope).certificates.get(scope);
+        accepted.map_or(&[], |accepted| accepted)
+    }
+
     /// Keep a picture and return its name.
-    pub fn keep_icon(&mut self, png: &[u8]) -> Option<String> {
+    pub fn keep_icon(&mut self, scope: &str, png: &[u8]) -> Option<String> {
         if png.len() > MOST_ICON_BYTES {
             return None;
         }
         let digest = Sha256::digest(png);
         let name: String = digest[..12].iter().map(|b| format!("{b:02x}")).collect();
-        if !self.state.icons.contains_key(&name) {
-            self.change(Edit::Icon(name.clone(), STANDARD.encode(png)));
+        if !self.part(scope).icons.contains_key(&name) {
+            let edit = Edit::Icon(name.clone(), STANDARD.encode(png));
+            match scope.starts_with(PRIVATE) {
+                true => self.private.apply(&edit),
+                false => self.change(edit),
+            }
         }
         Some(name)
     }
 
     pub fn icon(&self, visit: &Visit) -> Option<Vec<u8>> {
-        let data = self.state.icons.get(visit.icon.as_ref()?)?;
+        let name = visit.icon.as_ref()?;
+        let data = (self.state.icons.get(name)).or_else(|| self.private.icons.get(name))?;
         STANDARD.decode(data).ok()
     }
 
     /// Oldest first.
     pub fn visits(&self, scope: &str) -> &[Visit] {
-        self.state.history.get(scope).map_or(&[], |visits| visits)
+        let visits = self.part(scope).history.get(scope);
+        visits.map_or(&[], |visits| visits)
     }
 
     pub fn favorites(&self, place: &str) -> &[String] {
@@ -353,9 +500,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path();
         let mut store = Store::default();
-        let icon = store.keep_icon(b"png");
-        assert_eq!(store.keep_icon(b"png"), icon);
-        assert_eq!(store.keep_icon(&[0; MOST_ICON_BYTES + 1]), None);
+        let icon = store.keep_icon(GLOBAL, b"png");
+        assert_eq!(store.keep_icon(GLOBAL, b"png"), icon);
+        assert_eq!(store.keep_icon(GLOBAL, &[0; MOST_ICON_BYTES + 1]), None);
         let mut page = visit(1, "http://a/", "A");
         page.icon = icon;
         store.change(add(page.clone(), 9));
@@ -417,5 +564,72 @@ mod tests {
         let mut store = Store::default();
         let first = store.number();
         assert!(store.number() > first && first > 1_000_000);
+    }
+
+    #[test]
+    fn decisions_about_sites_belong_to_their_storage() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut one, mut two) = (Store::default(), Store::default());
+        let right = |scope: &str, decision| Edit::Right {
+            scope: scope.into(),
+            origin: "https://a".into(),
+            right: Right::Camera,
+            decision,
+        };
+        let certificate = Certificate {
+            host: "a".into(),
+            ..Default::default()
+        };
+        let accept = |scope: &str, until| Edit::Certificate {
+            scope: scope.into(),
+            certificate: certificate.clone(),
+            until,
+        };
+        one.change(right(GLOBAL, Some(true)));
+        one.change(right("workspace:a", Some(false)));
+        one.change(right("private:1", Some(true)));
+        one.change(accept(GLOBAL, Some(i64::MAX)));
+        one.change(accept("workspace:a", Some(1)));
+        assert_eq!(
+            one.right("private:1", "https://a", Right::Camera),
+            Some(true)
+        );
+        assert_eq!(one.right("private:2", "https://a", Right::Camera), None);
+        two.settle(write(dir.path(), &one.waiting()).unwrap());
+        let camera = |scope| two.right(scope, "https://a", Right::Camera);
+        assert_eq!(camera(GLOBAL), Some(true));
+        assert_eq!(camera("workspace:a"), Some(false));
+        assert_eq!(camera("private:1"), None);
+        assert_eq!(two.accepted(GLOBAL).len(), 1);
+        assert!(
+            two.accepted("workspace:a").is_empty(),
+            "that was too long ago"
+        );
+
+        let scope = GLOBAL.to_owned();
+        two.change(Edit::Wipe { scope });
+        two.change(right("workspace:a", None));
+        let text = serde_json::to_string(&write(dir.path(), &two.waiting()).unwrap()).unwrap();
+        assert!(!text.contains("https://a"), "{text}");
+        one.keep_private(&BTreeSet::new());
+        assert_eq!(one.right("private:1", "https://a", Right::Camera), None);
+    }
+
+    #[test]
+    fn private_tabs_do_not_change_the_size_for_others() {
+        let mut store = Store::default();
+        let size = |scope: &str, percent| Edit::Zoom {
+            scope: scope.into(),
+            site: "a".into(),
+            percent,
+        };
+        store.change(size(GLOBAL, Some(150)));
+        assert_eq!(store.zoom("private:1", "a"), Some(150));
+        store.change(size("private:1", Some(80)));
+        assert_eq!(store.zoom("private:1", "a"), Some(80));
+        assert_eq!(store.zoom("workspace:a", "a"), Some(150));
+        store.change(size(GLOBAL, None));
+        assert_eq!(store.zoom("private:1", "a"), None);
+        assert_eq!(store.waiting().len(), 2);
     }
 }

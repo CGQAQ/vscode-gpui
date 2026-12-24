@@ -2553,6 +2553,7 @@ impl Render for Workbench {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = theme::palette(cx);
         self.sync_zoom(window, cx);
+        self.sync_page_zoom(window);
         self.sync_title(window, cx);
         self.sync_linked(window, cx);
         self.sync_finders(cx);

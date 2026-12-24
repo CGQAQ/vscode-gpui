@@ -118,6 +118,21 @@ impl Workbench {
                     icons.get("trash", icons::TRASH),
                     "Clear Entries for This Day",
                 ),
+                Button::Allow => (
+                    "choice-allow",
+                    icons.get("check", icons::drawn('\u{eab2}')),
+                    "Allow",
+                ),
+                Button::Block => (
+                    "choice-block",
+                    icons.get("circle-slash", icons::drawn('\u{eabd}')),
+                    "Block",
+                ),
+                Button::Reset => (
+                    "choice-reset",
+                    icons.get("discard", icons::drawn('\u{eae2}')),
+                    "Reset to Default",
+                ),
                 Button::Keys => (
                     "choice-keys",
                     icons.get("gear", icons::SETTINGS_GEAR),

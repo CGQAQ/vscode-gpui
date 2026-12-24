@@ -52,6 +52,8 @@ pub struct News {
     /// The picture of the page as PNG, if it has one.
     pub icon: Option<Option<Vec<u8>>>,
     pub phase: Option<Phase>,
+    /// What the last search found so far.
+    pub hits: Option<super::Hits>,
     asks: Vec<Ask>,
 }
 
@@ -64,7 +66,6 @@ pub enum Phase {
 }
 
 /// What only the workbench can do for a page.
-#[derive(Debug, PartialEq)]
 pub enum Ask {
     /// Show an address in another tab.
     Open {
@@ -75,6 +76,13 @@ pub enum Ask {
     Follow(String),
     Close,
     Menu(PageMenu),
+    Permission(Request),
+    Download(Download),
+    /// A download came to its end, or broke off.
+    Downloaded {
+        path: PathBuf,
+        complete: bool,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -111,6 +119,45 @@ pub struct PageMenu {
     pub editable: bool,
 }
 
+pub type Work<T = ()> = std::pin::Pin<Box<dyn Future<Output = Result<T>>>>;
+
+/// Where pages keep cookies and what else sites store.
+#[derive(Clone)]
+pub struct Storage {
+    #[cfg(windows)]
+    folder: PathBuf,
+    /// The folder of private pages goes away with the last of them.
+    #[cfg(windows)]
+    open: Option<async_channel::Sender<()>>,
+}
+
+impl Storage {
+    pub fn private(cx: &App) -> Result<Self> {
+        #[cfg(windows)]
+        {
+            let (folder, open) = windows::private_folder(cx)?;
+            let open = Some(open);
+            Ok(Self { folder, open })
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = cx;
+            Ok(Self {})
+        }
+    }
+
+    /// Pages find again what they stored the last time.
+    pub fn folder(folder: PathBuf) -> Self {
+        #[cfg(windows)]
+        return Self { folder, open: None };
+        #[cfg(not(windows))]
+        {
+            let _ = folder;
+            Self {}
+        }
+    }
+}
+
 /// A page can ask for more than anybody reads.
 const MOST_ASKS: usize = 16;
 
@@ -118,14 +165,15 @@ const MOST_ASKS: usize = 16;
 #[derive(Clone)]
 pub struct Reporter {
     news: std::rc::Rc<std::cell::RefCell<News>>,
+    hits: std::sync::Arc<std::sync::Mutex<Option<super::Hits>>>,
     wake: async_channel::Sender<()>,
 }
 
 impl Reporter {
     pub fn new() -> (Self, async_channel::Receiver<()>) {
         let (wake, woken) = async_channel::bounded(1);
-        let news = Default::default();
-        (Self { news, wake }, woken)
+        let (news, hits) = Default::default();
+        (Self { news, hits, wake }, woken)
     }
 
     pub fn tell(&self, change: impl FnOnce(&mut News)) {
@@ -134,11 +182,24 @@ impl Reporter {
     }
 
     pub fn ask(&self, ask: Ask) {
+        // One that is too many answers itself, when nothing is borrowed.
+        let mut ask = Some(ask);
         self.tell(|news| {
             if news.asks.len() < MOST_ASKS {
-                news.asks.push(ask);
+                news.asks.extend(ask.take());
             }
         });
+    }
+
+    /// Takes the results of a search, from any thread.
+    pub fn hits(&self) -> impl Fn(super::Hits) + Clone + Send + use<> {
+        let (hits, wake) = (self.hits.clone(), self.wake.clone());
+        move |found| {
+            if let Ok(mut hits) = hits.lock() {
+                *hits = Some(found);
+            }
+            let _ = wake.try_send(());
+        }
     }
 
     /// Only wakes the workbench, from any thread.
@@ -149,6 +210,7 @@ impl Reporter {
     /// The news, and what to do.
     pub fn take(&self) -> (News, Vec<Ask>) {
         let mut news = self.news.take();
+        news.hits = self.hits.lock().ok().and_then(|mut hits| hits.take());
         let asks = std::mem::take(&mut news.asks);
         (news, asks)
     }
@@ -169,7 +231,25 @@ pub struct Trust {
 impl Trust {
     pub fn accept(&self, certificate: &Certificate, now: i64) {
         let key = (certificate.host.clone(), certificate.fingerprint.clone());
-        self.accepted.borrow_mut().insert(key, now + TRUST_SECONDS);
+        self.accepted.borrow_mut().insert(key, Self::end(now));
+    }
+
+    /// Until when a certificate stays accepted that is accepted now.
+    pub fn end(now: i64) -> i64 {
+        now + TRUST_SECONDS
+    }
+
+    /// Accept what was accepted before, and nothing else.
+    pub fn renew(&self, accepted: impl Iterator<Item = (Certificate, i64)>) {
+        let mut all = self.accepted.borrow_mut();
+        all.clear();
+        for (certificate, until) in accepted {
+            let key = (certificate.host.clone(), certificate.fingerprint.clone());
+            all.insert(key, until);
+            // WebView2 can keep an exception without telling this window.
+            let mut bad = self.bad.borrow_mut();
+            bad.entry(certificate.host.clone()).or_insert(certificate);
+        }
     }
 
     pub fn revoke(&self, certificate: &Certificate) {
@@ -298,16 +378,31 @@ mod native {
         surface: panel::Surface,
         view: Rc<WebView>,
         files: Option<Files>,
+        finder: panel::Finder,
+        reporter: Reporter,
         /// Where the page is in the window.
         origin: Rc<std::cell::Cell<gpui::Point<gpui::Pixels>>>,
-        #[cfg(windows)]
-        _profile: async_channel::Sender<()>,
+        _storage: Storage,
+    }
+
+    #[cfg(windows)]
+    fn windows_builder<'a>(
+        context: &'a mut wry::WebContext,
+        storage: &Storage,
+    ) -> WebViewBuilder<'a> {
+        // All pages of a folder need the same arguments.
+        WebViewBuilder::new_with_web_context(context)
+            .with_incognito(storage.open.is_some())
+            .with_browser_accelerator_keys(false)
+            .with_additional_browser_args(edge::ARGS)
+            .with_visible(false)
     }
 
     impl Browser {
         pub fn new(
             url: &str,
             files: Option<Files>,
+            storage: &Storage,
             trust: Rc<Trust>,
             reporter: &Reporter,
             window: &mut Window,
@@ -318,17 +413,18 @@ mod native {
                 None => browser_url(url)?,
             };
             #[cfg(windows)]
-            let (mut context, profile) = windows::profile(cx)?;
+            let mut context = wry::WebContext::new(Some(storage.folder.clone()));
             #[cfg(windows)]
-            let builder = WebViewBuilder::new_with_web_context(&mut context)
-                .with_browser_accelerator_keys(false)
-                .with_additional_browser_args(edge::ARGS)
-                .with_visible(false);
+            let builder = windows_builder(&mut context, storage);
             #[cfg(target_os = "macos")]
             let builder = {
                 ensure!(files.is_none(), "Files in browser tabs require Windows");
                 let _ = trust;
+                // Stores are named on macOS 14 and later only.
                 WebViewBuilder::new()
+                    .with_incognito(true)
+                    // Questions about downloads need Windows.
+                    .with_download_started_handler(|_, _| false)
             };
             let load = reporter.clone();
             let title = reporter.clone();
@@ -338,8 +434,7 @@ mod native {
             let view = Rc::new(
                 builder
                     .with_focused(false)
-                    .with_incognito(true)
-                    .with_devtools(false)
+                    .with_devtools(cfg!(windows))
                     .with_general_autofill_enabled(false)
                     .with_background_color((31, 31, 31, 255))
                     .with_back_forward_navigation_gestures(true)
@@ -353,7 +448,6 @@ mod native {
                         });
                         NewWindowResponse::Deny
                     })
-                    .with_download_started_handler(|_, _| false)
                     .with_on_page_load_handler(move |event, _url| {
                         load.tell(|news| {
                             news.load = true;
@@ -379,6 +473,7 @@ mod native {
             #[cfg(windows)]
             {
                 surface.reserve_browser_navigation();
+                surface.reserve_find(false);
                 edge::attach(&view, files.clone(), trust, reporter)?;
             }
             // The first page takes the place of the blank one that is there.
@@ -389,9 +484,10 @@ mod native {
                 surface,
                 view,
                 files,
+                finder: Default::default(),
+                reporter: reporter.clone(),
                 origin: Default::default(),
-                #[cfg(windows)]
-                _profile: profile,
+                _storage: storage.clone(),
             })
         }
         pub fn element(&self) -> AnyElement {
@@ -517,6 +613,87 @@ mod native {
                 }
             }
         }
+        /// Delete what sites stored here and in the other pages of the storage.
+        pub fn clear(&self) -> Work {
+            #[cfg(windows)]
+            {
+                let view = self.view.webview();
+                Box::pin(async move { edge::clear(&view).await })
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let done = self.view.clear_all_browsing_data();
+                Box::pin(async move { Ok(done?) })
+            }
+        }
+        /// The same without any page. This needs a window, but shows nothing.
+        pub fn clear_storage(storage: &Storage, window: &Window) -> Result<Work> {
+            #[cfg(windows)]
+            {
+                if !storage.folder.exists() {
+                    return Ok(Box::pin(async { Ok(()) }));
+                }
+                let mut context = wry::WebContext::new(Some(storage.folder.clone()));
+                let view = windows_builder(&mut context, storage).build_as_child(window)?;
+                Ok(Box::pin(async move {
+                    let core = view.webview();
+                    let done = edge::clear(&core).await;
+                    drop(view);
+                    done
+                }))
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let _ = (storage, window);
+                Ok(Box::pin(async { Ok(()) }))
+            }
+        }
+        /// Allow or block something for a site, or leave it to the next question.
+        pub fn set_right(&self, origin: &str, right: Right, decision: Option<bool>) {
+            #[cfg(windows)]
+            let _ = edge::set_right(&self.view.webview(), origin, right, decision);
+            #[cfg(target_os = "macos")]
+            let _ = (origin, right, decision);
+        }
+        pub fn set_zoom(&self, zoom: f64) {
+            // The next frame applies it.
+            #[cfg(windows)]
+            self.surface.set_zoom(zoom);
+            #[cfg(target_os = "macos")]
+            let _ = self.view.zoom(zoom);
+        }
+        /// The answer comes as news.
+        pub fn search(&self, text: &str, how: panel::Search, case: bool) -> Result<()> {
+            let heard = self.reporter.hits();
+            self.finder.search(&self.view, text, how, case, heard)
+        }
+        pub fn end_search(&self, keep: bool) -> Result<()> {
+            self.finder.stop(&self.view, keep)
+        }
+        /// The keys of the find widget, which can be open.
+        pub fn offer_find(&self, open: bool) {
+            #[cfg(windows)]
+            self.surface.reserve_find(open);
+            #[cfg(target_os = "macos")]
+            let _ = open;
+        }
+        /// The selected text, or some of it.
+        pub fn selected(&self) -> Work<String> {
+            let text = self.inspect("String(getSelection()).slice(0, 4096)".into());
+            Box::pin(async move { text?.await })
+        }
+        /// The developer tools have a window of their own, which stays open.
+        pub fn show_devtools(&self) -> Result<()> {
+            // SAFETY: The view is live on the UI thread.
+            #[cfg(windows)]
+            unsafe {
+                self.view.webview().OpenDevToolsWindow()?;
+            }
+            #[cfg(target_os = "macos")]
+            anyhow::bail!("The developer tools for browser tabs require Windows.");
+            #[cfg(windows)]
+            Ok(())
+        }
         /// Certificates that were accepted are no longer.
         pub fn forget_certificates(&self) {
             #[cfg(windows)]
@@ -627,6 +804,7 @@ impl Browser {
     pub fn new(
         _: &str,
         _: Option<Files>,
+        _: &Storage,
         _: std::rc::Rc<Trust>,
         _: &Reporter,
         _: &mut Window,
@@ -662,6 +840,33 @@ impl Browser {
         match *self {}
     }
     pub fn entry(&self) -> std::future::Ready<Result<(i64, String)>> {
+        match *self {}
+    }
+    pub fn clear(&self) -> Work {
+        match *self {}
+    }
+    pub fn clear_storage(_: &Storage, _: &Window) -> Result<Work> {
+        Ok(Box::pin(async { Ok(()) }))
+    }
+    pub fn set_right(&self, _: &str, _: Right, _: Option<bool>) {
+        match *self {}
+    }
+    pub fn set_zoom(&self, _: f64) {
+        match *self {}
+    }
+    pub fn search(&self, _: &str, _: Search, _: bool) -> Result<()> {
+        match *self {}
+    }
+    pub fn end_search(&self, _: bool) -> Result<()> {
+        match *self {}
+    }
+    pub fn offer_find(&self, _: bool) {
+        match *self {}
+    }
+    pub fn selected(&self) -> Work<String> {
+        match *self {}
+    }
+    pub fn show_devtools(&self) -> Result<()> {
         match *self {}
     }
     pub fn forget_certificates(&self) {

@@ -81,11 +81,12 @@ fn details(certificate: &Certificate) -> [(&'static str, String); 5] {
 
 impl Page {
     /// The certificate that is wrong, and whether the page is there anyway.
-    fn bad_certificate(&self, trust: &Trust) -> Option<(Certificate, bool)> {
+    fn bad_certificate(&self) -> Option<(Certificate, bool)> {
         if let Some(failure) = &self.failure {
             return Some((failure.certificate.clone()?, false));
         }
-        Some((trust.exception(&self.url, now())?, true))
+        let accepted = self.shared.trust.exception(&self.url, now())?;
+        Some((accepted, true))
     }
 
     /// Whether there is a page below the message about a failure.
@@ -243,7 +244,6 @@ impl Workbench {
     }
 
     pub(super) fn accept_certificate(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let trust = self.browsers.trust.clone();
         let Some(page) = self.browser_page_mut(id) else {
             return;
         };
@@ -255,10 +255,16 @@ impl Workbench {
         else {
             return;
         };
-        trust.accept(certificate, now());
+        page.shared.trust.accept(certificate, now());
+        let edit = store::Edit::Certificate {
+            scope: page.shared.key.clone(),
+            certificate: certificate.clone(),
+            until: Some(Trust::end(now())),
+        };
         let result = page.browser.navigate(url);
         let focus = page.browser.focus_handle(cx);
         w.focus(&focus, cx);
+        self.change_browser_store(edit, cx);
         if let Err(error) = result {
             self.message("error", error.to_string(), cx);
         }
@@ -266,16 +272,27 @@ impl Workbench {
 
     /// Without the exception no tab can show pages of this site.
     pub(super) fn revoke_certificate(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
-        let trust = self.browsers.trust.clone();
-        let bad = self
-            .browser_page(id)
-            .and_then(|page| page.bad_certificate(&trust));
-        let Some((certificate, _)) = bad else { return };
-        trust.revoke(&certificate);
+        let Some(page) = self.browser_page(id) else {
+            return;
+        };
+        let Some((certificate, _)) = page.bad_certificate() else {
+            return;
+        };
+        let shared = page.shared.clone();
+        shared.trust.revoke(&certificate);
+        let edit = store::Edit::Certificate {
+            scope: shared.key.clone(),
+            certificate: certificate.clone(),
+            until: None,
+        };
+        self.change_browser_store(edit, cx);
         for ix in (0..self.tabs.len()).rev() {
             let Tab::Browser(page) = &self.tabs[ix] else {
                 continue;
             };
+            if !Rc::ptr_eq(&page.shared, &shared) {
+                continue;
+            }
             page.browser.forget_certificates();
             let url = url::Url::parse(&page.url).ok();
             let host = url.as_ref().and_then(url::Url::host_str);
@@ -291,7 +308,7 @@ impl Workbench {
         page: &Page,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        page.bad_certificate(&self.browsers.trust)?;
+        page.bad_certificate()?;
         let colors = theme::palette(cx);
         let red = theme::tint(cx, "errorForeground", 0xf48771, 0xa1260d);
         let glyph = self
@@ -329,9 +346,7 @@ impl Workbench {
         page: &Page,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let (bad, accepted) = page
-            .bad_certificate(&self.browsers.trust)
-            .filter(|_| page.notice)?;
+        let (bad, accepted) = page.bad_certificate().filter(|_| page.notice)?;
         let colors = theme::palette(cx);
         let (id, other) = (page.id.clone(), page.id.clone());
         let mut note = col()

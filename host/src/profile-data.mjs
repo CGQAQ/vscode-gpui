@@ -57,7 +57,7 @@ const toggles = new Set([
   'workbench.layoutControl.enabled', 'workbench.navigationControl.enabled', 'workbench.view.alwaysShowHeaderActions',
   'workbench.statusBar.visible', 'workbench.activityBar.compact', 'workbench.activityBar.autoHide',
   'workbench.panel.showLabels', 'workbench.secondarySideBar.showLabels', 'workbench.secondarySideBar.forceMaximized', 'workbench.tips.enabled',
-  'workbench.browser.openLocalhostLinks', 'workbench.trustedDomains.promptInTrustedWorkspace',
+  'workbench.browser.openLocalhostLinks', 'workbench.browser.autoReloadOnFileChange', 'workbench.trustedDomains.promptInTrustedWorkspace',
   'workbench.namedLayouts.enabled',
   'workbench.notifications.showInTitleBar',
   'terminal.integrated.allowMnemonics', 'terminal.integrated.copyOnSelection', 'terminal.integrated.altClickMovesCursor',

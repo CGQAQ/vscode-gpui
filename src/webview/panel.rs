@@ -21,6 +21,7 @@ use {std::ptr::NonNull, wry::WebViewExtMacOS};
 #[allow(dead_code)] // The standalone example has no find widget.
 #[path = "find.rs"]
 mod find;
+pub(in crate::webview) use find::Finder;
 pub use find::Search;
 #[allow(dead_code)] // The standalone example has no menus.
 #[path = "menu.rs"]

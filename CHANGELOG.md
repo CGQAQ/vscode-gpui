@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.499.0
+
+Zoom a page in a browser tab with Ctrl+= and Ctrl+-. Its site keeps the size. `workbench.browser.pageZoom` sets the size of all other pages.
+
+Press Ctrl+F in a browser tab to find text in the page, and F12 for the developer tools.
+
+Pages have to ask before they use your location, camera, microphone or clipboard, or show notifications. **Browser: Site Permissions** shows what a site may do and changes it. Before a page saves a file, Code GPUI asks you.
+
+`workbench.browser.dataStorage` says where browser tabs keep cookies and other data: in one place for all folders, in one for each folder, or only until the tab closes. **Clear Storage** removes them, with the history and permissions.
+
+The page of a file loads again when the file changes. Turn this off with `workbench.browser.autoReloadOnFileChange` or in the menu of the tab.
+
 ## 0.498.0
 
 Adds a launcher to the title of Run and Debug: a green arrow that starts the configuration beside it at once, a list to choose another one, and a gear for `launch.json`. The choice stays for the next time.
