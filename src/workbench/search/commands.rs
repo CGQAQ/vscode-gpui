@@ -156,7 +156,6 @@ pub(crate) fn keys(
     ];
     let fields = [(NEXT_INPUT, "cmd-down"), (PREVIOUS_INPUT, "cmd-up")];
     let results = [
-        (REMOVE, "delete"),
         (REMOVE, pick("cmd-backspace", "delete")),
         (REPLACE, "cmd-shift-1"),
         (REPLACE, "cmd-shift-enter"),

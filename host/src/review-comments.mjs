@@ -330,6 +330,8 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
   for (const id of [
     'workbench.action.addComment', 'workbench.action.focusCommentOnCurrentLine',
     'editor.action.nextCommentThreadAction', 'editor.action.previousCommentThreadAction',
+    'editor.action.nextCommentedRangeAction', 'editor.action.previousCommentedRangeAction',
+    'editor.action.nextCommentingRange', 'editor.action.previousCommentingRange',
     'editor.action.submitComment', 'workbench.action.hideComment', 'workbench.action.toggleCommenting',
     'workbench.action.collapseAllComments', 'workbench.action.collapseVisibleComments',
     'workbench.action.expandAllComments', 'workbench.action.expandUnresolvedComments',

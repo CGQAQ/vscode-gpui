@@ -34,6 +34,13 @@ The list has all comments even if editors hide them. Opening one from there show
 
 **Alt+F9** and **Shift+Alt+F9** go to the next and the previous discussion of a file. In a file with [test coverage](testing.md#see-what-the-tests-ran) they go to lines that no test ran.
 
+| Command | Effect |
+| --- | --- |
+| **Comments: Go to Next Commented Range**, **Comments: Go to Previous Commented Range** | Select the lines of the next or the previous discussion and expand it: Alt+F10 and Shift+Alt+F10 |
+| **Comments: Go to Next Commenting Range**, **Comments: Go to Previous Commenting Range** | Go to the next or the previous lines that can have a comment. With a screen reader: Ctrl+K Ctrl+Alt+Down and Ctrl+K Ctrl+Alt+Up |
+
+**Ctrl+K Ctrl+Alt+C** adds a comment at the cursor.
+
 ## Discussions in windows
 
 Set `comments.thread.experimental.style` to `floating`, and open discussions no longer push the lines apart. Each has a small window beside its line, with a line that leads to the code. Drag its title to move it, and its edges to resize it. The next windows get the same width. Two clicks on the title put it back.

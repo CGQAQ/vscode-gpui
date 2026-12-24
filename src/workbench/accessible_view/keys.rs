@@ -41,8 +41,8 @@ pub(crate) fn keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &
         (CHANGE_KEYS, "alt-a"),
         (NEXT_COMMAND, "alt-down"),
         (PREVIOUS_COMMAND, "alt-up"),
-        (BOTTOM, if linux { "shift-end" } else { "ctrl-end" }),
-        (TOP, if linux { "shift-home" } else { "ctrl-home" }),
+        (BOTTOM, if linux { "shift-end" } else { "cmd-end" }),
+        (TOP, if linux { "shift-home" } else { "cmd-home" }),
     ]
     .into_iter()
 }

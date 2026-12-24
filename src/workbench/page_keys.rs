@@ -15,8 +15,9 @@ pub(super) struct PageKey(&'static str);
 pub(super) struct Entry {
     pub id: &'static str,
     key: &'static str,
-    /// The key on macOS, if it is another one.
+    /// The key on macOS and Linux, if it is another one or none.
     mac: Option<&'static str>,
+    linux: Option<&'static str>,
     pub when: &'static str,
 }
 
@@ -26,6 +27,7 @@ impl Entry {
             id,
             key,
             mac: None,
+            linux: None,
             when,
         }
     }
@@ -35,11 +37,25 @@ impl Entry {
         self
     }
 
+    pub const fn on_linux(mut self, key: &'static str) -> Self {
+        self.linux = Some(key);
+        self
+    }
+
+    /// Empty if the command has no key on this system.
     pub fn key(&self, os: OperatingSystem) -> &'static str {
-        match self.mac {
-            Some(key) if os == OperatingSystem::Mac => key,
-            _ => self.key,
-        }
+        let own = match os {
+            OperatingSystem::Mac => self.mac,
+            OperatingSystem::Linux => self.linux,
+            _ => None,
+        };
+        own.unwrap_or(self.key)
+    }
+
+    pub fn is_pressed(&self, key: &Keystroke, os: OperatingSystem) -> bool {
+        let wanted = menus::user::native_keys(self.key(os), os);
+        Keystroke::parse_with_os(&wanted, os)
+            .is_ok_and(|wanted| wanted.key == key.key && wanted.modifiers == key.modifiers)
     }
 }
 
@@ -50,21 +66,32 @@ pub(super) fn all() -> impl Iterator<Item = &'static Entry> {
         .chain(settings::keys::KEYS)
         .chain(text_history::KEYS)
         .chain(view_parts::KEYS)
+        .chain(part_keys::SEQUENCES)
 }
 
 pub fn bind(cx: &mut App) {
     let os = cx.platform_info().os;
     let mut seen = std::collections::HashSet::new();
     for key in all().map(|entry| entry.key(os)) {
-        if !seen.insert(key) {
+        if key.is_empty() || !seen.insert(key) {
             continue;
         }
         let strokes = menus::user::native_keys(key, os);
         // The keys of a text field win over those of the elements around it.
-        for place in [CONTEXT.to_owned(), format!("{CONTEXT} > Input")] {
-            let context = KeyBindingContextPredicate::parse(&place).unwrap();
+        let inside = format!("{CONTEXT} > Input");
+        let places = match part_keys::SEQUENCES
+            .iter()
+            .any(|entry| entry.key(os) == key)
+        {
+            // As deep as the keys that work everywhere, so it wins over them.
+            true => vec![None],
+            false => vec![Some(CONTEXT), Some(&*inside)],
+        };
+        for place in places {
+            let place = place.map(|place| KeyBindingContextPredicate::parse(place).unwrap());
             let action = Box::new(PageKey(key));
-            let binding = KeyBinding::load(&strokes, action, Some(context.into()), false, None, cx);
+            let place = place.map(Into::into);
+            let binding = KeyBinding::load(&strokes, action, place, false, None, cx);
             cx.bind_keys([binding.unwrap()]);
         }
     }
@@ -110,12 +137,9 @@ impl Workbench {
         cx: &App,
     ) -> Option<&'static str> {
         let os = cx.platform_info().os;
-        let is = |entry: &&Entry| {
-            let wanted = menus::user::native_keys(entry.key(os), os);
-            Keystroke::parse_with_os(&wanted, os)
-                .is_ok_and(|wanted| wanted.key == key.key && wanted.modifiers == key.modifiers)
-        };
-        let mut found = keys.iter().filter(is).peekable();
+        let mut found = (keys.iter())
+            .filter(|entry| entry.is_pressed(key, os))
+            .peekable();
         found.peek()?;
         let now = Keys::new(self, self.binding_focus(w, cx), w, cx);
         found
@@ -132,15 +156,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let on_page = matches!(
-            self.tabs.get(self.active),
-            Some(Tab::Shortcuts(_) | Tab::Settings(_))
-        );
-        let found = on_page.then(|| self.command_of(fits, w, cx)).flatten();
-        if let Some(id) = found {
-            self.command(&Cmd(id), w, cx);
+        let os = cx.platform_info().os;
+        if !all().any(|entry| fits(entry.key(os))) {
+            return false;
         }
-        found.is_some()
+        let Some(id) = self.command_of(fits, w, cx) else {
+            return false;
+        };
+        self.command(&Cmd(id), w, cx);
+        true
     }
 }
 

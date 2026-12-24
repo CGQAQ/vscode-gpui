@@ -75,18 +75,10 @@ pub(in crate::workbench::menus) fn extra_keys(
         ("editor.action.clipboardCutAction", "cmd-x"),
         ("editor.action.clipboardCopyAction", "cmd-c"),
         ("editor.action.clipboardPasteAction", "cmd-v"),
-        (
-            "workbench.action.closeActiveEditor",
-            if os == OperatingSystem::Windows {
-                "ctrl-f4"
-            } else {
-                "cmd-w"
-            },
-        ),
         (frame::ZOOM_IN, "cmd-shift-="),
-        (frame::ZOOM_OUT, "cmd-shift--"),
     ]
     .into_iter()
+    .chain((os != OperatingSystem::Linux).then_some((frame::ZOOM_OUT, "cmd-shift--")))
     .chain(
         [
             ("cursorWordPartLeft", "ctrl-alt-left"),
@@ -102,49 +94,68 @@ pub(in crate::workbench::menus) fn extra_keys(
     .chain(editor_commands::keys(os))
     .chain(finder::keys(os).filter(|(id, _)| !finder::needs_widget(id)))
     .chain(crate::workbench::completions::keys::trigger_keys(os))
+    .chain(crate::workbench::text_keys::in_text(os))
+    .chain(crate::default_keys::second(os))
     .chain((!mac).then_some(("quick", "ctrl-e")))
     .chain([(editor_commands::CANCEL_ANCHOR, "escape")])
 }
 
-/// Keys that work in a list or in a mode only. Elsewhere they mean something
-/// else, so removing one of them must not take that away.
-pub(super) fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
+/// Keys that work in a list or in a mode only, with the name of that place.
+/// Elsewhere they mean something else, so removing one of them must not take
+/// that away.
+pub(super) fn places(os: OperatingSystem) -> Vec<(&'static str, Vec<Listed>)> {
     use crate::workbench::{
-        accessible_view, colors, completions, crumbs, empty_hint, hovers, linked_editing,
-        list_commands, peek, quick_access, quick_diff,
+        accessible_view, action_list, colors, completions, crumbs, debug, details, empty_hint,
+        finder, hovers, linked_editing, list_commands, modal, notebook, notices, parts,
+        paste_choices, peek, quick_access, quick_diff, selecting, tasks, terminals, text_keys,
+        tree_pins, webviews,
     };
-    quick_access::keys::keys(os)
-        .chain(completions::keys::keys(os))
-        .chain(hovers::keys::keys(os))
-        .chain(accessible_view::keys(os))
-        .chain(crate::workbench::notices::keys(os))
-        .chain(finder::keys(os).filter(|(id, _)| finder::needs_widget(id)))
-        .chain(peek::keys(os))
-        .chain(crate::workbench::selecting::COLUMN_KEYS.iter().copied())
-        .chain(crate::workbench::parts::STATUS_KEYS)
-        .chain(crate::workbench::parts::banner::KEYS)
-        .chain(linked_editing::KEYS)
-        .chain(crate::workbench::paste_choices::keys(os))
-        .chain(quick_diff::KEYS)
-        .chain(crate::workbench::debug::exception_box::KEYS)
-        .chain(crate::workbench::debug::edit::KEYS)
-        .chain(crate::workbench::notebook::listed(os))
-        .chain(crate::workbench::debug::keys(os).map(|(id, key, _)| (id, key)))
-        .chain(crate::workbench::terminals::keys::keys(os))
-        .chain(list_commands::keys())
-        .chain(crate::workbench::tree_pins::keys(os))
-        .chain(empty_hint::KEYS)
-        .chain(colors::KEYS)
-        .chain(crate::workbench::modal::KEYS)
-        .chain(crate::workbench::details::find::keys(os).map(|(id, key, _)| (id, key)))
-        .chain(crumbs::keys(os))
-        .chain(crate::workbench::tasks::KEYS)
-        .chain(
-            crate::workbench::webviews::keys(os)
-                .into_iter()
-                .take(4)
-                .map(|(id, key, _)| (id, key)),
-        )
+    let two = |keys: &[(&'static str, &'static str, &'static str)]| {
+        keys.iter().map(|&(id, key, _)| (id, key)).collect()
+    };
+    let find = finder::keys(os).filter(|(id, _)| finder::needs_widget(id));
+    vec![
+        ("quick input", quick_access::keys::keys(os).collect()),
+        ("suggestions", completions::keys::keys(os).collect()),
+        ("code actions", action_list::keys(os).collect()),
+        ("hover", hovers::keys::keys(os).collect()),
+        ("accessible view", accessible_view::keys(os).collect()),
+        ("messages", notices::keys(os).collect()),
+        ("find", find.collect()),
+        ("find box", finder::FIND_BOX.to_vec()),
+        ("replace box", finder::replace_box(os).collect()),
+        ("text field", text_keys::listed(os).collect()),
+        ("peek", peek::keys(os).collect()),
+        ("column selection", selecting::COLUMN_KEYS.to_vec()),
+        ("status bar", parts::STATUS_KEYS.to_vec()),
+        ("banner", parts::banner::KEYS.to_vec()),
+        ("linked editing", linked_editing::KEYS.to_vec()),
+        ("choices of a paste", paste_choices::keys(os).to_vec()),
+        ("change of a line", quick_diff::KEYS.to_vec()),
+        ("exception", debug::exception_box::KEYS.to_vec()),
+        ("breakpoint editor", debug::edit::KEYS.to_vec()),
+        ("notebook", notebook::listed(os).collect()),
+        (
+            "debug views",
+            debug::keys(os).map(|(id, key, _)| (id, key)).collect(),
+        ),
+        ("terminal", terminals::keys::keys(os).collect()),
+        ("list", list_commands::keys(os).collect()),
+        ("sticky row", tree_pins::keys(os).collect()),
+        ("empty editor", empty_hint::KEYS.to_vec()),
+        ("color", colors::KEYS.to_vec()),
+        ("box above the editors", modal::KEYS.to_vec()),
+        ("extension page", two(&details::find::keys(os))),
+        ("breadcrumbs", crumbs::keys(os).collect()),
+        ("tasks", tasks::KEYS.to_vec()),
+        ("web page", two(&webviews::keys(os)[..4])),
+    ]
+}
+
+pub(super) type Listed = (&'static str, &'static str);
+
+pub(super) fn list_keys(os: OperatingSystem) -> impl Iterator<Item = Listed> {
+    places(os).into_iter().flat_map(|(_, keys)| keys)
 }
 
 pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> String {
@@ -170,7 +181,12 @@ pub(super) fn key_text(strokes: &[KeybindingKeystroke], os: OperatingSystem) -> 
             if m.shift {
                 out.push_str("shift+");
             }
-            out.push_str(&key.key);
+            // The names of `keybindings.json`.
+            out.push_str(match key.key.as_str() {
+                "back" => "browserback",
+                "forward" => "browserforward",
+                key => key,
+            });
             out
         })
         .collect::<Vec<_>>()
@@ -341,7 +357,7 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
         });
     }
     let extensions = rows.len();
-    let pages = crate::workbench::page_keys::all();
+    let pages = crate::workbench::page_keys::all().chain(crate::workbench::part_keys::all());
     for (id, keys, when) in COMMANDS
         .iter()
         .map(|&(id, _, keys)| (id, keys))
@@ -350,6 +366,7 @@ pub(super) fn catalog(app: &Workbench, profile: Option<&Profile>, os: OperatingS
         .chain(list_keys(os))
         .map(|(id, keys)| (id, keys, ""))
         .chain(pages.map(|entry| (entry.id, entry.key(os), entry.when)))
+        .filter(|(_, keys, _)| !keys.is_empty())
     {
         let Some(strokes) = parse_strokes(&native_keys(keys, os), os) else {
             continue;

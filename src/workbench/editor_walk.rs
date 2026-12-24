@@ -5,7 +5,7 @@ use super::*;
 pub(super) const NEXT: &str = "workbench.action.nextEditorInGroup";
 pub(super) const PREVIOUS: &str = "workbench.action.previousEditorInGroup";
 pub(super) const FIRST: &str = "workbench.action.firstEditorInGroup";
-pub(super) const LAST: &str = "workbench.action.lastEditorInGroup";
+pub(crate) const LAST: &str = "workbench.action.lastEditorInGroup";
 /// Tabs 1 to 9 each have a command that ends in their number.
 pub(super) const AT: &str = "workbench.action.openEditorAtIndex";
 pub(super) const NEWER: &str = "workbench.action.openNextRecentlyUsedEditor";

@@ -4,7 +4,9 @@ import { resultFeed } from './testing-results.mjs';
 import { testFilter } from './testing-filter.mjs';
 import { continuousTesting } from './continuous-testing.mjs';
 import { testingProfiles, byDefault } from './testing-profiles.mjs';
-import { testCommands, targetsOf } from './test-commands.mjs';
+import { testCommands, targetsOf, testsIn } from './test-commands.mjs';
+import { outermost, testsAt } from './tests-here.mjs';
+import { resourceOf } from './texts.mjs';
 import { randomUUID } from 'node:crypto';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
@@ -298,6 +300,14 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
       }
     } else if (op === 'refresh') {
       await Promise.all([...controllers.keys()].map(root => api.$refreshTests(root, CancellationToken.None)));
+    } else if (groups.has(op) && args?.[0]?.file) {
+      const { file, line, column } = args[0], group = groups.get(op);
+      const tests = (await testsIn(resourceOf(file), api, nodes))
+        .filter(({ extId }) => defaultProfiles(extId, group).length);
+      const found = line ? testsAt(tests, line, column) : outermost(tests);
+      if (!found.length) return report(line ? 'No tests found here' : 'No tests found in this file');
+      history.live();
+      await run({ targets: targetsOf(found, group, profilesOf), group });
     } else if (groups.has(op) && !runs.size) {
       history.live();
       const targets = [];

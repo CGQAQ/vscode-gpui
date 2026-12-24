@@ -3,6 +3,7 @@
 mod commands;
 pub(super) mod floating;
 pub(super) mod list;
+mod ranges;
 use super::*;
 use gpui::{App, Keystroke, ScrollHandle};
 use gpui_kit::component::input::{RopeExt, TextareaState};
@@ -10,6 +11,7 @@ use host::review_comments::{Command, Key, Range, Snapshot, Thread};
 
 pub(super) use commands::*;
 pub(super) use list::{Memory, Pick, Row, file_name};
+pub(super) use ranges::{NEXT_COMMENTED, NEXT_RANGE, PREVIOUS_COMMENTED, PREVIOUS_RANGE};
 
 pub(super) type Form = (u64, u64, Option<u64>);
 /// How high the comments of a thread get before they scroll.
@@ -731,7 +733,10 @@ impl Workbench {
         };
         let id = match key.key.as_str() {
             "enter" if key.modifiers == submit => "editor.action.submitComment",
-            "escape" if key.modifiers == gpui::Modifiers::default() => {
+            "escape"
+                if key.modifiers == gpui::Modifiers::default()
+                    || key.modifiers == gpui::Modifiers::shift() =>
+            {
                 "workbench.action.hideComment"
             }
             _ => return false,
@@ -755,6 +760,9 @@ impl Workbench {
     ) {
         if handles(id) {
             return self.many_comments_command(id, window, cx);
+        }
+        if ranges::handles(id) {
+            return self.go_to_comment_range(id, window, cx);
         }
         let form = self.comments.focused_input(window, cx);
         let focused = form.map(|(a, b, _)| (a, b)).or(self.comments.focused);

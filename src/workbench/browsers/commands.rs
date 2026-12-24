@@ -92,8 +92,11 @@ pub(super) fn offers(id: &str) -> bool {
     HERE && (cfg!(windows) || !windows)
 }
 
-/// Keys that a page has besides those in the list of commands.
-pub fn keys(os: gpui::OperatingSystem) -> Vec<(&'static str, String, &'static str)> {
+/// Keys of a page: those in the list of commands, and some more.
+pub fn keys(
+    os: gpui::OperatingSystem,
+    commands: &[(&'static str, &str)],
+) -> Vec<(&'static str, String, &'static str)> {
     const PAGE: &str = "IntegratedBrowser";
     const ALL: &str = "IntegratedBrowser || (IntegratedBrowser > Input)";
     const FOUND: &str = "BrowserFound || (BrowserFound > Input)";
@@ -118,17 +121,22 @@ pub fn keys(os: gpui::OperatingSystem) -> Vec<(&'static str, String, &'static st
     };
     let both = [
         (ZOOM_IN, "cmd-shift-=", ALL),
-        (ZOOM_OUT, "cmd-shift--", ALL),
+        (BACK, "back", ALL),
+        (FORWARD, "forward", ALL),
         (FIND_NEXT, "enter", FINDER),
         (FIND_PREVIOUS, "shift-enter", FINDER),
         (FIND_CLOSE, "escape", "BrowserFound"),
         (FIND_CLOSE, "escape", FINDER),
     ];
-    let listed = COMMANDS
-        .iter()
-        .filter(|(id, _, key)| id.starts_with("workbench.action.browser.") && !key.is_empty());
-    let listed = listed.map(|&(id, _, key)| (id, key, ALL));
-    let keys = listed.chain(more.iter().copied()).chain(both);
+    // VS Code has no such key on Linux.
+    let smaller = (os != gpui::OperatingSystem::Linux).then_some((ZOOM_OUT, "cmd-shift--", ALL));
+    let listed = (commands.iter())
+        .filter(|(id, key)| id.starts_with("workbench.action.browser.") && !key.is_empty());
+    let listed = listed.map(|&(id, key)| (id, key, ALL));
+    let keys = listed
+        .chain(more.iter().copied())
+        .chain(both)
+        .chain(smaller);
     keys.map(|(id, key, context)| {
         let key = match is_mac {
             true => key.to_owned(),

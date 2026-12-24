@@ -8,6 +8,10 @@ pub(in crate::workbench) fn keys(
 ) -> impl Iterator<Item = (&'static str, &'static str)> {
     let mac = os == OperatingSystem::Mac;
     let pick = move |on_mac, other| if mac { on_mac } else { other };
+    let more = [
+        ("quickInput.next", "ctrl-n"),
+        ("quickInput.previous", "ctrl-p"),
+    ];
     [
         ("quickInput.next", "down"),
         ("quickInput.previous", "up"),
@@ -30,8 +34,35 @@ pub(in crate::workbench) fn keys(
         ("quickInput.hide", "escape"),
         ("quickInput.toggleCheckbox", "space"),
         (HOVER, "ctrl-space"),
+        (BACK, back_key(os)),
     ]
     .into_iter()
+    .chain(more.into_iter().filter(move |_| mac))
+}
+
+/// The same with all keys that can be down as well.
+#[cfg(test)]
+pub(in crate::workbench) fn held(os: OperatingSystem) -> Vec<(&'static str, String)> {
+    let mac = os == OperatingSystem::Mac;
+    let names = [
+        "down", "up", "pagedown", "pageup", "home", "end", "enter", "right", "escape",
+    ];
+    let mut all = vec![];
+    for name in names {
+        for bits in 1..16 {
+            let held = ["ctrl-", "alt-", "shift-", "cmd-"].iter().enumerate();
+            let held = held.filter(|(bit, _)| bits & 1 << bit != 0);
+            if bits & 8 != 0 && !mac {
+                continue;
+            }
+            let keys: String = held.map(|(_, key)| *key).chain([name]).collect();
+            let key = Keystroke::parse_with_os(&keys, os).unwrap();
+            if let Some(id) = command(&key, os) {
+                all.push((id, keys));
+            }
+        }
+    }
+    all
 }
 
 /// Tells more about the chosen row, or stops to.
@@ -41,17 +72,32 @@ const PREVIEW_NAME: &str = "acceptRenameInputWithPreview";
 const NEXT_NAME: &str = "focusNextRenameSuggestion";
 const PREVIOUS_NAME: &str = "focusPreviousRenameSuggestion";
 
+const BACK: &str = "workbench.action.quickInputBack";
+
+fn back_key(os: OperatingSystem) -> &'static str {
+    match os {
+        OperatingSystem::Mac => "ctrl--",
+        OperatingSystem::Windows => "alt-left",
+        _ => "ctrl-alt--",
+    }
+}
+
 /// In a list that is held open by a modifier key these go to the next row.
 const NEXT_GROUP: &str = "quickInput.nextSeparatorWithQuickAccessFallback";
 const PREVIOUS_GROUP: &str = "quickInput.previousSeparatorWithQuickAccessFallback";
 
 /// The command of a key. Several modifiers may be down as well, because the
 /// list may be open for as long as one of them is.
-fn command(key: &Keystroke, mac: bool) -> Option<&'static str> {
+fn command(key: &Keystroke, os: OperatingSystem) -> Option<&'static str> {
+    if menus::is_key(key, back_key(os), os) {
+        return Some(BACK);
+    }
+    let mac = os == OperatingSystem::Mac;
     let held = key.modifiers;
     if held.shift && key.key != "enter" {
         return None;
     }
+    let is_control = held == gpui::Modifiers::control();
     let group = if mac { held.platform } else { held.alt };
     let both = if mac {
         held.platform && (held.alt || held.control)
@@ -64,6 +110,9 @@ fn command(key: &Keystroke, mac: bool) -> Option<&'static str> {
         _ => both_ways[0],
     };
     Some(match key.key.as_str() {
+        "n" if mac && is_control => "quickInput.next",
+        "p" if mac && is_control => "quickInput.previous",
+        "escape" if held.modified() => "quickInput.hide",
         "down" => step(["quickInput.next", NEXT_GROUP, "quickInput.nextSeparator"]),
         "up" => step([
             "quickInput.previous",
@@ -188,12 +237,11 @@ impl Workbench {
         key: &Keystroke,
         cx: &App,
     ) -> Option<&'static str> {
-        let mac = cx.platform_info().os == OperatingSystem::Mac;
         self.picker.as_ref()?;
         if key.key == "escape" && !key.modifiers.modified() {
             return Some("quickInput.hide");
         }
-        command(key, mac).filter(|id| {
+        command(key, cx.platform_info().os).filter(|id| {
             *id != "quickInput.acceptInBackground" || self.at_text_end(cx) && self.stays_open()
         })
     }
@@ -205,8 +253,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut gpui::Context<Self>,
     ) -> bool {
-        let mac = cx.platform_info().os == OperatingSystem::Mac;
-        let Some(id) = command(key, mac) else {
+        let Some(id) = command(key, cx.platform_info().os) else {
             return false;
         };
         if self.takes_key(id, key, w, cx) {
@@ -283,12 +330,13 @@ impl Workbench {
                 self.quick.card = !self.quick.card && !self.choices.is_empty();
                 cx.notify();
             }
+            BACK => self.press_back(),
             "quickInput.toggleCheckbox" => {
                 self.toggle_choice(self.selected, w, cx);
             }
             _ => return false,
         }
-        if !matches!(id, "quickInput.accept" | "quickInput.hide") {
+        if !matches!(id, "quickInput.accept" | "quickInput.hide" | BACK) {
             self.path_moved(w, cx);
         }
         true
@@ -331,16 +379,17 @@ mod tests {
                 "alt-right",
                 "quickInput.acceptInBackground",
             ),
+            (OperatingSystem::Windows, "alt-left", BACK),
+            (OperatingSystem::Linux, "ctrl-alt--", BACK),
         ] {
             let key = Keystroke::parse_with_os(keys, os).unwrap();
-            assert_eq!(
-                command(&key, os == OperatingSystem::Mac),
-                Some(id),
-                "{keys}"
-            );
+            assert_eq!(command(&key, os), Some(id), "{keys}");
         }
         for keys in ["home", "shift-down", "shift-right", "a", "space"] {
-            assert_eq!(command(&Keystroke::parse(keys).unwrap(), false), None);
+            assert_eq!(
+                command(&Keystroke::parse(keys).unwrap(), OperatingSystem::Windows),
+                None
+            );
         }
     }
 
@@ -350,7 +399,7 @@ mod tests {
             for (id, keys) in keys(os) {
                 assert!(list_only(id));
                 let key = Keystroke::parse_with_os(keys, os).unwrap();
-                let found = command(&key, os == OperatingSystem::Mac);
+                let found = command(&key, os);
                 // Escape and Space have more than one meaning.
                 assert!(
                     found == Some(id) || matches!(keys, "escape" | "space"),

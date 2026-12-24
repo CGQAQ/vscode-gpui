@@ -1,6 +1,15 @@
 //! Signature help has its own request lifetime. A completion list can be
 //! dismissed or replaced while the user is still entering arguments.
 use super::*;
+
+pub(super) const CLOSE: &str = "closeParameterHints";
+pub(super) const NEXT: &str = "showNextParameterHint";
+pub(super) const PREVIOUS: &str = "showPrevParameterHint";
+
+/// Commands for the shown signature.
+pub(super) fn handles(id: &str) -> bool {
+    matches!(id, CLOSE | NEXT | PREVIOUS)
+}
 use gpui::App;
 use lsp_types::SignatureHelp;
 
@@ -215,7 +224,10 @@ impl Workbench {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let mods = key.modifiers;
+        let mut mods = key.modifiers;
+        // The keys of text fields on macOS.
+        let emacs = cfg!(target_os = "macos") && mods.control && matches!(&*key.key, "n" | "p");
+        mods.control &= !emacs;
         if mods.control
             || mods.platform
             || mods.function
@@ -229,7 +241,15 @@ impl Workbench {
         match key.key.as_str() {
             "escape" => self.dismiss_signature(cx),
             "up" | "down" if !mods.shift => self.cycle_signature(key.key == "down", cx),
+            "n" | "p" if emacs && !mods.modified() => self.cycle_signature(key.key == "n", cx),
             _ => false,
         }
+    }
+
+    pub(super) fn signature_command(&mut self, id: &str, cx: &mut Context<Self>) {
+        match id {
+            CLOSE => self.dismiss_signature(cx),
+            _ => self.cycle_signature(id == NEXT, cx),
+        };
     }
 }

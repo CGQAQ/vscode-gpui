@@ -131,7 +131,7 @@ impl Selection {
     }
 
     /// The folder next to the cursor in a joined row that this key goes to.
-    pub(super) fn beside(&self, ws: &Workspace, key: &str) -> Option<PathBuf> {
+    pub(in crate::workbench) fn beside(&self, ws: &Workspace, key: &str) -> Option<PathBuf> {
         let cursor = self.cursor.as_ref()?;
         let parts: Vec<_> = ws.rows()[ws.position(cursor)?].parts().collect();
         let at = parts.iter().position(|part| *part == cursor)?;

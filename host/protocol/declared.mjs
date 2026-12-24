@@ -112,6 +112,12 @@ const owner = '(?:editor|workbench|files|search|terminal|debug|scm|git|explorer|
 const schema = `(?=\\s*(?:\\/\\/[^\\n]*\\n\\s*)*(?:'?(?:type|description|markdownDescription|enum|default|scope|\\$ref|oneOf|anyOf|title`
   + `|restricted|tags|deprecationMessage|markdownDeprecationMessage|order|allOf|included|policy|experiment)'?:|\\.\\.\\.))`;
 
+/** The part of VS Code that a file below `src/vs` belongs to. */
+export function areaOf(path) {
+  const part = path.match(/(?:contrib|parts|services)\/([^/]+)/)?.[1] ?? path.split('/')[1];
+  return areas[part] ?? (part ?? 'base').replace(/Contrib$|\.ts$/, '');
+}
+
 export function declared(upstream, scope) {
   const sources = [...files(upstream, /\.ts$/)]
     .map(path => [relative(upstream, path).replaceAll('\\', '/'), readFileSync(path, 'utf8')]);
@@ -119,8 +125,7 @@ export function declared(upstream, scope) {
   const commands = new Map(), settings = new Map(), looks = new Map(), buttons = new Map(), views = new Map();
   for (const [path, text] of sources) {
     if (scope.test(path)) continue;
-    const part = path.match(/(?:contrib|parts|services)\/([^/]+)/)?.[1] ?? path.split('/')[1];
-    const area = areas[part] ?? (part ?? 'base').replace(/Contrib$|\.ts$/, '');
+    const area = areaOf(path);
     const add = (map, literal, key, end = '') => {
       const id = literal ?? value(key, path);
       if (!id || scope.test(id) || /^[_.]|[./_]$|^[a-z]+$|\//.test(id) && !/^(undo|redo|tab|outdent)$/.test(id)) return;

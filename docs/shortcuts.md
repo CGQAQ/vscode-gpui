@@ -106,6 +106,15 @@ These fields remember their texts: the search in files and in an editor or noteb
 
 Ctrl+Up and Ctrl+Down work in Problems, Comments, Testing, Extensions, Settings, Keyboard Shortcuts and the debug console, which also has its input below the list. In a list that has more rows above, Ctrl+Up scrolls first.
 
+Views, lists and boxes have more keys. They are in Keyboard Shortcuts as well, and you can give each one to another command or take it away:
+
+```json
+[
+  { "key": "ctrl+f", "command": "-problems.action.focusFilter" },
+  { "key": "ctrl+f", "command": "workbench.action.findInFiles", "when": "problemFocus" }
+]
+```
+
 ## AltGr
 
 On Windows, the right Alt key of many keyboards types characters such as @ or €. Set `keyboard.mapAltGrToCtrlAlt` to `true` if it should also run shortcuts with Ctrl+Alt. A key without a shortcut still types its character.

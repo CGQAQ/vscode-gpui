@@ -250,6 +250,10 @@ impl Workbench {
             || self.terminal_command_hidden(id, cx)
             || !self.developer.offers(id)
             || id == linked_editing::CANCEL
+            || id == test_tree::GO_TO
+            || inline::commands::action(id).is_some()
+            || signatures::handles(id)
+            || (tests_here::handles(id) && !self.offers_tests_here(cx))
             || paste_choices::handles(id)
             || (matches!(id, detection::DETECT | syntax::AGAIN)
                 && tab.and_then(Tab::text).is_none())

@@ -5,6 +5,7 @@ import { stat } from 'node:fs/promises';
 import { extUriBiasedIgnorePathCase as extUri } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { TestId } from 'vs/workbench/contrib/testing/common/testId.js';
+import { TestItemExpandState as Expand } from 'vs/workbench/contrib/testing/common/testTypes.js';
 import { groupNames } from './testing-profiles.mjs';
 
 const fits = (profile, { extId, tags }) =>
@@ -24,6 +25,28 @@ export function targetsOf(tests, group, profilesOf) {
     target.testIds.push(test.extId);
   }
   return targets.map(({ profile, testIds }) => ({ controllerId: profile.controllerId, profileId: profile.profileId, testIds }));
+}
+
+/** The tests of a file. Opens the groups that can have some. */
+export async function testsIn(uri, api, nodes) {
+  const found = [];
+  const children = parent => [...nodes.keys()].filter(id => TestId.parentId(id) === parent);
+  const queue = children(undefined);
+  while (queue.length) {
+    const id = queue.shift(), node = nodes.get(id);
+    if (!node) continue;
+    const place = node.item.uri && URI.revive(node.item.uri);
+    if (place) {
+      if (extUri.isEqual(uri, place)) found.push(node.item);
+      if (!extUri.isEqualOrParent(uri, place)) continue;
+      if (node.expand === Expand.Expandable) {
+        await api.$expandTest(id, 0);
+        await api.$syncTests();
+      }
+    }
+    queue.push(...children(id));
+  }
+  return found;
 }
 
 /** The rows of a list of profiles, below the name of their group. */

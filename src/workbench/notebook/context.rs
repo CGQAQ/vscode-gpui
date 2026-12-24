@@ -7,6 +7,8 @@ pub(in crate::workbench) struct State {
     /// Whether the list of cells or the text of one has the keyboard.
     pub list: bool,
     pub text: bool,
+    /// Whether the editor is optimized for screen readers.
+    pub reader: bool,
     /// Whether the outputs of the cell have it.
     pub in_output: bool,
     /// Whether all outputs of the cell are selected.
@@ -173,7 +175,9 @@ impl Workbench {
             any_running: running || book.kernel.busy,
             kernel: book.kernel.selected,
             interruptible: book.kernel.interruptible,
-            leaves_cell: options.leaves_cell,
+            // Then the arrows stay in the text, so that it can be read.
+            leaves_cell: options.leaves_cell && !self.reader_optimized(),
+            reader: self.reader_optimized(),
             cell_cursors: self.has_cell_cursors() && !book.is_interactive(),
             cursors_state: book.session.as_deref().map_or(0, cursors::Session::state),
             interactive: book.is_interactive(),

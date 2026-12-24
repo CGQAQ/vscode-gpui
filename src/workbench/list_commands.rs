@@ -50,8 +50,22 @@ const SHORTCUTS: [(&str, &str); 8] = [
     (SCROLL_DOWN, "secondary-down"),
 ];
 
-pub(super) fn keys() -> impl Iterator<Item = (&'static str, &'static str)> {
-    PRESSES.into_iter().chain(SHORTCUTS)
+/// More keys on macOS. The last two are for lists that can't scroll.
+const MAC: [(&str, &str); 7] = [
+    ("list.focusDown", "ctrl-n"),
+    ("list.focusUp", "ctrl-p"),
+    ("list.focusAnyDown", "ctrl-alt-n"),
+    ("list.focusAnyUp", "ctrl-alt-p"),
+    (FOLD_ALL, "cmd-shift-up"),
+    (SELECT, "cmd-down"),
+    (COLLAPSE, "cmd-up"),
+];
+const SELECT: &str = "list.select";
+const COLLAPSE: &str = "list.collapse";
+
+pub(super) fn keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let more = MAC.into_iter().filter(move |_| os == OperatingSystem::Mac);
+    PRESSES.into_iter().chain(SHORTCUTS).chain(more)
 }
 
 /// Commands for keys, which the command palette leaves out.
@@ -66,7 +80,7 @@ pub(super) fn handles(id: &str) -> bool {
                 | problems::columns::RESIZE
         )
         || tree_pins::handles(id)
-        || keys().any(|(name, _)| name == id)
+        || (PRESSES.iter().chain(&SHORTCUTS)).any(|(name, _)| *name == id)
 }
 
 fn shortcut(key: &Keystroke, os: OperatingSystem) -> Option<&'static str> {
@@ -74,8 +88,8 @@ fn shortcut(key: &Keystroke, os: OperatingSystem) -> Option<&'static str> {
         Keystroke::parse_with_os(keys, os)
             .is_ok_and(|wanted| wanted.key == key.key && wanted.modifiers == key.modifiers)
     };
-    SHORTCUTS
-        .iter()
+    let more = MAC.iter().filter(|_| os == OperatingSystem::Mac);
+    (SHORTCUTS.iter().chain(more))
         .find(|(_, keys)| is(keys))
         .map(|(id, _)| *id)
 }
@@ -739,6 +753,13 @@ impl Workbench {
         let Some(list) = self.focused_list(w) else {
             return false;
         };
+        let ends = || self.scroll_of(list).map_or((true, true), ends);
+        let id = match id {
+            _ if cx.platform_info().os != OperatingSystem::Mac => id,
+            SCROLL_UP if ends().0 => COLLAPSE,
+            SCROLL_DOWN if ends().1 => SELECT,
+            id => id,
+        };
         // In Explorer these keys move without selecting.
         let moves = list == List::Files && matches!(id, SCROLL_UP | SCROLL_DOWN);
         !moves && !self.takes_key(id, key, w, cx) && self.run_in_list(list, id, w, cx)
@@ -816,7 +837,7 @@ mod tests {
             let plain = Keystroke::parse_with_os("down", os).unwrap();
             assert_eq!(shortcut(&plain, os), None);
         }
-        let ids = keys()
+        let ids = keys(OperatingSystem::Mac)
             .map(|(id, _)| id)
             .chain([PRESERVE, PARENT, CLEAR, FOLD_BELOW]);
         for id in ids {

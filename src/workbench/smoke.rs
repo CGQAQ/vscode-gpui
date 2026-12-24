@@ -731,6 +731,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = settings_rows_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DEFAULT_KEYS_PROBE").is_some() {
+        let launch = default_keys_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_KEY_COMMANDS_PROBE").is_some() {
         let launch = key_commands_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2449,6 +2453,8 @@ pub(super) use menu_key_probe::{keeps as keeps_menu, opened as opened_menus};
 mod closed_cells;
 #[path = "smoke/conditions.rs"]
 mod conditions_probe;
+#[path = "smoke/default_keys.rs"]
+mod default_keys_probe;
 #[path = "smoke/detection.rs"]
 mod detection_probe;
 #[path = "smoke/docs_pictures.rs"]
@@ -3716,6 +3722,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SETTINGS_ROWS_PROBE").is_some() {
         settings_rows_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEFAULT_KEYS_PROBE").is_some() {
+        default_keys_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_KEY_COMMANDS_PROBE").is_some() {

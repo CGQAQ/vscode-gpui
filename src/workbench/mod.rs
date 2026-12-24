@@ -124,6 +124,7 @@ mod page_keys;
 mod page_reload;
 mod page_searches;
 mod panel_position;
+mod part_keys;
 pub(crate) mod parts;
 mod paste;
 mod paste_choices;
@@ -147,6 +148,7 @@ pub(crate) use crumbs::PICK as PICK_CRUMBS;
 pub(crate) use details::find::keys as details_find_keys;
 pub(crate) use diff::commands::key_context as diff_key_context;
 pub(crate) use diff::many::commands::key_context as multi_diff_key_context;
+pub(crate) use editor_walk::LAST as LAST_IN_GROUP;
 pub(crate) use gallery::trust::{approve as trust_publishers, review as review_publishers};
 pub use notebook::bind as bind_notebook_keys;
 pub use notebook::is_repl_command;
@@ -156,6 +158,8 @@ pub use saving::tidy::Step as TidyStep;
 pub(crate) use source_control::api::Call as GitCall;
 pub(crate) use source_control::key_context as git_key_context;
 pub(crate) use source_control::merge::key_context as merge_key_context;
+pub use text_keys::bind as bind_text_keys;
+pub(crate) use text_keys::of_editor as editor_text_keys;
 pub(crate) use texts::in_every_text;
 pub(crate) use view::suggestions::edges as suggestion_edges;
 pub(crate) mod locale;
@@ -214,7 +218,9 @@ mod terminals;
 mod test_filter;
 mod test_results;
 mod test_tree;
+pub(crate) mod tests_here;
 mod text_history;
+mod text_keys;
 mod text_watch;
 mod texts;
 mod timeline;
@@ -1736,8 +1742,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "File: Save All",
         if cfg!(windows) {
             "cmd-k s"
-        } else {
+        } else if cfg!(target_os = "macos") {
             "cmd-alt-s"
+        } else {
+            ""
         },
     ),
     (saving::commands::FILES, "File: Save All Files", ""),
@@ -3034,6 +3042,26 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        comment_threads::NEXT_COMMENTED,
+        "Comments: Go to Next Commented Range",
+        "",
+    ),
+    (
+        comment_threads::PREVIOUS_COMMENTED,
+        "Comments: Go to Previous Commented Range",
+        "",
+    ),
+    (
+        comment_threads::NEXT_RANGE,
+        "Comments: Go to Next Commenting Range",
+        "",
+    ),
+    (
+        comment_threads::PREVIOUS_RANGE,
+        "Comments: Go to Previous Commenting Range",
+        "",
+    ),
+    (
         "editor.action.previousCommentThreadAction",
         "Comments: Go to Previous Comment Thread",
         "",
@@ -3091,7 +3119,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (comment_threads::EXPAND, "Comments: Expand All Files", ""),
     (comment_threads::REPLY, "Comments: Reply", ""),
-    ("output", "View: Toggle Output", "cmd-shift-u"),
+    (
+        "output",
+        "View: Toggle Output",
+        if cfg!(target_os = "linux") {
+            "ctrl-k ctrl-h"
+        } else {
+            "cmd-shift-u"
+        },
+    ),
     (
         "workbench.action.showOutputChannels",
         "Output: Show Output Channels…",
@@ -3911,6 +3947,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (minimap::TOGGLE, "View: Toggle Minimap", "cmd-k shift-m"),
     (crumbs::TOGGLE, "View: Toggle Breadcrumbs", ""),
     (crumbs::PICK, "Focus and Select Breadcrumbs", "cmd-shift-."),
+    (crumbs::TURN_ON, "Enable Breadcrumbs", ""),
     (crumbs::FOCUS, "Focus Breadcrumbs", "cmd-shift-;"),
     (crumbs::COPY, "View: Copy Breadcrumbs Path", ""),
     ("breadcrumbs.toggleToOn", "Breadcrumbs: Turn On", ""),
@@ -4220,7 +4257,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "workbench.action.splitEditorUp",
         "View: Split Editor Up",
-        "",
+        "cmd-k cmd-\\",
     ),
     (
         "workbench.action.splitEditorOrthogonal",
@@ -4252,7 +4289,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (halves::OTHER, "View: Focus Other Side in Active Editor", ""),
-    ("group.toggleLayout", "View: Toggle Editor Group Layout", ""),
+    (
+        "group.toggleLayout",
+        "View: Toggle Editor Group Layout",
+        if cfg!(target_os = "macos") {
+            "cmd-alt-0"
+        } else {
+            "alt-shift-0"
+        },
+    ),
     (
         "workbench.action.focusLeftGroup",
         "View: Focus Editor Group Left",
@@ -4322,7 +4367,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("group.seventh", "View: Focus Seventh Editor Group", "cmd-7"),
     ("group.eighth", "View: Focus Eighth Editor Group", "cmd-8"),
     ("group.ninth", "View: Focus Ninth Editor Group", ""),
-    ("group.last", "View: Focus Last Editor Group", "cmd-9"),
+    ("group.last", "View: Focus Last Editor Group", ""),
     ("group.next", "View: Focus Next Editor Group", ""),
     ("group.previous", "View: Focus Previous Editor Group", ""),
     (
@@ -5512,11 +5557,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "editor.showCallHierarchy",
         "Peek Call Hierarchy",
-        if cfg!(windows) {
-            "alt-shift-h"
-        } else {
-            "ctrl-shift-h"
-        },
+        "alt-shift-h",
     ),
     ("editor.showTypeHierarchy", "Peek Type Hierarchy", ""),
     ("editor.showIncomingCalls", "Show Incoming Calls", ""),
@@ -5545,6 +5586,25 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (paste_choices::HIDE_PASTE, "Hide Paste Options", ""),
     (paste_choices::HIDE_DROP, "Hide Drop Options", ""),
     (empty_hint::HIDE, "Hide Empty Editor Hint", ""),
+    (inline::COMMIT, "Accept Inline Suggestion", ""),
+    (inline::WORD, "Accept Next Word of Inline Suggestion", ""),
+    (
+        inline::commands::LINE,
+        "Accept Next Line of Inline Suggestion",
+        "",
+    ),
+    (inline::NEXT, "Show Next Inline Suggestion", ""),
+    (inline::PREVIOUS, "Show Previous Inline Suggestion", ""),
+    (inline::HIDE, "Hide Inline Suggestion", ""),
+    (inline::commands::JUMP, "Jump to Next Inline Edit", ""),
+    (
+        inline::commands::OTHER,
+        "Accept Inline Suggestion Alternative Action",
+        "",
+    ),
+    (signatures::CLOSE, "Close Parameter Hints", ""),
+    (signatures::NEXT, "Show Next Parameter Hint", ""),
+    (signatures::PREVIOUS, "Show Previous Parameter Hint", ""),
     inline::snooze::COMMANDS[0],
     inline::snooze::COMMANDS[1],
     inline::snooze::COMMANDS[2],
@@ -6250,6 +6310,33 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "shift-alt-f9",
     ),
     ("testing.refreshTests", "Test: Refresh Tests", "cmd-; cmd-r"),
+    ("testing.runAtCursor", "Test: Run Test at Cursor", "cmd-; c"),
+    (
+        "testing.debugAtCursor",
+        "Test: Debug Test at Cursor",
+        "cmd-; cmd-c",
+    ),
+    (
+        "testing.coverageAtCursor",
+        "Test: Run Test at Cursor with Coverage",
+        "cmd-; cmd-shift-c",
+    ),
+    (
+        "testing.runCurrentFile",
+        "Test: Run Tests in Current File",
+        "cmd-; f",
+    ),
+    (
+        "testing.debugCurrentFile",
+        "Test: Debug Tests in Current File",
+        "cmd-; cmd-f",
+    ),
+    (
+        "testing.coverageCurrentFile",
+        "Test: Run Tests with Coverage in Current File",
+        "cmd-; cmd-shift-f",
+    ),
+    (test_tree::GO_TO, "Test: Go to Test", ""),
     (test_filter::FOCUS, "Test: Filter Tests", ""),
     ("testing.showHistory", "Test: Show Run History", ""),
     (
@@ -6509,7 +6596,16 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("debug.callStackUp", "Debug: Navigate Up Call Stack", ""),
     ("debug.callStackDown", "Debug: Navigate Down Call Stack", ""),
-    ("debug.console", "View: Debug Console", "cmd-shift-y"),
+    (
+        "debug.console",
+        "Debug Console: Focus on Debug Console View",
+        "",
+    ),
+    (
+        "debug.toggleConsole",
+        "View: Toggle Debug Console",
+        "cmd-shift-y",
+    ),
     ("debug.selectConsole", "Debug: Select Debug Console", ""),
     ("debug.nextConsole", "Debug: Focus Next Debug Console", ""),
     (
@@ -7898,6 +7994,16 @@ impl Workbench {
             id if list_commands::handles(id) => self.run_list_command(id, window, cx),
             tree_pins::TOGGLE => self.toggle_pins(window, cx),
             id if crumbs::handles(id) => self.crumb_command(id, window, cx),
+            id if inline::commands::action(id).is_some() => {
+                self.inline_action(inline::commands::action(id).unwrap(), window, cx)
+            }
+            id if signatures::handles(id) => self.signature_command(id, cx),
+            id if tests_here::handles(id) => self.run_tests_here(id, cx),
+            test_tree::GO_TO => {
+                if let Some(at) = self.selected_test() {
+                    self.go_to_test(at, true, window, cx);
+                }
+            }
             id if media::handles(id) => self.image_command(id, window, cx),
             id if media::search::handles(id) => self.pdf_command(id, window, cx),
             open_editors::FOCUS => self.focus_open_editors(window, cx),
@@ -8046,6 +8152,10 @@ impl Workbench {
             | "workbench.action.focusCommentOnCurrentLine"
             | "editor.action.nextCommentThreadAction"
             | "editor.action.previousCommentThreadAction"
+            | comment_threads::NEXT_COMMENTED
+            | comment_threads::PREVIOUS_COMMENTED
+            | comment_threads::NEXT_RANGE
+            | comment_threads::PREVIOUS_RANGE
             | "editor.action.submitComment"
             | "workbench.action.hideComment") => self.comment_command(id, false, window, cx),
             "editor.action.fontZoomIn"

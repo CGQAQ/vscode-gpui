@@ -24,6 +24,7 @@ const TEXT: When = |s| s.text;
 const BOTH: When = |s| s.cell;
 const OUTPUT: When = |s| s.in_output;
 const FINDING: When = |s| s.finding;
+const READER: When = |s| s.text && s.reader;
 const WINDOW: When = |s| s.interactive && !s.repl && !s.in_box;
 const REPL: When = |s| s.asks && s.repl;
 /// The arrows belong to the box, and not to suggestions or a selection.
@@ -41,6 +42,11 @@ fn table(os: OperatingSystem) -> Vec<Row> {
     let format = match os {
         OperatingSystem::Linux => "cmd-shift-i",
         _ => "shift-alt-f",
+    };
+    let run = match os {
+        OperatingSystem::Mac => "ctrl-enter",
+        OperatingSystem::Windows => "ctrl-alt-enter",
+        _ => "super-enter",
     };
     let mut rows: Vec<Row> = vec![
         ("enter", repls::RUN, |s| REPL(s) && !s.with_shift),
@@ -97,6 +103,8 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         ("up", "notebook.focusPreviousEditor", |s| {
             ONE_PLACE(s) && s.leaves_cell && s.first_row && s.at_start
         }),
+        ("ctrl-pagedown", "notebook.focusNextEditor", READER),
+        ("ctrl-pageup", "notebook.focusPreviousEditor", READER),
         // VS Code's cursor goes to the end of the text first.
         ("down", "cursorBottom", |s| {
             ONE_PLACE(s) && s.last_row && !s.at_end
@@ -133,6 +141,8 @@ fn table(os: OperatingSystem) -> Vec<Row> {
             s.in_output && s.all_outputs
         }),
         ("cmd-.", failures::ACTIONS, |s| CELL(s) && s.failure),
+        (run, "notebook.cell.quitEdit", |s| s.text && s.markup),
+        (run, "notebook.cell.execute", BOTH),
         ("ctrl-enter", "notebook.cell.execute", BOTH),
         ("shift-enter", "notebook.cell.executeAndSelectBelow", BOTH),
         ("alt-enter", "notebook.cell.executeAndInsertBelow", BOTH),
@@ -178,6 +188,8 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         (format, texts::FORMAT, LIST),
         (format, texts::FORMAT_CELL, TEXT),
         ("cmd-/", texts::COMMENT, CELL),
+        ("cmd-k m", "notebook.cell.changeLanguage", BOTH),
+        ("ctrl-l", "notebook.centerActiveCell", BOTH),
         ("cmd-c", "notebook.cell.copy", CELL),
         ("cmd-x", "notebook.cell.cut", CELL),
         ("cmd-v", "notebook.cell.paste", LIST),
@@ -196,17 +208,17 @@ fn table(os: OperatingSystem) -> Vec<Row> {
             ("cmd-g", finder::NEXT, TEXT),
             ("cmd-shift-g", finder::PREVIOUS, TEXT),
             ("cmd-enter", "notebook.cell.insertCodeCellBelow", CELL),
-            ("ctrl-l", "notebook.centerActiveCell", BOTH),
-        ] as [Row; 6]);
+            ("cmd-home", "notebook.focusTop", LIST),
+            ("cmd-end", "notebook.focusBottom", LIST),
+        ] as [Row; 7]);
     }
     if windows {
         rows.extend([
-            ("ctrl-alt-enter", "notebook.cell.execute", BOTH),
             ("cmd-down", paging::INTO_OUTPUT, |s| s.outputs),
             ("ctrl-insert", "notebook.cell.copy", CELL),
             ("shift-delete", "notebook.cell.cut", CELL),
             ("shift-insert", "notebook.cell.paste", LIST),
-        ] as [Row; 5]);
+        ] as [Row; 4]);
     }
     rows
 }

@@ -1,5 +1,25 @@
 # Milestones
 
+## 0.611.0
+
+**Many more shortcuts of VS Code work.** All default keys were compared with VS Code by a program, for Windows, macOS and Linux. These are the ones that people notice:
+
+**Ctrl+; C** runs the test at the cursor and **Ctrl+; F** the tests of the open file. With Ctrl held for the second key they debug, and with Ctrl+Shift they measure coverage.
+
+**Alt+F10** goes to the next lines with a comment, **Shift+Alt+F10** to the previous ones, and **Ctrl+K Ctrl+Alt+C** adds a comment at the cursor.
+
+**Shift+Alt+0** (⌥⌘0 on macOS) swaps rows and columns of editors, and **Ctrl+K Ctrl+\\** splits up. **Ctrl+9** opens the last tab of a group, no longer the last group.
+
+**Shift+Alt+H** shows the calls of a function on all systems. In the list of calls it changes the direction, and **Shift+Enter** starts from the selected one.
+
+In fields on Windows, **Ctrl+Insert**, **Shift+Insert** and **Shift+Delete** copy, paste and cut. **Ctrl+Shift+Z** repeats on Windows and Linux.
+
+**Ctrl+F4** also closes an empty group on Windows. **Ctrl+Page Up** and **Ctrl+Page Down** go through the cells of a notebook and the debug consoles.
+
+**Keys of views and lists can be changed.** Keyboard Shortcuts lists the keys that Problems, Comments, Search, the explorer, terminals, parameter hints, suggestions and other parts read themselves. In `keybindings.json` you can give such a key to another command, or take it away.
+
+**New commands:** the tests at the cursor and of the open file, the next and the previous lines with a comment or that can have one, **Enable Breadcrumbs**, and the ones for suggestions while typing and for parameter hints.
+
 ## 0.610.0
 
 Extensions can show buttons over both sides of a comparison, also for each file in a comparison of several.

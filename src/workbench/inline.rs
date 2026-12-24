@@ -7,9 +7,12 @@ use host::{InlineAction, InlineChange, InlineCompletion, InlineToolbar};
 use lsp_types::InlayHint;
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
+pub(super) mod commands;
 pub(super) mod edits;
 pub(super) mod snooze;
 pub(super) mod tint;
+
+pub(super) use commands::{COMMIT, HIDE, JUMP, NEXT, OTHER, PREVIOUS, WORD};
 
 pub(super) fn preferences() -> impl Iterator<Item = host::Preference> {
     [host::Preference {
@@ -430,6 +433,7 @@ impl Workbench {
         }
     }
 
+    /// Does what a command for the suggestion at the cursor asks for.
     pub(super) fn inline_action(
         &mut self,
         action: InlineAction,

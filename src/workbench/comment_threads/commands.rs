@@ -96,8 +96,17 @@ impl Workbench {
             COLLAPSE_VISIBLE => self.comment_in_view(cx),
             // These are for keys and for a row.
             CLEAR | FOCUS | REPLY => false,
+            _ if ranges::handles(id) => self.has_comment_ranges(),
             _ => !handles(id) || !self.comments.data.controllers.is_empty(),
         }
+    }
+
+    /// Whether comments can be added to the open file.
+    fn has_comment_ranges(&self) -> bool {
+        self.commenting()
+            && self.comment_resource().is_some()
+            && (self.comments.data.controllers.iter())
+                .any(|c| c.file_comments || !c.ranges.is_empty())
     }
 
     pub(in crate::workbench) fn comment_context(
@@ -108,14 +117,11 @@ impl Workbench {
         let comments = &self.comments;
         let controllers = &comments.data.controllers;
         let filtering = comments.query.focus_handle(cx).is_focused(w);
-        let ranges = self.commenting()
-            && self.comment_resource().is_some()
-            && (controllers.iter()).any(|c| c.file_comments || !c.ranges.is_empty());
         [
             ("workspaceHasCommenting", !controllers.is_empty()),
             ("commentingEnabled", self.commenting()),
             ("commentWidgetVisible", self.comment_in_view(cx)),
-            ("activeEditorHasCommentingRange", ranges),
+            ("activeEditorHasCommentingRange", self.has_comment_ranges()),
             (
                 "activeCursorHasCommentingRange",
                 self.can_comment(false, cx),

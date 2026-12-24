@@ -119,6 +119,8 @@ static LIST: &[Key] = &[
 
 const ALL: &[Key] = &[
     run(terminal!("clearSelection"), "escape", When::Unsearched),
+    run(terminal!("runRecentCommand"), "secondary-r", When::Reader),
+    send("\x12", "ctrl-alt-r", When::Reader),
     run(terminal!("runRecentCommand"), "ctrl-alt-r", When::Focus),
     run(
         terminal!("openDetectedLink"),
@@ -132,6 +134,8 @@ const ALL: &[Key] = &[
 
 const MAC: &[Key] = &[
     run(terminal!("focusAccessibleBuffer"), "cmd-up", When::Reader),
+    run(terminal!("focusAccessibleBuffer"), "alt-f2", When::Reader),
+    run(terminal!("goToRecentDirectory"), "cmd-g", When::Focus),
     run(terminal!("copySelection"), "cmd-c", When::Selected),
     run(terminal!("paste"), "cmd-v", When::Focus),
     run(terminal!("selectAll"), "cmd-a", When::Focus),
@@ -206,6 +210,7 @@ const OTHERS: &[Key] = &[
 ];
 
 const WINDOWS: &[Key] = &[
+    run(terminal!("focusAccessibleBuffer"), "alt-f2", When::Reader),
     send("\x16", "ctrl-v", When::PowerShell),
     run(terminal!("paste"), "ctrl-v", When::Focus),
     run(terminal!("copyAndClearSelection"), "ctrl-c", When::Selected),
@@ -217,6 +222,11 @@ const WINDOWS: &[Key] = &[
 
 const LINUX: &[Key] = &[
     run(terminal!("pasteSelection"), "shift-insert", When::Focus),
+    run(
+        terminal!("focusAccessibleBuffer"),
+        "alt-shift-f2",
+        When::Reader,
+    ),
     // Selecting to a command has the same keys and comes first.
     run(terminal!("scrollUp"), "ctrl-shift-up", When::Buffer),
     run(terminal!("scrollDown"), "ctrl-shift-down", When::Buffer),

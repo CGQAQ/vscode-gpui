@@ -118,6 +118,8 @@ pub(super) fn key_label(strokes: &[KeybindingKeystroke], os: OperatingSystem) ->
             "down" => text.push_str("DownArrow"),
             "pageup" => text.push_str("PageUp"),
             "pagedown" => text.push_str("PageDown"),
+            "back" => text.push_str("BrowserBack"),
+            "forward" => text.push_str("BrowserForward"),
             key => {
                 let mut rest = key.chars();
                 text.extend(rest.next().into_iter().flat_map(char::to_uppercase));
@@ -239,7 +241,6 @@ impl Contributions {
         self.answers.len()
     }
 
-    #[cfg(feature = "smoke")]
     pub(super) fn has_user_keys(&self) -> bool {
         !self.user.is_empty()
     }
@@ -355,6 +356,14 @@ impl Contributions {
                     }
                     return;
                 }
+                // The user gave a key of a part of the window to a command.
+                if let Some(is_done) = wb.given_key(&event.keystroke, window, cx) {
+                    if is_done {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                    return;
+                }
                 if (wb.extension_goes_first(&event.keystroke, window, cx)
                     && wb.extension_key(&event.keystroke, window, cx))
                     || wb.replacement_key(&event.keystroke,window,cx)
@@ -375,6 +384,7 @@ impl Contributions {
                     || wb.peek_key(&event.keystroke, window, cx)
                     || wb.stop_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
+                    || wb.part_key(&event.keystroke, window, cx)
                     || wb.recall_key(&event.keystroke, window, cx)
                     || wb.parts_key(&event.keystroke, window, cx)
                     || wb.problem_key(&event.keystroke, window, cx)
@@ -1373,7 +1383,7 @@ impl Workbench {
             .collect()
     }
 
-    fn extension_key(
+    pub(super) fn extension_key(
         &mut self,
         key: &Keystroke,
         window: &mut Window,

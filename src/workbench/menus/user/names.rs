@@ -61,6 +61,7 @@ impl Keys {
         let names = (NAMES.split_whitespace())
             .chain(self.navigation.iter().map(|(name, _)| *name))
             .chain(self.facts.iter().map(|(name, _)| *name))
+            .chain(self.parts.iter().map(|(name, _)| *name))
             .chain(self.change_list.iter().map(|(name, _)| *name))
             .chain(self.offers.iter().map(|(name, _)| *name))
             .chain(self.ports.iter().map(|(name, _)| *name))

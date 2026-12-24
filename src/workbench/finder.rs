@@ -105,6 +105,16 @@ pub(crate) fn keys(os: OperatingSystem) -> impl Iterator<Item = (&'static str, &
     )
 }
 
+/// The keys of the two boxes, which send them to these commands.
+pub(super) const FIND_BOX: [(&str, &str); 2] = [(NEXT, "enter"), (PREVIOUS, "shift-enter")];
+
+pub(super) fn replace_box(
+    os: OperatingSystem,
+) -> impl Iterator<Item = (&'static str, &'static str)> {
+    let all = (os == OperatingSystem::Mac).then_some((REPLACE_ALL, "cmd-enter"));
+    [(REPLACE_ONE, "enter")].into_iter().chain(all)
+}
+
 /// Where those keys apply. The inputs are the deepest context, so that the
 /// keys of the component do not come first.
 pub(crate) const CONTEXTS: [&str; 3] = [

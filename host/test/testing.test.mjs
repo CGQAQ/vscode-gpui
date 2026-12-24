@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { project, launch, testStates } from './helpers.mjs';
+import { outermost, testsAt } from '../src/tests-here.mjs';
 
 test('Testing discovers lazily, runs selected and all tests, receives updates and cancels', async t => {
   const p = project(t);
@@ -58,4 +59,38 @@ test('cold-start commands wait for discovery and use matching profiles', async t
   const covered = await until(s => !s.running && s.historySize === 2);
   assert.deepEqual(covered.run.tasks.map(task => task.coverage), [true]);
   await h.stop();
+});
+
+test('the tests of a file and those at the cursor run without an open tree', async t => {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/testing-fixture'));
+  const until = testStates(h);
+  const run = (op, place) => h.send({ type: 'testing', op, id: null, args: [{ file: p.path, ...place }] });
+  // The test begins in the line above.
+  run('run', { line: 4, column: 1 });
+  const at = await until(s => !s.running && s.historySize === 1);
+  assert.equal(at.items[1].state, 'passed');
+  assert.match(at.log, /All good/);
+  assert.doesNotMatch(at.log, /wrong result/);
+  run('run', { line: 1, column: 1 });
+  assert.equal((await h.next('message')).text, 'No tests found here');
+  run('debug');
+  const all = await until(s => !s.running && s.historySize === 2);
+  assert.match(all.log, /Debug task/);
+  h.send({ type: 'testing', op: 'run', args: [{ file: p.path + 'x' }] });
+  assert.equal((await h.next('message')).text, 'No tests found in this file');
+  await h.stop();
+});
+
+test('the smallest test around the cursor wins over those above', () => {
+  const test = (extId, startLineNumber, endLineNumber) =>
+    ({ extId: extId.split('/').join('\0'), range: { startLineNumber, startColumn: 1, endLineNumber, endColumn: 9 } });
+  const tests = [test('a/one', 1, 20), test('a/one/two', 3, 6), test('a/one/two/copy', 3, 6), test('b/same', 3, 6),
+    test('a/one/four', 8, 9), { extId: 'c' }];
+  const names = (line, column = 1) => testsAt(tests, line, column).map(({ extId }) => extId.split('\0').at(-1));
+  assert.deepEqual(names(4), ['two', 'same']);
+  assert.deepEqual(names(7), ['one']);
+  assert.deepEqual(names(30), ['four']);
+  assert.deepEqual(testsAt(tests.slice(1), 1, 1), []);
+  assert.deepEqual(outermost(tests).map(({ extId }) => extId), ['a\0one', 'b\0same', 'c']);
 });

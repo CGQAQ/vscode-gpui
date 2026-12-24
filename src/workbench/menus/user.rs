@@ -52,6 +52,8 @@ fn chord(key: &str) -> Option<String> {
             "arrowright" => "right",
             "arrowup" => "up",
             "arrowdown" => "down",
+            "browserback" => "back",
+            "browserforward" => "forward",
             _ if rest.starts_with('[') && rest.len() > 1 => return None,
             _ => rest,
         });
@@ -213,6 +215,7 @@ pub(in crate::workbench) struct Keys {
     last_group: bool,
     // Whether Go Back and similar commands lead anywhere.
     navigation: Vec<(&'static str, bool)>,
+    parts: Vec<(&'static str, &'static str)>,
     merge_layout: Option<&'static str>,
     diff: bool,
     /// Whether the keyboard is in the original side, or in the modified one.
@@ -444,6 +447,7 @@ impl Keys {
                 .chain(wb.parts_context(window, cx))
                 .chain(wb.settings_context(window, cx))
                 .collect(),
+            parts: wb.part_facts(window, cx),
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),
             diff: wb.diff_uri().is_some(),
@@ -511,7 +515,30 @@ impl Keys {
                 let has = wb.repl.has_focus(window, cx);
                 let console = has.then_some("workbench.panel.repl.view");
                 let console = console.or(wb.variables.focused_view(window));
-                console.or_else(|| wb.refactor_focused(window).then_some("refactorPreview"))
+                let console =
+                    console.or_else(|| wb.refactor_focused(window).then_some("refactorPreview"));
+                console.or_else(|| {
+                    let field = |field: &Entity<InputState>| {
+                        field.read(cx).focus_handle(cx).is_focused(window)
+                    };
+                    let (problems, comments) = (&wb.problem_view, &wb.comments);
+                    let views = [
+                        (
+                            "workbench.view.testing",
+                            wb.test_tree.focus.is_focused(window),
+                        ),
+                        (
+                            "workbench.panel.markers.view",
+                            problems.focus.is_focused(window) || field(&problems.query),
+                        ),
+                        (
+                            "workbench.panel.comments",
+                            comments.focus.is_focused(window) || field(&comments.query),
+                        ),
+                    ];
+                    let mut focused = views.into_iter().filter(|(_, has)| *has);
+                    focused.next().map(|(id, _)| id)
+                })
             }),
             formatters: wb.formatters,
             several_profiles: wb.profiles.several(),
@@ -573,6 +600,9 @@ impl Keys {
     fn get(&self, key: &str) -> Option<&str> {
         if let Some((_, can)) = self.navigation.iter().find(|(name, _)| *name == key) {
             return Some(if *can { "true" } else { "false" });
+        }
+        if let Some((_, value)) = self.parts.iter().find(|(name, _)| *name == key) {
+            return Some(value);
         }
         let mut fixed = self.change_list.iter().chain(&self.tools);
         if let Some((_, value)) = fixed.find(|(name, _)| *name == key) {
@@ -1043,6 +1073,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.findInFiles" => "search",
         "workbench.action.replaceInFiles" => "search.replace",
         "search.action.cancel" => "search.cancel",
+        "search.action.replaceAll" => replacement::REVIEW,
         "workbench.action.terminal.new" => "terminalNew",
         "workbench.action.terminal.newWithProfile" => "terminalProfile",
         terminals::profiles::SELECT => terminals::profiles::SELECT,
@@ -1134,6 +1165,9 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "deleteFile" => "explorer.delete",
         "workbench.view.scm" | "workbench.scm.focus" => "scm",
         "workbench.view.extension.test" => "workbench.view.testing",
+        // They look at all results, of which the app keeps those of a run.
+        "testing.reRunFailTests" => "testing.reRunFailedFromLastRun",
+        "testing.debugFailTests" => "testing.debugFailedFromLastRun",
         "workbench.view.extensions" => "extensions",
         "workbench.view.debug" | "debug.openView" => "debug.view",
         "workbench.debug.variablesView.focus" => "workbench.debug.action.focusVariablesView",
@@ -1231,7 +1265,7 @@ pub(in crate::workbench) fn canonical(id: &str) -> &str {
     alias(id).unwrap_or(id)
 }
 
-pub(super) fn input_action(id: &str) -> Option<Box<dyn gpui::Action>> {
+pub(crate) fn input_action(id: &str) -> Option<Box<dyn gpui::Action>> {
     Some(match id {
         "undo" => Box::new(input::Undo),
         "redo" => Box::new(input::Redo),
@@ -1247,6 +1281,12 @@ pub(super) fn input_action(id: &str) -> Option<Box<dyn gpui::Action>> {
         "cursorWordRight" => Box::new(input::MoveToNextWord),
         "deleteWordLeft" => Box::new(input::DeleteToPreviousWordStart),
         "deleteWordRight" => Box::new(input::DeleteToNextWordEnd),
+        "deleteRight" => Box::new(input::Delete),
+        "cursorUp" => Box::new(input::MoveUp),
+        "cursorDown" => Box::new(input::MoveDown),
+        "cursorUpSelect" => Box::new(gpui_kit::base::actions::SelectUp),
+        "cursorDownSelect" => Box::new(gpui_kit::base::actions::SelectDown),
+        "cancelSelection" => Box::new(input::Escape),
         _ => return None,
     })
 }

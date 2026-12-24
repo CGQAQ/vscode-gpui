@@ -11,12 +11,20 @@ Tests come from extensions. Open Testing with the flask in the Activity Bar. The
 | Ctrl+; A | Run all tests |
 | Ctrl+; Ctrl+A | Debug all tests |
 | Ctrl+; Ctrl+Shift+A | Run all tests with coverage |
+| Ctrl+; C | Run the test at the cursor |
+| Ctrl+; Ctrl+C | Debug the test at the cursor |
+| Ctrl+; Ctrl+Shift+C | Run the test at the cursor with coverage |
+| Ctrl+; F | Run the tests of the open file |
+| Ctrl+; Ctrl+F | Debug the tests of the open file |
+| Ctrl+; Ctrl+Shift+F | Run the tests of the open file with coverage |
 | Ctrl+; L | Rerun the last run |
 | Ctrl+; Ctrl+L | Debug the last run |
 | Ctrl+; E | Rerun the tests that failed |
 | Ctrl+; Ctrl+E | Debug the tests that failed |
 | Ctrl+; Ctrl+Shift+L | Rerun the last run with coverage |
 | Ctrl+; Ctrl+X | Cancel the run |
+
+The test at the cursor is the smallest one around it. Without one, it is the next test above.
 
 Click a test in the tree, or go to it with the arrow keys:
 

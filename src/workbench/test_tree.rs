@@ -20,6 +20,7 @@ pub(super) struct Choice {
 }
 
 const GO: &str = "go";
+pub(super) const GO_TO: &str = "testing.editFocusedTest";
 
 /// What the menu of a test has, with a line between the two groups.
 fn choices(test: &Item, running: bool) -> Vec<(&'static str, &'static str)> {
@@ -123,7 +124,13 @@ impl Workbench {
         }
     }
 
-    fn go_to_test(&mut self, row: usize, leave: bool, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn go_to_test(
+        &mut self,
+        row: usize,
+        leave: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let item = self.testing.items.get(row);
         let place = item.and_then(|item| {
             let (line, character) = (item.line, item.column);
