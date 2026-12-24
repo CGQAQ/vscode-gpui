@@ -32,7 +32,8 @@ test('terminal settings have the defaults of VS Code', async t => {
     'shellIntegration.quickFixEnabled': true, 'stickyScroll.enabled': true, 'stickyScroll.maxLineCount': 5,
     'stickyScroll.ignoredCommands': ['clear', 'cls', 'clear-host', 'agent', 'agy', 'copilot', 'claude', 'codex', 'gemini'],
     'resizeDimensionsOverlay.enabled': true, focusAfterRun: 'none', tabStopWidth: 8,
-    customGlyphs: true, rescaleOverlappingGlyphs: true,
+    customGlyphs: true, rescaleOverlappingGlyphs: true, enableFileLinks: 'on',
+    allowedLinkSchemes: ['file', 'http', 'https', 'mailto', 'vscode', 'vscode-insiders'],
   };
   writeFileSync(join(p.dir, 'test.cjs'), `const v = require('vscode');
 exports.activate = () => {

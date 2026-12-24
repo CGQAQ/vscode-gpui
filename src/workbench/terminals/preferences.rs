@@ -1,6 +1,10 @@
 //! Terminal settings that are a text, a color or a list.
 use super::{commands::COLORS, *};
-use crate::{host::Preference, terminal::IGNORED, workbench::settings::collection};
+use crate::{
+    host::Preference,
+    terminal::{IGNORED, SCHEMES},
+    workbench::settings::collection,
+};
 
 pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
     let texts = fonts::typed(vec![
@@ -101,6 +105,12 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Terminal · Sticky Scroll: Ignored Commands",
             "Commands that never stay at the top of a terminal. Write the whole command.",
             &IGNORED,
+        ),
+        list(
+            "terminal.integrated.allowedLinkSchemes",
+            "Terminal · Allowed Link Schemes",
+            "What links of programs in a terminal can begin with, such as https. For all others there is a question first.",
+            &SCHEMES,
         ),
         list(
             "terminal.integrated.commandsToSkipShell",

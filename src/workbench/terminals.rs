@@ -15,6 +15,7 @@ mod history;
 pub(super) mod keys;
 mod label;
 mod layout;
+pub(super) mod links;
 pub(super) mod list;
 mod menu;
 pub(super) mod preferences;
@@ -296,8 +297,11 @@ impl Workbench {
             },
             alt,
         );
+        let folders = self.workspace.project.folders.iter();
+        let folders = folders.map(|folder| folder.path.clone()).collect();
         term.update(cx, |term, cx| {
             term.set_options(options, cx);
+            term.set_folders(folders);
             term.set_bright_bold(enabled, cx);
             term.set_look(look, cx);
         });

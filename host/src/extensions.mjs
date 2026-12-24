@@ -636,6 +636,8 @@ export async function setup(workspace, roots, report) {
     'terminal.integrated.shellIntegration.quickFixEnabled': true, 'terminal.integrated.resizeDimensionsOverlay.enabled': true,
     'terminal.integrated.focusAfterRun': 'none', 'terminal.integrated.tabStopWidth': 8,
     'terminal.integrated.customGlyphs': true, 'terminal.integrated.rescaleOverlappingGlyphs': true,
+    'terminal.integrated.enableFileLinks': 'on',
+    'terminal.integrated.allowedLinkSchemes': ['file', 'http', 'https', 'mailto', 'vscode', 'vscode-insiders'],
     'terminal.integrated.suggest.enabled': true, 'terminal.integrated.suggest.providers': {},
     'terminal.integrated.suggest.quickSuggestions': { commands: 'off', arguments: 'off', unknown: 'off' },
     'terminal.integrated.suggest.suggestOnTriggerCharacters': false, 'terminal.integrated.suggest.runOnEnter': 'never',

@@ -36,6 +36,7 @@ impl Buffer {
             told: false,
             prompt: Default::default(),
             marks: Marks::default(),
+            anchors: Default::default(),
         };
         Self {
             parser: Parser::new_with_callbacks(rows, cols, lines, replies),
@@ -136,6 +137,7 @@ impl Buffer {
             if cut == Cut::Reset {
                 let rows = self.screen().size().0;
                 self.marks().restart(rows);
+                self.parser.callbacks_mut().anchors.clear();
                 self.parser.callbacks_mut().cursor = None;
                 self.clear_selection();
                 view = 0;
@@ -177,6 +179,7 @@ impl Buffer {
     fn trim(&mut self) {
         let oldest = self.oldest();
         self.marks().trim(oldest);
+        self.parser.callbacks_mut().anchors.trim(oldest);
         let Range { start, end } = &mut self.selection;
         if start.0 < oldest {
             *start = (oldest, if self.block { start.1 } else { 0 });

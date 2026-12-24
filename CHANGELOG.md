@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.482.0
+
+**Paths in the output of a terminal are links.** Ctrl+click (⌘+click on macOS) opens the file at its line and column, for the forms of many compilers and tools, also below the file names of `rg` and `git diff`. A folder of the workspace is shown in the Explorer. Only paths that exist become links.
+
+Web addresses in terminals open in the browser. Text that a program made a link has a dashed line, and resting on it shows the address. Code GPUI asks before it opens an unusual kind of address the first time.
+
+With Ctrl held, every other word is a link too. It opens the file with that name, or searches for it.
+
+**Terminal: Open Detected Link...** (<kbd>Ctrl+Shift+O</kbd> in a terminal) lists all links and shows each one in its place while you go through the list. **Open Last URL Link** and **Open Last Local File Link** need no list.
+
+`terminal.integrated.enableFileLinks` leaves paths alone, for files on slow drives. `terminal.integrated.allowedLinkSchemes` has the kinds of addresses that need no question.
+
 ## 0.481.0
 
 The **secondary side bar can take the whole window**: use the new button at its top, or **View: Maximize Secondary Side Bar**. Ctrl+W, a file that opens, the panel and the primary side bar bring the editors back. `workbench.secondarySideBar.defaultVisibility` says how it starts in a new folder, and `forceMaximized` keeps it large while no editor is open.

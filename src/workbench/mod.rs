@@ -2817,6 +2817,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.action.terminal.openDetectedLink",
+        "Terminal: Open Detected Link...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.openUrlLink",
+        "Terminal: Open Last URL Link",
+        "",
+    ),
+    (
+        "workbench.action.terminal.openFileLink",
+        "Terminal: Open Last Local File Link",
+        "",
+    ),
+    (
         "workbench.action.terminal.toggleFindCaseSensitive",
         "Terminal: Toggle Find Case Sensitive",
         "",

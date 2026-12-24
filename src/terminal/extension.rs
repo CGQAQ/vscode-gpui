@@ -112,6 +112,7 @@ impl Terminal {
         terminal.update(cx, |term, _| {
             (term.shell, term.run) = (kind, run);
             term.program = program;
+            term.links.base = Some(cwd);
         });
         Ok(terminal)
     }

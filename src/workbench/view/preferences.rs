@@ -2396,6 +2396,12 @@ const SETTINGS: &[Setting] = &[
         values: &["none", "terminal"],
     },
     Setting {
+        key: "terminal.integrated.enableFileLinks",
+        title: "Terminal · Enable File Links",
+        help: "Make paths of files and folders in terminals links. Turn this off if the files are on a slow network drive, because every path is looked up. There are no remote windows here, so notRemote does the same as on.",
+        values: &["on", "off", "notRemote"],
+    },
+    Setting {
         key: "terminal.integrated.tabStopWidth",
         title: "Terminal · Tab Stop Width",
         help: "The number of cells from one tab stop to the next. The console of Windows makes blanks of tabs by itself, so there this only changes terminals of extensions.",

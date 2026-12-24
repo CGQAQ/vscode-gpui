@@ -131,6 +131,7 @@ impl Terminal {
             focused: false,
             cursor: None,
             link: None,
+            anchors: vec![],
             picked: buffer::Picked::none(),
         };
         let mut rows = self.lines(buffer, pinned.rows.clone(), &paint);

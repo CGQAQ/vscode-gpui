@@ -4,11 +4,13 @@ use super::{buffer::Line, contrast, cursor::Shape, glyphs, *};
 use gpui::{Hsla, SharedString, TextAlign, TextRun, UnderlineStyle, fill, outline, point};
 
 /// What is drawn besides the text and its colors.
-pub(super) struct Paint<'a> {
+pub(super) struct Paint {
     pub colors: Colors,
     pub focused: bool,
     pub cursor: Option<(Position, Shape)>,
-    pub link: Option<&'a std::ops::RangeInclusive<Position>>,
+    pub link: Option<Range<Position>>,
+    /// Text that programs made links.
+    pub anchors: Vec<Range<Position>>,
     pub picked: buffer::Picked,
 }
 
@@ -27,6 +29,7 @@ struct Row {
     words: Vec<Word>,
     drawn: Vec<(Range<u16>, char, Hsla)>,
     underlines: Vec<(Range<u16>, Hsla)>,
+    dashes: Vec<(Range<u16>, Hsla)>,
     /// The cell after its last letter.
     end: u16,
 }
@@ -104,11 +107,12 @@ impl Terminal {
                     _ => out.fills.push((col..end, bg)),
                 }
             }
-            let linked = paint.link.is_some_and(|span| span.contains(&(row, col)));
-            let underline = cell.underline() || linked;
+            let on = |span: &Range<Position>| span.contains(&(row, col));
+            let underline = cell.underline() || paint.link.as_ref().is_some_and(on);
+            let dashes = !underline && paint.anchors.iter().any(on);
             let text = cell.contents();
             let blank = matches!(text, "" | " ");
-            if blank && !underline {
+            if blank && !underline && !dashes {
                 goes_on = false;
                 continue;
             }
@@ -126,10 +130,15 @@ impl Terminal {
             if cell.dim() {
                 color.fade_out(0.45);
             }
-            if underline {
-                match out.underlines.last_mut() {
+            let lines = match (underline, dashes) {
+                (true, _) => Some(&mut out.underlines),
+                (_, true) => Some(&mut out.dashes),
+                _ => None,
+            };
+            if let Some(lines) = lines {
+                match lines.last_mut() {
                     Some((range, last)) if range.end == col && *last == color => range.end = end,
-                    _ => out.underlines.push((col..end, color)),
+                    _ => lines.push((col..end, color)),
                 }
             }
             if blank {
@@ -298,6 +307,15 @@ impl Rows {
                     wavy: false,
                 };
                 window.paint_underline(at, corner(ix, cols.end).x - at.x, &style);
+            }
+            for (cols, color) in &row.dashes {
+                let mut at = corner(ix, cols.start) + point(px(0.), self.look.underline);
+                let end = corner(ix, cols.end).x;
+                while at.x < end {
+                    let dash = Size::new(px(3.).min(end - at.x), px(1.));
+                    window.paint_quad(fill(Bounds::new(at, dash), *color));
+                    at.x += px(5.);
+                }
             }
         }
         if let Some(((row, col), cells, shape, color)) = self.cursor {

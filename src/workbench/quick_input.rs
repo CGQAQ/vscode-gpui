@@ -165,6 +165,7 @@ impl Workbench {
     pub(super) fn choice_focused(&mut self, cx: &mut Context<Self>) {
         self.preview_choice(cx);
         self.preview_theme_row(cx);
+        self.preview_terminal_link(cx);
         self.custom_symbol_preview(cx);
         self.listed_signal();
         let Some(Picker::Extension {

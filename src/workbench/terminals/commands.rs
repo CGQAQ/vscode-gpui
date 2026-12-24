@@ -1,6 +1,6 @@
 //! Commands for the terminals of the panel and those in editors.
 use super::{history, variables::Values, *};
-use crate::terminal::{Command, sequence};
+use crate::terminal::{Command, Listed, sequence};
 use gpui::{App, ClipboardItem};
 use gpui_kit::component::RopeExt as _;
 
@@ -34,7 +34,7 @@ enum Run {
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(super) enum Kind {
     Name,
     Sequence,
     Command,
@@ -42,22 +42,27 @@ enum Kind {
     Join,
     Icon,
     Color,
+    Link,
 }
 
-struct Row {
-    title: String,
-    detail: String,
+pub(super) struct Row {
+    pub title: String,
+    pub detail: String,
     /// The first row of a group has its name.
-    group: Option<String>,
-    text: String,
-    other: Option<Id>,
+    pub group: Option<String>,
+    pub text: String,
+    pub other: Option<Id>,
 }
 
 /// A list or a question about one terminal.
 pub(in crate::workbench) struct Menu {
-    id: Id,
-    kind: Kind,
-    rows: Vec<Row>,
+    pub(super) id: Id,
+    pub(super) kind: Kind,
+    pub(super) rows: Vec<Row>,
+    /// One for each row, if they are links.
+    pub(super) links: Vec<Listed>,
+    /// The line that was the first one in view before the list opened.
+    pub(super) view: Option<u64>,
 }
 
 impl Menu {
@@ -75,6 +80,7 @@ impl Menu {
             Kind::Join => "",
             Kind::Icon => "Select an icon for the terminal",
             Kind::Color => "Select a color for the terminal",
+            Kind::Link => "Select the link to open, type to filter all links",
         }
     }
 
@@ -115,10 +121,18 @@ impl Menu {
         cx: &mut Context<Workbench>,
     ) {
         app.focus_again(w, cx);
+        app.end_link_list(&self, cx);
         let Some(pane) = app.terminals.panes.get(&self.id) else {
             return;
         };
         let term = pane.terminal.clone();
+        if matches!(self.kind, Kind::Link) {
+            if let Some(ix) = item {
+                let link = self.links.swap_remove(ix);
+                app.open_link_target(self.id, link.target, w, cx);
+            }
+            return;
+        }
         let row = item.map(|ix| self.rows.swap_remove(ix));
         match (self.kind, row) {
             (Kind::Name, _) => app.rename_terminal(self.id, typed, w, cx),
@@ -362,6 +376,11 @@ impl Workbench {
             }
             "focusTabs" => self.focus_terminal_list(w, cx),
             "toggleStickyScroll" => self.toggle_terminal_sticky(cx),
+            "openDetectedLink" | "openUrlLink" | "openFileLink" => {
+                if let Some(id) = self.current_terminal_id() {
+                    self.find_terminal_link(id, name, w, cx);
+                }
+            }
             "showQuickFixes" => {
                 let id = self.current_terminal_id();
                 return id.is_some_and(|id| self.show_shell_fixes(id, w, cx));
@@ -504,7 +523,13 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let menu = Box::new(Menu { id, kind, rows });
+        let menu = Box::new(Menu {
+            id,
+            kind,
+            rows,
+            links: vec![],
+            view: None,
+        });
         self.pick_with_query(Picker::Terminal(menu), text, w, cx);
         self.query.update(cx, |query, cx| query.select_all(w, cx));
     }

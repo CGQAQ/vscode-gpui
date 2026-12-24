@@ -32,6 +32,7 @@ impl Workbench {
             Wish::Fixable => app.signal(signals::Signal::TerminalQuickFix, cx),
             Wish::Fixes(at) => app.fix_menu(id, cx).show(*at, w, cx),
             Wish::Sticky(at) => app.sticky_menu().show(*at, w, cx),
+            Wish::Open(target) => app.open_link_target(id, target.clone(), w, cx),
         })
     }
 

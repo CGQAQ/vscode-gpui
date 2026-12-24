@@ -234,6 +234,7 @@ const variants = new Map([
   ['terminal.integrated.enableMultiLinePasteWarning', ['auto', 'always', 'never']],
   ['terminal.integrated.shellIntegration.decorationsEnabled', ['both', 'gutter', 'overviewRuler', 'never']],
   ['terminal.integrated.focusAfterRun', ['none', 'terminal']],
+  ['terminal.integrated.enableFileLinks', ['on', 'off', 'notRemote']],
   ['terminal.integrated.suggest.runOnEnter', ['never', 'exactMatch', 'exactMatchIgnoreExtension', 'always']],
   ['terminal.integrated.suggest.selectionMode', ['partial', 'always', 'never']],
   ['terminal.integrated.suggest.cdPath', ['off', 'relative', 'absolute']],

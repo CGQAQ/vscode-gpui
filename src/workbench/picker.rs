@@ -319,8 +319,9 @@ impl Workbench {
                 cx.notify();
                 return;
             }
-            Some(Picker::Terminal(_)) => {
+            Some(Picker::Terminal(menu)) => {
                 self.focus_again(window, cx);
+                self.end_link_list(&menu, cx);
                 cx.notify();
                 return;
             }

@@ -477,6 +477,8 @@ export const probes = [
     'Verified terminal commands that scroll, select, copy, clear, send, rename, join, resize and list what ran, with their keys.'],
   ['terminals', 'TERMINAL_KEYS', 'smoke/terminal_keys.rs',
     'Verified keys that go to the shell or skip it, Alt and function keys, selecting with the mouse, its other buttons, and pasting several lines.'],
+  ['terminals', 'TERMINAL_LINKS', 'smoke/terminal_links.rs',
+    'Verified links to files, folders, addresses, hidden addresses and words in terminals, and the list of them.'],
   ['terminals', 'TERMINAL_LOOK', 'smoke/terminal_look.rs',
     'Verified letter spacing, contrast, the shapes and blinking of the cursor, the number of kept lines and the bell of a terminal.'],
   ['terminals', 'TERMINAL_SIGNS', 'smoke/terminal_signs.rs',

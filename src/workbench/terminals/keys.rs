@@ -120,6 +120,11 @@ static LIST: &[Key] = &[
 const ALL: &[Key] = &[
     run(terminal!("clearSelection"), "escape", When::Unsearched),
     run(terminal!("runRecentCommand"), "ctrl-alt-r", When::Focus),
+    run(
+        terminal!("openDetectedLink"),
+        "secondary-shift-o",
+        When::Focus,
+    ),
     send("\0", "ctrl-shift-2", When::Focus),
     send("\x1e", "ctrl-shift-6", When::Focus),
     send("\x07", "ctrl-alt-g", When::Focus),

@@ -20,6 +20,7 @@ mod marks;
 mod mouse;
 mod options;
 mod paste;
+mod paths;
 mod plain;
 mod program;
 mod resized;
@@ -28,23 +29,27 @@ mod ruler;
 mod signs;
 mod sticky;
 pub mod suggest;
+mod targets;
 pub use actions::{Shell, sequence};
 pub use ending::End;
 pub use extension::TerminalEvent;
 pub use fixes::Fix;
+pub use links::Listed;
 pub use look::Look;
 pub use marks::Command;
 pub use options::Options;
+pub use paths::Place;
 pub use plain::Plain;
 pub use program::About;
 pub use sticky::IGNORED;
+pub use targets::{SCHEMES, Target};
 
 use crate::{theme::terminal::Colors, workbench::clipboard};
 use buffer::{Buffer, HISTORY, Spot};
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, Entity, FocusHandle, Focusable, FontStyle,
-    FontWeight, KeyDownEvent, Keystroke, MouseButton, MouseDownEvent, MouseMoveEvent, Pixels,
-    Point, ScrollEvent, Size, Window, canvas, div, prelude::*, px, rgb,
+    FontWeight, KeyDownEvent, Keystroke, ModifiersChangedEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, Pixels, Point, ScrollEvent, Size, Window, canvas, div, prelude::*, px, rgb,
 };
 use gpui_kit::component::{ActiveTheme, input};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
@@ -76,6 +81,7 @@ struct Replies {
     told: bool,
     prompt: suggest::Prompt,
     marks: marks::Marks,
+    anchors: links::Anchors,
 }
 
 impl vt100::Callbacks for Replies {
@@ -94,6 +100,7 @@ impl vt100::Callbacks for Replies {
         screen.set_scrollback(0);
         self.prompt.osc(screen, params);
         self.marks.osc(screen, params);
+        self.anchors.osc(screen, self.marks.top, params);
         screen.set_scrollback(view);
         self.told = true;
     }
@@ -413,6 +420,8 @@ pub enum Wish {
     Fixes(Point<Pixels>),
     /// Open the menu of the command that stays above its output.
     Sticky(Point<Pixels>),
+    /// Go where a link leads.
+    Open(Target),
     /// The program ended by itself.
     Ended(End),
 }
@@ -806,16 +815,21 @@ impl Render for Terminal {
         let sticky = sticky.map(|shown| self.sticky_view(shown, cx));
         let signs = self.sign_views(&mut parser, cx);
         let ruler = self.ruler(&mut parser, cx);
+        let link = self.shown_link(&mut parser, cx);
+        let hint = link
+            .as_ref()
+            .and_then(|link| self.link_hint_view(link, window, cx));
+        let anchors = self.anchors_in_view(&mut parser);
         let screen = parser.screen();
         let focused = self.focus.is_focused(window);
-        let active = self.links.hover.and_then(|at| self.links.at(screen, at));
         let picked = parser.picked();
         let marked = self.marked_row(&parser, cx);
         let paint = rows::Paint {
             colors,
             focused,
             cursor,
-            link: active.map(|(_, span)| span),
+            link: link.as_ref().map(|link| link.cells.clone()),
+            anchors,
             picked,
         };
         let rows = self.rows(screen, &paint);
@@ -838,18 +852,7 @@ impl Render for Terminal {
             ))
             .id("terminal-surface")
             .cursor(CursorStyle::IBeam)
-            .when_some(active, |el, (link, _)| {
-                let label = link.label.as_deref().unwrap_or("Follow link");
-                let modifier = if cfg!(target_os = "macos") {
-                    "Cmd"
-                } else {
-                    "Ctrl"
-                };
-                let hint = format!("{label} ({modifier}+click)");
-                el.cursor_pointer().tooltip(move |w, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(hint.clone()).build(w, cx)
-                })
-            })
+            .when(link.is_some(), |el| el.cursor_pointer())
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 if !over {
                     this.hover_links(None, cx);
@@ -865,9 +868,13 @@ impl Render for Terminal {
             .on_mouse_down(MouseButton::Right, cx.listener(Self::right_click))
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
                 this.hover_command(Some(e.position), cx);
-                if !this.selecting() && this.links.enabled {
+                this.arm_links(e.modifiers, cx);
+                if !this.selecting() {
                     this.hover_links(this.link_position(e.position), cx);
                 }
+            }))
+            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
+                this.arm_links(e.modifiers, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -908,6 +915,7 @@ impl Render for Terminal {
             .child(surface)
             .children(sticky)
             .children(ruler)
+            .children(hint)
             .children(self.size_label(cx))
             .children(self.find_widget(screen, cx))
             .children(self.suggestion_widget(cx))

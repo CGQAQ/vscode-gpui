@@ -124,7 +124,7 @@ pub(super) async fn exercise(
                     click_count: 1,
                     ..Default::default()
                 };
-                cx.defer_in(w, move |_, w, cx| {
+                w.defer(cx, move |w, cx| {
                     w.dispatch_event(PlatformInput::MouseDown(down), cx);
                     w.dispatch_event(PlatformInput::MouseUp(up), cx);
                 });

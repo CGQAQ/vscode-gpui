@@ -1,6 +1,7 @@
 //! What the settings say about the keyboard, the mouse, the clipboard and how
 //! much a terminal keeps.
 use super::{signs::Shows, sticky::Sticky};
+use gpui::{App, Modifiers};
 use serde_json::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +40,9 @@ pub struct Options {
     pub(super) shows_size: bool,
     pub(super) signs: Shows,
     pub(super) sticky: Sticky,
+    pub(super) file_links: bool,
+    /// Alt opens links instead of Ctrl or Cmd.
+    alt_opens: bool,
 }
 
 impl Options {
@@ -82,6 +86,20 @@ impl Options {
             shows_size: get("resizeDimensionsOverlay.enabled") != false,
             signs: Shows::read(&get),
             sticky: Sticky::read(&get),
+            // It was true or false once.
+            file_links: !matches!(get("enableFileLinks"), Value::Bool(false))
+                && get("enableFileLinks") != "off",
+            alt_opens: !alt,
+        }
+    }
+
+    /// The keys that make a click open a link, and their name.
+    pub(super) fn link_key(&self, cx: &App) -> (Modifiers, &'static str) {
+        match (self.alt_opens, cfg!(target_os = "macos")) {
+            (true, true) => (Modifiers::alt(), "Option"),
+            (true, false) => (Modifiers::alt(), "Alt"),
+            (false, true) => (Modifiers::secondary_key(cx), "Cmd"),
+            (false, false) => (Modifiers::secondary_key(cx), "Ctrl"),
         }
     }
 }
@@ -115,6 +133,9 @@ mod tests {
         assert_eq!(read(json!({ "scrollback": 5000 })).history, 5000);
         assert!(!Options::read(|_| Value::Null, false).alt_click_moves);
         assert_eq!(read(json!({ "tabStopWidth": 0 })).tab, 1);
+        assert!(!read(json!({ "enableFileLinks": "off" })).file_links);
+        assert!(!read(json!({ "enableFileLinks": false })).file_links);
+        assert!(read(json!({ "enableFileLinks": "notRemote" })).file_links);
         assert_eq!(read(json!({ "tabStopWidth": "4" })).tab, 8);
     }
 }

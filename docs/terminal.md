@@ -38,6 +38,27 @@ These settings start with `terminal.integrated`:
 | `stickyScroll.maxLineCount` | `5` | How many of its rows stay, up to 10 |
 | `stickyScroll.ignoredCommands` | `clear`, `cls` and some assistants | Commands that never stay |
 
+## Open links
+
+Hold Ctrl (⌘ on macOS) and click a link in the output. If `editor.multiCursorModifier` is `ctrlCmd`, hold Alt instead.
+
+- **Files** open in an editor, at the line and column behind their name. Code GPUI knows the forms of many programs, such as `src/a.rs:3:12`, `a.cs(3,12)` and `"a.py", line 3`. Below a file name, lines that begin with a number open it at that line. Only files that exist are links. A path counts from the folder where its command ran, or else from the folder where the terminal started.
+- **Folders** of the workspace are shown in the Explorer. Others open in a new window.
+- **Addresses** open in your browser.
+- Programs can put an address behind other text, which has a dashed line. Rest the mouse on it to see the address. For anything but the usual kinds of addresses, Code GPUI asks before it opens them the first time.
+- All other **words** open the file with that name if there is only one. Otherwise the word goes to the search for files.
+
+**Terminal: Open Detected Link...** (Ctrl+Shift+O, ⇧⌘O on macOS) lists all links, and the terminal shows each one as you go through the list. **Open Last URL Link** and **Open Last Local File Link** open the lowest one. These three look at the last 3,000 lines.
+
+These settings start with `terminal.integrated`:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `enableFileLinks` | `on` | `off` leaves paths alone, which helps if they are on a slow network drive |
+| `allowedLinkSchemes` | `file`, `http`, `https`, `mailto`, `vscode`, `vscode-insiders` | What an address behind other text can begin with to open without a question |
+
+On Windows, paths of other computers such as `\\server\share` are never links, because looking them up would sign you in there.
+
 ## Select, copy and paste
 
 | Command | Windows | Linux | macOS |
