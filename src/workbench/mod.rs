@@ -96,6 +96,7 @@ mod local_history;
 mod locations;
 mod lookalikes;
 pub(crate) mod main_menu;
+mod markdown_icons;
 mod media;
 pub(crate) mod menu_key;
 mod menus;
@@ -6798,6 +6799,9 @@ pub struct Workbench {
     secondary: secondary::Secondary,
     view_locations: view_locations::Locations,
     empty_views: empty_view::Contents,
+    /// The texts above the rows of trees, by their views.
+    tree_messages: BTreeMap<String, view::tree_message::Message>,
+    tips: view::rich_tip::RichTips,
     resizing: Option<Resize>,
     tasks: tasks::Tasks,
     terminals: terminals::Terminals,
@@ -6999,6 +7003,7 @@ impl Workbench {
             this.sync_debug_markers(cx);
             this.coverage.paint(cx);
             this.refresh_highlights(true, cx);
+            this.redraw_tree_messages(cx);
             this.send_color_theme(cx);
             cx.notify();
         })
@@ -7096,6 +7101,8 @@ impl Workbench {
             secondary: Default::default(),
             view_locations: view_locations::Locations::load(),
             empty_views: Default::default(),
+            tree_messages: Default::default(),
+            tips: Default::default(),
             resizing: None,
             tasks: Default::default(),
             terminals: terminals::Terminals::new(cx),

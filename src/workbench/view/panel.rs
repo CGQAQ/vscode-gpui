@@ -1,6 +1,6 @@
 //! Keep command buttons and view switching reachable when docked vertically.
 use super::*;
-use activity_bar::{Art, Look, labels_title};
+use activity_bar::{Art, Badge, Look, labels_title};
 use arrangement::Alignment;
 use gpui::App;
 use panel_position::{Layout, Position};
@@ -166,7 +166,7 @@ impl Workbench {
         Look {
             title: self.panel_tab_name(tab),
             art: Art::Glyph(glyph(&self.product_icons, id).into()),
-            badge: self.panel_tab_badge(tab),
+            badge: self.panel_tab_badge(tab).map(Badge::Count),
         }
     }
 
@@ -246,7 +246,7 @@ impl Workbench {
             } else {
                 String::new()
             };
-            if let Some(count) = look.badge {
+            if let Some(count) = look.badge.and_then(Badge::count) {
                 title.push_str(&format!("  {count}"));
             }
             let place = self.shown_place(Side::Panel).unwrap_or_default();
@@ -339,7 +339,10 @@ impl Workbench {
                     s.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
                 })
-                .when_some(badge, |s, count| s.child(panel_badge(count, cx)))
+                .children(badge.map(|badge| match badge {
+                    Badge::Count(count) => panel_badge(count, cx),
+                    Badge::Clock => self.drawn_badge(badge, colors),
+                }))
                 .on_click(cx.listener(move |app, _, w, cx| app.show_panel_tab(&tab, w, cx)));
             let item = items.known(place.clone(), item, show);
             labels = labels.child(self.bar_item(item, place, Side::Panel, cx));

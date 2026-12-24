@@ -173,6 +173,9 @@ pub struct Hover {
 pub struct HoverText {
     pub value: String,
     pub commands: Commands,
+    /// The letters of the icons that the text names, as in `$(check)`.
+    #[serde(default)]
+    pub icons: BTreeMap<String, char>,
 }
 
 /// The commands that links in a text can start.
@@ -991,6 +994,11 @@ pub struct Progress {
     pub done: bool,
     #[serde(default)]
     pub place: ProgressPlace,
+    /// The view or the container that shows it.
+    pub view: Option<String>,
+    /// It has gone on for a while.
+    #[serde(skip)]
+    pub late: bool,
     pub source: Option<MessageSource>,
 }
 
@@ -1071,11 +1079,19 @@ pub struct TreeRow {
     pub highlights: Vec<[usize; 2]>,
     pub icon: Option<TreeIcon>,
     pub description: Option<String>,
+    /// An empty text means that there is none.
     pub tooltip: Option<String>,
+    /// The host has a tooltip that is more than a line of text.
+    #[serde(default)]
+    pub asks: bool,
     pub depth: u32,
     pub branch: bool,
     pub expanded: bool,
     pub checked: Option<bool>,
+    #[serde(rename = "boxTip")]
+    pub box_tip: Option<String>,
+    #[serde(rename = "boxSpoken")]
+    pub box_spoken: Option<String>,
     /// What a screen reader says in place of the texts.
     pub spoken: Option<String>,
 }
@@ -1097,6 +1113,15 @@ pub enum TreeIcon {
     Picture([PathBuf; 2]),
 }
 
+/// A part of the message above the rows of a tree.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TreeSay {
+    Plain(String),
+    Button(crate::workbench::empty_view::Line),
+    Text(HoverText),
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Tree {
@@ -1113,7 +1138,8 @@ pub struct Tree {
     pub description: Option<String>,
     #[serde(default)]
     pub badge: Option<ViewBadge>,
-    pub message: Option<String>,
+    #[serde(default)]
+    pub message: Vec<TreeSay>,
     /// It has loaded and there is nothing in it.
     #[serde(default)]
     pub empty: bool,
@@ -1184,6 +1210,10 @@ pub struct PickItem {
     /// Icons in the label, the description and the detail.
     #[serde(default)]
     pub icons: Vec<Vec<TextIcon>>,
+    pub tooltip: Option<String>,
+    /// The host has a tooltip that is more than a line of text.
+    #[serde(default)]
+    pub asks: bool,
 }
 
 /// An icon between the letters of a text.
@@ -1567,6 +1597,9 @@ pub struct StatusEntry {
     pub parts: Vec<StatusPart>,
     pub command: Option<String>,
     pub tooltip: Option<String>,
+    /// The host has a tooltip that is more than a line of text.
+    #[serde(default)]
+    pub asks: bool,
     /// What a screen reader says in place of the text.
     pub spoken: Option<String>,
     pub color: Option<crate::theme::status::Color>,
@@ -1972,6 +2005,11 @@ pub enum Event {
     },
     DisposeTree {
         id: String,
+    },
+    /// The text of a tooltip that the window has asked for.
+    Tip {
+        request: u64,
+        text: Option<HoverText>,
     },
     Consent(accounts::Consent),
     Accounts(accounts::Accounts),

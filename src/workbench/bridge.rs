@@ -505,6 +505,7 @@ impl Workbench {
         self.bottom_visible |= bar.before.is_some_and(|before| before.bottom);
         self.restore_views(saved_views);
         self.trees.clear();
+        self.tree_messages.clear();
         self.status.clear();
         self.language_status.replace(0, vec![]);
         self.channels.host_stopped();
@@ -741,6 +742,7 @@ impl Workbench {
             Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { mut tree, show, preserve, reveal } => {
                 let id = tree.id.clone();
+                self.take_tree_message(&id, std::mem::take(&mut tree.message), cx);
                 let ix = if let Some(ix) = self.trees.iter().position(|(t, _)| t.id == tree.id) {
                     tree.follow(&mut self.trees[ix].0);
                     self.trees[ix].0 = tree;
@@ -767,6 +769,7 @@ impl Workbench {
             Event::DisposeTree { id } => {
                 if let Some(ix) = self.trees.iter().position(|(tree, _)| tree.id == id) {
                     self.trees.remove(ix);
+                    self.tree_messages.remove(&id);
                     self.forget_view(&id, window, cx);
                     self.sync_panels();
                 }
@@ -1058,6 +1061,7 @@ impl Workbench {
             }
             Event::LanguageStatus { revision, items } => self.language_status.replace(revision, items),
             Event::Status(entry) => self.update_status(*entry),
+            Event::Tip { request, text } => self.show_tip(request, text, cx),
             Event::Diagnostics { items } => {
                 let (quiet, items) = (items.into_iter()).partition(|item| item.severity == "hint");
                 self.quiet_problems = quiet;

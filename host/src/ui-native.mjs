@@ -31,9 +31,10 @@ function fileFilters(filters = {}) {
   }));
 }
 
-/** Views have no progress bar of their own. The status bar shows it for them. */
 const progressPlace = location => location === undefined || location === 10 ? 'window'
   : location === 15 ? 'notification' : 'view';
+// Containers with numbers of their own. All others come with their name.
+const progressViews = { 1: 'workbench.view.explorer', 3: 'workbench.view.scm', 5: 'workbench.view.extensions' };
 
 export function createNativeUI({ ext, request, send, open, files }) {
   // Serialize modal prompts, including consent for every clipboard operation.
@@ -143,6 +144,7 @@ export function createNativeUI({ ext, request, send, open, files }) {
           const state = {
             id, title: String(title || label || extension || 'Extension'),
             message: '', cancellable: !!cancellable, done: false, place: progressPlace(location),
+            view: typeof location === 'string' ? location : progressViews[location],
           };
           if (source?.id) state.source = { id: source.id, label };
           active.set(id, state);

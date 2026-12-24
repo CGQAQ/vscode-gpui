@@ -68,6 +68,33 @@ pub(super) fn beside(text: String, cx: &App) -> Div {
     text
 }
 
+/// The box in front of a row that somebody can check.
+fn check_box(row: usize, item: &TreeRow, checked: bool, cx: &App) -> Stateful<Div> {
+    let usual = if checked { "Checked" } else { "Unchecked" };
+    let tip = item
+        .box_tip
+        .clone()
+        .unwrap_or_else(|| say(usual).to_owned());
+    let spoken = item.box_spoken.clone().unwrap_or_else(|| tip.clone());
+    super::row()
+        .id(("check", row))
+        .named(Role::CheckBox, spoken)
+        .aria_toggled(match checked {
+            true => gpui::accesskit::Toggled::True,
+            false => gpui::accesskit::Toggled::False,
+        })
+        .size(px(16.))
+        .mr(px(3.))
+        .flex_shrink_0()
+        .justify_center()
+        .rounded(px(3.))
+        .check_box(cx)
+        .text_size(px(12.))
+        .when(checked, |s| s.child("✓"))
+        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        .tooltip_show_delay(tip_delay::delay())
+}
+
 /// Whether an extension brings its own button for this.
 pub(super) fn has_button(tree: &host::Tree, icon: &str) -> bool {
     let actions = tree.actions.first().map_or(&[][..], |menu| &menu.primary);
@@ -134,16 +161,12 @@ impl Workbench {
             .pl(px(8. + self.indent_of(item.depth as usize)))
             .child(branch)
             .when_some(item.checked, |s, checked| {
-                s.child(
-                    div()
-                        .id(("check", row))
-                        .ticked(Role::CheckBox, item.label.clone(), checked)
-                        .child(if checked { "☑" } else { "☐" })
-                        .on_click(cx.listener(move |app, _, _, cx| {
-                            cx.stop_propagation();
-                            app.send(check.clone());
-                        })),
-                )
+                s.child(check_box(row, item, checked, cx).on_click(cx.listener(
+                    move |app, _, _, cx| {
+                        cx.stop_propagation();
+                        app.send(check.clone());
+                    },
+                )))
             })
             .children(self.tree_picture(item, cx))
             .child(div().truncate().child(name(item, cx)))
@@ -151,6 +174,10 @@ impl Workbench {
                 s.child(beside(text, cx))
             })
             .map(|s| {
+                if item.asks {
+                    let ask = json!({"of":"tree","id":tree.id,"handle":item.handle});
+                    return self.asked_tip(s, (list, row), ask, cx);
+                }
                 let text = item.tooltip.clone().unwrap_or_else(|| item.label.clone());
                 self.tip(s, (list, row), text, cx)
             })

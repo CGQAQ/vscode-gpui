@@ -301,7 +301,7 @@ impl Workbench {
                 })
                 .map(|s| match entry {
                     Row::Commit(commit) => {
-                        let s = self.key_tip(s, (List::Timeline, index), tooltip.into(), cx);
+                        let s = self.hover_tip(s, (List::Timeline, index), tooltip.into(), cx);
                         let spot = ("timeline", commit.hash.clone().into());
                         self.card_beside(s, spot, move |app| app.timeline_subject(index), cx)
                     }

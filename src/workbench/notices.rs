@@ -61,6 +61,8 @@ const PICK: u64 = u64::MAX - 32;
 const LEAST: Duration = Duration::from_millis(800);
 /// Operations of the window that end within this time are not worth a word.
 const SOON: Duration = Duration::from_millis(150);
+/// The icon of a view shows a clock after this time.
+const CLOCK: Duration = Duration::from_millis(300);
 
 pub(super) fn handles(id: &str) -> bool {
     id.starts_with("notifications.")
@@ -897,12 +899,13 @@ impl Workbench {
     }
 
     /// An operation of an extension, or of the editor, goes on or ends.
-    pub(super) fn show_progress(&mut self, progress: host::Progress, cx: &mut Context<Self>) {
+    pub(super) fn show_progress(&mut self, mut progress: host::Progress, cx: &mut Context<Self>) {
         let (id, owner) = (progress.id, Owner::Progress(progress.id));
         if progress.done {
             self.progress.remove(&id);
             self.end_progress(id, cx);
-        } else if self.progress.contains_key(&id) {
+        } else if let Some(old) = self.progress.get(&id) {
+            progress.late = old.late;
             if let Some(own) = self.notices.list.owned(owner)
                 && let Some(notice) = self.notices.list.get_mut(own)
             {
@@ -925,7 +928,18 @@ impl Workbench {
                     })
                     .detach();
                 }
-                host::ProgressPlace::View => {}
+                host::ProgressPlace::View => {
+                    cx.spawn(async move |this, cx| {
+                        cx.background_executor().timer(CLOCK).await;
+                        let _ = this.update(cx, |app, cx| {
+                            if let Some(progress) = app.progress.get_mut(&id) {
+                                progress.late = true;
+                                cx.notify();
+                            }
+                        });
+                    })
+                    .detach();
+                }
             }
         }
         self.watch_progress(cx);

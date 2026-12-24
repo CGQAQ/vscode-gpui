@@ -686,6 +686,8 @@ export const probes = [
     'Verified Jupyter notebooks: opening, numbers of runs, colors, long outputs, errors, pictures, HTML, copies, other presentations, saving and broken files.'],
   ['extensions', 'EXTENSION_LISTS', 'smoke/extension_lists.rs',
     'Verified lists of extensions: icons, buttons, late rows, the order of events, messages below a field, folders of another file system, and a message that somebody closes.'],
+  ['extensions', 'EXTENSION_TREES', 'smoke/extension_trees.rs',
+    'Verified trees of extensions: tooltips with links and icons, boxes that follow each other, messages with buttons, progress at a view and at Source Control, and entries of the status bar that are there early.'],
   ['extensions', 'LIVE_INPUT', 'smoke.rs',
     'Verified live updates, selections, correction, multi-step input, cancellation and item preview.'],
   ['extensions', 'LOCALIZATION', 'smoke.rs',

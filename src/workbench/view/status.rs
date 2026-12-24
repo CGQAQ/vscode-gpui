@@ -124,9 +124,17 @@ impl Workbench {
         let label = items.add_lit(order, id, label, press, Some(lit), cx);
         let label = label.says(entry.spoken.as_ref().unwrap_or(&entry.text).clone());
         self.status_label(label, &entry.parts, &item.glyphs, style.foreground)
-            .when_some(entry.tooltip.clone(), |s, text| {
-                s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
-                    .tooltip_show_delay(tip_delay::delay())
+            .map(|s| match &entry.tooltip {
+                _ if entry.asks => {
+                    let ask = json!({"of":"status","id":entry.id});
+                    rich_tip::rich_tip(s, ask, cx)
+                }
+                Some(text) if !text.is_empty() => {
+                    let text = text.clone();
+                    s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
+                }
+                _ => s,
             })
     }
 
@@ -307,8 +315,8 @@ impl Workbench {
         }
         for progress in self.progress.values().rev() {
             let id = progress.id;
-            // A message says it already.
-            if self.progress_is_seen(id) {
+            // A message or a view says it already.
+            if progress.place == host::ProgressPlace::View || self.progress_is_seen(id) {
                 continue;
             }
             let mut label = progress.title.clone();

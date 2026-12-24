@@ -110,5 +110,5 @@ export function createQuickInput({ ext, send, folders }) {
       });
     },
   };
-  return { service, choose: live.choose, open: live.open, ready: () => opening, events: { quickInput: live.onEvent } };
+  return { service, choose: live.choose, open: live.open, tip: live.tip, ready: () => opening, events: { quickInput: live.onEvent } };
 }

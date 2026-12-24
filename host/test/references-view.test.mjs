@@ -38,7 +38,7 @@ test('references appear in a tree with files, highlighted names and a history', 
   h.command('references-view.findReferences');
   let tree = await until(tree => tree.rows.length === 4 && tree.message);
   assert.equal(tree.title, 'References');
-  assert.equal(tree.message, '4 results in 2 files');
+  assert.deepEqual(tree.message, [{ plain: '4 results in 2 files' }]);
   assert.deepEqual(labels(tree), ['a.txt', '  greet print', '  main greet', 'b.txt']);
   assert.deepEqual(tree.rows[0].icon, { file: fsPath(first) });
   assert.deepEqual(tree.rows[2].highlights, [[5, 10]]);
@@ -48,7 +48,7 @@ test('references appear in a tree with files, highlighted names and a history', 
   assert.deepEqual(labels(tree).slice(4), ['  other greet greet', '  other greet greet']);
   assert.deepEqual(tree.rows.slice(4).map(row => row.highlights), [[[6, 11]], [[12, 17]]]);
   h.command('references-view.clear');
-  tree = await until(tree => tree.message?.startsWith('No results.') && tree.rows.length === 1);
+  tree = await until(tree => tree.message?.[0].plain.startsWith('No results.') && tree.rows.length === 1);
   assert.deepEqual(labels(tree), ['greet']);
   assert.equal(tree.rows[0].description, 'a.txt • references');
   await h.stop();

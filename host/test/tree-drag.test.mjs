@@ -202,7 +202,7 @@ test('title, message and badge changes preserve row handles and the current drag
     h.send({ type: 'command', id: 'demo.status', args: [enabled] });
     const expected = enabled ? ['Incoming', 'Local', 3, 'Drop a file'] : ['Drag', undefined, undefined, undefined];
     const tree = await next(source.id, item => isDeepStrictEqual(
-      [item.title, item.description, item.badge?.value, item.message], expected));
+      [item.title, item.description, item.badge?.value, item.message?.[0].plain], expected));
     assert.equal(tree.version, source.version);
     assert.deepEqual(tree.rows, source.rows);
   }

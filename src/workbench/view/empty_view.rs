@@ -3,8 +3,28 @@ use super::*;
 use crate::workbench::empty_view::{Item, Line, Look, Node, Piece};
 use host::StatusPart;
 
+#[cfg(feature = "smoke")]
+pub(super) fn node_text(node: &Node) -> String {
+    node.text()
+}
+
 pub(super) fn node_words(node: &Node) -> String {
     roles::words([node.text()])
+}
+
+/// How a button looks.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Press {
+    Main,
+    /// It follows another one.
+    Second,
+    Off,
+}
+
+impl Press {
+    pub fn when(enabled: bool) -> Self {
+        if enabled { Self::Main } else { Self::Off }
+    }
 }
 
 impl Workbench {
@@ -36,7 +56,14 @@ impl Workbench {
             for line in &item.lines {
                 let line = match line.nodes.as_slice() {
                     [node] if line.button => (self)
-                        .empty_view_button(view, index, node, item.enabled, cx)
+                        .empty_view_button(
+                            view,
+                            index,
+                            node,
+                            &self.empty_views.glyphs,
+                            Press::when(item.enabled),
+                            cx,
+                        )
                         .into_any_element(),
                     _ => {
                         let glyphs = &self.empty_views.glyphs;
@@ -77,15 +104,29 @@ impl Workbench {
         Some(self.parts.links.focus(id.into(), cx))
     }
 
-    fn empty_view_button(
+    pub(super) fn empty_view_button(
         &self,
         view: &str,
         index: usize,
         node: &Node,
-        enabled: bool,
+        glyphs: &BTreeMap<char, Vec<u8>>,
+        press: Press,
         cx: &mut Context<Self>,
     ) -> Div {
         let colors = theme::palette(cx);
+        let (back, text, hover) = match press {
+            Press::Second => {
+                let usual = |key, usual| theme::color(cx, key, colors.sidebar, usual);
+                let back = usual("button.secondaryBackground", colors.hover);
+                let hover = usual("button.secondaryHoverBackground", back);
+                (
+                    back,
+                    usual("button.secondaryForeground", colors.text),
+                    hover,
+                )
+            }
+            _ => (colors.button, colors.button_text, colors.button_hover),
+        };
         let button = row()
             .id(("empty-view-button", index))
             .w_full()
@@ -95,22 +136,19 @@ impl Workbench {
             .gap(px(5.))
             .justify_center()
             .filled(colors)
+            .bg(rgb(back))
+            .text_color(rgb(text))
             .rounded(px(2.));
-        let button = self.status_label(
-            button,
-            &node.parts,
-            &self.empty_views.glyphs,
-            colors.button_text,
-        );
+        let button = self.status_label(button, &node.parts, glyphs, text);
         let button = button.named(Role::Button, node_words(node));
-        let button = self.empty_view_link(button, node, enabled, cx);
+        let button = self.empty_view_link(button, node, press != Press::Off, cx);
         // A wide side bar keeps the button in the middle.
-        row().flex_shrink_0().justify_center().child(match enabled {
-            true => {
-                let button = button.hover(|s| s.bg(rgb(colors.button_hover)));
+        row().flex_shrink_0().justify_center().child(match press {
+            Press::Main | Press::Second => {
+                let button = button.hover(|s| s.bg(rgb(hover)));
                 self.reachable(format!("empty-view-{view}-{index}"), button, cx)
             }
-            false => button.opacity(0.4),
+            Press::Off => button.opacity(0.4),
         })
     }
 

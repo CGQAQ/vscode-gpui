@@ -76,6 +76,7 @@ mod tests {
         let text = HoverText {
             value: value.into(),
             commands: Commands::All(false),
+            icons: Default::default(),
         };
         Hover {
             contents: vec![text],

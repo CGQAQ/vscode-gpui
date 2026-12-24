@@ -207,7 +207,10 @@ test('status placement, theme colors, inline glyphs and revision-bound action ar
   assert.equal(right.priority, 101.25);
   assert.equal(right.secondary, left.secondary);
   assert.ok(Number.isInteger(right.secondary));
-  assert.equal(right.tooltip, '**Click** warning');
+  // The window asks for text with links and icons when it shows it.
+  assert.equal(right.asks, true);
+  h.send({ type: 'tip', request: 3, of: 'status', id: right.id });
+  assert.equal((await h.next('tip')).text.value, '**Click** warning');
   assert.deepEqual(right.color, { id: 'statusBarItem.warningForeground' });
   assert.equal(right.background, 'statusBarItem.warningBackground');
   assert.deepEqual(right.parts, [

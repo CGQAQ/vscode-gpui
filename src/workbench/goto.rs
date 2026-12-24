@@ -712,6 +712,7 @@ impl Workbench {
             parts: vec![],
             command: None,
             tooltip: None,
+            asks: false,
             color: None,
             background: None,
             left: true,

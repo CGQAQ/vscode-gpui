@@ -1,8 +1,8 @@
 import { extUri } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
 import { parseLinkedText } from 'vs/base/common/linkedText.js';
-import { sep } from 'node:path';
-import { iconPicture, iconText, statusParts } from './item-icons.mjs';
+import { iconPicture, iconText, shortName, statusParts } from './item-icons.mjs';
+import { plainTip } from './rich-tips.mjs';
 
 // Where VS Code has the button: next to the text or inside of its field.
 // All others are behind the title.
@@ -12,17 +12,6 @@ function buttons(list) {
     handle, tooltip: tooltip || (handle === -1 ? 'Back' : ''), place: places[location], checked: toggle?.checked,
     look: iconPicture(handle === -1 ? { id: 'arrow-left' } : iconPathDto),
   }));
-}
-
-/** The path below a folder of the workspace, as in the labels of VS Code. */
-function shortName(uri, folders = []) {
-  for (const { uri: root, name } of folders) {
-    const path = extUri.relativePath(URI.revive(root), uri);
-    if (path === undefined || path.startsWith('..')) continue;
-    const below = path.replaceAll('/', sep);
-    return folders.length > 1 ? [name, below].filter(Boolean).join(' • ') : below;
-  }
-  return uri.scheme === 'file' ? uri.fsPath : uri.toString(true);
 }
 
 /** A row for a file or folder gets the names that the extension left out. */
@@ -50,7 +39,7 @@ export function choices(items, folders) {
     rows.push({ handle: item.handle, label, description, detail, group,
       icons: texts.some(({ icons }) => icons) ? texts.map(({ icons = [] }) => icons) : undefined,
       look: iconPicture(item.iconPathDto, item.resourceUri), alwaysShow: item.alwaysShow,
-      buttons: buttons(item.buttons) });
+      buttons: buttons(item.buttons), ...plainTip(item.tooltip) });
   }
   return rows;
 }
@@ -192,6 +181,11 @@ export function liveInputs({ ext, send, folders }) {
     if (action === 'accept') return owner(id).$onDidAccept(id);
   }
 
+  /** What a row says about itself. */
+  function tip({ session, handle }) {
+    if (session === visible?.session) return visible.items.find(row => row.handle === handle)?.tooltip;
+  }
+
   /** A list or a text field of the workbench itself. `on` has its events. */
   function open(properties, on) {
     const id = 'own-' + ++asked;
@@ -238,7 +232,7 @@ export function liveInputs({ ext, send, folders }) {
   }
 
   return {
-    choose, open, leave,
+    choose, open, leave, tip,
     service: {
       $createOrUpdate: update,
       $dispose(id) {

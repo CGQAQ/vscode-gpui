@@ -1,6 +1,9 @@
 //! Draws the visible hover over or under its line.
 use super::*;
-use gpui::{AnyElement, App, AvailableSpace, StyleRefinement, canvas, deferred, point, rems, size};
+use gpui::{
+    AnyElement, App, AvailableSpace, StyleRefinement, WeakEntity, canvas, deferred, point, rems,
+    size,
+};
 use gpui_kit::{
     base::POPUP_PRIORITY,
     component::{
@@ -20,7 +23,7 @@ const LESS: char = '\u{ec7c}';
 
 /// The colors of a hover, all of which a theme can choose.
 #[derive(Clone, Copy)]
-pub(super) struct Look {
+pub(in crate::workbench) struct Look {
     pub back: u32,
     pub border: u32,
     pub text: u32,
@@ -30,7 +33,7 @@ pub(super) struct Look {
 }
 
 impl Look {
-    pub(super) fn new(cx: &App) -> Self {
+    pub fn new(cx: &App) -> Self {
         let colors = theme::palette(cx);
         let named =
             |key: &str, back: u32, other: u32| theme::named_color(cx, key, back).unwrap_or(other);
@@ -64,40 +67,40 @@ fn style(font: f32) -> TextViewStyle {
         )
 }
 
-impl Workbench {
-    fn hover_text(
-        state: &Entity<TextViewState>,
-        allowed: &Commands,
-        look: Look,
-        font: f32,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let owner = cx.weak_entity();
-        let (commands, allowed) = (allowed.clone(), allowed.clone());
-        div().w_full().child(
-            TextView::new(state)
-                .style(style(font))
-                .selectable(true)
-                .inline_code_style(StyleRefinement::default().bg(rgb(look.code)))
-                .text_color(rgb(look.text))
-                .code_block_actions(|_, _, _| gpui::Empty)
-                .link(move |link, _| {
-                    let works = rules::command(&link.url, &commands).is_some()
-                        || rules::page(&link.url).is_some()
-                        || document_links::local_target(&link.url).is_some();
-                    works.then(|| link.clone())
-                })
-                .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
-                .on_link_click(move |url, _, w, cx| {
-                    let (url, allowed) = (url.to_string(), allowed.clone());
-                    let owner = owner.clone();
-                    w.defer(cx, move |w, cx| {
-                        let _ = owner.update(cx, |app, cx| app.follow_hover(&url, &allowed, w, cx));
-                    });
-                }),
-        )
-    }
+/// Markdown whose links work.
+pub(super) fn rich_text(
+    state: &Entity<TextViewState>,
+    allowed: &Commands,
+    look: Look,
+    font: f32,
+    owner: WeakEntity<Workbench>,
+) -> Div {
+    let (commands, allowed) = (allowed.clone(), allowed.clone());
+    div().w_full().child(
+        TextView::new(state)
+            .style(style(font))
+            .selectable(true)
+            .inline_code_style(StyleRefinement::default().bg(rgb(look.code)))
+            .text_color(rgb(look.text))
+            .code_block_actions(|_, _, _| gpui::Empty)
+            .link(move |link, _| {
+                let works = rules::command(&link.url, &commands).is_some()
+                    || rules::page(&link.url).is_some()
+                    || document_links::local_target(&link.url).is_some();
+                works.then(|| link.clone())
+            })
+            .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
+            .on_link_click(move |url, _, w, cx| {
+                let (url, allowed) = (url.to_string(), allowed.clone());
+                let owner = owner.clone();
+                w.defer(cx, move |w, cx| {
+                    let _ = owner.update(cx, |app, cx| app.follow_hover(&url, &allowed, w, cx));
+                });
+            }),
+    )
+}
 
+impl Workbench {
     fn hover_problem(
         &self,
         index: usize,
@@ -305,12 +308,12 @@ impl Workbench {
                 }
                 Says::Texts { hover, texts } => {
                     let texts = texts.iter().map(|(state, allowed)| {
-                        div().px(px(8.)).py(px(4.)).child(Self::hover_text(
+                        div().px(px(8.)).py(px(4.)).child(rich_text(
                             state,
                             allowed,
                             look,
                             metrics.font,
-                            cx,
+                            cx.weak_entity(),
                         ))
                     });
                     let texts = col().flex_1().min_w_0().children(texts.collect::<Vec<_>>());

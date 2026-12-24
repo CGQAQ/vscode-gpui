@@ -10,6 +10,11 @@ const MISSING: &str = "There is no data provider registered that can provide vie
 
 impl Workbench {
     pub(super) fn stack_body(&self, stack: &Stack, side: Side, cx: &mut Context<Self>) -> Div {
+        let body = self.stack_content(stack, side, cx);
+        self.with_progress(body, &stack.id, cx)
+    }
+
+    fn stack_content(&self, stack: &Stack, side: Side, cx: &mut Context<Self>) -> Div {
         let layout = &self.view_locations;
         let shown = layout.shown(stack);
         let across = self.side_across(side);
@@ -391,6 +396,11 @@ impl Workbench {
     }
 
     fn pane_body(&self, view: &str, cx: &mut Context<Self>) -> Div {
+        let body = self.pane_content(view, cx);
+        self.with_progress(body, view, cx)
+    }
+
+    fn pane_content(&self, view: &str, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let body = col().flex_1().min_h_0().min_w_0().overflow_hidden();
         let focus = self

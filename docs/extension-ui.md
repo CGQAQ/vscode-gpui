@@ -1,6 +1,6 @@
-# Lists, questions and messages of extensions
+# Lists, questions, views and messages of extensions
 
-Many extensions ask you to choose from a list, to type a name or to pick a file. They look and work as in VS Code.
+Many extensions ask you to choose from a list, to type a name or to pick a file. Others have a view of their own or an entry in the status bar. They look and work as in VS Code.
 
 ## Choose from a list
 
@@ -29,6 +29,20 @@ Files of an extension, for example on a server, are not in the dialog of the sys
 ## Read a message
 
 A message moves to the list of notifications after a while. The extension waits until you close it there or choose one of its buttons.
+
+## Use the views of extensions
+
+- Stay on a row with the mouse to read more about it. The tooltip can have links and icons, and you can go into it with the mouse. **List: Show Hover** does the same for the row with the focus.
+- Click a box, or press Space, to change it. The rows inside follow, and the row around them has a check once all of them have one. Some extensions decide this themselves.
+- Drag rows to another place, or to the view of another extension that accepts them.
+- Some views have a text above their rows, also with links and buttons.
+- A line moves at the top of a view while its extension works. The icon of the view then shows a clock. For Source Control it is the same.
+
+If an extension can't fill its view, a message says why, and the view is empty.
+
+## Use the status bar
+
+Entries of extensions have icons between their words, and tooltips with links. Some are there before their extension runs. A click starts it.
 
 ## Differences from VS Code
 

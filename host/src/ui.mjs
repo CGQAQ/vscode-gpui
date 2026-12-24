@@ -4,47 +4,10 @@ import { createQuickInput } from './quick-input.mjs';
 import { createOutput } from './output.mjs';
 import { createNativeUI } from './ui-native.mjs';
 import { createPanels } from './panels.mjs';
-import { statusLabel, statusParts } from './item-icons.mjs';
+import { statusBar } from './status-bar.mjs';
 import { keyOf } from './texts.mjs';
 import { unsupportedSchemas } from 'vs/platform/markers/common/markerService.js';
 import { URI } from 'vs/base/common/uri.js';
-import { hash } from 'vs/base/common/hash.js';
-
-function statusBar({ send, execute, dispatch }) {
-  const entries = new Map();
-  let nextRevision = 0;
-  return {
-    click({ id, revision }) {
-      const entry = entries.get(id);
-      if (!entry || revision !== entry.revision || !entry.command?.id) return;
-      dispatch(execute(entry.command.id, entry.command.arguments ?? []));
-    },
-    service: {
-      $setEntry(entryId, statusId, extension, name, text, tooltip, _provider, command,
-        color, backgroundColor, alignLeft, priority, accessibilityInformation) {
-        const id = String(entryId);
-        const placement = entries.get(id)?.placement ?? {
-          left: alignLeft, priority: priority ?? 0, secondary: hash(extension ?? statusId),
-        };
-        const revision = ++nextRevision;
-        // Commands with arguments can refer to private objects cached by
-        // ExtHostCommands. Keep their delegate and arguments in this process.
-        entries.set(id, { placement, revision, command: text ? command : undefined });
-        const label = statusLabel(text, name);
-        send({ type: 'status', id, ...label, parts: statusParts(text, label.text),
-          ...placement, revision, command: command?.id, tooltip: tooltip?.value ?? tooltip,
-          spoken: accessibilityInformation?.label,
-          color: typeof color === 'string' ? color : color && { id: color.id },
-          background: backgroundColor?.id });
-      },
-      $disposeEntry(entryId) {
-        const id = String(entryId);
-        entries.delete(id);
-        send({ type: 'status', id, text: '' });
-      },
-    },
-  };
-}
 
 const place = range => ({
   line: range.startLineNumber - 1, character: range.startColumn - 1,
@@ -99,7 +62,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
   const output = createOutput({ ext, send, flushOutput, log, base: logLevel });
   const native = createNativeUI({ ext, request, send, open: quick.open, files });
   const panels = createPanels({ ext, send, workspace, extensions, provided, isApart });
-  const status = statusBar({ send, execute, dispatch });
+  const status = statusBar({ ext, extensions, log, send, execute, dispatch });
   const links = createAppLinks({ ext, request, send, activate, extensions });
   const state = {
     isFocused: process.env.CODE_GPUI_WINDOW_FOCUSED !== '0',
@@ -129,6 +92,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
     return (await request({ type: 'openExternal', url, clicked })).ok;
   }
   return {
+    start: status.start, tips: { status: status.tip, pick: quick.tip },
     panels, openExternal, choose: quick.choose, listsReady: quick.ready, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
     copyShare: native.copyShare, saveAsPrompt: native.saveAsPrompt, readForPaste: native.readForPaste,
     events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click, windowState },

@@ -2,9 +2,22 @@
 // name, that of a file in the icon theme, or a picture of their own. Texts can
 // have icons with a name as well, written as `$(name)`.
 import { codicon } from './extensions.mjs';
+import { extUri } from 'vs/base/common/resources.js';
 import { stripIcons } from 'vs/base/common/iconLabels.js';
 import { ThemeIcon } from 'vs/base/common/themables.js';
 import { URI } from 'vs/base/common/uri.js';
+import { sep } from 'node:path';
+
+/** The path below a folder of the workspace, as in the labels of VS Code. */
+export function shortName(uri, folders = []) {
+  for (const { uri: root, name } of folders) {
+    const path = extUri.relativePath(URI.revive(root), uri);
+    if (path === undefined || path.startsWith('..')) continue;
+    const below = path.replaceAll('/', sep);
+    return folders.length > 1 ? [name, below].filter(Boolean).join(' • ') : below;
+  }
+  return uri.scheme === 'file' ? uri.fsPath : uri.toString(true);
+}
 
 const place = value => {
   const uri = URI.revive(value);

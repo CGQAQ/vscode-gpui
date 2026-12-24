@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.574.0
+
+Tooltips of trees, of the status bar and of lists can have links, commands, icons and other Markdown. You can go into them with the mouse.
+
+Boxes in trees follow each other: the rows inside, and the row around them. The extension hears of all changes at once.
+
+Trees ask their extension only for rows that are new or changed. A hidden tree is asked when you open it again.
+
+The text above a tree can have links, icons and buttons.
+
+Extensions can bring a row into view with the rows inside of it, up to three levels, and rows show the path of their file beside the name.
+
+A line moves at the top of a view or of Source Control while its extension works, and its icon shows a clock.
+
+Extensions can have entries in the status bar before they run. Entries have icons between their words.
+
+An error of an extension that can't fill its view is a message.
+
 ## 0.573.0
 
 Turn `notebook.undoRedoPerCell` off to have one list of steps for a whole notebook. **Undo** then takes back the last change, in any cell. It is on by default, so that each cell has its own steps.

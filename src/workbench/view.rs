@@ -69,6 +69,7 @@ mod repl;
 mod replace_review;
 mod report;
 mod restricted_view;
+pub(super) mod rich_tip;
 pub(in crate::workbench) mod roles;
 mod row_files;
 mod running;
@@ -98,10 +99,12 @@ mod title_scroll;
 mod tree_actions;
 mod tree_drag;
 pub(super) mod tree_lines;
+pub(super) mod tree_message;
 mod tree_row;
 mod trust_view;
 mod unopened_view;
 pub(super) mod update_button;
+mod view_progress;
 pub(super) mod viewport;
 mod walkthroughs_view;
 mod webview_find;
@@ -587,7 +590,10 @@ impl Workbench {
     fn side_body(&self, side: Sidebar, cx: &mut Context<Self>) -> (&str, Div) {
         let (title, body) = self.side_content(side, cx);
         let body = match side.builtin() {
-            Some(kind) => self.with_guests(kind, body, cx),
+            Some(kind) => {
+                let body = self.with_progress(body, kind.container(), cx);
+                self.with_guests(kind, body, cx)
+            }
             None => body,
         };
         (title, body)
@@ -895,7 +901,7 @@ impl Workbench {
     fn extension_tree(&self, ix: usize, cx: &mut Context<Self>) -> Div {
         let (tree, scroll) = &self.trees[ix];
         if tree.empty
-            && tree.message.is_none()
+            && !self.tree_messages.contains_key(&tree.id)
             && let Some(text) = self.empty_view(&tree.id, &[], cx)
         {
             return col().flex_1().min_h_0().child(text);
@@ -917,15 +923,7 @@ impl Workbench {
             .flex_1()
             .min_h_0()
             .map(|s| tree_drag::target(s, tree, None, cx))
-            .when_some(tree.message.clone(), |s, message| {
-                s.child(
-                    div()
-                        .px(px(16.))
-                        .py(px(6.))
-                        .text_size(px(12.))
-                        .child(message),
-                )
-            })
+            .children(self.tree_message(&tree.id, cx))
             .child(self.dress(list_commands::List::Tree(ix), rows, cx))
     }
 
@@ -2507,6 +2505,10 @@ impl Workbench {
                                     .children(live.zip(item).and_then(|(live, item)| {
                                         this.quick_row_buttons(item, live, active, cx)
                                     }))
+                                    .map(|s| match item {
+                                        Some(item) => rich_tip::choice_tip(s, item, live, cx),
+                                        None => s,
+                                    })
                                     .on_click(cx.listener(
                                         move |this, event: &gpui::ClickEvent, w, cx| {
                                             if this.live_input() != live

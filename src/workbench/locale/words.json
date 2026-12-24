@@ -1005,7 +1005,8 @@
 "vs/workbench/services/workingCopy/common/workingCopyHistoryService",
 "vs/workbench/services/workspaces/browser/abstractWorkspaceEditingService",
 "vs/workbench/services/workspaces/browser/workspaceTrustEditorInput",
-"vs/workbench/services/workspaces/electron-browser/workspaceEditingService"
+"vs/workbench/services/workspaces/electron-browser/workspaceEditingService",
+"vs/workbench/browser/parts/views/checkbox"
 ],
 "words":{
 " (Current)":[[150,"currentDisplayLanguage"]],
@@ -1282,6 +1283,7 @@
 "Check for Extension Updates":[[559,"checkForUpdates"]],
 "Check for Updates":[[918,"outdatedBuildReminder.checkForUpdates"],[979,"managedSettingsUpdate.check"]],
 "Check for Updates...":[[155,"miCheckForUpdates"],[297,"checkForUpdates"],[923,"checkForUpdates"],[922,"checkForUpdates"]],
+"Checked":[[1007,"checked"]],
 "Checking for Updates":[[925,"updateTooltip.checkingForUpdatesTitle"]],
 "Checking for Updates...":[[155,"miCheckingForUpdates"],[297,"checkingForUpdates"],[922,"checkingForUpdates2"]],
 "Checking for quick fixes...":[[69,"checkingForQuickFixes"]],
@@ -3690,6 +3692,7 @@
 "Unable to detect cell language":[[695,"noDetection"]],
 "Unable to detect editor language":[[619,"noDetection"]],
 "Unable to install extension '{0}' as it is not compatible with VS Code '{1}'.":[[147,"incompatible"]],
+"Unchecked":[[1007,"unchecked"]],
 "Uncommitted Changes":[[377,"agentHostSessionPills.uncommittedChangesEditor"]],
 "Undo":[[24,"miUndo"],[24,"undo"],[244,"undo"],[561,"undo"]],
 "Undo Ignored Recommendation":[[559,"workbench.extensions.action.undoIgnoredRecommendation"]],

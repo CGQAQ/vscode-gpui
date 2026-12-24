@@ -1,0 +1,13 @@
+{
+  "publisher": "fixture", "name": "grove", "version": "1.0.0", "engines": { "vscode": "*" }, "main": "./extension.cjs",
+  "activationEvents": ["onStartupFinished"],
+  "enabledApiProposals": ["contribStatusBarItems", "treeViewMarkdownMessage", "quickPickItemTooltip", "statusBarItemTooltip"],
+  "contributes": {
+    "viewsContainers": { "activitybar": [{ "id": "grove", "title": "Grove", "icon": "$(list-tree)" }] },
+    "views": { "grove": [{ "id": "grove.list", "name": "Grove" }, { "id": "grove.other", "name": "Other" }] },
+    "statusBarItems": [
+      { "id": "season", "name": "Season", "text": "$(sun) Summer", "alignment": "left", "priority": 7, "tooltip": "The season", "command": "grove.asked" },
+      { "id": "wrong", "text": "No name", "alignment": "left" }
+    ]
+  }
+}

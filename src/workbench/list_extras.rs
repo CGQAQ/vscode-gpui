@@ -125,44 +125,66 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let text = text.into();
-        let line = self.key_tip(line, at, text.clone(), cx);
+        if text.is_empty() {
+            return line;
+        }
+        let line = self.hover_tip(line, at, text.clone(), cx);
         line.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
             .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
     }
 
     /// Text that only `list.showHover` brings up.
-    pub(super) fn key_tip(
+    pub(super) fn hover_tip(
         &self,
         line: Stateful<Div>,
         at: (List, usize),
         text: SharedString,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let shown = (self.lists.hover == Some(at)).then(|| {
-            let tip = Tooltip::new(text);
-            let close = cx.listener(|app, _, _, cx| {
-                app.lists.hover = None;
-                cx.notify();
-            });
-            div().absolute().left(px(16.)).top(px(ROW)).child(
-                deferred(
-                    anchored().snap_to_window_with_margin(px(4.)).child(
-                        div()
-                            .id("list-hover")
-                            .occlude()
-                            .child(cx.new(|_| tip))
-                            .on_mouse_down_out(close),
-                    ),
-                )
-                .with_priority(2),
-            )
-        });
+        let shown = (self.lists.hover == Some(at))
+            .then(|| self.key_hover(cx.new(|_| Tooltip::new(text)), cx));
         line.children(shown)
+    }
+
+    /// The same for a text that the extension host has.
+    pub(super) fn asked_tip(
+        &self,
+        line: Stateful<Div>,
+        at: (List, usize),
+        ask: Value,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let tip = (self.lists.hover == Some(at)).then(|| self.key_tip(at));
+        let shown = tip.flatten().map(|tip| self.key_hover(tip, cx));
+        view::rich_tip::rich_tip(line, ask, cx).children(shown)
+    }
+
+    /// Shows a tooltip below its row.
+    fn key_hover(&self, tip: impl IntoElement, cx: &mut Context<Self>) -> Div {
+        let close = cx.listener(|app, _, _, cx| {
+            app.lists.hover = None;
+            cx.notify();
+        });
+        div().absolute().left(px(16.)).top(px(ROW)).child(
+            deferred(
+                anchored().snap_to_window_with_margin(px(4.)).child(
+                    div()
+                        .id("list-hover")
+                        .occlude()
+                        .child(tip)
+                        .on_mouse_down_out(close),
+                ),
+            )
+            .with_priority(2),
+        )
     }
 
     pub(super) fn show_list_hover(&mut self, list: List, cx: &mut Context<Self>) -> bool {
         let row = self.lines(list).1;
         self.lists.hover = row.map(|row| (list, row));
+        if let Some(at) = self.lists.hover {
+            self.open_key_tip(at, cx);
+        }
         if let (Some(row), Some(scroll)) = (row, self.scroll_of(list)) {
             scroll.scroll_to_item(row, ScrollStrategy::Nearest);
         }

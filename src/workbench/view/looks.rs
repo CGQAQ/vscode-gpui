@@ -80,6 +80,17 @@ pub(super) fn bar_badge(value: u64, colors: theme::Palette) -> Div {
     badge(value).badged(colors)
 }
 
+/// The same place while an extension works in a view.
+pub(super) fn bar_clock(clock: gpui::Svg, colors: theme::Palette) -> Div {
+    row()
+        .flex_shrink_0()
+        .size(px(16.))
+        .justify_center()
+        .rounded_full()
+        .badged(colors)
+        .child(clock)
+}
+
 /// The number at the name of a view in the panel.
 pub(super) fn panel_badge(value: u64, cx: &gpui::App) -> Div {
     let p = theme::palette(cx);

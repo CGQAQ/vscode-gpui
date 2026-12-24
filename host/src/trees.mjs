@@ -2,17 +2,28 @@ import { basename } from 'node:path';
 import { extendSelection, restoreSelection, selectAll, selectRow, topOf } from './tree-selection.mjs';
 import { treeMenus } from './tree-menus.mjs';
 import { treeDragOptions, treeDrags } from './tree-drag.mjs';
-import { picture } from './item-icons.mjs';
+import { treeItems } from './tree-items.mjs';
+import { picture, shortName } from './item-icons.mjs';
+import { plainTip } from './rich-tips.mjs';
+import { messageParts } from './tree-message.mjs';
+import { extUri } from 'vs/base/common/resources.js';
+import { URI } from 'vs/base/common/uri.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 
 const keys = new Set(['fold', 'selectAll', 'clear', 'collapseAll', 'collapseDeep']);
 
+/** A path as somebody would write it. */
+const placeOf = uri => uri.scheme === 'file' ? uri.fsPath : uri.toString(true);
+
 const iconOf = ({ themeIcon, icon, iconDark, resourceUri, collapsibleState }) => picture({
   theme: themeIcon, images: icon && [icon, iconDark ?? icon], resource: resourceUri, folder: !!collapsibleState });
 
+// Children that come at once don't need a line that moves.
+const soon = 150;
+
 // Items and converted command arguments live in the extension host. GPUI
 // receives only the current visible rows and returns opaque item handles.
-export function createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders }) {
+export function createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders, progress }) {
   const api = ext.ExtHostTreeViews;
   const trees = new Map();
   const drags = treeDrags(api, trees, dispatch, folders);
@@ -81,34 +92,76 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     }
     publish(tree);
   }
+  /** A line moves in the view while an extension looks for more. */
+  function busy(id) {
+    let stop;
+    const timer = setTimeout(() => { stop = progress(id); }, soon);
+    return () => { clearTimeout(timer); stop?.(); };
+  }
+  const tell = text => send({ type: 'message', level: 'error', text });
+  const boxes = (id, items) => api.$changeCheckboxState(id, items.map(({ handle, checkbox }) => (
+    { treeItemHandle: handle, newState: checkbox.isChecked })));
+
+  function tipOf(tree, { tooltip, resourceUri }) {
+    if (tooltip != null || tree.resolves) return plainTip(tooltip, tree.resolves);
+    // Without one, the window shows the label.
+    return resourceUri ? { tooltip: placeOf(URI.revive(resourceUri)) } : {};
+  }
+  function descriptionOf({ description, resourceUri }) {
+    if (typeof description === 'string') return description || undefined;
+    if (description === true && resourceUri) return shortName(extUri.dirname(URI.revive(resourceUri)), folders) || undefined;
+  }
+  /** Some extensions find out about a tooltip or a command only when it is needed. */
+  async function resolve(tree, item) {
+    if (!tree.resolves) return;
+    item.resolving ??= api.$resolve(tree.id, item.handle, CancellationToken.None).then(more => {
+      item.tooltip ??= more?.tooltip;
+      item.command ??= more?.command;
+    });
+    await item.resolving;
+  }
   async function rebuild(tree, show, reveal, options) {
     drags.invalidate(tree);
+    tree.late = false;
     const revision = ++tree.revision;
+    tree.resolves ??= await api.$hasResolve(tree.id);
+    const opened = [];
+    const levels = options?.expand === true ? 1 : Math.min(options?.expand || 0, 3);
     const rows = [];
     const items = new Map();
     const menu = treeMenus(tree, menus, send, () => visible.has(tree.id));
-    async function walk(parent, depth) {
+    async function walk(parent, depth, open) {
       if (depth > 64) return;
-      const result = await api.$getChildren(tree.id, parent ? [parent] : undefined);
-      for (const item of result?.[0]?.slice(1) ?? []) {
+      const found = await tree.all.inside(parent);
+      if (revision !== tree.revision || trees.get(tree.id) !== tree) return;
+      const isOpen = ({ handle, collapsibleState }) => !!collapsibleState
+        && (tree.expanded.get(handle) ?? collapsibleState === 2);
+      // The rows below each other don't wait for each other.
+      for (const item of found) if (isOpen(item)) void tree.all.inside(item);
+      for (const item of found) {
         if (revision !== tree.revision || trees.get(tree.id) !== tree) return;
-        const { handle, resourceUri, collapsibleState, description, tooltip, checkbox, accessibilityInformation } = item;
+        const { handle, resourceUri, collapsibleState, checkbox, accessibilityInformation } = item;
         if (items.has(handle)) continue;
         items.set(handle, item);
         const branch = !!collapsibleState;
-        const expanded = branch && (tree.expanded.get(handle) ?? collapsibleState === 2);
+        const unfold = handle === reveal ? levels : open;
+        if (branch && unfold && !isOpen(item)) {
+          tree.expanded.set(handle, true);
+          opened.push(handle);
+        }
+        const expanded = isOpen(item);
         rows.push({
           handle, menu: menu.index(item), branch, expanded, depth, resource: !!resourceUri, checked: checkbox?.isChecked,
+          boxTip: checkbox?.tooltip || undefined, boxSpoken: checkbox?.accessibilityInformation?.label,
           label: item.label?.label ?? basename(resourceUri?.path || handle), highlights: item.label?.highlights,
           icon: iconOf(item),
-          description: typeof description === 'string' ? description : undefined,
-          tooltip: typeof tooltip === 'string' ? tooltip : tooltip?.value,
+          description: descriptionOf(item), ...tipOf(tree, item),
           spoken: accessibilityInformation?.label,
         });
-        if (expanded) await walk(handle, depth + 1);
+        if (expanded) await walk(item, depth + 1, Math.max(0, unfold - 1));
       }
     }
-    await walk(undefined, 0);
+    await walk(undefined, 0, 0);
     if (revision !== tree.revision || trees.get(tree.id) !== tree) return;
     drags.invalidate(tree);
     // A tree that is still loading has no rows either.
@@ -116,6 +169,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     Object.assign(tree, { rows, items, menu, empty, renderedRevision: revision, version: ++generation });
     await select(tree, restoreSelection(tree, reveal, options));
     if (revision === tree.revision) publish(tree, show, reveal);
+    for (const handle of opened) await api.$setExpanded(tree.id, handle, true);
   }
   async function focus(...ids) {
     const previous = visible;
@@ -125,23 +179,27 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     // Swapping the same two trees between the bars is not a hide/reveal.
     for (const id of new Set([...previous, ...visible])) {
       if (previous.has(id) === visible.has(id) || !trees.has(id)) continue;
-      trees.get(id).menu?.refresh();
+      const tree = trees.get(id);
+      tree.menu?.refresh();
       changes.push(api.$setVisible(id, visible.has(id)));
+      if (tree.late && visible.has(id)) dispatch(rebuild(tree));
     }
     await Promise.all(changes);
   }
   async function show(id, info, options) {
     const tree = get(id);
     tree.preserve = info ? !options?.focus : undefined;
-    for (const parent of info?.parentChain ?? []) tree.expanded.set(parent.handle, true);
+    const parents = (info?.parentChain ?? []).map(({ handle }) => handle).filter(key => !tree.expanded.get(key));
+    for (const key of parents) tree.expanded.set(key, true);
     const handle = info?.item.handle;
-    if (handle && options?.expand) tree.expanded.set(handle, true);
+    if (handle && tree.all.isEmpty) tree.all.clear();
     tree.opened = true;
     publish(tree, true);
     // Until GPUI reports its authoritative layout, opening a tree does not
     // imply that a visible tree on the other side has been replaced.
     await focus(...visible, id);
     await rebuild(tree, false, handle, options);
+    for (const key of parents) if (tree.items.has(key)) await api.$setExpanded(id, key, true);
   }
   async function runMenu(event) {
     // Provider refreshes can reuse IDs even for entirely different elements.
@@ -167,7 +225,10 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     const tree = get(id);
     // Which key press this answers, also if the rows have changed since.
     if (event.serial) tree.serial = event.serial;
-    if (action === 'refresh') return rebuild(tree);
+    if (action === 'refresh') {
+      tree.all.clear();
+      return rebuild(tree);
+    }
     if (action === 'focus') return press(tree, event);
     if (tree.renderedRevision !== tree.revision || (event.version != null && event.version !== tree.version)) return;
     if (keys.has(action)) return press(tree, event);
@@ -175,10 +236,11 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     const row = tree.rows.find(row => row.handle === handle);
     if (!item || !row) return;
     if (action === 'check' && item.checkbox) {
-      row.checked = !row.checked;
-      await api.$changeCheckboxState(id, [{ treeItemHandle: handle, newState: row.checked }]);
-      publish(tree);
-      return;
+      item.checkbox.isChecked = !item.checkbox.isChecked;
+      const changed = tree.all.follow([item]);
+      for (const row of tree.rows) row.checked = tree.items.get(row.handle).checkbox?.isChecked;
+      await boxes(id, changed);
+      return publish(tree);
     }
     const modify = tree.canSelectMany && (event.range || event.toggle);
     await select(tree, selectRow(tree, handle, modify ? event : {}));
@@ -191,10 +253,7 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     publish(tree);
     // Rows can wait for a double click.
     if (event.run === false) return;
-    if (!item.command && await api.$hasResolve(id)) {
-      const resolved = await api.$resolve(id, handle, CancellationToken.None);
-      item.command = resolved?.command;
-    }
+    if (!item.command) await resolve(tree, item);
     if (item.command) await execute(item.command.id, item.command.arguments);
   }
 
@@ -202,16 +261,31 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
     if (missed.delete(id)) send({ type: 'viewProvided', viewId: id });
   }
   return {
+    /** The tooltip of a row that has more than a line of text. */
+    async tip({ id, handle }) {
+      const tree = get(id), item = tree.items.get(handle);
+      await resolve(tree, item);
+      if (item.tooltip != null) return item.tooltip;
+      return item.resourceUri ? placeOf(URI.revive(item.resourceUri)) : tree.rows.find(row => row.handle === handle)?.label;
+    },
     show, act, focus, provided, missed: id => missed.add(id), has: id => trees.has(id), shutdown: drags.shutdown,
     refreshMenus() {
       for (const tree of trees.values()) tree.menu?.refresh();
     },
     service: {
       $registerTreeViewDataProvider(id, options = {}) {
-        trees.set(id, { id, revision: 0, version: ++generation, ...treeDragOptions(id, options),
-          title: views.get(id + '.focus')?.title || id,
-          canSelectMany: !!options.canSelectMany, collapseAll: !!options.showCollapseAll, selection: [],
-          rows: [], expanded: new Map(), items: new Map() });
+        const view = views.get(id + '.focus');
+        if (!view) tell('No view is registered with id: ' + id);
+        const tree = { id, revision: 0, version: ++generation, ...treeDragOptions(id, options), title: view?.title || id,
+          canSelectMany: !!options.canSelectMany, collapseAll: !!options.showCollapseAll, manual: !!options.manuallyManageCheckboxes,
+          selection: [], rows: [], expanded: new Map(), items: new Map() };
+        tree.all = treeItems(tree, {
+          fetch: handles => api.$getChildren(id, handles),
+          checked: items => dispatch(boxes(id, items)),
+          failed: error => tell(error?.message || String(error)),
+          busy: () => busy(id),
+        });
+        trees.set(id, tree);
         provided(id);
       },
       $disposeTree(id) {
@@ -223,15 +297,19 @@ export function createTrees({ ext, views, send, execute, dispatch, menus, activa
         }
         trees.delete(id);
       },
-      $refresh(id) {
-        const tree = get(id);
-        if (tree.opened) return rebuild(tree);
+      $refresh(id, items) {
+        const tree = trees.get(id);
+        if (!tree) return;
+        tree.all.refresh(items);
+        if (!tree.opened) return;
+        // Nobody sees it, so nothing is asked for until it is there again.
+        if (!visible.has(id)) tree.late = true;
+        else return rebuild(tree);
       },
       $reveal: show,
       $setMessage(id, message) {
         const tree = get(id);
-        // An empty string clears the banner, including its layout space.
-        tree.message = (typeof message === 'string' ? message : message?.value) || undefined;
+        tree.message = messageParts(message);
         publish(tree);
       },
       $setTitle(id, title, description) {

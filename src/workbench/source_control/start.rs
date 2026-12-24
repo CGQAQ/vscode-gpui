@@ -302,6 +302,8 @@ impl Workbench {
             percent: None,
             done: false,
             place: host::ProgressPlace::Notification,
+            view: None,
+            late: false,
             source: None,
         };
         self.show_progress(progress, cx);

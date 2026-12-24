@@ -26,10 +26,9 @@ fn labels(app: &Workbench) -> Vec<String> {
         .collect()
 }
 
-fn message(app: &Workbench) -> &str {
+fn message(app: &Workbench) -> String {
     let tree = app.trees.first();
-    tree.and_then(|(tree, _)| tree.message.as_deref())
-        .unwrap_or_default()
+    tree.map_or(String::new(), |(tree, _)| app.tree_message_text(&tree.id))
 }
 
 pub(super) async fn exercise(

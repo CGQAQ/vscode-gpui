@@ -88,6 +88,7 @@ import languageSnippets from './language-snippets.json' with { type: 'json' };
 import { associate } from './modes.mjs';
 import { createTimeline, timelineCommands } from './timeline.mjs';
 import { createTrees } from './trees.mjs';
+import { richTips } from './rich-tips.mjs';
 import { createCustomEditors, editorTypes } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { isCell } from './cell-texts.mjs';
@@ -104,6 +105,7 @@ import { testingProfileCommands } from './testing-profiles.mjs';
 import { createDebug } from './debug/index.mjs';
 import { outputCommands } from './output.mjs';
 import { createUI } from './ui.mjs';
+import { localProgressId } from './ui-native.mjs';
 import { openWelcomeLink } from './views-welcome.mjs';
 import { createWalkthroughs } from './walkthroughs.mjs';
 import { windowCommands } from './window-commands.mjs';
@@ -333,7 +335,14 @@ const editorInsets = createEditorInsets({ docs, ext, request, send, workspace: i
 const reviews = createReviewComments({ ext, docs, menus, send, activate, log });
 const pageMenus = createPageMenus({ panels: ui.panels, menus, send, dispatch, execute });
 const timeline = createTimeline({ ext, send, activate, execute, dispatch, log, menus });
-const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders: init.workspace.folders });
+/** A line moves at the top of a view until this ends. */
+function viewProgress(location) {
+  const id = localProgressId(), progress = ui.services.MainThreadProgress;
+  progress.$startProgress(id, { title: 'Loading...', location });
+  return () => progress.$progressEnd(id);
+}
+const trees = createTrees({ ext, views, send, execute, dispatch, menus, activate, log, folders: init.workspace.folders, progress: viewProgress });
+const tips = richTips({ send, sources: { ...ui.tips, tree: trees.tip } });
 const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
@@ -960,6 +969,7 @@ send({ type: 'notebookFiles', patterns: notebooks.patterns() });
 runtime.announce();
 send({ type: 'editorTypes', types: editorTypes(customEditors, notebooks.types) });
 menus.refresh();
+ui.start();
 walkthroughs.start().catch(report);
 if (!gate.restricted) debug.refreshLanguages();
 themes.publish();
@@ -1048,6 +1058,8 @@ const events = {
   walkthroughOpened(event) { dispatch(walkthroughs.opened(event)); },
   welcomeLink({ href }) { dispatch(openWelcomeLink(href, (id, args) => events.command({ id, args }), openers.open)); },
   treeAction(event) { dispatch(trees.act(event)); },
+  // Extensions may look something up or ask somebody before they answer.
+  tip(event) { dispatch(tips(event)); },
   panelFocus(event) {
     const open = [event.tree, event.secondaryTree, event.belowTree].flat();
     walkthroughs.seen(open);

@@ -3,12 +3,29 @@ use super::*;
 use arrangement::{ActivityBar, ICONS_COMPACT, ICONS_DEFAULT};
 use gpui::App;
 use parts::{Container, Items, run};
-use view_locations::{Side, Stack};
+use view_locations::{Builtin, Side, Stack};
 
 pub(super) struct Look<'a> {
     pub title: String,
     pub art: Art<'a>,
-    pub badge: Option<u64>,
+    pub badge: Option<Badge>,
+}
+
+/// What stands at the icon of a view.
+#[derive(Clone, Copy)]
+pub(super) enum Badge {
+    Count(u64),
+    /// Its extension works.
+    Clock,
+}
+
+impl Badge {
+    pub fn count(self) -> Option<u64> {
+        match self {
+            Self::Count(count) => Some(count),
+            Self::Clock => None,
+        }
+    }
 }
 
 pub(super) enum Art<'a> {
@@ -92,7 +109,10 @@ impl Workbench {
         Look {
             title: self.with_badges(self.stack_heading(&stack), &stack),
             art,
-            badge: (badge > 0).then_some(badge),
+            badge: self.badge_or_clock(
+                Some(badge).filter(|badge| *badge > 0),
+                stack.views.iter().map(String::as_str).chain([id]),
+            ),
         }
     }
 
@@ -174,7 +194,11 @@ impl Workbench {
         let (title, badge) = match container {
             Container::Side(side) => {
                 let title = say(&title).to_owned();
-                (self.side_title(title, *side), self.side_badge(*side))
+                let views = side.builtin().map(Builtin::container);
+                let guests = (side.builtin()).map(|kind| self.view_locations.guests(kind).views);
+                let guests = guests.iter().flatten().map(String::as_str);
+                let badge = self.badge_or_clock(self.side_badge(*side), guests.chain(views));
+                (self.side_title(title, *side), badge)
             }
             Container::Views(_) => (title, None),
         };
@@ -182,6 +206,27 @@ impl Workbench {
             title,
             art: Art::Glyph(glyph.into()),
             badge,
+        }
+    }
+
+    fn badge_or_clock<'a>(
+        &self,
+        count: Option<u64>,
+        views: impl IntoIterator<Item = &'a str>,
+    ) -> Option<Badge> {
+        let clock = || self.works(views).then_some(Badge::Clock);
+        count.map(Badge::Count).or_else(clock)
+    }
+
+    /// The badge at an icon.
+    pub(super) fn drawn_badge(&self, badge: Badge, colors: theme::Palette) -> Div {
+        match badge {
+            Badge::Count(count) => bar_badge(count, colors),
+            Badge::Clock => {
+                let clock = icons::drawn('\u{ea82}');
+                let clock = self.product_icons.get("clock", clock);
+                bar_clock(icon(clock, 10., colors.badge_text), colors)
+            }
         }
     }
 
@@ -216,7 +261,8 @@ impl Workbench {
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let Look { title, art, badge } = self.container_look(&container, cx);
-        let spoken = look_words(&title, badge);
+        let spoken = look_words(&title, badge.and_then(Badge::count));
+        let badge = badge.map(|badge| self.drawn_badge(badge, theme::palette(cx)));
         let active = self.sidebar_visible && container == self.shown_container();
         let tint = if active {
             colors.activity_text
@@ -244,7 +290,7 @@ impl Workbench {
         let item = if self.activity_bar().inside() {
             let inks = Inks::new(cx);
             let tint = if active { inks.active } else { inks.dim };
-            icon_tab(art.draw(16., tint, active), active, badge, &inks, colors)
+            icon_tab(art.draw(16., tint, active), active, badge, &inks)
         } else {
             let small = self.compact_icons();
             let line = theme::line(cx, "activityBar.activeBorder");
@@ -269,14 +315,9 @@ impl Workbench {
                 .justify_center()
                 .text_color(rgb(tint))
                 .child(art.draw(if small { 16. } else { 24. }, tint, active))
-                .when_some(badge, |s, count| {
+                .when_some(badge, |s, badge| {
                     let (right, bottom) = if small { (1., 1.) } else { (5., 6.) };
-                    s.child(
-                        bar_badge(count, colors)
-                            .absolute()
-                            .right(px(right))
-                            .bottom(px(bottom)),
-                    )
+                    s.child(badge.absolute().right(px(right)).bottom(px(bottom)))
                 })
         };
         let item = items
@@ -371,12 +412,13 @@ impl Workbench {
                 Container::Views(id) => shown.as_ref() == Some(id),
             };
             let Look { title, art, badge } = self.container_look(&view, cx);
-            let spoken = look_words(&title, badge);
+            let spoken = look_words(&title, badge.and_then(Badge::count));
+            let badge = badge.map(|badge| self.drawn_badge(badge, colors));
             let art = art.draw(16., if active { inks.active } else { inks.dim }, active);
             let id = self.container_id(&view);
             let place = bars::container_id(&view);
             let open = view.clone();
-            let item = icon_tab(art, active, badge, &inks, colors)
+            let item = icon_tab(art, active, badge, &inks)
                 .id(SharedString::from(format!("secondary-{id}")))
                 .tab(spoken, active)
                 .cursor_pointer()
@@ -635,13 +677,7 @@ pub(super) fn labels_title(shown: bool) -> &'static str {
 }
 
 /// An icon in a row, with a line below the one that is shown.
-fn icon_tab(
-    art: gpui::AnyElement,
-    active: bool,
-    badge: Option<u64>,
-    inks: &Inks,
-    colors: theme::Palette,
-) -> Div {
+fn icon_tab(art: gpui::AnyElement, active: bool, badge: Option<Div>, inks: &Inks) -> Div {
     row()
         .h_full()
         .relative()
@@ -649,9 +685,7 @@ fn icon_tab(
         .justify_center()
         .when(active, |s| s.bg(inks.back))
         .child(art)
-        .when_some(badge, |s, count| {
-            s.child(bar_badge(count, colors).absolute().right_0().bottom(px(3.)))
-        })
+        .children(badge.map(|badge| badge.absolute().right_0().bottom(px(3.))))
         .when(active, |s| {
             s.child(
                 div()
