@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 mod profiles;
 mod rollback;
 pub(super) use rollback::RollbackMenu;
+mod uninstall;
 mod versions;
 pub(super) use profiles::PROFILES;
 pub(super) use versions::VersionMenu;
@@ -405,6 +406,7 @@ impl Workbench {
                         })
                         .await?;
                 }
+                let (trust, new) = gallery::trust::review(&plan.publishers());
                 let root = plan.root();
                 let (title, verb) = if plan.offline_trial().is_some() {
                     let version = plan.previous().context("Missing installed version")?;
@@ -416,7 +418,7 @@ impl Workbench {
                     (format!("{verb} {} from {version} to {} offline?", root.id, root.version), verb)
                 } else if plan.roots() > plan.update_count().max(1) {
                     let count = plan.roots();
-                    (format!("Trust and install {count} extensions?"), "Install All")
+                    (format!("{trust} {count} extensions?"), "Install All")
                 } else if plan.update_count() > 1 {
                     let count = plan.update_count();
                     let title = if named {
@@ -433,12 +435,12 @@ impl Workbench {
                     };
                     (format!("{verb} {} from {} to {}?", root.id, version, root.version), verb)
                 } else {
-                    (format!("Trust and install {} {}?", root.id, root.version), "Install")
+                    (format!("{trust} {} {}?", root.id, root.version), "Install")
                 };
                 let destination = if named { "Profile" } else { "Workspace" };
                 let action = format!("{verb} for {destination}");
                 let details = format!(
-                    "Changes apply to {scope}.\n\n{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
+                    "{new}Changes apply to {scope}.\n\n{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
                      Continue only if you trust all publishers and this folder. \
                      The extension host will restart and close its panels and terminals.",
                     plan.summary()
@@ -465,6 +467,7 @@ impl Workbench {
                         app.message("warn", "Loaded extensions changed. Try again.", cx)
                     }
                     Ok(Some(plan)) => {
+                        app.trust_publishers(plan.publishers());
                         if let Err(e) = app.test_install(plan, w, cx) {
                             app.message("error", format!("Install failed. {e:#}"), cx);
                         }
@@ -763,118 +766,5 @@ impl Workbench {
         }
         cx.notify();
         Ok(())
-    }
-
-    pub(super) fn uninstall_vsix(
-        &mut self,
-        path: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.can_restart_host(cx) {
-            return;
-        }
-        if self.gallery.installing.is_some() {
-            return;
-        }
-        let before = document::Stamp::read(&path);
-        let revision = self.folder_changes.revision;
-        let profile = self.gallery.profile.clone();
-        let prompt = window.prompt(PromptLevel::Warning,&format!("Uninstall {} from {}?",name(&path),profile.scope()),
-            Some("Removes the installed copy, restarts the host and closes extension panels and terminals. The original VSIX and extension settings are retained."), &["Cancel","Uninstall"],cx);
-        cx.spawn_in(window, async move |this, cx| {
-            if !matches!(prompt.await, Ok(1)) {
-                return;
-            }
-            let _ = this.update_in(cx, |app, w, cx| {
-                if app.gallery.installing.is_some()
-                    || app.folder_changes.revision != revision
-                    || app.gallery.profile != profile
-                    || !app.can_restart_host(cx)
-                    || !app.installed.contains(&path)
-                {
-                    return;
-                }
-                let Some(dir) = path.parent() else {
-                    return;
-                };
-                let binding = app.workspace.project.profile().and_then(|workspace| {
-                    let guard = app.gallery.profile.lock(&workspace)?;
-                    let (active, lock) = app.gallery.profile.lock_dir(&workspace)?;
-                    ensure!(active == dir, "Profile changed");
-                    Ok((workspace, guard, lock))
-                });
-                let (workspace, _binding, _guard) = match binding {
-                    Ok(value) => value,
-                    Err(error) => {
-                        return app.message("error", format!("Uninstall failed. {error:#}"), cx);
-                    }
-                };
-                if before.is_none() || before != document::Stamp::read(&path) {
-                    app.message(
-                        "error",
-                        "The installed extension changed. Reopen the workspace.",
-                        cx,
-                    );
-                    return;
-                }
-                if !installed::enablement::read(dir).is_ok_and(|ids| ids == app.gallery.disabled) {
-                    app.message(
-                        "warn",
-                        "Extension preferences changed. Reopen this workspace.",
-                        cx,
-                    );
-                    return;
-                }
-                if let Err(err) = std::fs::remove_file(&path)
-                    && err.kind() != std::io::ErrorKind::NotFound
-                {
-                    app.message("error", format!("Uninstall failed. {err}"), cx);
-                    return;
-                }
-                if let Some(id) = path.file_stem().and_then(|s| s.to_str())
-                    && app.explicitly_disabled(id)
-                {
-                    match installed::enablement::change(dir, &app.gallery.disabled, id, true) {
-                        Ok(ids) => app.gallery.disabled = ids,
-                        Err(e) => app.message(
-                            "warn",
-                            format!("Uninstalled {id}, but its disabled preference remains. {e:#}"),
-                            cx,
-                        ),
-                    }
-                }
-                app.installed.retain(|p| p != &path);
-                if let Some(id) = path.file_stem().and_then(|s| s.to_str()) {
-                    app.forget_source(id, cx);
-                    app.gallery.channels.forget(id);
-                    let forget = |all: &mut installed::channels::Channels| all.forget(id);
-                    if let Err(error) = installed::channels::change_locked(dir, forget) {
-                        app.log(format!("Cannot forget the versions of {id}. {error:#}"));
-                    }
-                    if let Err(error) = installed::plan::offline::forget(dir, id) {
-                        app.message(
-                            "warn",
-                            format!("Cannot clear offline versions for {id}. {error:#}"),
-                            cx,
-                        );
-                    }
-                    let next = app.gallery.profile.without(id, &app.gallery.disabled);
-                    if let Err(error) = app.gallery.profile.replace(&workspace, &next) {
-                        app.gallery.review_profile = true;
-                        app.message(
-                            "error",
-                            format!("Uninstalled {id}. Review the changed profile. {error:#}"),
-                            cx,
-                        );
-                        return;
-                    }
-                    app.gallery.profile = next;
-                }
-                app.start_host(w, cx);
-                cx.notify();
-            });
-        })
-        .detach();
     }
 }

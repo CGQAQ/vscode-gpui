@@ -82,6 +82,8 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
   }
 
   async function open(resource, original, options = {}, parentToken) {
+    // Extensions handle these links, and the user confirms them.
+    if (resource?.scheme === 'code-gpui' && !parentToken?.isCancellationRequested) return ui.openExternal(resource);
     const link = webLink(resource, original);
     if (!link || parentToken?.isCancellationRequested) return false;
     const { uri, url } = link;

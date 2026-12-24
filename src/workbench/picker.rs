@@ -12,6 +12,7 @@ pub(super) enum Picker {
     SnippetFiles(Box<snippet_files::Menu>),
     Versions(Box<installs::VersionMenu>),
     Rollback(Box<installs::RollbackMenu>),
+    Approvals(gallery::trust::Approvals),
     ExtensionProfiles(Vec<String>),
     /// IDs and names of installed extensions, to choose another version.
     Installed(Vec<(String, String)>),
@@ -188,6 +189,7 @@ impl Picker {
             Self::SnippetFiles(menu) => menu.prompt(),
             Self::Versions(menu) => &menu.prompt,
             Self::Rollback(menu) => &menu.prompt,
+            Self::Approvals(all) => all.prompt(),
             Self::Installed(_) => "Select Extension",
             Self::Places(places) => places.prompt(),
             Self::ExtensionProfiles(_) => "Select an extension profile for this workspace",
@@ -438,6 +440,11 @@ impl Workbench {
             Picker::Transfer(review) => review.choices(&self.workspace, add),
             Picker::Versions(menu) => menu.choices(add),
             Picker::Rollback(menu) => menu.choices(add),
+            Picker::Approvals(all) => {
+                for (index, name) in all.names().iter().enumerate() {
+                    add(index, name, "Remove");
+                }
+            }
             Picker::ExtensionProfiles(names) => {
                 let active = self.gallery.profile.name();
                 add(
@@ -927,6 +934,11 @@ impl Workbench {
             Picker::Rollback(menu) => {
                 if let Some(index) = item {
                     menu.choose(self, index, window, cx);
+                }
+            }
+            Picker::Approvals(all) => {
+                if let Some(index) = item {
+                    self.take_approval_back(all, index, cx);
                 }
             }
             Picker::Versions(menu) => {

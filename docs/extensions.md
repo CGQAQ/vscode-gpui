@@ -162,6 +162,30 @@ Only your user settings count for both.
 
 The Command Palette has the same commands for the extension whose page is open.
 
+## Trust in publishers
+
+The question before an installation starts with **Trust and install** if you install something of a publisher for the first time, and it names the publisher. Once you agree, the next extension of the same publisher only asks **Install**. It still names every package and installs nothing before you answer.
+
+This only works for packages that Open VSX signed. For others, and for VSIX files, nothing confirms who made them, so the question always says so. A package with a wrong signature is not installed.
+
+Run **Extensions: Manage Trusted Extension Publishers** to stop trusting one. Its installed extensions stay.
+
+## Extensions that need each other
+
+- **Extensions: Install Missing Dependencies** finds what your installed extensions need and don't have. You confirm before their IDs go to Open VSX, and again before anything is installed.
+- If you uninstall an extension that others need, the question names all of them. **Uninstall All** removes them together.
+- If you uninstall a pack, choose **Uninstall All** to remove its extensions too, or **Uninstall Only the Pack** to keep them.
+
+## Links that extensions open
+
+A link such as `code-gpui://publisher.name/path` goes to the extension that it names, for example at the end of a sign-in. Code GPUI shows the link and asks first. The extension does not start or see the link before you choose **Open**. With **Open and Don't Ask Again**, it opens all later links to it. **Extensions: Manage Authorized Extension URIs…** takes that back.
+
+This works for links in files, in pages and empty views of extensions, and for links that extensions open. It does not work for links in hovers yet, and browsers and other programs can't open such links yet.
+
+| Setting | What it does |
+| --- | --- |
+| `extensions.confirmedUriHandlerExtensionIds` | IDs of extensions that open their links without a question. Only your user settings count |
+
 ## Close pages with the view
 
 Turn on `extensions.closeExtensionDetailsOnViewChange` to close the pages of extensions when you go from the Extensions view to another view in the side bar. Other editors stay open.

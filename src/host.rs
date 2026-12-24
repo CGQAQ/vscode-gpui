@@ -808,6 +808,12 @@ pub struct Extension {
     #[serde(default)]
     pub links: Vec<String>,
     pub commands: Vec<Contribution>,
+    /// IDs of extensions that this one needs.
+    #[serde(default)]
+    pub dependencies: Vec<String>,
+    /// IDs of the extensions in this pack.
+    #[serde(default)]
+    pub pack: Vec<String>,
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct SystemInfo {
@@ -2098,6 +2104,13 @@ pub enum Event {
         /// The user clicked a link to this address.
         #[serde(default)]
         clicked: bool,
+    },
+    /// A link that an extension handles, if the user allows it.
+    ExtensionUri {
+        request_id: u64,
+        id: String,
+        name: String,
+        url: String,
     },
     Window(WindowRequest),
     Dispose {

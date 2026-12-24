@@ -4173,6 +4173,21 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Extensions: Download Specific Version VSIX…",
         "",
     ),
+    (
+        gallery::needs::INSTALL,
+        "Extensions: Install Missing Dependencies",
+        "",
+    ),
+    (
+        gallery::trust::PUBLISHERS,
+        "Extensions: Manage Trusted Extension Publishers",
+        "",
+    ),
+    (
+        gallery::trust::LINKS,
+        "Extensions: Manage Authorized Extension URIs…",
+        "",
+    ),
     (gallery::auto::TOGGLE, "Extensions: Auto Update", ""),
     (
         gallery::auto::TOGGLE_PUBLISHER,

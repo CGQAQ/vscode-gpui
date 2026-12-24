@@ -260,7 +260,7 @@ export function createPanels({ ext, send, workspace, extensions = [], provided =
       const commands = options.enableCommandUris;
       const allowed = uri.scheme === 'command'
         ? commands === true || (Array.isArray(commands) && commands.includes(uri.path))
-        : ['http', 'https', 'mailto'].includes(uri.scheme);
+        : ['http', 'https', 'mailto', 'code-gpui'].includes(uri.scheme);
       return allowed ? uri : undefined;
     },
     /** The id that conditions of menus know as `webviewId`. */

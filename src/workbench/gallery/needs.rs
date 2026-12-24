@@ -1,0 +1,132 @@
+//! Extensions that need each other: what is missing, and what goes when one
+//! of them goes.
+use super::*;
+use crate::host::Extension;
+
+pub(in crate::workbench) const INSTALL: &str = "workbench.extensions.installMissingDependencies";
+
+/// Those that directly or indirectly need one of these.
+fn dependents<'a>(gone: &[&str], all: &[&'a Extension]) -> Vec<&'a str> {
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    let mut found: Vec<&str> = vec![];
+    loop {
+        let next = all.iter().find(|ext| {
+            let known = gone.iter().chain(&found).any(|id| same(id, &ext.id));
+            let mut needs = ext.dependencies.iter();
+            !known && needs.any(|need| gone.iter().chain(&found).any(|id| same(id, need)))
+        });
+        let Some(next) = next else {
+            return found;
+        };
+        found.push(&next.id);
+    }
+}
+
+/// IDs that extensions need and that are nowhere.
+fn missing<'a>(all: &[&'a Extension], known: impl Fn(&str) -> bool) -> Vec<&'a str> {
+    let needs = all.iter().flat_map(|ext| &ext.dependencies);
+    let mut ids: Vec<&str> = needs
+        .map(String::as_str)
+        // Parts of VS Code itself are in no registry.
+        .filter(|id| registry::split(id).is_some_and(|(publisher, _)| publisher != "vscode"))
+        .filter(|id| !known(id))
+        .collect();
+    ids.sort_by_key(|id| id.to_ascii_lowercase());
+    ids.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    ids
+}
+
+impl Workbench {
+    fn installed_info(&self) -> Vec<&Extension> {
+        let all = self.extensions.iter().chain(&self.gallery.inactive);
+        all.filter(|ext| self.is_installed(&ext.id)).collect()
+    }
+
+    /// Installed extensions that stop working without this one.
+    pub(in crate::workbench) fn dependents_of(&self, id: &str) -> Vec<String> {
+        let ids = dependents(&[id], &self.installed_info()).into_iter();
+        ids.map(str::to_owned).collect()
+    }
+
+    /// Installed members of the pack that nothing else needs.
+    pub(in crate::workbench) fn members_of(&self, id: &str) -> Vec<String> {
+        let all = self.installed_info();
+        let Some(pack) = all.iter().find(|ext| ext.id.eq_ignore_ascii_case(id)) else {
+            return vec![];
+        };
+        let listed = |own: &str| pack.pack.iter().any(|id| id.eq_ignore_ascii_case(own));
+        let members: Vec<_> = (all.iter())
+            .filter(|ext| listed(&ext.id) && !ext.id.eq_ignore_ascii_case(id))
+            .collect();
+        let mut going = dependents(&[id], &all);
+        going.extend((members.iter().map(|ext| &*ext.id)).chain([id]));
+        let stays = |ext: &&&Extension| {
+            let after = dependents(&[&ext.id], &all);
+            (after.iter()).any(|next| !going.iter().any(|own| own.eq_ignore_ascii_case(next)))
+        };
+        let members = members.iter().filter(|ext| !stays(ext));
+        members.map(|ext| ext.id.clone()).collect()
+    }
+
+    pub(in crate::workbench) fn missing_dependencies(&self) -> Vec<String> {
+        let mut all = self.installed_info();
+        all.retain(|ext| !self.explicitly_disabled(&ext.id));
+        let known = |id: &str| {
+            self.is_installed(id) || self.local_info(id).is_some() || self.is_builtin(id)
+        };
+        let ids = missing(&all, known).into_iter();
+        ids.map(str::to_owned).collect()
+    }
+
+    pub(super) fn install_missing(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let ids = self.missing_dependencies();
+        if ids.is_empty() {
+            let text = "There are no missing dependencies to install.";
+            return self.message("info", text, cx);
+        }
+        self.look_up(
+            "Look up the missing extensions?",
+            "missing dependencies",
+            ids,
+            "",
+            w,
+            cx,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn extension(id: &str, needs: &[&str]) -> Extension {
+        let value =
+            json!({"id":id, "name":id, "version":"1.0.0", "commands":[], "dependencies":needs});
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_chain_goes_together_and_a_circle_ends() {
+        let all = [
+            extension("a.base", &["a.top"]),
+            extension("a.middle", &["A.Base"]),
+            extension("a.top", &["a.middle"]),
+            extension("a.other", &["b.far"]),
+        ];
+        let all: Vec<_> = all.iter().collect();
+        assert_eq!(dependents(&["a.base"], &all), ["a.middle", "a.top"]);
+        assert_eq!(dependents(&["b.far"], &all), ["a.other"]);
+        assert!(dependents(&["a.other"], &all).is_empty());
+    }
+
+    #[test]
+    fn missing_ones_are_listed_once() {
+        let all = [
+            extension("a.one", &["b.far", "a.two", "vscode.git", "wrong"]),
+            extension("a.two", &["B.Far", "b.away"]),
+        ];
+        let all: Vec<_> = all.iter().collect();
+        let known = |id: &str| all.iter().any(|ext| ext.id.eq_ignore_ascii_case(id));
+        assert_eq!(missing(&all, known), ["b.away", "b.far"]);
+    }
+}

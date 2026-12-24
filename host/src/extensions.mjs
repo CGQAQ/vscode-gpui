@@ -24,6 +24,7 @@ import { welcomeContents } from './views-welcome.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
+const texts = value => many(value).filter(text => typeof text === 'string');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const read = path => JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
 
@@ -137,6 +138,7 @@ async function loadExtension(root, language) {
     if (theme?.label) theme.label = label(theme.label);
   }
   const events = new Set(manifest.activationEvents);
+  if (events.delete('onUri')) events.add('onUri:' + id.toLowerCase());
   for (const command of commands) events.add('onCommand:' + command.id);
   for (const provider of many(contributes.mcpServerDefinitionProviders)) {
     if (typeof provider?.id === 'string') events.add('onMcpCollection:' + provider.id);
@@ -218,7 +220,8 @@ async function loadExtension(root, language) {
   const welcome = welcomeContents(many(contributes.viewsWelcome), label, manifest.enabledApiProposals);
   return { description, label, views, containers, welcome, viewActions, customEditors, events: [...events],
     info: { id, name: label(manifest.displayName) || name, version, description: label(manifest.description) || '',
-      categories: many(manifest.categories).filter(name => typeof name === 'string'), commands,
+      categories: texts(manifest.categories), commands,
+      dependencies: texts(manifest.extensionDependencies), pack: texts(manifest.extensionPack),
       // Where people report problems, or else where the code is.
       links: [manifest.bugs, manifest.repository].map(link => link?.url ?? link).filter(link => typeof link === 'string') } };
 }
@@ -463,6 +466,7 @@ export async function setup(workspace, roots, report) {
   defaults['extensions.autoCheckUpdates'] = false;
   defaults['extensions.autoUpdate'] = 'off';
   defaults['extensions.autoUpdateDelay'] = 12;
+  defaults['extensions.confirmedUriHandlerExtensionIds'] = [];
   defaults['extensions.closeExtensionDetailsOnViewChange'] = false;
   defaults['extensions.ignoreRecommendations'] = false;
   defaults['extensions.showRecommendationsOnlyOnDemand'] = false;

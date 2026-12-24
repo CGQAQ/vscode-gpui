@@ -322,6 +322,21 @@ impl Plan {
         roots.map(|package| &*package.staged.id)
     }
 
+    /// Publishers of packages that are new here, and whether the registry
+    /// signed all of their packages.
+    pub fn publishers(&self) -> BTreeMap<String, bool> {
+        let mut all = BTreeMap::new();
+        for package in &self.packages {
+            let staged = &package.staged;
+            let publisher = staged.id.split_once('.').map(|parts| parts.0);
+            if let Some(publisher) = publisher.filter(|_| !self.previous.contains_key(&staged.id)) {
+                let signed = all.entry(publisher.to_ascii_lowercase()).or_insert(true);
+                *signed &= staged.origin.is_signed();
+            }
+        }
+        all
+    }
+
     /// The updates in this set: ID, old version and new version.
     pub fn changes(&self) -> Vec<(String, String, String)> {
         let news = self.previous.iter();

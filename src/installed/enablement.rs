@@ -25,6 +25,7 @@ pub fn read(dir: &Path) -> Result<Disabled> {
     Ok(disabled)
 }
 
+#[cfg(any(test, feature = "smoke"))]
 pub fn change(dir: &Path, before: &Disabled, id: &str, enabled: bool) -> Result<Disabled> {
     change_all(dir, before, &[id], enabled)
 }

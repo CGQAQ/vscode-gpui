@@ -1,3 +1,4 @@
+import { createAppLinks } from './app-links.mjs';
 import { asExternalUri } from './uri-openers.mjs';
 import { createQuickInput } from './quick-input.mjs';
 import { createOutput } from './output.mjs';
@@ -126,13 +127,13 @@ function diagnostics(send) {
   };
 }
 
-export function createUI({ ext, request, send, flushOutput, log, logLevel, workspace, extensions, execute, dispatch, provided }) {
+export function createUI({ ext, request, send, flushOutput, log, logLevel, workspace, extensions, execute, dispatch, activate, provided }) {
   const quick = createQuickInput({ ext, request, send });
   const output = createOutput({ ext, send, flushOutput, log, base: logLevel });
   const native = createNativeUI({ ext, request, send });
   const panels = createPanels({ ext, send, workspace, extensions, provided });
   const status = statusBar({ send, execute, dispatch });
-  const handlers = new Map();
+  const links = createAppLinks({ ext, request, send, activate, extensions });
   const state = {
     isFocused: process.env.CODE_GPUI_WINDOW_FOCUSED !== '0',
     isActive: process.env.CODE_GPUI_WINDOW_ACTIVE !== '0',
@@ -152,6 +153,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
   // A link that the user clicked may be of more kinds than one that an
   // extension opens. The question is the same.
   async function openExternal(resource, original, clicked) {
+    if (resource.scheme === 'code-gpui') return links.open(resource);
     const schemes = clicked ? ['https', 'http', 'mailto'] : ['https', 'http'];
     if (!schemes.includes(resource.scheme) || !(resource.authority || resource.scheme === 'mailto')) return false;
     const url = original || URI.revive(resource).toString();
@@ -175,14 +177,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
         $asExternalUri: asExternalUri,
         $openUri: (resource, original) => openExternal(resource, original),
       },
-      MainThreadUrls: {
-        $registerUriHandler(handle, extensionId) { handlers.set(handle, extensionId.value.toLowerCase()); },
-        $unregisterUriHandler(handle) { handlers.delete(handle); },
-        $createAppUri(uri) {
-          if (![...handlers.values()].includes(uri.authority?.toLowerCase())) throw new Error('No URI handler registered');
-          return uri;
-        },
-      },
+      MainThreadUrls: links.service,
       MainThreadQuickOpen: quick.service,
       MainThreadDiagnostics: diagnostics(send),
       MainThreadMessageService: {

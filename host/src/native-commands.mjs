@@ -248,6 +248,7 @@ export const nativeCommands = new Set([
   // The others about versions could download something without a question.
   'workbench.extensions.action.install.anotherVersion', 'workbench.extensions.action.download',
   'workbench.extensions.action.downloadPreRelease', 'workbench.extensions.action.downloadSpecificVersion',
+  'workbench.extensions.installMissingDependencies',
   'workbench.extensions.action.enableAutoUpdate', 'workbench.extensions.action.disableAutoUpdate',
   'workbench.extensions.command.installFromVSIX', 'workbench.extensions.action.installExtensionFromLocation',
   'workbench.extensions.action.openExtensionsFolder', 'workbench.action.restartExtensionHost',

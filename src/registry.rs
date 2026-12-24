@@ -326,7 +326,7 @@ fn download_release(
             let signature = http::bytes(&signature, signature::MAX_SIGZIP)?
                 .context("Missing Open VSX signature")?;
             let proof = signature::verify(&key, &signature, file.path())
-                .context("Invalid Open VSX signature")?;
+                .context("The signature of this package is wrong. Somebody may have changed it, so it was not installed")?;
             ("Registry signature and SHA-256 verified.", Some(proof))
         }
         (None, None) => (

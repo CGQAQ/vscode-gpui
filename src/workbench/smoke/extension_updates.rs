@@ -1,32 +1,20 @@
 //! Extensions that update themselves, pre-releases, certain versions and
 //! downloaded packages. The registry is a function in this process that
 //! signs what it sends.
+use super::signed_registry::{Release, archive};
 use super::*;
 use crate::{
     installed,
     workbench::gallery::{auto, manage, releases, updates},
 };
 use gpui::AsyncApp;
-use ring::signature::Ed25519KeyPair;
-use sha2::{Digest, Sha256};
 use std::sync::Mutex;
 
-// The key that belongs to the seed [7; 32].
-const PEM: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEA6kpsY+KcUgq+9VB7Ey7F+ZVHdq6+vnuSQh7qaRRG0iw=\n-----END PUBLIC KEY-----\n";
 const STEADY: &str = "local.steady";
 const FRESH: &str = "local.fresh";
 const GROWING: &str = "local.growing";
 const MOVING: &str = "local.moving";
 static REQUESTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
-    let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (name, data) in entries {
-        zip.start_file(*name, SimpleFileOptions::default()).unwrap();
-        zip.write_all(data).unwrap();
-    }
-    zip.finish().unwrap().into_inner()
-}
 
 fn package(name: &str, version: &str) -> Vec<u8> {
     let mut manifest = json!({
@@ -43,68 +31,29 @@ fn package(name: &str, version: &str) -> Vec<u8> {
     archive(&files)
 }
 
-/// What the registry has: version, whether it is a pre-release, and its date.
-fn versions(name: &str) -> Vec<(&'static str, bool, String)> {
-    let old = "2020-01-01T00:00:00Z".to_owned();
+/// What the registry has.
+fn releases(name: &str) -> Vec<Release> {
     match name {
         "moving" => vec![
-            ("1.2.0", true, old.clone()),
-            ("1.0.0", false, old.clone()),
-            ("0.9.0", false, old),
+            Release {
+                preview: true,
+                ..Release::old("1.2.0")
+            },
+            Release::old("1.0.0"),
+            Release::old("0.9.0"),
         ],
-        "fresh" => vec![("1.1.0", false, jiff::Timestamp::now().to_string())],
-        _ => vec![("1.1.0", false, old)],
+        "fresh" => vec![Release {
+            date: jiff::Timestamp::now().to_string(),
+            ..Release::old("1.1.0")
+        }],
+        _ => vec![Release::old("1.1.0")],
     }
 }
 
 fn answer(url: &url::Url) -> Vec<u8> {
     REQUESTS.lock().unwrap().push(url.path().to_owned());
-    let release = |name: &str, (version, preview, date): &(&str, bool, String)| {
-        let file = |kind: &str| format!("https://open-vsx.org/api/file/{name}/{version}/{kind}");
-        json!({
-            "namespace":"local", "name":name, "version":version, "preRelease":preview,
-            "timestamp":date, "engines":{"vscode":"*"}, "targetPlatform":"universal",
-            "files":{
-                "download":file("vsix"), "sha256":file("sha256"), "signature":file("signature"),
-                "publicKey":"https://open-vsx.org/api/-/public-key/test"
-            }
-        })
-    };
-    let path: Vec<_> = url.path().split('/').collect();
-    match path[..] {
-        [_, "api", "v2", "-", "query"] => {
-            let get = |key: &str| {
-                let mut pairs = url.query_pairs();
-                pairs.find(|(own, _)| own == key).unwrap().1.into_owned()
-            };
-            let id = get("extensionId");
-            let name = id.split_once('.').unwrap().1;
-            let list: Vec<_> = match get("targetPlatform").as_str() {
-                "universal" => versions(name).iter().map(|v| release(name, v)).collect(),
-                _ => vec![],
-            };
-            let answer = json!({"offset":0, "totalSize":list.len(), "extensions":list});
-            serde_json::to_vec(&answer).unwrap()
-        }
-        [_, "api", "local", name, "universal", version] => {
-            let known = versions(name);
-            let found = known.iter().find(|entry| entry.0 == version).unwrap();
-            serde_json::to_vec(&release(name, found)).unwrap()
-        }
-        [_, "api", "-", "public-key", "test"] => PEM.into(),
-        [_, "api", "file", name, version, kind] => {
-            let data = package(name, version);
-            match kind {
-                "sha256" => format!("{:x}", Sha256::digest(&data)).into_bytes(),
-                "signature" => {
-                    let signer = Ed25519KeyPair::from_seed_unchecked(&[7; 32]).unwrap();
-                    archive(&[(".signature.sig", signer.sign(&data).as_ref())])
-                }
-                _ => data,
-            }
-        }
-        _ => panic!("Unexpected registry request {url}"),
-    }
+    let releases = |_: &str, name: &str| releases(name);
+    signed_registry::answer(url, releases, |_, name, version| package(name, version))
 }
 
 pub(super) fn launch(root: &Path, launch: &mut Launch) {
@@ -125,7 +74,10 @@ fn downloads() -> Vec<String> {
     let requests = std::mem::take(&mut *REQUESTS.lock().unwrap());
     let packages = requests.iter().filter(|path| path.ends_with("/vsix"));
     packages
-        .map(|path| path.trim_start_matches("/api/file/").replace("/vsix", ""))
+        .map(|path| {
+            path.trim_start_matches("/api/file/local/")
+                .replace("/vsix", "")
+        })
         .collect()
 }
 

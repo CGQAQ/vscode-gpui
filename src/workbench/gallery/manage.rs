@@ -60,6 +60,9 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
             | FILES
             | auto::ENABLE
             | auto::DISABLE
+            | needs::INSTALL
+            | trust::PUBLISHERS
+            | trust::LINKS
     ) || releases::handles(id)
 }
 
@@ -68,7 +71,7 @@ pub(in crate::workbench) fn takes_argument(id: &str) -> bool {
 }
 
 /// IDs below a question, without letting a long list hide its buttons.
-fn listed(ids: &[String]) -> String {
+pub(in crate::workbench) fn listed(ids: &[String]) -> String {
     let mut text = ids[..ids.len().min(LISTED)].join("\n");
     if ids.len() > LISTED {
         text += &format!("\nand {} more", ids.len() - LISTED);
@@ -113,6 +116,8 @@ impl Workbench {
                 self.start_host(w, cx);
             }
             auto::ENABLE | auto::DISABLE => self.set_auto_updates(id == auto::ENABLE, w, cx),
+            needs::INSTALL => self.install_missing(w, cx),
+            trust::PUBLISHERS | trust::LINKS => self.manage_approvals(id, w, cx),
             FILES => {
                 let chosen = self.explorer.selection.targets(&self.workspace, false);
                 self.install_files(chosen.into_iter().filter(|p| is_vsix(p)).collect(), w, cx);

@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.474.0
+
+The question before an installation now says if you install something of a publisher for the first time. Later installations of the same publisher only ask **Install**, as long as Open VSX signed the package. **Extensions: Manage Trusted Extension Publishers** takes the trust back.
+
+**Extensions: Install Missing Dependencies** finds what your installed extensions need and don't have.
+
+If you uninstall an extension that others need, or a pack, the question names all extensions that go along. A pack can also go alone.
+
+Links such as `code-gpui://publisher.name/path` now reach the extension that they name, for example at the end of a sign-in. Code GPUI shows the link and asks first. **Extensions: Manage Authorized Extension URIs…** takes back an answer that you gave for all later links.
+
+A package with a wrong signature now says so in plain words. It is not installed, as before.
+
 ## 0.473.0
 
 Commit with an empty message to write it in an editor, with lines at 50 and 72 characters. Save and close the file, or use the **Commit** button in the title. **Cancel** leaves everything as it was.

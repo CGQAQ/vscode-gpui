@@ -700,6 +700,12 @@ impl Workbench {
                     .detach();
                 }
             }
+            Event::ExtensionUri {
+                request_id,
+                id,
+                name,
+                url,
+            } => self.ask_extension_uri(request_id, &id, &name, &url, window, cx),
             Event::OpenExternal {
                 request_id,
                 url,

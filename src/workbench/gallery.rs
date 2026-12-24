@@ -4,12 +4,14 @@ mod filter;
 pub(super) mod icons;
 mod kept;
 pub(super) mod manage;
+pub(super) mod needs;
 pub(super) mod query;
 pub(super) mod recommend;
 mod recommendations;
 pub(super) mod releases;
 pub(super) mod shelves;
 pub(super) mod suggest;
+pub(super) mod trust;
 pub(super) mod updates;
 
 use super::*;

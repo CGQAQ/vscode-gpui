@@ -179,6 +179,23 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
                 json!([]),
             )
         },
+        Preference {
+            collection: Some(Box::new(host::PreferenceCollection {
+                entry: Some(Preference {
+                    kind: "string".into(),
+                    ..Default::default()
+                }),
+                unique: true,
+                ..Default::default()
+            })),
+            ..application(
+                gallery::trust::CONFIRMED,
+                "Extensions · Confirmed Uri Handler Extension Ids",
+                "The IDs of extensions that open links to them without a question.",
+                "array",
+                json!([]),
+            )
+        },
     ];
     choices
         .into_iter()

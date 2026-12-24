@@ -191,7 +191,7 @@ export function createDocumentLinks({ ext, docs, activate, providers, configurat
     if (!uri) return warn('Could not resolve this link.');
     // Use the existing browser consent prompt and normal custom/virtual editors.
     // Never turn text from a document into an executable command.
-    if (['https', 'http', 'mailto'].includes(uri.scheme)) return openLink(uri, beside, token);
+    if (['https', 'http', 'mailto', 'code-gpui'].includes(uri.scheme)) return openLink(uri, beside, token);
     if (uri.scheme !== 'file' && !virtual.supports(uri.scheme)) return warn('Unsupported document link.');
     if (uri.scheme === 'file' && (uri.authority || !uri.path.startsWith('/') || /^\/[\\/]/.test(uri.path))) {
       return warn('Only local file links are supported.');
