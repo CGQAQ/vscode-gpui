@@ -923,6 +923,14 @@ pub(crate) fn run(cx: &mut App) {
         let launch = tracking_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_BESIDE_LIST_PROBE").is_some() {
+        let launch = beside_list_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_COLORED_COPY_PROBE").is_some() {
+        let launch = colored_copy_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_COPYING_PROBE").is_some() {
         let launch = copying_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2196,6 +2204,8 @@ mod breakpoints_probe;
 #[path = "smoke/color_samples.rs"]
 mod color_samples;
 // It looks into its pages as only WebView2 can.
+#[path = "smoke/beside_list.rs"]
+mod beside_list_probe;
 #[cfg(windows)]
 #[path = "smoke/browser_device.rs"]
 mod browser_device_probe;
@@ -2225,6 +2235,8 @@ mod changes_view_probe;
 mod cli_probe;
 #[path = "smoke/color_themes.rs"]
 mod color_themes_probe;
+#[path = "smoke/colored_copy.rs"]
+mod colored_copy_probe;
 #[path = "smoke/colors.rs"]
 mod colors_probe;
 #[path = "smoke/comments_view.rs"]
@@ -3931,6 +3943,14 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TRACKING_PROBE").is_some() {
         tracking_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_BESIDE_LIST_PROBE").is_some() {
+        beside_list_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COLORED_COPY_PROBE").is_some() {
+        colored_copy_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_COPYING_PROBE").is_some() {

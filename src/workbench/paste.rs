@@ -154,19 +154,31 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(editor) = self.clipboard_editor(target, w, cx) else {
-            return;
-        };
+        if let Some(editor) = self.clipboard_editor(target, w, cx)
+            && self.copy_editor(&editor, cuts, w, cx)
+        {
+            cx.stop_propagation();
+        }
+    }
+
+    /// Whether there was something to copy.
+    pub(super) fn copy_editor(
+        &mut self,
+        editor: &Entity<EditorState>,
+        cuts: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let state = editor.read(cx);
         let (text, ranges) = (state.value(), state.selections());
-        let rules = self.clipboard_rules(&editor);
-        let block = self.has_columns(&editor, cx);
+        let rules = self.clipboard_rules(editor);
+        let block = self.has_columns(editor, cx);
         let Some((new, mut origin)) = clipboard::copied(&text, &ranges, rules, block) else {
-            return;
+            return false;
         };
         if self.extension_paste.ways().can_copy
             && new.len() <= 1024 * 1024
-            && let Some(doc) = self.transfer_target(target, w, cx)
+            && let Some(doc) = self.transfer_target(editor.entity_id(), w, cx)
         {
             let mut bytes = [0u8; 16];
             if SystemRandom::new().fill(&mut bytes).is_ok() {
@@ -183,10 +195,11 @@ impl Workbench {
             }
         }
         clipboard::write(&new, &origin, cx);
+        self.color_copied(editor, &ranges, cx);
         if cuts {
             self.editor_command("cut", &Value::Null, true, w, cx);
         }
-        cx.stop_propagation();
+        true
     }
 
     pub(super) fn copy_text(&mut self, text: String, cx: &mut Context<Self>) {

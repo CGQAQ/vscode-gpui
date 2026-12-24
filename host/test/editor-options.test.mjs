@@ -170,7 +170,7 @@ test('minimap and sticky scroll expose editor defaults and await native commands
 test('inline suggestions and dropped files have the defaults of VS Code and commands for a break', async t => {
   const expected = {
     'inlineSuggest.enabled': true, 'inlineSuggest.showToolbar': 'onHover', 'inlineSuggest.minShowDelay': 0,
-    'inlineSuggest.suppressInSnippetMode': true, 'inlineSuggest.experimental.suppressInlineSuggestions': '',
+    'inlineSuggest.suppressInSnippetMode': true, 'inlineSuggest.experimental.suppressInlineSuggestions': '', 'inlineSuggest.experimental.showOnSuggestConflict': 'never',
     'dropIntoEditor.enabled': true, 'dropIntoEditor.showDropSelector': 'afterDrop', 'dropIntoEditor.preferences': [],
     'pasteAs.enabled': true, 'pasteAs.showPasteSelector': 'afterPaste', 'pasteAs.preferences': [],
   };
@@ -343,7 +343,7 @@ test('settings for unusual characters have the defaults of VS Code and native co
 
 test('copy and paste settings have the defaults of VS Code', async t => {
   const expected = {
-    emptySelectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,
+    emptySelectionClipboard: true, copyWithSyntaxHighlighting: true, selectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,
     formatOnPaste: false,
   };
   const p = project(t);

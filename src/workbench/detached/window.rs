@@ -454,7 +454,9 @@ impl Render for EditorWindow {
         // This window owns the input. The typing rules are the owner's.
         let area = keys::Keys::new(self.owner.clone(), input).all(area);
         let area = match self.copying {
-            Some(rules) => clipboard::actions(area, input, &self.pointer, rules),
+            Some(rules) => {
+                clipboard::actions(area, self.owner.clone(), input, &self.pointer, rules)
+            }
             None => area,
         };
         let text = div().relative().flex_1().min_h_0().child(

@@ -361,20 +361,33 @@ impl Workbench {
         let tab_size = self.settings.tab_size(path, language).tab_size;
         let copying = self.clipboard(path, language, tab_size);
         area.child(
-            clipboard::actions(div().size_full(), &preview.editor, &self.pointer, copying)
-                // The menu of the text around it would act on that text.
-                .capture_any_mouse_down(|event, _, cx| {
-                    if event.button == MouseButton::Right {
-                        cx.stop_propagation();
-                    }
-                })
-                .capture_any_mouse_up(cx.listener(|_, event: &gpui::MouseUpEvent, w, cx| {
-                    if event.button == MouseButton::Left && event.click_count == 2 {
-                        let side = event.modifiers.alt || event.modifiers.secondary(cx);
-                        cx.defer_here(w, move |app, w, cx| app.open_peek_preview(side, w, cx));
-                    }
-                }))
-                .child(self.source_editor_content(&preview.editor, path, language, None, true, cx)),
+            clipboard::actions(
+                div().size_full(),
+                cx.weak_entity(),
+                &preview.editor,
+                &self.pointer,
+                copying,
+            )
+            // The menu of the text around it would act on that text.
+            .capture_any_mouse_down(|event, _, cx| {
+                if event.button == MouseButton::Right {
+                    cx.stop_propagation();
+                }
+            })
+            .capture_any_mouse_up(cx.listener(|_, event: &gpui::MouseUpEvent, w, cx| {
+                if event.button == MouseButton::Left && event.click_count == 2 {
+                    let side = event.modifiers.alt || event.modifiers.secondary(cx);
+                    cx.defer_here(w, move |app, w, cx| app.open_peek_preview(side, w, cx));
+                }
+            }))
+            .child(self.source_editor_content(
+                &preview.editor,
+                path,
+                language,
+                None,
+                true,
+                cx,
+            )),
         )
     }
 

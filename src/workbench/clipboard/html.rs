@@ -1,6 +1,7 @@
 //! Text with its looks on the clipboard. Other programs get the plain text if
 //! they can't show more.
 use super::*;
+use gpui::AsyncApp;
 
 /// What Windows wants around a page: where it begins and ends, in bytes.
 #[cfg(any(windows, test))]
@@ -16,6 +17,46 @@ fn frame(page: &str) -> String {
     );
     debug_assert_eq!(head.len(), HEAD);
     [&head, before, page, after].concat()
+}
+
+/// A number that changes with everything that anybody copies. Linux gives
+/// other programs only one kind of text, so there is none.
+pub(super) fn stamp(cx: &App) -> Option<u64> {
+    #[cfg(feature = "smoke")]
+    if services::smoke_test() {
+        return Some(cx.try_global::<Fake>().map_or(0, |fake| fake.copies));
+    }
+    let _ = cx;
+    #[cfg(windows)]
+    return Some(system::stamp());
+    #[cfg(target_os = "macos")]
+    return Some(mac::stamp());
+    #[cfg(not(any(target_os = "macos", windows)))]
+    None
+}
+
+/// Add the looks of the text that is there. If somebody copied something else
+/// since then, nothing happens.
+pub(super) async fn add(page: String, since: u64, cx: &mut AsyncApp) {
+    #[cfg(feature = "smoke")]
+    if services::smoke_test() {
+        return cx.update(|cx| {
+            let fake = cx.default_global::<Fake>();
+            if fake.copies == since {
+                fake.page = Some(page);
+            }
+        });
+    }
+    // Another program can have the clipboard open, so this may take a moment.
+    #[cfg(windows)]
+    let _ = cx
+        .background_executor()
+        .spawn(async move { system::add_page(&frame(&page), since) })
+        .await;
+    #[cfg(target_os = "macos")]
+    cx.update(|_| mac::add_page(&page, since));
+    #[cfg(not(any(target_os = "macos", windows)))]
+    let _ = (page, since, cx);
 }
 
 /// On Linux, the source of the page is all there can be.
@@ -51,15 +92,40 @@ mod mac {
     use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
     use objc2_foundation::NSString;
 
+    /// A program that gets bytes only would guess their encoding.
+    fn page_with_encoding(page: &str) -> String {
+        format!("<meta charset=\"utf-8\">{page}")
+    }
+
+    fn board() -> Retained<AnyObject> {
+        // SAFETY: These are the types of the method, and commands run on the
+        // main thread.
+        unsafe { msg_send![class!(NSPasteboard), generalPasteboard] }
+    }
+
+    pub fn stamp() -> u64 {
+        // SAFETY: As above.
+        let count: isize = unsafe { msg_send![&board(), changeCount] };
+        count as u64
+    }
+
+    pub fn add_page(page: &str, since: u64) {
+        if stamp() == since {
+            let page = NSString::from_str(&page_with_encoding(page));
+            let kind = NSString::from_str("public.html");
+            // SAFETY: As above.
+            let _: bool = unsafe { msg_send![&board(), setString: &*page, forType: &*kind] };
+        }
+    }
+
     /// The names that macOS has for the two kinds of text.
     pub fn put(page: &str, text: &str) -> anyhow::Result<()> {
-        // A program that gets bytes only would guess their encoding.
-        let page = format!("<meta charset=\"utf-8\">{page}");
+        let page = page_with_encoding(page);
         let kinds = [("public.html", &*page), ("public.utf8-plain-text", text)];
         // SAFETY: These are the types of the methods, and commands run on the
         // main thread.
         let done = unsafe {
-            let board: Retained<AnyObject> = msg_send![class!(NSPasteboard), generalPasteboard];
+            let board = board();
             let _: isize = msg_send![&board, clearContents];
             kinds.iter().all(|(kind, text)| {
                 let (kind, text) = (NSString::from_str(kind), NSString::from_str(text));
@@ -127,8 +193,24 @@ mod system {
         Ok(())
     }
 
+    fn html() -> u32 {
+        unsafe { data::RegisterClipboardFormatW(w!("HTML Format")) }
+    }
+
+    pub fn stamp() -> u64 {
+        unsafe { data::GetClipboardSequenceNumber() }.into()
+    }
+
+    pub fn add_page(page: &str, since: u64) -> Result<()> {
+        let open = Open::new()?;
+        if stamp() == since {
+            add(html(), &[page.as_bytes(), &[0]].concat())?;
+        }
+        drop(open);
+        Ok(())
+    }
+
     pub fn put(page: &str, text: &str) -> Result<()> {
-        let html = unsafe { data::RegisterClipboardFormatW(w!("HTML Format")) };
         let text: Vec<u8> = text
             .encode_utf16()
             .chain([0])
@@ -137,7 +219,7 @@ mod system {
         let open = Open::new()?;
         unsafe { data::EmptyClipboard() }?;
         add(TEXT, &text)?;
-        add(html, &[page.as_bytes(), &[0]].concat())?;
+        add(html(), &[page.as_bytes(), &[0]].concat())?;
         drop(open);
         Ok(())
     }

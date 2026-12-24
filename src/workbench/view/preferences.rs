@@ -1958,6 +1958,20 @@ const SETTINGS: &[Setting] = &[
         help: "Copy and cut the whole line if nothing is selected.",
         values: &["true", "false"],
     },
+    #[cfg(any(windows, target_os = "macos"))]
+    Setting {
+        key: "editor.copyWithSyntaxHighlighting",
+        title: "Editor · Copy With Syntax Highlighting",
+        help: "Copy the colors too, for programs that can show them, such as a mail or a document. Texts of 65,536 letters or more have none.",
+        values: &["true", "false"],
+    },
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    Setting {
+        key: "editor.selectionClipboard",
+        title: "Editor · Selection Clipboard",
+        help: "Text that you select is ready for the middle mouse button in every program, and that button pastes in an editor.",
+        values: &["true", "false"],
+    },
     Setting {
         key: "editor.multiCursorPaste",
         title: "Editor · Multi Cursor Paste",
@@ -2956,6 +2970,12 @@ const SETTINGS: &[Setting] = &[
         title: "Editor · Inline Suggest: Suppress Suggestions",
         help: "Do not open the suggestion list by itself while an extension shows text at the cursor.",
         values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.inlineSuggest.experimental.showOnSuggestConflict",
+        title: "Editor · Inline Suggest · Experimental: Show On Suggest Conflict",
+        help: "Whether such text stays while the list of suggestions is open.",
+        values: &["never", "always", "whenSuggestListIsIncomplete"],
     },
     Setting {
         key: "editor.inlineSuggest.minShowDelay",

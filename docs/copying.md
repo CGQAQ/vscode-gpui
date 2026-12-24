@@ -8,6 +8,14 @@ If nothing is selected, **Copy** and **Cut** take the whole line. **Paste** then
 
 Set `editor.emptySelectionClipboard` to `false` to copy and cut only selected text.
 
+## Copy with colors
+
+Code that you copy brings its colors, font and background along. Programs that show formatted text, such as a mail or a document, use them. Editors still paste plain text. This also works in comparisons, separate windows and notebook cells.
+
+Set `editor.copyWithSyntaxHighlighting` to `false` to copy only the text. **Copy with Syntax Highlighting** in the Command Palette copies the colors anyway.
+
+There are no colors if you copy with several cursors, from a plain text file, or 65,536 letters or more at once. The command has no such limit for the length. On Linux, Code GPUI copies plain text only.
+
 ## Paste with several cursors
 
 Copy with several cursors and paste with as many: each cursor gets its own part back. Text from another program works the same way if it has one line for each cursor. Otherwise, every cursor gets the full text.
@@ -19,6 +27,12 @@ Set `editor.multiCursorPaste` to `full` to always give every cursor the full tex
 Text that you copied with a [column selection](selecting.md#select-columns) stays in columns. The first part goes to the cursor and the others go below it. Code GPUI adds spaces to short lines, so the text after the columns stays aligned. It adds lines at the end of the file if there are too few.
 
 This needs one cursor and `editor.multiCursorPaste` set to `spread`, the default.
+
+## Paste what is selected on Linux
+
+On Linux, the text that you select in an editor is ready for the middle mouse button in every program. In an editor, that button puts the cursor there and pastes. **Paste Selection Clipboard** in the Command Palette pastes at the cursor. A selection above 65,536 letters stays out.
+
+Set `editor.selectionClipboard` to `false` to turn this off. The middle button then selects columns, as on Windows and macOS.
 
 ## Indent pasted code
 
@@ -46,7 +60,6 @@ The last entry of the list opens your settings file with the cursor in the list 
 
 ## Limits
 
-- Code GPUI copies plain text without colors, so `editor.copyWithSyntaxHighlighting` has no effect.
 - Pasted text is not indented or formatted in notebook cells and separate windows.
 - Like VS Code, indenting also moves the line in which the pasted text ends.
 - Other programs do not know which text is a column. Their columns are pasted as lines.

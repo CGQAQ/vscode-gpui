@@ -13,6 +13,7 @@ pub(super) mod snooze;
 pub(super) mod tint;
 
 pub(super) use commands::{COMMIT, HIDE, JUMP, NEXT, OTHER, PREVIOUS, WORD};
+const BESIDE_LIST: &str = "editor.inlineSuggest.experimental.showOnSuggestConflict";
 
 pub(super) fn preferences() -> impl Iterator<Item = host::Preference> {
     [host::Preference {
@@ -149,10 +150,27 @@ impl Workbench {
     fn asking_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
         let doc = self.completion_editor(window, cx)?;
         let state = doc.editor.read(cx);
-        (self.completion.menu().is_none()
+        (self.list_leaves_room(doc)
             && self.inline_in_snippet(doc)
             && state.selected_range().is_empty())
         .then_some(doc)
+    }
+
+    /// Whether a list and grey text can be there together. `incomplete` says
+    /// that the list can have more.
+    pub(super) fn stays_beside_list(&self, doc: &Document, incomplete: bool) -> bool {
+        match self.suggest_setting(doc, BESIDE_LIST).as_str() {
+            Some("always") => true,
+            Some("whenSuggestListIsIncomplete") => incomplete,
+            _ => false,
+        }
+    }
+
+    fn list_leaves_room(&self, doc: &Document) -> bool {
+        let list = &self.completion;
+        let incomplete = list.model().is_some_and(|model| model.incomplete);
+        list.menu()
+            .is_none_or(|menu| !menu.choice && self.stays_beside_list(doc, incomplete))
     }
 
     /// Whether there is room for grey text behind the cursor.
@@ -274,7 +292,11 @@ impl Workbench {
     ) {
         self.cancel_inline(false, cx);
         if !automatic {
-            self.cancel_completion(cx);
+            // The list can stay if there is room for both.
+            let listed = self.completion.menu().is_some();
+            if !listed || self.asking_editor(window, cx).is_none() {
+                self.cancel_completion(cx);
+            }
             self.inline.in_flow = true;
         }
         self.inline.sequence += 1;
@@ -350,6 +372,7 @@ impl Workbench {
         let r = self.inline.current.as_mut().unwrap();
         r.items = items;
         r.toolbar = toolbar;
+        self.clear_ghost(cx);
         self.show_inline(window, cx);
         self.inline_settled(window, cx);
         self.signal_inline(cx);
@@ -488,11 +511,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.completion.menu().is_some() || self.accessible.reads_suggestion() {
+        let listed = self.completion.menu().is_some();
+        if (listed && !self.inline.shown()) || self.accessible.reads_suggestion() {
+            return false;
+        }
+        // The list has these keys first.
+        if listed && matches!(key.key.as_str(), "escape" | "tab") {
             return false;
         }
         let ghost = self.completion.is_ghost();
-        if !ghost && self.change_key(key, window, cx) {
+        if !ghost && !listed && self.change_key(key, window, cx) {
             return true;
         }
         let current = self.inline.current.as_ref();

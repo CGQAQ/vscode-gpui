@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.614.0
+
+Code that you copy brings its colors along, for programs that show formatted text, such as a mail or a document. This works in editors, comparisons, separate windows and notebook cells. `editor.copyWithSyntaxHighlighting` turns it off.
+
+**Copy with Syntax Highlighting** in the Command Palette copies the colors in any case, also of long texts.
+
+On Linux, the text that you select is ready for the middle mouse button in every program, and in an editor that button pastes. `editor.selectionClipboard` turns this off, and **Paste Selection Clipboard** does it without a mouse.
+
+`editor.inlineSuggest.experimental.showOnSuggestConflict` keeps the grey text of an extension while the list of suggestions is open, `always` or only if the list can still get more.
+
 ## 0.613.0
 
 Programs in a terminal can show messages with a title and buttons (OSC 99). They come as notifications, and a program hears which button you clicked. Turn them off with `terminal.integrated.enableNotifications`.

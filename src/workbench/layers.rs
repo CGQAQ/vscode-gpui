@@ -110,63 +110,7 @@ fn query<T: Clone>(
     cx: &mut App,
 ) -> Option<async_channel::Receiver<T>> {
     owner
-        .update(cx, |wb, _| {
-            let host = wb.host.as_ref()?;
-            let pressed = wb.layers.shows_other_hints;
-            let queries = layer(&mut wb.layers);
-            if !queries.enabled {
-                return None;
-            }
-            // Not a method, which would borrow the queries too.
-            let source = wb.detached.source_behind(editor);
-            let shown = source.unwrap_or(editor);
-            let mut texts = wb.tabs.iter().flat_map(Tab::texts);
-            let doc = texts.find(|doc| doc.editor.entity_id() == shown)?;
-            let path = doc.key()?;
-            let version = doc.version;
-            let asker = (path.to_owned(), source.map(|_| editor));
-            queries.dismiss(|other| *other == asker, Some(host));
-            queries.sequence += 1;
-            let session = queries.sequence;
-            let (tx, rx) = async_channel::bounded(1);
-            let mut event =
-                json!({"type":queries.request,"session":session,"path":path,"version":version});
-            let debug_context = if queries.request == "inlayHints" {
-                wb.debug.local_frame_context(path).map(str::to_owned)
-            } else {
-                None
-            };
-            let about = About {
-                version,
-                range,
-                debug_context,
-                pressed: pressed && queries.request == "inlayHints",
-            };
-            if let Some((known, answer)) = queries.known.get(&asker)
-                && *known == about
-            {
-                let _ = tx.try_send(answer.clone());
-                return Some(rx);
-            }
-            if let Some(context) = &about.debug_context {
-                event["debugContext"] = json!(context);
-            }
-            if about.pressed {
-                event["pressed"] = json!(true);
-            }
-            if source.is_some() {
-                event["view"] = json!(editor.as_u64());
-            }
-            queries
-                .pending
-                .insert(asker, Request { session, about, tx });
-            if let Some((start, end)) = range {
-                event["start"] = json!(start);
-                event["end"] = json!(end);
-            }
-            host.send(event);
-            Some(rx)
-        })
+        .update(cx, |wb, _| wb.ask_layer(editor, layer, range, false))
         .ok()
         .flatten()
 }
@@ -299,6 +243,77 @@ impl InlayHintProvider for Provider {
 }
 
 impl Workbench {
+    /// Ask about the text of an editor. A question apart from its own ones does
+    /// not take their place.
+    fn ask_layer<T: Clone>(
+        &mut self,
+        editor: EntityId,
+        layer: fn(&mut Layers) -> &mut Queries<T>,
+        range: Option<(Pos, Pos)>,
+        apart: bool,
+    ) -> Option<async_channel::Receiver<T>> {
+        let host = self.host.as_ref()?;
+        let pressed = self.layers.shows_other_hints;
+        let queries = layer(&mut self.layers);
+        if !queries.enabled {
+            return None;
+        }
+        // Not a method, which would borrow the queries too.
+        let source = self.detached.source_behind(editor);
+        let shown = source.unwrap_or(editor);
+        let mut texts = self.tabs.iter().flat_map(Tab::texts);
+        let doc = texts.find(|doc| doc.editor.entity_id() == shown)?;
+        let path = doc.key()?;
+        let version = doc.version;
+        let who = if apart {
+            Some(shown)
+        } else {
+            source.map(|_| editor)
+        };
+        let asker = (path.to_owned(), who);
+        queries.dismiss(|other| *other == asker, Some(host));
+        queries.sequence += 1;
+        let session = queries.sequence;
+        let (tx, rx) = async_channel::bounded(1);
+        let mut event =
+            json!({"type":queries.request,"session":session,"path":path,"version":version});
+        let debug_context = if queries.request == "inlayHints" {
+            self.debug.local_frame_context(path).map(str::to_owned)
+        } else {
+            None
+        };
+        let about = About {
+            version,
+            range,
+            debug_context,
+            pressed: pressed && queries.request == "inlayHints",
+        };
+        if let Some((known, answer)) = queries.known.get(&asker)
+            && *known == about
+        {
+            let _ = tx.try_send(answer.clone());
+            return Some(rx);
+        }
+        if let Some(context) = &about.debug_context {
+            event["debugContext"] = json!(context);
+        }
+        if about.pressed {
+            event["pressed"] = json!(true);
+        }
+        if source.is_some() {
+            event["view"] = json!(editor.as_u64());
+        }
+        queries
+            .pending
+            .insert(asker, Request { session, about, tx });
+        if let Some((start, end)) = range {
+            event["start"] = json!(start);
+            event["end"] = json!(end);
+        }
+        host.send(event);
+        Some(rx)
+    }
+
     pub(super) fn attach_layers(&self, editor: &Entity<EditorState>, cx: &mut Context<Self>) {
         let provider = Rc::new(Provider {
             owner: cx.weak_entity(),

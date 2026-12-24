@@ -649,7 +649,7 @@ export async function setup(workspace, roots, report, mode) {
     'find.globalFindClipboard': false, 'find.history': 'workspace', 'find.replaceHistory': 'workspace',
   };
   const copying = {
-    emptySelectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,
+    emptySelectionClipboard: true, copyWithSyntaxHighlighting: true, selectionClipboard: true, multiCursorPaste: 'spread', autoIndentOnPaste: false, autoIndentOnPasteWithinString: true,
     formatOnPaste: false,
   };
   const going = {
@@ -902,7 +902,7 @@ export async function setup(workspace, roots, report, mode) {
     wordBasedSuggestions: 'offWithInlineSuggestions', 'parameterHints.enabled': true, 'parameterHints.cycle': true,
     'inlineSuggest.enabled': true, 'inlineSuggest.showToolbar': 'onHover', 'inlineSuggest.suppressSuggestions': false,
     'inlineSuggest.minShowDelay': 0, 'inlineSuggest.suppressInSnippetMode': true,
-    'inlineSuggest.experimental.suppressInlineSuggestions': '',
+    'inlineSuggest.experimental.suppressInlineSuggestions': '', 'inlineSuggest.experimental.showOnSuggestConflict': 'never',
     'inlineSuggest.edits.allowCodeShifting': 'always', 'inlineSuggest.edits.renderSideBySide': 'auto', 'inlineSuggest.edits.showCollapsed': false,
     'inlineSuggest.syntaxHighlightingEnabled': true, 'inlineSuggest.triggerCommandOnProviderChange': false,
     'dropIntoEditor.enabled': true, 'dropIntoEditor.showDropSelector': 'afterDrop', 'dropIntoEditor.preferences': [],

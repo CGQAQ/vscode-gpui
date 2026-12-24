@@ -89,6 +89,10 @@ impl Colors {
         self.lines.clear();
     }
 
+    pub fn spans(&self) -> Spans {
+        self.spans.clone()
+    }
+
     /// The styles of a line, whose bytes are in `range`, from its start.
     pub fn line(
         &mut self,
@@ -116,7 +120,7 @@ impl Colors {
 }
 
 /// The part of the styles in a range, counted from its start.
-pub(super) fn within(styles: Vec<Colored>, range: &Range<usize>) -> Vec<Colored> {
+pub(in crate::workbench) fn within(styles: Vec<Colored>, range: &Range<usize>) -> Vec<Colored> {
     let cut = styles.into_iter().filter_map(|(at, style)| {
         let (start, end) = (at.start.max(range.start), at.end.min(range.end));
         let plain = style == HighlightStyle::default();
@@ -127,7 +131,7 @@ pub(super) fn within(styles: Vec<Colored>, range: &Range<usize>) -> Vec<Colored>
 
 /// One style for each piece of a text. Later layers are on top of earlier
 /// ones. The ranges of a layer are in order and do not overlap.
-pub(super) fn merge(layers: &[Vec<Colored>]) -> Vec<Colored> {
+pub(in crate::workbench) fn merge(layers: &[Vec<Colored>]) -> Vec<Colored> {
     let mut edges: Vec<_> = (layers.iter().flatten())
         .flat_map(|(range, _)| [range.start, range.end])
         .collect();
@@ -156,7 +160,7 @@ pub(super) fn merge(layers: &[Vec<Colored>]) -> Vec<Colored> {
 }
 
 /// The bytes of a line without its end.
-pub(super) fn line_range(text: &Rope, line: usize) -> Option<Range<usize>> {
+pub(in crate::workbench) fn line_range(text: &Rope, line: usize) -> Option<Range<usize>> {
     if line >= text.lines_len() {
         return None;
     }

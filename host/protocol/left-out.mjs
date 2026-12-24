@@ -91,6 +91,9 @@ export const reasons = [
   ['Terminals use the console that is a part of Windows. The app brings no other one.', 'terminal.integrated.windowsUseConptyDll terminal.integrated.windowsReparentConsoleWindow'],
   ['The library that reads the output of terminals does not tell which text shall blink.', 'terminal.integrated.textBlinking'],
   ['The limits for large files are fixed: colors end at 2 MB or 50,000 lines, pairs of brackets at 5 MB, and files open up to 16 MB.', 'editor.largeFileOptimizations'],
+  ['VS Code always uses `accessibility.verbosity.inlineCompletions` in its place, which this app has too.', 'editor.inlineCompletionsAccessibilityVerbose'],
+  ['It only adds something to the numbers that VS Code sends to Microsoft.', 'editor.inlineSuggest.experimental.emptyResponseInformation'],
+  ['A sign at the edge of the text says where a suggested change outside of the screen is. There is no preview of its lines.', 'editor.inlineSuggest.edits.longDistanceHintContextLineCount editor.inlineSuggest.edits.showLongDistanceHint'],
   ['The library that draws the windows cannot put anything on the Touch Bar of a Mac.', 'keyboard.touchbar.enabled keyboard.touchbar.ignored'],
   ['On macOS the window gets a swipe as the back and forward buttons of a mouse, so it cannot tell them apart. `workbench.editor.mouseBackForwardToNavigate` decides about both.', 'workbench.editor.swipeToNavigate'],
 ].map(([why, names]) => ({ why, names: names.split(' ') }));

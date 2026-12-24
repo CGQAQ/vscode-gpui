@@ -102,7 +102,7 @@ fn translate_with(
 
 /// The semantic tokens of a text that no editor paints. They stay the same when
 /// the colors change.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::workbench) struct Spans {
     names: Vec<String>,
     /// The places in their order, each with the number of its name.
@@ -121,6 +121,26 @@ impl Spans {
         let range = Some((Pos::default(), Pos::at(&text, text.len())));
         let id = editor.entity_id();
         let rx = query(owner, id, |layers| &mut layers.tokens, range, cx)?;
+        Some(cx.background_executor().spawn(async move {
+            let (names, data) = rx.recv().await.ok()?;
+            Some(Self::read(&text, names, &data))
+        }))
+    }
+
+    /// The same question for a copy of the text. What the editor asks for its
+    /// own colors goes on.
+    pub(in crate::workbench) fn ask_apart(
+        app: &mut Workbench,
+        editor: &Entity<EditorState>,
+        cx: &App,
+    ) -> Option<Task<Option<Self>>> {
+        let doc = app.text_behind(editor.entity_id());
+        if doc.is_some_and(|doc| doc.large) {
+            return None;
+        }
+        let text = editor.read(cx).text().clone();
+        let range = Some((Pos::default(), Pos::at(&text, text.len())));
+        let rx = app.ask_layer(editor.entity_id(), |layers| &mut layers.tokens, range, true)?;
         Some(cx.background_executor().spawn(async move {
             let (names, data) = rx.recv().await.ok()?;
             Some(Self::read(&text, names, &data))

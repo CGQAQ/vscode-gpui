@@ -59,7 +59,7 @@ impl Completions {
 }
 
 impl Workbench {
-    pub(super) fn clear_ghost(&mut self, cx: &mut App) {
+    pub(in crate::workbench) fn clear_ghost(&mut self, cx: &mut App) {
         if let Some(ghost) = self.completion.ghost.take() {
             let editor = ghost.editor;
             editor.update(cx, EditorMode::clear_inline_completion);
@@ -86,6 +86,7 @@ impl Workbench {
         let item = if trigger.quiet {
             trigger.model.as_ref()?.row(trigger.chosen)?
         } else if self.completion.menu.as_ref().is_some_and(open)
+            && !self.inline.shown()
             && self.suggest_flag(doc, "editor.suggest.preview", false)
         {
             self.completion.focused()?

@@ -518,6 +518,7 @@ impl Notebook {
             .child(
                 clipboard::actions(
                     keys,
+                    cx.weak_entity(),
                     &cell.editor,
                     &app.pointer,
                     app.clipboard(path, &cell.language, tab_size),

@@ -4,12 +4,14 @@
 use super::*;
 use cursor_motion::columns;
 use editor_commands::{Change, Ranges, apply, edits};
-use gpui::{App, ClipboardItem, Div};
+use gpui::{App, ClipboardItem, Div, WeakEntity};
 use gpui_kit::component::input::{Copy, Cut, Paste};
 use std::ops::Range;
 use view::pointer::Pointer;
 
+pub(super) mod colored;
 mod html;
+pub(super) mod selected;
 pub(crate) use html::put_html;
 
 const MARK: &str = "code-gpui-copy:";
@@ -35,6 +37,13 @@ impl Workbench {
             tab_size,
         }
     }
+}
+
+/// Linux programs get plain text only, and no other system has a clipboard for
+/// what is selected.
+pub(super) fn hides(id: &str, cx: &App) -> bool {
+    (id == colored::COPY && html::stamp(cx).is_none())
+        || (id == selected::PASTE && !selected::exists(cx))
 }
 
 impl Rules {
@@ -208,7 +217,12 @@ fn block(text: &str, range: &Range<usize>, lines: &[&str], rules: Rules) -> Chan
 /// What desktop checks use in place of the clipboard of the user.
 #[cfg(feature = "smoke")]
 #[derive(Default)]
-struct Fake(Option<ClipboardItem>);
+struct Fake {
+    item: Option<ClipboardItem>,
+    copies: u64,
+    /// The text with its looks.
+    page: Option<String>,
+}
 
 #[cfg(feature = "smoke")]
 impl gpui::Global for Fake {}
@@ -216,7 +230,10 @@ impl gpui::Global for Fake {}
 pub(crate) fn put(item: ClipboardItem, cx: &mut App) {
     #[cfg(feature = "smoke")]
     if services::smoke_test() {
-        cx.set_global(Fake(Some(item)));
+        let fake = cx.default_global::<Fake>();
+        fake.item = Some(item);
+        fake.copies += 1;
+        fake.page = None;
         return;
     }
     cx.write_to_clipboard(item);
@@ -225,9 +242,15 @@ pub(crate) fn put(item: ClipboardItem, cx: &mut App) {
 pub(crate) fn get(cx: &App) -> Option<ClipboardItem> {
     #[cfg(feature = "smoke")]
     if services::smoke_test() {
-        return cx.try_global::<Fake>()?.0.clone();
+        return cx.try_global::<Fake>()?.item.clone();
     }
     cx.read_from_clipboard()
+}
+
+/// What a program gets that can show colors.
+#[cfg(feature = "smoke")]
+pub(super) fn page(cx: &App) -> Option<String> {
+    cx.try_global::<Fake>()?.page.clone()
 }
 
 pub(super) fn write(text: &str, origin: &Origin, cx: &mut App) {
@@ -299,6 +322,7 @@ fn split(text: &str, parts: &[usize]) -> Vec<String> {
 /// Copying and pasting in an editor that is not a tab: a cell or a window.
 pub(super) fn actions(
     parent: Div,
+    owner: WeakEntity<Workbench>,
     editor: &Entity<EditorState>,
     pointer: &Pointer,
     rules: Rules,
@@ -313,6 +337,7 @@ pub(super) fn actions(
                 return;
             };
             write(&new, &origin, cx);
+            let _ = owner.update(cx, |app, cx| app.color_copied(&editor, &ranges, cx));
             if cuts && is_open(&editor, cx) {
                 apply(&editor, cut(&text, &ranges, rules), w, cx);
                 reveal(&editor, cx);

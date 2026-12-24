@@ -337,6 +337,7 @@ export const nativeCommands = new Set([
   'workbench.extensions.action.enableAutoUpdate', 'workbench.extensions.action.disableAutoUpdate',
   'workbench.extensions.command.installFromVSIX', 'workbench.extensions.action.installExtensionFromLocation',
   'workbench.extensions.action.openExtensionsFolder', 'workbench.action.restartExtensionHost',
+  'editor.action.clipboardCopyWithSyntaxHighlightingAction', 'editor.action.selectionClipboardPaste',
   'editor.action.inspectTMScopes', 'editor.action.startDebugTextMate', 'workbench.action.inspectContextKeys',
   'workbench.action.inspectKeyMappings', 'workbench.action.inspectKeyMappingsJSON', 'workbench.action.toggleKeybindingsLog',
   'workbench.action.toggleScreencastMode', 'workbench.action.logStorage', 'workbench.action.logWorkingCopies',

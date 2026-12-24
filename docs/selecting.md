@@ -24,7 +24,7 @@ Set `editor.dragAndDrop` to `false` to start a new selection there instead.
 
 ## Select columns
 
-Drag with the middle mouse button to select the same columns in several lines. You can also hold Shift and Alt while you drag. On Linux, the middle button pastes the text you selected last.
+Drag with the middle mouse button to select the same columns in several lines. You can also hold Shift and Alt while you drag. On Linux, the middle button [pastes the text you selected last](copying.md#paste-what-is-selected-on-linux).
 
 **Selection → Column Selection Mode** does this with the left button and with Shift and the arrow, Page Up and Page Down keys. The status bar shows **Column Selection** while the mode is on. Click it to turn the mode off. It stores its state in `editor.columnSelection`.
 

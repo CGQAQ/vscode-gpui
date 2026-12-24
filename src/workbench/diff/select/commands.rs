@@ -176,6 +176,14 @@ impl Workbench {
         let ranges = diff.selections(side, cx);
         if let Some((text, origin)) = clipboard::copied(&text, &ranges, rules, false) {
             clipboard::write(&text, &origin, cx);
+            let source = clipboard::colored::Source {
+                text: doc.editor.read(cx).text().clone(),
+                path: path.as_deref(),
+                language,
+                tab: 4,
+            };
+            let spans = diff.state.colors[side.index()].borrow().spans();
+            self.color_copy(source, &ranges, Some(gpui::Task::ready(Some(spans))), cx);
         }
     }
 

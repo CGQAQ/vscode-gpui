@@ -42,6 +42,8 @@ pub(in crate::workbench) struct Mouse {
     /// A double click beside a bracket or quote selects what is inside.
     blocks: bool,
     middle: Middle,
+    /// The middle button pastes what is selected, where the system has that.
+    pastes: bool,
     style: Option<CursorStyle>,
     /// The right button opens a menu.
     menu: bool,
@@ -70,6 +72,7 @@ impl settings::Settings {
                 Some("ctrlLeftClick") => Middle::Follow,
                 _ => Middle::Columns,
             },
+            pastes: get(clipboard::selected::SETTING) != false,
             menu: get("editor.contextmenu") != false,
             style: match get("editor.mouseStyle").as_str() {
                 Some("default") => Some(CursorStyle::Arrow),
@@ -306,8 +309,9 @@ impl Pointer {
                 Middle::Link if offset.is_some_and(|at| (text.has_link)(at, cx)) => {
                     self.translate(editor, event, Modifiers::secondary_key(cx), w, cx);
                 }
-                // Linux pastes the selected text of another program.
-                _ if cfg!(target_os = "linux") => return false,
+                _ if mouse.pastes && clipboard::selected::exists(cx) => {
+                    clipboard::selected::paste_at(editor, offset, w, cx);
+                }
                 _ => self.translate(editor, event, block, w, cx),
             },
             MouseButton::Left => {

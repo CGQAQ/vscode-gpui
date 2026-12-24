@@ -68,6 +68,7 @@ Extensions can also show grey text, for example with code from an AI. Run **Snoo
 | --- | --- | --- |
 | `editor.inlineSuggest.enabled` | `true` | Shows this text while you type |
 | `editor.inlineSuggest.minShowDelay` | `0` | Waits this many milliseconds after a key, up to 10,000. After 750 the list of suggestions comes instead, unless `editor.quickSuggestions` is off |
+| `editor.inlineSuggest.experimental.showOnSuggestConflict` | `never` | Keeps this text while the list of suggestions is open: `always`, or `whenSuggestListIsIncomplete` if the list can still get more. Tab then accepts from the list, and Ctrl+Right (⌘→ on macOS) the next word of the text |
 | `editor.inlineSuggest.suppressInSnippetMode` | `true` | Shows none while you fill in the fields of a snippet |
 | `editor.inlineSuggest.experimental.suppressInlineSuggestions` | | Ids of extensions that show none, with commas between them |
 | `editor.inlineSuggest.syntaxHighlightingEnabled` | `true` | Shows suggested text in the colors of its language |

@@ -428,7 +428,10 @@ impl Workbench {
     }
 
     pub(super) fn complete(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.cancel_inline(false, cx);
+        let doc = self.suggestion_editor(window, cx);
+        if !doc.is_some_and(|doc| self.stays_beside_list(doc, true)) {
+            self.cancel_inline(false, cx);
+        }
         if self.show_snippet_choices(window, cx) {
             return;
         }

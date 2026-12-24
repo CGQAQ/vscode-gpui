@@ -251,7 +251,10 @@ impl Workbench {
                     .await;
                 let _ = this.update_here(cx, |app, window, cx| {
                     app.inline_settled(window, cx);
-                    app.cancel_inline(false, cx);
+                    let doc = app.suggestion_editor(window, cx);
+                    if !doc.is_some_and(|doc| app.stays_beside_list(doc, true)) {
+                        app.cancel_inline(false, cx);
+                    }
                 });
             });
             self.completion.waiting = Some(Waiting {
@@ -505,7 +508,9 @@ impl Workbench {
             .as_ref()
             .and_then(|trigger| trigger.model.as_ref());
         let first = model.map_or(0, |model| self.remembered_row(model, doc, cx));
-        self.cancel_inline(false, cx);
+        if !model.is_some_and(|model| self.stays_beside_list(doc, model.incomplete)) {
+            self.cancel_inline(false, cx);
+        }
         self.completion.showed = true;
         let number = self.completion.number();
         let menu = self.completion.menu.get_or_insert_with(|| Menu {

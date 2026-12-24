@@ -5255,6 +5255,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        clipboard::colored::COPY,
+        "Copy with Syntax Highlighting",
+        "",
+    ),
+    (clipboard::selected::PASTE, "Paste Selection Clipboard", ""),
+    (
         developer::running::END,
         "Stop Extension Host Profile and Show Extensions",
         "",
@@ -7231,6 +7237,10 @@ pub struct Workbench {
     motion: scrolling::Motion,
     // Set while the workbench itself sends a key to an editor.
     sends_key: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The next copy has colors, whatever the settings say.
+    colors_copy: std::cell::Cell<bool>,
+    /// What Linux programs get from the middle mouse button.
+    selection_watch: clipboard::selected::Watch,
     /// Cells of a notebook that can be pasted.
     copied_cells: notebook::Copied,
     problems: Vec<host::Problem>,
@@ -7538,6 +7548,8 @@ impl Workbench {
             motion: Default::default(),
             line_break: None,
             sends_key: Default::default(),
+            colors_copy: Default::default(),
+            selection_watch: Default::default(),
             copied_cells: Default::default(),
             problems: vec![],
             quiet_problems: vec![],
@@ -7805,6 +7817,8 @@ impl Workbench {
         match cmd.0 {
             id if saving::conflict::handles(id) => self.settle_conflict(id, None, window, cx),
             id if browsers::handles(id) => self.browser_command(id, window, cx),
+            clipboard::colored::COPY => self.copy_with_colors(window, cx),
+            clipboard::selected::PASTE => self.paste_selected(window, cx),
             id if line_commands::is_command(id) => {
                 self.line_command(id, Default::default(), window, cx);
             }

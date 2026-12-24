@@ -677,6 +677,7 @@ impl Workbench {
         );
         let selection = cx.observe_here(&editor, window, move |this, editor, window, cx| {
             auto_indent::pairs::check(&editor, cx);
+            this.watch_selection(&editor, cx);
             this.in_text_of(&editor, |this| {
                 this.cursor_event(&editor, &typed, window, cx);
             });

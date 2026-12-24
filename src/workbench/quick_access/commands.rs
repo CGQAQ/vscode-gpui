@@ -249,6 +249,7 @@ impl Workbench {
             || completions::keys::list_only(id)
             || self.terminal_command_hidden(id, cx)
             || !self.developer.offers(id)
+            || clipboard::hides(id, cx)
             || id == linked_editing::CANCEL
             || id == test_tree::GO_TO
             || inline::commands::action(id).is_some()
