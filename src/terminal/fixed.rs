@@ -20,6 +20,10 @@ pub(super) struct Fixed {
     cursor: Position,
     /// Someone typed since the view moved to a side.
     typed: bool,
+    /// The room there was the last time.
+    pub(super) room: (u16, u16),
+    /// An extension wants no more rows and columns than these.
+    most: Option<(u16, u16)>,
 }
 
 /// What someone typed as a number of rows or columns. Nothing means as many
@@ -91,12 +95,25 @@ impl Terminal {
         }
     }
 
-    pub(super) fn size(&self) -> PtySize {
+    /// How many rows and columns there is room for.
+    pub(super) fn room(&self) -> (u16, u16) {
         let fits = |axis| (self.place.size.along(axis) / self.look.cell.along(axis)) as u16;
-        let fits = |axis| fits(axis).max(2);
+        (fits(Axis::Vertical).max(2), fits(Axis::Horizontal).max(2))
+    }
+
+    pub fn limit_size(&mut self, most: Option<(u16, u16)>, cx: &mut Context<Self>) {
+        self.fixed.most = most.map(|(rows, cols)| (rows.max(2), cols.max(2)));
+        cx.notify();
+    }
+
+    pub(super) fn size(&self) -> PtySize {
+        let (mut rows, mut cols) = self.room();
+        if let Some(most) = self.fixed.most {
+            (rows, cols) = (rows.min(most.0), cols.min(most.1));
+        }
         PtySize {
-            rows: self.fixed.rows.unwrap_or_else(|| fits(Axis::Vertical)),
-            cols: self.fixed.cols.unwrap_or_else(|| fits(Axis::Horizontal)),
+            rows: self.fixed.rows.unwrap_or(rows),
+            cols: self.fixed.cols.unwrap_or(cols),
             pixel_width: f32::from(self.look.cell.width).round() as u16,
             pixel_height: f32::from(self.look.cell.height) as u16,
         }

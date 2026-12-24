@@ -83,7 +83,7 @@ const ofFirst = {
 };
 const stops = {
   $stopSendingDataEvents: '$startSendingDataEvents', $stopSendingCommandEvents: '$startSendingCommandEvents',
-  $stopLinkProvider: '$startLinkProvider', $unsubscribeFromDiffs: '$subscribeToDiffs',
+  $stopLinkProvider: '$startLinkProvider', $stopHearingShells: '$startHearingShells', $unsubscribeFromDiffs: '$subscribeToDiffs',
 };
 
 /** Whether the workbench must hear a call. One host may not turn off what another still needs. */

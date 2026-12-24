@@ -1,55 +1,16 @@
-import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+// What the scripts of the shell integration report: folders, commands, and how
+// they ended. The workbench loads the scripts, also in the shells that someone
+// opens, and passes on what they write.
+import { release } from 'node:os';
+import { isAbsolute } from 'node:path';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { stripVTControlCharacters } from 'node:util';
 import { TerminalShellExecutionCommandLineConfidence as Confidence } from 'vs/workbench/api/common/extHostTypes.js';
-import bash from 'vs/workbench/contrib/terminal/common/scripts/shellIntegration-bash.sh';
-import zshenv from 'vs/workbench/contrib/terminal/common/scripts/shellIntegration-env.zsh';
-import zprofile from 'vs/workbench/contrib/terminal/common/scripts/shellIntegration-profile.zsh';
-import zshrc from 'vs/workbench/contrib/terminal/common/scripts/shellIntegration-rc.zsh';
-import zlogin from 'vs/workbench/contrib/terminal/common/scripts/shellIntegration-login.zsh';
 
-// Inject the pinned Code - OSS startup scripts only into interactive system
-// shells. Never change arbitrary executables, -c scripts or strict environments.
-export function shellIntegration(term, config, env, api, input, fixes, listeners) {
-  if (term.custom || config.strictEnv || process.platform === 'win32') return;
-  const shell = config.shellPath || process.env.SHELL;
-  if (!/^\/(?:usr\/)?bin\/(?:bash|zsh)$/.test(shell)) return;
-  const flags = config.shellArgs ?? [];
-  if (!Array.isArray(flags) || flags.some(flag => !['-i', '-l', '-il', '-li', '--login'].includes(flag))) return;
-  const login = flags.some(flag => flag.includes('l'));
-  const dir = mkdtempSync(join(tmpdir(), 'code-gpui-shell-'));
-  const dispose = () => rmSync(dir, { recursive: true, force: true });
-  try {
-    const nonce = randomUUID();
-    const vars = {
-      VSCODE_INJECTION: '1', VSCODE_NONCE: nonce, VSCODE_STABLE: '1',
-      VSCODE_SHELL_INTEGRATION: null, VSCODE_SHELL_ENV_REPORTING: null,
-      VSCODE_ENV_REPLACE: null, VSCODE_ENV_PREPEND: null, VSCODE_ENV_APPEND: null,
-      VSCODE_SHELL_LOGIN: login ? '1' : null,
-    };
-    const args = ['-i'];
-    if (shell.endsWith('/bash')) {
-      const file = join(dir, 'bashrc');
-      writeFileSync(file, bash, { mode: 0o600 });
-      args.unshift('--init-file', file);
-    } else {
-      for (const [name, script] of Object.entries({ zshenv, zprofile, zshrc, zlogin })) {
-        writeFileSync(join(dir, '.' + name), script, { mode: 0o600 });
-      }
-      if (login) args.unshift('-l');
-      vars.USER_ZDOTDIR = env.ZDOTDIR || process.env.ZDOTDIR || env.HOME || homedir();
-      vars.ZDOTDIR = dir;
-    }
-    return { launch: { shell, args, env: vars }, ...monitor(term, nonce, api, input, dispose, fixes, listeners) };
-  } catch (error) {
-    dispose();
-    throw error;
-  }
-}
+// The console of Windows 10 can tear long reports, so PowerShell doesn't sign
+// them there.
+const torn = process.platform === 'win32' && Number(release().split('.')[2]) < 22000;
 
 const prefix = '\x1b]633;';
 // On macOS Bash 3.2, printf %02x sign-extends non-ASCII bytes.
@@ -85,16 +46,19 @@ function scanner(osc, output) {
       output(pending.slice(0, start));
       pending = pending.slice(start);
       const end = pending.slice(prefix.length).search(/[\x07\x1b]/);
-      if (end < 0) {
+      const last = end + prefix.length;
+      // A frame can also end with an escape and a backslash.
+      if (end < 0 || data && pending.length === last + 1 && pending[last] === '\x1b') {
         if (pending.length > 65536) { discarding = true; pending = ''; }
         return;
       }
-      if (pending[end + prefix.length] !== '\x07') {
-        pending = pending.slice(end + prefix.length);
+      const long = pending.startsWith('\x1b\\', last);
+      if (pending[last] !== '\x07' && !long) {
+        pending = pending.slice(last);
         continue;
       }
-      if (end + prefix.length <= 65536) osc(pending.slice(prefix.length, end + prefix.length));
-      pending = pending.slice(end + prefix.length + 1);
+      if (last <= 65536) osc(pending.slice(prefix.length, last));
+      pending = pending.slice(last + (long ? 2 : 1));
     }
   };
 }
@@ -108,31 +72,50 @@ function plainOutput(text) {
     .split('\n').map(line => line.split('\r').at(-1).trimEnd()).join('\n') || undefined;
 }
 
-function monitor(term, nonce, api, input, dispose, fixes, listeners) {
+/**
+ * Follows the reports in what a shell writes. The scripts sign theirs with a
+ * secret, so that a program in the terminal can't write any in their name. A
+ * shell without the scripts can still load some by itself. Its reports count
+ * too, but nothing in them is trusted.
+ */
+export function shellReports(term, { api, run, known, settle, fixes, listeners }) {
   const { id } = term;
   const queue = [];
+  const events = [];
   let data = '';
-  let cwd, requested, running, command, status, closed = false;
+  let secret, shell;
+  let found, cwd, requested, running, command, ended, closed;
+
   function next() {
-    if (!closed && cwd && !running && requested == null && queue.length) {
-      requested = queue.shift();
-      input(term, requested.replace(/\r?\n/g, '\r') + '\r');
-    }
+    if (closed || !found || running || requested != null || !queue.length) return;
+    requested = queue.shift();
+    run(requested);
   }
+
+  function recognize() {
+    if (found) return;
+    found = true;
+    events.push(['$shellIntegrationChange', true]);
+    if (!cwd) events.push(['$cwdChange', undefined]);
+    known();
+  }
+
   function end(code) {
+    ended = undefined;
     if (!running) return;
     const { line, trusted, capture } = running;
     if (!closed) fixes.finished(term, code, capture);
     events.push(['$shellExecutionEnd', line, Confidence.High, trusted, code]);
     // A command that exits the shell only triggers the normal shell execution
-    // end event. The proposed event requires the signed next prompt.
+    // end event. The proposed event requires the next prompt.
     if (!closed && listeners.command) {
       events.push([listeners.command, { commandLine: line, cwd: running.cwd,
         exitCode: code, output: plainOutput(running.output) }]);
     }
     running = undefined;
+    settle();
   }
-  const events = [];
+
   async function flush() {
     const batch = events.splice(0);
     if (data) {
@@ -151,62 +134,78 @@ function monitor(term, nonce, api, input, dispose, fixes, listeners) {
       if (method === '$shellExecutionEnd') await immediate();
     }
   }
+
   function output(text) {
     if (!text) return;
     if (listeners.data) data += text;
-    status = command = undefined;
-    if (running) {
-      running.capture?.write(text);
-      if (running.output !== undefined) {
-        running.output = running.output.length + text.length <= maxOutput ? running.output + text : undefined;
-      }
-      events.push(['$shellExecutionData', text]);
+    if (!running) return;
+    running.capture?.write(text);
+    if (running.output !== undefined) {
+      running.output = running.output.length + text.length <= maxOutput ? running.output + text : undefined;
     }
+    events.push(['$shellExecutionData', text]);
   }
-  const scan = scanner(value => {
-    // Only accept the E+C and D+Cwd pairs emitted by this shell. OSC strings
-    // from process output cannot request execution or select another terminal.
-    const signed = value.endsWith(';' + nonce);
+
+  const scan = scanner(whole => {
+    const signed = !!secret && whole.endsWith(';' + secret);
+    const value = signed ? whole.slice(0, -secret.length - 1) : whole;
     // The raw listener gets VT sequences, never the shell's authentication
     // token. Reassemble split OSC frames before removing the signature.
-    if (listeners.data) data += prefix + (signed ? value.slice(0, -nonce.length - 1) : value) + '\x07';
-    if (signed && value.startsWith('P;Cwd=')) {
-      const path = decode(value.slice(6, -nonce.length - 1));
+    if (listeners.data) data += prefix + value + '\x07';
+    // The marks of prompts have no signature. Alone they decide nothing in a
+    // shell that signs the rest.
+    const loose = !secret || torn && shell === 'pwsh';
+    const counts = signed || loose;
+    if (counts && value.startsWith('P;Cwd=')) {
+      const path = decode(value.slice(6));
       if (!isAbsolute(path)) return;
-      if (!cwd) events.push(['$shellIntegrationChange', true]);
-      if (cwd !== path) events.push(['$cwdChange', path]);
+      const moved = cwd !== path;
       cwd = path;
-      end(status);
-      status = command = undefined;
-    } else if (signed && value.startsWith('E;')) {
-      command = decode(value.slice(2, -nonce.length - 1));
-    } else if (value === 'C' && command && cwd && !running) {
-      const line = command;
-      const trusted = requested === line;
-      requested = command = undefined;
+      recognize();
+      if (moved) events.push(['$cwdChange', path]);
+      end(ended?.code);
+    } else if (counts && value.startsWith('E;')) {
+      command = { line: decode(value.slice(2).split(';')[0]), trusted: signed };
+    } else if (value === 'C' && command?.line && !running) {
+      const { line, trusted } = command;
+      requested = command = ended = undefined;
+      recognize();
       fixes.clear(term);
       running = { line, trusted, cwd, output: listeners.command ? '' : undefined, capture: fixes.capture?.(line) };
+      settle();
       events.push(['$shellExecutionStart', true, line, Confidence.High, trusted, cwd]);
-    } else if (/^D;\d{1,3}$/.test(value) && running) {
-      // A D marker alone is unauthenticated. Wait for the signed cwd update.
-      status = Number(value.slice(2));
-    } else {
-      command = status = undefined;
+    } else if (/^D(?:;-?\d{1,10})?$/.test(value) && running) {
+      // It is only a claim until the shell signs the folder of its next prompt.
+      ended = { code: value.length > 1 ? Number(value.slice(2)) : undefined };
+      if (loose) end(ended.code);
+    } else if (value === 'A' && loose) {
+      recognize();
+    } else if (value === 'B' && ended && shell === 'pwsh') {
+      // PowerShell can be in places that are no folders, such as the registry.
+      end(ended.code);
     }
   }, output);
 
   return {
-    atPrompt: () => !closed && !!cwd && !running,
+    /** The shell runs. Without a secret it has no scripts. */
+    begin(name, own) { [shell, secret] = [name, own]; },
+    known: () => !closed && !!found,
+    atPrompt: () => !closed && !!found && !running,
     folder: () => cwd,
+    // Fixes look at the output of some commands.
+    needsOutput: () => !!running?.capture,
+    /** The shell starts again, so a command that still ran will not end. */
+    drop() { closed = true; },
     discardCommandOutput() {
       if (running) running.output = undefined;
     },
     inputChanged() {
       if (running) running.capture = undefined;
       fixes.clear(term);
+      settle();
     },
     execute(line) {
-      if (closed || !cwd || typeof line !== 'string') return;
+      if (closed || !found || typeof line !== 'string') return;
       queue.push(line);
       next();
     },
@@ -220,12 +219,10 @@ function monitor(term, nonce, api, input, dispose, fixes, listeners) {
       if (closed) return;
       closed = true;
       fixes.clear(term);
-      try {
-        scan();
-        end(code);
-        await flush();
-        if (cwd) await api.$closeTerminal(id);
-      } finally { dispose(); }
+      scan();
+      end(code);
+      await flush();
+      if (found) await api.$closeTerminal(id);
     },
   };
 }

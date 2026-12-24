@@ -106,21 +106,34 @@ fn name(command: &mut CommandBuilder) -> Option<()> {
     })
 }
 
-/// Load the script of the shell, if there is one.
-pub(super) fn integrate(mut command: CommandBuilder, dir: Option<&Path>) -> CommandBuilder {
+/// What only the script of a shell knows, so that a program in the terminal
+/// can't write reports in its name.
+pub(super) fn secret() -> Option<String> {
+    let bytes = ring::rand::generate::<[u8; 16]>(&ring::rand::SystemRandom::new()).ok()?;
+    let bytes = bytes.expose().into_iter();
+    Some(bytes.map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Load the script of the shell, if there is one. The script puts the secret
+/// behind its reports. True if it is loaded.
+pub(super) fn integrate(
+    mut command: CommandBuilder,
+    dir: Option<&Path>,
+    secret: Option<&str>,
+) -> (CommandBuilder, bool) {
     let Some(dir) = dir.and_then(Path::to_str) else {
-        return command;
+        return (command, false);
     };
     #[cfg(unix)]
     if name(&mut command).is_none() {
-        return command;
+        return (command, false);
     }
     let shell = Shell::of(&command);
     let args = command.get_argv().iter().skip(1);
     let args: Option<Vec<_>> = args.map(|arg| arg.to_str().map(str::to_owned)).collect();
     let loaded = args.and_then(|args| load(shell, &args, dir, cfg!(windows)));
     let Some((args, env)) = loaded else {
-        return command;
+        return (command, false);
     };
     if shell == Shell::Zsh {
         let own = command.get_env("ZDOTDIR").map(ToOwned::to_owned);
@@ -133,7 +146,10 @@ pub(super) fn integrate(mut command: CommandBuilder, dir: Option<&Path>) -> Comm
     for (name, value) in env {
         command.env(name, value);
     }
-    command
+    if let Some(secret) = secret {
+        command.env("VSCODE_NONCE", secret);
+    }
+    (command, true)
 }
 
 #[cfg(test)]
@@ -189,12 +205,15 @@ mod tests {
     fn keeps_the_program_and_its_environment() {
         let mut command = CommandBuilder::new("/usr/bin/fish");
         command.env("A", "b");
-        let loaded = integrate(command.clone(), Some(Path::new("/dir")));
+        let (loaded, done) = integrate(command.clone(), Some(Path::new("/dir")), Some("secret"));
+        assert!(done);
         assert_eq!(loaded.get_argv()[0], "/usr/bin/fish");
         assert_eq!(loaded.get_argv().len(), 3);
         assert_eq!(loaded.get_env("A").unwrap(), "b");
         assert_eq!(loaded.get_env("VSCODE_INJECTION").unwrap(), "1");
-        let same = integrate(command, None);
+        assert_eq!(loaded.get_env("VSCODE_NONCE").unwrap(), "secret");
+        let (same, done) = integrate(command, None, Some("secret"));
+        assert!(!done && same.get_env("VSCODE_NONCE").is_none());
         assert_eq!(same.get_argv().len(), 1);
     }
 }

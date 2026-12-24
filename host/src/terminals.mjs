@@ -1,13 +1,14 @@
 import { completeCustomTerminal, createTaskTerminals } from './tasks/terminals.mjs';
 import { targetColumn } from './tabs.mjs';
-import { TerminalExitReason as Reason, TerminalLocation } from 'vs/platform/terminal/common/terminal.js';
-import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
+import { ProcessPropertyType, TerminalExitReason as Reason, TerminalLocation } from 'vs/platform/terminal/common/terminal.js';
+import { randomUUID } from 'node:crypto';
 import { basename, resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { createTerminalCompletions } from './terminal-completions.mjs';
 import { createTerminalEnvironment } from './terminal-environment.mjs';
 import { createTerminalFixes } from './terminal-fixes.mjs';
-import { shellIntegration } from './terminal-shell.mjs';
+import { shellReports } from './terminal-shell.mjs';
+import { iconPicture } from './item-icons.mjs';
 import { filePath } from './documents.mjs';
 import { containingFolder, firstFolder, namedFolder } from './workspace.mjs';
 
@@ -31,10 +32,12 @@ function workingDirectory(workspace, config, activeFile) {
 
 // Code - OSS allocates a temporary UUID before its terminal-open notification.
 // Accept both IDs so immediate calls to show(), sendText() and dispose() work.
-export function createTerminals({ menus, configuration, ext, send, dispatch, workspace, activeFile, report, activate, request, extensions, taskTerminals, execute, log }) {
+export function createTerminals({ menus, configuration, ext, send, dispatch, workspace, activeFile, report, activate, request, extensions, taskTerminals, execute, log, storage }) {
   const api = ext.ExtHostTerminalService;
+  const integration = ext.ExtHostTerminalShellIntegration;
   const entries = new Map();
-  const collections = new Map();
+  // The shells that someone opened, by the numbers of the workbench.
+  const shells = new Map();
   const profileProviders = new Map();
   const profiles = [];
   for (const { contributes, identifier } of extensions) {
@@ -46,16 +49,17 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       }
     }
   }
-  const environment = createTerminalEnvironment({ collections, workspace, extensions, send });
+  const environment = createTerminalEnvironment({ api, workspace, extensions, storage, log, send });
   let sequence = 0;
   let active;
   let linkProvider = false;
   const listeners = {};
-  const emit = (term, op, data = {}) => send({ type: 'terminal', event: { id: term.id, op, ...data } });
+  const emit = (term, op, data = {}) => send({ type: 'terminal', event:
+    { id: term.user ?? term.id, ...term.user !== undefined && { own: true }, op, ...data } });
 
   const own = (id, op, data) => send({ type: 'terminal', event: { id, own: true, op, ...data } });
   const completions = createTerminalCompletions({ api, emit, own, entries, activate, configuration, log,
-    active: term => active === term && !term.closed });
+    active: term => active === term && !term.closed, real: id => shells.get(id) });
   const fixes = createTerminalFixes({ api, extensions, activate, execute, request, dispatch, emit, log,
     active: term => active === term && !term.closed });
 
@@ -66,17 +70,74 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     return term;
   }
 
+  // The workbench always tells of the commands in a shell, but of the output
+  // only while an extension can read it. Tasks need theirs anyway.
+  function tune(term) {
+    const { reports } = term;
+    if (!reports || !term.opened || term.closed) return;
+    const known = reports.known();
+    const enabled = !!listeners.data || known && !!(listeners.command || listeners.starts || term.asked || reports.needsOutput());
+    const inputs = known && !!fixes.capture;
+    if (enabled === !!term.output && inputs === !!term.inputs) return;
+    Object.assign(term, { output: enabled, inputs });
+    emit(term, 'dataEvents', { enabled, inputs: inputs || undefined });
+  }
+
+  function tuneAll() {
+    for (const [id, term] of entries) if (id === term.id) tune(term);
+  }
+
   // Code - OSS checks the proposed APIs and subscribes on the first listener.
-  // Never request data from private workbench terminals or retain a backlog.
   function setDataEvents(enabled) {
     if (!!listeners.data === enabled) return;
     listeners.data = enabled ? (id, text) => api.$acceptTerminalProcessData(id, text) : undefined;
-    for (const [id, term] of entries) {
-      if (id !== term.id || term.custom || term.finished) continue;
-      term.decoder = undefined;
-      // Tasks and integrated shells already require the native output stream.
-      if (term.opened && !term.task && !term.integration) emit(term, 'dataEvents', { enabled });
+    for (const term of entries.values()) term.decoder = undefined;
+    tuneAll();
+  }
+
+  function follow(term, shell, secret) {
+    term.shell = shell || undefined;
+    if (term.shell) {
+      api.$acceptTerminalShellType(term.id, term.shell);
+      dispatch(activate('onTerminal:' + term.shell));
     }
+    term.reports.begin(term.shell, secret);
+  }
+
+  function reportsOf(term) {
+    return shellReports(term, { api: integration, fixes, listeners, settle: () => tune(term),
+      run(text) {
+        term.asked = true;
+        tune(term);
+        input(term, text, { run: true });
+      },
+      known() {
+        dispatch(completions.wake(term.shell));
+        completions.known(term);
+        tune(term);
+      },
+    });
+  }
+
+  /** A shell that someone opened, or that runs again. */
+  async function adopt({ id: user, name, path, args, cwd, shell, pid, secret, rows, columns }) {
+    let term = shells.get(user);
+    if (!term) {
+      term = allocate(undefined, name, false, false);
+      Object.assign(term, { user, opened: true });
+      shells.set(user, term);
+      dispatch(activate('onTerminal:*'));
+      // What the environment of its profile sets can be private.
+      api.$acceptTerminalOpened(term.id, undefined, name, { name: undefined, executable: path ?? undefined, args, cwd: cwd ?? undefined });
+      if (linkProvider) emit(term, 'linkProvider', { enabled: true });
+    } else if (term.pid === pid) return;
+    Object.assign(term, { pid, path, asked: false });
+    term.reports?.drop();
+    term.reports = reportsOf(term);
+    follow(term, shell, secret ?? undefined);
+    tune(term);
+    await api.$acceptTerminalProcessId(term.id, pid ?? undefined);
+    if (columns) await api.$acceptTerminalDimensions(term.id, columns, rows);
   }
 
   function finishData(term) {
@@ -109,13 +170,15 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     term.onClose?.();
     entries.delete(term.id);
     entries.delete(term.alias);
+    shells.delete(term.user);
     try {
       await finishData(term);
-      await term.integration?.close(code);
+      await term.reports?.close(code);
       if (active === term) await select(undefined);
       if (term.custom && !term.finished && !term.completing && reason !== Reason.Process) await api.$acceptProcessShutdown(term.id, true);
     } catch (error) { report(error); }
-    if (!term.task || term.desktopTask && term.opened) emit(term, 'close');
+    // The workbench has already closed a shell that ended or that someone closed.
+    if (term.user === undefined ? !term.task || term.desktopTask && term.opened : reason === Reason.Extension) emit(term, 'close');
     try { await api.$acceptTerminalClosed(term.id, code, reason); }
     finally { await term.finish?.(code, reason !== Reason.Process); }
   }
@@ -130,12 +193,12 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     for (const text of term.pending.splice(0)) await api.$acceptProcessInput(term.id, text);
   }
 
-  function input(term, text) {
+  function input(term, text, more) {
     if (!term || term.closed || term.finished) return;
     fixes.clear(term);
     completions.cancel(term);
     if (term.desktopTask && !term.opened) term.pending.push(text);
-    else if (!term.custom) emit(term, 'input', { text });
+    else if (!term.custom) emit(term, 'input', { text, ...more });
     else if (term.started) return api.$acceptProcessInput(term.id, text);
     else term.pending.push(text);
   }
@@ -169,10 +232,10 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     // Inherit only the values affected by a collection. Never mutate the host
     // environment or send its unrelated variables over the workbench pipe.
     let ready;
-    if (!custom && !config.strictEnv && collections.size) {
+    if (!custom && !config.strictEnv && environment.collections.size) {
       const folder = containingFolder(workspace.folders, cwd);
       const scope = folder && { workspaceFolder: folder };
-      const merged = new MergedEnvironmentVariableCollection(collections);
+      const merged = environment.merged();
       const inherited = Object.create(null);
       for (const key of merged.getVariableMap(scope).keys()) {
         inherited[key] = Object.hasOwn(env, key) ? env[key] : process.env[key];
@@ -189,23 +252,26 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       await term.preparing;
       term.preparing = undefined;
     }
-    const parentId = parent?.opened && !parent.closed && !config.hideFromUser ? parent.id : undefined;
-    try {
-      term.integration = shellIntegration(term, config, env, ext.ExtHostTerminalShellIntegration, input, fixes, listeners);
-    } catch (error) {
-      send({ type: 'message', level: 'warn', text: 'Terminal shell integration unavailable: ' + error.message });
+    const beside = parent?.opened && !parent.closed ? parent : undefined;
+    if (!custom) {
+      term.reports = reportsOf(term);
+      term.secret = config.shellIntegrationNonce || randomUUID();
+      term.output = !!listeners.data;
     }
     term.opened = true;
     const { defaults, userLocal, workspace: own } = configuration;
     const place = defaults.merge(userLocal, own).getValue('terminal.integrated.defaultLocation');
     const usual = place === 'editor' ? TerminalLocation.Editor : undefined;
     const location = config.location?.gpuiProfile ? usual : config.location ?? usual;
-    const editor = !config.hideFromUser && (location === TerminalLocation.Editor || Number.isSafeInteger(location?.viewColumn))
+    const hidden = config.hideFromUser || undefined;
+    if (!hidden) dispatch(activate('onTerminal:*'));
+    const editor = (location === TerminalLocation.Editor || Number.isSafeInteger(location?.viewColumn))
       ? { column: targetColumn(location?.viewColumn), preserveFocus: !!location?.preserveFocus }
       : undefined;
-    emit(term, 'open', { name, unnamed: config.name ? undefined : true, icon: config.icon?.id, color: config.color ?? config.icon?.color?.id, parentId, editor, integration: term.integration?.launch, quickFixes: !!(term.integration && fixes.capture), custom: term.custom, cwd, shell: config.shellPath, linkProvider,
-      completions: completions.options(term),
-      dataEvents: !term.custom && !term.integration && listeners.data ? true : undefined,
+    emit(term, 'open', { name, unnamed: config.name ? undefined : true, icon: config.icon?.id, picture: iconPicture(config.icon)?.picture,
+      color: config.color ?? config.icon?.color?.id, parentId: beside?.user ?? beside?.id, parentOwn: beside?.user === undefined ? undefined : true,
+      hidden, editor, secret: term.secret, custom: term.custom, cwd, shell: config.shellPath, linkProvider,
+      completions: completions.options(term), dataEvents: term.output || undefined,
       args: Array.isArray(config.shellArgs) ? config.shellArgs : config.shellArgs ? [config.shellArgs] : [],
       env, strict: !!config.strictEnv, message: config.initialText });
     await api.$acceptTerminalOpened(term.id, alias, name, { name });
@@ -229,7 +295,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
   }
 
   async function provideLinks(term, { session, line }) {
-    if (!linkProvider || typeof line !== 'string' || line.length > 4096) return;
+    if (!linkProvider || typeof line !== 'string') return;
     // Code - OSS keeps only the most recently queried line for each terminal.
     const query = term.links = { session, ids: new Set() };
     const raw = await api.$provideLinks(term.id, line);
@@ -239,8 +305,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       if (!Number.isSafeInteger(startIndex) || !Number.isSafeInteger(length)
         || startIndex < 0 || length <= 0 || startIndex + length > line.length) continue;
       query.ids.add(id);
-      links.push({ id, startIndex, length, label: typeof label === 'string' ? label.slice(0, 512) : undefined });
-      if (links.length >= 128) break;
+      links.push({ id, startIndex, length, label: typeof label === 'string' ? label : undefined });
     }
     emit(term, 'links', { session, links });
   }
@@ -263,13 +328,25 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     desktopTask: taskTerminals && createTaskTerminals({ allocate, api, close, emit, start, input, reason: Reason }),
     refreshCompletions: completions.refresh,
     refreshEnvironment: environment.refresh,
+    /** What extensions said about the environment the last time. */
+    start: environment.start,
     quickFixes: () => fixes.showActive(active),
     async shutdown() {
       completions.cancel(active);
-      await Promise.allSettled([...new Set(entries.values())].map(term => term.integration?.close()));
+      environment.store();
+      await Promise.allSettled([...new Set(entries.values())].map(term => term.reports?.close()));
     },
     shellService: {
-      $executeCommand(id, line) { entries.get(id)?.integration?.execute(line); },
+      // An extension can read the output of every command that it hears of, so it
+      // has to come from the start of the first one.
+      $startHearingShells() { listeners.starts = true; tuneAll(); },
+      $stopHearingShells() { listeners.starts = false; tuneAll(); },
+      $executeCommand(id, line) {
+        const term = entries.get(id);
+        if (!term) return;
+        void api.$acceptTerminalInteraction(term.id);
+        term.reports?.execute(line);
+      },
     },
     find(command) {
       // Only request the native widget. No query or screen contents cross the bridge.
@@ -313,10 +390,11 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       await api.$createContributedProfileTerminal(profile.id, { location });
     },
     async handle(event) {
-      const { op, id, text, columns, rows } = event;
-      const term = entries.get(id);
+      const { op, text, columns, rows } = event;
+      const term = event.own ? shells.get(event.id) : entries.get(event.id);
+      const id = term?.id;
+      if (op === 'shellOpened') return adopt(event);
       if (op === 'select') return select(term);
-      // Shells of the workbench only have suggestions in common with the rest.
       if (op === 'shellReady') return void dispatch(completions.shellReady(event));
       if (op === 'completeShell') return void dispatch(completions.completeShell(event));
       if (op === 'cancelShell') return completions.cancelShell(event);
@@ -330,7 +408,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       }
       if (op === 'shellOutput') {
         if (term.finished || term.custom || typeof event.data !== 'string') return;
-        if (term.integration) return term.integration.write(Buffer.from(event.data, 'base64'));
+        if (term.reports) return term.reports.write(Buffer.from(event.data, 'base64'));
         term.output?.(event.data);
         if (!listeners.data) return;
         const decoder = term.decoder ??= new StringDecoder();
@@ -340,7 +418,13 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       }
       if (op === 'shellInput') {
         completions.cancel(term);
-        return term.integration?.inputChanged();
+        term.reports?.inputChanged();
+        return api.$acceptTerminalInteraction(id);
+      }
+      if (op === 'selection') return api.$acceptTerminalSelection(id, text ?? undefined);
+      if (op === 'title') {
+        term.name = event.title;
+        return api.$acceptTerminalTitleChange(id, event.title);
       }
       if (op === 'complete') {
         dispatch(completions.complete(term, event));
@@ -360,12 +444,16 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
         dispatch(api.$activateLink(id, event.link));
         return;
       }
-      if (op === 'close') return close(term, Reason.User);
-      if (op === 'exit') return close(term, Reason.Process, event.code);
+      if (op === 'close') return close(term, ...term.ended ?? [Reason.User]);
+      if (op === 'exit') {
+        const how = [Reason.Process, event.code ?? undefined];
+        // The workbench closes its own shells, or keeps one that failed.
+        if (term.user !== undefined) term.ended = how;
+        else return close(term, ...how);
+        return;
+      }
       if (op === 'pid') {
-        term.shell = event.shell || undefined;
-        if (term.shell) api.$acceptTerminalShellType(id, term.shell);
-        if (term.shell && term.integration) dispatch(completions.wake(term.shell));
+        if (term.reports) follow(term, event.shell, event.integrated ? term.secret : undefined);
         return api.$acceptTerminalProcessId(id, event.pid);
       }
       if (op === 'input') {
@@ -373,9 +461,11 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
         return input(term, text);
       }
       if (op === 'resize') {
-        term.dimensions = { columns, rows };
+        // A pseudoterminal hears how much room there is, also if it wants less.
+        const { room = { columns, rows } } = event;
+        term.dimensions = room;
         await api.$acceptTerminalDimensions(id, columns, rows);
-        if (term.started) await api.$acceptProcessResize(id, columns, rows);
+        if (term.started) await api.$acceptProcessResize(id, room.columns, room.rows);
       }
     },
     service: {
@@ -386,23 +476,28 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
       $stopSendingDataEvents() { setDataEvents(false); },
       $startSendingCommandEvents() {
         listeners.command ??= (id, command) => api.$acceptDidExecuteCommand(id, command);
+        tuneAll();
       },
       $stopSendingCommandEvents() {
         listeners.command = undefined;
-        for (const [id, term] of entries) if (id === term.id) term.integration?.discardCommandOutput();
+        for (const [id, term] of entries) if (id === term.id) term.reports?.discardCommandOutput();
+        tuneAll();
       },
       $startLinkProvider() { setLinkProvider(true); },
       $stopLinkProvider() { setLinkProvider(false); },
       $registerProfileProvider(id, owner) { profileProviders.set(id, { owner }); },
       $unregisterProfileProvider(id) { profileProviders.set(id, null); },
-      $setEnvironmentVariableCollection(id, _persistent, entries, descriptions) {
-        if (entries?.length) collections.set(id, { map: new Map(entries), descriptionMap: new Map(descriptions) });
-        else collections.delete(id);
-        environment.refresh();
-      },
+      $setEnvironmentVariableCollection: environment.set,
       $createTerminal: open,
       $dispose: async id => close(await lookup(id), Reason.Extension),
-      $sendText: async (id, text, execute) => input(await lookup(id), text + (execute ? '\r' : '')),
+      async $sendText(id, text, execute) {
+        const term = await lookup(id);
+        if (!term) return;
+        text = text.replace(/\r?\n/g, '\r');
+        if (execute && !text.endsWith('\r')) text += '\r';
+        await input(term, text);
+        return api.$acceptTerminalInteraction(term.id);
+      },
       async $show(id, preserveFocus) {
         const term = await lookup(id);
         if (term?.desktopTask && !term.opened) {
@@ -430,6 +525,9 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
           term.name = property.value;
           if (!term.task || term.desktopTask) emit(term, 'title', { name: term.name });
           return api.$acceptTerminalTitleChange(id, term.name);
+        }
+        if (property.type === ProcessPropertyType.OverrideDimensions && (!term.task || term.desktopTask)) {
+          emit(term, 'size', { rows: property.value?.rows, columns: property.value?.cols });
         }
       },
       $sendProcessExit(id, code) {

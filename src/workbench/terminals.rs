@@ -1,5 +1,5 @@
 //! Private shells survive a host restart. Extension and debug terminals
-//! stop with the host. Only extension-owned terminals expose data or input.
+//! stop with the host. What extensions hear of all of them is in `told`.
 use super::*;
 use crate::{
     host::terminals::{Action, TerminalEvent},
@@ -28,6 +28,7 @@ pub(super) mod skip;
 mod start;
 mod suggest;
 mod symbols;
+mod told;
 mod tools;
 
 mod variables;
@@ -58,6 +59,15 @@ struct Pane {
     /// Shown as long as this runs.
     bell: Option<gpui::Task<()>>,
     added: environment::Added,
+    told: told::Told,
+    /// The extension did not show it yet.
+    hidden: Option<Place>,
+}
+
+/// Where a terminal of an extension opens.
+struct Place {
+    editor: Option<host::Placement>,
+    parent: Option<Id>,
 }
 
 pub(super) struct Terminals {
@@ -76,6 +86,8 @@ pub(super) struct Terminals {
     /// Records a terminal now.
     tape: Option<tools::Tape>,
     sessions: sessions::Sessions,
+    /// The active terminal as extensions know it.
+    front: std::cell::Cell<Option<Id>>,
 }
 
 impl Terminals {
@@ -93,6 +105,7 @@ impl Terminals {
             may_end: false,
             tape: None,
             sessions: Default::default(),
+            front: Default::default(),
         }
     }
 
@@ -141,14 +154,14 @@ impl Workbench {
             && self.terminal_fixes().is_some()
     }
 
-    pub(super) fn terminal_fixes(&self) -> Option<(u64, u64)> {
+    pub(super) fn terminal_fixes(&self) -> Option<(Id, u64)> {
         let id = self.selected_terminal_id()?;
-        Some((id.host()?, self.terminals.panes.get(&id)?.fixes?))
+        Some((id, self.terminals.panes.get(&id)?.fixes?))
     }
 
     fn show_terminal_fixes(&self) {
         if let Some((id, session)) = self.terminal_fixes() {
-            self.send(json!({"type":"terminal","op":"showQuickFixes","id":id,"session":session}));
+            self.tell_terminal(id, "showQuickFixes", json!({ "session": session }));
         }
     }
 
@@ -474,16 +487,6 @@ impl Workbench {
             ))
     }
 
-    pub(super) fn sync_terminal_selection(&self) {
-        if self.terminals.moving_to_panel
-            || !self.terminals.panes.keys().any(|id| id.host().is_some())
-        {
-            return;
-        }
-        let id = self.selected_terminal_id().and_then(Id::host);
-        self.send(json!({"type":"terminal","op":"select","id":id}));
-    }
-
     pub(super) fn close_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.terminals.layout.selected {
             self.kill_terminals(vec![id], window, cx);
@@ -510,6 +513,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<Pane> {
         let pane = self.terminals.panes.remove(&id)?;
+        if matches!(id, Id::Shell(_)) {
+            self.tell_terminal(id, "close", json!({}));
+        }
         if matches!(id, Id::Debug(_)) {
             // A focused editor or an outstanding draw may retain the Entity.
             // Stop the process now rather than waiting for the final reference.
@@ -525,6 +531,7 @@ impl Workbench {
             if let Some(handle) = keep {
                 window.focus(&handle, cx);
             }
+            self.sync_terminal_selection();
             return Some(pane);
         }
         let selected = self.terminals.layout.selected == Some(id);
@@ -549,8 +556,8 @@ impl Workbench {
                     self.focus_editor(window, cx);
                 }
             }
-            self.sync_terminal_selection();
         }
+        self.sync_terminal_selection();
         cx.notify();
         Some(pane)
     }
@@ -577,23 +584,25 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         let TerminalEvent { id, own, action } = event;
-        if own {
-            self.shell_event(id, action, window, cx);
-            return Ok(());
-        }
-        let key = Id::Extension(id);
+        let key = match own {
+            true => Id::Shell(id),
+            false => Id::Extension(id),
+        };
         let pane = self.terminals.panes.get(&key);
         match action {
             Action::Open { mut config } => {
+                self.usual_shell(&mut config, cx);
                 if !config.strict && !config.custom {
                     for (name, value) in self.git_env_of_terminal(window, cx) {
                         config.env.insert(name.to_owned(), Some(value));
                     }
                 }
                 self.localize(&mut config);
+                let scripts = self.shell_scripts();
                 let terminal = match Terminal::open_extension(
                     &self.workspace.root,
                     &config,
+                    scripts.as_deref(),
                     window,
                     cx,
                 ) {
@@ -612,39 +621,34 @@ impl Workbench {
                         term.set_completion_providers(Some(options), cx)
                     });
                 }
-                let track_input = config.quick_fixes;
-                cx.subscribe(&terminal, move |this, terminal, event, cx| {
-                    if this.terminals.panes.get(&key).is_none_or(|p| p.terminal != terminal) { return; }
-                    let message = match event {
-                        FromTerminal::Complete { session, command_line, cursor_index, explicit } => json!({"type":"terminal","op":"complete","id":id,"session":session,"commandLine":command_line,"cursorIndex":cursor_index,"explicit":explicit}),
-                        FromTerminal::CancelCompletion { session } => json!({"type":"terminal","op":"cancelCompletion","id":id,"session":session}),
-                        FromTerminal::Links { session, line } => json!({"type":"terminal","op":"links","id":id,"session":session,"line":line}),
-                        FromTerminal::ActivateLink { session, link } => json!({"type":"terminal","op":"activateLink","id":id,"session":session,"link":link}),
-                        FromTerminal::ShellInput if track_input => {
-                            if let Some(pane) = this.terminals.panes.get_mut(&key) && pane.fixes.take().is_some() {
-                                cx.notify();
-                            }
-                            json!({"type":"terminal","op":"shellInput","id":id})
-                        }
-                        FromTerminal::ShellInput | FromTerminal::Ready => return,
-                        FromTerminal::ShellOutput(data) => json!({"type":"terminal","op":"shellOutput","id":id,"data":BASE64_STANDARD.encode(data)}),
-                        FromTerminal::Input(text) => json!({"type":"terminal","op":"input","id":id,"text":text}),
-                        FromTerminal::Resize { rows, columns } => json!({"type":"terminal","op":"resize","id":id,"rows":rows,"columns":columns}),
-                        FromTerminal::Exit(code) => json!({"type":"terminal","op":"exit","id":id,"code":code}),
-                    };
-                    this.send(message);
-                }).detach();
-                if let Some(pid) = terminal.read(cx).pid() {
-                    self.send(json!({"type":"terminal","op":"pid","id":id,"pid":pid,"shell":terminal.read(cx).shell().name()}));
+                let told = self.tell_events(key, &terminal, cx);
+                let term = terminal.read(cx);
+                if let Some(pid) = term.pid() {
+                    self.send(json!({
+                        "type": "terminal", "op": "pid", "id": id, "pid": pid,
+                        "shell": term.shell().name(), "integrated": term.secret().is_some(),
+                    }));
                 }
                 let folder = shell_folders(&self.workspace.project, Some(&config.cwd))
                     .first()
                     .copied()
                     .unwrap_or(0);
-                let _focus = self.track_terminal_focus(key, &terminal, window, cx);
+                let focus = self.track_terminal_focus(key, &terminal, window, cx);
+                let place = Place {
+                    editor: config.editor,
+                    parent: config.parent_id.map(|id| match config.parent_own {
+                        true => Id::Shell(id),
+                        false => Id::Extension(id),
+                    }),
+                };
+                let (now, later) = match config.hidden {
+                    true => (None, Some(place)),
+                    false => (Some(place), None),
+                };
                 let icon = config.icon.as_deref();
                 let face = label::Face {
                     color: config.color,
+                    picture: (config.picture).map(|both| host::TreeIcon::Picture(both).into()),
                     ..label::Face::new(
                         (!config.unnamed).then_some(config.name),
                         icon.or(config.task.then_some("tools")),
@@ -653,7 +657,7 @@ impl Workbench {
                 self.keep_terminal(
                     key,
                     Pane {
-                        _focus,
+                        _focus: gpui::Subscription::join(focus, told),
                         panel_only: config.task,
                         face,
                         terminal,
@@ -666,21 +670,15 @@ impl Workbench {
                         fixes: None,
                         bell: None,
                         added: Default::default(),
+                        told: Default::default(),
+                        hidden: later,
                     },
                     cx,
                 );
-                let parent = config.parent_id.map(Id::Extension);
-                let parent_editor = parent.and_then(|id| self.editor_index_for_terminal(id));
-                if !config.task && (config.editor.is_some() || parent_editor.is_some()) {
-                    let mut placement = config.editor.unwrap_or_else(|| host::Placement {
-                        column: Some(-2),
-                        ..Default::default()
-                    });
-                    placement.preview = Some(false);
-                    self.open_terminal_editor(key, placement, window, cx);
-                } else {
-                    self.terminals.layout.open(key, parent);
+                if let Some(place) = now {
+                    self.place_terminal(key, place, window, cx);
                 }
+                self.sync_terminal_selection();
             }
             Action::Find { command } => {
                 if self.selected_terminal_id() == Some(key) {
@@ -692,8 +690,7 @@ impl Workbench {
                     terminal.update(cx, |term, cx| term.set_completion_providers(options, cx));
                 }
             }
-            // Only shells of the workbench share them.
-            Action::Triggers { .. } => {}
+            Action::Triggers { characters } => self.share_triggers(characters, cx),
             Action::Completions { session, items } => {
                 if let Some(Pane { terminal, .. }) = pane {
                     terminal.update(cx, |term, cx| {
@@ -713,7 +710,7 @@ impl Workbench {
             Action::QuickFixInput { session, text, run } => {
                 // A newer prompt, terminal input or pane switch can race a
                 // picker reply on the host pipe. Never retarget the action.
-                if self.terminal_fixes() == Some((id, session))
+                if self.terminal_fixes() == Some((key, session))
                     && let Some(input) = quick_fix_input(text, run)
                     && let Some(pane) = self.terminals.panes.get_mut(&key)
                 {
@@ -732,9 +729,15 @@ impl Workbench {
                     terminal.update(cx, |term, cx| term.enable_links(enabled, cx));
                 }
             }
-            Action::DataEvents { enabled } => {
+            Action::DataEvents { enabled, inputs } => {
                 if let Some(Pane { terminal, .. }) = pane {
                     terminal.read(cx).enable_data_events(enabled);
+                }
+                self.follow_inputs(key, inputs);
+            }
+            Action::Size { rows, columns } => {
+                if let Some(Pane { terminal, .. }) = pane {
+                    terminal.update(cx, |term, cx| term.limit_size(rows.zip(columns), cx));
                 }
             }
             Action::Links { session, links } => {
@@ -747,10 +750,21 @@ impl Workbench {
                     terminal.update(cx, |term, cx| term.write_data(&text, cx));
                 }
             }
-            Action::Input { text } => {
+            Action::Input { text, run } => {
                 if let Some(Pane { terminal, .. }) = pane {
-                    terminal.update(cx, |term, cx| term.send_text(text, cx));
+                    terminal.update(cx, |term, cx| match run {
+                        true => term.run_soon(text, cx),
+                        false => term.send_text(text, cx),
+                    });
                 }
+            }
+            Action::Show { .. } if pane.is_some_and(|pane| pane.hidden.is_some()) => {
+                let pane = self.terminals.panes.get_mut(&key);
+                if let Some(place) = pane.and_then(|pane| pane.hidden.take()) {
+                    self.place_terminal(key, place, window, cx);
+                }
+                let event = TerminalEvent { id, own, action };
+                return self.terminal_event(event, window, cx);
             }
             Action::Show { preserve_focus } if self.editor_index_for_terminal(key).is_some() => {
                 self.reveal_terminal_editor(key, preserve_focus, window, cx);
@@ -770,13 +784,15 @@ impl Workbench {
                 };
                 // Another approved task can start while a second plan is
                 // awaiting review. Never let its terminal obscure that plan.
-                if self.tab_open(Bottom::Tasks) && self.tasks.reviewing().is_some() {
-                    self.sync_terminal_selection();
-                } else if preserve_focus && !had_focus {
-                    self.raise_tab(tab);
-                } else {
-                    self.show_bottom(tab, window, cx);
+                let planning = self.tab_open(Bottom::Tasks) && self.tasks.reviewing().is_some();
+                if !planning {
+                    if preserve_focus && !had_focus {
+                        self.raise_tab(tab);
+                    } else {
+                        self.show_bottom(tab, window, cx);
+                    }
                 }
+                self.sync_terminal_selection();
             }
             Action::Hide | Action::HideTasks => {
                 let tasks = matches!(action, Action::HideTasks);
@@ -809,6 +825,30 @@ impl Workbench {
             }
         }
         Ok(())
+    }
+}
+
+impl Workbench {
+    fn place_terminal(
+        &mut self,
+        id: Id,
+        place: Place,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Place { editor, parent } = place;
+        let task = self.terminals.panes[&id].panel_only;
+        let beside = parent.and_then(|id| self.editor_index_for_terminal(id));
+        if task || editor.is_none() && beside.is_none() {
+            self.terminals.layout.open(id, parent);
+            return;
+        }
+        let mut placement = editor.unwrap_or_else(|| host::Placement {
+            column: Some(-2),
+            ..Default::default()
+        });
+        placement.preview = Some(false);
+        self.open_terminal_editor(id, placement, window, cx);
     }
 }
 

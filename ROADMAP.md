@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.587.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.588.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.588** · [Extensions work with your terminals](docs/terminal.md): they see them, run commands in them and hear what they print.
 - [x] **0.587** · [Files from the command line](docs/command-line.md) open in a window that is already there, and a button for new tabs.
 - [x] **0.586** · [Extensions in the order of VS Code](docs/extensions.md), and a number for those that need you.
 - [x] **0.585** · [Conditions and shortcuts of extensions](docs/shortcuts.md) know the whole window.

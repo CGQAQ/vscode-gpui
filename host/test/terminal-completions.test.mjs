@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
@@ -158,18 +159,20 @@ test('disabled terminal providers are omitted', async t => {
   await h.stop();
 });
 
-test('integrated terminals require a signed cwd and reject completion during execution', { skip: process.platform === 'win32' }, async t => {
+test('integrated terminals require a signed cwd and reject completion during execution', async t => {
   const { h, next, send, complete, launchEvent } = await fixture(t, {}, true);
-  const nonce = launchEvent.integration.env.VSCODE_NONCE;
+  const nonce = launchEvent.secret;
+  // Until the shell tells about its prompts nobody can ask.
+  assert.equal(launchEvent.completions, undefined);
+  send('pid', { pid: 5, shell: 'bash', integrated: true });
   const osc = text => '\x1b]633;' + text + '\x07';
   const write = data => send('shellOutput', { data: Buffer.from(data).toString('base64') });
+  write(osc('P;Cwd=' + tmpdir() + ';' + nonce));
+  assert.deepEqual((await next('completionProviders')).options, { triggers: ['-'] });
   complete(1, 'git');
-  assert.deepEqual((await next('completions')).items, []);
-  write(osc('P;Cwd=/tmp;' + nonce));
-  complete(2, 'git');
   assert.equal((await next('completions')).items.length, 2);
   write(osc('E;git;' + nonce) + osc('C'));
-  complete(3, 'git');
+  complete(2, 'git');
   assert.deepEqual((await next('completions')).items, []);
   await h.stop();
 });

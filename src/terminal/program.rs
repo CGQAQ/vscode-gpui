@@ -12,6 +12,7 @@ pub(super) struct Program {
     name: String,
     /// The shell itself.
     path: PathBuf,
+    args: Vec<String>,
     folder: Option<PathBuf>,
     check: Option<gpui::Task<()>>,
     /// There was output since the last look.
@@ -23,7 +24,11 @@ impl Program {
         let usual = if cfg!(windows) { "ComSpec" } else { "SHELL" };
         let program = command.get_argv().first().cloned();
         let program = program.or_else(|| std::env::var_os(usual));
-        Self::named(Path::new(&program.unwrap_or_default()))
+        let args = command.get_argv().iter().skip(1);
+        Self {
+            args: args.map(|arg| arg.to_string_lossy().into()).collect(),
+            ..Self::named(Path::new(&program.unwrap_or_default()))
+        }
     }
 
     pub fn named(program: &Path) -> Self {
@@ -73,6 +78,10 @@ impl Terminal {
     /// The shell that was started. Nothing for the one of the system.
     pub fn path(&self) -> &Path {
         &self.program.path
+    }
+
+    pub fn args(&self) -> &[String] {
+        &self.program.args
     }
 
     pub fn about(&self) -> About {

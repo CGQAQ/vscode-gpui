@@ -1224,9 +1224,7 @@ impl Workbench {
                 colors.link,
             )
             .into_any_element(),
-            Tab::Terminal(page) => self
-                .terminal_icon(page.terminal_id(), 16., colors.text, cx)
-                .into_any_element(),
+            Tab::Terminal(page) => self.terminal_icon(page.terminal_id(), 16., colors.text, cx),
             Tab::Browser(page) => self.browser_icon(page, colors.link),
             Tab::Web(_) | Tab::Custom(_) => tab
                 .pane()

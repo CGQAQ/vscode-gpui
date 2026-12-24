@@ -22,6 +22,8 @@ pub(super) struct Face {
     pub icon: Option<String>,
     /// The name of a color in the theme.
     pub color: Option<String>,
+    /// Shown in place of the icon.
+    pub picture: Option<std::rc::Rc<crate::host::TreeIcon>>,
     pub label: Label,
 }
 
@@ -195,7 +197,11 @@ impl Workbench {
                     page.title = label.title.clone();
                 }
             }
+            let title = (pane.face.label.title != label.title).then(|| label.title.clone());
             pane.face.label = label;
+            if let Some(title) = title {
+                self.tell_terminal(id, "title", json!({ "title": title }));
+            }
             cx.notify();
         }
         renamed
@@ -208,8 +214,13 @@ impl Workbench {
         size: f32,
         color: u32,
         cx: &App,
-    ) -> gpui::Svg {
+    ) -> gpui::AnyElement {
         let face = self.terminals.panes.get(&id).map(|pane| &pane.face);
+        if let Some(picture) = face.and_then(|face| face.picture.as_ref())
+            && let Some(picture) = self.item_picture(picture, false, color, color, cx)
+        {
+            return picture;
+        }
         let setting = |name: &str| self.terminal_setting(name).as_str();
         let icon = face.and_then(|face| face.icon.as_deref());
         let icon = icon.or_else(|| setting("tabs.defaultIcon"));
@@ -224,6 +235,7 @@ impl Workbench {
             size,
             own.unwrap_or(color),
         )
+        .into_any_element()
     }
 }
 

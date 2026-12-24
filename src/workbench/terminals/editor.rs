@@ -306,10 +306,8 @@ impl Workbench {
         if self.terminals.layout.contains(page.id) {
             return;
         }
-        if self.terminals.panes.remove(&page.id).is_some()
-            && let Some(id) = page.id.host()
-        {
-            self.send(json!({"type":"terminal","id":id,"op":"close"}));
+        if self.terminals.panes.remove(&page.id).is_some() {
+            self.tell_terminal(page.id, "close", json!({}));
         }
     }
 

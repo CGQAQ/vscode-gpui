@@ -351,7 +351,7 @@ const tips = richTips({ send, sources: { ...ui.tips, tree: trees.tip } });
 const terminals = createTerminals({
   menus, configuration, taskTerminals: process.env.CODE_GPUI_TASK_TERMINALS === '1', execute, log,
   ext, send, dispatch, workspace: init.workspace, activeFile: docs.activeFile,
-  report, activate, request, extensions: starters,
+  report, activate, request, extensions: starters, storage,
 });
 const inputs = createInputResolver({ request, execute, send });
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: starters,
@@ -959,6 +959,7 @@ await themes.initialize();
 const shell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
 const profile = { profileName: 'Default', path: shell, isDefault: true };
 await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
+terminals.start();
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 lookup.publish();
 // Any text can have colors, even without an extension.

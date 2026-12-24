@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.588.0
+
+Extensions see all terminals of the window, also those that you open yourself, with their name, shell, size and folder.
+
+Extensions hear which commands you run in PowerShell, Bash, Zsh and Fish, where, what they print and their exit code. They can run commands in your shell and wait for their end.
+
+Extensions know the selected text of a terminal and whether somebody typed into it.
+
+A terminal of an extension can have its own picture or icon and color, stand beside another one, start hidden, or have a size of its own.
+
+Extensions can start as soon as you open a terminal, or only for some shells.
+
+The variables that extensions add to shells are there in the first terminal of the next start.
+
+Extensions can find any number of links in a line, also in very long lines.
+
+Keys that a shell knows go to the shell again when an extension has them, too.
+
 ## 0.587.0
 
 Turn on `workbench.editor.newTabButton` for a **+** button after the last tab. It offers an untitled text file, a Markdown document and a page of the browser. What you picked last comes first.

@@ -1291,6 +1291,10 @@ impl Workbench {
         if shortcuts.is_empty() || pending.is_some() || key.key == "tab" {
             return false;
         }
+        // A shell has its say before them.
+        if (self.focused_terminal(window, cx)).is_some_and(|term| term.focus_handle(cx).is_focused(window)) {
+            return false;
+        }
         let written = shifted::written(key, cx);
         let matches = |keys: &[KeybindingKeystroke]| {
             key.should_match(&keys[0])

@@ -1,6 +1,9 @@
 import { EnvironmentVariableMutatorType as Kind } from 'vs/platform/terminal/common/environmentVariable.js';
 import { MergedEnvironmentVariableCollection } from 'vs/platform/terminal/common/environmentVariableCollection.js';
 
+// The place of VS Code for them, which is there for each workspace.
+const place = 'workbench/terminal.integrated.environmentVariableCollectionsV2';
+
 const change = ({ type, variable, value }) => type === Kind.Prepend ? `${variable}=${value}\${env:${variable}}`
   : type === Kind.Append ? `${variable}=\${env:${variable}}${value}` : `${variable}=${value}`;
 
@@ -29,13 +32,27 @@ function contribution(merged, scope, name) {
 
 // The shells of the workbench get the variables of extensions too, but only
 // the workbench starts them. An extension often changes several in a row.
-export function createTerminalEnvironment({ collections, workspace, extensions, send }) {
+export function createTerminalEnvironment({ api, workspace, extensions, storage, log, send }) {
+  const collections = new Map();
   const name = id => extensions.find(({ identifier }) => identifier.value === id)?.displayName || id;
+  const merge = () => new MergedEnvironmentVariableCollection(collections);
   let timer;
   let last;
+  // The shells of the next start have the variables before the extension runs.
+  let stored = '[]';
+  function store() {
+    const all = [...collections].filter(([, { persistent }]) => persistent)
+      .map(([extension, { map, descriptionMap }]) => ({ extension, collection: [...map], description: [...descriptionMap] }));
+    const text = JSON.stringify(all);
+    if (text === stored) return;
+    stored = text;
+    try { storage.$setValue(false, place, all); }
+    catch (error) { log('Could not store the variables for terminals. ' + error.message); }
+  }
   function tell() {
     timer = undefined;
-    const merged = new MergedEnvironmentVariableCollection(collections);
+    store();
+    const merged = merge();
     const scopes = workspace.folders.length ? workspace.folders.map(workspaceFolder => ({ workspaceFolder })) : [undefined];
     const folders = scopes.map(scope => contribution(merged, scope, name));
     const text = JSON.stringify(folders);
@@ -44,11 +61,30 @@ export function createTerminalEnvironment({ collections, workspace, extensions, 
     last = text;
     send({ type: 'terminalEnvironment', folders });
   }
+  function refresh() {
+    clearTimeout(timer);
+    timer = setTimeout(tell, 100);
+    timer.unref();
+  }
   return {
-    refresh() {
-      clearTimeout(timer);
-      timer = setTimeout(tell, 100);
-      timer.unref();
+    collections, merged: merge, refresh, store,
+    set(id, persistent, entries, descriptions) {
+      if (entries?.length) collections.set(id, { persistent, map: new Map(entries), descriptionMap: new Map(descriptions) });
+      else collections.delete(id);
+      refresh();
+    },
+    start() {
+      let all;
+      try { all = JSON.parse(storage.$initializeExtensionStorage(false, place) ?? '[]'); }
+      catch (error) { return log('Could not read the variables for terminals. ' + error.message); }
+      stored = JSON.stringify(all);
+      all = all.filter(({ extension }) => extensions.some(({ identifier }) => identifier.value === extension));
+      for (const { extension, collection, description } of all) {
+        collections.set(extension, { persistent: true, map: new Map(collection), descriptionMap: new Map(description) });
+      }
+      if (!all.length) return;
+      api.$initEnvironmentVariableCollections(all.map(({ extension, collection }) => [extension, collection]));
+      tell();
     },
   };
 }

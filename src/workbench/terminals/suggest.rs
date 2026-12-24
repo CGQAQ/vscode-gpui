@@ -1,14 +1,12 @@
 //! Suggestions in terminals, as far as the workbench is needed: settings, the
-//! commands of the list, and the extensions that suggest something in private
-//! shells. Those learn what is typed at the prompt and the folder, but never
-//! the output.
+//! commands of the list, and the extensions that suggest something in the shells
+//! that someone opened.
 use super::*;
 use crate::{
     host::terminals::CompletionOptions,
     terminal::suggest::{Ask, Dress, Rules},
     workbench::view::cutout,
 };
-use gpui::App;
 
 const SECTION: &str = "terminal.integrated.suggest";
 const HELP: &str = "https://aka.ms/vscode-terminal-intellisense";
@@ -173,17 +171,6 @@ impl Workbench {
         })
     }
 
-    /// A new host does not know the shells that were there before it.
-    pub(in crate::workbench) fn greet_shells(&self, cx: &App) {
-        for (id, pane) in &self.terminals.panes {
-            let term = pane.terminal.read(cx);
-            if matches!(id, Id::Shell(_)) && term.has_prompts() {
-                let shell = term.shell().name();
-                self.send(json!({"type": "terminal", "op": "shellReady", "shell": shell}));
-            }
-        }
-    }
-
     pub(super) fn forget_suggestions(&self, cx: &mut Context<Self>) {
         for (_, pane) in self.shells() {
             (pane.terminal).update(cx, |term, cx| term.set_completion_providers(None, cx));
@@ -195,32 +182,12 @@ impl Workbench {
         panes.filter(|(id, _)| matches!(id, Id::Shell(_)))
     }
 
-    /// Extensions can answer a private shell. They can do nothing else to it.
-    pub(super) fn shell_event(
-        &mut self,
-        id: u64,
-        action: Action,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match action {
-            Action::Triggers { characters } => {
-                let options = characters.map(|triggers| CompletionOptions { triggers });
-                for (_, pane) in self.shells() {
-                    let options = options.clone();
-                    pane.terminal.update(cx, |term, cx| {
-                        term.set_completion_providers(options, cx);
-                    });
-                }
-            }
-            Action::Completions { session, items } => {
-                if let Some(pane) = self.terminals.panes.get(&Id::Shell(id)) {
-                    pane.terminal.update(cx, |term, cx| {
-                        term.receive_completions(session, items, w, cx);
-                    });
-                }
-            }
-            _ => {}
+    /// All shells of the workbench ask extensions after the same characters.
+    pub(super) fn share_triggers(&self, characters: Option<Vec<String>>, cx: &mut Context<Self>) {
+        let options = characters.map(|triggers| CompletionOptions { triggers });
+        for (_, pane) in self.shells() {
+            let options = options.clone();
+            (pane.terminal).update(cx, |term, cx| term.set_completion_providers(options, cx));
         }
     }
 }

@@ -97,6 +97,10 @@ pub(super) async fn exercise(
     draw(cx, "extension-tree-tooltip");
     // The same for the keyboard, with an extension that looks something up.
     hover(cx, 600., 300.);
+    cx.background_executor()
+        .timer(Duration::from_millis(600))
+        .await;
+    draw(cx, "");
     click(cx, x, y - ROW, 1, Modifiers::none());
     wait_for!(|app: &Workbench, _: &App| labels(app).len() == 9);
     run(cx, "list.showHover");

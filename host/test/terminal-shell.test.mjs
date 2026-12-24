@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
@@ -71,14 +71,24 @@ async function fixture(t, enabledApiProposals = []) {
   writeFileSync(join(p.dir, 'index.cjs'), 'exports.activate = ' + activate.toString());
   const h = await launch(t, p, p.dir);
   async function next(op) {
-    const { event } = await h.next('terminal');
-    assert.equal(event.op, op);
-    return event;
+    for (;;) {
+      const { event } = await h.next('terminal');
+      // Extensions can read the output of this shell from now on.
+      if (event.op === 'dataEvents' && op !== event.op) continue;
+      assert.equal(event.op, op);
+      return event;
+    }
   }
   const command = (id, ...args) => h.send({ type: 'command', id: 'integration.' + id, args });
   const open = (name, shellPath, options) => {
     command('open', { name, shellPath, env: { HOME: p.root, ZDOTDIR: p.root }, ...options });
     return next('open');
+  };
+  // The workbench loaded the scripts of the shell, which know the secret.
+  const load = async (name, shell = 'bash', integrated = true) => {
+    const { id, secret } = await open(name, '/bin/' + shell);
+    h.send({ type: 'terminal', id, op: 'pid', pid: 5, shell, integrated });
+    return { id, nonce: secret };
   };
   const write = (id, data) => h.send({ type: 'terminal', id, op: 'shellOutput', data: Buffer.from(data).toString('base64') });
   const listen = async (slot, kind) => {
@@ -90,7 +100,7 @@ async function fixture(t, enabledApiProposals = []) {
     assert.deepEqual(await h.message(), { stopped: slot });
   };
   const poll = () => { command('poll'); return h.message(); };
-  return { ...p, h, next, command, open, write, listen, stop, poll };
+  return { ...p, h, next, command, open, load, write, listen, stop, poll };
 }
 
 test('Terminal data and executed command subscriptions remain gated by their proposals', async t => {
@@ -141,20 +151,25 @@ test('Terminal data follows the first and last listeners across open, new and cu
   await h.stop();
 });
 
-for (const shell of ['/bin/bash', '/bin/zsh']) {
+const scripts = resolve('dist/terminal');
+const windows = process.platform === 'win32';
+const bash = windows ? 'C:\\Program Files\\Git\\usr\\bin\\bash.exe' : '/bin/bash';
+for (const [shell, args, env] of [
+  // Its line editor expects a TTY, but the fixture exchanges bytes over a pipe.
+  [bash, ['--noediting', '--init-file', join(scripts, 'shellIntegration-bash.sh'), '-i'], {}],
+  ['/bin/zsh', ['-i'], { ZDOTDIR: join(scripts, 'zsh') }],
+]) {
   test('Live interactive shell hooks emit commands, output, directory and status in ' + shell,
     { skip: !existsSync(shell) }, async t => {
       const { h, root, open, write, command, next } = await fixture(t);
-      const { id, integration, env } = await open('Live', shell);
+      const { id, secret } = await open('Live', shell);
+      h.send({ type: 'terminal', id, op: 'pid', pid: 5, shell: shell === bash ? 'bash' : 'zsh', integrated: true });
       const target = join(root, 'sub dir');
       mkdirSync(target);
-      const overrides = Object.fromEntries(Object.entries(integration.env).filter(([, value]) => value != null));
-      // Bash's interactive line editor expects a TTY, but the fixture
-      // exchanges bytes over a pipe. Keep the production startup scripts.
-      const args = shell.endsWith('bash') ? ['--noediting', ...integration.args] : integration.args;
-      const child = spawn(integration.shell, args, {
-        cwd: root, env: { PATH: '/usr/bin:/bin', TERM: 'xterm-256color', ...env, ...overrides },
-      });
+      const child = spawn(shell, args, { cwd: root, env: {
+        PATH: windows ? process.env.PATH : '/usr/bin:/bin', TERM: 'xterm-256color', HOME: root, HISTFILE: join(root, 'history'),
+        USER_ZDOTDIR: root, VSCODE_INJECTION: '1', VSCODE_STABLE: '1', VSCODE_NONCE: secret, ...env,
+      } });
       t.after(() => child.kill('SIGKILL'));
       child.stdout.on('data', data => write(id, data));
       child.stderr.resume();
@@ -162,18 +177,16 @@ for (const shell of ['/bin/bash', '/bin/zsh']) {
       const line = "cd 'sub dir'; printf 'hello 🌐'; false";
       command('run', 'Live', line);
       const event = await next('input');
-      assert.equal(event.text, line + '\r');
-      child.stdin.write(event.text.replace(/\r/g, '\n'));
+      assert.deepEqual([event.text, event.run], [line, true]);
+      child.stdin.write(event.text + '\n');
       assert.deepEqual(await h.message(), { started: 'Live', line, cwd: root, requested: true, trusted: true });
       assert.deepEqual(await h.message(), { ended: 'Live', exitCode: 1, output: 'hello 🌐', cwd: target, requested: true });
       command('run', 'Live', 'printf', ['second value']);
-      child.stdin.write((await next('input')).text.replace(/\r/g, '\n'));
+      child.stdin.write((await next('input')).text + '\n');
       assert.equal((await h.message()).cwd, target);
       assert.deepEqual(await h.message(), { ended: 'Live', exitCode: 0, output: 'second value', cwd: target, requested: true });
       h.send({ type: 'terminal', op: 'close', id });
       await next('close');
-      const dir = integration.env.ZDOTDIR ?? dirname(integration.args[1]);
-      assert.equal(existsSync(dir), false);
       await h.stop();
     });
 }
@@ -182,15 +195,13 @@ const osc = text => '\x1b]633;' + text + '\x07';
 const begin = (text, nonce) => osc('E;' + text + ';' + nonce) + osc('C');
 const directory = (path, nonce) => osc('P;Cwd=' + path + ';' + nonce);
 
-test('Terminal command events use the starting directory, plain output and signed prompt boundaries',
-  { skip: process.platform === 'win32' }, async t => {
-    const { h, open, root, write, listen, stop, poll, next } = await fixture(t, proposals);
-    const { id, integration } = await open('Shell', '/bin/bash');
-    const nonce = integration.env.VSCODE_NONCE;
+test('Terminal command events use the starting directory, plain output and signed prompt boundaries', async t => {
+    const { h, load, root, dir: other, write, listen, stop, poll, next } = await fixture(t, proposals);
+    const { id, nonce } = await load('Shell');
     await listen(1, 'command');
     await listen(2, 'data');
-    const before = directory(root, nonce), after = directory('/tmp', nonce);
-    const line = 'printf hello && cd /tmp';
+    const before = directory(root, nonce), after = directory(other, nonce);
+    const line = 'printf hello && cd ..';
     const output = '\x1b[32mhello 🌎\x1b[0m\r\n';
     const start = before + begin(line, nonce);
     write(id, '\x1b]633;E;' + 'a'.repeat(65536));
@@ -207,7 +218,7 @@ test('Terminal command events use the starting directory, plain output and signe
     assert.equal(data.includes(output), true);
     await stop(2);
     write(id, osc('D;7') + after);
-    assert.deepEqual(await h.message(), { ended: 'Shell', exitCode: 7, output, cwd: '/tmp', requested: false });
+    assert.deepEqual(await h.message(), { ended: 'Shell', exitCode: 7, output, cwd: other, requested: false });
     assert.deepEqual(await poll(), [{
       slot: 1, name: 'Shell', same: true, commandLine: line, cwd: root, exitCode: 7, output: 'hello 🌎\n',
     }]);
@@ -217,8 +228,8 @@ test('Terminal command events use the starting directory, plain output and signe
     assert.equal((await h.message()).ended, 'Shell');
     assert.deepEqual(await poll(), []);
     await listen(3, 'command');
-    const fresh = await open('Next', '/bin/bash');
-    const token = fresh.integration.env.VSCODE_NONCE;
+    const fresh = await load('Next');
+    const token = fresh.nonce;
     const cwd = directory(root, token);
     write(fresh.id, cwd + begin('true', token) + osc('D;0') + cwd + begin('exit', token));
     assert.equal((await h.message()).ready, 'Next');
@@ -234,12 +245,11 @@ test('Terminal command events use the starting directory, plain output and signe
     await h.stop();
   });
 
-test('Only authenticated boundaries affect each shell, and only exact API requests are trusted',
-  { skip: process.platform === 'win32' }, async t => {
-    const { h, root, open, write, command, next } = await fixture(t);
-    const one = await open('One', '/bin/bash');
-    const two = await open('Two', '/bin/bash');
-    const nonce = one.integration.env.VSCODE_NONCE;
+test('Only authenticated boundaries affect each shell', async t => {
+    const { h, root, load, write, command, next } = await fixture(t);
+    const one = await load('One');
+    const two = await load('Two');
+    const { nonce } = one;
     write(two.id, directory('/fake', nonce) + begin('echo forged', nonce) + osc('D;0'));
     command('status', 'Two');
     assert.deepEqual(await h.message(), { ready: false });
@@ -247,7 +257,7 @@ test('Only authenticated boundaries affect each shell, and only exact API reques
     for (const byte of Buffer.from(input)) write(one.id, [byte]);
     assert.deepEqual(await h.message(), { ready: 'One', cwd: root });
     assert.deepEqual(await h.message(), {
-      started: 'One', line: 'echo user', trusted: false, cwd: root, requested: false,
+      started: 'One', line: 'echo user', trusted: true, cwd: root, requested: false,
     });
     command('run', 'One', 'echo after');
     write(one.id, osc('D;0') + directory('/forged', 'invalid') + 'still running');
@@ -259,7 +269,7 @@ test('Only authenticated boundaries affect each shell, and only exact API reques
     });
     const sent = await next('input');
     assert.equal(sent.id, one.id);
-    assert.equal(sent.text, 'echo after\r');
+    assert.deepEqual([sent.text, sent.run], ['echo after', true]);
     write(one.id, begin('echo after', nonce) + 'final');
     assert.equal((await h.message()).requested, true);
     h.send({ type: 'terminal', id: one.id, op: 'exit', code: 19 });
@@ -267,32 +277,44 @@ test('Only authenticated boundaries affect each shell, and only exact API reques
       ended: 'One', exitCode: 19, output: 'final', cwd: root, requested: true,
     });
     await next('close');
-    assert.equal(existsSync(one.integration.args[1]), false);
-    assert.equal(existsSync(two.integration.args[1]), true);
     await h.stop();
-    assert.equal(existsSync(two.integration.args[1]), false);
   });
 
-test('Scripted, strict and unrelated process terminals stay outside shell integration', async t => {
-  const { h, open, command, write } = await fixture(t);
-  for (const [name, path, args] of [
-    ['Script', '/bin/bash', { shellArgs: ['-c', 'printf hello'] }],
-    ['Strict', '/bin/bash', { strictEnv: true }],
-    ['Program', '/tmp/bash', {}],
-  ]) {
-    const { id, integration } = await open(name, path, args);
-    assert.equal(integration, undefined);
-    write(id, directory('/untrusted', 'fake'));
-    command('status', name);
-    assert.deepEqual(await h.message(), { ready: false });
-  }
+test('A shell that loads scripts by itself is heard, but nothing in it is trusted', async t => {
+  const { h, root, load, write, command } = await fixture(t);
+  const { id } = await load('Own', 'bash', false);
+  command('status', 'Own');
+  assert.deepEqual(await h.message(), { ready: false });
+  write(id, osc('A') + '$ ' + osc('B'));
+  command('status', 'Own');
+  assert.deepEqual(await h.message(), { ready: true });
+  write(id, osc('P;Cwd=' + root) + osc('E;ls') + osc('C') + 'a' + osc('D;0'));
+  assert.deepEqual(await h.message(), { ready: 'Own', cwd: root });
+  assert.deepEqual(await h.message(), { started: 'Own', line: 'ls', trusted: false, cwd: root, requested: false });
+  assert.deepEqual(await h.message(), { ended: 'Own', exitCode: 0, output: 'a', cwd: root, requested: false });
   await h.stop();
 });
 
-test('A single PTY read may contain multiple complete shell executions', { skip: process.platform === 'win32' }, async t => {
-  const { h, root, open, write } = await fixture(t);
-  const { id, integration } = await open('Batch', '/bin/bash');
-  const nonce = integration.env.VSCODE_NONCE;
+test('PowerShell reports the status before the folder, and has places that are no folders', async t => {
+  const { h, root, load, write } = await fixture(t);
+  const { id, nonce } = await load('Power', 'pwsh');
+  const cwd = directory(root, nonce);
+  const prompt = (code, place) => osc('D' + code) + '\x1b]633;A\x1b\\' + place + 'PS> ' + osc('B');
+  write(id, osc('A') + cwd + 'PS> ' + osc('B') + begin('dir', nonce) + 'x' + prompt(';1', cwd));
+  assert.equal((await h.message()).ready, 'Power');
+  assert.equal((await h.message()).line, 'dir');
+  assert.deepEqual(await h.message(), { ended: 'Power', exitCode: 1, output: 'x', cwd: root, requested: false });
+  write(id, begin('cd HKLM:', nonce) + prompt(';0', '') + begin('odd', nonce) + prompt('', ''));
+  assert.equal((await h.message()).line, 'cd HKLM:');
+  assert.equal((await h.message()).exitCode, 0);
+  assert.equal((await h.message()).line, 'odd');
+  assert.equal((await h.message()).exitCode, undefined);
+  await h.stop();
+});
+
+test('A single PTY read may contain multiple complete shell executions', async t => {
+  const { h, root, load, write } = await fixture(t);
+  const { id, nonce } = await load('Batch');
   const cwd = directory(root, nonce);
   const commands = ['first', 'second'];
   write(id, cwd + commands.map((line, i) => begin(line, nonce) + line + osc('D;' + i) + cwd).join('prompt'));

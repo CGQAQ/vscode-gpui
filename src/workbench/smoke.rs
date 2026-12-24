@@ -345,6 +345,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = speed_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EXTENSION_SHELLS_PROBE").is_some() {
+        let launch = extension_shells_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EXTENSION_TREES_PROBE").is_some() {
         let launch = extension_trees_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2245,6 +2249,8 @@ mod extension_recommendations_probe;
 mod extension_requests_probe;
 #[path = "smoke/extension_sections.rs"]
 mod extension_sections_probe;
+#[path = "smoke/extension_shells.rs"]
+mod extension_shells_probe;
 #[path = "smoke/extension_trees.rs"]
 mod extension_trees_probe;
 #[path = "smoke/extension_updates.rs"]
@@ -3195,6 +3201,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SPEED_RUN").is_some() {
         speed_probe::exercise(handle, &view, cx).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_SHELLS_PROBE").is_some() {
+        extension_shells_probe::exercise(&view, cx, draw, &root).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_TREES_PROBE").is_some() {

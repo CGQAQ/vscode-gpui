@@ -21,16 +21,16 @@ pub(super) struct Text {
     parts: Vec<Range<usize>>,
 }
 
-/// Lines with more letters have no links.
+/// Of a longer line, only this many letters around the mouse can have links.
 const LONGEST: usize = 4096;
 
 impl Text {
     pub fn read(buffer: &mut Buffer, line: Line) -> Option<Self> {
-        let whole = buffer.whole_line(line);
+        let mut whole = buffer.whole_line(line);
         let cols = whole.end.1;
-        if (whole.end.0 - whole.start.0) * Line::from(cols) > LONGEST as Line {
-            return None;
-        }
+        let half = LONGEST as Line / Line::from(cols.max(1)) / 2;
+        whole.start.0 = whole.start.0.max(line.saturating_sub(half));
+        whole.end.0 = whole.end.0.min(line + half);
         let mut this = Self::default();
         let mut look = None;
         for line in whole.start.0..=whole.end.0 {

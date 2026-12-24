@@ -303,6 +303,8 @@ impl Workbench {
                 fixes: None,
                 bell: None,
                 added: Default::default(),
+                told: Default::default(),
+                hidden: None,
             },
         );
         self.terminals.layout.open(key, None);

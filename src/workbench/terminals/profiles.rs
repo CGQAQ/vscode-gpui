@@ -265,7 +265,7 @@ impl Workbench {
         }
     }
 
-    fn resolve_shell(
+    pub(super) fn resolve_shell(
         &mut self,
         root: &Path,
         choice: Option<Selection>,
@@ -321,7 +321,7 @@ impl Workbench {
     }
 
     /// What makes a shell tell about its prompts, unless a setting is off.
-    fn shell_scripts(&self) -> Option<PathBuf> {
+    pub(super) fn shell_scripts(&self) -> Option<PathBuf> {
         let on = self.terminal_setting("shellIntegration.enabled") != false;
         on.then(crate::terminal::integration::scripts).flatten()
     }
@@ -406,6 +406,7 @@ impl Workbench {
                 },
             ),
             self.serve_shell(id, &terminal, cx),
+            self.tell_events(id, &terminal, cx),
         ];
         let focus = self.track_terminal_focus(id, &terminal, window, cx);
         self.keep_terminal(
@@ -420,9 +421,12 @@ impl Workbench {
                 fixes: None,
                 bell: None,
                 added,
+                told: Default::default(),
+                hidden: None,
             },
             cx,
         );
+        self.introduce_shell(id, cx);
         id
     }
 
@@ -443,6 +447,7 @@ impl Workbench {
         if let Some(pane) = self.terminals.panes.get_mut(&id) {
             pane.added = added;
         }
+        self.introduce_shell(id, cx);
         Ok(())
     }
 

@@ -146,7 +146,7 @@ To see suggestions without a key, turn them on for the first word of a line, for
 "terminal.integrated.suggest.quickSuggestions": { "commands": "on", "arguments": "on" }
 ```
 
-The suggestions come from [an extension of VS Code](built-in-extensions.md). It knows the commands on your path, the aliases and functions of your shell, and the arguments of `cd`, `code`, `git`, `npm` and some more. Other extensions can add their own. An extension learns the command line and the folder of your shell, but not what is on the screen. The first list can take some seconds, because the extension asks your shell for all commands. It remembers them for a week.
+The suggestions come from [an extension of VS Code](built-in-extensions.md). It knows the commands on your path, the aliases and functions of your shell, and the arguments of `cd`, `code`, `git`, `npm` and some more. Other extensions can add their own. The first list can take some seconds, because the extension asks your shell for all commands. It remembers them for a week.
 
 These settings start with `terminal.integrated.suggest`:
 
@@ -346,6 +346,14 @@ Code GPUI keeps the last 100 commands and folders in your user data.
 These lists need to know which commands ran. A shell can tell with shell integration, which writes hidden marks around each prompt. Code GPUI loads the script of VS Code for this into new PowerShell, Bash, Zsh and Fish terminals. It changes no file of yours.
 
 The script is left out if the profile starts the shell with arguments of its own. Arguments for a login shell, `-NoLogo` and `-NoProfile` are fine. On Windows, PowerShell loads scripts only if its execution policy allows them. You can also add a script to the start file of your shell: the marks of VS Code (`OSC 633`), the older `OSC 133` and the folder in `OSC 9;9` work. Set `terminal.integrated.shellIntegration.enabled` to `false` to start shells without the script. Without the marks, **Run Recent Command** still shows the history file of Bash, Zsh, Fish and PowerShell.
+
+## What extensions do in terminals
+
+Extensions see all terminals of the window, as in VS Code, not only their own. They know the name, the shell, the size and the folder that you gave the shell, and whether you typed something, but not what. They can type into a terminal, show it and close it.
+
+With [shell integration](#shells-that-tell-about-their-commands), an extension also hears which commands you run, where, what they print and their exit code. It can run commands itself and wait for their end. The Command Prompt of Windows has no shell integration.
+
+A terminal of an extension can have an icon of its own, stand beside one of yours, or want a smaller size than there is room for. Some work in the background and appear only when the extension shows them. If an extension adds [variables to your shells](#choose-the-shell-and-its-environment), Code GPUI remembers them, so that they are there in the first terminal of the next start.
 
 ## Send a signal
 

@@ -273,6 +273,10 @@ impl Buffer {
         !self.selection.is_empty()
     }
 
+    pub fn selection(&self) -> (Range<Spot>, bool) {
+        (self.selection.clone(), self.block)
+    }
+
     pub fn clear_selection(&mut self) {
         self.select((0, 0)..(0, 0));
     }

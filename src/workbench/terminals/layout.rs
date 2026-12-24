@@ -8,6 +8,7 @@ pub(in crate::workbench) enum Id {
 }
 
 impl Id {
+    /// The number of a terminal that belongs to an extension.
     pub(super) fn host(self) -> Option<u64> {
         match self {
             Self::Extension(id) => Some(id),

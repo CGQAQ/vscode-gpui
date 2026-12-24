@@ -13,6 +13,7 @@ mod extension;
 mod find;
 mod fixed;
 mod fixes;
+mod frames;
 mod glyphs;
 mod html;
 pub mod integration;
@@ -42,7 +43,7 @@ mod targets;
 mod win32;
 pub use actions::{Shell, sequence};
 pub use ending::End;
-pub use extension::TerminalEvent;
+pub use extension::{Selected, TerminalEvent};
 pub use fixed::count as fixed_count;
 pub use fixes::Fix;
 pub use links::Listed;
@@ -196,9 +197,9 @@ impl Master {
     }
 }
 
-// Only ordinary extension-owned processes have a switchable output stream.
-// Private shells never forward bytes. Tasks and shell integration require the
-// stream even when the last proposed terminal data listener is removed.
+// Terminals of the debugger never forward bytes, and tasks forward all of
+// them. All others only tell what the shell integration reports, and the rest
+// as long as the extension host wants it.
 #[derive(Clone)]
 enum OutputStream {
     Private,
@@ -207,6 +208,10 @@ enum OutputStream {
 }
 
 impl OutputStream {
+    fn events(enabled: bool) -> Self {
+        Self::Events(Arc::new(AtomicBool::new(enabled)))
+    }
+
     fn enabled(&self) -> bool {
         match self {
             Self::Private => false,
@@ -332,17 +337,20 @@ impl Session {
         let (invalidate, changed) = async_channel::bounded(if stream.enabled() { 32 } else { 1 });
         thread::spawn(move || {
             let mut buf = [0; 8192];
+            let mut frames = frames::Frames::default();
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(len) => {
-                        let forward = stream.enabled();
+                        let told = match &stream {
+                            OutputStream::Private => vec![],
+                            _ => frames.pick(&buf[..len], stream.enabled()),
+                        };
                         output.lock().unwrap().process(&buf[..len]);
-                        // Only opted-in extension PTYs stream bytes. Preserve
-                        // boundaries and backpressure off the UI thread, without
-                        // copying private terminal output to the extension host.
-                        if forward {
-                            if invalidate.send_blocking(buf[..len].to_vec()).is_err() {
+                        // Preserve boundaries and backpressure off the UI
+                        // thread, without copying output nobody asked for.
+                        if !told.is_empty() {
+                            if invalidate.send_blocking(told).is_err() {
                                 break;
                             }
                         } else if matches!(
@@ -476,6 +484,8 @@ pub struct Terminal {
     program: program::Program,
     /// Not for tasks and the debugger, which tell by themselves how they ended.
     run: Option<ending::Run>,
+    /// What the scripts of the shell sign their reports with.
+    secret: Option<String>,
     /// Keys that a program wants to hear about when they come up.
     held: Vec<String>,
     /// The keys that are held with others, as the console knows them.
@@ -518,17 +528,19 @@ impl Terminal {
     ) -> anyhow::Result<Entity<Self>> {
         let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
         let program = program::Program::new(&command);
-        let command = integration::integrate(command, scripts);
+        let secret = integration::secret();
+        let (command, loaded) = integration::integrate(command, scripts, secret.as_deref());
         let size = past.as_ref().map(Past::size).unwrap_or_default();
         let text = past.as_ref().map(|past| past.replay(size.rows));
         let text = text.unwrap_or_default();
         let (session, changed) =
-            Session::spawn_below(&text, root, size, command, OutputStream::Private)?;
+            Session::spawn_below(&text, root, size, command, OutputStream::events(false))?;
         let terminal =
             Self::from_session(Some(root.to_owned()), session, Some(changed), window, cx);
         terminal.update(cx, |term, _| {
             (term.shell, term.run) = (shell, Some(run));
             (term.program, term.past) = (program, past);
+            term.secret = secret.filter(|_| loaded);
         });
         Ok(terminal)
     }
@@ -547,14 +559,16 @@ impl Terminal {
         }
         let (shell, run) = (Shell::of(&command), ending::Run::new(&command));
         let program = program::Program::new(&command);
-        let command = integration::integrate(command, scripts);
+        let secret = integration::secret();
+        let (command, loaded) = integration::integrate(command, scripts, secret.as_deref());
         let size = self.size();
         let text = match self.past.as_ref().filter(|_| self.untouched()) {
             Some(past) => past.replay(size.rows),
             None => String::new(),
         };
-        let (session, changed) =
-            Session::spawn_below(&text, root, size, command, OutputStream::Private)?;
+        let stream = self.session.stream.clone();
+        let (session, changed) = Session::spawn_below(&text, root, size, command, stream)?;
+        self.secret = secret.filter(|_| loaded);
         if text.is_empty() {
             self.past = None;
         }
@@ -625,6 +639,7 @@ impl Terminal {
                 shell: Shell::default(),
                 program: Default::default(),
                 run: None,
+                secret: None,
                 held: vec![],
                 modifiers: Default::default(),
                 raw: None,
@@ -665,7 +680,7 @@ impl Terminal {
                         this.find_fixes(cx);
                         this.ring(cx);
                         this.notice(cx);
-                        if !data.is_empty() && this.session.stream.enabled() {
+                        if !data.is_empty() {
                             cx.emit(TerminalEvent::ShellOutput(data));
                         }
                         cx.notify();
@@ -736,17 +751,24 @@ impl Terminal {
         self.place = place;
         self.bounds = self.lay_out();
         let size = self.size();
+        let room = self.room();
+        let resized = TerminalEvent::Resize {
+            rows: size.rows,
+            columns: size.cols,
+            room,
+        };
+        let moved = std::mem::replace(&mut self.fixed.room, room) != room;
         let mut parser = self.session.parser.lock().unwrap();
         if parser.screen().size() == (size.rows, size.cols) {
+            if moved {
+                cx.emit(resized);
+            }
             return;
         }
         if let Some(master) = &self.session.master {
             let _ = master.resize(size);
         }
-        cx.emit(TerminalEvent::Resize {
-            rows: size.rows,
-            columns: size.cols,
-        });
+        cx.emit(resized);
         parser.resize(size.rows, size.cols);
         drop(parser);
         self.tell_size(size, cx);
@@ -928,8 +950,8 @@ impl Terminal {
         }
         let text = self.raw.take().unwrap_or(text);
         if self.session.master.is_some() {
-            if self.restart_dir.is_none() && !self.session.task {
-                // Invalidate extension fixes without forwarding typed secrets.
+            if !self.session.task {
+                // Never forward typed secrets.
                 cx.emit(TerminalEvent::ShellInput);
             }
             let _ = self.session.input.send(text);

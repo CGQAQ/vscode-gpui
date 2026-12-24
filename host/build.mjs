@@ -468,6 +468,16 @@ await build({
           .replace(ctor, 'constructor(terminalCommand: string, public shouldExecute?: boolean) {')
           .replace(audience, '\n\t\tthis.audience = audience;') };
       });
+      // The workbench only sends the output of commands while somebody can read it.
+      context.onLoad({ filter: /[\\/]extHostTerminalShellIntegration\.ts$/ }, ({ path }) => {
+        const source = readFileSync(path, 'utf8');
+        const starts = 'this._register(new Emitter<vscode.TerminalShellExecutionStartEvent>())';
+        if (source.split(starts).length !== 2) throw new Error('Review Code - OSS terminal shell events');
+        return { loader: 'ts', contents: source.replace(starts, starts.replace('()', `({
+          onWillAddFirstListener: () => this._proxy.$startHearingShells(),
+          onDidRemoveLastListener: () => this._proxy.$stopHearingShells(),
+        })`)) };
+      });
       // Upstream makes a fresh uncancellable token and replaces a single global
       // command store on every result. Keep each provider's opaque command
       // arguments alive until that provider or its terminal releases them.

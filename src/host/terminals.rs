@@ -66,24 +66,31 @@ pub struct Launch {
     #[serde(default)]
     pub unnamed: bool,
     pub icon: Option<String>,
+    /// The icon in light and dark themes, if it has no name.
+    pub picture: Option<[PathBuf; 2]>,
     pub color: Option<String>,
     #[serde(rename = "parentId")]
     pub parent_id: Option<u64>,
+    /// The parent is a shell of the workbench.
+    #[serde(default, rename = "parentOwn")]
+    pub parent_own: bool,
+    /// Nobody sees it before the extension shows it.
+    #[serde(default)]
+    pub hidden: bool,
     pub editor: Option<super::Placement>,
     pub cwd: PathBuf,
     pub custom: bool,
     #[serde(default)]
     pub task: bool,
     pub shell: Option<PathBuf>,
-    pub integration: Option<ShellIntegration>,
+    /// What the scripts of the shell sign their reports with.
+    pub secret: Option<String>,
     pub args: Vec<String>,
     pub env: BTreeMap<String, Option<String>>,
     pub strict: bool,
     pub message: Option<String>,
     #[serde(default, rename = "linkProvider")]
     pub link_provider: bool,
-    #[serde(default, rename = "quickFixes")]
-    pub quick_fixes: bool,
     pub completions: Option<CompletionOptions>,
     #[serde(default, rename = "dataEvents")]
     pub data_events: bool,
@@ -110,13 +117,6 @@ pub struct Completion {
     pub file: bool,
     /// Where the text begins that it replaces, in UTF-16.
     pub start: usize,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ShellIntegration {
-    pub shell: PathBuf,
-    pub args: Vec<String>,
-    pub env: BTreeMap<String, Option<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -163,6 +163,14 @@ pub enum Action {
     },
     DataEvents {
         enabled: bool,
+        /// Tell about every input, though not what it was.
+        #[serde(default)]
+        inputs: bool,
+    },
+    /// A terminal wants to be smaller than the room there is.
+    Size {
+        rows: Option<u16>,
+        columns: Option<u16>,
     },
     Links {
         session: u64,
@@ -173,6 +181,9 @@ pub enum Action {
     },
     Input {
         text: String,
+        /// It is a command for the prompt.
+        #[serde(default)]
+        run: bool,
     },
     Show {
         preserve_focus: bool,

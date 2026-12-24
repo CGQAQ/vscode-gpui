@@ -36,7 +36,7 @@ function itemFor(item, { commandLine, cursorIndex }, shell) {
   };
 }
 
-export function createTerminalCompletions({ api, emit, own, entries, active, activate, configuration, log }) {
+export function createTerminalCompletions({ api, emit, own, entries, active, real, activate, configuration, log }) {
   const providers = new Map();
   let job;
   let enabled = [];
@@ -52,8 +52,9 @@ export function createTerminalCompletions({ api, emit, own, entries, active, act
     job = undefined;
   }
 
+  // The shells that someone opened ask in another way, together.
   function eligible(term) {
-    return term && !term.task && !term.closed && (term.custom || term.integration);
+    return term && !term.task && !term.closed && term.user === undefined && (term.custom || term.reports?.known());
   }
 
   const triggers = () => [...new Set(enabled.flatMap(p => p.triggers))];
@@ -69,7 +70,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, act
   const announce = () => shells && own(0, 'triggers', { characters: enabled.length ? triggers() : null });
 
   async function wake(shell) {
-    for (const kind of ['*', shell]) await activate('onTerminalShellIntegration:' + kind);
+    for (const kind of ['*', shell].filter(Boolean)) await activate('onTerminalShellIntegration:' + kind);
   }
 
   function refresh() {
@@ -83,9 +84,12 @@ export function createTerminalCompletions({ api, emit, own, entries, active, act
     }
   }
 
-  // A shell of the workbench is no terminal of the extension API.
+  function known(term) {
+    if (options(term)) emit(term, 'completionProviders', { options: options(term) });
+  }
+
   const ask = (term, id, context, token) => term.own
-    ? api.$provideShellCompletions(id, context, { name: term.name, shell: term.shell, cwd: term.cwd, path: term.path }, token)
+    ? api.$provideShellCompletions(id, context, { name: term.name, shell: term.shell, cwd: term.cwd, path: term.path, real: real(term.id)?.id }, token)
     : api.$provideTerminalCompletions(id, context, token);
 
   async function provide(provider, term, context, token) {
@@ -104,7 +108,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, act
       append(list.items);
       for (const { label } of items) names.add(label);
       if (list.resourceOptions) {
-        const base = term.own ? term.cwd : term.integration?.folder();
+        const base = term.own ? term.cwd : term.reports?.folder();
         const found = await resources(list.resourceOptions, context, provider.id, term.shell, base);
         append(found?.filter(item => !names.has(item.label)));
       }
@@ -120,7 +124,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, act
     cancel(term);
     const answer = items => term.own ? own(term.id, 'completions', { session, items })
       : emit(term, 'completions', { session, items });
-    if (term.integration && !term.integration.atPrompt()) return answer([]);
+    if (term.reports && !term.reports.atPrompt()) return answer([]);
     const source = new CancellationTokenSource();
     const current = job = { term, session, source };
     try {
@@ -139,7 +143,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, act
   const shell = { own: true };
 
   return {
-    options, complete, cancel, refresh, wake,
+    options, complete, cancel, refresh, wake, known,
     /** A shell of the workbench shows its first prompt, or asks. */
     async shellReady({ shell: name }) {
       if (!kinds.has(name) || setting('terminal.integrated.suggest.enabled') === false) return;

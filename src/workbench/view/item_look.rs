@@ -63,7 +63,7 @@ impl Workbench {
 
     /// The picture of a row or a button. `usual` is its color without a color
     /// of its own.
-    pub(super) fn item_picture(
+    pub(in crate::workbench) fn item_picture(
         &self,
         look: &TreeIcon,
         open: bool,

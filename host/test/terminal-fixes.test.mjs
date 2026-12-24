@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
 
-const unix = { skip: process.platform === 'win32' };
+const windows = process.platform === 'win32';
+const bash = windows ? 'C:\\Program Files\\Git\\usr\\bin\\bash.exe' : '/bin/bash';
 const osc = text => '\x1b]633;' + text + '\x07';
 const line = 'printf "Result %s" 42';
 
@@ -24,18 +25,21 @@ async function fixture(t) {
     };`);
   const h = await launch(t, p, p.dir, 'test/terminal-fixes-fixture');
   const next = async op => {
-    const { event } = await h.next('terminal');
-    assert.equal(event.op, op);
-    return event;
+    for (;;) {
+      const { event } = await h.next('terminal');
+      // How much of the output comes here is no matter for these tests.
+      if (event.op === 'dataEvents') continue;
+      assert.equal(event.op, op);
+      return event;
+    }
   };
   const open = async () => {
     h.command('launch');
-    const { id, integration, quickFixes } = await next('open');
-    assert.equal(quickFixes, true);
-    const nonce = integration.env.VSCODE_NONCE;
+    const { id, secret: nonce } = await next('open');
     const cwd = osc('P;Cwd=' + p.root + ';' + nonce);
     const send = (op, args = {}) => h.send({ type: 'terminal', id, op, ...args });
     const write = text => send('shellOutput', { data: Buffer.from(text).toString('base64') });
+    send('pid', { pid: 5, shell: 'bash', integrated: true });
     send('select');
     write(cwd);
     return {
@@ -53,7 +57,7 @@ async function fixture(t) {
   return { h, next, open, fixes };
 }
 
-test('signed terminal quick fixes activate lazily, preserve captures and require explicit choices', unix, async t => {
+test('signed terminal quick fixes activate lazily, preserve captures and require explicit choices', async t => {
   const { h, next, open, fixes } = await fixture(t);
   const a = await open();
   a.execute('other', 'Result 42');
@@ -101,7 +105,7 @@ test('signed terminal quick fixes activate lazily, preserve captures and require
   await h.stop();
 });
 
-test('quick fix command stores are per shell and stale input, disposal and provider calls are cancelled', unix, async t => {
+test('quick fix command stores are per shell and stale input, disposal and provider calls are cancelled', async t => {
   const { h, open, fixes, next } = await fixture(t);
   const a = await open();
   a.execute();
@@ -141,34 +145,44 @@ test('quick fix command stores are per shell and stale input, disposal and provi
 });
 
 test('the desktop fixture offers fixes after an actual integrated Bash execution',
-  { skip: !existsSync('/bin/bash') }, async t => {
+  { skip: !existsSync(bash) }, async t => {
     const p = project(t);
     const h = await launch(t, p, 'test/terminal-fixture', 'test/terminal-fixes-fixture');
+    const next = async op => {
+      for (;;) {
+        const { event } = await h.next('terminal');
+        // How much of the output comes here is no matter for these tests.
+        if (event.op === 'dataEvents') continue;
+        assert.equal(event.op, op);
+        return event;
+      }
+    };
     h.command('fixture.integrated');
-    const { event: { id, integration, env } } = await h.next('terminal');
-    assert.equal((await h.next('terminal')).event.op, 'show');
+    const { id, secret } = await next('open');
+    await next('show');
+    h.send({ type: 'terminal', id, op: 'pid', pid: 5, shell: 'bash', integrated: true });
     h.send({ type: 'terminal', op: 'select', id });
-    const overrides = Object.fromEntries(Object.entries(integration.env).filter(([, value]) => value != null));
-    const child = spawn(integration.shell, ['--noediting', ...integration.args], {
-      cwd: p.root, env: { PATH: '/usr/bin:/bin', TERM: 'xterm-256color', ...env, ...overrides },
-    });
+    const script = resolve('dist/terminal/shellIntegration-bash.sh');
+    const child = spawn(bash, ['--noediting', '--init-file', script, '-i'], { cwd: p.root, env: {
+      PATH: windows ? process.env.PATH : '/usr/bin:/bin', TERM: 'xterm-256color', HOME: p.root, HISTFILE: join(p.root, 'history'),
+      VSCODE_INJECTION: '1', VSCODE_STABLE: '1', VSCODE_NONCE: secret,
+    } });
     t.after(() => child.kill('SIGKILL'));
     child.stdout.on('data', data => h.send({ type: 'terminal', op: 'shellOutput', id, data: data.toString('base64') }));
     child.stderr.resume();
-    const { event: input } = await h.next('terminal');
-    assert.equal(input.text, 'printf "Result %s\\n" 42\r');
-    child.stdin.write(input.text.replace(/\r/g, '\n'));
+    const input = await next('input');
+    assert.equal(input.text, 'printf "Result %s\\n" 42');
+    child.stdin.write(input.text + '\n');
     assert.deepEqual(await h.message(), { opened: 'Integration' });
     assert.equal((await h.message()).integrated, true);
-    const { event } = await h.next('terminal');
-    assert.equal(event.op, 'quickFixes');
-    h.send({ type: 'terminal', op: 'showQuickFixes', id, session: event.session });
+    const { session } = await next('quickFixes');
+    h.send({ type: 'terminal', op: 'showQuickFixes', id, session });
     const pick = await h.next('pick');
     assert.equal(pick.items[1].label, 'Insert: echo inserted-42');
     h.result(pick, 1);
-    assert.equal((await h.next('terminal')).event.run, false);
-    assert.equal((await h.next('terminal')).event.session, null);
+    assert.equal((await next('quickFixInput')).run, false);
+    assert.equal((await next('quickFixes')).session, null);
     h.command('fixture.dispose');
-    assert.equal((await h.next('terminal')).event.op, 'close');
+    await next('close');
     await h.stop();
   });

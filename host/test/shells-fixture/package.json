@@ -1,0 +1,17 @@
+{
+  "name": "shells",
+  "displayName": "Shells",
+  "publisher": "fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.93.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onTerminal:*"],
+  "contributes": {
+    "commands": [
+      { "command": "shells.run", "title": "Run in the active terminal" },
+      { "command": "shells.beside", "title": "Open a shell beside" },
+      { "command": "shells.look", "title": "Tell about the active terminal" },
+      { "command": "shells.small", "title": "Open a small terminal" }
+    ]
+  }
+}

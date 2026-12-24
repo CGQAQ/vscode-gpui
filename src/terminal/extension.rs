@@ -27,9 +27,15 @@ pub enum TerminalEvent {
     Resize {
         rows: u16,
         columns: u16,
+        /// How many rows and columns there is room for. A terminal can have a
+        /// size of its own.
+        room: (u16, u16),
     },
     Exit(Option<u32>),
 }
+
+/// A selection, and whether it is a rectangle.
+pub type Selected = (Range<Spot>, bool);
 
 impl gpui::EventEmitter<TerminalEvent> for Terminal {}
 
@@ -37,6 +43,7 @@ impl Terminal {
     pub fn open_extension(
         workspace: &Path,
         config: &Launch,
+        scripts: Option<&Path>,
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Entity<Self>> {
@@ -44,6 +51,7 @@ impl Terminal {
         let size = PtySize::default();
         let (mut kind, mut run) = (Shell::default(), None);
         let mut program = program::Program::default();
+        let mut loaded = false;
         let (mut session, changed) = if config.custom {
             // An extension pseudoterminal has no underlying shell or PTY. Feed
             // its output into the same VT parser used by the local session.
@@ -75,32 +83,29 @@ impl Terminal {
             });
             kind = Shell::named(Path::new(&shell), cfg!(windows));
             program = program::Program::named(&shell);
-            let integration = config.integration.as_ref().filter(|_| !config.strict);
             run = (!config.task).then(|| {
                 let mut command = inheriting(CommandBuilder::new(&shell));
                 command.args(&config.args);
                 ending::Run::new(&command)
             });
-            let program = integration.map_or(&shell, |i| &i.shell);
-            let mut command = inheriting(CommandBuilder::new(program));
-            command.args(integration.map_or(&config.args, |i| &i.args));
+            let mut command = inheriting(CommandBuilder::new(&shell));
+            command.args(&config.args);
             if config.strict {
                 command.env_clear();
             }
-            for (name, value) in config
-                .env
-                .iter()
-                .chain(integration.into_iter().flat_map(|i| &i.env))
-            {
+            for (name, value) in &config.env {
                 match value {
                     Some(value) => command.env(name, value),
                     None => command.env_remove(name),
                 }
             }
-            let stream = if config.task || integration.is_some() {
-                OutputStream::Required
-            } else {
-                OutputStream::Events(Arc::new(AtomicBool::new(config.data_events)))
+            if !config.task {
+                let secret = config.secret.as_deref();
+                (command, loaded) = integration::integrate(command, scripts, secret);
+            }
+            let stream = match config.task {
+                true => OutputStream::Required,
+                false => OutputStream::events(config.data_events),
             };
             let (session, changed) = Session::spawn(&cwd, size, command, stream)?;
             (session, Some(changed))
@@ -113,6 +118,7 @@ impl Terminal {
         terminal.update(cx, |term, _| {
             (term.shell, term.run) = (kind, run);
             term.program = program;
+            term.secret = config.secret.clone().filter(|_| loaded);
             term.links.base = Some(cwd);
         });
         Ok(terminal)
@@ -120,6 +126,44 @@ impl Terminal {
 
     pub fn pid(&self) -> Option<u32> {
         self.session.child.as_ref()?.process_id()
+    }
+
+    /// What the scripts of the shell sign their reports with. Nothing if the
+    /// shell has none.
+    pub fn secret(&self) -> Option<&str> {
+        self.secret.as_deref()
+    }
+
+    /// How many rows and columns it has.
+    pub fn grid(&self) -> (u16, u16) {
+        self.buffer().screen().size()
+    }
+
+    /// What is selected, unless someone still moves the mouse.
+    pub fn settled_selection(&self) -> Option<Option<Selected>> {
+        if self.selecting() {
+            return None;
+        }
+        let buffer = self.buffer();
+        Some(buffer.has_selection().then(|| buffer.selection()))
+    }
+
+    /// Type a command as soon as the shell waits for one.
+    pub fn run_soon(&mut self, text: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            for _ in 0..20 {
+                match this.read_with(cx, |this, _| this.typed_text().is_some()) {
+                    Ok(false) => {}
+                    Ok(true) => break,
+                    Err(_) => return,
+                }
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(25))
+                    .await;
+            }
+            let _ = this.update(cx, |this, cx| this.run_command(text, true, cx));
+        })
+        .detach();
     }
 
     pub fn enable_data_events(&self, enabled: bool) {

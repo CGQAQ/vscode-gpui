@@ -67,3 +67,33 @@ test('without anything from extensions nothing is said', async t => {
   assert.ok(!h.pendingTypes().includes('terminalEnvironment'));
   await h.stop();
 });
+
+test('the variables of an extension are there again before it runs, unless it wants something else', async t => {
+  const p = project(t);
+  extension(p, context => {
+    const v = require('vscode');
+    const all = context.environmentVariableCollection;
+    v.commands.registerCommand('test.set', persistent => { all.persistent = persistent; all.replace('KEPT', 'yes'); });
+    v.commands.registerCommand('test.ask', () => v.window.showInformationMessage(JSON.stringify(all.get('KEPT')?.value ?? null)));
+    v.commands.registerCommand('test.open', () => { v.window.createTerminal('Next'); });
+  }, { activationEvents: [], contributes: { commands: ['set', 'ask', 'open'].map(id => ({ command: 'test.' + id, title: id })) } });
+  let h = await launch(t, p, p.dir);
+  h.send({ type: 'command', id: 'test.set', args: [true] });
+  assert.equal((await h.next('terminalEnvironment')).folders[0].changes[0].value, 'yes');
+  await h.stop();
+  h = await launch(t, p, p.dir);
+  assert.equal((await h.next('terminalEnvironment')).folders[0].changes[0].variable, 'KEPT');
+  h.command('test.ask');
+  assert.equal(await h.message(), 'yes');
+  h.command('test.open');
+  assert.equal((await h.next('terminal')).event.env.KEPT, 'yes');
+  h.send({ type: 'command', id: 'test.set', args: [false] });
+  h.command('test.ask');
+  assert.equal(await h.message(), 'yes');
+  await h.stop();
+  h = await launch(t, p, p.dir);
+  h.command('test.ask');
+  assert.equal(await h.message(), null);
+  assert.ok(!h.pendingTypes().includes('terminalEnvironment'));
+  await h.stop();
+});
