@@ -1,17 +1,16 @@
 // The file icon themes of the verified Code - OSS archive. The window reads
 // them itself, so they are there without an extension host too.
-import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { archive, root, sha256, source } from './code-oss.mjs';
+import { root, sha256, source } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 
 const packages = ['theme-seti', 'theme-defaults', 'theme-modern-icons'];
 
-export function buildIcons(utf8, output = 'dist/icons') {
+export function buildIcons(output = 'dist/icons') {
   const marker = join(source, '.extracted-icons-' + sha256);
   if (!existsSync(marker)) {
-    execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', ...packages.map(name => `${root}/extensions/${name}`)],
-      { stdio: 'inherit' });
+    unpack(packages.map(name => `${root}/extensions/${name}`));
     writeFileSync(marker, '');
   }
   rmSync(output, { recursive: true, force: true });

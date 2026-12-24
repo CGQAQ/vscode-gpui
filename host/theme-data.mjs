@@ -2,14 +2,14 @@
 // a window has them before an extension host starts and without one. Run
 // `npm run themes --prefix host` after changing the pinned release.
 import { build } from 'esbuild';
-import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import typescript from 'typescript';
 import oniguruma from 'vscode-oniguruma';
 import textmate from 'vscode-textmate';
-import { archive, root, source } from './code-oss.mjs';
+import { root, source } from './code-oss.mjs';
+import { read as readArchive, unpack } from './unpack.mjs';
 
 const cwd = import.meta.dirname;
 const vs = resolve(cwd, source, 'src/vs');
@@ -96,13 +96,10 @@ async function tokens(rules) {
 let loading;
 
 export async function themes() {
-  // A relative path keeps GNU tar from reading a drive letter as a host name.
-  const cache = relative(cwd, mkdtempSync(join(cwd, '.cache/themes-'))).replaceAll('\\', '/');
+  const cache = mkdtempSync(join(cwd, '.cache/themes-'));
   try {
-    const names = execFileSync('tar', ['tzf', archive], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split(/\r?\n/)
-      .filter(name => /^[^/]+\/extensions\/theme-[^/]+\/(?:package(?:\.nls)?|themes\/[^/]+)\.json$/.test(name));
-    execFileSync('tar', ['xzf', archive, '-C', cache, ...names], { cwd });
-    const extensions = join(cwd, cache, root, 'extensions'), list = [], rules = {};
+    unpack(/^[^/]+\/extensions\/theme-[^/]+\/(?:package(?:\.nls)?|themes\/[^/]+)\.json$/, cache);
+    const extensions = join(cache, root, 'extensions'), list = [], rules = {};
     for (const name of readdirSync(extensions).sort()) {
       const { publisher, name: id, contributes } = read(join(extensions, name, 'package.json'));
       const texts = read(join(extensions, name, 'package.nls.json'));
@@ -116,7 +113,7 @@ export async function themes() {
       }
     }
     return { list, rules };
-  } finally { rmSync(join(cwd, cache), { recursive: true, force: true }); }
+  } finally { rmSync(cache, { recursive: true, force: true }); }
 }
 
 const skipped = /[\\/](?:sessions|chat|inlineChat|agentsVoice|test|interactive)[\\/]|agentsColors|colorUtils|colorExtensionPoint/;
@@ -133,7 +130,7 @@ function registering(dir, found = []) {
 
 // The window paints changed files with these, whoever finds the changes.
 function gitColors() {
-  const text = execFileSync('tar', ['xzOf', archive, root + '/extensions/git/package.json'], { cwd, encoding: 'utf8' });
+  const text = readArchive(root + '/extensions/git/package.json');
   return JSON.parse(text).contributes.colors;
 }
 

@@ -1,10 +1,10 @@
 // Only grammar data from the verified Code - OSS archive is bundled. No
 // extension entry points, activation events or package assets are loaded.
-import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { archive, root, sha256, source } from './code-oss.mjs';
+import { root, sha256, source } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 
 const packages = `
   bat clojure coffeescript cpp csharp css dart diff docker dotenv fsharp git-base go groovy
@@ -13,14 +13,13 @@ const packages = `
   scss search-result shaderlab shellscript sql swift typescript-basics vb xml yaml
 `.trim().split(/\s+/);
 
-export function buildTextMate(utf8) {
+export function buildTextMate() {
   const marker = join(source, '.extracted-grammars-' + sha256);
   if (!existsSync(marker)) {
     const files = packages.flatMap(name => [
       `${root}/extensions/${name}/package.json`, `${root}/extensions/${name}/syntaxes`,
     ]);
-    execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', root + '/ThirdPartyNotices.txt', ...files],
-      { stdio: 'inherit' });
+    unpack([root + '/ThirdPartyNotices.txt', ...files]);
     writeFileSync(marker, '');
   }
   const entries = new Map(), languages = new Map();

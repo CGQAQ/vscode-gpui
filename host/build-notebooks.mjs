@@ -1,18 +1,17 @@
 // Bundle the format of Jupyter notebooks and the renderer of standard outputs
 // from the same verified archive as the extension host.
 import { build } from 'esbuild';
-import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { archive, root, sha256, source } from './code-oss.mjs';
+import { root, sha256, source } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 
 const output = 'dist/notebooks';
 
-function extract(utf8) {
+function extract() {
   const marker = join(source, '.extracted-notebooks-' + sha256);
   if (existsSync(marker)) return;
-  const names = ['ipynb', 'notebook-renderers'].map(name => `${root}/extensions/${name}`);
-  execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', ...names], { stdio: 'inherit' });
+  unpack(['ipynb', 'notebook-renderers'].map(name => `${root}/extensions/${name}`));
   writeFileSync(marker, '');
 }
 
@@ -27,8 +26,8 @@ function describe(name, change) {
   return { dir, target };
 }
 
-export async function buildNotebooks(utf8, license) {
-  extract(utf8);
+export async function buildNotebooks(license) {
+  extract();
   const banner = { js: '/* Code - OSS notebooks\n' + license + '\n*/' };
   const ipynb = describe('ipynb', manifest => {
     const { contributes } = manifest;

@@ -8,6 +8,7 @@ import { machine, release, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { probes, selection } from './desktop-probes.mjs';
 import { archive, root as sourceRoot, sha256 } from '../host/code-oss.mjs';
+import { unpack } from '../host/unpack.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const windows = process.platform === 'win32';
@@ -56,20 +57,13 @@ export function parse(argv) {
 // SETI expects an unpacked theme directory. Use the archive already pinned
 // and downloaded for the extension host. No extension from the user's profile
 // or environment is eligible for the smoke test.
-async function setiFixture(dir, env) {
+async function setiFixture(dir) {
   const bundle = join(root, 'host', archive);
   const hash = createHash('sha256');
   for await (const block of createReadStream(bundle)) hash.update(block);
   if (hash.digest('hex') !== sha256) throw new Error('Invalid Code OSS archive for Seti.');
   const path = sourceRoot + '/extensions/theme-seti';
-  // Git's GNU tar can come first on PATH. It reads a drive letter as a host.
-  // The system one decodes UTF-8 archive names with the system code page.
-  const [tar, ...utf8] = windows
-    ? [join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), '--options', 'hdrcharset=UTF-8'] : ['tar'];
-  const extraction = spawnSync(tar, ['xzf', bundle, ...utf8, '-C', dir, path], {
-    env, cwd: dir, timeout: 30000, windowsHide: true,
-  });
-  if (extraction.status !== 0) throw new Error('Could not extract the pinned Seti theme.');
+  unpack([path], dir);
   return join(dir, path);
 }
 
@@ -97,7 +91,7 @@ async function environment(dir, flag) {
   if (windows) Object.assign(env, { APPDATA: config, LOCALAPPDATA: data });
   else Object.assign(env, { SHELL: '/bin/bash', ZDOTDIR: home });
   if (flag === 'CODE_GPUI_LOCALIZATION_PROBE') env.CODE_GPUI_LOCALE = 'fr';
-  if (flag) env[flag] = flag === 'CODE_GPUI_SETI_PROBE' ? await setiFixture(dir, env) : '1';
+  if (flag) env[flag] = flag === 'CODE_GPUI_SETI_PROBE' ? await setiFixture(dir) : '1';
   return env;
 }
 

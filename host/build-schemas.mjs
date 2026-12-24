@@ -94,6 +94,8 @@ for (const name of ['window', 'document', 'localStorage', 'matchMedia', 'Mutatio
   'Element', 'Node', 'customElements', 'requestAnimationFrame', 'location', 'screen', 'UIEvent', 'MouseEvent', 'KeyboardEvent']) {
   if (!(name in globalThis)) globalThis[name] = none;
 }
+// On a Mac some modules look for pictures of the Touch Bar.
+globalThis._VSCODE_FILE_ROOT = __dirname;
 `;
 
 export async function buildSchemas() {

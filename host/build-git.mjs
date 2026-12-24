@@ -2,17 +2,17 @@
 // and its library that runs Git and reads what it says. The rest of that
 // extension stays out, because the window does all this itself.
 import { build } from 'esbuild';
-import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { archive, root, sha256, source } from './code-oss.mjs';
+import { root, sha256, source } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 
 const output = 'dist/git';
 
-export async function buildGit(utf8, license) {
+export async function buildGit(license) {
   const marker = `${source}/.extracted-git-${sha256}`;
   if (!existsSync(marker)) {
-    execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', root + '/extensions/git/src'], { stdio: 'inherit' });
+    unpack([root + '/extensions/git/src']);
     writeFileSync(marker, '');
   }
   mkdirSync(output, { recursive: true });

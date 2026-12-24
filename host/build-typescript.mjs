@@ -1,10 +1,10 @@
 // Bundle VS Code's own JavaScript and TypeScript extension from the archive
 // of the extension host. It runs the tsserver of the shipped compiler.
 import { build } from 'esbuild';
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { archive, root as top, sha256, source } from './code-oss.mjs';
+import { root as top, sha256, source } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 
 const name = '/extensions/typescript-language-features';
 const output = 'dist/typescript';
@@ -95,11 +95,11 @@ const languages = [
   { id: 'typescriptreact', extensions: ['.tsx'] },
 ];
 
-export async function buildTypeScript(tar, license) {
+export async function buildTypeScript(license) {
   const root = source + name;
   const marker = root + '/.extracted-' + sha256;
   if (!existsSync(marker)) {
-    execFileSync('tar', ['xzf', archive, ...tar, '-C', '.cache', top + name], { stdio: 'inherit' });
+    unpack([top + name]);
     writeFileSync(marker, '');
   }
   const { scripts, dependencies, devDependencies, browser, repository, bugs, aiKey, ...manifest } =

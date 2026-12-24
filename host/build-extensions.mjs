@@ -2,10 +2,10 @@
 // archive as the extension host. Their code stays as it is, and the ordinary
 // loader runs them. A new one needs a line here.
 import { build } from 'esbuild';
-import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { archive, root, sha256, source } from './code-oss.mjs';
+import { root, sha256, source } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 
 const output = 'dist/extensions';
 
@@ -101,16 +101,15 @@ function manifest(dir) {
   return { ...rest, main: './extension.cjs' };
 }
 
-function extract(utf8) {
+function extract() {
   const names = Object.keys(extensions).filter(name => !existsSync(join(source, `.extracted-${name}-${sha256}`)));
   if (!names.length) return;
-  execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', ...names.map(name => `${root}/extensions/${name}`)],
-    { stdio: 'inherit' });
+  unpack(names.map(name => `${root}/extensions/${name}`));
   for (const name of names) writeFileSync(join(source, `.extracted-${name}-${sha256}`), '');
 }
 
-export async function buildExtensions(utf8, license) {
-  extract(utf8);
+export async function buildExtensions(license) {
+  extract();
   mkdirSync(output, { recursive: true });
   for (const name of readdirSync(output)) {
     if (!Object.hasOwn(extensions, name)) rmSync(join(output, name), { recursive: true });

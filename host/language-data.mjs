@@ -2,11 +2,11 @@
 // usual settings. Run `npm run languages --prefix host` after changing the
 // pinned release. Colors come from build-textmate.mjs, and brackets with
 // indentation from language-rules.mjs.
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import typescript from 'typescript';
-import { archive, root } from './code-oss.mjs';
+import { root } from './code-oss.mjs';
+import { unpack as unpackArchive } from './unpack.mjs';
 
 const target = name => join(import.meta.dirname, 'src', name + '.json');
 export const files = { languages: target('languages'), comments: target('comment-syntax'),
@@ -28,14 +28,11 @@ const own = [
 
 /** Unpack files of the archive whose names match, and read them. */
 export async function unpack(pattern, use) {
-  // A relative path keeps GNU tar from reading a drive letter as a host name.
-  const cwd = import.meta.dirname, cache = relative(cwd, mkdtempSync(join(cwd, '.cache/languages-'))).replaceAll('\\', '/');
+  const cache = mkdtempSync(join(import.meta.dirname, '.cache/languages-'));
   try {
-    const names = execFileSync('tar', ['tzf', archive], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-      .split(/\r?\n/).filter(name => pattern.test(name));
-    execFileSync('tar', ['xzf', archive, '-C', cache, ...names], { cwd });
-    return await use(join(cwd, cache, root, 'extensions'));
-  } finally { rmSync(join(cwd, cache), { recursive: true, force: true }); }
+    unpackArchive(pattern, cache);
+    return await use(join(cache, root, 'extensions'));
+  } finally { rmSync(cache, { recursive: true, force: true }); }
 }
 
 function commentSyntax({ comments = {} }) {

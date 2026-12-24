@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { archive, root, sha256, source, version } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 
 process.chdir(import.meta.dirname);
 
@@ -33,11 +34,8 @@ if (digest.digest('hex') !== sha256) {
 }
 if (input !== archive) renameSync(input, archive);
 const marker = source + '/.extracted-with-emmet-' + sha256;
-// Windows bsdtar otherwise decodes UTF-8 archive names with the system code page.
-const utf8 = process.platform === 'win32' && execFileSync('tar', ['--version'], { encoding: 'utf8' }).startsWith('bsdtar')
-  ? ['--options', 'hdrcharset=UTF-8'] : [];
 if (!existsSync(marker)) {
-  execFileSync('tar', ['xzf', archive, ...utf8, '-C', '.cache', root + '/src', root + '/extensions/emmet'], { stdio: 'inherit' });
+  unpack([root + '/src', root + '/extensions/emmet']);
   writeFileSync(marker, '');
 }
 
@@ -50,12 +48,12 @@ const diffWorker = await build({
 });
 const license = readFileSync('CODE-OSS-LICENSE.txt', 'utf8');
 await buildEmmet(source + '/extensions/emmet', license);
-await buildTypeScript(utf8, license);
-await buildMarkdown(utf8, license);
-await buildNotebooks(utf8, license);
-buildIcons(utf8);
-await buildExtensions(utf8, license);
-await buildGit(utf8, license);
+await buildTypeScript(license);
+await buildMarkdown(license);
+await buildNotebooks(license);
+buildIcons();
+await buildExtensions(license);
+await buildGit(license);
 await buildSchemas();
 buildTerminal();
 // Extensions look for the name of the application next to its code.
@@ -82,7 +80,7 @@ await build({
     STRUCTURAL_DIFF_WORKER: JSON.stringify(diffWorker.outputFiles[0].text),
     TEXTMATE_WORKER: JSON.stringify(readFileSync('src/textmate-worker.cjs', 'utf8')),
     WATCHDOG: JSON.stringify(readFileSync('src/watchdog.cjs', 'utf8')),
-    TEXTMATE_BUILTINS: JSON.stringify(buildTextMate(utf8)),
+    TEXTMATE_BUILTINS: JSON.stringify(buildTextMate()),
   },
   logLevel: 'info',
   plugins: [{

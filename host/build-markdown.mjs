@@ -3,10 +3,10 @@
 // The folder markdown has the language features and stands in for libraries that
 // aren't shipped here.
 import { build } from 'esbuild';
-import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { archive, root as top, sha256, source } from './code-oss.mjs';
+import { root as top, sha256, source } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 
 const name = '/extensions/markdown-language-features';
 const output = 'dist/markdown';
@@ -62,11 +62,11 @@ function manifest(root) {
   };
 }
 
-export async function buildMarkdown(tar, license) {
+export async function buildMarkdown(license) {
   const root = source + name;
   const marker = root + '/.extracted-' + sha256;
   if (!existsSync(marker)) {
-    execFileSync('tar', ['xzf', archive, ...tar, '-C', '.cache', top + name], { stdio: 'inherit' });
+    unpack([top + name]);
     writeFileSync(marker, '');
   }
   mkdirSync(output + '/media', { recursive: true });

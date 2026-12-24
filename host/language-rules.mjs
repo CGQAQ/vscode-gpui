@@ -2,11 +2,11 @@
 // before an extension host starts. Run `npm run rules --prefix host` after
 // changing the pinned release. The second file lets Rust check its pattern
 // matcher against JavaScript for every pattern in the first.
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import typescript from 'typescript';
-import { archive, root } from './code-oss.mjs';
+import { root } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 import { languageRules } from './src/language-rules.mjs';
 
 export const rulesFile = join(import.meta.dirname, 'src/language-rules.json');
@@ -33,14 +33,10 @@ const lines = [
 ];
 
 export function bundled() {
-  // A relative path keeps GNU tar from reading a drive letter as a host name.
-  const cwd = import.meta.dirname, cache = relative(cwd, mkdtempSync(join(cwd, '.cache/languages-'))).replaceAll('\\', '/');
-  const dir = join(cwd, cache);
+  const dir = mkdtempSync(join(import.meta.dirname, '.cache/languages-'));
   try {
-    const names = execFileSync('tar', ['tzf', archive], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split(/\r?\n/)
-      // Chat prompt files are out of scope.
-      .filter(name => /^[^/]+\/extensions\/(?!prompt-basics\/)[^/]+\/((?:languages\/)?[^/]*language-configuration|package)\.json$/.test(name));
-    execFileSync('tar', ['xzf', archive, '-C', cache, ...names], { cwd });
+    // Chat prompt files are out of scope.
+    unpack(/^[^/]+\/extensions\/(?!prompt-basics\/)[^/]+\/((?:languages\/)?[^/]*language-configuration|package)\.json$/, dir);
     const extensions = join(dir, root, 'extensions'), rules = { plaintext };
     // These files allow comments and trailing commas.
     const read = path => {
