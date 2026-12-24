@@ -290,7 +290,7 @@ impl<'a> Output<'a> {
     pub(super) fn replace(&mut self, range: Range<usize>, before: &str, after: &str) -> Option<()> {
         let unchanged = self.source.get(self.consumed..range.start)?;
         let cursor = self.text.len() + unchanged.len() + before.len();
-        if cursor + after.len() > 16 * 1024 * 1024 {
+        if cursor + after.len() > document::MOST {
             return None;
         }
         let closing = before.is_empty() && !after.is_empty();

@@ -797,6 +797,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = inline_edits_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LARGE_FILES_PROBE").is_some() {
+        let launch = large_files_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
         let launch = lookalikes_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2320,6 +2324,8 @@ mod jupyter_probe;
 mod key_menus_probe;
 #[path = "smoke/languages.rs"]
 mod languages_probe;
+#[path = "smoke/large_files.rs"]
+mod large_files_probe;
 #[path = "smoke/launcher.rs"]
 mod launcher_probe;
 #[path = "smoke/layout.rs"]
@@ -3688,6 +3694,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_INLINE_EDITS_PROBE").is_some() {
         inline_edits_probe::exercise(&view, cx, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LARGE_FILES_PROBE").is_some() {
+        large_files_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {

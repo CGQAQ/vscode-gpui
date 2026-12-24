@@ -2669,6 +2669,7 @@ impl Render for Workbench {
         self.sync_finders(cx);
         self.sync_highlight_peers(cx);
         self.sync_brackets(window, cx);
+        self.sync_large_files(window, cx);
         self.sync_lookalikes(cx);
         self.sync_control_letters(cx);
         self.sync_line_ends(window, cx);

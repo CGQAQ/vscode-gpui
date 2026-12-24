@@ -22,7 +22,7 @@ import { EditPositions } from './text-edits.mjs';
 import { describedChanges, trackedSpans } from './tracked-edits.mjs';
 import { editSequences, singleTextResource } from './edit-sequence.mjs';
 import { fileEncodings } from './file-encodings.mjs';
-import { decodeText, matchesEncoding, openEncoding } from './text-encoding.mjs';
+import { decodeText, matchesEncoding, mostText, openEncoding } from './text-encoding.mjs';
 import { createWorkspaceSymbols } from './workspace-symbols.mjs';
 import { createDocumentHighlights } from './document-highlights.mjs';
 import { createDocumentColors } from './document-colors.mjs';
@@ -208,7 +208,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
     }
     if (typeof text !== 'string' || !text.isWellFormed() || text.includes('\0')) throw new Error('Invalid extension text');
     size += Buffer.byteLength(text);
-    if (size > 16 * 1024 * 1024) throw new Error('Extension edits are too large');
+    if (size > mostText) throw new Error('Extension edits are too large');
     return { start, end, text, insertAsSnippet, keepWhitespace, forceMoveMarkers, cursorIndex };
   });
   replacements.sort((a, b) => a.start - b.start || a.end - b.end);
@@ -244,7 +244,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   const text = chunks.join('').replace(/\r\n|\r|\n/g, newline);
   // A multi-selection snippet still edits every range, without attempting
   // to drive independent tabstop sessions from the single native caret.
-  if (Buffer.byteLength(text) > 16 * 1024 * 1024) throw new Error('Extension result is too large');
+  if (Buffer.byteLength(text) > mostText) throw new Error('Extension result is too large');
   const tabstops = fragments.length ? stops : stops && absoluteTabstops(stops, source, replacements[0].start);
   return { text, tabstops, crlf, spans: fragments.length ? undefined : trackedSpans(source, replacements, tracking) };
 }
@@ -953,7 +953,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   async function fromDisk(path) {
     const meta = await stat(path);
-    if (!meta.isFile() || meta.size > 16 * 1024 * 1024) throw new Error('Not an editable text file');
+    if (!meta.isFile() || meta.size > mostText) throw new Error('Not an editable text file');
     return decodeText(await readFile(path), encodingAt(path));
   }
 

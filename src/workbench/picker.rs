@@ -1416,11 +1416,12 @@ impl Workbench {
         }
         let provider = matches!(self.tabs.get(ix), Some(Tab::Virtual(_)));
         if let Some(doc) = self.tabs.get_mut(ix).and_then(Tab::text_mut) {
+            doc.mode = Some(id);
+            let grammar = doc.highlighter().to_owned();
             doc.editor.update(cx, |state, cx| {
-                state.set_highlighter(document::highlighter(&id).to_owned(), cx);
+                state.set_highlighter(grammar, cx);
                 state.refresh(cx);
             });
-            doc.mode = Some(id);
             doc.guessed = false;
             match in_cell {
                 Some(indent) => doc.configure_indent(indent, self.host.as_ref(), cx),

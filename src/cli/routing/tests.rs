@@ -95,14 +95,14 @@ fn request_limits_apply_even_without_a_listening_window() -> Result<()> {
     File::options()
         .write(true)
         .open(&path)?
-        .set_len(16 * 1024 * 1024)?;
+        .set_len(crate::document::MOST as u64)?;
     assert!(validate(&launch).is_err());
     launch.files.truncate(2);
     assert!(validate(&launch).is_ok());
     File::options()
         .write(true)
         .open(&path)?
-        .set_len(16 * 1024 * 1024 + 1)?;
+        .set_len(crate::document::MOST as u64 + 1)?;
     assert!(validate(&launch).is_err());
     Ok(())
 }

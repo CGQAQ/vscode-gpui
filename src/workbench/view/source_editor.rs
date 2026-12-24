@@ -69,6 +69,7 @@ impl Workbench {
         let folding = fit.is_none()
             && local.is_none_or(|doc| {
                 self.merge_for(doc).is_none()
+                    && !doc.large
                     && self.settings.at(path, "editor.folding", language) != false
             });
         let colors = theme::palette(cx);
@@ -131,6 +132,10 @@ impl Workbench {
         };
         let space = fit.map_or(space, |fit| space.beside(fit.wrap));
         let typed = state.clone();
+        let mut style = self.settings.selection_style(path, language);
+        if local.is_some_and(|doc| doc.large) {
+            style.echo = None;
+        }
         let tab = match local {
             Some(doc) => doc.indent.tab_size,
             None => self.settings.tab_size(path, language).tab_size,
@@ -187,7 +192,7 @@ impl Workbench {
             .child(selection_layer::layer(
                 state,
                 letters.clone(),
-                self.settings.selection_style(path, language),
+                style,
                 &self.echoes,
                 selection_layer::Marked {
                     hovered: self.hovers.marked(state),

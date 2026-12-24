@@ -210,7 +210,7 @@ impl Body {
         let inline = Rc::new(Inline::default());
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
-                .language(document::highlighter(doc.language()))
+                .language(doc.highlighter())
                 .indent_guides(false)
                 .auto_close(false)
                 .soft_wrap(false)

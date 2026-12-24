@@ -608,7 +608,14 @@ impl Workbench {
         let cursor_style = self.settings.cursor_style(path.as_deref(), lang);
         let indent_defaults = self.settings.indentation(path.as_deref(), lang);
         let indent = indent_defaults.resolve(&text);
-        editor.update(cx, |state, cx| state.set_tab_size(indent.editor(), cx));
+        let large = self.settings.is_large(path.as_deref(), lang, &text);
+        editor.update(cx, |state, cx| {
+            state.set_tab_size(indent.editor(), cx);
+            if large {
+                let plain = document::highlighter(document::languages::PLAIN);
+                state.set_highlighter(plain, cx);
+            }
+        });
         self.attach_language(&editor, cx);
         self.attach_layers(&editor, cx);
         let icons = self.settings.has_icon_column(path.as_deref(), lang);
@@ -670,12 +677,13 @@ impl Workbench {
             default_line_numbers: line_numbers,
             cursor_style,
             default_cursor_style: cursor_style,
-            wraps: None,
+            wraps: large.then_some(false),
             output_encoding: None,
             unwritten: false,
             crlf: saved.crlf,
             eol_history: Default::default(),
             saved,
+            large,
             disk_warning: false,
             readonly: None,
             mode: None,
@@ -887,7 +895,7 @@ impl Workbench {
         let Some(doc) = self.tabs[ix].text_mut() else {
             return;
         };
-        let text = doc.editor.read(cx).value();
+        let text = document::whole(doc.editor.read(cx).text());
         if doc.text == text {
             return;
         }
@@ -1159,7 +1167,7 @@ impl Workbench {
             doc.mode = None;
             doc.detect();
             doc.configure_editor(&self.settings, None, cx);
-            let lang = document::highlighter(doc.language()).to_owned();
+            let lang = doc.highlighter().to_owned();
             doc.editor.update(cx, |s, cx| s.set_highlighter(lang, cx));
         }
         doc.saved = saved;

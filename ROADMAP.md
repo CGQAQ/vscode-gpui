@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.588.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.589.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1700/1851 (91.8%) | 151 |
-| Settings | 903/1007 (89.7%) | 104 |
+| Commands | 1767/1837 (96.2%) | 70 |
+| Settings | 931/995 (93.6%) | 64 |
 <!-- parity:end -->
 
 Known means that this editor has the command, or a row for the setting or reads it. The behavior can still differ. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.589** · [Files up to 50 MB](docs/opening.md) open, search and scroll quickly.
 - [x] **0.588** · [Extensions work with your terminals](docs/terminal.md): they see them, run commands in them and hear what they print.
 - [x] **0.587** · [Files from the command line](docs/command-line.md) open in a window that is already there, and a button for new tabs.
 - [x] **0.586** · [Extensions in the order of VS Code](docs/extensions.md), and a number for those that need you.

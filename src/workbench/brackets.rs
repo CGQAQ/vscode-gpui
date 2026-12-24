@@ -13,6 +13,7 @@ use gpui_kit::component::input::{
     TextDecorationCollection,
 };
 use std::{cell::Cell, collections::HashMap, ops::Range, sync::Arc};
+use text_watch::Doubt;
 
 /// The brackets of a longer text are only read in the background.
 const MOST_BYTES_AT_ONCE: usize = 100_000;
@@ -112,7 +113,7 @@ pub struct Brackets {
     /// The found brackets belong to another text.
     is_old: bool,
     /// The editor could have another text without an edit.
-    is_suspect: bool,
+    doubt: Doubt,
     /// The editor shows other brackets than the found ones.
     is_unpainted: bool,
     marks: Vec<(Range<usize>, bool)>,
@@ -130,7 +131,7 @@ impl Brackets {
         let edits = cx.subscribe(editor, |this, _, event: &InputEditsEvent, _| {
             this.edited(event);
         });
-        let changes = cx.observe(editor, |this, _, _| this.is_suspect = true);
+        let changes = cx.observe(editor, |this, editor, cx| this.doubt.note(editor.read(cx)));
         Self {
             editor: editor.downgrade(),
             text: editor.read(cx).text().clone(),
@@ -142,7 +143,7 @@ impl Brackets {
             reading: None,
             edits: vec![],
             is_old: true,
-            is_suspect: false,
+            doubt: Doubt::None,
             is_unpainted: false,
             marks: vec![],
             _editor: [edits, changes],
@@ -175,10 +176,13 @@ impl Brackets {
         let Some(editor) = self.editor.upgrade() else {
             return;
         };
-        if std::mem::take(&mut self.is_suspect)
-            && !document::same_text(editor.read(cx).text(), &self.text)
-        {
-            self.text = editor.read(cx).text().clone();
+        let text = editor.read(cx).text();
+        let doubt = std::mem::take(&mut self.doubt);
+        if self.text.len().min(text.len()) > find::MOST_BYTES {
+            // Neither of them has pairs.
+            self.text = text.clone();
+        } else if doubt.is_right(text, &self.text) {
+            self.text = text.clone();
             self.found = Found::default();
             self.reading = None;
             self.is_old = true;
@@ -213,6 +217,11 @@ impl Brackets {
         }
         self.is_old = false;
         self.edits.clear();
+        if self.text.len() > find::MOST_BYTES {
+            self.is_unpainted |= !self.found.brackets.is_empty();
+            self.found = Found::default();
+            return;
+        }
         let (text, languages) = (self.text.clone(), self.languages.clone());
         let work = cx.background_spawn(async move { find::find(&text.to_string(), &languages) });
         self.reading = Some(cx.spawn(async move |this, cx| {

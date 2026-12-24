@@ -930,10 +930,9 @@ impl Workbench {
         doc.saved = base;
         doc.disk_warning = conflict;
         if let Some(mode) = &entry.mode {
-            doc.editor.update(cx, |s, cx| {
-                s.set_highlighter(document::highlighter(mode).to_owned(), cx)
-            });
             doc.mode = Some(mode.clone());
+            let grammar = doc.highlighter().to_owned();
+            (doc.editor).update(cx, |s, cx| s.set_highlighter(grammar, cx));
             doc.configure_editor(&self.settings, None, cx);
         }
         super::multi_cursor::set(&doc.editor, entry.selection, &entry.secondary, cx);

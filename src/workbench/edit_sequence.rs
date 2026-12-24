@@ -7,7 +7,7 @@ fn valid(steps: &[EditStep]) -> bool {
     !steps.is_empty()
         && steps
             .iter()
-            .all(|s| s.text.len() <= 16 * 1024 * 1024 && !s.text.contains('\0'))
+            .all(|s| s.text.len() <= document::MOST && !s.text.contains('\0'))
         && steps.iter().map(|s| s.text.len()).sum::<usize>() <= 64 * 1024 * 1024
 }
 

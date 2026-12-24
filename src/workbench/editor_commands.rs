@@ -15,7 +15,7 @@ use std::ops::Range;
 use words::Deletion;
 
 pub(super) use document::Ranges;
-pub(super) const LIMIT: usize = 16 * 1024 * 1024;
+pub(super) const LIMIT: usize = document::MOST;
 const SET_ANCHOR: &str = "editor.action.setSelectionAnchor";
 const GO_TO_ANCHOR: &str = "editor.action.goToSelectionAnchor";
 const SELECT_ANCHOR: &str = "editor.action.selectFromAnchorToCursor";

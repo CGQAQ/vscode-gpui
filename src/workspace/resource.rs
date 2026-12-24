@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const LIMIT: usize = 16 * 1024 * 1024;
+const LIMIT: usize = crate::document::MOST;
 
 #[derive(Debug, Deserialize)]
 pub struct Snapshot {

@@ -185,7 +185,7 @@ impl Workbench {
         old: &mut Vec<Pane>,
         cx: &mut Context<Self>,
     ) {
-        let Some(doc) = self.text_of(ix) else {
+        let Some(doc) = self.text_of(ix).filter(|doc| !doc.large) else {
             return;
         };
         let (language, version) = (doc.language(), doc.version);

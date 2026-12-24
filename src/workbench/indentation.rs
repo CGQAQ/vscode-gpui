@@ -168,7 +168,7 @@ fn width(prefix: &str, size: usize) -> usize {
 
 /// Convert the indentation of every line, and keep the selections on their text.
 fn rewrite(text: &str, style: Indent, selections: &mut [(Pos, Pos)]) -> Option<String> {
-    const LIMIT: usize = 16 * 1024 * 1024;
+    const LIMIT: usize = document::MOST;
     let mut points = selections
         .iter_mut()
         .flat_map(|(a, b)| [a, b])
@@ -258,7 +258,7 @@ impl Workbench {
                 let Some(text) = rewrite(&doc.text, style, &mut ranges) else {
                     self.message(
                         "warn",
-                        "Indentation would exceed the 16 MiB editor limit.",
+                        "Indentation would exceed the 50 MiB editor limit.",
                         cx,
                     );
                     return false;

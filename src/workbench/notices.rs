@@ -444,6 +444,7 @@ impl Workbench {
             }
             (Act::Repository(answer), _) => self.answer_repository_note(answer, w, cx),
             (Act::Limit(answer), _) => self.answer_limit(answer, w, cx),
+            (Act::LargeFile(answer), _) => self.answer_large_file(answer, cx),
             (Act::Update(id), _) => self.update_command(id, &Value::Null, w, cx),
             (Act::Updates("restart"), _) => {
                 self.manage_extensions(gallery::manage::RESTART, w, cx);

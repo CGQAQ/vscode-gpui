@@ -387,7 +387,7 @@ impl Workbench {
         let mut paths = HashSet::new();
         for change in changes {
             if change.text.contains('\0')
-                || change.text.len() > 16 * 1024 * 1024
+                || change.text.len() > document::MOST
                 || self.notebook_index(&change.path).is_some()
                 || !paths.insert(change.path.clone())
             {

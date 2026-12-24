@@ -217,8 +217,8 @@ pub(crate) fn decode_as(
     };
     ensure!(!raw.contains('\0'), "Binary files aren't supported");
     ensure!(
-        raw.len() <= 16 * 1024 * 1024,
-        "Decoded text exceeds the 16 MiB editor limit"
+        raw.len() <= super::MOST,
+        "Decoded text exceeds the 50 MiB editor limit"
     );
     Ok((raw, encoding))
 }

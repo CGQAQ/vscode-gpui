@@ -4,7 +4,7 @@ use super::*;
 use std::io::Read as _;
 
 /// No text editor opens more than this.
-const MOST: u64 = 16 * 1024 * 1024;
+const MOST: u64 = document::MOST as u64;
 /// How much of a binary file is shown as text.
 const SHOWN: u64 = 1024 * 1024;
 const LIMIT: &str = "workbench.editorLargeFileConfirmation";
@@ -138,7 +138,7 @@ impl Why {
                     "The file is not displayed in the text editor because it is very large ({size})."
                 );
                 if !asks {
-                    text.push_str(" The editor can show up to 16 MB.");
+                    text.push_str(" The editor can show up to 50 MB.");
                 }
                 text
             }
@@ -536,7 +536,7 @@ mod tests {
             size: MOST + 1,
             asks: false,
         };
-        assert!(labels(&why).is_empty() && why.text().contains("16 MB"));
+        assert!(labels(&why).is_empty() && why.text().contains("50 MB"));
     }
 
     #[test]

@@ -11,7 +11,7 @@ use std::{
 };
 
 const FLAG: &str = "--write-elevated";
-const MOST: u64 = 16 * 1024 * 1024;
+const MOST: u64 = crate::document::MOST as u64;
 
 /// The user did not give the permission.
 #[derive(Debug)]

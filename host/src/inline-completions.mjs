@@ -8,12 +8,12 @@ import {
 } from 'vs/editor/common/languages.js';
 import { applied, inlineEdit, renameIn } from './inline-edits.mjs';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
+import { mostText } from './text-encoding.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 import { resourceOf } from './texts.mjs';
 
 const maxItems = 20;
-const maxDocument = 16 * 1024 * 1024;
 const longestDelay = 10000;
 const same = (a, b) => a.line === b.line && a.character === b.character;
 const origin = { line: 0, character: 0 };
@@ -223,7 +223,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
           catch { continue; } // Invalid range or malformed snippet.
           if (!entry || seen.has(entry.text)) continue;
           const insert = crlf ? entry.text.replaceAll('\n', '\r\n') : entry.text;
-          if (bytes + Buffer.byteLength(insert) > maxDocument) continue;
+          if (bytes + Buffer.byteLength(insert) > mostText) continue;
           seen.add(entry.text);
           state.items.push({ ...entry, insert, handle: list.handle });
           reply.items.push({ text: entry.text });

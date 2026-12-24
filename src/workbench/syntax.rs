@@ -134,7 +134,7 @@ impl Workbench {
         let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
             return;
         };
-        let grammar = document::highlighter(doc.language()).to_owned();
+        let grammar = doc.highlighter().to_owned();
         doc.editor.update(cx, |state, cx| {
             state.set_highlighter(grammar, cx);
             state.refresh(cx);

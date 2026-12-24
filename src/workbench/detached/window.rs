@@ -108,7 +108,7 @@ impl EditorWindow {
     ) -> Entity<EditorState> {
         let input = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
-                .language(document::highlighter(doc.language()))
+                .language(doc.highlighter())
                 .indent_guides(false)
                 .auto_close(false)
                 .searchable(false)
@@ -245,7 +245,7 @@ impl EditorWindow {
         }
         if self.language != doc.language() || self.indent != Some(doc.indent) {
             link.input.update(cx, |state, cx| {
-                state.set_highlighter(document::highlighter(doc.language()).to_owned(), cx);
+                state.set_highlighter(doc.highlighter().to_owned(), cx);
                 state.set_tab_size(doc.indent.editor(), cx);
             });
             self.language = doc.language().to_owned();

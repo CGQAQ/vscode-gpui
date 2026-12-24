@@ -26,7 +26,7 @@ A save checks that the new bytes represent the text exactly and that the origina
 
 Local `workspace.openTextDocument(uri, { encoding: 'windows1252' })` calls can load a new document in the background or reopen a clean one. The host updates `TextDocument.encoding` and change listeners. Unknown identifiers fall back to normal opening. Without an encoding, a file that isn't open is read without a tab. Extensions can invoke `workbench.action.editor.changeEncoding` to show the picker.
 
-The [codec list](../src/document/encoding.rs) covers 37 choices. Legacy conversions must round-trip exactly. A noncanonical byte sequence can be rejected even if another decoder would show text for it. Local files are limited to 16 MiB on disk and after decoding to UTF-8. Virtual provider documents retain their Unicode handling.
+The [codec list](../src/document/encoding.rs) covers 37 choices. Legacy conversions must round-trip exactly. A noncanonical byte sequence can be rejected even if another decoder would show text for it. Local files are limited to 50 MB on disk and after decoding to UTF-8. Virtual provider documents retain their Unicode handling.
 
 ## Search, edits and comparisons
 

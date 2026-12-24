@@ -5,7 +5,7 @@ use regex::Regex;
 use std::{collections::HashMap, ops::Range};
 
 /// Longer documents have no colored brackets, as in Code OSS.
-const MOST_BYTES: usize = 5_000_000;
+pub const MOST_BYTES: usize = 5_000_000;
 /// The kinds of pairs in one language fit into the bits of a number.
 const MOST_PAIRS: usize = 64;
 

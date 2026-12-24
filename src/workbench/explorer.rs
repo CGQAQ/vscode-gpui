@@ -976,7 +976,7 @@ impl Workbench {
                 doc.path = Some(target);
                 if doc.detect() {
                     doc.mode = None;
-                    let grammar = document::highlighter(doc.language()).to_owned();
+                    let grammar = doc.highlighter().to_owned();
                     doc.editor
                         .update(cx, |state, cx| state.set_highlighter(grammar, cx));
                 }

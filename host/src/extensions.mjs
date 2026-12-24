@@ -652,7 +652,7 @@ export async function setup(workspace, roots, report, mode) {
     definitionLinkOpensInPeek: false, stablePeek: false, peekWidgetDefaultFocus: 'tree',
   };
   const letters = {
-    renderControlCharacters: true, unusualLineTerminators: 'prompt', maxTokenizationLineLength: 20000,
+    renderControlCharacters: true, unusualLineTerminators: 'prompt', maxTokenizationLineLength: 20000, largeFileOptimizations: true,
     wordWrap: 'off', wordWrapIndicator: false, wrappingIndent: 'same',
     'unicodeHighlight.nonBasicASCII': 'inUntrustedWorkspace', 'unicodeHighlight.invisibleCharacters': true,
     'unicodeHighlight.ambiguousCharacters': true, 'unicodeHighlight.includeComments': 'inUntrustedWorkspace',

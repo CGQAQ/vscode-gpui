@@ -34,11 +34,20 @@ When a file can't be shown as text, its tab says why and offers what helps:
 | It is very large. | **Open Anyway** opens it once. **Configure Limit** goes to the setting for the limit. |
 | It is binary or has an unexpected encoding. | **Open Anyway** asks for the editor to use. **Choose Encoding** opens text that is not in the usual encoding. |
 
-`workbench.editorLargeFileConfirmation` is the size in MB from which the editor asks, 1,024 by default. The text editor opens files up to 16 MB, whatever this setting says.
+`workbench.editorLargeFileConfirmation` is the size in MB from which the editor asks, 1,024 by default. The text editor opens files up to 50 MB, whatever this setting says.
 
 Editors of extensions that open a file by default come first. For other binary files, set `workbench.editor.defaultBinaryEditor` to the ID of an editor, or to `default` for the text editor. Leave it empty to choose each time.
 
 A binary file that you open as text shows its first megabyte. It can't be changed or saved, because that would damage the file.
+
+## Large files
+
+A file with more than 300,000 lines or 20 million characters opens without colors, folding, Sticky Scroll, code lenses and marks for the word at the cursor, and its lines don't wrap. So it uses less memory, and typing stays fast. A message says so and has two buttons:
+
+- **Don't Show Again** hides this message for all files.
+- **Forcefully Enable Features** sets `editor.largeFileOptimizations` to `false`. Close the file and open it again to get its colors and the other features. You can also set this for one language, for example `"[log]": { "editor.largeFileOptimizations": false }`.
+
+Extensions can still read and change such a file.
 
 ## Change the kind of editor
 

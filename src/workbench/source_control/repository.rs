@@ -531,7 +531,10 @@ impl Repository {
 }
 
 fn text(raw: Vec<u8>, fallback: Encoding) -> Result<(String, TextEncoding)> {
-    ensure!(raw.len() <= LIMIT, "File exceeds the 16 MiB editor limit");
+    ensure!(
+        raw.len() <= LIMIT,
+        "File exceeds the 16 MiB limit for comparisons"
+    );
     let (mut raw, codec) = document::decode_as(raw, None, fallback)?;
     let bom = codec.unicode() && raw.starts_with('\u{feff}');
     if bom {
@@ -612,8 +615,8 @@ impl Change {
         let meta = fs::symlink_metadata(&self.path).context("File no longer exists")?;
         ensure!(meta.is_file(), "Expected a regular file");
         ensure!(
-            meta.len() <= LIMIT as u64,
-            "File exceeds the 16 MiB editor limit"
+            meta.len() <= document::MOST as u64,
+            "File exceeds the 50 MiB editor limit"
         );
         Ok(&self.path)
     }

@@ -6,9 +6,8 @@ import { extUriBiasedIgnorePathCase as paths } from 'vs/base/common/resources.js
 import { fileGroups, fileParticipants } from './watchers.mjs';
 import { basename, dirname, sep } from 'node:path';
 import { containingFolder } from './workspace.mjs';
-import { decodeText } from './text-encoding.mjs';
+import { decodeText, mostText } from './text-encoding.mjs';
 
-const limit = 16 * 1024 * 1024;
 // Not a simple change of files in the workspace. file-edits.mjs does it.
 class Elsewhere extends Error {}
 
@@ -40,7 +39,7 @@ async function planResources(edits, { docs, versions, active, folders, editTrans
   let total = 0;
   function account(size) {
     total += size;
-    if (size > limit || total > 64 * 1024 * 1024) throw new Elsewhere('Resource edit is too large');
+    if (size > mostText || total > 4 * mostText) throw new Elsewhere('Resource edit is too large');
   }
   async function load(key, text = false) {
     if (files.has(key)) return files.get(key);

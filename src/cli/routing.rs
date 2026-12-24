@@ -89,8 +89,8 @@ impl Identity {
         #[cfg(windows)]
         let meta = file.metadata()?;
         ensure!(
-            meta.is_file() && meta.len() <= 16 * 1024 * 1024,
-            "Reuse requires regular text files no larger than 16 MiB"
+            meta.is_file() && meta.len() <= crate::document::MOST as u64,
+            "Reuse requires regular text files no larger than 50 MiB"
         );
         #[cfg(windows)]
         return win::identity(&file, meta.len());
@@ -157,8 +157,8 @@ impl Request {
                 .checked_add(target.stamp.length)
                 .context("Invalid file size")?;
             ensure!(
-                size <= 32 * 1024 * 1024,
-                "Reuse accepts up to 32 MiB per invocation"
+                size <= 2 * crate::document::MOST as u64,
+                "Reuse accepts up to 100 MiB per invocation"
             );
             if let Some(p) = target.position {
                 ensure!(

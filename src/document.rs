@@ -97,6 +97,8 @@ pub struct Document {
     pub default_cursor_style: CursorStyle,
     /// Whether long lines wrap, if not as in the settings.
     pub wraps: Option<bool>,
+    /// The text is too long for colors, folding and similar features.
+    pub large: bool,
     pub disk_warning: bool,
     /// Why the editor refuses changes to this file, if it does.
     pub readonly: Option<crate::workbench::ReadonlyReason>,
@@ -117,16 +119,20 @@ pub struct Document {
 
 mod before;
 mod eol;
+mod large;
 mod lines;
 mod marks;
 mod same;
 mod tracked;
+mod whole;
 pub use before::Before;
 pub use eol::EolHistory;
+pub use large::{MOST, is_large};
 pub use lines::Lines;
 pub use marks::{Cursors, Marks};
 pub use same::same_text;
 pub use tracked::{Ranges, Span, Tracked, splice, units};
+pub use whole::whole;
 
 impl Document {
     pub fn tab_id(&self) -> String {
@@ -151,6 +157,14 @@ impl Document {
     }
     pub fn language(&self) -> &str {
         self.mode.as_deref().unwrap_or(self.usual)
+    }
+
+    /// What gives the text its colors.
+    pub fn highlighter(&self) -> &str {
+        match self.large {
+            true => highlighter(languages::PLAIN),
+            false => highlighter(self.language()),
+        }
     }
 
     /// Look for the usual language again, after a new name or new settings.
@@ -344,8 +358,8 @@ pub fn read_as(path: &Path, forced: Option<Encoding>, fallback: Encoding) -> Res
     let meta = fs::metadata(path)?;
     ensure!(meta.is_file(), "Expected a regular file");
     ensure!(
-        meta.len() <= 16 * 1024 * 1024,
-        "File exceeds the 16 MiB editor limit"
+        meta.len() <= MOST as u64,
+        "File exceeds the 50 MiB editor limit"
     );
     read_opened(path, fs::File::open(path)?, meta, forced, fallback)
 }
@@ -366,7 +380,7 @@ pub(crate) fn read_routed(path: &Path, fallback: Encoding) -> Result<FileContent
     let file = crate::cli::routing::open_local(path)?;
     let meta = file.metadata()?;
     ensure!(
-        meta.is_file() && meta.len() <= 16 * 1024 * 1024,
+        meta.is_file() && meta.len() <= MOST as u64,
         "Expected a regular text file"
     );
     read_opened(path, file, meta, None, fallback)
@@ -380,11 +394,8 @@ fn read_opened(
     fallback: Encoding,
 ) -> Result<FileContents> {
     let mut bytes = Vec::with_capacity(meta.len() as usize);
-    file.take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes)?;
-    ensure!(
-        bytes.len() <= 16 * 1024 * 1024,
-        "File exceeds the 16 MiB editor limit"
-    );
+    file.take(MOST as u64 + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() <= MOST, "File exceeds the 50 MiB editor limit");
     let (raw, encoding) = encoding::decode_as(bytes, forced, fallback)?;
     let stamp = Stamp::new(&meta);
     ensure!(Stamp::read(path) == stamp, "File changed while reading");
@@ -495,8 +506,8 @@ pub(crate) fn checked_bytes(raw: &str, format: TextEncoding) -> Result<std::borr
     );
     let bytes = format.encoding.encode(raw)?;
     ensure!(
-        bytes.len() <= 16 * 1024 * 1024 && raw.len() <= 16 * 1024 * 1024,
-        "File exceeds the 16 MiB editor limit"
+        bytes.len() <= MOST && raw.len() <= MOST,
+        "File exceeds the 50 MiB editor limit"
     );
     Ok(bytes)
 }

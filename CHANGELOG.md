@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.589.0
+
+The text editor opens files up to 50 MB; before, it was 16 MB. A file with more than 300,000 lines or 20 million characters opens without colors, folding, Sticky Scroll, code lenses, marks for the word at the cursor and wrapped lines, as in VS Code. A message says so. **Forcefully Enable Features** turns them on again with `editor.largeFileOptimizations`, for all files or for one language.
+
+Typing and scrolling in files with several hundred thousand lines takes about a quarter less time.
+
+Files up to 50 MB are searched, not only those up to 16 MB. A search editor holds results up to 50 MB.
+
 ## 0.588.0
 
 Extensions see all terminals of the window, also those that you open yourself, with their name, shell, size and folder.

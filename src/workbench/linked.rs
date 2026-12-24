@@ -112,7 +112,7 @@ impl View {
         if self.language != doc.language() || self.indent != doc.indent {
             self.editor.update(cx, |state, cx| {
                 if self.language != doc.language() {
-                    state.set_highlighter(document::highlighter(doc.language()).to_owned(), cx);
+                    state.set_highlighter(doc.highlighter().to_owned(), cx);
                 }
                 state.set_tab_size(doc.indent.editor(), cx);
             });
@@ -235,7 +235,7 @@ impl Workbench {
         let points = self.debug.markers(path, icons, cx);
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
-                .language(document::highlighter(doc.language()))
+                .language(doc.highlighter())
                 .indent_guides(false)
                 .auto_close(false)
                 .searchable(false)

@@ -166,8 +166,8 @@ pub(super) fn serialize(
             previous = Some(line.number);
         }
         ensure!(
-            out.len() <= 16 * 1024 * 1024,
-            "This result set exceeds the 16 MiB editor limit"
+            out.len() <= crate::document::MOST,
+            "This result set exceeds the 50 MiB editor limit"
         );
     }
     Ok(out)

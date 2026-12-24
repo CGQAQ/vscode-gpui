@@ -36,7 +36,7 @@ impl Options {
     fn for_doc(doc: &Document, settings: &settings::Settings) -> Self {
         let get = |key| settings.at(doc.path.as_deref(), key, doc.language());
         Self {
-            enabled: get("editor.folding") != false,
+            enabled: get("editor.folding") != false && !doc.large,
             indent: get("editor.foldingStrategy") == "indentation",
             size: doc.indent.tab_size,
             limit: get("editor.foldingMaximumRegions")

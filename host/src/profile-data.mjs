@@ -31,7 +31,7 @@ const toggles = new Set([
   'editor.folding', 'files.autoGuessEncoding', 'search.followSymlinks', 'timeline.pageOnScroll',
   'terminal.integrated.drawBoldTextInBrightColors', 'workbench.experimental.share.enabled',
   'editor.linkedEditing', 'editor.renameOnType', 'keyboard.mapAltGrToCtrlAlt',
-  'editor.renderControlCharacters', 'editor.wordWrapIndicator', 'editor.unicodeHighlight.ambiguousCharacters', 'editor.unicodeHighlight.invisibleCharacters',
+  'editor.renderControlCharacters', 'editor.wordWrapIndicator', 'editor.largeFileOptimizations', 'editor.unicodeHighlight.ambiguousCharacters', 'editor.unicodeHighlight.invisibleCharacters',
   'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
   'editor.unfoldOnClickAfterEndOfLine', 'editor.showUnused', 'editor.showDeprecated',
   'editor.hideCursorInOverviewRuler', 'workbench.list.smoothScrolling', 'terminal.integrated.smoothScrolling', 'editor.mouseWheelZoom', 'terminal.integrated.mouseWheelZoom',

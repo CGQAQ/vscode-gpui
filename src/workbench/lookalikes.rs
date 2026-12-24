@@ -7,11 +7,12 @@ use super::*;
 use brackets::text_kinds::{self, Inside};
 use gpui::{App, EntityId, Subscription, WeakEntity, rgba};
 use gpui_kit::component::input::{
-    RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, Rope,
+    InputEditsEvent, RangeDecoration, RangeDecorationCollection, RangeDecorationStyle, Rope,
 };
 pub(super) use menu::{CHOOSE, Menu};
 use scan::{Found, Reason, Rules, Scanner};
 use std::{collections::HashMap, ops::Range};
+use text_watch::Doubt;
 
 const NOT_ASCII: &str = "editor.unicodeHighlight.nonBasicASCII";
 const AMBIGUOUS: &str = "editor.unicodeHighlight.ambiguousCharacters";
@@ -218,10 +219,11 @@ pub struct Marks {
     crowd: Option<Crowd>,
     /// Somebody closed the bar about the crowd.
     is_closed: bool,
-    /// The editor could have another text.
-    is_suspect: bool,
+    is_edited: bool,
+    /// The editor could have another text without an edit.
+    doubt: Doubt,
     reading: Option<Task<()>>,
-    _changes: Subscription,
+    _changes: [Subscription; 2],
 }
 
 impl Marks {
@@ -242,16 +244,23 @@ impl Marks {
             places: vec![],
             crowd: None,
             is_closed: false,
-            is_suspect: false,
+            is_edited: false,
+            doubt: Doubt::None,
             reading: None,
-            _changes: cx.observe(editor, |this, _, _| this.is_suspect = true),
+            _changes: [
+                cx.subscribe(editor, |this, _, _: &InputEditsEvent, _| {
+                    this.is_edited = true
+                }),
+                cx.observe(editor, |this, editor, cx| this.doubt.note(editor.read(cx))),
+            ],
         }
     }
 
     fn is_old(&self, cx: &App) -> bool {
         let editor = self.editor.upgrade();
-        self.is_suspect
-            && editor.is_some_and(|editor| !document::same_text(editor.read(cx).text(), &self.text))
+        editor.is_some_and(|editor| {
+            self.is_edited || self.doubt.is_right(editor.read(cx).text(), &self.text)
+        })
     }
 
     /// Follow the text and the theme before the editor draws.
@@ -262,7 +271,8 @@ impl Marks {
             self.text = editor.read(cx).text().clone();
             self.read(cx);
         }
-        self.is_suspect = false;
+        self.is_edited = false;
+        self.doubt = Doubt::None;
         let colors = Colors::read(cx);
         if self.colors != colors {
             self.colors = colors;

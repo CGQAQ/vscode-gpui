@@ -140,8 +140,9 @@ impl Workbench {
         let texts = compared.chain(own.map(|doc| (doc, false)));
         // An editor and a comparison can show the same text.
         let mut seen = HashSet::new();
-        let texts =
-            texts.filter(|(doc, _)| doc.key().is_some() && seen.insert(doc.editor.entity_id()));
+        let texts = texts.filter(|(doc, _)| {
+            doc.key().is_some() && !doc.large && seen.insert(doc.editor.entity_id())
+        });
         let (known, new): (Vec<_>, Vec<_>) =
             texts.partition(|text| self.lenses.visible.iter().any(|s| s.serves(text)));
         let kept: Vec<_> = (self.lenses.visible.iter())

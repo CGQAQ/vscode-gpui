@@ -11,7 +11,7 @@ use std::{
 
 // A blocked child can still accumulate snapshots separated by commands.
 // Fail closed before allowing an unbounded backlog or skipping a command.
-const MAX_TEXT_BYTES: usize = 128 * 1024 * 1024;
+const MAX_TEXT_BYTES: usize = 512 * 1024 * 1024;
 const MAX_MESSAGES: usize = 1024;
 
 /// The text of a document beside its event. A key in a long file would

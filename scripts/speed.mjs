@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
 const target = resolve(root, process.env.CARGO_TARGET_DIR || 'target');
-const usage = `node scripts/speed.mjs [--runs 3] [--only start,empty,small,middle,large,folder,churn] [--binary FILE]
+const usage = `node scripts/speed.mjs [--runs 3] [--only start,empty,small,middle,large,huge,folder,churn,terminals,pages] [--binary FILE]
     [--alone] [--samples NAME] [--save FILE.json] [--against FILE.json]
 Build with cargo build --release --features smoke and build host/dist first.
 --alone runs without extensions. --against compares with the numbers of --save.

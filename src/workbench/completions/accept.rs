@@ -251,7 +251,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if text.len() > 16 * 1024 * 1024 || text.contains('\0') {
+        if text.len() > document::MOST || text.contains('\0') {
             return false;
         }
         let text = text.replace("\r\n", "\n");
@@ -269,7 +269,7 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if text.len() > 16 * 1024 * 1024 || text.contains('\0') {
+        if text.len() > document::MOST || text.contains('\0') {
             return false;
         }
         let text = text.replace("\r\n", "\n");

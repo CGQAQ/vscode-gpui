@@ -193,7 +193,7 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "workbench.editorLargeFileConfirmation",
         title: "Workbench · Editor Large File Confirmation",
-        help: "Ask before opening files larger than this many MB. The editor itself opens files up to 16 MB.",
+        help: "Ask before opening files larger than this many MB. The editor itself opens files up to 50 MB.",
         values: &["1024", "1", "4", "8"],
     },
     Setting {
@@ -2125,6 +2125,12 @@ const SETTINGS: &[Setting] = &[
         title: "Editor · Max Tokenization Line Length",
         help: "Lines with this many characters or more get no colors from the grammars of extensions. No line with more than 10,000 has colors in any language.",
         values: &["20000", "1000", "2000", "5000"],
+    },
+    Setting {
+        key: "editor.largeFileOptimizations",
+        title: "Editor · Large File Optimizations",
+        help: "Files with more than 20 million characters or 300,000 lines open without colors, folding, Sticky Scroll, code lenses, marks for the word at the cursor and wrapped lines. This applies when a file is opened.",
+        values: &["true", "false"],
     },
     Setting {
         key: "editor.wordWrap",

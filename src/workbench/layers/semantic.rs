@@ -199,7 +199,12 @@ impl DocumentRangeSemanticTokensProvider for Provider {
         cx: &mut App,
     ) -> Task<anyhow::Result<SemanticTokens>> {
         let range = Some((Pos::at(text, range.start), Pos::at(text, range.end)));
-        let Some(rx) = self.query(|l| &mut l.tokens, range, cx) else {
+        let is_large = self.owner.upgrade().is_some_and(|owner| {
+            let doc = owner.read(cx).text_behind(self.editor);
+            doc.is_some_and(|doc| doc.large)
+        });
+        let asked = (!is_large).then(|| self.query(|l| &mut l.tokens, range, cx));
+        let Some(rx) = asked.flatten() else {
             self.syntax.clear(cx);
             return Task::ready(Ok(SemanticTokens::default()));
         };

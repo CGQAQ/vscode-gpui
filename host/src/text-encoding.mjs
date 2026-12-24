@@ -1,3 +1,6 @@
+/** The most that the text editor opens. It is `MOST` in `src/document/large.rs`. */
+export const mostText = 50 * 1024 * 1024;
+
 // Local file opens delegate decoding to the native editor. Unknown VS Code
 // identifiers use the normal file detection path instead of forcing a codec.
 const nativeEncodings = new Set([
@@ -52,7 +55,7 @@ export function decodeText(bytes, fallback = 'utf8', forced) {
     ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1')
     : new TextDecoder(label, { fatal: true, ignoreBOM: true }).decode(bytes);
   if (original.includes('\0')) throw new Error('Binary file');
-  if (Buffer.byteLength(original) > 16 * 1024 * 1024) throw new Error('Decoded text exceeds 16 MiB');
+  if (Buffer.byteLength(original) > mostText) throw new Error('Decoded text exceeds 50 MiB');
   const encoding = id === 'utf8' || id === 'utf8bom' ? undefined : id;
   const text = !encoding || encoding.startsWith('utf16') ? original.replace(/^\uFEFF/, '') : original;
   return { original, encoding, text };

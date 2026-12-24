@@ -26,7 +26,9 @@ use std::{
 mod letter_case;
 pub use letter_case::preserve as preserve_case;
 
-const MAX_BYTES: u64 = 16 * 1024 * 1024;
+/// Files that the editor cannot open are left out.
+const MAX_BYTES: u64 = crate::document::MOST as u64;
+const MAX_SNAPSHOTS: usize = 16 * 1024 * 1024;
 const MAX_EDIT_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_MATCHES: usize = 20_000;
 pub type Buffers = HashMap<PathBuf, (u64, SharedString)>;
@@ -631,7 +633,7 @@ pub fn find_all(
     let options = query.editor.as_ref();
     let limit = query.rules.limit;
     let scan = Scan::new(query, buffers)?;
-    let mut snapshot_budget = MAX_BYTES as usize;
+    let mut snapshot_budget = MAX_SNAPSHOTS;
     result.lines = options.map(|_| Vec::new());
     let mut scopes = Vec::new();
     for folder in &project.folders {

@@ -56,6 +56,9 @@ impl Workbench {
             return;
         };
         let ix = self.model_index(ix).unwrap_or(ix);
+        if self.tabs[ix].doc().is_some_and(|doc| doc.large) {
+            return;
+        }
         let choice = match &mut self.tabs[ix] {
             Tab::Virtual(doc) => &mut doc.wraps,
             tab => match tab.doc_mut() {

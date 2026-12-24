@@ -4,10 +4,10 @@ import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionTo
 import { CompletionItemInsertTextRule as Rule } from 'vs/editor/common/languages.js';
 import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.js';
 import { absoluteTabstops, asWritten, expandSnippet } from './snippets.mjs';
+import { mostText } from './text-encoding.mjs';
 import { EditPositions } from './text-edits.mjs';
 
 const maxEdits = 2000;
-const maxSize = 16 * 1024 * 1024;
 
 /**
  * `before` and `after` count the units around each cursor that make room for
@@ -63,7 +63,7 @@ export function completionEdit({ text: source, path, selections, item, before, a
   for (const { text } of edits) {
     if (typeof text !== 'string' || !text.isWellFormed() || text.includes('\0')) throw new Error('Invalid completion text');
     size += text.length;
-    if (size > maxSize) throw new Error('Completion edits are too large');
+    if (size > mostText) throw new Error('Completion edits are too large');
   }
   edits.sort((a, b) => a.start - b.start || a.end - b.end);
   let text = '', cursor = 0, lastInsertion;
@@ -80,7 +80,7 @@ export function completionEdit({ text: source, path, selections, item, before, a
     cursor = edit.end;
   }
   text += source.slice(cursor);
-  if (Buffer.byteLength(text) > maxSize) throw new Error('Completion result is too large');
+  if (Buffer.byteLength(text) > mostText) throw new Error('Completion result is too large');
   const result = new PositionOffsetTransformer(text);
   const [position, ...others] = ends.map(end => {
     const { lineNumber, column } = result.getPosition(end);

@@ -87,6 +87,7 @@ mod kept_undo;
 mod keys;
 mod language;
 mod languages;
+mod large_files;
 mod layers;
 mod lenses;
 pub(crate) mod line_commands;
@@ -214,6 +215,7 @@ mod test_filter;
 mod test_results;
 mod test_tree;
 mod text_history;
+mod text_watch;
 mod texts;
 mod timeline;
 mod toolbars;
@@ -6917,6 +6919,7 @@ pub struct Workbench {
     layers: layers::Layers,
     folding: folding::Folding,
     sticky: sticky::Sticky,
+    large_files: large_files::LargeFiles,
     lenses: lenses::Lenses,
     insets: insets::Insets,
     links: document_links::DocumentLinks,
@@ -7224,6 +7227,7 @@ impl Workbench {
             layers: Default::default(),
             folding: Default::default(),
             sticky: Default::default(),
+            large_files: Default::default(),
             lenses: Default::default(),
             insets: Default::default(),
             links: Default::default(),

@@ -498,6 +498,8 @@ export const probes = [
     'Verified breaks from inline suggestions with a list and a typed time, their delay and toolbar, and suggestions in snippets.'],
   ['editor', 'INLINE_EDITS', 'smoke/inline_edits.rs',
     'Verified changes elsewhere than at the cursor: words, lines, places, Tab, clicks, one after the other, their settings and colors.'],
+  ['editor', 'LARGE_FILES', 'smoke/large_files.rs',
+    'Verified a file with 300,000 lines without colors, folding, wrapping, lenses, highlights and sticky lines, the message about it, its buttons and the setting.'],
   ['editor', 'LOOKALIKES', 'smoke/lookalikes.rs',
     'Verified boxes around lookalike and invisible characters in every kind of editor, their settings, hover texts, the list of choices, the commands and the bar for many of them.'],
   ['editor', 'TAB_STOPS', 'smoke/stops.rs',

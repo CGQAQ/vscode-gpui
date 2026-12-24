@@ -9,8 +9,14 @@ use std::{collections::VecDeque, time::Instant};
 #[path = "speed/samples.rs"]
 mod samples;
 
-/// Files with these numbers of lines.
-const FILES: [(&str, usize); 3] = [("small", 500), ("middle", 10_000), ("large", 200_000)];
+/// Files with these numbers of lines. The last one opens without colors and
+/// folding.
+const FILES: [(&str, usize); 4] = [
+    ("small", 500),
+    ("middle", 10_000),
+    ("large", 200_000),
+    ("huge", 1_000_000),
+];
 
 fn wants(name: &str) -> bool {
     std::env::var("CODE_GPUI_SPEED_ONLY").map_or(true, |only| {
@@ -50,6 +56,15 @@ fn memory() -> f64 {
     return samples::memory() as f64 / 1e6;
     #[cfg(not(all(windows, target_arch = "x86_64")))]
     0.
+}
+
+/// How many programs run below this one, with their memory in MB.
+fn programs() -> (f64, f64) {
+    let mut before = crate::processes::Before::default();
+    let list = crate::processes::list(std::process::id(), &mut before).unwrap_or_default();
+    let others = list.iter().filter(|other| other.id != std::process::id());
+    let memory: u64 = others.clone().map(|other| other.memory).sum();
+    (others.count() as f64, memory as f64 / 1e6)
 }
 
 fn say(name: &str, value: f64) {
@@ -299,12 +314,12 @@ pub(super) async fn exercise(
         }
         settle(cx).await;
     }
+    let command = |cx: &mut AsyncApp, id: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+            .unwrap();
+    };
     if wants("folder") {
-        let command = |cx: &mut AsyncApp, id: &'static str| {
-            view.downgrade()
-                .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
-                .unwrap();
-        };
         // One folder after another, as with clicks.
         command(cx, "workbench.view.explorer");
         draw(cx);
@@ -404,15 +419,69 @@ pub(super) async fn exercise(
             idle(cx, format!("churn.frame{round}")).await;
             let open = memory();
             let start = worked();
-            view.downgrade()
-                .update_in(cx, |app, w, cx| app.command(&Cmd(closing::ALL), w, cx))
-                .unwrap();
+            command(cx, closing::ALL);
             draw(cx);
             say(&format!("churn.close{round}"), worked() - start);
             settle(cx).await;
             assert!(view.read_with(cx, |app, _| app.tabs.is_empty()));
             say(&format!("churn.memory{round}.open"), open);
             say(&format!("churn.memory{round}.closed"), memory());
+        }
+    }
+    // The programs of terminals and pages end with them.
+    let left = |name: String| {
+        let (count, others) = programs();
+        say(&format!("{name}.memory"), memory());
+        say(&format!("{name}.programs"), count);
+        say(&format!("{name}.others"), others);
+    };
+    if wants("terminals") {
+        left("terminals.before".into());
+        for round in 0..3 {
+            for _ in 0..50 {
+                command(cx, "terminalNew");
+                draw(cx);
+                rest(cx, 100).await;
+            }
+            rest(cx, 5000).await;
+            settle(cx).await;
+            left(format!("terminals.open{round}"));
+            idle(cx, format!("terminals.frame{round}")).await;
+            command(cx, "workbench.action.terminal.killAll");
+            draw(cx);
+            rest(cx, 5000).await;
+            settle(cx).await;
+            left(format!("terminals.closed{round}"));
+        }
+    }
+    if wants("pages") {
+        let folder = base.join("pages");
+        fs::create_dir_all(&folder).unwrap();
+        for page in 0..20 {
+            let text = "<p>Some words of a page.</p>".repeat(500);
+            let text = format!("<!doctype html><title>Page {page}</title>{text}");
+            fs::write(folder.join(format!("page{page}.html")), text).unwrap();
+        }
+        left("pages.before".into());
+        for round in 0..3 {
+            for page in 0..20 {
+                let path = folder.join(format!("page{page}.html"));
+                view.downgrade()
+                    .update_in(cx, |app, w, cx| {
+                        app.open_browser_file(&path, Default::default(), w, cx)
+                            .unwrap();
+                    })
+                    .unwrap();
+                draw(cx);
+                rest(cx, 300).await;
+            }
+            settle(cx).await;
+            left(format!("pages.open{round}"));
+            command(cx, closing::ALL);
+            draw(cx);
+            rest(cx, 5000).await;
+            settle(cx).await;
+            left(format!("pages.closed{round}"));
         }
     }
     println!("Measured typing, scrolling and opening.");

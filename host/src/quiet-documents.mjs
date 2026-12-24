@@ -2,11 +2,11 @@ import { watchFile, unwatchFile } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { URI } from 'vs/base/common/uri.js';
 import { languageOf } from './modes.mjs';
-import { decodeText } from './text-encoding.mjs';
+import { decodeText, mostText } from './text-encoding.mjs';
 
 // Files that extensions read through openTextDocument. No editor opens for
 // them, and like in Code - OSS they are let go after a while.
-const life = 3 * 60_000, most = 50, limit = 16 * 1024 * 1024;
+const life = 3 * 60_000, most = 50;
 
 export function createQuietDocuments({ known, add, update, announce, language, encodingAt, inWorkspace, log }) {
   const held = new Map(), opening = new Map();
@@ -15,7 +15,7 @@ export function createQuietDocuments({ known, add, update, announce, language, e
   async function read(path) {
     const meta = await stat(path);
     if (!meta.isFile()) throw new Error('It is not a file');
-    if (meta.size > limit) throw new Error('The file is too large');
+    if (meta.size > mostText) throw new Error('The file is too large');
     const bytes = await readFile(path);
     if (bytes.subarray(0, 512).includes(0) && ![0xff, 0xfe].includes(bytes[0])) {
       throw new Error('File seems to be binary and cannot be opened as text');

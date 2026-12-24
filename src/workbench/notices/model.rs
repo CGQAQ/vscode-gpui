@@ -69,6 +69,8 @@ pub enum Act {
     Repository(&'static str),
     /// What to do with a repository that has too many changes.
     Limit(&'static str),
+    /// What to do with a file that is too long for some features.
+    LargeFile(&'static str),
     /// What to do with updates that wait for a restart.
     Updates(&'static str),
     /// A command for a new version of the app.

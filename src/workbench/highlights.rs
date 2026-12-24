@@ -128,7 +128,8 @@ impl Workbench {
     fn highlight_snapshot(&self, cx: &App) -> Option<(u64, (Pos, Pos))> {
         let doc = self.tabs.get(self.active)?.open_text()?;
         let state = doc.editor.read(cx);
-        if doc.key().is_none() || state.is_composing() || state.selections().len() != 1 {
+        if doc.large || doc.key().is_none() || state.is_composing() || state.selections().len() != 1
+        {
             return None;
         }
         let selection = doc.current_selection(cx);
