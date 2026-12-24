@@ -1,0 +1,36 @@
+import { codicon } from './extensions.mjs';
+
+/** Menus that need a proposal, and only extensions fill. */
+export const editorProposals = new Map([
+  ['editor/context/share', 'contribShareMenu'],
+  ['editor/title/context/share', 'contribShareMenu'],
+  ['explorer/context/share', 'contribShareMenu'],
+  ['editor/content', 'contribEditorContentMenu'],
+  ['multiDiffEditor/resource/title', 'contribMultiDiffEditorMenus'],
+]);
+
+/** Places with buttons in an editor. The window says which ones it shows. */
+export const buttonMenus = ['editor/content', 'multiDiffEditor/resource/title'];
+
+// Where VS Code has them (clipboard.ts, editor.contribution.ts, debug.contribution.ts).
+const inner = [
+  { parent: 'editor/title', menu: 'editor/title/run', title: 'Run or Debug...', icon: 'debug-run', group: 'navigation@-1', split: true },
+  { parent: 'editor/context', menu: 'editor/context/copy', title: 'Copy As', group: '9_cutcopypaste@3' },
+  { parent: 'editor/context', menu: 'editor/context/share', title: 'Share', group: '11_share@-1', when: 'resourceScheme != output && editorTextFocus' },
+  { parent: 'editor/title/context', menu: 'editor/title/context/share', title: 'Share', group: '11_share@-1', when: '!multipleEditorsSelectedInGroup' },
+  { parent: 'explorer/context', menu: 'explorer/context/share', title: 'Share', group: '11_share@-1' },
+];
+
+/** Puts these menus into their parents, when an extension has something for them. */
+export function nestMenus(menus, labels) {
+  for (const { parent, menu, title, icon, group, when, split } of inner) {
+    if (!menus.has(menu)) continue;
+    labels.set(menu, { title, ...(icon && { ...codicon('$(run)'), iconId: icon }) });
+    if (!menus.has(parent)) menus.set(parent, []);
+    menus.get(parent).push({ submenu: menu, group, when, split });
+  }
+}
+
+/** The keyboard is in the text beside a line with this number. */
+export const lineKeys = editorLineNumber =>
+  ({ editorLineNumber, editorFocus: true, editorTextFocus: true, textInputFocus: true, inputFocus: true });

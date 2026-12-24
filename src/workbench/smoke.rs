@@ -788,6 +788,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = hint_parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_EDITOR_MENUS_PROBE").is_some() {
+        let launch = editor_menus_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DECORATION_PLACES_PROBE").is_some() {
         let launch = decoration_places_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2257,6 +2261,8 @@ mod drag_containers_probe;
 mod edit_sequence_probe;
 #[path = "smoke/editor_commands.rs"]
 mod editor_commands_probe;
+#[path = "smoke/editor_menus.rs"]
+mod editor_menus_probe;
 #[path = "smoke/editor_navigation.rs"]
 mod editor_navigation;
 #[path = "smoke/editor_windows.rs"]
@@ -3742,6 +3748,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_HINT_PARTS_PROBE").is_some() {
         hint_parts_probe::exercise(handle, &view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EDITOR_MENUS_PROBE").is_some() {
+        editor_menus_probe::exercise(handle, &view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DECORATION_PLACES_PROBE").is_some() {

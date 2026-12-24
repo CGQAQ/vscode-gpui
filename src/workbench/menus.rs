@@ -2,9 +2,12 @@
 mod alternatives;
 mod explorer;
 mod group_titles;
+mod line;
 mod notebook_toolbar;
 mod page;
+mod places;
 pub(super) mod pressed;
+mod run_button;
 mod scm;
 mod title;
 mod tree;
@@ -19,6 +22,7 @@ use host::{Binding, MenuEntry, Menus};
 pub(super) use notebook_toolbar::NotebookButton;
 #[cfg(all(windows, feature = "smoke"))]
 pub(super) use page::{PageCommand, Shown};
+pub(super) use places::PlaceButton;
 pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;
 use terminals::skip::Bound;
@@ -184,6 +188,11 @@ pub(super) struct Contributions {
     explorer: Option<ExplorerRequest>,
     tab: Option<TabRequest>,
     page: Option<page::Request>,
+    line: Option<line::Request>,
+    /// The places with buttons that the host knows.
+    places: Option<Value>,
+    /// The command that somebody chose last to run a file.
+    last_run: Option<String>,
     #[cfg(feature = "smoke")]
     pub(super) shown: Option<page::Shown>,
     sequence: u64,
@@ -392,6 +401,9 @@ impl Contributions {
             explorer: None,
             tab: None,
             page: None,
+            line: None,
+            places: None,
+            last_run: None,
             #[cfg(feature = "smoke")]
             shown: None,
             sequence: 0,
@@ -415,6 +427,7 @@ impl Contributions {
         if menus.is_none() {
             self.explorer = None;
             self.tab = None;
+            self.line = None;
             self.asked = Default::default();
         }
         if let Some(state) = &mut menus {
@@ -1293,7 +1306,9 @@ impl Workbench {
             return false;
         }
         // A shell has its say before them.
-        if (self.focused_terminal(window, cx)).is_some_and(|term| term.focus_handle(cx).is_focused(window)) {
+        if (self.focused_terminal(window, cx))
+            .is_some_and(|term| term.focus_handle(cx).is_focused(window))
+        {
             return false;
         }
         let written = shifted::written(key, cx);

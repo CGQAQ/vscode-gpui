@@ -918,6 +918,7 @@ impl Workbench {
                 }
             }
             Event::TabMenu { id, items } => self.tab_reply(id, &items, window, cx),
+            Event::LineMenu { id, items } => self.line_reply(id, &items, window, cx),
             Event::ExplorerMenu { id, items } => self.explorer_reply(id, &items, window, cx),
             Event::PageMenu { id, items } => self.page_menu_reply(id, &items, window, cx),
             Event::Menus(menus) => {

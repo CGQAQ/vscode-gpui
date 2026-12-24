@@ -467,14 +467,22 @@ impl Workbench {
         path: &Path,
         line: usize,
         column: Option<usize>,
-        window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let mut menu = line_menu(points, path, line, column);
-        if let Some(target) = self.line_target(line, cx) {
-            menu = menu.separator().menu("Run to Line", Box::new(target));
+    ) -> NativeMenu {
+        let menu = line_menu(points, path, line, column);
+        match self.line_target(line, cx) {
+            Some(target) => menu.separator().menu("Run to Line", Box::new(target)),
+            None => menu,
         }
-        menu.show(window.mouse_position(), window, cx);
+    }
+
+    /// The menu beside a line that can't have breakpoints.
+    fn plain_line_menu(&mut self, line: usize, w: &mut Window, cx: &mut Context<Self>) -> bool {
+        let has = self.has_line_menu();
+        if has {
+            self.show_line_menu(NativeMenu::new(), line, w, cx);
+        }
+        has
     }
 
     /// A click in the column for icons. False leaves it to the editor.
@@ -485,10 +493,10 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let Some(target) = Target::current(self) else {
-            return false;
-        };
         let is_menu = event.button == MouseButton::Right;
+        let Some(target) = Target::current(self) else {
+            return is_menu && self.plain_line_menu(line, window, cx);
+        };
         let Target::File(path) = &target else {
             match event.button {
                 MouseButton::Right => {
@@ -501,10 +509,11 @@ impl Workbench {
         };
         let points: Vec<_> = self.debug.on_line(path, line).collect();
         if points.is_empty() && !self.can_break() {
-            return false;
+            return is_menu && self.plain_line_menu(line, window, cx);
         }
         if is_menu {
-            self.point_menu(&points, path, line, None, window, cx);
+            let menu = self.point_menu(&points, path, line, None, cx);
+            self.show_line_menu(menu, line, window, cx);
             return true;
         }
         let language = self.tabs[self.active].doc().map(Document::language);

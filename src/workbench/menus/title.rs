@@ -6,6 +6,8 @@ use toolbars::Bar;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Action {
     Command(String),
+    /// The same from the list of a button, which has it from now on.
+    Chosen(String),
     Submenu(usize, String),
 }
 
@@ -32,6 +34,8 @@ pub(in crate::workbench) struct TitleButton {
     pub tooltip: String,
     pub enabled: bool,
     pub command: Choice<TitleCommand>,
+    /// Opens the list of a button that runs a file.
+    pub arrow: Option<TitleCommand>,
 }
 
 pub(super) fn visible(item: &MenuEntry, mask: u32) -> bool {
@@ -73,7 +77,8 @@ pub(super) struct Sections<'a> {
     pub primary: Vec<(&'a MenuEntry, TitleArt, Action)>,
     /// Hidden buttons. They are in `overflow` too.
     pub hidden: Vec<(&'a MenuEntry, Action)>,
-    overflow: Vec<&'a MenuEntry>,
+    /// What has no button.
+    pub overflow: Vec<&'a MenuEntry>,
 }
 
 /// What hides a button: its command, or the name of its menu.
@@ -193,27 +198,27 @@ impl Workbench {
             .primary
             .into_iter()
             .map(|(item, art, action)| {
-                let shortcut = item
+                let (shown, art, has_arrow) = self.face(item, art, mask);
+                let shortcut = shown
                     .id
                     .as_deref()
                     .and_then(|id| self.contributions.shortcut(id, mask));
-                let command = match action {
-                    Action::Command(_) => {
+                let open = || enabled(item, mask).then(|| self.title_command(action.clone()));
+                let command = match &shown.id {
+                    Some(_) => {
                         let run = |id: &str| self.title_command(Action::Command(id.into()));
-                        Choice::new(item, mask, run)
+                        Choice::new(shown, mask, run)
                     }
-                    action => {
-                        let open = enabled(item, mask).then(|| self.title_command(action));
-                        Choice::only(open)
-                    }
+                    None => Choice::only(open()),
                 };
                 TitleButton {
                     name: name(item).to_owned(),
                     title: item.title.clone(),
                     art,
-                    tooltip: item.hint(mask, shortcut),
+                    tooltip: shown.hint(mask, shortcut),
                     enabled: command.enabled(self.alt_held()),
                     command,
+                    arrow: has_arrow.then(open).flatten(),
                 }
             })
             .collect()
@@ -223,13 +228,14 @@ impl Workbench {
         &self,
         entries: impl IntoIterator<Item = &'a MenuEntry>,
         mask: u32,
+        act: fn(String) -> Action,
     ) -> NativeMenu {
         Contributions::build_menu(entries, mask, &|item, id| {
             let label = match self.contributions.shortcut(id, mask) {
                 Some(shortcut) => format!("{}    {}", item.title, shortcut),
                 None => item.title.clone(),
             };
-            let command = self.title_command(Action::Command(id.into()));
+            let command = self.title_command(act(id.into()));
             (label, Box::new(command))
         })
     }
@@ -238,7 +244,7 @@ impl Workbench {
     pub(in crate::workbench) fn modal_menu(&self, focus: u16, cx: &App) -> NativeMenu {
         let mask = self.menu_mask(focus, cx);
         let shown = self.title_sections(0., mask, cx).overflow;
-        let mut menu = self.title_menu(shown, mask);
+        let mut menu = self.title_menu(shown, mask, Action::Command);
         if let Some((id, title)) = self.modal_switch() {
             menu = menu.menu(title, Box::new(Cmd(id)));
         }
@@ -260,7 +266,8 @@ impl Workbench {
     }
 
     pub(super) fn title_overflow(&self, width: f32, mask: u32, cx: &App) -> NativeMenu {
-        self.title_menu(self.title_sections(width, mask, cx).overflow, mask)
+        let shown = self.title_sections(width, mask, cx).overflow;
+        self.title_menu(shown, mask, Action::Command)
     }
 
     pub(in crate::workbench) fn run_editor_title(
@@ -279,8 +286,12 @@ impl Workbench {
         if mask == 0 {
             return;
         }
+        if let Action::Chosen(id) = &command.action {
+            self.set_last_run(Some(id.clone()));
+            cx.notify();
+        }
         match &command.action {
-            Action::Command(id) => {
+            Action::Command(id) | Action::Chosen(id) => {
                 self.send(json!({
                     "type":"editorTitleCommand", "command":id, "groupId":command.group + 1,
                     "resource":command.resource, "resourceUri":command.uri, "panel":self.menu_panel(), "mask":mask
@@ -291,8 +302,12 @@ impl Workbench {
                     && item.title == *title
                     && enabled(item, mask)
                 {
-                    self.title_menu(&item.children, mask)
-                        .show(window.mouse_position(), window, cx);
+                    let act = match item.split {
+                        true => Action::Chosen,
+                        false => Action::Command,
+                    };
+                    let menu = self.title_menu(&item.children, mask, act);
+                    menu.show(window.mouse_position(), window, cx);
                 }
             }
         }
@@ -314,6 +329,7 @@ mod tests {
             visible: u32::MAX,
             enabled: u32::MAX,
             children: vec![],
+            split: false,
             alt: None,
         }
     }

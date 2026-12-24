@@ -5,7 +5,7 @@ use gpui::Div;
 
 pub(in crate::workbench) const OPEN: &str = "workbench.action.openWorkspaceFromEditor";
 
-fn is_workspace(path: &Path) -> bool {
+pub(in crate::workbench) fn is_workspace(path: &Path) -> bool {
     path.extension()
         .is_some_and(|ending| ending.eq_ignore_ascii_case("code-workspace"))
 }

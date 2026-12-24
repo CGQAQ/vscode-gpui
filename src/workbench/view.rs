@@ -18,6 +18,7 @@ mod debug;
 pub(super) mod decoration_layer;
 pub(super) mod dialog;
 pub(super) mod drop_area;
+mod editor_buttons;
 mod empty_hint_layer;
 mod empty_view;
 mod explorer_row;
@@ -1793,6 +1794,7 @@ impl Workbench {
                 } else {
                     width
                 };
+                let text = text.children(self.floating_tools(ix, aside, cx));
                 let text = self.with_finder(editor, (width, aside), text, cx);
                 if let Some((doc, page)) = page {
                     return area.child(self.playground_view(doc, page, text, cx));
@@ -2739,6 +2741,7 @@ impl Render for Workbench {
         self.sync_bars(window);
         self.sync_links(window, cx);
         self.sync_group_titles(cx);
+        self.sync_places(cx);
         self.follow_scrolling(cx);
         self.sync_choices(cx);
         self.sync_detection(cx);
@@ -2851,6 +2854,8 @@ impl Workbench {
             .on_modifiers_changed(cx.listener(Self::modifiers_changed))
             .on_action(cx.listener(Self::run_editor_title))
             .on_action(cx.listener(Self::run_group_command))
+            .on_action(cx.listener(Self::run_line_command))
+            .on_action(cx.listener(Self::run_place_command))
             .on_action(cx.listener(Self::run_notebook_toolbar))
             .on_action(cx.listener(Self::run_scm_menu))
             .on_action(cx.listener(Self::commit_then))

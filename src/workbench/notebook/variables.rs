@@ -97,6 +97,7 @@ impl Variables {
             icon_id: None,
             id: Some(COPY.into()),
             title: "Copy Value".into(),
+            split: false,
             group: String::new(),
             order: 0.,
             visible: 1,

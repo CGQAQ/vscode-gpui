@@ -1145,6 +1145,8 @@ const events = {
   groupTitles: event => menus.setGroups(event.tabs), groupTitleCommand: menuCommand(menus.groupArguments),
   notebookToolbarCommand: menuCommand(menus.notebookArguments),
   notebookCellCommand: menuCommand(menus.notebookCellArguments),
+  menuPlaces: event => menus.setPlaces(event.places), placeCommand: menuCommand(menus.placeArguments),
+  lineMenu: menus.line, lineCommand: menuCommand(menus.lineArguments),
   tabMenu: menus.tab,
   tabCommand(event) {
     const args = menus.tabArguments(event);

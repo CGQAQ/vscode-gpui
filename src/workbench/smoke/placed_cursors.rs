@@ -122,8 +122,9 @@ pub(super) async fn exercise(
         args["doColumnSelect"] = json!(more);
         args
     };
-    wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.placed")
-        && told("ready.json").is_some());
+    wait_for!(
+        |app: &Workbench, _: &App| app.is_loaded("fixture.placed") && told("ready.json").is_some()
+    );
     draw(cx, "");
 
     // An extension adds cursors, and sees them.

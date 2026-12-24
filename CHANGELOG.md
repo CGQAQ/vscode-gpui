@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.602.0
+
+Extensions that run files, such as those for Python or Go, now have a button beside the tabs. It has the command that you chose last in this folder, and an arrow lists them all. Alt can give it another command, and a right click hides it.
+
+Right-click a line number for breakpoints and for what extensions can do with that line. If nothing in the line is selected, the line gets selected.
+
+Extensions can show buttons over the lower right corner of a text, and in the header of each file in a comparison of several. A right click hides a button in a header.
+
+**Copy As** and **Share** appear in the menus of the editor, its tabs and the Explorer when an extension has something for them.
+
 ## 0.601.0
 
 You can edit files in a list of changes. In **View Changes** of the working tree, and in every other list whose modified side is a file on the disk, a click into the modified side puts an editor there, with typing, Undo, suggestions and several cursors. The comparison follows while you type. Stashes, commits and the staged side stay read-only.

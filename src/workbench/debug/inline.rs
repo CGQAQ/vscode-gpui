@@ -438,7 +438,8 @@ impl Workbench {
         match (button, point) {
             (MouseButton::Right, point) => {
                 let points = Vec::from_iter(point);
-                self.point_menu(&points, &path, mark.line, column, window, cx);
+                let menu = self.point_menu(&points, &path, mark.line, column, cx);
+                menu.show(window.mouse_position(), window, cx);
             }
             (MouseButton::Left, Some(point)) => {
                 let ids = vec![point.id.clone()];

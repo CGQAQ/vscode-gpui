@@ -675,6 +675,13 @@ impl Workbench {
             .into_iter()
             .enumerate()
         {
+            let arrow = action.arrow.map(|command| {
+                self.run_arrow(("editor-title-list", index), cx)
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.run_editor_title(&command, w, cx);
+                    }))
+            });
             let button = tool_button(("editor-title", index), action.tooltip, cx)
                 .child(toolbar_icon(action.art, cx))
                 .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
@@ -685,7 +692,8 @@ impl Workbench {
                     }
                 }));
             let (name, title) = (&action.name, action.title);
-            tools = tools.children(self.on_bar_as(&bar, name, title, None, button, cx));
+            let button = self.on_bar_as(&bar, name, title, None, button, cx);
+            tools = tools.children(button).children(arrow);
         }
         self.note_hidden_title(&bar, width, focus, cx);
         if let Some(button) = self.page_file_button(cx) {
@@ -758,15 +766,25 @@ impl Workbench {
             let bar = self.toolbar(toolbars::EDITOR, cx);
             let actions = self.title_buttons(group, width, &bar).into_iter();
             for (index, action) in actions.enumerate() {
-                let (name, title) = (action.name.clone(), action.tooltip.clone());
-                let button = tool_button(("group-title", index), title.clone(), cx)
+                let action = std::rc::Rc::new(action);
+                let arrow = action.arrow.then(|| {
+                    let action = action.clone();
+                    self.run_arrow(("group-title-list", index), cx)
+                        .on_click(cx.listener(move |app, _, w, cx| {
+                            cx.stop_propagation();
+                            app.open_group_list(group, &action, w, cx);
+                        }))
+                });
+                let (name, title) = (action.name.clone(), action.title.clone());
+                let button = tool_button(("group-title", index), action.tooltip.clone(), cx)
                     .child(toolbar_icon(action.art.clone(), cx))
                     .when(!action.enabled, |s| s.opacity(0.5).cursor_default())
                     .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                         cx.stop_propagation();
                         app.press_group_button(group, &action, event.modifiers(), w, cx);
                     }));
-                tools = tools.children(self.on_bar_as(&bar, &name, title, None, button, cx));
+                let button = self.on_bar_as(&bar, &name, title, None, button, cx);
+                tools = tools.children(button).children(arrow);
             }
             for (id, title) in self.text_tools() {
                 let button = tool_button(id, title, cx)

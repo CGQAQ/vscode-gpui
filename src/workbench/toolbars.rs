@@ -14,6 +14,7 @@ use std::{
 pub(super) const VIEW: &str = "ViewTitle";
 pub(super) const CONTAINER: &str = "ViewContainerTitle";
 pub(super) const EDITOR: &str = "EditorTitle";
+pub(super) const FILES: &str = "MultiDiffEditorFileToolbar";
 pub(super) const CHANGES: &str = "SCMTitle";
 pub(super) const GRAPH: &str = "SCMHistoryTitle";
 pub(super) const TIMELINE: &str = "TimelineTitle";
@@ -173,8 +174,11 @@ impl Bar {
 
     fn lines(&self, name: &str) -> Vec<Line> {
         let items = self.items.borrow();
-        let mut lines = vec![Line::Keys];
         let pressed = items.iter().find(|item| item.name == name);
+        // A button with a menu has its title for a name, and no command.
+        let is_menu = pressed.is_some_and(|item| item.title == item.name);
+        let mut lines = vec![];
+        lines.extend((!is_menu).then_some(Line::Keys));
         lines.extend(pressed.map(|item| Line::Hide(item.title.clone())));
         lines.push(Line::Break);
         lines.extend(items.iter().map(|item| Line::Check {
@@ -421,6 +425,18 @@ mod tests {
             ]
         );
         assert!(bar.some_hidden() && !bar.above().is_empty());
+    }
+
+    #[test]
+    fn a_button_with_a_menu_has_no_keys() {
+        let bar = bar(&[]);
+        bar.note("Run or Debug...", "Run or Debug...", None);
+        let lines = bar.lines("Run or Debug...");
+        assert_eq!(
+            lines[..2],
+            [Line::Hide("Run or Debug...".into()), Line::Break]
+        );
+        assert_eq!(bar.lines("a")[0], Line::Keys);
     }
 
     #[test]

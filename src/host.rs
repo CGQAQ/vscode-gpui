@@ -655,6 +655,9 @@ pub struct MenuEntry {
     pub enabled: u32,
     #[serde(default)]
     pub children: Vec<MenuEntry>,
+    /// A button with one of the children, and an arrow for all.
+    #[serde(default)]
+    pub split: bool,
     /// The command while Alt is held.
     #[serde(default)]
     pub alt: Option<Box<MenuEntry>>,
@@ -682,10 +685,25 @@ pub struct GroupTitle {
     pub items: Vec<MenuEntry>,
 }
 
+/// The buttons in one place of an editor.
+#[derive(Debug, Deserialize)]
+pub struct PlaceMenu {
+    pub key: String,
+    pub items: Vec<MenuEntry>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Menus {
     #[serde(default)]
     pub groups: Vec<GroupTitle>,
+    /// The menus with buttons in editors for which extensions have something.
+    #[serde(default)]
+    pub fills: Vec<String>,
+    #[serde(default)]
+    pub places: Vec<PlaceMenu>,
+    /// Whether extensions add to the menu beside a line.
+    #[serde(default)]
+    pub lines: bool,
     pub panel: Option<String>,
     pub notebook: Option<Box<NotebookMenu>>,
     #[serde(rename = "diffUri", alias = "virtualUri")]
@@ -1945,6 +1963,10 @@ pub enum Event {
         update: crate::workbench::decorations::Update,
     },
     TabMenu {
+        id: u64,
+        items: Vec<MenuEntry>,
+    },
+    LineMenu {
         id: u64,
         items: Vec<MenuEntry>,
     },

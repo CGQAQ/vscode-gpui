@@ -13,16 +13,21 @@ const STATE: u32 = 1;
 pub(in crate::workbench) struct GroupCommand {
     tab: String,
     command: String,
+    /// From the list of the button that runs a file.
+    chosen: bool,
 }
 
 pub(in crate::workbench) struct GroupButton {
     pub name: String,
+    pub title: String,
     pub art: TitleArt,
     pub tooltip: String,
     pub enabled: bool,
     /// The place of a submenu.
     menu: Option<usize>,
     command: Choice<GroupCommand>,
+    /// Whether an arrow beside it opens the submenu.
+    pub arrow: bool,
 }
 
 impl Workbench {
@@ -88,17 +93,23 @@ impl Workbench {
             bar.note(title::name(item), item.title.clone(), None);
         }
         (sections.primary.into_iter())
-            .map(|(item, art, _)| GroupButton {
-                name: title::name(item).to_owned(),
-                art,
-                tooltip: item.hint(STATE, None),
-                enabled: title::enabled(item, STATE)
-                    || self.alt_held() && item.other(STATE).is_some(),
-                menu: (entries.iter()).position(|entry| std::ptr::eq(entry, item)),
-                command: Choice::new(item, STATE, |id| GroupCommand {
-                    tab: tab.clone(),
-                    command: id.into(),
-                }),
+            .map(|(item, art, _)| {
+                let (shown, art, arrow) = self.face(item, art, STATE);
+                GroupButton {
+                    name: title::name(item).to_owned(),
+                    title: item.title.clone(),
+                    art,
+                    tooltip: shown.hint(STATE, None),
+                    enabled: title::enabled(shown, STATE)
+                        || self.alt_held() && shown.other(STATE).is_some(),
+                    menu: (entries.iter()).position(|entry| std::ptr::eq(entry, item)),
+                    command: Choice::new(shown, STATE, |id| GroupCommand {
+                        tab: tab.clone(),
+                        command: id.into(),
+                        chosen: false,
+                    }),
+                    arrow,
+                }
             })
             .collect()
     }
@@ -114,17 +125,32 @@ impl Workbench {
         if let Some(command) = button.command.pick(held) {
             return self.run_group_command(command, w, cx);
         }
+        if !button.arrow {
+            self.open_group_list(group, button, w, cx);
+        }
+    }
+
+    /// The menu of a button, or of the arrow beside it.
+    pub(in crate::workbench) fn open_group_list(
+        &mut self,
+        group: usize,
+        button: &GroupButton,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((tab, entries)) = self.group_entries(group) else {
             return;
         };
         let entry = button.menu.and_then(|at| entries.get(at));
-        let Some(entry) = entry.filter(|entry| entry.id.is_none() && button.enabled) else {
+        let Some(entry) = entry.filter(|entry| entry.id.is_none() && title::enabled(entry, STATE))
+        else {
             return;
         };
         Contributions::build_menu(&entry.children, STATE, &|item, id| {
             let command = GroupCommand {
                 tab: tab.clone(),
                 command: id.into(),
+                chosen: entry.split,
             };
             (item.title.clone(), Box::new(command))
         })
@@ -137,6 +163,10 @@ impl Workbench {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if action.chosen {
+            self.set_last_run(Some(action.command.clone()));
+            cx.notify();
+        }
         // The menu can outlive the tab.
         let Some(ix) = self.tabs.iter().position(|tab| tab.tab_id() == action.tab) else {
             return;

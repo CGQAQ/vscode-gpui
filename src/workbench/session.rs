@@ -273,6 +273,9 @@ struct Snapshot {
     primary_width: f32,
     #[serde(default)]
     centered: centered::Mode,
+    /// The command on the button that runs a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    last_run: Option<String>,
     #[serde(default)]
     zen: bool,
     /// The zoom of this window, when it differs from the setting.
@@ -874,6 +877,7 @@ impl Workbench {
             repositories: self.repositories.finding.memory.clone(),
             output: self.output_memory(),
             view_states: self.stored_views(),
+            last_run: self.last_run().map(str::to_owned),
             graph: self.graph.memory.clone(),
             working_sets: self.working_sets.clone(),
             sidebar: (self.zen.before).map_or(self.usual_parts().sidebar, |s| s.sidebar),
@@ -1013,6 +1017,7 @@ impl Workbench {
         self.recall_output(state.output, w, cx);
         self.sidebar_visible = state.sidebar;
         self.centered = state.centered;
+        self.set_last_run(state.last_run);
         self.frame.restore_zoom(state.zoom);
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
@@ -2284,6 +2289,7 @@ mod tests {
             sidebar: true,
             primary_width: 280.,
             centered: Default::default(),
+            last_run: None,
             zen: false,
             zoom: None,
             secondary_width: 390.,

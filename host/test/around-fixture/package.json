@@ -1,0 +1,49 @@
+{
+  "publisher": "test",
+  "name": "around",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["*"],
+  "enabledApiProposals": ["contribEditorContentMenu", "contribMultiDiffEditorMenus", "contribShareMenu"],
+  "contributes": {
+    "commands": [
+      { "command": "around.run", "title": "Run Notes", "icon": "$(play)" },
+      { "command": "around.debug", "title": "Debug Notes", "icon": "$(debug-alt)" },
+      { "command": "around.build", "title": "Build", "icon": "$(tools)" },
+      { "command": "around.line", "title": "Explain This Line" },
+      { "command": "around.second", "title": "Only in the Second Line" },
+      { "command": "around.quote", "title": "Copy as Quote" },
+      { "command": "around.link", "title": "Copy Link" },
+      { "command": "around.accept", "title": "Accept Notes" },
+      { "command": "around.reject", "title": "Reject Notes", "icon": "$(discard)" },
+      { "command": "around.viewed", "title": "Mark as Viewed", "icon": "$(check)" },
+      { "command": "around.ignore", "title": "Ignore This File" },
+      { "command": "around.ask", "title": "Ask about the Notes" },
+      { "command": "around.finish", "title": "Finish the Notes" }
+    ],
+    "menus": {
+      "editor/title/run": [
+        { "command": "around.debug", "group": "1_run@2", "when": "resourceExtname == .txt" },
+        { "command": "around.run", "alt": "around.build", "group": "1_run@1", "when": "resourceExtname == .txt" },
+        { "command": "around.build", "group": "1_run", "when": "resourceExtname == .log" }
+      ],
+      "editor/lineNumber/context": [
+        { "command": "around.line", "group": "navigation" },
+        { "command": "around.second", "group": "navigation@1", "when": "editorLineNumber == 2 && editorTextFocus" }
+      ],
+      "editor/context/copy": [{ "command": "around.quote" }],
+      "editor/context/share": [{ "command": "around.link" }],
+      "editor/title/context/share": [{ "command": "around.link" }],
+      "explorer/context/share": [{ "command": "around.link" }],
+      "editor/content": [
+        { "command": "around.accept", "group": "navigation@1", "when": "resourceExtname == .txt && !around.done" },
+        { "command": "around.reject", "group": "navigation@2", "when": "resourceExtname == .txt && around.asks && !around.done" }
+      ],
+      "multiDiffEditor/resource/title": [
+        { "command": "around.viewed", "group": "navigation", "when": "resourceExtname == .txt" },
+        { "command": "around.ignore", "group": "other", "when": "resourceExtname == .txt" }
+      ]
+    }
+  }
+}

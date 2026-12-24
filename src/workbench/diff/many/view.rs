@@ -1043,6 +1043,7 @@ impl Workbench {
                 ))
             })
             .child(div().flex_1())
+            .children(self.file_tools((page_id, id), entry.uri(), cx))
             .children(acts)
             .when(opens, |s| {
                 let name = ("many-open", id as usize);

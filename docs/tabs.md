@@ -110,6 +110,12 @@ Give files your own names with `workbench.editor.customLabels.patterns`:
 
 This shows `app/static/shop/index.html` as **index - shop (html)**. Patterns start with the workspace folder's name, or with `/` for a full path. `${dirname(1)}` is the folder above, and `${dirname(-1)}` the first folder of the path. If several patterns match, the most specific one wins.
 
+## Buttons of extensions
+
+Extensions can add buttons beside the tabs. Those that run a file share one button. It has the command that you chose last in this folder, and the arrow beside it lists them all.
+
+Some buttons do something else while you hold Alt. The tooltip says what. Right-click a button to hide it.
+
 ## Change the tab bar
 
 Right-click the empty part of the tab bar to show several tabs, one or none, and to move the buttons beside them to the title bar. The rest is in Settings:

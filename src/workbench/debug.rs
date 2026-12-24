@@ -820,16 +820,21 @@ impl Workbench {
             MouseButton::Left | MouseButton::Right | MouseButton::Middle
         ) && let Some(editor) = self.tabs.get(self.active).and_then(Tab::editor)
             && let Some(hit) = editor.read(cx).hit_test(event.position)
-            && matches!(
-                hit.area,
-                InputHitArea::Gutter {
-                    column: Some(GutterColumn::Icons),
-                    ..
-                }
-            )
+            && let InputHitArea::Gutter {
+                column: Some(column),
+                ..
+            } = hit.area
+            // The menu is the same over the numbers.
+            && let is_number = column == GutterColumn::LineNumbers
+            && (column == GutterColumn::Icons || is_number && event.button == MouseButton::Right)
             && let Some(row) = hit.row
-            && self.gutter_point(row + 1, event, window, cx)
         {
+            if is_number {
+                self.select_for_menu(row, cx);
+            }
+            if !self.gutter_point(row + 1, event, window, cx) {
+                return;
+            }
             window.prevent_default();
             cx.stop_propagation();
         }

@@ -9,6 +9,7 @@ import { cellArguments, cellDependencies, cellTables, interactiveMenus, notebook
 import { resetsContainer } from './view-commands.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 import { extensionShortcuts } from './extension-shortcuts.mjs';
+import { buttonMenus, editorProposals, lineKeys, nestMenus } from './editor-menus.mjs';
 import { isUntitled, resourceOf } from './texts.mjs';
 import { openBits } from './open-conditions.mjs';
 
@@ -55,6 +56,7 @@ function tabKeys(tab, resource) {
   };
 }
 
+const lineMenu = 'editor/lineNumber/context';
 const tabMenu = list => list ? 'openEditors/context' : 'editor/title/context';
 
 function enabledCommand(items, id, mask = 0xffffffff) {
@@ -92,12 +94,13 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       if (typeof label === 'string') labels.set(entry.id, { title: label, ...codicon(entry.icon) });
     }
     for (const [name, entries] of Object.entries(contributes.menus ?? {})) {
-      const proposal = reviewProposals.get(name);
+      const proposal = reviewProposals.get(name) ?? editorProposals.get(name);
       if (proposal && !extension.enabledApiProposals?.includes(proposal)) continue;
       if (!menus.has(name)) menus.set(name, []);
       menus.get(name).push(...many(entries));
     }
   }
+  nestMenus(menus, labels);
   let shareProviderCount = 0, asksForFormatters;
   enablement.set('workbench.action.share', 'shareProviderCount > 0');
   enablement.set('testing.configureProfile', 'testing.hasConfigurableProfile');
@@ -148,7 +151,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
   };
   const changed = state => !last || Object.keys(state).some(key => state[key] !== last[key]);
 
-  let groupTabs = [], groups = [];
+  let groupTabs = [], groups = [], placed = [];
 
   function refresh(explorer, scope, tab, name) {
     const book = activeNotebook();
@@ -251,7 +254,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     const refused = id => id === 'workbench.action.share' && setting(configuration, 'workbench.experimental.share.enabled') === false;
     const enabled = id => refused(id) ? 0 : mask(enablement.get(id));
     function build(name, parents = [], evaluate = mask) {
-      const title = ['editor/title', 'modalEditor/editorTitle', 'file/newFile', ...Object.values(notebookMenus), ...Object.values(interactiveMenus)].includes(parents[0] ?? name);
+      const title = ['editor/title', 'modalEditor/editorTitle', 'file/newFile', ...buttonMenus, ...Object.values(notebookMenus), ...Object.values(interactiveMenus)].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
       const items = [];
       for (const entry of menus.get(name) ?? []) {
@@ -262,7 +265,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
         if (entry.submenu && labels.has(entry.submenu)) {
           const children = build(entry.submenu, [...parents, name], evaluate);
           const label = labels.get(entry.submenu);
-          if (children.length) items.push({ ...(title ? label : { title: label.title }), visible, children, ...order });
+          if (children.length) items.push({ ...(title ? label : { title: label.title }), visible, children, split: entry.split, ...order });
         } else if (commands.has(entry.command)) {
           const id = entry.command;
           const action = scope || title ? viewActions.get(id) : undefined;
@@ -354,7 +357,8 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     const own = contexts.map(({ getValue }) => ({ getValue, known: key => mine.has(key) || key.startsWith('config.') || custom.has(key) }));
     const answers = userRules.filter(text => expression(text)).map(text => [text, openBits(expression(text), own)]);
     send({
-      type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
+      type: 'menus', rules: answers.length ? Object.fromEntries(answers) : undefined, notebook, groups, lines: menus.has(lineMenu), fills: buttonMenus.filter(name => menus.has(name)),
+      places: placed.map(place => ({ key: place.key, items: placeItems(place) })), panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
       diffUri, palette, editor: build('editor/context'), title: currentTitle, modal: currentModal, create: build('file/newFile'),
       bindings: bindings.map(binding => {
         const { id, when, removes } = binding, condition = shortcutCondition(removes ? { when } : binding);
@@ -362,6 +366,12 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
           ...condition === null || refused(id) ? { enabled: 0 } : openBits(condition, contexts) };
       }),
     });
+  }
+
+  const lineItems = (tab, line) => refresh(undefined, { name: lineMenu, values: lineKeys(line) }, tab, lineMenu);
+  function placeItems({ name, tab, uri, focused = false }) {
+    const values = { editorFocus: focused, editorTextFocus: focused };
+    return buttonMenus.includes(name) ? refresh(undefined, { name, values, resource: uri && URI.parse(uri, true) }, tab, name) : [];
   }
 
   function currentNotebook({ id, token }) {
@@ -403,6 +413,19 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     setGroups(tabs) {
       groupTabs = tabs;
       if (workbenchContext) refresh();
+    },
+    line({ id, tab, line }) { send({ type: 'lineMenu', id, items: lineItems(tab, line) }); },
+    lineArguments({ tab, line, command }) {
+      if (enabledCommand(lineItems(tab, line), command)) return [{ lineNumber: line, uri: tabResource(tab) }];
+    },
+    /** What is on the screen of the menus with buttons. */
+    setPlaces(list) {
+      placed = list;
+      if (workbenchContext) refresh();
+    },
+    placeArguments({ place, command }) {
+      if (!enabledCommand(placeItems(place), command)) return;
+      return [place.uri ? URI.parse(place.uri, true) : tabResource(place.tab)];
     },
     groupArguments({ tab, command }) {
       if (!enabledCommand(refresh(undefined, undefined, tab, 'editor/title'), command)) return;

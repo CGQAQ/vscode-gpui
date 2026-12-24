@@ -416,6 +416,12 @@ impl Page {
         }
     }
 
+    /// The files in sight, by the address of their right side.
+    pub fn shown_files(&self) -> impl Iterator<Item = &str> {
+        let shown = self.list.track.shown().into_iter();
+        shown.filter_map(|(ix, _)| Some(self.list.files.get(ix)?.entry.uri()))
+    }
+
     pub fn title(&self) -> &str {
         &self.title
     }
