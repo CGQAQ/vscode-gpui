@@ -589,7 +589,7 @@ impl Style {
             .child(half(Side::New, new))
     }
 
-    fn number(&self, number: Option<usize>, gutter: Pixels) -> Div {
+    pub fn number(&self, number: Option<usize>, gutter: Pixels) -> Div {
         if gutter == px(0.) {
             return div();
         }

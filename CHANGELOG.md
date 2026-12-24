@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.605.0
+
+Sticky scroll works in comparisons. The class, function or block around the text stays at the top of the modified side, with line numbers beside it. A click goes there. The settings of `editor.stickyScroll` count, as in other editors.
+
+Drag over the line numbers of the modified side to select lines. A click selects one line. The view scrolls when the mouse leaves it.
+
 ## 0.604.0
 
 What you did not save in a notebook is there again after a restart or a crash, with the cells, their order, metadata and outputs, also in a notebook without a file. `files.hotExit` counts for notebooks as for texts. Notebooks whose outputs have more than 10 MB together are too large for this, as in VS Code, and the app tells you before the window closes.

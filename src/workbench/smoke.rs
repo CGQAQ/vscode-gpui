@@ -465,6 +465,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = comparison_hiding_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_COMPARISON_SCOPES_PROBE").is_some() {
+        let launch = comparison_scopes_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_MULTI_DIFF_PROBE").is_some() {
         let launch = multi_diff_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2204,6 +2208,8 @@ mod comments_view_probe;
 mod comparison_editing_probe;
 #[path = "smoke/comparison_hiding.rs"]
 mod comparison_hiding_probe;
+#[path = "smoke/comparison_scopes.rs"]
+mod comparison_scopes_probe;
 #[path = "smoke/comparison_texts.rs"]
 mod comparison_texts_probe;
 #[path = "smoke/comparisons.rs"]
@@ -3404,6 +3410,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISON_HIDING_PROBE").is_some() {
         comparison_hiding_probe::exercise(handle, &view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COMPARISON_SCOPES_PROBE").is_some() {
+        comparison_scopes_probe::exercise(handle, &view, cx, &root, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_WINDOW_TEXTS_PROBE").is_some() {

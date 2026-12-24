@@ -44,6 +44,16 @@ impl Selecting {
         self.drag.borrow().is_some()
     }
 
+    /// The mouse goes down on the number of a line beside an editor.
+    pub fn drag_lines(&self, from: Range<usize>, at: Point<Pixels>) {
+        self.drag.replace(Some(Drag {
+            side: Side::New,
+            from,
+            by: Unit::Line,
+            at,
+        }));
+    }
+
     /// The mouse does something else until its button is up.
     pub fn stop(&self) {
         self.drag.take();
@@ -330,6 +340,10 @@ impl DiffEditor {
         let Some(drag) = &mut *drag else { return false };
         drag.at = at;
         let side = drag.side;
+        if let Some(right) = self.right.as_ref().filter(|_| side == Side::New) {
+            let line = state.line_near(at.y);
+            return line.is_some_and(|line| right.select_lines(&drag.from, line, cx));
+        }
         let (Some(doc), Some((line, byte))) = (self.text(side), state.nearest(side, at)) else {
             return false;
         };

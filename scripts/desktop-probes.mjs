@@ -484,6 +484,8 @@ export const probes = [
     'Verified typing in a list of several files: the click that makes an editor, hidden lines, scrolling, Find, the original side, Save, another file, closing without a question, Revert, and unsaved changes after a restart.'],
   ['editor', 'COMPARISON_HIDING', 'smoke/comparison_hiding.rs',
     'Verified a comparison that hides unchanged lines with an editor on its modified side: typing, arrow keys, the controls, Undo, Find, wrapped lines, one column and the setting.'],
+  ['editor', 'COMPARISON_SCOPES', 'smoke/comparison_scopes.rs',
+    'Verified the modified side of a comparison: the enclosing lines stay at the top with their numbers, and a drag over line numbers selects lines.'],
   ['editor', 'WINDOW_TEXTS', 'smoke/window_texts.rs',
     'Verified language features in separate windows: hints, links, changed lines, hovers with problems, and places in the same and in other files.'],
   ['editor', 'CONTROL_LETTERS', 'smoke/control_letters.rs',

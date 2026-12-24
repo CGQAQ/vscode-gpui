@@ -270,9 +270,7 @@ impl Workbench {
                 let _ = owner.update(cx, |app, cx| app.zoom_editors(steps, cx));
             })
         }));
-        let sticky = (fit.is_none())
-            .then(|| self.sticky_layer(state, &letters, lines, cx))
-            .flatten();
+        let sticky = self.sticky_layer(state, &letters, lines, cx);
         let hint = self.empty_hint_layer(state, &letters, px(metrics.height), cx);
         content.children(sticky).children(hint)
     }

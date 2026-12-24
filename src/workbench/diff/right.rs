@@ -12,7 +12,9 @@ use gpui::{
 };
 use gpui_kit::{
     base::Scrollbar,
-    component::input::{RopeExt, Spacer, SpacerProvider, TextDecoration, TextDecorationCollection},
+    component::input::{
+        Rope, RopeExt, Spacer, SpacerProvider, TextDecoration, TextDecorationCollection,
+    },
 };
 use rows::Extra;
 use std::{collections::HashMap, path::PathBuf, time::Duration};
@@ -266,17 +268,26 @@ impl Right {
             return;
         };
         state.select.take_click();
+        let last = editor.selections().first().map(|last| select::ends(last).0);
+        let from = match last.filter(|_| event.modifiers.shift) {
+            Some(anchor) => anchor..anchor,
+            None => whole_line(editor.text(), line),
+        };
+        state.select.drag_lines(from.clone(), at);
+        self.select_lines(&from, line, cx);
+    }
+
+    /// Select a line and all of them up to the first one. Returns whether that
+    /// changes something.
+    pub(super) fn select_lines(&self, from: &Range<usize>, line: usize, cx: &mut App) -> bool {
         self.editor.update(cx, |editor, cx| {
-            let text = editor.text();
-            let line = line.min(text.lines_len().saturating_sub(1));
-            let own = text.line_start_offset(line)..select::next_line(text, line);
-            let last = editor.selections().first().map(|last| select::ends(last).0);
-            let from = match last.filter(|_| event.modifiers.shift) {
-                Some(anchor) => anchor..anchor,
-                None => own.clone(),
-            };
-            editor.set_selections(vec![select::joined(&from, &own)], cx);
-        });
+            let next = select::joined(from, &whole_line(editor.text(), line));
+            let is_new = editor.selections().as_slice() != [next.clone()];
+            if is_new {
+                editor.set_selections(vec![next], cx);
+            }
+            is_new
+        })
     }
 
     fn set_spacers(&self, rows: &Rows, cx: &mut App) {
@@ -469,10 +480,27 @@ impl State {
 
     /// The line of the modified text at a height in the window.
     fn line_at(&self, y: Pixels) -> Option<usize> {
-        let scrolled = self.scroll.0.borrow().base_handle.offset().y;
-        let index = ((y - self.origin.get().y - scrolled) / px(LINE)).floor();
+        let index = self.index_at(y);
         let rows = self.rows.borrow();
         let index = (index >= 0. && (index as usize) < rows.len()).then_some(index as usize)?;
+        self.line_of(&rows, index)
+    }
+
+    fn index_at(&self, y: Pixels) -> f32 {
+        let scrolled = self.scroll.0.borrow().base_handle.offset().y;
+        ((y - self.origin.get().y - scrolled) / px(LINE)).floor()
+    }
+
+    /// The last line of the modified text down to this place, or the first one.
+    pub(super) fn line_near(&self, y: Pixels) -> Option<usize> {
+        let rows = self.rows.borrow();
+        let last = rows.len().checked_sub(1)?;
+        let index = (self.index_at(y).max(0.) as usize).min(last);
+        let mut near = (0..=index).rev().chain(index + 1..=last);
+        near.find_map(|index| self.line_of(&rows, index))
+    }
+
+    fn line_of(&self, rows: &Rows, index: usize) -> Option<usize> {
         let (model, layout) = (self.model(), self.layout());
         match rows.item(index) {
             rows::Item::Line { row, .. } => line::sides(layout, &model.row(row, layout))[1],
@@ -640,6 +668,12 @@ impl DiffEditor {
         };
         Some(layer.into_any_element())
     }
+}
+
+/// A line with its end. There is none after the last one.
+fn whole_line(text: &Rope, line: usize) -> Range<usize> {
+    let line = line.min(text.lines_len().saturating_sub(1));
+    text.line_start_offset(line)..select::next_line(text, line)
 }
 
 impl Right {

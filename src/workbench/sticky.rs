@@ -168,6 +168,11 @@ impl Workbench {
             for editor in own.into_iter().chain(other) {
                 self.sync_sticky_lines(ix, &editor, &mut old, cx);
             }
+            if let Some(inner) = self.sticky_inside(ix)
+                && let Some(editor) = self.tabs[inner].editor().cloned()
+            {
+                self.sync_sticky_lines(inner, &editor, &mut old, cx);
+            }
         }
         for pane in old {
             if pane.observing
@@ -387,7 +392,7 @@ impl Workbench {
             return;
         };
         let revision = self.text_of(ix).map(|d| d.version);
-        if revision != Some(pane.version) || !self.groups.visible(ix) {
+        if revision != Some(pane.version) || !self.groups.visible(self.groups.outer(ix)) {
             return;
         }
         let destination = if end { header.end } else { line };

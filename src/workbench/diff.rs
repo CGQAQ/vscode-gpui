@@ -30,6 +30,7 @@ pub(super) mod sash;
 mod select;
 pub(super) use select::COPY;
 pub(super) mod sides;
+mod sticky;
 mod strips;
 mod toolbar;
 pub(super) mod viewer;
@@ -507,6 +508,8 @@ impl DiffEditor {
             self.fit_right(&rows, &style, cx);
             self.right_layer(place.workbench, false, &style, cx)
         });
+        let sticky =
+            (place.as_ref()).and_then(|place| self.sticky_numbers(place.workbench, style, cx));
         let controls = right.map(|_| hiding::layer(state, &rows, style, &family, cx));
         let (count, lines) = (rows.len(), rows.end());
         let moved = moves::layer(state, &model, &rows, style, true);
@@ -580,6 +583,7 @@ impl DiffEditor {
             })
             .child(list)
             .children(text)
+            .children(sticky)
             .children(controls)
             .children(moved)
             .children(overlay)

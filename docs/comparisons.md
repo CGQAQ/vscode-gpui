@@ -61,6 +61,8 @@ When the modified side is a text file on your computer, you can type there. It i
 - **Ctrl+S** saves the file. The tab has a dot while there are unsaved changes, and closing it asks about them unless the file is open in another tab.
 - In a comparison with Git, the buttons to stage or revert come back a moment after you save. They work with the change or the line at the cursor, or with the lines that you have selected.
 - **Alt+F5** and **Shift+Alt+F5** move the cursor to the next or previous change.
+- Drag over the line numbers to select lines.
+- The class or function around the text stays at the top, as in other editors. This does not work while unchanged lines are hidden. Set `editor.stickyScroll.enabled` to `false` to turn it off.
 - While the file is also open beside the comparison, inlay hints and color boxes are only in the editor that you used last, as with a split editor.
 - A comparison of files or with Git opens again after a restart, with its unsaved changes.
 
@@ -158,7 +160,7 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 ## Limits
 
 - You cannot type in the original side, or in a side that is not a file. Open the document to edit it.
-- A side that you cannot type in does not have several cursors, inlay hints or colored brackets. No side has sticky scroll, and lists of several files do not have code lenses.
+- A side that you cannot type in does not have several cursors, inlay hints or colored brackets. Lists of several files do not have code lenses.
 - The modified side keeps the font of the comparison, whatever the settings of the editor say.
 - The box of Find can cover the first two lines.
 - Each side can have up to 16 MB and 100,000 lines, whatever `diffEditor.maxFileSize` says.
