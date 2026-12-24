@@ -237,9 +237,9 @@ The adapter must supply a positive `sourceReference`. Breakpoints stay with the 
 
 ## Review a debug terminal
 
-A debugger can ask to run a program in the integrated terminal. In a trusted workspace, review the executable, individual arguments, working directory and environment changes. Approve the launch once or decline. Each request requires its own approval. The working directory must be inside the workspace. The debugger receives the process ID, and extensions cannot read this terminal through terminal data events.
+A debugger can ask to run a program in the integrated terminal or in [the terminal of your system](docs/debugging.md#run-a-program-in-a-terminal). In a trusted workspace, review the executable, individual arguments, working directory and environment changes. Approve the launch once or decline. Each request requires its own approval. The working directory must be inside the workspace. The debugger receives the process ID, and extensions cannot read this terminal through terminal data events.
 
-Stop the debugging session to close its debug terminals. Cleanup covers the terminal process group on Unix and the process tree on Windows. Programs that detach themselves can outlive the terminal. External terminal windows, shell-interpreted argument lists and removal of `SHELL` on Unix are unsupported. On Windows use an executable directly.
+Stop the debugging session to close its debug terminals. Cleanup covers the terminal process group on Unix and the process tree on Windows. Programs that detach themselves can outlive the terminal. An external terminal stays open and gives the debugger no process ID. Shell-interpreted argument lists and removal of `SHELL` on Unix are unsupported. On Windows use an executable directly.
 
 ## Choose a terminal profile
 

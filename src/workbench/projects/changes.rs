@@ -334,6 +334,7 @@ impl Workbench {
                     | Picker::Transfer(_)
                     | Picker::TerminalFolder(_)
                     | Picker::RemoveFolder
+                    | Picker::ExternalShell
                     | Picker::TerminalProfile(_)
                     | Picker::Terminal(_)
                     | Picker::Repositories(_)

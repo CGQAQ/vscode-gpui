@@ -9,8 +9,8 @@ const valid = value => typeof value === 'string' && value.length <= 32768
   && value.isWellFormed() && !value.includes('\0');
 
 function proposal(session, params, workspace) {
-  if (!params || (params.kind !== undefined && params.kind !== 'integrated')) {
-    return { message: 'Only integrated debug terminals are supported.' };
+  if (!params || !['integrated', 'external', undefined].includes(params.kind)) {
+    return { message: 'This kind of debug terminal is not supported.' };
   }
   if (params.argsCanBeInterpretedByShell !== undefined && params.argsCanBeInterpretedByShell !== false) {
     return { message: 'The debug terminal requires literal arguments.' };
@@ -35,7 +35,7 @@ function proposal(session, params, workspace) {
     dir = dir ? folder.fsPath + sep + dir : folder.fsPath;
   }
   return { config: { args, cwd: dir, title, env: Object.fromEntries(variables),
-    adapter: session.dto.type, session: session.label } };
+    adapter: session.dto.type, session: session.label, external: params.kind === 'external' } };
 }
 
 export function debugTerminals({ send, request, workspace }) {
@@ -68,6 +68,8 @@ export function debugTerminals({ send, request, workspace }) {
       // Pass only the reviewed handle back. Never allow a second command,
       // environment or working directory to replace the reviewed payload.
       const start = await request({ type: 'startDebugTerminal', reviewId }, source.token);
+      // A window of another program has no process ID, and nobody here closes it.
+      if (result.config.external && active() && start.ok) return { body: {} };
       if (!active() || !start.ok || !Number.isSafeInteger(start.value) || start.value <= 0 || start.value > 0x7fffffff) {
         return { message: 'Could not launch the reviewed debug terminal.' };
       }

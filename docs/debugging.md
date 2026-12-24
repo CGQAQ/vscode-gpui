@@ -200,6 +200,20 @@ A configuration or a compound can have `presentation`. It changes the lists, not
 
 **Debug: Install Additional Debuggers…** looks for extensions with a debugger.
 
+### Run a program in a terminal
+
+Many debuggers can run your program in a terminal, for example with `"console": "integratedTerminal"` in its configuration. Code GPUI first shows the program with its arguments, folder and variables. **Run Once** starts it.
+
+With `"console": "externalTerminal"`, the terminal of your system opens in a window of its own. On Windows and Linux the window stays open when the program ends, until you press a key. On macOS, the settings of the terminal decide that. **Stop** ends what the debugger knows about, but does not close this window.
+
+To use another terminal, set `terminal.external.windowsExec`, `terminal.external.osxExec` or `terminal.external.linuxExec` in your own settings:
+
+| System | What you can name |
+| --- | --- |
+| Windows | `wt.exe` for Windows Terminal. With others, your program runs in the command prompt |
+| macOS | `Terminal.app`, `iTerm.app`, `Ghostty.app`, or another app that opens `.command` files |
+| Linux | `gnome-terminal`, `konsole`, `xfce4-terminal`, `ghostty`, `xterm`, or another program that takes a command after `-e` |
+
 ### Programs that start other programs
 
 Some debuggers have a session for each part of a program. The debug toolbar only shows the session that the others belong to, and its **Stop** ends all of them. Set `debug.showSubSessionsInToolBar` to `true` to choose every session there, and to stop one alone. The list in Run and Debug always has every session.

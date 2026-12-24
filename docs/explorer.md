@@ -172,7 +172,7 @@ Right-click a file, a folder or a tab, or use these shortcuts. Outside of Explor
 - **File: Open Active Editor in New Empty Workspace** opens the file in a window without a folder. To keep this workspace, [open it in an editor window](editor-windows.md) instead.
 - **Open in Images Preview** shows [all images of a folder](images.md#all-images-of-a-folder).
 - **Select for Compare**, then **Compare with Selected** on another file opens a comparison. With two files selected, choose **Compare Selected**. **File: Compare Active File With…** asks for the other file. Documents without a file have these commands in their menu under **Open Editors**.
-- **Open in Integrated Terminal** starts a terminal in the folder. Set `terminal.explorerKind` to `external` or `both` to offer the system’s terminal. Name another program with `terminal.external.windowsExec`, `terminal.external.osxExec` or `terminal.external.linuxExec`.
+- **Open in Integrated Terminal** starts a terminal in the folder. Set `terminal.explorerKind` to `external` or `both` to offer the system’s terminal, which opens once for each selected folder. Name another program with `terminal.external.windowsExec`, such as `wt.exe`, with `terminal.external.osxExec` or `terminal.external.linuxExec`.
 - `explorer.copyPathSeparator` and `explorer.copyRelativePathSeparator` choose between `/` and `\` in copied paths.
 
 Commands that extensions add stand in the same groups and order as in VS Code. Extensions can also call these commands with a file of their own.

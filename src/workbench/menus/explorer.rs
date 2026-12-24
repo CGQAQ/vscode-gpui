@@ -256,7 +256,10 @@ impl Workbench {
             items.add("navigation", 30, title, Cmd(file::SHELL));
         }
         if kind == "external" || kind == "both" {
-            let title = "Open in External Terminal";
+            let title = match self.outside().is_windows_terminal() {
+                true => "Open in Windows Terminal",
+                false => "Open in External Terminal",
+            };
             items.add("navigation", 31, title, Cmd(file::TERMINAL));
         }
         if root {

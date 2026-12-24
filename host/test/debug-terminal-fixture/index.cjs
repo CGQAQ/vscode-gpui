@@ -33,10 +33,12 @@ function adapter() {
           };
           switch (process.env.CODE_GPUI_TEST_DAP_CASE) {
             case 'external': params.kind = 'external'; break;
+            case 'kind': params.kind = 'elsewhere'; break;
             case 'shell': params.argsCanBeInterpretedByShell = true; break;
             case 'invalid': params.env['INVALID=KEY'] = 'no'; break;
             case 'nul': params.args.push('no\0more'); break;
           }
+          if (message.arguments.external) params.kind = 'external';
           sequence = next + 1;
           return send({ type: 'request', command: 'runInTerminal', arguments: params });
         }
@@ -51,7 +53,10 @@ exports.activate = context => context.subscriptions.push(
   vscode.debug.registerDebugAdapterDescriptorFactory('terminalFixture', { createDebugAdapterDescriptor: adapter }),
   vscode.debug.registerDebugConfigurationProvider('terminalFixture', {
     provideDebugConfigurations() {
-      return [{ type: 'terminalFixture', name: 'Reviewed terminal', request: 'launch' }];
+      return [
+        { type: 'terminalFixture', name: 'Reviewed terminal', request: 'launch' },
+        { type: 'terminalFixture', name: 'Terminal outside', request: 'launch', external: true },
+      ];
     },
   }),
 );

@@ -21,6 +21,7 @@ test('review the integrated process once, correlate PID and close at debug stop'
   assert.deepEqual(review.config.args.slice(2), ['two words', '', '"$HOME";echo $(abc)', 'a\\b']);
   assert.deepEqual(review.config.env, { GPUI_DAP_LITERAL: '"value;$HOME"', TERM_PROGRAM: null });
   assert.equal(review.config.adapter, 'terminalFixture');
+  assert.equal(review.config.external, false);
   h.result(review, true);
   const start = await h.next('startDebugTerminal');
   assert.deepEqual(start, { type: 'startDebugTerminal', requestId: start.requestId, reviewId: review.requestId });
@@ -30,6 +31,31 @@ test('review the integrated process once, correlate PID and close at debug stop'
   });
   stop();
   assert.equal((await h.next('closeDebugTerminal')).reviewId, review.requestId);
+  await h.stop();
+});
+
+test('an external terminal needs the same review and has no process ID', async t => {
+  const { h, stop } = await setup(t, 'external');
+  const review = await h.next('debugTerminalReview');
+  assert.equal(review.config.external, true);
+  assert.deepEqual(review.config.args.slice(2), ['two words', '', '"$HOME";echo $(abc)', 'a\\b']);
+  h.result(review, true);
+  const start = await h.next('startDebugTerminal');
+  assert.equal(start.reviewId, review.requestId);
+  h.result(start, null);
+  assert.deepEqual(await h.message(), { capability: true, correlated: true, succeeded: true, body: {} });
+  stop();
+  while ((await h.next('debug')).update.status !== 'idle') { /* drain */ }
+  await h.stop();
+});
+
+test('an external terminal that does not start fails the request', async t => {
+  const { h, stop } = await setup(t, 'external');
+  h.result(await h.next('debugTerminalReview'), true);
+  h.result(await h.next('startDebugTerminal'), null, false);
+  const result = await h.message();
+  assert.ok(result.correlated && !result.succeeded && !result.body);
+  stop();
   await h.stop();
 });
 
@@ -74,7 +100,7 @@ test('native failures never return stale process IDs', async t => {
   await h.stop();
 });
 
-for (const mode of ['external', 'shell', 'invalid', 'nul']) {
+for (const mode of ['kind', 'shell', 'invalid', 'nul']) {
   test('reject unsupported DAP runInTerminal input before review: ' + mode, async t => {
     const { h, stop } = await setup(t, mode);
     const result = await h.message();

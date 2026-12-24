@@ -44,6 +44,8 @@ pub(super) enum Picker {
     Metered(metered::Menu),
     Pdf(media::search::Menu),
     TerminalFolder(terminals::Destination),
+    /// Where the terminal of the system starts.
+    ExternalShell,
     /// Which folder leaves the workspace.
     RemoveFolder,
     TerminalProfile(Box<terminals::profiles::Menu>),
@@ -162,7 +164,7 @@ impl Picker {
             Self::Terminal(menu) => menu.prompt(),
             Self::ViewLocation(menu) => menu.prompt(),
             Self::TerminalFolder(_) => "Select the working directory for the new terminal",
-            Self::RemoveFolder => "Select workspace folder",
+            Self::RemoveFolder | Self::ExternalShell => "Select workspace folder",
             Self::Themes => "Select Color Theme",
             Self::TaskRuns(menu) => menu.prompt(),
             Self::TaskConfig(menu) => menu.prompt(),
@@ -642,7 +644,7 @@ impl Workbench {
                     add(i, &project.folders[i].name, &start.to_string_lossy());
                 }
             }
-            Picker::RemoveFolder => {
+            Picker::RemoveFolder | Picker::ExternalShell => {
                 for (i, folder) in self.workspace.project.folders.iter().enumerate() {
                     add(i, &folder.name, &folder.path.to_string_lossy());
                 }
@@ -1113,6 +1115,12 @@ impl Workbench {
             Picker::TerminalFolder(destination) => {
                 if let Some(index) = item {
                     self.shell_in_folder(index, destination, window, cx);
+                }
+            }
+            Picker::ExternalShell => {
+                let folders = &self.workspace.project.folders;
+                if let Some(folder) = item.and_then(|index| folders.get(index)) {
+                    self.external_shell(Some(folder.path.clone()), cx);
                 }
             }
             Picker::RemoveFolder => {

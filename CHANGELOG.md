@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.609.0
+
+Debuggers can run your program in the terminal of your system, with `"console": "externalTerminal"`. As with the integrated terminal, you review the program first.
+
+**Open in External Terminal** opens a terminal for each selected folder, and asks for the folder in a workspace with several. With `terminal.external.windowsExec` set to `wt.exe`, it is called **Open in Windows Terminal** and starts in the folder.
+
 ## 0.608.0
 
 The menu bar no longer takes the keyboard when the window comes to the front. That happened after a command in a separate window led to the main window, for example Go to Definition: the next letters went to the menus instead of the text.

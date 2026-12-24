@@ -2,8 +2,8 @@
 //! and about the file in the active editor otherwise. An extension can name
 //! another file.
 use super::*;
+pub(super) mod external;
 pub(super) use external::Shell;
-mod external;
 
 pub(super) const COPY_PATH: &str = "copyFilePath";
 pub(super) const COPY_RELATIVE: &str = "copyRelativeFilePath";
@@ -176,10 +176,15 @@ impl Workbench {
             }
             CONSOLE => {
                 let folders = &self.workspace.project.folders;
-                let folder = self
-                    .editor_file()
-                    .and_then(|path| Some(self.workspace.project.folder(&path)?.path.clone()))
-                    .or_else(|| Some(folders.first()?.path.clone()));
+                if folders.len() > 1 {
+                    return self.pick(Picker::ExternalShell, w, cx);
+                }
+                let folder = match folders.first() {
+                    Some(folder) => Some(folder.path.clone()),
+                    None => self
+                        .editor_file()
+                        .and_then(|path| Some(path.parent()?.to_owned())),
+                };
                 return self.external_shell(folder, cx);
             }
             REVEAL_DATA => {
@@ -230,7 +235,7 @@ impl Workbench {
                 self.pick(Picker::CompareFile(first), w, cx);
                 self.index_quick_files(cx);
             }
-            SHELL => {
+            SHELL | TERMINAL => {
                 let mut opened = vec![];
                 for folder in paths.iter().filter_map(|path| holder(path)) {
                     if !opened.contains(&folder) {
@@ -238,12 +243,11 @@ impl Workbench {
                     }
                 }
                 for folder in opened {
-                    self.shell_at(folder, w, cx);
+                    match id {
+                        SHELL => self.shell_at(folder, w, cx),
+                        _ => self.external_shell(Some(folder.to_owned()), cx),
+                    }
                 }
-            }
-            TERMINAL => {
-                let folder = holder(&first).map(Path::to_owned);
-                self.external_shell(folder, cx);
             }
             FIND => self.find_in_folders(&paths, w, cx),
             media::carousel::OPEN => self.browse_images(paths, w, cx),
@@ -279,21 +283,41 @@ impl Workbench {
         let Some(folder) = folder.or_else(std::env::home_dir) else {
             return self.message("info", "Open a folder first.", cx);
         };
-        // A program named by the workspace runs only when it is trusted.
-        let key = Shell::SETTING;
-        let named = self.settings.workspace.get(key).is_some();
-        if named && !self.require_trust(cx) {
-            return;
-        }
-        let shell = Shell::new(self.settings.get(key, "").as_str());
         #[cfg(feature = "smoke")]
         if services::smoke_test() {
             self.explorer.shown.push(folder);
             return;
         }
-        if let Err(error) = shell.command(&folder).spawn() {
-            let text = format!("Could not start {}. {error}", shell.program);
-            self.message("error", text, cx);
+        let shell = self.outside();
+        let command = shell.command(&folder);
+        self.open_outside(&shell, command, cx);
+    }
+
+    /// The terminal program of the user. A workspace cannot name one.
+    pub(super) fn outside(&self) -> Shell {
+        let named = self.settings.user.get(Shell::SETTING);
+        Shell::new(named.and_then(Value::as_str))
+    }
+
+    /// Says so if the program does not start.
+    pub(super) fn open_outside(
+        &mut self,
+        shell: &Shell,
+        mut command: std::process::Command,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match command.spawn() {
+            Ok(mut child) => {
+                // This only collects what is left of it.
+                let done = cx.background_executor().spawn(async move { child.wait() });
+                done.detach();
+                true
+            }
+            Err(error) => {
+                let text = format!("Could not start {}. {error}", shell.program);
+                self.message("error", text, cx);
+                false
+            }
         }
     }
 

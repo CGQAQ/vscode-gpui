@@ -105,7 +105,40 @@ pub(super) async fn exercise(
             assert!(app.active_terminal().is_none());
         });
     }
+    // One outside of the app needs the same review. The check does not open it.
+    view.update(cx, |app, _| app.output.clear());
+    command(cx, "debug.start");
+    let outside = |choice: &picker::Choice| choice.title == "Terminal outside";
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.picker.is_some()
+        && app.choices.iter().any(outside));
+    view.update(cx, |app, _| {
+        app.selected = app.choices.iter().position(outside).unwrap();
+    });
+    key(cx, "enter");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .tasks
+        .reviewing()
+        .is_some());
+    draw(cx, "debug-terminal-outside");
+    view.update(cx, |app, cx| {
+        let review = app.tasks.reviewing().unwrap();
+        app.answer_task(review, true, cx);
+    });
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.debug.status
+        == Status::Running
+        && (app.output.iter())
+            .any(|s| s.contains("\"succeeded\":true,\"body\":{}")));
+    view.update(cx, |app, _| {
+        assert!(app.active_terminal().is_none());
+        let [program] = &app.explorer.shown[..] else {
+            panic!("{:?}", app.explorer.shown);
+        };
+        assert!(program.file_stem().is_some_and(|name| name == "node"));
+    });
+    command(cx, "debug.stopAll");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app.debug.status
+        == Status::Idle);
     println!(
-        "Verified reviewed DAP terminal declines, cancellation, literal args, working directory, environment, process ID, input, exit and stop."
+        "Verified reviewed DAP terminal declines, cancellation, literal args, working directory, environment, process ID, input, exit and stop, and one outside of the app."
     );
 }

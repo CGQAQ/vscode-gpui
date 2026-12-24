@@ -429,6 +429,11 @@ export async function setup(workspace, roots, report, mode) {
   });
   defaults['files.enableTrash'] = true;
   defaults['terminal.explorerKind'] = 'integrated';
+  // The app chooses on Linux what is there, and Debian has this name for it.
+  Object.assign(defaults, {
+    'terminal.external.windowsExec': (process.env.windir ?? 'C:\\Windows') + '\\System32\\cmd.exe',
+    'terminal.external.osxExec': 'Terminal.app', 'terminal.external.linuxExec': 'x-terminal-emulator',
+  });
   defaults['terminal.sourceControlRepositoriesKind'] = 'integrated';
   defaults['workbench.editor.customLabels.patterns'] = {};
   defaults['workbench.editor.autoLockGroups'] = {

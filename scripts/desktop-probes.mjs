@@ -337,7 +337,7 @@ export const probes = [
   ['debug', 'DEBUG_SOURCE', 'smoke.rs',
     'Verified generated breakpoints via F9, conditions and gutter clicks, a breakpoint pause, session isolation and source tab cleanup.'],
   ['debug', 'DEBUG_TERMINAL', 'smoke/debug_terminal.rs',
-    'Verified reviewed DAP terminal declines, cancellation, literal args, working directory, environment, process ID, input, exit and stop.'],
+    'Verified reviewed DAP terminal declines, cancellation, literal args, working directory, environment, process ID, input, exit and stop, and one outside of the app.'],
   ['debug', 'TEST_COVERAGE', 'smoke/coverage.rs',
     'Verified per-test and per-task UTF-16 coverage, filter cancellation, hit counts, missed-line navigation, rerun and edit invalidation and profile disposal.'],
   ['debug', 'COVERAGE_VIEW', 'smoke/coverage_view.rs',

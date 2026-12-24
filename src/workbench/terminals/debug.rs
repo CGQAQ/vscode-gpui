@@ -1,6 +1,6 @@
 //! Private debug terminals share the native PTY and task review UI, but they
 //! have no extension terminal ID or data stream. Approval is single-use.
-use super::*;
+use super::{file_commands::external, *};
 use crate::host::{tasks::Review, terminals::DebugRequest};
 use std::fs;
 
@@ -180,7 +180,11 @@ impl Reservation {
             step: 1,
             total: 1,
             more: false,
-            name: "Integrated Terminal".into(),
+            name: match self.config.external {
+                true => "External Terminal",
+                false => "Integrated Terminal",
+            }
+            .into(),
             source: format!("{} · {}", self.config.adapter, self.config.session),
             command,
             definition: None,
@@ -261,6 +265,11 @@ impl Workbench {
             );
             return;
         }
+        if plan.config.external {
+            let started = self.debug_outside(&plan, cx);
+            self.reply(request, started, Value::Null);
+            return;
+        }
         let Ok(terminal) =
             Terminal::open_debug(&plan.directory.path, &plan.program, &plan.config, w, cx)
         else {
@@ -313,6 +322,31 @@ impl Workbench {
         self.reply(request, true, json!(pid));
     }
 
+    /// The debugger gets no process ID, as the terminal does not tell it.
+    fn debug_outside(&mut self, plan: &Reservation, cx: &mut Context<Self>) -> bool {
+        let shell = self.outside();
+        let run = external::Run {
+            program: &plan.program,
+            args: &plan.config.args[1..],
+            folder: &plan.directory.path,
+            env: &plan.config.env,
+        };
+        #[cfg(feature = "smoke")]
+        if services::smoke_test() {
+            let started = shell.run(&run).is_ok();
+            self.explorer.shown.push(plan.program.clone());
+            return started;
+        }
+        match shell.run(&run) {
+            Ok(command) => self.open_outside(&shell, command, cx),
+            Err(error) => {
+                let text = format!("Could not start {}. {error}", shell.program);
+                self.message("error", text, cx);
+                false
+            }
+        }
+    }
+
     pub(in crate::workbench) fn close_debug_terminal(
         &mut self,
         id: u64,
@@ -341,7 +375,7 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         let request = serde_json::from_value(json!({
             "args":["run me", "two words", "", "$HOME", "x\ny"],
-            "cwd":dir, "adapter":"synthetic", "session":"test", "title":"Debug",
+            "cwd":dir, "adapter":"synthetic", "session":"test", "title":"Debug", "external":false,
             "env":{"PATH":"bin", "REMOVE":null,"SECRET":"fake-value"}
         }))
         .unwrap();

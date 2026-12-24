@@ -21,6 +21,8 @@ pub struct DebugRequest {
     pub cwd: PathBuf,
     pub args: Vec<String>,
     pub env: BTreeMap<String, Option<String>>,
+    /// Outside of the app.
+    pub external: bool,
 }
 
 impl std::fmt::Debug for DebugRequest {
