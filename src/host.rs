@@ -3377,7 +3377,8 @@ impl Drop for Host {
         thread::spawn(move || {
             let _dirs = dirs;
             let mut child = child.lock().unwrap();
-            for _ in 0..25 {
+            // Extensions have 5 seconds to end, as in Code - OSS.
+            for _ in 0..150 {
                 if let Ok(Some(_)) = child.try_wait() {
                     return;
                 }

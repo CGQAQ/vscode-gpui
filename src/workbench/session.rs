@@ -1527,7 +1527,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        if self.asks_about_terminals(next, w, cx) {
+        if self.saves_before_leaving(next, w, cx) || self.asks_about_terminals(next, w, cx) {
             return false;
         }
         if !self.prepare_detached_quit(w, cx) {

@@ -111,6 +111,8 @@ export const probes = [
     'Verified a start with options and a file that is not there yet, and further starts that add, remove and replace folders, open standard input, and print a report.'],
   ['layout', 'APP_LINKS', 'windows/probe/links.rs',
     'Verified links of other programs to an extension after a question, back to the window that made them, to a missing extension, and to a line of a file.'],
+  ['layout', 'SCENARIOS', 'windows/probe/scenarios.rs',
+    'Verified lists, outlines and problems of a web project, clicks into the status bar, written marks of terminals, an extension host that is blocked or slow to end, and editors after a restart.'],
   ['layout', 'WINDOW_ON_TOP', 'windows/probe/options.rs',
     'Verified windows that stay on top, their border and icon, saving folders as a workspace before they go, a second start that shows an open window, and questions about PATH.'],
   ['layout', 'FILES', 'windows/probe/files.rs',

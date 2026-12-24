@@ -84,6 +84,8 @@ pub(in crate::workbench) struct Menu {
     trusted: bool,
     default: Option<String>,
     choosing_default: bool,
+    /// Alt puts the new terminal beside the one in use.
+    split: bool,
     current: Option<usize>,
     rows: Vec<Row>,
 }
@@ -145,6 +147,7 @@ impl Menu {
             trusted,
             default: catalog.default,
             choosing_default,
+            split: false,
             current,
             rows,
         })
@@ -200,6 +203,14 @@ impl Menu {
             "Workspace changed. Select the profile again."
         );
         ensure!(index < self.rows.len(), "Profile not found.");
+        self.split |= w.modifiers().alt;
+        let place = match app.selected_terminal_id().filter(|_| self.split) {
+            Some(id) if app.editor_index_for_terminal(id).is_some() => {
+                Destination::Editor(Some(-2))
+            }
+            Some(id) => Destination::Panel(Some(id)),
+            None => app.usual_place(),
+        };
         match self.rows.swap_remove(index).target {
             Target::Providers => app.choose_extension_shell(w, cx),
             Target::SetDefault => app.choose_shell_profile(true, w, cx),
@@ -237,11 +248,9 @@ impl Menu {
                 self.current = None;
                 app.pick(Picker::TerminalProfile(Box::new(self)), w, cx);
             }
-            Target::Open(choice) => {
-                app.launch_shell(0, app.usual_place(), Some(choice), None, w, cx)?
-            }
+            Target::Open(choice) => app.launch_shell(0, place, Some(choice), None, w, cx)?,
             Target::Folder(folder, choice) => {
-                app.launch_shell(folder, app.usual_place(), Some(choice), None, w, cx)?
+                app.launch_shell(folder, place, Some(choice), None, w, cx)?
             }
         }
         Ok(())

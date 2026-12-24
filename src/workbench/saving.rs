@@ -5,6 +5,7 @@ use settings::Settings;
 use std::collections::BTreeSet;
 pub(super) mod commands;
 pub(super) mod conflict;
+mod leaving;
 pub(super) mod tidy;
 mod workspace_save;
 
@@ -17,6 +18,8 @@ pub(super) struct Saves {
     delays: BTreeMap<PathBuf, Task<()>>,
     /// Files that Auto Save skipped because of an error in them.
     waiting: BTreeMap<PathBuf, Reason>,
+    /// The versions that Auto Save tried to write when a window was to go.
+    tried: BTreeMap<PathBuf, u64>,
     applying: bool,
     /// Counts how often the settings were applied.
     settings: usize,

@@ -21,6 +21,7 @@ mod links;
 mod notebooks;
 mod options;
 mod profile_files;
+mod scenarios;
 mod starting;
 mod transfer;
 
@@ -175,6 +176,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
                 starting::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_APP_LINKS_PROBE").is_some() {
                 links::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_SCENARIOS_PROBE").is_some() {
+                scenarios::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_PROFILE_TRANSFER_PROBE").is_some() {
                 transfer::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some() {

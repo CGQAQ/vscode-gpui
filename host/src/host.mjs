@@ -1276,7 +1276,7 @@ for await (const line of input) {
 // Commands already dispatched may finish without a client, but outstanding
 // native requests can no longer be answered. Keep teardown bounded.
 disconnected = true;
-void profiler.dispose();
+profiler.rest();
 dispatch(tunnels.shutdown());
 managed.cancel();
 downloads.shutdown();

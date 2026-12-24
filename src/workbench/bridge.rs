@@ -112,6 +112,7 @@ impl Workbench {
                 )
                 || practice("codeGPUI.typescript.enabled")
                 || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_CELL_TEXTS_PROBE")
+                || enabled("codeGPUI.typescript.enabled", "CODE_GPUI_SCENARIOS_PROBE")
                 || enabled(
                     "codeGPUI.typescript.enabled",
                     "CODE_GPUI_COMPARISON_TEXTS_PROBE",
@@ -133,7 +134,8 @@ impl Workbench {
             css: enabled("codeGPUI.css.enabled", "CODE_GPUI_CSS_PROBE")
                 || practice("codeGPUI.css.enabled")
                 || enabled("codeGPUI.css.enabled", "CODE_GPUI_EMMET_PROBE")
-                || enabled("codeGPUI.css.enabled", "CODE_GPUI_EXTENSION_FILTERS_PROBE"),
+                || enabled("codeGPUI.css.enabled", "CODE_GPUI_EXTENSION_FILTERS_PROBE")
+                || enabled("codeGPUI.css.enabled", "CODE_GPUI_SCENARIOS_PROBE"),
             emmet: enabled("codeGPUI.emmet.enabled", "CODE_GPUI_EMMET_PROBE")
                 || practice("codeGPUI.emmet.enabled"),
             markdown: enabled("codeGPUI.markdown.enabled", "CODE_GPUI_MARKDOWN_PROBE")

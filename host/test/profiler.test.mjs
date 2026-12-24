@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -80,6 +82,40 @@ test('a frozen host blames the extension that keeps it busy, and nobody else', a
   await sleep(500);
   await profiler.action({ op: 'closeInspector' });
   assert.deepEqual(sent.slice(5).map(event => event.type), ['hostInspector', 'hostInspector']);
+});
+
+test('a host that never returns ends soon after the app, and not before', async t => {
+  const folder = realpathSync(mkdtempSync(join(tmpdir(), 'code-gpui-test-')));
+  const file = name => new URL('../src/' + name, import.meta.url);
+  const host = join(folder, 'host.mjs');
+  writeFileSync(host, `import { readFileSync } from 'node:fs';
+    import { createProfiler } from '${file('profiler.mjs')}';
+    globalThis.WATCHDOG = readFileSync(new URL('${file('watchdog.cjs')}'), 'utf8');
+    const profiler = createProfiler({ extensions: [], folder: ${JSON.stringify(folder)}, log() {}, timing: { step: 100 } });
+    profiler.watch({ always: true, grace: 1500 });
+    profiler.rest();
+    setTimeout(() => { process.stdout.write('busy'); for (;;); }, 300);`);
+  // Starts it, tells its number and ends when it is asked to. On Windows, Node
+  // ends its children with it unless they are detached.
+  const app = spawn(process.execPath, ['-e', `
+    const host = require('node:child_process').spawn(process.execPath, [${JSON.stringify(host)}],
+      { stdio: ['ignore', 'pipe', 'inherit'], detached: true, windowsHide: true });
+    host.stdout.once('data', () => console.log(host.pid));
+    process.stdin.resume().once('end', () => process.exit());`], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const pid = Number(String((await once(app.stdout, 'data'))[0]));
+  const lives = () => { try { return process.kill(pid, 0); } catch { return false; } };
+  t.after(async () => {
+    if (lives()) process.kill(pid, 'SIGKILL');
+    rmSync(folder, { force: true, recursive: true, maxRetries: 5, retryDelay: 100 });
+  });
+  await sleep(2500);
+  assert.ok(lives());
+  app.stdin.end();
+  await once(app, 'exit');
+  const from = performance.now();
+  while (lives() && performance.now() - from < 15_000) await sleep(50);
+  const took = performance.now() - from;
+  assert.ok(took > 1000 && took < 15_000, `It ended after ${took} ms`);
 });
 
 test('the host records a profile, saves it, opens an address for a debugger and lists its extensions', async t => {

@@ -113,7 +113,9 @@ function terminate(child) {
 }
 
 export async function isolated(binary, args, { timeoutMs, signal, verbose, flag, vars, reader }) {
-  const dir = await mkdtemp(join(await realpath(tmpdir()), 'gpui-'));
+  // One workflow runs in a folder with a letter that is not ASCII, as VS Code tests it.
+  const name = flag === 'CODE_GPUI_SCENARIOS_PROBE' ? 'gpui-ø-' : 'gpui-';
+  const dir = await mkdtemp(join(await realpath(tmpdir()), name));
   try {
     const env = { ...await environment(dir, flag), ...vars };
     if (reader) env.CODE_GPUI_SMOKE_READER = '1';

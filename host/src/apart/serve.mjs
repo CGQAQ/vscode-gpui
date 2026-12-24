@@ -70,6 +70,6 @@ export async function serve() {
     folder: URI.revive(init.logsLocation).fsPath, stuck: (id, took) => post({ type: 'stuck', id, took }),
     // The page of the workbench shows the profile of the first host.
     send(message) { if (message.type === 'hostStuck') post({ type: 'workbench', message }); },
-  }).watch({ parent: process.ppid });
+  }).watch({ always: true, grace: 0 });
   return new Promise(() => {});
 }

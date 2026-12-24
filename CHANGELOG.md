@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.634.0
+
+With **Auto Save** on, a window saves its files before it closes or loads again.
+
+In the list of terminal profiles, press **Alt+Enter** or click with Alt to open a profile beside the terminal in use.
+
+Extensions have 5 seconds to end when a window closes or the extension host restarts, as in VS Code. An extension that never returns ends with the app.
+
 ## 0.633.0
 
 Pages, stylesheets and extensions now do what 937 tests ask for that VS Code has for its built-in extensions. 25 more fail, each with a known reason.

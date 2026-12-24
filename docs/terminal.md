@@ -239,7 +239,7 @@ On Windows, the lines on the screen become one line again. Lines above the scree
 
 ## Choose the shell and its environment
 
-**Terminal: Select Default Profile** chooses the shell for new terminals, and **New Terminal With Profile...** opens one with another shell. On Windows, each Linux system of WSL has a profile too. On macOS, the profiles for Bash, Zsh and Fish start a login shell. Your own profiles belong into your user settings, never into those of a folder:
+**Terminal: Select Default Profile** chooses the shell for new terminals, and **New Terminal With Profile...** opens one with another shell. Press **Alt+Enter** in the list, or hold Alt and click, to put it beside the terminal in use. On Windows, each Linux system of WSL has a profile too. On macOS, the profiles for Bash, Zsh and Fish start a login shell. Your own profiles belong into your user settings, never into those of a folder:
 
 ```json
 "terminal.integrated.profiles.windows": {

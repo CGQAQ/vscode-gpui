@@ -128,15 +128,16 @@ export function createProfiler({ extensions, folder, send, log, stuck, timing = 
     send({ type: 'hostStuck', id, name: extension.displayName || extension.name, percent, took });
   }
 
-  /** A process that ends with its `parent` is watched in any case. */
-  function watch({ parent } = {}) {
-    if (worker || !parent && !extensions.some(e => !e.isBuiltin && (e.main || e.browser))) return;
+  /** Also ends this process, at the latest `grace` ms after the one that started it. */
+  function watch({ always = false, grace = 6000 } = {}) {
+    if (worker || !always && !extensions.some(e => !e.isBuiltin && (e.main || e.browser))) return;
     try { mkdirSync(folder, { recursive: true }); } catch (error) { return log(error.message); }
     // A debugger can stop the host for as long as it wants.
     if (inspector.url()) Atomics.store(beats, 1, 1);
     beat = setInterval(() => Atomics.add(beats, 0, 1), step / 2).unref();
     worker = new Worker(WATCHDOG, {
-      eval: true, workerData: { shared, folder, patience, longest, step, parent }, resourceLimits: { maxOldGenerationSizeMb: 64 },
+      eval: true, workerData: { shared, folder, patience, longest, step, parent: process.ppid, grace },
+      resourceLimits: { maxOldGenerationSizeMb: 64 },
     });
     worker.on('message', blame);
     worker.on('error', error => log(error.message));
@@ -154,6 +155,8 @@ export function createProfiler({ extensions, folder, send, log, stuck, timing = 
         case 'closeInspector': return inspect(false);
       }
     },
+    /** From now on, only the end of the app matters. */
+    rest() { Atomics.store(beats, 1, 1); },
     dispose() {
       clearInterval(beat);
       return worker?.terminate();

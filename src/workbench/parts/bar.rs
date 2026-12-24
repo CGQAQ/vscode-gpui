@@ -2,6 +2,11 @@
 use super::*;
 use gpui::{Div, Role, Stateful, div, px, rgb};
 use std::{cell::RefCell, rc::Rc};
+#[cfg(feature = "smoke")]
+use {
+    gpui::{Bounds, Pixels, canvas},
+    std::collections::HashMap,
+};
 
 pub(in crate::workbench) type Run =
     Rc<dyn Fn(&mut Workbench, &mut Window, &mut Context<Workbench>)>;
@@ -25,6 +30,9 @@ pub(in crate::workbench) struct Bar {
     pub at: Option<SharedString>,
     pub scroll: gpui::ScrollHandle,
     items: RefCell<Vec<Item>>,
+    /// Where the items were drawn.
+    #[cfg(feature = "smoke")]
+    pub places: Rc<RefCell<HashMap<SharedString, Bounds<Pixels>>>>,
 }
 
 impl Bar {
@@ -34,12 +42,16 @@ impl Bar {
             at: None,
             scroll: Default::default(),
             items: RefCell::default(),
+            #[cfg(feature = "smoke")]
+            places: Default::default(),
         }
     }
 
     /// `room` keeps the frame of an item away from its text.
     pub fn draw(&self, color: u32, room: f32, w: &Window) -> Items<'_> {
         self.items.borrow_mut().clear();
+        #[cfg(feature = "smoke")]
+        self.places.borrow_mut().clear();
         Items {
             bar: self,
             room,
@@ -154,6 +166,15 @@ impl Items<'_> {
             id: id.clone(),
             run: run.clone(),
         });
+        #[cfg(feature = "smoke")]
+        let item = {
+            let (id, places) = (id.clone(), self.bar.places.clone());
+            let tell = move |bounds, _: &mut Window, _: &mut App| {
+                places.borrow_mut().insert(id, bounds);
+            };
+            let area = canvas(tell, |_, (), _, _| {}).absolute().inset_0();
+            item.relative().child(area)
+        };
         let role = match run {
             Some(_) => Role::Button,
             // The name of a `Label` would be its value.
