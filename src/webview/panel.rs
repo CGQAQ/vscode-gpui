@@ -40,6 +40,11 @@ const MAX_PART: u64 = 4 * 1024 * 1024;
 // WebView2 navigates and reports IPC from the HTTPS URL. Wry translates
 // intercepted requests back to the custom scheme before calling our handler.
 const RESOURCE_ORIGIN: &str = "vscode-resource://local";
+/// Where a page finds the files of other file systems, as in `webview-uri.mjs`.
+const PROVIDED: &str = "/.gpui-fs/";
+/// What a page may do that must not have forms.
+const WITHOUT_FORMS: &str =
+    "sandbox allow-same-origin allow-pointer-lock allow-scripts allow-downloads";
 const PAGE_ORIGIN: &str = if cfg!(windows) {
     "https://vscode-resource.local"
 } else {
@@ -108,6 +113,8 @@ pub(super) fn mount(browser: &Rc<WebView>, window: &mut Window, cx: &mut App) ->
 struct Page {
     activity: Option<async_channel::Sender<()>>,
     events: Option<async_channel::Sender<PageEvent>>,
+    files: Option<async_channel::Sender<FileAsk>>,
+    without_forms: bool,
     state: Option<gpui::SharedString>,
     roots: Arc<[PathBuf]>,
     revision: u64,
@@ -154,8 +161,7 @@ fn theme_script(cx: &App) -> Option<String> {
 }
 
 struct Options {
-    enable_scripts: bool,
-    roots: Vec<PathBuf>,
+    access: Access,
     state: Option<gpui::SharedString>,
     /// Gets the addresses that someone follows in an offline page.
     offline: Option<async_channel::Sender<String>>,
@@ -204,7 +210,13 @@ impl Panel {
         roots: Vec<PathBuf>,
         on_message: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
-        Self::new_with_state(window, cx, html, enable_scripts, roots, None, on_message)
+        let access = Access {
+            enable_scripts,
+            enable_forms: true,
+            roots,
+            ..Default::default()
+        };
+        Self::new_with_state(window, cx, html, access, None, on_message)
     }
 
     #[allow(dead_code)] // Standalone webview example.
@@ -217,6 +229,11 @@ impl Panel {
         self.page.borrow_mut().events = Some(sender);
     }
 
+    #[allow(dead_code)] // Standalone webview example.
+    pub fn set_file_sender(&self, sender: async_channel::Sender<FileAsk>) {
+        self.page.borrow_mut().files = Some(sender);
+    }
+
     #[allow(dead_code)] // Only the workbench checkpoints open panels.
     pub fn state(&self) -> Option<gpui::SharedString> {
         self.page.borrow().state.clone()
@@ -226,14 +243,12 @@ impl Panel {
         window: &mut Window,
         cx: &mut App,
         html: &str,
-        enable_scripts: bool,
-        roots: Vec<PathBuf>,
+        access: Access,
         state: Option<gpui::SharedString>,
         on_message: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
         let options = Options {
-            enable_scripts,
-            roots,
+            access,
             state,
             offline: None,
         };
@@ -253,9 +268,14 @@ impl Panel {
         links: async_channel::Sender<String>,
         on_message: impl Fn(Value) + 'static,
     ) -> Result<Self> {
-        let options = Options {
+        let access = Access {
             enable_scripts,
+            enable_forms: true,
             roots,
+            ..Default::default()
+        };
+        let options = Options {
+            access,
             state: None,
             offline: Some(links),
         };
@@ -272,11 +292,17 @@ impl Panel {
         on_message: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {
         let Options {
-            enable_scripts,
-            roots,
+            access,
             state,
             offline,
         } = options;
+        let Access {
+            enable_scripts,
+            enable_forms,
+            roots,
+            ports,
+            ..
+        } = access;
         let roots: Arc<[PathBuf]> = roots
             .iter()
             .filter_map(|root| root.canonicalize().ok())
@@ -284,6 +310,7 @@ impl Panel {
         let page = Rc::new(RefCell::new(Page {
             state,
             roots,
+            without_forms: enable_scripts && !enable_forms,
             ..Default::default()
         }));
         let weak_browser = Rc::new(OnceCell::<Weak<WebView>>::new());
@@ -333,16 +360,30 @@ impl Panel {
                         responder.respond(missing());
                     } else if request.uri() == page.borrow().resource_url.as_str() {
                         let html = page.borrow().html.as_bytes().to_vec();
-                        responder.respond(content("text/html; charset=utf-8", html));
+                        let mut response = content("text/html; charset=utf-8", html);
+                        if page.borrow().without_forms {
+                            let policy = wry::http::HeaderValue::from_static(WITHOUT_FORMS);
+                            let headers = response.headers_mut();
+                            headers.insert("Content-Security-Policy", policy);
+                        }
+                        responder.respond(response);
+                    } else if request.uri().path().starts_with(PROVIDED) {
+                        let mime = mime_guess::from_path(request.uri().path());
+                        let mime = mime.first_or_octet_stream();
+                        let range = range_of(&request);
+                        let ask = FileAsk::new(request.uri().to_string(), move |bytes| {
+                            let found = bytes.and_then(|b| provided(mime.as_ref(), b, range));
+                            responder.respond(found.unwrap_or_else(missing));
+                        });
+                        if let Some(files) = &page.borrow().files {
+                            let _ = files.try_send(ask);
+                        }
                     } else {
                         let roots = page.borrow().roots.clone();
                         executor
                             .spawn(async move {
-                                let range = request.headers().get("Range");
-                                let range = range.and_then(|range| range.to_str().ok());
-                                responder.respond(
-                                    resource(request.uri(), range, &roots).unwrap_or_else(missing),
-                                );
+                                let found = resource(request.uri(), range_of(&request), &roots);
+                                responder.respond(found.unwrap_or_else(missing));
                             })
                             .detach();
                     }
@@ -379,7 +420,11 @@ impl Panel {
                             return;
                         }
                         if let Some(payload) = request.body().strip_prefix("state:") {
-                            page.borrow_mut().set_state(payload);
+                            let mut page = page.borrow_mut();
+                            page.set_state(payload);
+                            if let Some(tx) = &page.events {
+                                let _ = tx.try_send(PageEvent::State);
+                            }
                             return;
                         }
                         if let Some(payload) = request.body().strip_prefix("page:") {
@@ -437,6 +482,11 @@ impl Panel {
                 windows::simplify(&browser)?;
             }
         }
+        #[cfg(windows)]
+        ports::attach(&browser, ports)?;
+        // WebKit has no way to send requests to another port.
+        #[cfg(not(windows))]
+        let _ = ports;
         weak_browser.set(Rc::downgrade(&browser)).unwrap();
         let native = mount(&browser, window, cx)?;
         // Update already open pages without navigation, including their JS
@@ -726,7 +776,11 @@ pub fn file_address(path: &Path) -> Option<(&'static str, String)> {
     Some((PAGE_ORIGIN, format!("{PAGE_ORIGIN}{}", url.path())))
 }
 
-fn resource(uri: &Uri, range: Option<&str>, roots: &[PathBuf]) -> Option<Response<Vec<u8>>> {
+fn range_of<T>(request: &wry::http::Request<T>) -> Option<Range> {
+    parse_range(request.headers().get("Range")?.to_str().ok()?)
+}
+
+fn resource(uri: &Uri, range: Option<Range>, roots: &[PathBuf]) -> Option<Response<Vec<u8>>> {
     if uri.scheme_str()? != "vscode-resource" || uri.authority()?.as_str() != "local" {
         return None;
     }
@@ -738,10 +792,21 @@ fn resource(uri: &Uri, range: Option<&str>, roots: &[PathBuf]) -> Option<Respons
         return None;
     }
     let mime = mime_guess::from_path(&path).first_or_octet_stream();
-    match range.and_then(parse_range) {
-        Some(range) => partial(mime.as_ref(), &path, range).ok(),
-        None => Some(content(mime.as_ref(), fs::read(path).ok()?)),
-    }
+    let Some(range) = range else {
+        return Some(content(mime.as_ref(), fs::read(path).ok()?));
+    };
+    let file = fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    partial(mime.as_ref(), file, size, range).ok()
+}
+
+/// What a page gets of a file that is in memory.
+fn provided(mime: &str, bytes: Vec<u8>, range: Option<Range>) -> Option<Response<Vec<u8>>> {
+    let Some(range) = range else {
+        return Some(content(mime, bytes));
+    };
+    let size = bytes.len() as u64;
+    partial(mime, std::io::Cursor::new(bytes), size, range).ok()
 }
 
 /// The first and the last byte. Without a first byte, the number at the end.
@@ -757,10 +822,13 @@ fn parse_range(text: &str) -> Option<Range> {
     (range != (None, None)).then_some(range)
 }
 
-fn partial(mime: &str, path: &Path, range: Range) -> std::io::Result<Response<Vec<u8>>> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = fs::File::open(path)?;
-    let size = file.metadata()?.len();
+fn partial(
+    mime: &str,
+    mut file: impl std::io::Read + std::io::Seek,
+    size: u64,
+    range: Range,
+) -> std::io::Result<Response<Vec<u8>>> {
+    use std::io::{Read as _, SeekFrom};
     let (start, end) = match range {
         (Some(start), end) => (
             start,
@@ -943,12 +1011,17 @@ mod tests {
             ("bytes=6-", b"", "bytes */6"),
             ("bytes=3-1", b"", "bytes */6"),
         ] {
-            let response = resource(&uri(&file), Some(range), &roots).unwrap();
+            let response = resource(&uri(&file), parse_range(range), &roots).unwrap();
             let status = if bytes.is_empty() { 416 } else { 206 };
             assert_eq!(response.status(), status, "{range}");
             assert_eq!(response.headers()["content-range"], part, "{range}");
             assert_eq!(response.body(), bytes, "{range}");
+            let part = provided("text/plain", b"<svg/>".to_vec(), parse_range(range)).unwrap();
+            assert_eq!(part.status(), status);
+            assert_eq!(part.body(), bytes);
         }
+        let whole = provided("text/plain", b"all".to_vec(), None).unwrap();
+        assert_eq!((whole.status().as_u16(), whole.body().len()), (200, 3));
         assert!(file_address(Path::new("a.mp3")).is_none());
         #[cfg(windows)]
         assert!(file_address(Path::new(r"\\other\share\a.mp3")).is_none());
@@ -956,13 +1029,13 @@ mod tests {
         let address = address.replace(origin, RESOURCE_ORIGIN).parse().unwrap();
         assert!(resource(&address, None, &[file.canonicalize().unwrap()]).is_some());
         for odd in ["bytes=-", "bytes=0-1,3-4", "lines=1-2", "bytes=a-"] {
-            let response = resource(&uri(&file), Some(odd), &roots).unwrap();
+            let response = resource(&uri(&file), parse_range(odd), &roots).unwrap();
             assert_eq!(
                 (response.status().as_u16(), response.body().len()),
                 (200, 6)
             );
         }
-        assert!(resource(&uri(&other.join("secret")), Some("bytes=0-"), &roots).is_none());
+        assert!(resource(&uri(&other.join("secret")), Some((Some(0), None)), &roots).is_none());
         assert!(resource(&uri(&file), None, &[]).is_none());
         assert!(resource(&uri(&root), None, &roots).is_none());
         assert!(resource(&uri(&other.join("secret")), None, &roots).is_none());

@@ -326,7 +326,7 @@ export function createCustomEditors({ ext, activate, request, send, docs, panels
       const title = basename(path);
       panels.create(id, {
         title, viewType, placement: target, options: {}, custom: { path, binary: provider.binary, restored: !!restored, auto: !!auto, reopen },
-        iconOwner: provider.owner.toLowerCase(), find: provider.options?.enableFindWidget === true,
+        find: provider.options?.enableFindWidget === true,
         dirty: entry.model?.dirty,
         willDispose() {
           source.dispose(true);

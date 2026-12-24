@@ -1,7 +1,8 @@
 //! What a web page asks of the workbench, and the find widget over an editor
 //! that is a page.
 use super::*;
-use crate::webview::{PageEvent, Panel, Search};
+use crate::webview::{FileAsk, PageEvent, Panel, Search};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use gpui::{App, OperatingSystem, point, px};
 use gpui_kit::component::input::{InputEvent, InputState};
 
@@ -71,6 +72,21 @@ impl Find {
     }
 }
 
+/// Files that pages wait for, because only the extension host can read them.
+#[derive(Default)]
+pub(super) struct Files {
+    last: u64,
+    asked: BTreeMap<u64, FileAsk>,
+}
+
+impl Files {
+    pub(super) fn arrived(&mut self, request: u64, data: Option<String>) {
+        if let Some(ask) = self.asked.remove(&request) {
+            ask.answer(data.and_then(|data| STANDARD.decode(data).ok()));
+        }
+    }
+}
+
 impl WebPane {
     pub(super) fn shown_find(&self) -> Option<&Find> {
         self.find.as_ref().filter(|find| find.visible)
@@ -122,6 +138,27 @@ impl Workbench {
         .detach();
     }
 
+    pub(super) fn watch_page_files(panel: &Panel, id: String, cx: &mut Context<Self>) {
+        let (tx, rx) = async_channel::unbounded::<FileAsk>();
+        panel.set_file_sender(tx);
+        cx.spawn(async move |this, cx| {
+            while let Ok(ask) = rx.recv().await {
+                let done = this.update(cx, |app, _| {
+                    app.page_files.last += 1;
+                    let request = app.page_files.last;
+                    app.send(
+                        json!({"type":"webviewFile", "id":id, "request":request, "url":ask.url}),
+                    );
+                    app.page_files.asked.insert(request, ask);
+                });
+                if done.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     fn page_event(
         &mut self,
         id: &str,
@@ -135,6 +172,13 @@ impl Workbench {
             }
             PageEvent::Menu { x, y, context } => {
                 self.page_menu(id, point(px(x), px(y)), context, window, cx);
+            }
+            PageEvent::State => {
+                // Panels keep theirs in the session of the window.
+                if let Some(view) = self.views.iter().find(|view| view.id == id) {
+                    let state = view.panel.state();
+                    self.send(json!({"type":"webviewState", "id":id, "state":state}));
+                }
             }
             PageEvent::Found(found) => {
                 let Some(ix) = self.panel_index(id) else {

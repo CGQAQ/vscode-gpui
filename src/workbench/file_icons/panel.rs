@@ -18,12 +18,11 @@ impl PanelIcon {
         id: String,
         name: Option<String>,
         fallback: Option<char>,
-        images: Option<(&PathBuf, (String, String))>,
+        picture: Option<[PathBuf; 2]>,
         cx: &mut Context<Workbench>,
     ) -> Self {
-        let loading = images.map(|(root, (light, dark))| {
-            let root = root.clone();
-            let load = cx.background_spawn(async move { load_pair(&root, &light, &dark) });
+        let loading = picture.map(|files| {
+            let load = cx.background_spawn(async move { load_pair(&files) });
             cx.spawn(async move |this, cx| {
                 let images = load.await;
                 let _ = this.update(cx, |app, cx| {
@@ -64,18 +63,26 @@ pub(in crate::workbench) fn artwork(root: &Path, path: &str) -> Option<menus::Ti
     Some(menus::TitleArt::Images([image.clone(), image]))
 }
 
-fn load_pair(root: &Path, light: &str, dark: &str) -> Option<Images> {
-    let root = root.canonicalize().ok()?;
-    let first = local(&root, &root, light)?;
-    let second = local(&root, &root, dark)?;
-    let mut budget = 128 * 1024;
-    let light = read_icon(&first, &mut budget)?;
-    let dark = if first == second {
-        light.clone()
+/// Extensions name any picture, as a page could show it.
+fn load(path: &Path) -> Option<Arc<Image>> {
+    const MOST: u64 = 4 * 1024 * 1024;
+    let kind = mime_guess::from_path(path).first()?;
+    let format = gpui::ImageFormat::from_mime_type(kind.essence_str())?;
+    let info = fs::metadata(path).ok()?;
+    if !info.is_file() || info.len() > MOST {
+        return None;
+    }
+    Some(Arc::new(Image::from_bytes(format, fs::read(path).ok()?)))
+}
+
+fn load_pair([light, dark]: &[PathBuf; 2]) -> Option<Images> {
+    let first = load(light)?;
+    let second = if light == dark {
+        first.clone()
     } else {
-        read_icon(&second, &mut budget)?
+        load(dark)?
     };
-    Some([light, dark])
+    Some([first, second])
 }
 
 #[cfg(test)]
@@ -100,24 +107,26 @@ mod tests {
     }
 
     #[test]
-    fn require_a_complete_bounded_extension_local_pair() {
+    fn panels_have_any_picture_that_is_not_too_large() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("ext");
-        fs::create_dir(&root).unwrap();
-        let png = crate::registry::details::TEST_PNG;
-        fs::write(root.join("one.png"), png).unwrap();
-        fs::write(tmp.path().join("other.png"), png).unwrap();
-        fs::write(root.join("huge.png"), vec![0u8; 65537]).unwrap();
-        let [light, dark] = load_pair(&root, "one.png", "one.png").unwrap();
+        let file = |name: &str, bytes: &[u8]| {
+            let path = tmp.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            path
+        };
+        let png = file("one.png", crate::registry::details::TEST_PNG);
+        let svg = file("two.svg", b"<svg/>");
+        let [light, dark] = load_pair(&[png.clone(), png.clone()]).unwrap();
         assert!(Arc::ptr_eq(&light, &dark));
-        for name in ["../other.png", "missing.png", "huge.png", "file:///one.png"] {
-            assert!(load_pair(&root, "one.png", name).is_none());
-        }
-        #[cfg(unix)]
-        {
-            std::os::unix::fs::symlink(tmp.path().join("other.png"), root.join("outside.png"))
-                .unwrap();
-            assert!(load_pair(&root, "one.png", "outside.png").is_none());
+        let [_, dark] = load_pair(&[png.clone(), svg]).unwrap();
+        assert_eq!(dark.format, gpui::ImageFormat::Svg);
+        for other in [
+            file("text.txt", b"text"),
+            file("huge.png", &vec![0; 4 * 1024 * 1024 + 1]),
+            tmp.path().join("missing.png"),
+            tmp.path().to_owned(),
+        ] {
+            assert!(load_pair(&[png.clone(), other]).is_none());
         }
     }
 }

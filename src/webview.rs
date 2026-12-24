@@ -32,6 +32,54 @@ mod dom;
 #[allow(unused_imports)]
 pub use dom::{DomQuery, PATIENCE, dom_reply, page_origin};
 
+/// What an extension allows its page.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Access {
+    pub enable_scripts: bool,
+    pub enable_forms: bool,
+    pub roots: Vec<PathBuf>,
+    /// Folders of other file systems. The extension host reads their files.
+    pub folders: Vec<String>,
+    /// Ports of this computer as the page names them, and those that it gets.
+    pub ports: Vec<(u16, u16)>,
+}
+
+type Answer = Box<dyn FnOnce(Option<Vec<u8>>) + Send>;
+
+/// A page wants a file that is not on this computer.
+#[allow(dead_code)] // The standalone example has files only.
+pub struct FileAsk {
+    pub url: String,
+    answer: Option<Answer>,
+}
+
+#[allow(dead_code)]
+impl FileAsk {
+    fn new(url: String, answer: impl FnOnce(Option<Vec<u8>>) + Send + 'static) -> Self {
+        let answer: Answer = Box::new(answer);
+        Self {
+            url,
+            answer: Some(answer),
+        }
+    }
+
+    /// Nothing means that the page may not have it, or that there is none.
+    pub fn answer(mut self, bytes: Option<Vec<u8>>) {
+        if let Some(answer) = self.answer.take() {
+            answer(bytes);
+        }
+    }
+}
+
+impl Drop for FileAsk {
+    fn drop(&mut self) {
+        if let Some(answer) = self.answer.take() {
+            answer(None);
+        }
+    }
+}
+
 pub struct WebTheme(pub Value);
 impl gpui::Global for WebTheme {}
 
@@ -51,6 +99,9 @@ pub enum PageEvent {
     /// Whether the page has the text that was looked for.
     #[serde(skip)]
     Found(bool),
+    /// It has saved another state.
+    #[serde(skip)]
+    State,
 }
 
 /// The match that is marked, counted from one, and how many there are. A
@@ -68,6 +119,9 @@ mod panel;
 #[path = "webview/pdf.rs"]
 #[allow(dead_code)] // The standalone example does not look for text.
 mod pdf;
+#[cfg(windows)]
+#[path = "webview/ports.rs"]
+mod ports;
 #[cfg(windows)]
 #[path = "webview/windows.rs"]
 mod windows;
@@ -116,6 +170,10 @@ impl Panel {
     }
 
     pub fn set_event_sender(&self, _: async_channel::Sender<PageEvent>) {
+        match *self {}
+    }
+
+    pub fn set_file_sender(&self, _: async_channel::Sender<FileAsk>) {
         match *self {}
     }
 
@@ -182,8 +240,7 @@ impl Panel {
         _: &mut Window,
         _: &mut App,
         _: &str,
-        _: bool,
-        _: Vec<PathBuf>,
+        _: Access,
         _: Option<gpui::SharedString>,
         _: impl Fn(Value, Vec<String>) + 'static,
     ) -> Result<Self> {

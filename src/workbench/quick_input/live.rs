@@ -280,6 +280,7 @@ impl Workbench {
         else {
             return false;
         };
+        let field = items.is_none();
         let selection = match (items, checked) {
             (None, _) => None,
             // It knows the checked ones already, but not that none is.
@@ -292,6 +293,11 @@ impl Workbench {
         }
         if let Some(rows) = selection {
             self.quick_event(live, "selection", json!(rows));
+        }
+        // Not everything that fills a field tells that it changed.
+        if field {
+            let value = self.query.read(cx).value();
+            self.quick_event(live, "value", json!(value.as_ref()));
         }
         self.quick_event(live, "accept", Value::Null);
         cx.notify();

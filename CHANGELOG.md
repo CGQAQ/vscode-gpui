@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.597.0
+
+Pages of extensions can show files that only the extension has, for example on a server. Before, they stayed empty.
+
+On Windows, a page reaches the server of its extension also if that server listens on another port than the page expects.
+
+Extensions can turn forms in their pages off or on, apart from scripts.
+
+The page of a view has its state again after the next start.
+
+The picture of a page's tab can be any image on this computer, not only one of the extension.
+
 ## 0.596.0
 
 Drag terminals within their list to put them in another order. Several chosen rows go together, and terminals beside each other

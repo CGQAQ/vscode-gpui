@@ -227,7 +227,7 @@ const docs = createDocuments({ fileChoice, trusted: async () => gate.restricted 
 const encodings = workspaceEncodings({ init, docs, configuration });
 const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLevel, workspace: init.workspace, execute, dispatch, activate,
   provided: id => trees.provided(id), extensions: init.extensions.allExtensions, isApart: id => !!hosts.place(id),
-  files: () => docs.services.MainThreadFileSystem });
+  files: () => docs.services.MainThreadFileSystem, storage });
 const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.current() });
 const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, configuration,
   preview: url => browsers.open({ url }), visit: (url, clicked) => ui.openExternal(URI.parse(url), url, clicked),
@@ -1252,6 +1252,7 @@ proxyAuth.revoke();
 watchers.shutdown();
 settings.stop();
 custom.shutdown();
+ui.panels.shutdown();
 gitExtension.shutdown();
 identity.cancel();
 share.shutdown();

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { launch, project } from './helpers.mjs';
+import { fsPath, launch, project } from './helpers.mjs';
 
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><path d="M1 1h14v14z"/></svg>';
 
@@ -29,10 +29,8 @@ async function fixture(t, eager = false) {
   });
   mkdirSync(join(root, 'media'));
   for (const name of ['light.svg', 'dark #1.svg']) writeFileSync(join(root, 'media', name), svg);
-  writeFileSync(join(root, 'media', 'huge.svg'), ' '.repeat(65537));
   writeFileSync(join(other, 'other.svg'), svg);
   writeFileSync(join(p.root, 'workspace.svg'), svg);
-  if (process.platform !== 'win32') symlinkSync(join(other, 'other.svg'), join(root, 'media', 'link.svg'));
   writeFileSync(join(root, 'extension.cjs'), `
     const { window, commands, ViewColumn, Uri, ThemeIcon } = require('vscode');
     exports.activate = context => {
@@ -70,13 +68,13 @@ async function fixture(t, eager = false) {
   `);
   const h = await launch(t, p, inactive, other, root);
   const set = action => h.send({ type: 'command', id: 'icons.set', args: [action] });
-  return { h, p, other, set };
+  const image = (id, dark = 'light.svg') => ({ type: 'panelIcon', id,
+    picture: ['light.svg', dark].map(name => fsPath(join(root, 'media', name))) });
+  return { h, p, other, set, image };
 }
 
-const image = (id, dark = 'media/light.svg') => ({ type: 'panelIcon', id, root: 1, light: 'media/light.svg', dark });
-
 test('startup panels publish local artwork after ready announces active roots', async t => {
-  const { h } = await fixture(t, true);
+  const { h, image } = await fixture(t, true);
   assert.ok(!h.pendingTypes().includes('panelIcon'));
   assert.deepEqual(h.ready.extensions.map(e => [e.id, e.root]), [['Test.other', 1], ['Test.icons', 2]]);
   const { id } = await h.next('panel');
@@ -85,7 +83,7 @@ test('startup panels publish local artwork after ready announces active roots', 
 });
 
 test('WebviewPanel.iconPath publishes after panel creation, changes independently and resets', async t => {
-  const { h, set } = await fixture(t);
+  const { h, set, image } = await fixture(t);
   set('open');
   const { id } = await h.next('panel');
   assert.ok(!h.pendingTypes().includes('panelIcon'));
@@ -95,12 +93,14 @@ test('WebviewPanel.iconPath publishes after panel creation, changes independentl
   set('light.svg');
   assert.deepEqual(await h.next('panelIcon'), image(id));
   set('pair');
-  assert.deepEqual(await h.next('panelIcon'), image(id, 'media/dark #1.svg'));
+  assert.deepEqual(await h.next('panelIcon'), image(id, 'dark #1.svg'));
   set('replace');
+  assert.deepEqual(await h.next('panelIcon'), image(id));
   assert.deepEqual(await h.next('panelIcon'), { type: 'panelIcon', id, iconId: 'add', icon: first.icon });
   set('clear');
   assert.deepEqual(await h.next('panelIcon'), { type: 'panelIcon', id });
   set('dispose');
+  assert.deepEqual(await h.next('panelIcon'), image(id));
   assert.equal((await h.next('dispose')).id, id);
   set('open');
   const next = await h.next('panel');
@@ -111,23 +111,24 @@ test('WebviewPanel.iconPath publishes after panel creation, changes independentl
   await h.stop();
 });
 
-test('panel icons reject remote, workspace, foreign extension, missing, oversized and invalid assets', async t => {
+test('the picture of a panel is any file, but nothing of another computer', async t => {
   const { h, p, other, set } = await fixture(t);
   set('open');
   const { id } = await h.next('panel');
   await h.next('panelIcon');
-  const invalid = ['remote', 'query', 'unknown', 'missing.svg', 'huge.svg',
-    { path: join(other, 'other.svg') }, { path: join(p.root, 'workspace.svg') }];
-  if (process.platform !== 'win32') invalid.push('link.svg');
-  for (const action of invalid) {
+  for (const action of ['remote', 'unknown']) {
     set(action);
-    assert.deepEqual(await h.next('panelIcon'), { type: 'panelIcon', id }, JSON.stringify(action));
+    assert.deepEqual(await h.next('panelIcon'), { type: 'panelIcon', id }, action);
+  }
+  for (const path of [join(other, 'other.svg'), join(p.root, 'workspace.svg')]) {
+    set({ path });
+    assert.equal((await h.next('panelIcon')).picture[1], fsPath(path));
   }
   await h.stop();
 });
 
 test('restored panels and custom editors use their own provider assets', async t => {
-  const { h, p } = await fixture(t);
+  const { h, p, image } = await fixture(t);
   h.send({ type: 'restoreWebviews', panels: [{
     id: 'previous', title: 'Page', viewType: 'test.panel', owner: 'test.icons', column: 0, active: true, state: 'null',
   }] });

@@ -40,6 +40,12 @@ A message moves to the list of notifications after a while. The extension waits 
 
 If an extension can't fill its view, a message says why, and the view is empty.
 
+## Use the pages of extensions
+
+Extensions can show pages of their own, in a tab or as a view. A view remembers what you did in its page, for example an open section, also after the next start. Each folder has its own memory for that.
+
+A page can show files of the extension and of your folder, and files that only the extension can read. It can also talk to a server that the extension starts on this computer.
+
 ## Use the status bar
 
 Entries of extensions have icons between their words, and tooltips with links. Some are there before their extension runs. A click starts it.
@@ -48,4 +54,5 @@ Entries of extensions have icons between their words, and tooltips with links. S
 
 - Lists with several choices have a line with the number of chosen rows and **OK** at the bottom. VS Code shows them beside the field, with a box that checks all rows.
 - On macOS and Linux, the dialog of the system shows neither the title nor the kinds of files.
+- On macOS, a page can't reach a server of its extension if the server listens on another port than the page expects.
 - In the list for files of an extension, the rest of a name isn't added while you type.

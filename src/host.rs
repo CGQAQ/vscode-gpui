@@ -2446,12 +2446,13 @@ pub enum Event {
         id: String,
         icon_id: Option<String>,
         icon: Option<char>,
-        root: Option<usize>,
-        /// The pictures come with the app.
-        #[serde(default)]
-        builtin: bool,
-        light: Option<String>,
-        dark: Option<String>,
+        /// For light and dark themes.
+        picture: Option<[PathBuf; 2]>,
+    },
+    /// What the host found where a page looked for a file.
+    WebviewFile {
+        request: u64,
+        data: Option<String>,
     },
     ViewMetadata {
         id: String,
@@ -2478,10 +2479,12 @@ pub enum Event {
         id: String,
         title: String,
         html: String,
-        enable_scripts: bool,
-        roots: Vec<PathBuf>,
+        #[serde(flatten)]
+        access: crate::webview::Access,
         #[serde(default)]
         find: bool,
+        /// What the page of a view saved the last time.
+        state: Option<gpui::SharedString>,
     },
     PostMessage {
         id: String,
@@ -2937,8 +2940,6 @@ pub struct Host {
     pub sender: queue::Sender,
     launch_roots: Vec<PathBuf>,
     pub extension_roots: Vec<PathBuf>,
-    /// Where the extensions are that come with the app.
-    pub builtin_root: PathBuf,
     _archives: Vec<tempfile::TempDir>,
 }
 
@@ -3236,7 +3237,6 @@ impl Host {
                 sender,
                 launch_roots: extension_roots,
                 extension_roots: vec![],
-                builtin_root,
                 _archives: archives,
             },
             events,

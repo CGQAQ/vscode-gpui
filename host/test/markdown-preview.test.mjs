@@ -82,8 +82,8 @@ test('built-in preview commands appear in Markdown menus and open a live side pa
   assert.equal(preview.state.locked, false);
   assert.match(preview.body, /First<br>\s*Second/);
   assert.match(preview.policy, /^default-src 'none'; img-src 'self' \S+ https: data:;.* script-src 'nonce-[\w-]+';/);
-  assert.deepEqual(await h.next('panelIcon'), { type: 'panelIcon', id: preview.id, builtin: true,
-    light: 'markdown/media/preview-light.svg', dark: 'markdown/media/preview-dark.svg' });
+  const { picture } = await h.next('panelIcon');
+  assert.deepEqual(picture.map(path => basename(path)), ['preview-light.svg', 'preview-dark.svg']);
   h.send({ type: 'panelFocus', id: null, editors: [null, preview.id] });
   h.send({ type: 'selection', path: doc.path, version: doc.version, anchor: pos(2), activePosition: pos(2) });
   assert.deepEqual(await posted(h, 'onDidChangeTextEditorSelection'),

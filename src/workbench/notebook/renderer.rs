@@ -154,10 +154,14 @@ impl Browser {
         let (send, events) = async_channel::bounded(128);
         let source = html(info.id == BUILT_IN);
         let state = page.state.clone();
-        let panel =
-            Panel::new_with_state(window, cx, &source, true, vec![], state, move |event, _| {
-                let _ = send.try_send(event);
-            })?;
+        let access = crate::webview::Access {
+            enable_scripts: true,
+            enable_forms: true,
+            ..Default::default()
+        };
+        let panel = Panel::new_with_state(window, cx, &source, access, state, move |event, _| {
+            let _ = send.try_send(event);
+        })?;
         Workbench::watch_panel_activity(&panel, cx);
         #[cfg(target_os = "macos")]
         panel.native().reserve_action::<Cmd>();

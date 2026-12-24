@@ -1,0 +1,13 @@
+{
+  "name": "pages",
+  "displayName": "Pages",
+  "publisher": "fixture",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.93.0" },
+  "main": "./extension.cjs",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [{ "command": "pages.open", "title": "Open a page" }],
+    "views": { "explorer": [{ "id": "pages.view", "name": "Kept", "type": "webview" }] }
+  }
+}

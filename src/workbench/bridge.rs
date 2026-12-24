@@ -501,6 +501,7 @@ impl Workbench {
             self.sidebar = Sidebar::Extensions;
         }
         self.views.clear();
+        self.page_files = Default::default();
         self.insets = Default::default();
         let bar = std::mem::take(&mut self.secondary);
         self.secondary.width = bar.width;
@@ -1733,18 +1734,13 @@ impl Workbench {
             Event::SecondaryBar { visible } => {
                 self.set_secondary(visible.unwrap_or(!self.secondary.visible), window, cx)
             }
-            Event::PanelIcon { id, icon_id, icon, root, builtin, light, dark } => {
+            Event::PanelIcon { id, icon_id, icon, picture } => {
                 if let Some(ix) = self.panel_index(&id) && let Some(pane) = self.tabs[ix].pane_mut() {
-                    let host = self.host.as_ref();
-                    let folder = match root {
-                        Some(root) => host.and_then(|host| host.extension_roots.get(root)),
-                        None => host.map(|host| &host.builtin_root).filter(|_| builtin),
-                    };
-                    let images = folder.zip(light.zip(dark));
-                    pane.icon=file_icons::PanelIcon::new(id,icon_id,icon,images,cx);
+                    pane.icon = file_icons::PanelIcon::new(id, icon_id, icon, picture, cx);
                     cx.notify();
                 }
             }
+            Event::WebviewFile { request, data } => self.page_files.arrived(request, data),
             Event::ViewMetadata {
                 id,
                 title,
@@ -1779,11 +1775,11 @@ impl Workbench {
                 id,
                 title,
                 html,
-                enable_scripts,
-                roots,
+                access,
                 view_id,
                 view_type,
                 find,
+                state,
             } => {
                 let tab = self.panel_index(&id);
                 let side = self.views.iter().position(|v| v.id == id);
@@ -1799,8 +1795,10 @@ impl Workbench {
                         return Ok(());
                     };
                     draft.state.clone()
+                } else if let Some(ix) = side {
+                    self.views[ix].panel.state()
                 } else {
-                    None
+                    state
                 };
                 let existing = if let Some(ix) = side {
                     Some(&mut self.views[ix])
@@ -1809,10 +1807,9 @@ impl Workbench {
                 } else {
                     None
                 };
-                // A change in script permission or resource roots needs a fresh webview.
+                // Another permission or resource root needs a fresh webview.
                 if let Some(view) = existing
-                    && view.scripts == enable_scripts
-                    && view.roots == roots
+                    && view.access == access
                 {
                     view.title = title;
                     view.serializer = serializer;
@@ -1827,8 +1824,7 @@ impl Workbench {
                         window,
                         cx,
                         &html,
-                        enable_scripts,
-                        roots.clone(),
+                        access.clone(),
                         state,
                         move |message, buffers| {
                             let _ = sender.send(
@@ -1838,6 +1834,7 @@ impl Workbench {
                     )?;
                     Self::watch_panel_activity(&panel, cx);
                     Self::watch_page(&panel, id.clone(), window, cx);
+                    Self::watch_page_files(&panel, id.clone(), cx);
                     #[cfg(target_os = "macos")]
                     if secondary || view_id.is_some() {
                         panel.native().reserve_action::<Cmd>();
@@ -1886,8 +1883,7 @@ impl Workbench {
                         icon: tab.and_then(|ix| self.tabs[ix].pane_mut())
                             .map(|p|std::mem::take(&mut p.icon)).unwrap_or_default(),
                         panel,
-                        scripts: enable_scripts,
-                        roots,
+                        access,
                         html,
                         searchable: find,
                         find: None,
