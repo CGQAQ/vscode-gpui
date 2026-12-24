@@ -183,15 +183,13 @@ impl Page {
     fn row(&self, line: Line, layout: Layout) -> usize {
         let change = &self.model.changes[self.change(line)];
         let start = change.start(layout);
-        let (old, new) = change.ranges();
+        let old = change.ranges().0;
         match line {
             Line::Header => start,
-            Line::Same { new, .. } => self.model.modified_row(new, layout).unwrap_or(start),
+            Line::Same { new, .. } | Line::Added { line: new, .. } => {
+                self.model.modified_row(new, layout).unwrap_or(start)
+            }
             Line::Removed { line, .. } => start + line - old.start,
-            Line::Added { line, .. } => match layout {
-                Layout::Split => start + line - new.start,
-                Layout::Unified => start + old.len() + line - new.start,
-            },
         }
     }
 

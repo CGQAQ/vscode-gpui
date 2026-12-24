@@ -90,6 +90,11 @@ Set `diffEditor.renderGutterMenu` to `false` to have the button only in two colu
 | `diffEditor.maxFileSize` | `50` | Megabytes. Larger files count as one change. `0` has no limit. |
 | `diffEditor.experimental.showMoves` | `false` | In two columns, says where moved code came from and where it went. Click the label to go there. |
 | `diffEditor.experimental.showEmptyDecorations` | `true` | Marks the place where the other side has more characters |
+| `diffEditor.experimental.useTrueInlineView` | `false` | In one column, shows changed words in one line. The old words are struck through, in front of the new ones. Lines that were added, removed or joined still have rows of their own. |
+
+## Code lenses
+
+Set `diffEditor.codeLens` to `true` to see code lenses above the lines of a comparison. They come from the same extensions as in an editor, and a click on one does the same. Two columns show them for both files, one column for the modified file. `editor.codeLens` does not count here.
 
 ## See the changes of several files in one tab
 
@@ -114,7 +119,7 @@ An extension opens such a tab with the command `vscode.changes`, also for docume
 ## Limits
 
 - You cannot type or select text in a comparison. Open the file or the untitled document to edit it, to rename something or to fix a problem.
-- Comparisons do not have code lenses, inlay hints or colored brackets.
+- Comparisons do not have inlay hints or colored brackets, and lists of several files do not have code lenses.
 - Each side can have up to 16 MB and 100,000 lines, whatever `diffEditor.maxFileSize` says.
 - Git can stage single hunks and lines only while the file is saved.
 - The [merge editor](merging.md) and comparisons inside other views do not use these settings.

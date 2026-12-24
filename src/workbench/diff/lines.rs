@@ -10,6 +10,7 @@ pub(super) struct Lines {
     pub style: Style,
     pub version: u64,
     pub paint: Option<Paint>,
+    pub lenses: lenses::Lenses,
     /// Whether changes have a button that takes them back.
     pub revert: bool,
     /// Whether changes can be chosen for Git.
@@ -77,6 +78,7 @@ impl Lines {
         let (i, part) = match self.rows.item(index) {
             Item::Line { row, part } => (row, part),
             Item::Inset => return div().h(px(LINE)).w_full().into_any_element(),
+            Item::Lenses(lines) => return self.lens_row(lines),
             Item::Hidden(region) => return toolbar::hidden(state, region, index, style, owner),
             Item::Moved(block, side) => {
                 return toolbar::moved(state, (block, side), style, owner, cx);

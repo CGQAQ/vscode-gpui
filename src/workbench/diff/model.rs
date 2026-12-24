@@ -24,6 +24,8 @@ pub(in crate::workbench) struct Rules {
     /// Bytes of one text, or zero for no limit.
     pub size: u64,
     pub moves: bool,
+    /// One column shows changed words in the line that they are in.
+    pub inline: bool,
 }
 
 impl Rules {
@@ -33,6 +35,7 @@ impl Rules {
         time: 0,
         size: 0,
         moves: false,
+        inline: false,
     };
 }
 
@@ -147,10 +150,12 @@ impl Source {
 }
 
 pub(super) struct Change {
-    old: Range<usize>,
-    new: Range<usize>,
+    pub(super) old: Range<usize>,
+    pub(super) new: Range<usize>,
     split: usize,
-    unified: usize,
+    pub(super) unified: usize,
+    /// One column has the lines of the original in those of the modified text.
+    pub(super) inline: bool,
 }
 
 impl Change {
@@ -181,11 +186,11 @@ impl Change {
             i..(i + 1).min(r.end)
         };
         Some(match layout {
-            Layout::Split => (one(&self.old, offset), one(&self.new, offset)),
-            Layout::Unified if offset < self.old.len() => {
+            _ if self.pairs(layout) => (one(&self.old, offset), one(&self.new, offset)),
+            _ if offset < self.old.len() => {
                 (one(&self.old, offset), self.new.start..self.new.start)
             }
-            Layout::Unified => (
+            _ => (
                 self.old.end..self.old.end,
                 one(&self.new, offset - self.old.len()),
             ),
@@ -195,16 +200,19 @@ impl Change {
     pub(super) fn end(&self, layout: Layout) -> usize {
         match layout {
             Layout::Split => self.split + self.old.len().max(self.new.len()),
+            Layout::Unified if self.inline => self.unified + self.new.len(),
             Layout::Unified => self.unified + self.old.len() + self.new.len(),
         }
     }
 
     // Unified replacements display all deleted rows before the first insertion.
     fn modified_start(&self, layout: Layout) -> usize {
-        match layout {
-            Layout::Split => self.split,
-            Layout::Unified => self.unified + self.old.len(),
-        }
+        let before = if self.pairs(layout) {
+            0
+        } else {
+            self.old.len()
+        };
+        self.start(layout) + before
     }
 }
 
@@ -237,7 +245,9 @@ pub(super) struct Model {
     pub rules: Rules,
     pub changes: Vec<Change>,
     /// Changed characters by line and byte. The exact comparison has none.
-    marks: Option<Vec<Mark>>,
+    pub(super) marks: Option<Vec<Mark>>,
+    /// How much longer the texts of the original make a line.
+    pub(super) lost_columns: usize,
     pub moves: Vec<Move>,
     /// Only the whitespace differs that the rules ignore.
     pub whitespace: bool,
@@ -271,6 +281,7 @@ impl Model {
             rules,
             changes: Vec::new(),
             marks: None,
+            lost_columns: 0,
             moves: Vec::new(),
             whitespace: false,
             timed_out: false,
@@ -348,6 +359,9 @@ impl Model {
             block.old.end = block.old.end.min(old.len());
             block.new.end = block.new.end.min(new.len());
         }
+        if self.rules.inline {
+            self.join_words();
+        }
     }
 
     fn compare_lines(&mut self) {
@@ -386,6 +400,7 @@ impl Model {
             new,
             split,
             unified,
+            inline: false,
         });
     }
 
@@ -667,6 +682,7 @@ impl Model {
         let offset = index - h.start(from);
         h.start(to)
             + match from {
+                _ if h.inline => offset,
                 Layout::Unified if offset >= h.old.len() => offset - h.old.len(),
                 Layout::Split if offset >= h.old.len() => offset + h.old.len(),
                 _ => offset,
@@ -696,9 +712,10 @@ impl Model {
             let h = &self.changes[pos - 1];
             if index < h.end(layout) {
                 let mut offset = index - h.start(layout);
-                let insertion = layout == Layout::Unified && offset >= h.old.len();
-                if insertion {
+                let mut insertion = layout == Layout::Unified && h.inline;
+                if !h.pairs(layout) && offset >= h.old.len() {
                     offset -= h.old.len();
+                    insertion = true;
                 }
                 return Row {
                     old: h.old.clone().nth(offset),

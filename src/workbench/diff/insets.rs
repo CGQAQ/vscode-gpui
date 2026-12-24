@@ -35,6 +35,7 @@ impl State {
                 .map(|(i, region)| (i, region.hidden()))
                 .collect(),
             insets,
+            lenses: self.lenses.borrow().lines(),
         };
         if self.rows.borrow().current(&model, layout, &extra) {
             return None;

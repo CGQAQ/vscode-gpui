@@ -5,8 +5,10 @@ pub(super) mod cell;
 mod colors;
 pub(super) mod commands;
 mod inks;
+mod inline;
 mod insets;
 mod legacy;
+mod lenses;
 mod line;
 mod lines;
 pub(super) mod many;
@@ -153,6 +155,7 @@ struct State {
     /// The texts on the screen, from the last frame.
     strips: RefCell<Vec<strips::Strip>>,
     viewer: viewer::Viewer,
+    lenses: RefCell<lenses::Lenses>,
 }
 
 #[derive(Default)]
@@ -285,6 +288,7 @@ impl DiffEditor {
                 colors: Default::default(),
                 strips: Default::default(),
                 viewer: Default::default(),
+                lenses: Default::default(),
             }),
         }
     }
@@ -437,6 +441,8 @@ impl DiffEditor {
         let revert = place.is_some() && self.reverts() && options.reverts(layout);
         let pan = Rc::clone(state);
         let family = cx.theme().mono_font_family.clone();
+        let lenses = self.lenses(place.as_ref(), cx);
+        state.lenses.replace(lenses.clone());
         let (rows, overlay) = self.inset_rows(place.as_ref(), style, &family, cx);
         let count = rows.len();
         let text_width = style.text_width(state.width.get());
@@ -449,6 +455,7 @@ impl DiffEditor {
                 style,
                 version: self.version,
                 paint,
+                lenses,
                 revert,
                 actionable,
                 owner: cx.weak_entity(),

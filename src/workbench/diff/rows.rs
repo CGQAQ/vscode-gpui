@@ -1,8 +1,8 @@
 //! Which source line, control or webview is in a row of the list. All rows are
 //! equally high, so a wrapped line and a webview take several of them.
-use super::{Layout, Model, model::Side};
+use super::{Layout, Model, lenses::LensLines, model::Side};
 use gpui::{Pixels, SharedString};
-use std::{ops::Range, sync::Arc};
+use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Item {
@@ -15,6 +15,8 @@ pub(super) enum Item {
     Hidden(usize),
     /// The label over a moved block.
     Moved(usize, Side),
+    /// Code lenses above a line of the original or the modified text.
+    Lenses([Option<usize>; 2]),
     Inset,
 }
 
@@ -22,6 +24,7 @@ pub(super) enum Item {
 enum Kind {
     Inset(u64),
     Moved(usize, Side),
+    Lenses([Option<usize>; 2]),
     Hidden(usize),
     Wrapped,
 }
@@ -44,6 +47,7 @@ pub(super) struct Extra {
     pub hidden: Vec<(usize, Range<usize>)>,
     /// Webviews with the line above them and their height, in their order.
     pub insets: Vec<(u64, usize, usize)>,
+    pub lenses: LensLines,
 }
 
 pub(super) struct Rows {
@@ -101,6 +105,12 @@ impl Rows {
                 }
             }
         }
+        gaps.extend(
+            lens_rows(&model, layout, &extra.lenses)
+                .into_iter()
+                .filter(|(row, _)| !covers(*row))
+                .map(|(row, lines)| gap(Kind::Lenses(lines), row, 0, 1)),
+        );
         if extra.wrap.is_some() {
             for row in (0..model.rows(layout)).filter(|&row| !covers(row)) {
                 let height = parts(row);
@@ -115,7 +125,8 @@ impl Rows {
             let order = match gap.kind {
                 Kind::Inset(_) => 0,
                 Kind::Moved(..) => 1,
-                _ => 2,
+                Kind::Lenses(_) => 2,
+                _ => 3,
             };
             (gap.row, order)
         });
@@ -166,6 +177,7 @@ impl Rows {
         match gap.kind {
             Kind::Inset(_) => Item::Inset,
             Kind::Moved(block, side) => Item::Moved(block, side),
+            Kind::Lenses(lines) => Item::Lenses(lines),
             Kind::Hidden(region) => Item::Hidden(region),
             Kind::Wrapped => Item::Line {
                 row: gap.row,
@@ -240,6 +252,27 @@ impl Rows {
             _ => None,
         })
     }
+}
+
+/// Lines beside each other have their code lenses in the same row.
+fn lens_rows(
+    model: &Model,
+    layout: Layout,
+    [old, new]: &LensLines,
+) -> BTreeMap<usize, [Option<usize>; 2]> {
+    let mut rows = BTreeMap::<_, [Option<usize>; 2]>::new();
+    let old = old.as_deref().filter(|_| layout == Layout::Split);
+    for &line in old.unwrap_or_default() {
+        if let Some(row) = model.original_row(line, layout) {
+            rows.entry(row).or_default()[0] = Some(line);
+        }
+    }
+    for &line in new.as_deref().unwrap_or_default() {
+        if let Some(row) = model.modified_row(line, layout) {
+            rows.entry(row).or_default()[1] = Some(line);
+        }
+    }
+    rows
 }
 
 #[cfg(test)]
@@ -326,6 +359,41 @@ mod tests {
             assert_eq!(rows.anchor(&plain, control), start);
             assert_eq!(rows.anchor(&plain, control + 1), start + 3);
         }
+    }
+
+    #[test]
+    fn code_lenses_have_a_row_above_their_line() {
+        let model = model();
+        let extra = Extra {
+            // Below a webview, beside each other, in a hidden region.
+            lenses: [Some([0, 5].into()), Some([2, 3, 7].into())],
+            insets: vec![(1, 1, 2)],
+            hidden: vec![(0, 4..6)],
+            ..Default::default()
+        };
+        let rows = Rows::new(model.clone(), Layout::Split, extra.clone(), |_| 1);
+        assert_eq!(rows.item(0), Item::Lenses([Some(0), None]));
+        assert_eq!(rows.item(1), line(0));
+        // Three lines instead of one, and the webview after the first of them.
+        assert_eq!([rows.item(3), rows.item(4)], [Item::Inset; 2]);
+        assert_eq!(rows.item(7), Item::Lenses([None, Some(2)]));
+        assert_eq!(rows.item(8), line(4));
+        assert_eq!(rows.item(9), Item::Lenses([Some(5), Some(3)]));
+        assert_eq!(rows.item(10), line(5));
+        assert_eq!(rows.item(11), Item::Hidden(0));
+        assert_eq!(rows.display(5), 10);
+        assert!(rows.source(9..10).is_empty());
+        assert_eq!(rows.source(8..11), 4..6);
+        // The line stays where it is when its code lenses come.
+        let plain = Rows::plain(model.clone(), Layout::Split);
+        assert_eq!(plain.anchor(&rows, 5), 10);
+        assert_eq!(rows.anchor(&plain, 9), 5);
+
+        let rows = Rows::new(model, Layout::Unified, extra, |_| 1);
+        let all = (0..rows.len()).map(|index| rows.item(index));
+        let lenses: Vec<_> = all.filter(|item| matches!(item, Item::Lenses(_))).collect();
+        let new = |line| Item::Lenses([None, Some(line)]);
+        assert_eq!(lenses, [new(2), new(3), new(7)]);
     }
 
     #[test]

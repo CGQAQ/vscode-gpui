@@ -2,7 +2,7 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { URI } from 'vs/base/common/uri.js';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
-import { resourceOf } from './texts.mjs';
+import { isSide, resourceOf } from './texts.mjs';
 
 const maxLenses = 500;
 const resolveConcurrency = 8;
@@ -27,7 +27,8 @@ export function createCodeLenses({ ext, docs, activate, providers, send, configu
   const sessions = new Map();
 
   function enabled(doc) {
-    return documentSettings(configuration, doc).getValue('editor.codeLens') !== false;
+    // Comparisons have a setting of their own, and ask only if it is on.
+    return isSide(doc.path) || documentSettings(configuration, doc).getValue('editor.codeLens') !== false;
   }
 
   function fresh(doc) {

@@ -2,6 +2,7 @@
 //! the text of its panes when it is placed, and the mouse finds it there.
 use super::{
     LINE, Layout, State,
+    inline::Lost,
     model::{Side, Source},
 };
 use gpui::{Bounds, Pixels, Point, TextLayout, point, px, size};
@@ -13,6 +14,8 @@ pub(super) struct Strip {
     pub line: usize,
     /// The part of the displayed line that is in this row.
     pub part: Range<usize>,
+    /// What else that line has from the other text.
+    pub lost: Lost,
     /// Blanks before the later parts of a wrapped line.
     pub indent: usize,
     /// Where the text is visible, and where it begins.
@@ -34,7 +37,12 @@ pub(super) struct Hit {
 impl Strip {
     /// The horizontal place of a byte of the displayed line.
     fn x(&self, display: usize) -> Option<Pixels> {
-        let at = (display.checked_sub(self.part.start)?) + self.indent;
+        self.at(self.lost.joined(display))
+    }
+
+    /// The same for the line with its lost texts.
+    fn at(&self, joined: usize) -> Option<Pixels> {
+        let at = joined.checked_sub(self.part.start)? + self.indent;
         let (start, layout) = self.pieces.iter().rev().find(|(start, _)| *start <= at)?;
         Some(layout.position_for_index((at - start).min(layout.len()))?.x)
     }
@@ -48,11 +56,12 @@ impl Strip {
         })?;
         let index = layout.index_for_position(point(x, y)).ok()?;
         let at = (start + index).checked_sub(self.indent)?;
-        Some(self.part.start + at)
+        Some(self.lost.split(self.part.start + at))
     }
 
     fn holds(&self, display: usize, is_last: bool) -> bool {
-        self.part.contains(&display) || is_last && display == self.part.end
+        let at = self.lost.joined(display);
+        self.part.contains(&at) || is_last && at == self.part.end
     }
 }
 
@@ -74,8 +83,11 @@ impl State {
             .and_then(|display| source.letter(line, display));
         let cursor = match &letter {
             Some(letter) => {
-                let x = |byte| strip.x(source.display_offset(line, byte));
-                let is_second = match (x(letter.start), x(letter.end)) {
+                let [start, end] =
+                    [letter.start, letter.end].map(|byte| source.display_offset(line, byte));
+                // A lost text can be between a letter and the next one.
+                let right = strip.lost.joined(start) + end - start;
+                let is_second = match (strip.x(start), strip.at(right)) {
                     (Some(start), Some(end)) if start < end => at.x > (start + end) / 2.,
                     _ => false,
                 };
@@ -86,6 +98,7 @@ impl State {
                     true => strip.part.start,
                     false => strip.part.end,
                 };
+                let display = strip.lost.split(display);
                 let letter = source.letter(line, display);
                 letter.map_or(source.shown_len(line), |letter| letter.start)
             }

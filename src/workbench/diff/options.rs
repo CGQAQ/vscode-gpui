@@ -25,6 +25,8 @@ const HIDE_ORIGINAL: &str = "diffEditor.hideOriginalLineNumbers";
 const ALGORITHM: &str = "diffEditor.diffAlgorithm";
 const SIZE: &str = "diffEditor.maxFileSize";
 const EMPTY: &str = "diffEditor.experimental.showEmptyDecorations";
+const INLINE: &str = "diffEditor.experimental.useTrueInlineView";
+const LENSES: &str = "diffEditor.codeLens";
 
 /// Unchanged lines that are left out, and how many stay around changes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -45,6 +47,7 @@ pub(in crate::workbench) struct Options {
     pub gutter_menu: bool,
     pub wrap: bool,
     pub empty_marks: bool,
+    pub lenses: bool,
     pub(super) hide: Option<Hide>,
     pub reveal: usize,
     pub rules: Rules,
@@ -76,6 +79,7 @@ impl Options {
         gutter_menu: false,
         wrap: false,
         empty_marks: false,
+        lenses: false,
         hide: None,
         reveal: 20,
         rules: Rules::EXACT,
@@ -102,6 +106,7 @@ impl Options {
                 _ => wrap,
             },
             empty_marks: on(EMPTY, true),
+            lenses: on(LENSES, false),
             hide: on(HIDE_UNCHANGED, false).then(|| Hide::new(settings, path, language)),
             reveal,
             rules: Rules {
@@ -111,6 +116,7 @@ impl Options {
                 time: number(TIME, 5000.) as u64,
                 size: (number(SIZE, 50.) * 1024. * 1024.) as u64,
                 moves: on(MOVES, false),
+                inline: on(INLINE, false),
             },
         }
     }
@@ -273,6 +279,18 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             "Mark the place where the other side has more characters.",
             true,
         ),
+        toggle(
+            INLINE,
+            "Diff Editor · Experimental: Use True Inline View",
+            "In comparisons with one column, show changed words in one line, with the old ones struck through.",
+            false,
+        ),
+        toggle(
+            LENSES,
+            "Diff Editor · Code Lens",
+            "Show code lenses in comparisons.",
+            false,
+        ),
     ];
     choices.into_iter().chain(numbers).map(|row| Preference {
         scope: "language-overridable".into(),
@@ -294,6 +312,7 @@ mod tests {
         assert!(options.rules.advanced && options.rules.ignore_trim_whitespace);
         assert!(!options.rules.moves && options.hide.is_none() && !options.wrap);
         assert!(options.indicators && options.empty_marks && !options.hide_original_numbers);
+        assert!(!options.lenses && !options.rules.inline);
         assert!(Options::new(&settings, None, "", true).wrap);
         settings.user = json!({
             "diffEditor.hideUnchangedRegions.enabled": true,

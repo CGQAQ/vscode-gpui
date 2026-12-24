@@ -2,6 +2,7 @@
 use super::{
     Ink, Inks, LINE, Layout, Model, State,
     colors::{Colored, line_range, merge, within},
+    inline::Lost,
     model::{Row, Side, Source},
     row,
     sides::Marks,
@@ -10,8 +11,8 @@ use super::{
 use crate::{theme::Palette, workbench::view::roles::words};
 use gpui::{
     AnyElement, App, Div, FontId, HighlightStyle, Hsla, LineFragment, LineWrapper,
-    LineWrapperHandle, Pixels, SharedString, StyledText, TextLayout, UnderlineStyle, div, font,
-    pattern_slash, prelude::*, px, rgb, rgba,
+    LineWrapperHandle, Pixels, SharedString, StrikethroughStyle, StyledText, TextLayout,
+    UnderlineStyle, div, font, pattern_slash, prelude::*, px, rgb, rgba,
 };
 use gpui_kit::component::highlighter::HighlightTheme;
 use std::{ops::Range, rc::Rc, sync::Arc};
@@ -180,6 +181,15 @@ struct Look {
 }
 
 impl Look {
+    /// The same in a line with texts of the original.
+    fn joined(mut self, lost: &Lost) -> Self {
+        for (range, _) in self.styles.iter_mut().chain(&mut self.hovered) {
+            *range = lost.range(range);
+        }
+        self.cursor = self.cursor.map(|at| lost.joined(at));
+        self
+    }
+
     fn part(self, part: Option<&Part>) -> Self {
         let Some((range, indent)) = part else {
             return Self::default();
@@ -211,6 +221,9 @@ struct Shown {
     look: Look,
     text: String,
     marks: Vec<Range<usize>>,
+    /// Words of the original in a line of the modified text.
+    lost: Lost,
+    struck: Vec<Range<usize>>,
     /// The sign of a changed line, its color and the ones behind the text.
     change: Option<(&'static str, u32, Ink)>,
     first: bool,
@@ -250,11 +263,19 @@ impl Style {
         }
         let model = state.model();
         let columns = model.old.columns.max(model.new.columns);
+        let columns = columns + self.lost_columns(&model);
         let available = match self.layout {
             Layout::Split => state.width.get() / 2. - self.gutter,
             Layout::Unified => state.width.get() - self.old_gutter - self.gutter,
         };
         (px(8. * columns as f32 + 40.) - available).max(px(0.))
+    }
+
+    fn lost_columns(&self, model: &Model) -> usize {
+        match self.layout {
+            Layout::Split => 0,
+            Layout::Unified => model.lost_columns,
+        }
     }
 
     /// Where the pane of the modified text begins.
@@ -274,15 +295,23 @@ impl Style {
     pub fn height(&self, model: &Model, index: usize, wrapper: &mut Wrapper) -> usize {
         let item = model.row(index, self.layout);
         let [old, new] = self.sides(&item);
-        let mut count = |source: &super::model::Source, line: Option<usize>| {
-            let long = line.filter(|&i| wrapper.breaks(source.most_columns(i)));
+        let lost = new.map_or_else(Lost::default, |line| self.lost(model, line));
+        let mut count = |source: &super::model::Source, line: Option<usize>, lost: &Lost| {
+            let most = |line| source.most_columns(line) + lost.len();
+            let long = line.filter(|&i| wrapper.breaks(most(i)));
             long.map_or(1, |i| {
-                wrapper
-                    .parts(&source.display(i, item.changed && self.notes))
-                    .len()
+                let (text, _) = lost.join(&source.display(i, item.changed && self.notes));
+                wrapper.parts(&text).len()
             })
         };
-        count(&model.old, old).max(count(&model.new, new))
+        count(&model.old, old, &Lost::default()).max(count(&model.new, new, &lost))
+    }
+
+    fn lost(&self, model: &Model, line: usize) -> Lost {
+        match self.layout {
+            Layout::Split => Lost::default(),
+            Layout::Unified => model.lost(line),
+        }
     }
 
     pub fn line(
@@ -295,6 +324,7 @@ impl Style {
     ) -> Div {
         let item = model.row(index, self.layout);
         let [old, new] = self.sides(&item);
+        let is_inline = self.layout == Layout::Unified && model.is_inline(&item);
         let mut shown = |side: Side, line: Option<usize>| {
             let source = if side == Side::Old {
                 &model.old
@@ -304,17 +334,24 @@ impl Style {
             line.map(|i| {
                 let text = source.display(i, item.changed && self.notes);
                 let mut marks = model.marks(&item, side, &text);
-                if !self.empty_marks {
+                if !self.empty_marks || is_inline {
                     marks.retain(|mark| !mark.is_empty());
                 }
+                let lost = match side {
+                    Side::Old => Lost::default(),
+                    Side::New => self.lost(model, i),
+                };
+                let (text, struck) = lost.join(&text);
+                let marks: Vec<_> = marks.iter().map(|mark| lost.range(mark)).collect();
                 let change = item.changed.then_some(match side {
                     Side::Old => ("−", self.removed, self.inks.removed),
                     Side::New => ("+", self.colors.added, self.inks.added),
                 });
                 let mut look =
                     paint.map_or_else(Look::default, |paint| paint.line(side, i, source));
+                look = look.joined(&lost);
                 let mut place = (0..text.len(), 0);
-                let (text, marks) = match wrapper.as_mut() {
+                let (text, marks, struck) = match wrapper.as_mut() {
                     Some(wrapper) => {
                         let parts = wrapper.parts(&text);
                         let is_last = part + 1 >= parts.len();
@@ -326,9 +363,11 @@ impl Style {
                             .get(part)
                             .cloned()
                             .unwrap_or((text.len()..text.len(), 0));
-                        piece(&text, &marks, parts.get(part))
+                        let (_, struck) = piece(&text, &struck, parts.get(part));
+                        let (text, marks) = piece(&text, &marks, parts.get(part));
+                        (text, marks, struck)
                     }
-                    None => (text, marks),
+                    None => (text, marks, struck),
                 };
                 Shown {
                     side,
@@ -337,6 +376,8 @@ impl Style {
                     look,
                     text,
                     marks,
+                    lost,
+                    struck,
                     change,
                     first: part == 0,
                 }
@@ -358,7 +399,7 @@ impl Style {
                 .child(self.pane(old_no(item.new, self.gutter), new, paint))
         } else {
             let removed = old.is_some();
-            let left = item.old.filter(|_| !item.insertion);
+            let left = item.old.filter(|_| !item.insertion || is_inline);
             let right = item.new.filter(|_| !removed);
             line.child(
                 self.pane(
@@ -397,7 +438,7 @@ impl Style {
     }
 
     /// Nothing is on this side.
-    fn hatched(&self, pane: Div) -> Div {
+    pub fn hatched(&self, pane: Div) -> Div {
         pane.bg(pattern_slash(rgba(self.inks.gap), 1., 5.))
     }
 
@@ -423,7 +464,9 @@ impl Style {
                 .border_color(rgba(ink.edge));
         }
         let caret = paint.and_then(|paint| paint.cursor).unwrap_or_default();
-        let (code, pieces) = code(shown.text, shown.marks, shown.look, ink, caret);
+        let strike = strike(self.inks.removed);
+        let struck = shown.struck.into_iter().map(|at| (at, strike)).collect();
+        let (code, pieces) = code(shown.text, shown.marks, struck, shown.look, ink, caret);
         let pane = pane.child(margin.child(numbers).child(sign)).child(
             body.when(paint.is_some_and(|paint| paint.typed), |text| {
                 text.cursor_text()
@@ -439,7 +482,7 @@ impl Style {
         let Some(paint) = paint else { return pane };
         let state = paint.state.clone();
         let (side, line, x) = (shown.side, shown.line, self.x);
-        let (part, indent) = shown.part;
+        let ((part, indent), lost) = (shown.part, shown.lost);
         let pieces = std::cell::Cell::new(pieces);
         pane.on_children_prepainted(move |bounds, _, _| {
             let Some(text) = bounds.last() else { return };
@@ -447,6 +490,7 @@ impl Style {
                 side,
                 line,
                 part: part.clone(),
+                lost: lost.clone(),
                 indent,
                 area: strips::area(*text),
                 left: text.left() - x,
@@ -496,11 +540,24 @@ fn piece(text: &str, marks: &[Range<usize>], part: Option<&Part>) -> (String, Ve
     (" ".repeat(*indent) + &text[range.clone()], marks)
 }
 
+/// How words look that only the original has.
+fn strike(ink: Ink) -> HighlightStyle {
+    HighlightStyle {
+        background_color: Some(rgba(ink.text).into()),
+        strikethrough: Some(StrikethroughStyle {
+            thickness: px(1.),
+            color: None,
+        }),
+        ..Default::default()
+    }
+}
+
 // A mark without characters is a thin line between two pieces of text, and so
 // is the cursor.
 fn code(
     text: String,
     marks: Vec<Range<usize>>,
+    struck: Vec<Colored>,
     look: Look,
     ink: Ink,
     caret: Hsla,
@@ -516,7 +573,7 @@ fn code(
     };
     let changed = |mark: &Range<usize>| (!mark.is_empty()).then(|| (mark.clone(), strong));
     let changes = marks.iter().filter_map(changed).collect();
-    let styles = merge(&[look.styles, changes, look.hovered]);
+    let styles = merge(&[look.styles, changes, struck, look.hovered]);
     let mut ends: Vec<_> = marks
         .iter()
         .filter(|mark| mark.is_empty())
@@ -607,7 +664,8 @@ mod tests {
                 cursor,
                 ..Default::default()
             };
-            let (elements, pieces) = code(text.into(), marks, look, Ink::default(), gpui::black());
+            let ink = Ink::default();
+            let (elements, pieces) = code(text.into(), marks, vec![], look, ink, gpui::black());
             let starts: Vec<_> = pieces.into_iter().map(|(start, _)| start).collect();
             (elements.len(), starts)
         };

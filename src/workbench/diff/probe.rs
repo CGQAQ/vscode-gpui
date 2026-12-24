@@ -27,6 +27,8 @@ pub(in crate::workbench) enum Spot {
     Fold(usize),
     /// The label of a moved block on the original or the modified side.
     Moved(usize, bool),
+    /// The first code lens above a line of the original or the modified text.
+    Lens(usize, bool),
     /// The first line of a change on one of the sides.
     Line(usize, bool),
     /// A button in the header, counted from the right.
@@ -83,6 +85,7 @@ impl DiffEditor {
             (Item::Moved(block, side), Spot::Moved(wanted, old)) => {
                 block == wanted && (side == Side::Old) == old
             }
+            (Item::Lenses(lines), Spot::Lens(line, old)) => lines[usize::from(!old)] == Some(line),
             _ => false,
         })?;
         let x = match spot {
@@ -90,7 +93,8 @@ impl DiffEditor {
             Spot::Revert(_) if layout == Layout::Split => (width - 1.) / 2. - 12.,
             Spot::Revert(_) => width - 25.,
             Spot::Hidden(_, button) => 15. + 22. * button as f32,
-            Spot::Moved(_, old) | Spot::Line(_, old) if old => 90.,
+            Spot::Moved(_, old) | Spot::Line(_, old) | Spot::Lens(_, old) if old => 90.,
+            Spot::Lens(..) if layout == Layout::Unified => 110.,
             _ => width / 2. + 90.,
         };
         let scroll = state.scroll.0.borrow();
@@ -101,6 +105,26 @@ impl DiffEditor {
 }
 
 impl DiffEditor {
+    /// The lines below each row with code lenses.
+    pub(in crate::workbench) fn lens_lines(&self) -> Vec<[Option<usize>; 2]> {
+        let rows = self.state.rows.borrow();
+        let lines = (0..rows.len()).filter_map(|index| match rows.item(index) {
+            Item::Lenses(lines) => Some(lines),
+            _ => None,
+        });
+        lines.collect()
+    }
+
+    /// Words of the original in a line of the modified text.
+    pub(in crate::workbench) fn struck(&self, line: usize) -> Vec<String> {
+        let model = self.state.model();
+        if self.state.layout() == Layout::Split {
+            return Vec::new();
+        }
+        let (text, places) = model.lost(line).join(&model.new.display(line, true));
+        places.into_iter().map(|at| text[at].to_owned()).collect()
+    }
+
     /// Whether languages answer about the texts.
     pub(in crate::workbench) fn known(&self) -> [bool; 2] {
         self.known.each_ref().map(Option::is_some)

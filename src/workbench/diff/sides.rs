@@ -123,7 +123,7 @@ impl DiffEditor {
         docs.find(|doc| doc.editor == *editor)
     }
 
-    fn text(&self, side: Side) -> Option<&Document> {
+    pub(super) fn text(&self, side: Side) -> Option<&Document> {
         Some(&self.texts.as_ref()?.docs[side.index()])
     }
 

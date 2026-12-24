@@ -77,6 +77,7 @@ impl DiffEditor {
             colors: Default::default(),
             strips: Default::default(),
             viewer: state.viewer.next(),
+            lenses: Default::default(),
         };
         next.replace(model);
         Self {

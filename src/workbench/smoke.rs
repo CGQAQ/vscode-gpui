@@ -391,6 +391,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = comparisons_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DIFF_WORDS_PROBE").is_some() {
+        let launch = diff_words_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DIFF_VIEWER_PROBE").is_some() {
         let launch = diff_viewer_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1998,6 +2002,8 @@ mod debug_values_probe;
 mod developer_probe;
 #[path = "smoke/diff_viewer.rs"]
 mod diff_viewer_probe;
+#[path = "smoke/diff_words.rs"]
+mod diff_words_probe;
 #[path = "smoke/disassembly.rs"]
 mod disassembly_probe;
 #[path = "smoke/display_language.rs"]
@@ -2971,6 +2977,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COMPARISONS_PROBE").is_some() {
         comparisons_probe::exercise(&view, cx, &root, draw, key, click_count).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DIFF_WORDS_PROBE").is_some() {
+        diff_words_probe::exercise(&view, cx, &root, draw, key, click_count).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DIFF_VIEWER_PROBE").is_some() {

@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.529.0
+
+Code lenses in comparisons: set `diffEditor.codeLens` to `true`. Two columns show them for both files, one column for the modified file. A click does the same as in an editor.
+
+With `diffEditor.experimental.useTrueInlineView`, a comparison with one column shows changed words in one line. The old words are struck through, in front of the new ones.
+
 ## 0.528.0
 
 **F7** and **Shift+F7** open the Accessible Diff Viewer in a comparison. It shows one change after the other as plain lines with the line numbers of both texts, and three unchanged lines around them. **Up** and **Down** go from line to line, **Escape** goes back to the comparison with the cursor at the change, and **Enter** or **Space** goes to the chosen line.

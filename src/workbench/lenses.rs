@@ -15,7 +15,8 @@ pub(super) struct Lenses {
     spacers: HashMap<Entity<EditorState>, Rc<EditorSpacers>>,
 }
 
-type LensRows = BTreeMap<usize, Vec<(usize, host::CodeLens)>>;
+/// Lines with their lenses and the numbers of these.
+pub(super) type LensRows = BTreeMap<usize, Vec<(usize, host::CodeLens)>>;
 
 struct Session {
     id: u64,
@@ -121,7 +122,8 @@ impl Workbench {
         if !self.lenses.enabled || self.host.is_none() {
             return;
         }
-        let texts = self.shown_texts().filter(|doc| doc.key().is_some());
+        let texts = self.shown_texts().chain(self.compared_with_lenses());
+        let texts = texts.filter(|doc| doc.key().is_some());
         let (known, new): (Vec<_>, Vec<_>) =
             texts.partition(|doc| self.lenses.visible.iter().any(|s| s.matches(doc)));
         let kept: Vec<_> = (self.lenses.visible.iter())
@@ -281,18 +283,19 @@ impl Workbench {
         ((size * 1.1 / metrics.height).ceil() as usize).max(1)
     }
 
+    /// The number of the session and the lenses of a text on the screen.
+    pub(super) fn lenses_of(&self, doc: &Document) -> Option<(u64, Rc<LensRows>)> {
+        let mut sessions = self.lenses.visible.iter();
+        let session = sessions.find(|s| s.matches(doc) && !s.rows.is_empty())?;
+        Some((session.id, session.rows.clone()))
+    }
+
     pub(super) fn lens_layer(
         &self,
         doc: &Document,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        let session = self
-            .lenses
-            .visible
-            .iter()
-            .find(|s| s.matches(doc) && !s.rows.is_empty())?;
-        let id = session.id;
-        let rows = session.rows.clone();
+        let (id, rows) = self.lenses_of(doc)?;
         let editor = doc.editor.clone();
         let owner = cx.weak_entity();
         let (path, language) = (doc.path.as_deref(), doc.language());
@@ -342,30 +345,13 @@ impl Workbench {
                     elements
                         .into_iter()
                         .map(|(x, y, width, height, actions)| {
-                            let mut row = div()
-                                .flex()
-                                .items_center()
-                                .gap(px(6.))
+                            let row = lens_row(&owner, id, actions, width, colors)
                                 .text_size(px(text_size))
                                 .when_some(font.clone(), |row, font| row.font(font))
                                 .line_height(height)
-                                .text_color(rgb(colors.dim))
                                 .w(width)
                                 .h(height)
                                 .overflow_hidden();
-                            for (i, (index, item)) in actions.iter().enumerate() {
-                                if i > 0 {
-                                    row = row.child(div().child("|").opacity(0.5));
-                                }
-                                row = row.child(lens_action(
-                                    owner.clone(),
-                                    id,
-                                    *index,
-                                    item,
-                                    width,
-                                    colors.link,
-                                ));
-                            }
                             let mut layer = row.into_any_element();
                             layer.prepaint_as_root(
                                 point(x, y),
@@ -387,6 +373,26 @@ impl Workbench {
             .size_full(),
         )
     }
+}
+
+/// The lenses above one line, beside each other.
+pub(super) fn lens_row(
+    owner: &gpui::WeakEntity<Workbench>,
+    id: u64,
+    actions: &[(usize, host::CodeLens)],
+    width: gpui::Pixels,
+    colors: theme::Palette,
+) -> gpui::Div {
+    let row = div().flex().items_center().gap(px(6.));
+    let mut row = row.text_color(rgb(colors.dim));
+    for (i, (index, item)) in actions.iter().enumerate() {
+        if i > 0 {
+            row = row.child(div().child("|").opacity(0.5));
+        }
+        let action = lens_action(owner.clone(), id, *index, item, width, colors.link);
+        row = row.child(action);
+    }
+    row
 }
 
 fn lens_action(

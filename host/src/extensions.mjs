@@ -621,6 +621,7 @@ export async function setup(workspace, roots, report) {
     renderIndicators: true, renderMarginRevertIcon: true, renderGutterMenu: true, hideOriginalLineNumbers: null,
     diffAlgorithm: 'advanced', maxComputationTime: 5000, maxFileSize: 50,
     'experimental.showMoves': false, 'experimental.showEmptyDecorations': true,
+    'experimental.useTrueInlineView': false, codeLens: false,
   };
   for (const [key, value] of Object.entries(comparing)) defaults['diffEditor.' + key] = value;
   defaults['multiDiffEditor.experimental.variant'] = 'cards';

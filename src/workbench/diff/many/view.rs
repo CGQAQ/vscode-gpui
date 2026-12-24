@@ -191,6 +191,7 @@ impl Workbench {
                 style,
                 version: diff.version,
                 paint: None,
+                lenses: Default::default(),
                 revert,
                 actionable: false,
                 owner: cx.weak_entity(),

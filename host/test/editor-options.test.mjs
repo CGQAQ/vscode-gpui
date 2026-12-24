@@ -342,6 +342,7 @@ test('comparisons have the settings and commands of VS Code', async t => {
     renderIndicators: true, renderMarginRevertIcon: true, renderGutterMenu: true, hideOriginalLineNumbers: null,
     diffAlgorithm: 'advanced', maxComputationTime: 5000, maxFileSize: 50,
     'experimental.showMoves': false, 'experimental.showEmptyDecorations': true,
+    'experimental.useTrueInlineView': false, codeLens: false,
   };
   const p = project(t);
   mkdirSync(join(p.root, '.vscode'));
