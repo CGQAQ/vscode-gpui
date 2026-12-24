@@ -2,7 +2,6 @@
 //! half with the keyboard. The other half shows the same text at another
 //! place, or the default settings beside a file with settings.
 use super::*;
-use crate::workbench::locale::NativeMenu;
 use detached::view_id;
 use gpui::{App, Bounds, Pixels, Point};
 use linked::Position;
@@ -141,8 +140,12 @@ impl Workbench {
             && (self.text_of(ix)).is_some_and(|doc| self.merge_for(doc).is_none())
     }
 
+    fn is_halved(&self, ix: usize) -> bool {
+        self.half(ix).is_some() && !self.detached_tab(ix)
+    }
+
     pub(super) fn offers_halves(&self, id: &str) -> bool {
-        let is_split = self.half(self.active).is_some() && !self.detached_tab(self.active);
+        let is_split = self.is_halved(self.active);
         match id {
             SPLIT => self.can_halve(self.active),
             JOIN | LAYOUT => is_split,
@@ -151,23 +154,11 @@ impl Workbench {
         }
     }
 
-    pub(super) fn halves_context(&self) -> impl Iterator<Item = (&'static str, bool)> + use<> {
+    pub(super) fn halves_facts(&self, ix: usize) -> [(&'static str, bool); 2] {
         [
-            ("activeEditorCanSplitInGroup", self.offers_halves(SPLIT)),
-            ("sideBySideEditorActive", self.offers_halves(JOIN)),
+            ("activeEditorCanSplitInGroup", self.can_halve(ix)),
+            ("sideBySideEditorActive", self.is_halved(ix)),
         ]
-        .into_iter()
-    }
-
-    pub(super) fn halves_menu(&self, menu: NativeMenu) -> NativeMenu {
-        if self.offers_halves(SPLIT) {
-            menu.separator()
-                .menu("Split in Group", Box::new(Cmd(SPLIT)))
-        } else if self.offers_halves(JOIN) {
-            menu.separator().menu("Join in Group", Box::new(Cmd(JOIN)))
-        } else {
-            menu
-        }
     }
 
     pub(super) fn halves_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {

@@ -1573,6 +1573,13 @@ impl Workbench {
                 col()
                     .id(("empty-group", group))
                     .size_full()
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |app, _, w, cx| {
+                            app.focus_group_at(group, w, cx);
+                            app.table_menu("EmptyEditorGroupContext", w, cx)
+                        }),
+                    )
                     .bg(theme::line(cx, "editorGroup.emptyBackground"))
                     .when(self.groups.focused() == group, |s| s.lined(edge))
                     .map(|s| self.takes_terminal_tabs(s, group, cx))
@@ -2676,6 +2683,7 @@ impl Render for Workbench {
         self.sync_search_marks(cx);
         self.sync_walked_problem(cx);
         self.sync_conditions(window, cx);
+        self.sync_menus(window, cx);
         self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_quick_diff(window, cx);
@@ -2730,7 +2738,6 @@ impl Render for Workbench {
         self.sync_links(window, cx);
         self.sync_group_titles(cx);
         self.sync_places(cx);
-        self.sync_menu_bar(window, cx);
         self.follow_scrolling(cx);
         self.sync_choices(cx);
         self.sync_detection(cx);
@@ -2877,6 +2884,7 @@ impl Workbench {
             )
             .on_action(cx.listener(Self::pane_action))
             .on_action(cx.listener(Self::explorer_action))
+            .on_action(cx.listener(|app, listed, w, cx| app.run_listed(listed, w, cx)))
             .on_action(cx.listener(Self::run_page_menu))
             .on_action(cx.listener(Self::notice_action))
             .on_action(cx.listener(Self::account_action))

@@ -27,8 +27,11 @@ export function targetsOf(tests, group, profilesOf) {
   return targets.map(({ profile, testIds }) => ({ controllerId: profile.controllerId, profileId: profile.profileId, testIds }));
 }
 
-/** The tests of a file. Opens the groups that can have some. */
-export async function testsIn(uri, api, nodes) {
+/**
+ * The tests of a file, or with `under` the topmost ones of a file or a folder.
+ * Opens the groups that can have some.
+ */
+export async function testsIn(uri, api, nodes, under = false) {
   const found = [];
   const children = parent => [...nodes.keys()].filter(id => TestId.parentId(id) === parent);
   const queue = children(undefined);
@@ -37,6 +40,10 @@ export async function testsIn(uri, api, nodes) {
     if (!node) continue;
     const place = node.item.uri && URI.revive(node.item.uri);
     if (place) {
+      if (under && extUri.isEqualOrParent(place, uri)) {
+        found.push(node.item);
+        continue;
+      }
       if (extUri.isEqual(uri, place)) found.push(node.item);
       if (!extUri.isEqualOrParent(uri, place)) continue;
       if (node.expand === Expand.Expandable) {

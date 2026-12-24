@@ -138,33 +138,6 @@ impl Workbench {
         Some(if columns { "columns" } else { "mixed" })
     }
 
-    /// The layouts of the merge in front, for a menu.
-    pub(in crate::workbench) fn merge_menu(&self, menu: NativeMenu) -> NativeMenu {
-        let Some(merge) = self.active_merge() else {
-            return menu;
-        };
-        let layout = merge.layout;
-        let item = |menu: NativeMenu, title: &'static str, on: bool, id: &'static str| {
-            menu.menu_with_check(title, on, Box::new(Cmd(id)))
-        };
-        let menu = menu.menu("Open File", Box::new(Cmd(OPEN_RESULT)));
-        let menu = item(menu.separator(), "Mixed Layout", !layout.columns, MIXED);
-        let menu = item(menu, "Column Layout", layout.columns, COLUMNS).separator();
-        let menu = if layout.columns {
-            item(menu, "Show Base", layout.show_base, BASE)
-        } else {
-            let top = layout.show_base && layout.base_at_top;
-            let menu = item(menu, "Show Base Top", top, BASE_TOP);
-            item(menu, "Show Base Center", layout.center(), BASE_CENTER)
-        };
-        item(
-            menu.separator(),
-            "Show Non-Conflicting Changes",
-            layout.show_non_conflicting_changes,
-            ALL_CHANGES,
-        )
-    }
-
     pub(in crate::workbench) fn merge_command(
         &mut self,
         id: &str,

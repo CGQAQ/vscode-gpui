@@ -201,7 +201,7 @@ impl Workbench {
     fn open_text_menu(&self, at: Point<Pixels>, w: &mut Window, cx: &mut Context<Self>) {
         if let Some(editor) = self.editor_with_menu() {
             w.focus(&editor.focus_handle(cx), cx);
-            show("editor", self.editor_menu(false, cx), at, w, cx);
+            show("editor", self.text_items(w, cx), at, w, cx);
         }
     }
 

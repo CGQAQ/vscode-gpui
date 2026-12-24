@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     document,
-    workbench::{Cmd, Tab, notebook, signals::Signal},
+    workbench::{Tab, notebook, signals::Signal},
 };
 use gpui::Window;
 use serde_json::{Value, json};
@@ -273,41 +273,6 @@ impl Workbench {
         ]
         .into_iter()
         .chain(self.cells_context())
-    }
-
-    /// The layouts and options of the comparison in front, for a menu.
-    pub(in crate::workbench) fn comparison_menu(&self, menu: NativeMenu) -> NativeMenu {
-        let Some(diff) = self.front_comparison() else {
-            return menu;
-        };
-        if diff.cells.is_some() {
-            let id = "notebook.diff.switchToText";
-            return menu.menu("Open Text Diff Editor", Box::new(Cmd(id)));
-        }
-        let options = diff.state.options.get();
-        let kept = diff.keeps_column();
-        let view = toolbar::menu(NativeMenu::new(), options, diff.narrow(), kept);
-        let mut menu = menu.submenu("Diff View", view);
-        if self.diff_viewer_focus().is_none() {
-            menu = menu.menu("Open Accessible Diff Viewer", Box::new(Cmd(viewer::NEXT)));
-        }
-        menu = menu.menu_with_check(
-            "Show Leading/Trailing Whitespace Differences",
-            !options.rules.ignore_trim_whitespace,
-            Box::new(Cmd(WHITESPACE)),
-        );
-        // A list of files always hides them.
-        if self.active_multi_diff().is_none() {
-            menu = menu.menu_with_check(
-                "Collapse Unchanged Regions",
-                options.hide.is_some(),
-                Box::new(Cmd(COLLAPSE)),
-            );
-            if diff.can_swap() {
-                menu = menu.menu("Swap Left and Right Side", Box::new(Cmd(SWAP)));
-            }
-        }
-        menu.menu("Toggle Word Wrap", Box::new(Cmd("wrap")))
     }
 
     /// Whether the command palette offers a command.

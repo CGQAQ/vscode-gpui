@@ -179,14 +179,6 @@ impl Workbench {
             .children(self.more_terminal_tools(bar, RUN, cx))
     }
 
-    /// What the menu above the terminal of an editor has besides its buttons.
-    pub(in crate::workbench) fn terminal_title_menu(menu: NativeMenu) -> NativeMenu {
-        let items = SCROLL.into_iter();
-        items.fold(recent(menu.separator()), |menu, (id, title, ..)| {
-            menu.menu(title, Box::new(Cmd(id)))
-        })
-    }
-
     /// The buttons above the terminal of an editor, for the menu that has the
     /// hidden ones.
     pub(in crate::workbench) fn terminal_title_names()

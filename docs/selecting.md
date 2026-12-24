@@ -30,7 +30,7 @@ Drag with the middle mouse button to select the same columns in several lines. Y
 
 ## Add cursors
 
-Hold Alt and click to add a cursor. Choose **Selection → Ctrl+Click for Multi-Cursor** if you prefer Ctrl, or Cmd on macOS. Alt and a click then open links and go to definitions. The setting is `editor.multiCursorModifier`.
+Hold Alt and click to add a cursor. Choose **Selection → Switch to Ctrl+Click for Multi-Cursor** if you prefer Ctrl, or Cmd on macOS. The same entry switches back. Alt and a click then open links and go to definitions. The setting is `editor.multiCursorModifier`.
 
 Ctrl+D adds the next place with the selected text, and Ctrl+Shift+L adds all of them. If nothing is selected, both look for the whole word at the cursor. If several cursors are in different words, Ctrl+D selects these words first. Esc goes back to the first selection.
 

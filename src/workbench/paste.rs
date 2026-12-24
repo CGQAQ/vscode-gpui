@@ -331,11 +331,6 @@ impl Workbench {
         self.clipboard(path, language, tab_size)
     }
 
-    /// Copying a line needs no selection.
-    pub(super) fn can_copy(&self, editor: &Entity<EditorState>, cx: &App) -> bool {
-        self.clipboard_rules(editor).copies_lines() || editor.read(cx).is_copyable()
-    }
-
     /// Indent and format pasted text if the settings ask for it.
     pub(super) fn tidy_paste(
         &mut self,

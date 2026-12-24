@@ -307,13 +307,18 @@ impl Workbench {
     }
 
     /// The menu of the text, or that of a hint in it.
-    pub(in crate::workbench) fn text_menu(&self, editor: EntityId, cx: &App) -> NativeMenu {
+    pub(in crate::workbench) fn text_menu(
+        &self,
+        editor: EntityId,
+        w: &Window,
+        cx: &App,
+    ) -> NativeMenu {
         let aimed = self.decorations.aimed.as_ref();
         let aimed = aimed.filter(|aimed| aimed.editor == editor);
         let known = aimed.and_then(|aimed| Some((aimed.key, aimed.known.as_ref()?)));
         // Like in VS Code, one with only a command has none of its own.
         let Some((key, known)) = known.filter(|(_, known)| known.location) else {
-            return self.editor_menu(false, cx);
+            return self.text_items(w, cx);
         };
         let action = |what| Box::new(HintAction { key, what });
         let menu = NativeMenu::new();

@@ -2245,6 +2245,11 @@ pub enum Event {
     },
     CodeActions(CodeActions),
     CodeActionList(ActionList),
+    /// The conditions about ways to other places that hold for the active
+    /// editor.
+    EditorPlaces {
+        names: Vec<String>,
+    },
     EditorFeatures {
         contexts: EditorFeatures,
     },

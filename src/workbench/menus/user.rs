@@ -6,6 +6,7 @@ use host::conditions::Condition;
 use std::{borrow::Cow, collections::HashMap};
 mod facts;
 mod names;
+mod window;
 pub(super) use facts::Asked;
 pub(in crate::workbench) mod shortcuts;
 
@@ -362,6 +363,11 @@ impl Keys {
                 .or_else(|| {
                     let key = tab.and_then(Tab::text).and_then(Document::key)?;
                     document::scheme(key).map(normalized)
+                })
+                .or_else(|| match tab? {
+                    Tab::Terminal(_) => Some("vscode-terminal".into()),
+                    Tab::Browser(_) => Some("vscode-browser".into()),
+                    _ => None,
                 }),
             readonly: provider.is_some_and(|doc| !doc.writable) || wb.active_readonly().is_some(),
             selection: state.is_some_and(|s| !s.selected_range().is_empty())
@@ -443,7 +449,6 @@ impl Keys {
                 .chain(wb.modal_context(window, cx))
                 .chain(wb.browser_facts())
                 .chain(wb.page_finder_facts(window, cx))
-                .chain(wb.halves_context())
                 .chain(wb.guides_context())
                 .chain(wb.playground_context(window, cx))
                 .chain(wb.shortcut_context(window, cx))
@@ -554,28 +559,7 @@ impl Keys {
             interactive_open: wb.has_interactive_window(),
             has_variables: wb.variables.is_known,
             recent_repl: wb.recent_repl_address(),
-            editor: match wb.front_tab() {
-                Some(Tab::Doc(_)) => "workbench_dot_editors_dot_files_dot_textFileEditor",
-                Some(Tab::Virtual(_)) => "workbench_dot_editors_dot_textResourceEditor",
-                Some(Tab::Diff(diff, _)) if diff.cells.is_some() => {
-                    "workbench_dot_editor_dot_notebookTextDiffEditor"
-                }
-                Some(Tab::Diff(..)) => "workbench_dot_editors_dot_textDiffEditor",
-                Some(Tab::Web(_) | Tab::Custom(_)) => "WebviewEditor",
-                Some(Tab::Browser(_)) => "workbench_dot_editor_dot_browser",
-                Some(tab @ Tab::Image(_)) if tab.player(cx).is_some() => "WebviewEditor",
-                Some(Tab::Image(_)) => "workbench_dot_editor_dot_imagePreview",
-                Some(Tab::Images(_)) => "workbench_dot_editors_dot_binaryResourceDiffEditor",
-                Some(Tab::Changes(_)) => "multiDiffEditor",
-                Some(Tab::Carousel(_)) => "workbench_dot_editor_dot_imageCarousel",
-                Some(Tab::Settings(_)) => "workbench_dot_editor_dot_settings2",
-                Some(Tab::Shortcuts(_)) => "workbench_dot_editor_dot_keybindings",
-                Some(Tab::Extension(_)) => "workbench_dot_editor_dot_extension",
-                Some(Tab::Search(_)) => "workbench_dot_editor_dot_searchEditor",
-                Some(Tab::Profiles(_)) => "workbench_dot_editor_dot_userDataProfiles",
-                Some(Tab::Terminal(_)) => "terminalEditor",
-                _ => "",
-            },
+            editor: Workbench::kind_of(wb.front_tab(), cx),
             page: (tab.filter(|tab| !matches!(tab, Tab::Custom(_))))
                 .and_then(Tab::pane)
                 .map(|pane| normalized(pane.view_type.as_deref().unwrap_or(""))),

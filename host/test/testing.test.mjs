@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { resolve } from 'node:path';
+import { dirname, resolve } from 'node:path';
 import { test } from 'node:test';
 import { project, launch, testStates } from './helpers.mjs';
 import { outermost, testsAt } from '../src/tests-here.mjs';
@@ -79,6 +79,12 @@ test('the tests of a file and those at the cursor run without an open tree', asy
   assert.match(all.log, /Debug task/);
   h.send({ type: 'testing', op: 'run', args: [{ file: p.path + 'x' }] });
   assert.equal((await h.next('message')).text, 'No tests found in this file');
+  // A folder has the tests of its files.
+  h.send({ type: 'testing', op: 'run', args: [{ file: dirname(p.path), under: true }] });
+  const below = await until(s => !s.running && s.historySize === 3);
+  assert.match(below.log, /All good/);
+  h.send({ type: 'testing', op: 'run', args: [{ file: p.path + 'x', under: true }] });
+  assert.equal((await h.next('message')).text, 'No tests found in the selected file or folder');
   await h.stop();
 });
 

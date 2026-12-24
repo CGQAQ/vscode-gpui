@@ -212,6 +212,9 @@ export function createLanguage({
     const changed = Object.keys(all).filter(name => all[name] !== (previous[name] ?? (name === 'supportedCodeAction' ? '' : false)));
     if (!changed.length) return;
     if (changed.some(name => name in contexts)) send({ type: 'editorFeatures', contexts });
+    if (changed.some(name => !(name in contexts))) {
+      send({ type: 'editorPlaces', names: Object.keys(all).filter(name => !(name in contexts) && all[name]) });
+    }
     for (const name of changed) execute('setContext', [name, all[name]]).catch(console.warn);
   }
   function featuresChanged() {

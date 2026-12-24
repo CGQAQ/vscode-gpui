@@ -826,6 +826,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = hint_parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MENU_TABLE_PROBE").is_some() {
+        let launch = menu_table_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_EDITOR_MENUS_PROBE").is_some() {
         let launch = editor_menus_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2526,6 +2530,8 @@ mod markdown_editing_probe;
 mod markdown_preview_probe;
 #[path = "smoke/menu_key.rs"]
 mod menu_key_probe;
+#[path = "smoke/menu_table.rs"]
+mod menu_table_probe;
 #[path = "smoke/merge_editor.rs"]
 mod merge_editor_probe;
 #[path = "smoke/more_editors.rs"]
@@ -3932,6 +3938,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_HINT_PARTS_PROBE").is_some() {
         hint_parts_probe::exercise(handle, &view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MENU_TABLE_PROBE").is_some() {
+        menu_table_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EDITOR_MENUS_PROBE").is_some() {
@@ -12030,10 +12040,12 @@ async fn exercise(
     draw(cx, "extension-commands");
     key(cx, "enter");
     wait_for!(|a: &Workbench, _: &App| a.output.iter().any(|s| s.contains(r#"["palette","abc"]"#)));
-    view.read_with(cx, |app, cx| {
-        assert!(!app.editor_menu(false, cx).is_empty());
-        assert!(!app.editor_menu(true, cx).is_empty());
-    });
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            assert!(!app.text_items(w, cx).is_empty());
+            assert!(!app.title_items(0., 0, w, cx).is_empty());
+        })
+        .unwrap();
     draw(cx, "");
     handle
         .update(cx, |_, window, cx| {

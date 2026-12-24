@@ -123,9 +123,26 @@ pub fn bind(cx: &mut App) {
             continue;
         };
         let place = KeyBindingContextPredicate::parse(FIELD).unwrap();
+        let usual = usual(id, &*action, &place, cx);
         let binding = KeyBinding::load(key, action, Some(place.into()), false, None, cx);
-        cx.bind_keys([binding.unwrap()]);
+        cx.bind_keys([binding.unwrap()].into_iter().chain(usual));
     }
+}
+
+/// The key of the library for something in menus. They show the last one that
+/// was bound, and Code OSS has this one there.
+fn usual(
+    id: &str,
+    action: &dyn gpui::Action,
+    place: &KeyBindingContextPredicate,
+    cx: &App,
+) -> Option<KeyBinding> {
+    let keymap = cx.key_bindings();
+    let keymap = keymap.borrow();
+    let mut known = keymap.bindings_for_action(action).rev();
+    let is_mine = |key: &&KeyBinding| key.predicate().is_some_and(|other| *other == *place);
+    let shown = [REDO, COPY, CUT, PASTE].contains(&id);
+    shown.then(|| known.find(is_mine).cloned()).flatten()
 }
 
 /// Keys that the library doesn't have any more.

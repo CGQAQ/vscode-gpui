@@ -128,29 +128,6 @@ impl Workbench {
         }
         true
     }
-
-    /// The menu of several chosen editors.
-    pub(super) fn chosen_menu(&self, editors: &[usize]) -> NativeMenu {
-        let item = |menu: NativeMenu, title: &'static str, id| menu.menu(title, Box::new(Cmd(id)));
-        let files = editors.iter().filter(|ix| self.tabs[**ix].path().is_some());
-        let files = files.count();
-        let mut menu = NativeMenu::new();
-        if files > 0 {
-            menu = item(menu, "Copy Path", file_commands::COPY_PATH);
-            menu = item(menu, "Copy Relative Path", file_commands::COPY_RELATIVE).separator();
-        }
-        if editors.iter().any(|ix| self.has_changes(*ix)) {
-            menu = item(menu, "Save", "save");
-            if files > 0 {
-                menu = item(menu, "Revert File", "revert");
-            }
-            menu = menu.separator();
-        }
-        if editors.len() == 2 && editors.iter().all(|ix| self.can_compare(*ix)) {
-            menu = item(menu, "Compare Selected", file_commands::COMPARE_BOTH).separator();
-        }
-        item(menu, "Close", "close")
-    }
 }
 
 #[cfg(test)]

@@ -304,7 +304,7 @@ pub(super) async fn exercise(
         assert!(app.editor_title_actions(700., 0, cx).is_empty());
         assert!(app.parts.links.button_at(EDITOR, RUN).is_none());
     });
-    let more = with!(cx, |app, _w, c| app.editor_menu_at(true, 700., 0, c));
+    let more = with!(cx, |app, w, c| app.title_items(700., 0, w, c));
     with!(cx, |_app, w, c| more.show(point(px(300.), px(200.)), w, c));
     let lines = shown(cx).unwrap_or_default();
     assert!(lines.iter().any(|line| line == RUN), "{lines:?}");

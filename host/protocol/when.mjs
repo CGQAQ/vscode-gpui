@@ -6,7 +6,7 @@ const not = a => a === undefined ? undefined : !a;
 
 const token = /\s*(&&|\|\||!=|==|=~|>=|<=|[!()<>]|'(?:[^'\\]|\\.)*'|\/(?:[^/\\]|\\.)*\/[a-z]*|[^\s!()<>=&|']+)/y;
 
-function tokens(text) {
+export function tokens(text) {
   const all = [];
   token.lastIndex = 0;
   for (let match; token.lastIndex < text.trimEnd().length && (match = token.exec(text)); ) all.push(match[1]);

@@ -189,13 +189,6 @@ impl Page {
     }
 }
 
-/// What the "…" button of the editor has for this page.
-pub(in crate::workbench) fn title_menu(menu: NativeMenu) -> NativeMenu {
-    menu.menu("Show System Keybindings", Box::new(Cmd(SYSTEM)))
-        .menu("Show Extension Keybindings", Box::new(Cmd(EXTENSIONS)))
-        .menu("Show User Keybindings", Box::new(Cmd(USER)))
-}
-
 impl Workbench {
     pub(in crate::workbench) fn active_shortcuts(&self) -> Option<&Page> {
         match self.tabs.get(self.active) {
@@ -265,7 +258,10 @@ impl Workbench {
 
     /// The menu beside the buttons of the page.
     pub(super) fn shortcuts_menu(&self, at: gpui::Point<Pixels>, w: &mut Window, cx: &mut App) {
-        let menu = title_menu(NativeMenu::new())
+        let menu = NativeMenu::new()
+            .menu("Show System Keybindings", Box::new(Cmd(SYSTEM)))
+            .menu("Show Extension Keybindings", Box::new(Cmd(EXTENSIONS)))
+            .menu("Show User Keybindings", Box::new(Cmd(USER)))
             .separator()
             .menu("Clear Search History", Box::new(Cmd(FORGET)));
         menu_key::show("shortcuts", menu, at, w, cx);

@@ -79,6 +79,8 @@ pub(super) struct Bulb {
 #[derive(Default)]
 pub(super) struct CodeActions {
     pub features: host::EditorFeatures,
+    /// The ways that lead from the active editor to other places.
+    pub places: Vec<String>,
     pub bulb: Option<Bulb>,
     changes: u64,
     session: u64,

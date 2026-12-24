@@ -60,34 +60,6 @@ impl Workbench {
         })
     }
 
-    pub(in crate::workbench) fn cursor_debug_menu(
-        &self,
-        mut menu: NativeMenu,
-        cx: &App,
-    ) -> NativeMenu {
-        if self.debug.status != Status::Idle {
-            menu = selection::menu(menu);
-        }
-        if self.debug.status == Status::Paused
-            && let Some(target) = self.cursor_target(false, cx)
-        {
-            menu = menu.menu("Run to Cursor", Box::new(target));
-            if let Some(target) = self.cursor_target(true, cx) {
-                menu = menu.menu("Jump to Cursor", Box::new(target));
-            }
-            if self.debug.supports_targets {
-                menu = menu.menu("Step Into Target", Box::new(Cmd("debug.stepIntoTarget")));
-            }
-        }
-        if self.debug.can_disassemble() {
-            menu = menu.menu("Open Disassembly View", Box::new(Cmd(disassembly::OPEN)));
-        }
-        if self.debug.status != Status::Idle {
-            menu = menu.separator();
-        }
-        menu
-    }
-
     pub(super) fn debug_cursor(&mut self, jump: bool, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(target) = self.cursor_target(jump, cx) {
             self.run_debug_cursor(&target, window, cx);

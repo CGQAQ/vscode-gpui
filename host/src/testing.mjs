@@ -308,11 +308,12 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, p
     } else if (op === 'refresh') {
       await Promise.all([...controllers.keys()].map(root => api.$refreshTests(root, CancellationToken.None)));
     } else if (groups.has(op) && args?.[0]?.file) {
-      const { file, line, column } = args[0], group = groups.get(op);
-      const tests = (await testsIn(resourceOf(file), api, nodes))
+      const { file, line, column, under } = args[0], group = groups.get(op);
+      const tests = (await testsIn(resourceOf(file), api, nodes, under))
         .filter(({ extId }) => defaultProfiles(extId, group).length);
       const found = line ? testsAt(tests, line, column) : outermost(tests);
-      if (!found.length) return report(line ? 'No tests found here' : 'No tests found in this file');
+      const place = under ? 'in the selected file or folder' : line ? 'here' : 'in this file';
+      if (!found.length) return report(`No tests found ${place}`);
       history.live();
       await run({ targets: targetsOf(found, group, profilesOf), group });
     } else if (groups.has(op) && !runs.size) {

@@ -78,6 +78,17 @@ impl NativeMenu {
         self.item(translated(label), checked, false, action)
     }
 
+    /// A name that is in the language of the app already.
+    pub fn entry(
+        self,
+        label: SharedString,
+        checked: bool,
+        disabled: bool,
+        action: Box<dyn Action>,
+    ) -> Self {
+        self.item(label, checked, disabled, action)
+    }
+
     pub fn separator(mut self) -> Self {
         // One is enough, and none at the start.
         if !matches!(self.0.last(), None | Some(OwnedMenuItem::Separator)) {

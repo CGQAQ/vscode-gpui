@@ -337,14 +337,14 @@ pub(super) async fn exercise(
     // The menu in Explorer, and its setting.
     let offered = |cx: &mut AsyncApp, name: &str| {
         let path = root.join(name);
-        view.read_with(cx, |app, cx| {
-            let titles = app.explorer_titles(&path, path.is_dir(), cx);
+        let shown = view.downgrade().update_here(cx, |app, w, cx| {
+            let titles = app.explorer_titles(&path, path.is_dir(), w, cx);
             let at = |title: &str| titles.iter().position(|item| item == title);
             let place = at("Open in Images Preview")?;
             assert_eq!(at(file_commands::REVEAL_TITLE), Some(place - 1));
             Some(())
-        })
-        .is_some()
+        });
+        shown.unwrap().is_some()
     };
     assert!(offered(cx, "shots") && offered(cx, "shots/b2.jpg") && offered(cx, ""));
     assert!(!offered(cx, "shots/notes.txt"));

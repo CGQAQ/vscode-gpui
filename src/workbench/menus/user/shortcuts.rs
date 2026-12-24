@@ -24,7 +24,7 @@ mod rows;
 mod transfer;
 mod view;
 mod when;
-pub(in crate::workbench) use commands::{FOCUS, KEYS, SEARCH, handles, title_menu, unlisted};
+pub(in crate::workbench) use commands::{FOCUS, KEYS, SEARCH, handles, unlisted};
 pub(in crate::workbench) use defaults::known_name;
 pub(in crate::workbench) use define::{DEFINE, Define};
 pub(in crate::workbench::menus) use rows::extra_keys;

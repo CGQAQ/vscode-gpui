@@ -1218,6 +1218,7 @@ impl Workbench {
             Event::HoverChanged { key, hover } => self.hover_changed(key, hover, cx),
             Event::CodeActions(found) => self.code_actions_found(found, cx),
             Event::CodeActionList(list) => self.show_actions(list, window, cx),
+            Event::EditorPlaces { names } => self.code_actions.places = names,
             Event::EditorFeatures { contexts } => self.set_editor_features(contexts, cx),
             Event::ShowLocations { request_id, shown } => {
                 let ok = self.show_locations(shown, window, cx);

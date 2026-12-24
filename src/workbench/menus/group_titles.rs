@@ -203,7 +203,7 @@ impl Workbench {
             let _ = app.update_here(cx, |app, w, cx| {
                 if app.groups.with_id(id) == Some(app.groups.focused()) {
                     let focus = app.binding_focus(w, cx);
-                    app.editor_menu_at(true, width, focus, cx).show(at, w, cx);
+                    app.title_items(width, focus, w, cx).show(at, w, cx);
                 }
             });
         })

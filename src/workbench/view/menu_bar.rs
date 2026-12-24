@@ -2,7 +2,7 @@
 //! not draw them. The keys are the ones VS Code uses: Alt shows and selects
 //! the bar, Alt with a letter opens a menu and arrows move through it.
 use super::*;
-use crate::workbench::{frame::bar::Controls, menus::Added, settings::Settings};
+use crate::workbench::{frame::bar::Controls, menus::items::Facts, settings::Settings};
 use gpui::{
     App, ElementId, FocusHandle, KeyDownEvent, Modifiers, OwnedMenu, OwnedMenuItem, ScrollHandle,
     deferred,
@@ -71,6 +71,12 @@ fn letter_at(label: &str) -> usize {
         (Some((_, ')')), Some((at, _)), Some((_, '('))) => at,
         _ => 0,
     }
+}
+
+/// Whether an item can run, and whether it has a check mark.
+fn state(item: &OwnedMenuItem) -> (bool, bool) {
+    let checked = matches!(item, OwnedMenuItem::Action { checked: true, .. });
+    (selectable(item), checked)
 }
 
 fn row_words(item: &OwnedMenuItem, enabled: bool, checked: bool) -> String {
@@ -248,8 +254,6 @@ fn is_from_person(down: Option<i32>, up: Option<i32>) -> bool {
 
 pub(in crate::workbench) struct MenuBar {
     menus: Rc<[OwnedMenu]>,
-    /// What extensions have in some of them.
-    added: Added,
     /// The menus with the last ones moved into one more menu.
     shown: Rc<[OwnedMenu]>,
     /// How many menus have a place of their own.
@@ -265,26 +269,26 @@ pub(in crate::workbench) struct MenuBar {
     back: Option<FocusHandle>,
     /// How far each open menu has scrolled.
     scrolls: RefCell<BTreeMap<Vec<usize>, ScrollHandle>>,
+    /// Waits before it tells macOS what the menus have.
+    pub(in crate::workbench) sync: Option<Task<()>>,
 }
 
-fn drawn_menus(added: &Added) -> Rc<[OwnedMenu]> {
+fn drawn_menus(facts: &Facts) -> Rc<[OwnedMenu]> {
     // macOS shows the same menus at the top of the screen.
     if cfg!(target_os = "macos") {
         return Rc::default();
     }
-    let menus = main_menu::menus(false, added).into_iter();
+    let menus = main_menu::menus(false, facts).into_iter();
     menus.map(gpui::Menu::owned).collect()
 }
 
 impl MenuBar {
     pub(in crate::workbench) fn new(cx: &mut Context<Workbench>) -> Self {
-        let added = Added::default();
-        let menus = drawn_menus(&added);
+        let menus = drawn_menus(&Facts::default());
         Self {
             fit: menus.len(),
             shown: menus.clone(),
             menus,
-            added,
             mode: Default::default(),
             aside: false,
             trail: None,
@@ -293,23 +297,16 @@ impl MenuBar {
             focus: cx.focus_handle(),
             back: None,
             scrolls: Default::default(),
+            sync: None,
         }
     }
 
     /// Make the menus again, with other texts or other items.
     fn reload(&mut self) {
-        self.menus = drawn_menus(&self.added);
+        self.menus = drawn_menus(&Facts::default());
         self.shown = self.menus.clone();
         self.fit = self.menus.len();
         self.trail = None;
-    }
-
-    /// Extensions have something else in them now. Open menus stay as they are.
-    pub(in crate::workbench) fn add(&mut self, added: Added) {
-        if self.added != added && self.trail.is_none() {
-            self.added = added;
-            self.reload();
-        }
     }
 
     /// Give the first menus a place and put the rest into the last one.
@@ -320,6 +317,11 @@ impl MenuBar {
         }
         self.fit = fit;
         self.trail = None;
+        self.divide();
+    }
+
+    fn divide(&mut self) {
+        let fit = self.fit;
         self.shown = if fit == self.menus.len() {
             self.menus.clone()
         } else {
@@ -435,9 +437,22 @@ impl Workbench {
         self.menu_bar.reload();
     }
 
-    fn select_menu(&mut self, trail: Trail, w: &mut Window, cx: &mut Context<Self>) {
+    /// The menus show what holds while they open.
+    fn refresh_menus(&mut self, w: &Window, cx: &App) {
+        let menus = drawn_menus(&self.bar_facts(w, cx));
+        self.menu_bar.menus = menus;
+        self.menu_bar.divide();
+    }
+
+    fn select_menu(&mut self, mut trail: Trail, w: &mut Window, cx: &mut Context<Self>) {
         if self.menu_bar.trail.is_none() {
             self.menu_bar.back = w.focused(cx);
+            self.refresh_menus(w, cx);
+            // Its first row can be another one now.
+            if let Some(Some(_)) = trail.levels.last() {
+                trail.levels.pop();
+                trail.enter(&self.menu_bar.shown);
+            }
         }
         self.menu_bar.trail = Some(trail);
         self.menu_bar.reveal();
@@ -616,103 +631,13 @@ impl Workbench {
         let OwnedMenuItem::Action { action, .. } = item else {
             return;
         };
-        if !self.menu_state(action.as_ref(), w).0 {
+        if !selectable(item) {
             return;
         }
         let action = action.boxed_clone();
         self.leave_menus(w, cx);
         // Dispatching needs the focus that comes back with the next frame.
         w.defer(cx, move |w, cx| w.dispatch_action(action, cx));
-    }
-
-    /// Whether a command can run now, and whether a check mark goes with it.
-    fn menu_state(&self, action: &dyn gpui::Action, w: &Window) -> (bool, bool) {
-        let tab = self.tabs.get(self.active);
-        let Some(Cmd(id)) = action.as_any().downcast_ref() else {
-            return (tab.is_some() || self.keys_in_bar(action).is_some(), false);
-        };
-        let set = |key: &str, value: &str| self.settings.get(key, "") == value;
-        let debugging = self.debug.active_session().is_some();
-        let checked = match *id {
-            "sidebar" => self.sidebar_visible,
-            "secondary" => self.secondary.visible,
-            "panel" => self.bottom_visible,
-            "autoSave" => !matches!(
-                self.settings.get("files.autoSave", "").as_str(),
-                None | Some("off")
-            ),
-            word_wrap::COMMAND => self.active_wraps() == Some(true),
-            selecting::MODIFIER => self.adds_with_secondary(),
-            selecting::COLUMNS => self.settings.selects_columns(None, ""),
-            zen::TOGGLE => self.zen_active(),
-            centered::TOGGLE => self.centered.enabled,
-            minimap::TOGGLE => self.settings.get("editor.minimap.enabled", "") != false,
-            crate::workbench::crumbs::TOGGLE => {
-                self.settings.get("breadcrumbs.enabled", "") != false
-            }
-            sticky::TOGGLE => self.settings.get("editor.stickyScroll.enabled", "") != false,
-            control_letters::TOGGLE => self.settings.get(control_letters::KEY, "") != false,
-            frame::FULL_SCREEN => frame::screen::full(w),
-            frame::MENU_BAR => matches!(self.menu_bar.mode, Mode::Classic | Mode::Visible),
-            frame::bar::TOGGLE => self.frame.top > 0.,
-            id if arrangement::handles(id) => self.layout_checked(id),
-            id => id
-                .strip_prefix("editor.action.renderWhitespace.")
-                .is_some_and(|kind| {
-                    set("editor.renderWhitespace", kind)
-                        || (kind == "selection"
-                            && self.settings.get("editor.renderWhitespace", "").is_null())
-                }),
-        };
-        let enabled = match *id {
-            id if navigation::handles(id) => self.can_navigate(id),
-            "save"
-            | "saveAs"
-            | "saveAll"
-            | "revert"
-            | "close"
-            | "openWith"
-            | "compareSaved"
-            | "line"
-            | "gotoSymbol"
-            | "split"
-            | "split.down"
-            | "format"
-            | "renameSymbol"
-            | "codeAction"
-            | "definition"
-            | "declaration"
-            | "typeDefinition"
-            | "implementation"
-            | "references"
-            | "editor.action.peekDefinition"
-            | "editor.action.peekDeclaration"
-            | "editor.action.peekTypeDefinition"
-            | "editor.action.peekImplementation"
-            | "editor.action.referenceSearch.trigger"
-            | "editor.showCallHierarchy"
-            | "editor.showTypeHierarchy"
-            | "expandSelection"
-            | "shrinkSelection"
-            | detached::MOVE
-            | detached::COPY
-            | detached::MOVE_GROUP
-            | detached::COPY_GROUP => tab.is_some(),
-            detached::RESTORE => !self.window_command_hidden(id),
-            id if halves::handles(id) => self.offers_halves(id),
-            frame::bar::TOGGLE => self.frame.native || frame::screen::full(w),
-            "reopenClosed" => self.can_reopen(),
-            "debug.stop"
-            | "debug.pause"
-            | "debug.next"
-            | "debug.stepIn"
-            | "debug.stepOut"
-            | "debug.stopAll"
-            | "debug.selectSession"
-            | "debug.evaluate" => debugging,
-            _ => true,
-        };
-        (enabled, checked)
     }
 
     pub(super) fn menu_bar(&mut self, w: &Window, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
@@ -733,7 +658,7 @@ impl Workbench {
             row()
                 .id("menu-bar")
                 .named(gpui::Role::MenuBar, "Menu Bar")
-                .reads(self.menu_current(w))
+                .reads(self.menu_current())
                 .flex_shrink_0()
                 .track_focus(&self.menu_bar.focus)
                 .key_context("MenuBar")
@@ -757,7 +682,7 @@ impl Workbench {
             row()
                 .id("menu-bar")
                 .named(gpui::Role::MenuBar, "Menu Bar")
-                .reads(self.menu_current(w))
+                .reads(self.menu_current())
                 .h(px(35.))
                 .justify_center()
                 .track_focus(&self.menu_bar.focus)
@@ -769,14 +694,14 @@ impl Workbench {
 
     /// The row that the keys have reached. The rows are drawn above everything
     /// else, so a screen reader finds them outside of the bar.
-    fn menu_current(&self, w: &Window) -> Option<roles::Current> {
+    fn menu_current(&self) -> Option<roles::Current> {
         if !self.reading.asked() {
             return None;
         }
         let trail = self.menu_bar.trail.as_ref()?;
         let (level, index) = trail.row()?;
         let item = trail.items(&self.menu_bar.shown, level).get(index)?;
-        let (enabled, checked) = self.row_state(item, w);
+        let (enabled, checked) = state(item);
         Some(roles::Current {
             role: gpui::Role::MenuItem,
             name: row_words(item, enabled, checked),
@@ -917,19 +842,6 @@ impl Workbench {
         )
     }
 
-    /// Whether an item can run, and whether it has a check mark.
-    fn row_state(&self, item: &OwnedMenuItem, w: &Window) -> (bool, bool) {
-        match item {
-            OwnedMenuItem::Action {
-                action, disabled, ..
-            } => {
-                let (enabled, checked) = self.menu_state(action.as_ref(), w);
-                (enabled && !disabled, checked)
-            }
-            _ => (selectable(item), false),
-        }
-    }
-
     fn menu_row(
         &self,
         item: &OwnedMenuItem,
@@ -939,7 +851,7 @@ impl Workbench {
         w: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let state = self.row_state(item, w);
+        let state = state(item);
         let keys = match item {
             OwnedMenuItem::Action { action, .. } => {
                 self.menu_keys(action.as_ref(), self.menu_bar.back.as_ref(), w, cx)

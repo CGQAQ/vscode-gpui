@@ -194,9 +194,6 @@ pub(super) async fn exercise(
     key(cx, "cmd-v");
     draw(cx, "");
     assert_eq!(look(cx), "one\ntwo\n|o");
-    // The menu offers it, too.
-    let offers = |app: &Workbench, cx: &App| app.can_copy(editor(app), cx);
-    assert!(view.read_with(cx, offers));
     // Without the setting, there is nothing to copy.
     set(cx, "editor.emptySelectionClipboard", json!(false));
     put(cx, "other");
@@ -206,7 +203,6 @@ pub(super) async fn exercise(
     draw(cx, "");
     assert_eq!(copied(cx), "other");
     assert_eq!(look(cx), "one\nt|wo");
-    assert!(!view.read_with(cx, offers));
     set(cx, "editor.emptySelectionClipboard", json!(true));
 
     // Every cursor gets its own part back, also with a line break in it.
@@ -325,9 +321,10 @@ pub(super) async fn exercise(
     write(cx, "fn one() {\n|\n}");
     key(cx, "cmd-v");
     draw(cx, "copying-indented");
+    // Like in VS Code, the cursor stays in front of the new indentation.
     assert_eq!(
         look(cx),
-        "fn one() {\n    if ready {\n        start();\n    }\n    |\n}"
+        "fn one() {\n    if ready {\n        start();\n    }\n|    \n}"
     );
     key(cx, "cmd-z");
     key(cx, "cmd-z");

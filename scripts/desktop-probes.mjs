@@ -508,6 +508,8 @@ export const probes = [
     'Verified labels of control characters in files, a separate window and cells, while typing, with the setting, its command and a value for one language.'],
   ['editor', 'DECORATION_HOVERS', 'smoke/decoration_hovers.rs',
     'Verified hovers over decorations: their order, icons, pictures, commands in links, whole lines and texts beside them.'],
+  ['editor', 'MENU_TABLE', 'smoke/menu_table.rs',
+    'Verified the menus of the table: Explorer, tabs, groups, Open Editors, a text, the title and the menu bar with check marks, recent files and profiles.'],
   ['editor', 'EDITOR_MENUS', 'smoke/editor_menus.rs',
     'Verified menus around an editor: the button that runs a file with its list, its Alt command and a way to hide it, the menu beside a line, buttons over a text, over both sides of a comparison and in a list of files, and what is in the menu bar.'],
   ['editor', 'MORE_EDITORS', 'smoke/more_editors.rs',

@@ -1,0 +1,562 @@
+# The menus of the app, as VS Code registers them, with its names for commands
+# and menus. `npm run menus --prefix host` compares them with Code OSS, and
+# `npm run menus --prefix host -- --rows=EditorContext` writes the rows of a menu.
+#
+# group@order | command, or > and a menu | title | when it shows | can … | on …
+# "can" says when the entry works, and "on" when it has a check mark.
+
+## EditorContext
+navigation@1.1 | editor.action.revealDefinition | Go to Definition | editorHasDefinitionProvider
+navigation@1.3 | editor.action.revealDeclaration | Go to Declaration | editorHasDeclarationProvider
+navigation@1.4 | editor.action.goToTypeDefinition | Go to Type Definition | editorHasTypeDefinitionProvider
+navigation@1.45 | editor.action.goToImplementation | Go to Implementations | editorHasImplementationProvider
+navigation@1.45 | editor.action.goToReferences | Go to References | editorHasReferenceProvider && !inReferenceSearchEditor
+navigation@100 | >EditorContextPeek | Peek
+1_modification@1.1 | editor.action.rename | Rename Symbol | editorHasRenameProvider && !editorReadonly
+1_modification@1.2 | editor.action.changeAll | Change All Occurrences | editorTextFocus && !editorReadonly
+1_modification@1.3 | editor.action.formatDocument | Format Document | editorHasDocumentFormattingProvider && !editorReadonly && !inCompositeEditor
+1_modification@1.3 | editor.action.formatDocument.multiple | Format Document With… | editorHasMultipleDocumentFormattingProvider && !editorReadonly
+1_modification@1.3 | notebook.format | Format Notebook | editorHasDocumentFormattingProvider && inCompositeEditor | can notebookEditable && activeEditor == 'workbench.editor.notebook'
+1_modification@1.301 | notebook.formatCell | Format Cell | editorHasDocumentFormattingProvider && inCompositeEditor && notebookEditable && !editorReadonly && activeEditor == 'workbench.editor.notebook'
+1_modification@1.31 | editor.action.formatSelection | Format Selection | editorHasDocumentSelectionFormattingProvider && editorHasSelection && !editorReadonly
+1_modification@1.31 | editor.action.formatSelection.multiple | Format Selection With… | editorHasMultipleDocumentSelectionFormattingProvider && editorHasSelection && !editorReadonly
+1_modification@2 | editor.action.refactor | Refactor… | editorHasCodeActionsProvider && !editorReadonly && supportedCodeAction =~ /(\s|^)refactor\b/
+1_modification@2.1 | editor.action.sourceAction | Source Action… | editorHasCodeActionsProvider && !editorReadonly && supportedCodeAction =~ /(\s|^)source\b/
+9_cutcopypaste@1 | editor.action.clipboardCutAction | Cut | !editorReadonly
+9_cutcopypaste@2 | editor.action.clipboardCopyAction | Copy
+9_cutcopypaste@4 | editor.action.clipboardPasteAction | Paste | !editorReadonly
+debug@0 | editor.debug.action.selectionToRepl | Evaluate in Debug Console | editorTextFocus && inDebugMode
+debug@1 | editor.debug.action.toggleInlineBreakpoint | Add Inline Breakpoint | editorTextFocus && inDebugMode && !panelFocus
+debug@1 | editor.debug.action.selectionToWatch | Add to Watch | editorTextFocus && inDebugMode
+debug@1.5 | editor.debug.action.stepIntoTargets | Step Into Target | editorTextFocus && inDebugMode && stepIntoTargetsSupported && debugState == 'stopped'
+debug@2 | editor.debug.action.runToCursor | Run to Cursor | debuggersAvailable && inDebugMode && !panelFocus && (disassemblyViewFocus || editorTextFocus)
+debug@3 | debug.jumpToCursor | Jump to Cursor | editorTextFocus && jumpToCursorSupported
+debug@5 | debug.action.openDisassemblyView | Open Disassembly View | disassembleRequestSupported && editorTextFocus && inDebugMode && languageSupportsDisassembleRequest && !panelFocus && debugState == 'stopped' | can focusedStackFrameHasInstructionReference
+testing@0 | testing.runAtCursor | Run Test at Cursor | testing.activeEditorHasTests && testing.hasRunnableTests
+testing@1 | testing.debugAtCursor | Debug Test at Cursor | testing.activeEditorHasTests && testing.hasDebuggableTests
+testing@1 | testing.coverageAtCursor | Run Test at Cursor with Coverage | testing.activeEditorHasTests && testing.hasCoverableTests
+testing@2 | testing.runCurrentFile | Run Tests in Current File | testing.activeEditorHasTests && testing.hasRunnableTests
+testing@3 | testing.debugCurrentFile | Debug Tests in Current File | testing.activeEditorHasTests && testing.hasDebuggableTests
+testing@3 | testing.coverageCurrentFile | Run Tests with Coverage in Current File | testing.activeEditorHasTests && testing.hasCoverableTests
+z_commands@1 | workbench.action.showCommands | Command Palette…
+@0 | workbench.output.action.clearOutput | Clear Output | inOutput
+
+## EditorContextPeek
+navigation@1000 | editor.showCallHierarchy | Peek Call Hierarchy | editorHasCallHierarchyProvider && !inReferenceSearchEditor
+navigation@1000 | editor.showTypeHierarchy | Peek Type Hierarchy | editorHasTypeHierarchyProvider && !inReferenceSearchEditor
+peek@2 | editor.action.peekDefinition | Peek Definition | editorHasDefinitionProvider && !inReferenceSearchEditor
+peek@3 | editor.action.peekDeclaration | Peek Declaration | editorHasDeclarationProvider && !inReferenceSearchEditor
+peek@4 | editor.action.peekTypeDefinition | Peek Type Definition | editorHasTypeDefinitionProvider && !inReferenceSearchEditor
+peek@5 | editor.action.peekImplementation | Peek Implementations | editorHasImplementationProvider && !inReferenceSearchEditor
+peek@6 | editor.action.referenceSearch.trigger | Peek References | editorHasReferenceProvider && !inReferenceSearchEditor
+
+## EditorTitle
+navigation@-10 | workbench.action.localHistory.restoreViaEditor | Restore Contents | resourceScheme == 'vscode-local-history'
+navigation@0 | notebook.diff.openFile | Open File | activeEditor == 'workbench.editor.notebookMultiTextDiffEditor' || activeEditor == 'workbench.editor.notebookTextDiffEditor'
+navigation@0 | workbench.action.openGlobalKeybindingsFile | Open Keyboard Shortcuts (JSON) | inKeybindings
+navigation@0 | notebook.diff.switchToText | Open Text Diff Editor | activeEditor == 'workbench.editor.notebookMultiTextDiffEditor' || activeEditor == 'workbench.editor.notebookTextDiffEditor'
+navigation@0 | rerunSearchEditorSearch | Search Again | activeEditor == 'workbench.editor.searchEditor'
+navigation@0 | notebook.diff.action.next | Show Next Change | activeEditor == 'workbench.editor.notebookTextDiffEditor'
+navigation@0 | notebook.diff.action.previous | Show Previous Change | activeEditor == 'workbench.editor.notebookTextDiffEditor'
+navigation@0 | notebook.diff.cell.toggleCollapseUnchangedRegions | Toggle Collapse Unchanged Regions | activeEditor == 'workbench.editor.notebookTextDiffEditor' | on config.diffEditor.hideUnchangedRegions.enabled
+navigation@1 | editor.action.toggleWordWrap | Disable wrapping for this file | isDominatedByLongLines && isWordWrapMinified
+navigation@1 | editor.action.toggleWordWrap | Enable wrapping for this file | isDominatedByLongLines && !inDiffEditor && !isWordWrapMinified
+navigation@1 | multiDiffEditor.goToPreviousChange | Go to Previous Change | activeEditor == 'multiDiffEditor'
+navigation@1 | merge.openResult | Open File | isMergeEditor
+navigation@1 | settings.switchToJSON | Open Settings (JSON) | inSettingsEditor && !inSettingsJSONEditor
+navigation@2 | multiDiffEditor.goToNextChange | Go to Next Change | activeEditor == 'multiDiffEditor'
+navigation@2 | merge.goToPreviousUnhandledConflict | Go to Previous Unhandled Conflict | isMergeEditor
+navigation@3 | merge.goToNextUnhandledConflict | Go to Next Unhandled Conflict | isMergeEditor
+navigation@6 | workbench.action.terminal.clear | Clear Terminal | resourceScheme == 'vscode-terminal'
+navigation@7 | workbench.action.terminal.runActiveFile | Run Active File | resourceScheme == 'vscode-terminal'
+navigation@8 | workbench.action.terminal.runSelectedText | Run Selected Text | resourceScheme == 'vscode-terminal'
+navigation@10 | workbench.action.compareEditor.previousChange | Previous Change | textCompareEditorActive | can diffEditorHasChanges
+navigation@11 | workbench.action.compareEditor.nextChange | Next Change | textCompareEditorActive | can diffEditorHasChanges
+navigation@15 | workbench.action.compareEditor.swapSides | Swap Left and Right Side | activeCompareEditorCanSwap && textCompareEditorActive
+navigation@16 | workbench.action.reopenTextEditor | Reopen as Text | activeCustomEditorTextDiff
+navigation@20 | toggle.diff.ignoreTrimWhitespace | Show Leading/Trailing Whitespace Differences | textCompareEditorActive | on !config.diffEditor.ignoreTrimWhitespace
+navigation@22 | notebook.diffEditor.hideUnchangedCells | Hide Unchanged Cells | notebook.diffEditor.hasUnchangedCells && !notebook.diffEditor.unchangedCellsAreHidden && activeEditor == 'workbench.editor.notebookMultiTextDiffEditor'
+navigation@22 | notebook.diffEditor.showUnchangedCells | Show Unchanged Cells | notebook.diffEditor.hasUnchangedCells && notebook.diffEditor.unchangedCellsAreHidden && activeEditor == 'workbench.editor.notebookMultiTextDiffEditor'
+navigation@22 | diffEditor.toggleCollapseUnchangedRegions | Toggle Collapse Unchanged Regions | isInDiffEditor | on config.diffEditor.hideUnchangedRegions.enabled
+navigation@100 | multiDiffEditor.collapseAll | Collapse All Diffs | !multiDiffEditorAllCollapsed && activeEditor == 'multiDiffEditor'
+navigation@100 | multiDiffEditor.expandAll | Expand All Diffs | multiDiffEditorAllCollapsed && activeEditor == 'multiDiffEditor'
+navigation@100001 | >MultiDiffEditorFileListToggle | Files View & Position | multiDiffEditorFileListAvailable && activeEditor == 'multiDiffEditor'
+navigation@99999 | workbench.action.toggleSplitEditorInGroupLayout | Toggle Layout | sideBySideEditorActive
+1_diff@10 | >DiffEditorViewSubmenu | Diff View | isInDiffEditor
+1_diff@10 | >DiffEditorViewSubmenu | Diff View | activeEditor == 'multiDiffEditor'
+1_diff@10 | toggle.diff.renderSideBySide | Inline View | activeCustomEditorDiffCanToggleLayout && !isInDiffEditor | on !config.diffEditor.renderSideBySide
+1_diff@10 | diffEditor.toggleShowMovedCodeBlocks | Show Moved Code Blocks | isInDiffEditor | on config.diffEditor.experimental.showMoves
+1_diff@10 | notebook.diff.inline.toggle | Toggle Inline View | config.notebook.diff.experimental.toggleInline && activeEditor == 'workbench.editor.notebookTextDiffEditor'
+1_diff@20 | multiDiffEditor.toggleSyncSplitView | Resize All Diffs Together | config.diffEditor.renderSideBySide && activeEditor == 'multiDiffEditor' | on config.multiDiffEditor.syncSplitView
+1_keyboard_preferences_actions@0 | keybindings.editor.showExtensionKeybindings | Show Extension Keybindings | inKeybindings
+1_keyboard_preferences_actions@0 | keybindings.editor.showDefaultKeybindings | Show System Keybindings | inKeybindings
+1_keyboard_preferences_actions@0 | keybindings.editor.showUserKeybindings | Show User Keybindings | inKeybindings
+1_merge@9 | merge.mixedLayout | Mixed Layout | isMergeEditor | on mergeEditorLayout == 'mixed'
+1_merge@10 | merge.columnLayout | Column Layout | isMergeEditor | on mergeEditorLayout == 'columns'
+1_shellIntegration@0 | workbench.action.terminal.goToRecentDirectory | Go to Recent Directory… | resourceScheme == 'vscode-terminal'
+1_shellIntegration@1 | workbench.action.terminal.runRecentCommand | Run Recent Command… | resourceScheme == 'vscode-terminal'
+1_shellIntegration@4 | workbench.action.terminal.scrollToPreviousCommand | Scroll to Previous Command | resourceScheme == 'vscode-terminal'
+1_shellIntegration@5 | workbench.action.terminal.scrollToNextCommand | Scroll to Next Command | resourceScheme == 'vscode-terminal'
+2_diff@10 | editor.action.accessibleDiffViewer.next | Open Accessible Diff Viewer | isInDiffEditor && !accessibleDiffViewerVisible
+2_keyboard_discover_actions@0 | workbench.extensions.action.showRecommendedKeymapExtensions | Migrate Keyboard Shortcuts from… | inKeybindings
+2_merge@9 | merge.showBase | Show Base | isMergeEditor && mergeEditorLayout == 'columns' | on mergeEditorShowBase
+2_merge@10 | merge.showBaseTop | Show Base Top | isMergeEditor && mergeEditorLayout == 'mixed' | on mergeEditorShowBase && mergeEditorShowBaseAtTop
+2_merge@11 | merge.showBaseCenter | Show Base Center | isMergeEditor && mergeEditorLayout == 'mixed' | on mergeEditorShowBase && !mergeEditorShowBaseAtTop
+3_merge@9 | merge.showNonConflictingChanges | Show Non-Conflicting Changes | isMergeEditor | on mergeEditorShowNonConflictingChanges
+3_open@10 | workbench.action.showEditorsInGroup | Show Opened Editors | !editorPartModal
+5_close@10 | workbench.action.closeEditorsInGroup | Close All | !editorPartModal
+5_close@20 | workbench.action.closeUnmodifiedEditors | Close Saved | !editorPartModal
+7_settings@10 | workbench.action.toggleKeepEditors | Enable Preview Editors | !editorPartModal | on config.workbench.editor.enablePreview
+8_group_operations@5 | workbench.action.toggleMaximizeEditorGroup | Maximize Group | editorPartMultipleEditorGroups && !editorPartMaximizedEditorGroup
+8_group_operations@5 | workbench.action.toggleMaximizeEditorGroup | Unmaximize Group | editorPartMaximizedEditorGroup
+8_group_operations@10 | workbench.action.toggleEditorGroupLock | Lock Group | !editorPartModal && !isAuxiliaryWindow | on activeEditorGroupLocked
+9_configure@10 | workbench.action.configureEditor | Configure Editors | !editorPartModal
+coverage@1 | testing.coverageToggleToolbar | Show Test Coverage Toolbar | testing.hasCoverageInFile | on testing.coverageToolbarEnabled
+coverage@2 | testing.coverage.goToNextMissedLine | Go to Next Uncovered Line | testing.hasCoverageInFile
+coverage@3 | testing.coverage.goToPreviousMissedLine | Go to Previous Uncovered Line | testing.hasCoverageInFile
+notebook@1 | notebook.diff.showMetadata | Show Metadata Differences | activeEditor == 'workbench.editor.notebookMultiTextDiffEditor' || activeEditor == 'workbench.editor.notebookTextDiffEditor' | on !config.notebook.diff.ignoreMetadata
+notebook@2 | notebook.diff.showOutputs | Show Outputs Differences | activeEditor == 'workbench.editor.notebookMultiTextDiffEditor' || activeEditor == 'workbench.editor.notebookTextDiffEditor' | on !config.notebook.diff.ignoreOutputs
+notebookLayout@0 | workbench.notebook.layout.select | Select between Notebook Layouts | config.notebook.experimental.openGettingStarted && !config.notebook.globalToolbar && activeEditor == 'workbench.editor.notebook'
+
+## DiffEditorViewSubmenu
+1_view@1 | diffEditor.setViewMode.inline | Inline | on !config.diffEditor.renderSideBySide
+1_view@2 | diffEditor.setViewMode.sideBySide | Side by Side | on config.diffEditor.renderSideBySide && !config.diffEditor.useInlineViewWhenSpaceIsLimited
+1_view@3 | diffEditor.setViewMode.automatic | Automatic (Currently Inline) | !diffEditorAutomaticRenderSideBySide | on config.diffEditor.renderSideBySide && config.diffEditor.useInlineViewWhenSpaceIsLimited && !diffEditorTemporaryInlineMode
+1_view@3 | diffEditor.setViewMode.automatic | Automatic (Currently Side by Side) | diffEditorAutomaticRenderSideBySide | on config.diffEditor.renderSideBySide && config.diffEditor.useInlineViewWhenSpaceIsLimited && !diffEditorTemporaryInlineMode
+1_view@4 | diffEditor.viewMode.inlineTemporary | Inline (Temporary) | diffEditorTemporaryInlineMode | can false | on diffEditorTemporaryInlineMode
+
+## MultiDiffEditorFileListToggle
+navigation@1 | multiDiffEditor.toggleFileList | Toggle Files | can multiDiffEditorFileListAvailable && activeEditor == 'multiDiffEditor' | on multiDiffEditorFileListEnabled
+1_view@1 | multiDiffEditor.viewFileListAsList | View as List | can multiDiffEditorFileListAvailable && activeEditor == 'multiDiffEditor' | on multiDiffEditorFileListViewMode == 'list'
+1_view@2 | multiDiffEditor.viewFileListAsTree | View as Tree | can multiDiffEditorFileListAvailable && activeEditor == 'multiDiffEditor' | on multiDiffEditorFileListViewMode == 'tree'
+2_position@1 | multiDiffEditor.positionFileListLeft | Left | can multiDiffEditorFileListAvailable && activeEditor == 'multiDiffEditor' | on multiDiffEditorFileListPosition == 'left'
+2_position@2 | multiDiffEditor.positionFileListRight | Right | can multiDiffEditorFileListAvailable && activeEditor == 'multiDiffEditor' | on multiDiffEditorFileListPosition == 'right'
+
+## EditorTitleContext
+1_close@10 | workbench.action.closeActiveEditor | Close
+1_close@20 | workbench.action.closeOtherEditors | Close Others | can groupEditorsCount != '1'
+1_close@30 | workbench.action.closeEditorsToTheRight | Close to the Right | editorTabsVisible | can !activeEditorIsLastInGroup && !multipleEditorsSelectedInGroup
+1_close@40 | workbench.action.closeUnmodifiedEditors | Close Saved
+1_close@50 | workbench.action.closeEditorsInGroup | Close All
+1_close@55 | workbench.action.browser.closeAllInGroup | Close All Browser Tabs | activeEditor == 'workbench.editor.browser'
+1_close_save@10 | workbench.action.files.save | Save | activeEditorIsDirty
+1_close_save@20 | workbench.action.files.saveAs | Save As… | activeEditorIsDirty | can !multipleEditorsSelectedInGroup
+1_compare@30 | compareSelected | Compare Selected | SelectedEditorsInGroupFileOrUntitledResourceContextKey && resourceSet && twoEditorsSelectedInGroup
+1_cutcopypaste@0 | copyFilePath | Copy Path | isFileSystemResource
+1_cutcopypaste@0 | copyRelativeFilePath | Copy Relative Path | isFileSystemResource
+1_cutcopypaste@100 | breadcrumbs.copyPath | Copy Breadcrumbs Path | breadcrumbsHasSymbols && breadcrumbsPossible | can breadcrumbsHasSymbols && breadcrumbsVisible
+1_open@5 | workbench.action.browser.openFile | Open in Integrated Browser | resourceScheme == 'file' && resourceExtname =~ /\.(?:html?|mht(?:ml)?)$/i
+1_open@10 | workbench.action.reopenWithEditor | Reopen Editor With… | activeEditorAvailableEditorIds
+1_open@20 | workbench.action.browser.duplicateTab | Duplicate Tab | editorTitleContextEditorId == 'workbench.editor.browser' | can !multipleEditorsSelectedInGroup
+2_files@0 | workbench.action.terminal.changeColor | Change Color… | resourceScheme == 'vscode-terminal'
+2_files@0 | workbench.action.terminal.changeIcon | Change Icon… | resourceScheme == 'vscode-terminal'
+2_files@0 | workbench.action.terminal.moveToTerminalPanel | Move Terminal into Panel | resourceScheme == 'vscode-terminal'
+2_files@0 | revealFileInOS | Open Containing Folder | isLinux && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata') | can !multipleEditorsSelectedInGroup
+2_files@0 | workbench.action.terminal.rename | Rename… | resourceScheme == 'vscode-terminal'
+2_files@0 | revealFileInOS | Reveal in File Explorer | isWindows && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata') | can !multipleEditorsSelectedInGroup
+2_files@0 | revealFileInOS | Reveal in Finder | isMac && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata') | can !multipleEditorsSelectedInGroup
+2_files@0 | workbench.action.terminal.sizeToContentWidth | Toggle Size to Content Width | resourceScheme == 'vscode-terminal'
+2_files@1 | revealInExplorer | Reveal in Explorer View | isFileSystemResource | can !multipleEditorsSelectedInGroup
+3_preview@10 | workbench.action.keepEditor | Keep Open | config.workbench.editor.enablePreview | can !activeEditorIsNotPreview
+3_preview@20 | workbench.action.pinEditor | Pin | !activeEditorIsPinned
+3_preview@20 | workbench.action.unpinEditor | Unpin | activeEditorIsPinned
+5_split@10 | workbench.action.splitEditor | Split Down | splitEditorsVertically
+5_split@10 | workbench.action.splitEditor | Split Right | !splitEditorsVertically
+5_split@15 | >EditorSplitMoveSubmenu | Split & Move
+7_new_window@10 | workbench.action.moveEditorToNewWindow | Move into New Window
+7_new_window@20 | workbench.action.copyEditorToNewWindow | Copy into New Window
+
+## EditorSplitMoveSubmenu
+1_split@10 | workbench.action.splitEditorUp | Split Up
+1_split@20 | workbench.action.splitEditorDown | Split Down
+1_split@30 | workbench.action.splitEditorLeft | Split Left
+1_split@40 | workbench.action.splitEditorRight | Split Right
+2_move@10 | workbench.action.moveEditorToAboveGroup | Move Above
+2_move@20 | workbench.action.moveEditorToBelowGroup | Move Below
+2_move@30 | workbench.action.moveEditorToLeftGroup | Move Left
+2_move@40 | workbench.action.moveEditorToRightGroup | Move Right
+3_split_in_group@10 | workbench.action.joinEditorInGroup | Join in Group | sideBySideEditorActive | can !multipleEditorsSelectedInGroup
+3_split_in_group@10 | workbench.action.splitEditorInGroup | Split in Group | activeEditorCanSplitInGroup | can !multipleEditorsSelectedInGroup
+
+## EditorTabsBarContext
+1_file@10 | workbench.action.files.newUntitledFile | New Text File
+1_file@20 | workbench.action.quickOpen | Open File…
+1_zzz_file@30 | workbench.action.createTerminalEditorSameGroup | New Terminal
+2_split@10 | workbench.action.splitEditorUp | Split Up
+2_split@20 | workbench.action.splitEditorDown | Split Down
+2_split@30 | workbench.action.splitEditorLeft | Split Left
+2_split@40 | workbench.action.splitEditorRight | Split Right
+3_window@10 | workbench.action.moveEditorGroupToNewWindow | Move into New Window
+3_window@20 | workbench.action.copyEditorGroupToNewWindow | Copy into New Window
+4_config@10 | >EditorTabsBarShowTabsSubmenu | Tab Bar | !inZenMode
+4_config@10 | >EditorTabsBarShowTabsZenModeSubmenu | Tab Bar | inZenMode
+4_config@20 | >EditorActionsPositionSubmenu | Editor Actions Position
+9_configure@10 | workbench.action.configureEditorTabs | Configure Tabs
+
+## EditorTabsBarShowTabsSubmenu
+1_config@10 | workbench.action.showMultipleEditorTabs | Multiple Tabs | on config.workbench.editor.showTabs == 'multiple'
+1_config@20 | workbench.action.showEditorTab | Single Tab | on config.workbench.editor.showTabs == 'single'
+1_config@30 | workbench.action.hideEditorTabs | Hidden | on config.workbench.editor.showTabs == 'none'
+
+## EditorTabsBarShowTabsZenModeSubmenu
+1_config@10 | workbench.action.zenShowMultipleEditorTabs | Multiple Tabs | on config.zenMode.showTabs == 'multiple'
+1_config@20 | workbench.action.zenShowEditorTab | Single Tab | on config.zenMode.showTabs == 'single'
+1_config@30 | workbench.action.zenHideEditorTabs | Hidden | on config.zenMode.showTabs == 'none'
+
+## EditorActionsPositionSubmenu
+1_config@10 | workbench.action.editorActionsDefault | Tab Bar | config.workbench.editor.showTabs != 'none' | on config.workbench.editor.editorActionsLocation == 'default'
+1_config@20 | workbench.action.editorActionsTitleBar | Title Bar | on config.workbench.editor.editorActionsLocation == 'titleBar' || config.workbench.editor.editorActionsLocation == 'default' && config.workbench.editor.showTabs == 'none'
+1_config@30 | workbench.action.hideEditorActions | Hidden | on config.workbench.editor.editorActionsLocation == 'hidden'
+
+## EmptyEditorGroupContext
+1_file@10 | workbench.action.files.newUntitledFile | New Text File
+1_file@20 | workbench.action.quickOpen | Open File…
+1_zzz_file@30 | workbench.action.createTerminalEditorSameGroup | New Terminal
+2_split@10 | workbench.action.splitEditorUp | Split Up
+2_split@20 | workbench.action.splitEditorDown | Split Down
+2_split@30 | workbench.action.splitEditorLeft | Split Left
+2_split@40 | workbench.action.splitEditorRight | Split Right
+3_window@10 | workbench.action.newEmptyEditorWindow | New Window
+4_lock@10 | workbench.action.toggleEditorGroupLock | Lock Group | !isAuxiliaryWindow | on activeEditorGroupLocked
+5_close@10 | workbench.action.closeGroup | Close | multipleEditorGroups
+
+## OpenEditorsContext
+navigation@10 | explorer.openToSide | Open to the Side | isFileSystemResource || resourceScheme == 'untitled'
+navigation@20 | revealFileInOS | Open Containing Folder | isLinux && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata')
+navigation@20 | revealFileInOS | Reveal in File Explorer | isWindows && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata')
+navigation@20 | revealFileInOS | Reveal in Finder | isMac && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata')
+1_cutcopypaste@10 | copyFilePath | Copy Path | isFileSystemResource
+1_cutcopypaste@20 | copyRelativeFilePath | Copy Relative Path | isFileSystemResource
+1_open@10 | workbench.action.reopenWithEditor | Reopen Editor With… | activeEditorAvailableEditorIds && !groupFocusedInOpenEditors
+2_save@10 | workbench.action.files.save | Save | resourceScheme == 'untitled' || !autoSaveAfterShortDelayContext && !groupFocusedInOpenEditors && !readonlyEditorFocusedInOpenEditors | can dirtyEditorFocusedInOpenEditors
+2_save@20 | workbench.action.files.revert | Revert File | !autoSaveAfterShortDelayContext && !groupFocusedInOpenEditors && !readonlyEditorFocusedInOpenEditors && resourceScheme != 'untitled' | can dirtyEditorFocusedInOpenEditors
+2_save@30 | workbench.files.action.saveAllInGroup | Save All | groupFocusedInOpenEditors | can dirtyWorkingCopies
+3_compare@10 | workbench.files.action.compareWithSaved | Compare with Saved | isFileSystemResource && !autoSaveAfterShortDelayContext && !listDoubleSelection | can dirtyEditorFocusedInOpenEditors
+3_compare@20 | compareFiles | Compare with Selected | resourceSelectedForCompare && resourceSet && !listDoubleSelection && (isFileSystemResource || resourceScheme == 'untitled')
+3_compare@30 | compareSelected | Compare Selected | listDoubleSelection && openEditorsSelectedFileOrUntitled && resourceSet
+3_compare@30 | selectForCompare | Select for Compare | resourceSet && !listDoubleSelection && (isFileSystemResource || resourceScheme == 'untitled')
+4_close@10 | workbench.action.closeActiveEditor | Close | !groupFocusedInOpenEditors
+4_close@20 | workbench.action.closeOtherEditors | Close Others | !groupFocusedInOpenEditors
+4_close@30 | workbench.action.closeUnmodifiedEditors | Close Saved
+4_close@40 | workbench.action.closeEditorsInGroup | Close All
+
+## ExplorerContext
+navigation@4 | explorer.newFile | New File… | explorerResourceIsFolder | can !explorerResourceReadonly
+navigation@6 | explorer.newFolder | New Folder… | explorerResourceIsFolder | can !explorerResourceReadonly
+navigation@10 | explorer.openToSide | Open to the Side | resourceSet && !explorerResourceIsFolder
+navigation@20 | revealFileInOS | Open Containing Folder | isLinux && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata')
+navigation@20 | explorer.openWith | Open With… | explorerResourceAvailableEditorIds && !explorerResourceIsFolder
+navigation@20 | revealFileInOS | Reveal in File Explorer | isWindows && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata')
+navigation@20 | revealFileInOS | Reveal in Finder | isMac && (resourceScheme == 'file' || resourceScheme == 'vscode-userdata')
+navigation@25 | workbench.action.openImagesInCarousel | Open in Images Preview | config.imageCarousel.explorerContextMenu.enabled && (explorerResourceIsFolder || resourceExtname =~ /^\.(png|jpg|jpeg|jpe|gif|webp|svg|bmp|ico|mp4|webm|mov)$/i)
+navigation@29 | workbench.action.browser.openFile | Open in Integrated Browser | resourceScheme == 'file' && resourceExtname =~ /\.(?:html?|mht(?:ml)?)$/i
+navigation@30 | openInIntegratedTerminal | Open in Integrated Terminal | resourceScheme == 'file' && (config.terminal.explorerKind == 'both' || config.terminal.explorerKind == 'integrated')
+navigation@31 | openInTerminal | Open in External Terminal | resourceScheme == 'file' && (config.terminal.explorerKind == 'both' || config.terminal.explorerKind == 'external')
+2_workspace@10 | addRootFolder | Add Folder to Workspace… | explorerResourceIsRoot
+2_workspace@20 | _workbench.action.openFolderSettings | Open Folder Settings | explorerResourceIsFolder && explorerResourceIsRoot
+2_workspace@30 | removeRootFolder | Remove Folder from Workspace | explorerResourceIsFolder && explorerResourceIsRoot && workspaceFolderCount != '0'
+3_compare@20 | compareFiles | Compare with Selected | resourceSelectedForCompare && resourceSet && !explorerResourceIsFolder && !listDoubleSelection
+3_compare@30 | compareSelected | Compare Selected | listDoubleSelection && resourceSet && !explorerResourceIsFolder
+3_compare@30 | selectForCompare | Select for Compare | resourceSet && !explorerResourceIsFolder && !listDoubleSelection
+4_search@10 | filesExplorer.findInFolder | Find in Folder… | explorerResourceIsFolder
+4_search@10 | filesExplorer.findInWorkspace | Find in Workspace… | explorerResourceIsRoot && !explorerResourceIsFolder
+4_timeline@1 | files.openTimeline | Open Timeline | resourceSet && timelineHasProvider
+5_cutcopypaste@8 | filesExplorer.cut | Cut | !explorerResourceIsRoot && !explorerResourceReadonly
+5_cutcopypaste@10 | filesExplorer.copy | Copy | !explorerResourceIsRoot
+5_cutcopypaste@20 | filesExplorer.paste | Paste | explorerResourceIsFolder | can fileCopied && !explorerResourceReadonly
+6.5_testing@11.1 | testing.run.uri | Run Tests | testing.hasRunnableTests
+6.5_testing@12.1 | testing.debug.uri | Debug Tests | testing.hasDebuggableTests
+6.5_testing@12.1 | testing.coverage.uri | Run Tests with Coverage | testing.hasCoverableTests
+6_copypath@10 | copyFilePath | Copy Path | isFileSystemResource
+6_copypath@20 | copyRelativeFilePath | Copy Relative Path | isFileSystemResource
+7_modification@10 | renameFile | Rename… | !explorerResourceIsRoot | can !explorerResourceReadonly
+7_modification@20 | moveFileToTrash | Delete | explorerResourceMoveableToTrash && !explorerResourceIsRoot
+7_modification@20 | deleteFile | Delete Permanently | !explorerResourceIsRoot && !explorerResourceMoveableToTrash
+extensions@0 | workbench.extensions.command.installFromVSIX | Install Extension VSIX | resourceExtname == '.vsix'
+
+## MenubarFileMenu
+1_new@1 | workbench.action.files.newUntitledFile | New Text File
+1_new@2 | welcome.showNewFileEntries | New File…
+1_new@3 | workbench.action.newWindow | New Window
+1_new@4 | >OpenProfile | New Window with Profile
+2_open@1 | workbench.action.files.openFile | Open File… | isWindows || isLinux
+2_open@1 | workbench.action.files.openFileFolder | Open… | isMacNative
+2_open@2 | workbench.action.files.openFolder | Open Folder…
+2_open@3 | workbench.action.openWorkspace | Open Workspace from File…
+2_open@4 | >MenubarRecentMenu | Open Recent
+3_workspace@1 | addRootFolder | Add Folder to Workspace…
+3_workspace@2 | workbench.action.saveWorkspaceAs | Save Workspace As…
+3_workspace@3 | workbench.action.duplicateWorkspaceInNewWindow | Duplicate Workspace
+4_save@1 | workbench.action.files.save | Save | can activeEditor || foldersViewVisible && sideBarFocus
+4_save@2 | workbench.action.files.saveAs | Save As… | can activeEditor || foldersViewVisible && sideBarFocus
+4_save@3 | saveAll | Save All | can dirtyWorkingCopies
+45_share@1 | >MenubarShare | Share
+5_autosave@1 | workbench.action.toggleAutoSave | Auto Save | on config.files.autoSave != 'off'
+5_autosave@2 | >MenubarPreferencesMenu | Preferences | isWindows || isLinux
+6_close@1 | workbench.action.files.revert | Revert File | can activeEditorCanRevert || foldersViewVisible && sideBarFocus && resourceScheme != 'untitled'
+6_close@2 | workbench.action.closeActiveEditor | Close Editor | can activeEditor || foldersViewVisible && sideBarFocus
+6_close@3 | workbench.action.closeFolder | Close Folder | workbenchState == 'folder'
+6_close@3 | workbench.action.closeFolder | Close Workspace | workbenchState == 'workspace'
+6_close@4 | workbench.action.closeWindow | Close Window
+z_Exit@1 | workbench.action.quit | Exit | isWindows || isLinux
+
+## MenubarRecentMenu
+1_editor@1 | workbench.action.reopenClosedEditor | Reopen Closed Editor | can canReopenClosedEditor
+y_more@1 | workbench.action.openRecent | More…
+z_clear@1 | workbench.action.clearRecentFiles | Clear Recently Opened…
+
+## MenubarShare
+@0 | workbench.profiles.actions.exportProfile | Export Profile ({0})…
+
+## MenubarCopy
+# Only extensions have entries here.
+
+## OpenProfile
+1_manage_profiles@1 | workbench.profiles.actions.createProfile | New Profile…
+
+## MenubarPreferencesMenu
+2_configuration@1 | >Profiles | Profile ({0}) | hasProfiles
+2_configuration@1 | workbench.profiles.actions.manageProfiles | Profiles | !hasProfiles
+2_configuration@2 | workbench.action.openSettings | Settings
+2_configuration@3 | workbench.view.extensions | Extensions
+2_configuration@4 | workbench.action.openGlobalKeybindings | Keyboard Shortcuts
+2_configuration@5 | workbench.action.openSnippets | Configure Snippets
+2_configuration@6 | workbench.action.tasks.openUserTasks | Tasks
+2_configuration@7 | >ThemesSubMenu | Themes
+3_settings@1 | settings.filterByOnline | Online Services Settings
+
+## Profiles
+1_manage@1 | workbench.profiles.actions.manageProfiles | Profiles
+
+## ThemesSubMenu
+@1 | workbench.action.selectTheme | Color Theme
+@2 | workbench.action.selectIconTheme | File Icon Theme
+@3 | workbench.action.selectProductIconTheme | Product Icon Theme
+
+## MenubarEditMenu
+1_do@1 | undo | Undo
+1_do@2 | redo | Redo
+2_ccp@1 | editor.action.clipboardCutAction | Cut
+2_ccp@2 | editor.action.clipboardCopyAction | Copy
+2_ccp@3 | >MenubarCopy | Copy As
+2_ccp@4 | editor.action.clipboardPasteAction | Paste
+3_find@1 | actions.find | Find | can editorFocus || editorIsOpen
+3_find@2 | editor.action.startFindReplaceAction | Replace | can editorFocus || editorIsOpen
+4_find_global@1 | workbench.action.findInFiles | Find in Files
+4_find_global@2 | workbench.action.replaceInFiles | Replace in Files
+5_insert@1 | editor.action.commentLine | Toggle Line Comment | can !editorReadonly
+5_insert@2 | editor.action.blockComment | Toggle Block Comment | can !editorReadonly
+5_insert@3 | editor.emmet.action.expandAbbreviation | Emmet: Expand Abbreviation | can !editorReadonly
+
+## MenubarSelectionMenu
+1_basic@1 | editor.action.selectAll | Select All
+1_basic@2 | editor.action.smartSelect.expand | Expand Selection
+1_basic@3 | editor.action.smartSelect.shrink | Shrink Selection
+2_line@1 | editor.action.copyLinesUpAction | Copy Line Up | can !editorReadonly
+2_line@2 | editor.action.copyLinesDownAction | Copy Line Down | can !editorReadonly
+2_line@3 | editor.action.moveLinesUpAction | Move Line Up | can !editorReadonly
+2_line@4 | editor.action.moveLinesDownAction | Move Line Down | can !editorReadonly
+2_line@5 | editor.action.duplicateSelection | Duplicate Selection | can !editorReadonly
+3_multi@2 | editor.action.insertCursorAbove | Add Cursor Above
+3_multi@3 | editor.action.insertCursorBelow | Add Cursor Below
+3_multi@4 | editor.action.insertCursorAtEndOfEachLineSelected | Add Cursors to Line Ends
+3_multi@5 | editor.action.addSelectionToNextFindMatch | Add Next Occurrence
+3_multi@6 | editor.action.addSelectionToPreviousFindMatch | Add Previous Occurrence
+3_multi@7 | editor.action.selectHighlights | Select All Occurrences
+4_config@1 | workbench.action.toggleMultiCursorModifier | Switch to Alt+Click for Multi-Cursor | multiCursorModifier == 'ctrlCmd'
+4_config@1 | workbench.action.toggleMultiCursorModifier | Switch to Cmd+Click for Multi-Cursor | isMac && multiCursorModifier == 'altKey'
+4_config@1 | workbench.action.toggleMultiCursorModifier | Switch to Ctrl+Click for Multi-Cursor | multiCursorModifier == 'altKey' && (isWindows || isLinux)
+4_config@2 | editor.action.toggleColumnSelection | Column Selection Mode | on config.editor.columnSelection
+
+## MenubarViewMenu
+1_open@1 | workbench.action.showCommands | Command Palette…
+1_open@2 | workbench.action.openView | Open View…
+2_appearance@1 | >MenubarAppearanceMenu | Appearance
+2_appearance@2 | >MenubarLayoutMenu | Editor Layout
+3_sidebar@0 | workbench.view.explorer | Explorer | viewContainer.workbench.view.explorer.enabled
+3_sidebar@1 | workbench.view.search | Search | workbench.view.search.active
+3_sidebar@2 | workbench.view.scm | Source Control | workbench.scm.active
+3_sidebar@3 | workbench.view.debug | Run | viewContainer.workbench.view.debug.enabled
+3_sidebar@4 | workbench.view.extensions | Extensions | viewContainer.workbench.view.extensions.enabled
+3_sidebar@4 | workbench.view.extension.test | Testing | viewContainer.workbench.view.extension.test.enabled
+4_auxbar@2 | workbench.action.browser.openOrList | Browser
+5_panel@0 | workbench.actions.view.problems | Problems | workbench.panel.markers.view.active
+5_panel@1 | workbench.action.output.toggleOutput | Output | workbench.panel.output.active
+5_panel@2 | workbench.debug.action.toggleRepl | Debug Console | workbench.panel.repl.view.active
+5_panel@3 | workbench.action.terminal.toggleTerminal | Terminal | terminal.active
+6_editor@1 | editor.action.toggleWordWrap | Word Wrap | can canToggleWordWrap | on editorWordWrap
+
+## MenubarAppearanceMenu
+1_toggle_view@1 | workbench.action.toggleFullScreen | Full Screen | on isFullscreen
+1_toggle_view@2 | workbench.action.toggleZenMode | Zen Mode | on inZenMode
+1_toggle_view@3 | workbench.action.toggleCenteredLayout | Centered Layout | on isCenteredLayout
+2_workbench_layout@0 | workbench.action.toggleMenuBar | Menu Bar | isWindows || isLinux | on isMacNative || config.window.menuBarVisibility != 'compact' && config.window.menuBarVisibility != 'hidden' && config.window.menuBarVisibility != 'toggle'
+2_workbench_layout@1 | workbench.action.toggleSidebarVisibility | Primary Side Bar | on sideBarVisible
+2_workbench_layout@2 | workbench.action.toggleAuxiliaryBar | Secondary Side Bar | on secondarySideBarVisible
+2_workbench_layout@3 | workbench.action.toggleStatusbarVisibility | Status Bar | on config.workbench.statusBar.visible
+2_workbench_layout@5 | workbench.action.togglePanel | Panel | on panelVisible
+2_workbench_layout@6 | toggle.toggleCustomTitleBar | Custom Title Bar | isFullscreen || config.window.commandCenter && titleBarStyle == 'native' || config.workbench.layoutControl.enabled && titleBarStyle == 'native' || config.workbench.activityBar.location == 'bottom' && titleBarStyle == 'native' || config.workbench.activityBar.location == 'top' && titleBarStyle == 'native' || config.workbench.editor.editorActionsLocation == 'titleBar' && titleBarStyle == 'native' | on titleBarVisible
+3_workbench_layout_move@2 | >ActivityBarPositionMenu | Activity Bar Position
+3_workbench_layout_move@2 | workbench.action.toggleSidebarPosition | Move Primary Side Bar Left | config.workbench.sideBar.location == 'right'
+3_workbench_layout_move@2 | workbench.action.toggleSidebarPosition | Move Primary Side Bar Right | config.workbench.sideBar.location != 'right'
+3_workbench_layout_move@4 | >PanelPositionMenu | Panel Position
+3_workbench_layout_move@5 | >PanelAlignmentMenu | Align Panel
+3_workbench_layout_move@10 | >EditorTabsBarShowTabsSubmenu | Tab Bar | !inZenMode
+3_workbench_layout_move@10 | >EditorTabsBarShowTabsZenModeSubmenu | Tab Bar | inZenMode
+3_workbench_layout_move@11 | >EditorActionsPositionSubmenu | Editor Actions Position
+4_editor@1 | editor.action.toggleMinimap | Minimap | on config.editor.minimap.enabled
+4_editor@2 | breadcrumbs.toggle | Breadcrumbs | on config.breadcrumbs.enabled
+4_editor@3 | editor.action.toggleStickyScroll | Sticky Scroll | on config.editor.stickyScroll.enabled
+4_editor@4 | >EditorRenderWhitespaceSubmenu | Render Whitespace
+4_editor@5 | editor.action.toggleRenderControlCharacter | Render Control Characters | on config.editor.renderControlCharacters
+5_zoom@1 | workbench.action.zoomIn | Zoom In
+5_zoom@2 | workbench.action.zoomOut | Zoom Out
+5_zoom@3 | workbench.action.zoomReset | Reset Zoom
+
+## PanelPositionMenu
+@5 | workbench.action.positionPanelTop | Top | on panelPosition == 'top'
+@6 | workbench.action.positionPanelLeft | Left | on panelPosition == 'left'
+@7 | workbench.action.positionPanelRight | Right | on panelPosition == 'right'
+@8 | workbench.action.positionPanelBottom | Bottom | on panelPosition == 'bottom'
+
+## PanelAlignmentMenu
+@5 | workbench.action.alignPanelCenter | Center | on panelAlignment == 'center'
+@5 | workbench.action.alignPanelJustify | Justify | on panelAlignment == 'justify'
+@5 | workbench.action.alignPanelLeft | Left | on panelAlignment == 'left'
+@5 | workbench.action.alignPanelRight | Right | on panelAlignment == 'right'
+
+## ActivityBarPositionMenu
+@1 | workbench.action.activityBarLocation.default | Default | on config.workbench.activityBar.location == 'default'
+@2 | workbench.action.activityBarLocation.top | Top | on config.workbench.activityBar.location == 'top'
+@3 | workbench.action.activityBarLocation.bottom | Bottom | on config.workbench.activityBar.location == 'bottom'
+@4 | workbench.action.activityBarLocation.hide | Hidden | on config.workbench.activityBar.location == 'hidden'
+
+## EditorRenderWhitespaceSubmenu
+1_config@1 | editor.action.renderWhitespace.none | Set Render Whitespace to None | on config.editor.renderWhitespace == 'none'
+1_config@2 | editor.action.renderWhitespace.boundary | Set Render Whitespace to Boundary | on config.editor.renderWhitespace == 'boundary'
+1_config@3 | editor.action.renderWhitespace.selection | Set Render Whitespace to Selection | on config.editor.renderWhitespace == 'selection'
+1_config@4 | editor.action.renderWhitespace.trailing | Set Render Whitespace to Trailing | on config.editor.renderWhitespace == 'trailing'
+1_config@5 | editor.action.renderWhitespace.all | Set Render Whitespace to All | on config.editor.renderWhitespace == 'all'
+
+## MenubarLayoutMenu
+1_split@1 | workbench.action.splitEditorUp | Split Up
+1_split@2 | workbench.action.splitEditorDown | Split Down
+1_split@3 | workbench.action.splitEditorLeft | Split Left
+1_split@4 | workbench.action.splitEditorRight | Split Right
+2_split_in_group@1 | workbench.action.joinEditorInGroup | Join in Group | sideBySideEditorActive
+2_split_in_group@1 | workbench.action.splitEditorInGroup | Split in Group | activeEditorCanSplitInGroup
+3_new_window@1 | workbench.action.moveEditorToNewWindow | Move Editor into New Window
+3_new_window@2 | workbench.action.copyEditorToNewWindow | Copy Editor into New Window
+4_layouts@1 | workbench.action.editorLayoutSingle | Single
+4_layouts@3 | workbench.action.editorLayoutTwoColumns | Two Columns
+4_layouts@4 | workbench.action.editorLayoutThreeColumns | Three Columns
+4_layouts@5 | workbench.action.editorLayoutTwoRows | Two Rows
+4_layouts@6 | workbench.action.editorLayoutThreeRows | Three Rows
+4_layouts@7 | workbench.action.editorLayoutTwoByTwoGrid | Grid (2x2)
+4_layouts@8 | workbench.action.editorLayoutTwoRowsRight | Two Rows Right
+4_layouts@9 | workbench.action.editorLayoutTwoColumnsBottom | Two Columns Bottom
+5_flip@1 | workbench.action.toggleEditorGroupLayout | Flip Layout
+
+## MenubarGoMenu
+1_history_nav@1 | workbench.action.navigateBack | Back | can canNavigateBack
+1_history_nav@2 | workbench.action.navigateForward | Forward | can canNavigateForward
+1_history_nav@3 | workbench.action.navigateToLastEditLocation | Last Edit Location | can canNavigateToLastEditLocation
+2_editor_nav@1 | >MenubarSwitchEditorMenu | Switch Editor
+2_editor_nav@2 | >MenubarSwitchGroupMenu | Switch Group
+3_global_nav@1 | workbench.action.quickOpen | Go to File…
+3_global_nav@2 | workbench.action.showAllSymbols | Go to Symbol in Workspace…
+4_symbol_nav@1 | workbench.action.gotoSymbol | Go to Symbol in Editor…
+4_symbol_nav@2 | editor.action.revealDefinition | Go to Definition
+4_symbol_nav@3 | editor.action.revealDeclaration | Go to Declaration
+4_symbol_nav@3 | editor.action.goToTypeDefinition | Go to Type Definition
+4_symbol_nav@4 | editor.action.goToImplementation | Go to Implementations
+4_symbol_nav@5 | editor.action.goToReferences | Go to References
+5_infile_nav@1 | workbench.action.gotoLine | Go to Line/Column…
+5_infile_nav@2 | editor.action.jumpToBracket | Go to Bracket
+6_problem_nav@1 | editor.action.marker.nextInFiles | Next Problem
+6_problem_nav@2 | editor.action.marker.prevInFiles | Previous Problem
+7_change_nav@1 | editor.action.dirtydiff.next | Next Change
+7_change_nav@2 | editor.action.dirtydiff.previous | Previous Change
+
+## MenubarSwitchEditorMenu
+1_sideBySide@1 | workbench.action.focusFirstSideEditor | First Side in Editor | sideBySideEditorActive || textCompareEditorActive
+1_sideBySide@2 | workbench.action.focusSecondSideEditor | Second Side in Editor | sideBySideEditorActive || textCompareEditorActive
+2_any@1 | workbench.action.nextEditor | Next Editor
+2_any@2 | workbench.action.previousEditor | Previous Editor
+3_any_used@1 | workbench.action.openNextRecentlyUsedEditor | Next Used Editor
+3_any_used@2 | workbench.action.openPreviousRecentlyUsedEditor | Previous Used Editor
+4_group@1 | workbench.action.nextEditorInGroup | Next Editor in Group
+4_group@2 | workbench.action.previousEditorInGroup | Previous Editor in Group
+5_group_used@1 | workbench.action.openNextRecentlyUsedEditorInGroup | Next Used Editor in Group
+5_group_used@2 | workbench.action.openPreviousRecentlyUsedEditorInGroup | Previous Used Editor in Group
+
+## MenubarSwitchGroupMenu
+1_focus_index@1 | workbench.action.focusFirstEditorGroup | Group 1
+1_focus_index@2 | workbench.action.focusSecondEditorGroup | Group 2
+1_focus_index@3 | workbench.action.focusThirdEditorGroup | Group 3 | can multipleEditorGroups
+1_focus_index@4 | workbench.action.focusFourthEditorGroup | Group 4 | can multipleEditorGroups
+1_focus_index@5 | workbench.action.focusFifthEditorGroup | Group 5 | can multipleEditorGroups
+2_next_prev@1 | workbench.action.focusNextGroup | Next Group | can multipleEditorGroups
+2_next_prev@2 | workbench.action.focusPreviousGroup | Previous Group | can multipleEditorGroups
+3_directional@1 | workbench.action.focusLeftGroup | Group Left | can multipleEditorGroups
+3_directional@2 | workbench.action.focusRightGroup | Group Right | can multipleEditorGroups
+3_directional@3 | workbench.action.focusAboveGroup | Group Above | can multipleEditorGroups
+3_directional@4 | workbench.action.focusBelowGroup | Group Below | can multipleEditorGroups
+
+## MenubarDebugMenu
+1_debug@1 | workbench.action.debug.start | Start Debugging | debuggersAvailable
+1_debug@2 | workbench.action.debug.run | Run Without Debugging | debuggersAvailable
+1_debug@3 | workbench.action.debug.stop | Stop Debugging | debuggersAvailable | can inDebugMode
+1_debug@4 | workbench.action.debug.restart | Restart Debugging | debuggersAvailable | can inDebugMode
+2_configuration@1 | workbench.action.debug.configure | Open Configurations | debuggersAvailable | can debugUx != 'simple'
+2_configuration@2 | debug.addConfiguration | Add Configuration… | debuggersAvailable
+3_step@1 | workbench.action.debug.stepOver | Step Over | debuggersAvailable | can debugState == 'stopped'
+3_step@2 | workbench.action.debug.stepInto | Step Into | debuggersAvailable | can debugState == 'stopped'
+3_step@3 | workbench.action.debug.stepOut | Step Out | debuggersAvailable | can threadHasMultipleStackFrames && debugState == 'stopped'
+3_step@4 | workbench.action.debug.continue | Continue | debuggersAvailable | can debugState == 'stopped'
+4_new_breakpoint@1 | editor.debug.action.toggleBreakpoint | Toggle Breakpoint | debuggersAvailable
+4_new_breakpoint@2 | >MenubarNewBreakpointMenu | New Breakpoint | debuggersAvailable
+5_breakpoints@1 | workbench.debug.viewlet.action.enableAllBreakpoints | Enable All Breakpoints | debuggersAvailable
+5_breakpoints@2 | workbench.debug.viewlet.action.disableAllBreakpoints | Disable All Breakpoints | debuggersAvailable
+5_breakpoints@3 | workbench.debug.viewlet.action.removeAllBreakpoints | Remove All Breakpoints | debuggersAvailable
+z_install@1 | debug.installAdditionalDebuggers | Install Additional Debuggers…
+
+## MenubarNewBreakpointMenu
+1_breakpoints@1 | editor.debug.action.conditionalBreakpoint | Conditional Breakpoint… | debuggersAvailable
+1_breakpoints@1 | editor.debug.action.editBreakpoint | Edit Breakpoint | debuggersAvailable
+1_breakpoints@2 | editor.debug.action.toggleInlineBreakpoint | Inline Breakpoint | debuggersAvailable
+1_breakpoints@3 | workbench.debug.viewlet.action.addFunctionBreakpointAction | Function Breakpoint… | debuggersAvailable
+1_breakpoints@4 | workbench.debug.viewlet.action.addDataBreakpointOnAddress | Data Breakpoint… | debugSetDataBreakpointAddressSupported
+1_breakpoints@4 | editor.debug.action.addLogPoint | Logpoint… | debuggersAvailable
+1_breakpoints@4 | editor.debug.action.triggerByBreakpoint | Triggered Breakpoint… | debuggersAvailable
+
+## MenubarTerminalMenu
+1_create@1 | workbench.action.terminal.new | New Terminal
+1_create@2 | workbench.action.terminal.newInNewWindow | New Terminal Window | can terminalIsOpen
+1_create@2 | workbench.action.terminal.split | Split Terminal | can terminalIsOpen
+3_run@1 | workbench.action.tasks.runTask | Run Task…
+3_run@2 | workbench.action.tasks.build | Run Build Task…
+3_run@3 | workbench.action.terminal.runActiveFile | Run Active File
+3_run@4 | workbench.action.terminal.runSelectedText | Run Selected Text
+5_manage@1 | workbench.action.tasks.showTasks | Show Running Tasks… | can taskRunning
+5_manage@2 | workbench.action.tasks.restartTask | Restart Running Task… | can taskRunning
+5_manage@3 | workbench.action.tasks.terminate | Terminate Task… | can taskRunning
+7_configure@1 | workbench.action.tasks.configureTaskRunner | Configure Tasks…
+7_configure@2 | workbench.action.tasks.configureDefaultBuildTask | Configure Default Build Task…
+
+## MenubarHelpMenu
+1_welcome@1 | workbench.action.openWalkthrough | Welcome
+1_welcome@2 | workbench.action.showCommands | Show All Commands
+1_welcome@3 | workbench.action.showInteractivePlayground | Editor Playground
+1_welcome@3 | welcome.showAllWalkthroughs | Open Walkthrough…
+1_welcome@3 | workbench.action.openDocumentationUrl | Documentation
+1_welcome@5 | update.showCurrentReleaseNotes | Show Release Notes
+1_welcome@6 | workbench.action.getStartedWithAccessibilityFeatures | Get Started with Accessibility Features
+2_reference@1 | workbench.action.keybindingsReference | Keyboard Shortcuts Reference
+2_reference@2 | workbench.action.openVideoTutorialsUrl | Video Tutorials
+2_reference@3 | workbench.action.openTipsAndTricksUrl | Tips and Tricks
+3_feedback@2 | workbench.action.openRequestFeatureUrl | Search Feature Requests
+3_feedback@3 | workbench.action.openIssueReporter | Report Issue
+4_legal@1 | workbench.action.openLicenseUrl | View License
+5_tools@2 | workbench.action.openProcessExplorer | Open Process Explorer
+z_about@1 | workbench.action.showAboutDialog | About | isWindows || isLinux

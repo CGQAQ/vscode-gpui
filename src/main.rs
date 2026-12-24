@@ -242,8 +242,9 @@ fn main() -> Result<()> {
                 "ctrl-c"
             };
             cx.bind_keys([
-                KeyBinding::new(copy, input::Copy, Some("ImagePreview")),
                 KeyBinding::new("ctrl-insert", input::Copy, Some("ImagePreview")),
+                // Menus show the last one.
+                KeyBinding::new(copy, input::Copy, Some("ImagePreview")),
             ]);
             #[cfg(windows)]
             cx.bind_keys([

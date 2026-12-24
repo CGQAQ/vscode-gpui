@@ -90,7 +90,7 @@ impl Workbench {
             })
             .readonly(readonly)
             .context_menu(move |menu, w, cx| match owner.upgrade() {
-                Some(app) => app.read(cx).text_menu(target, cx).in_text(w, cx),
+                Some(app) => app.read(cx).text_menu(target, w, cx).in_text(w, cx),
                 None => menu,
             })
             .appearance(false)

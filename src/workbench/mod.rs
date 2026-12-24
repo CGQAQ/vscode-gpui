@@ -6401,6 +6401,9 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Test: Run Tests with Coverage in Current File",
         "cmd-; cmd-shift-f",
     ),
+    ("testing.run.uri", "Test: Run Tests", ""),
+    ("testing.debug.uri", "Test: Debug Tests", ""),
+    ("testing.coverage.uri", "Test: Run Tests with Coverage", ""),
     (test_tree::GO_TO, "Test: Go to Test", ""),
     (test_filter::FOCUS, "Test: Filter Tests", ""),
     ("testing.showHistory", "Test: Show Run History", ""),
@@ -7915,7 +7918,7 @@ impl Workbench {
             id if windows::handles(id) => self.windows_command(id, window, cx),
             id if window_focus::handles(id) => self.focus_window(id, window, cx),
             "more" => self
-                .editor_menu(true, cx)
+                .title_items(0., 0, window, cx)
                 .show(window.mouse_position(), window, cx),
             trust::MANAGE => self.manage_trust(window, cx),
             toolbars::RESET => self.reset_buttons(cx),
@@ -8073,7 +8076,7 @@ impl Workbench {
                 self.inline_action(inline::commands::action(id).unwrap(), window, cx)
             }
             id if signatures::handles(id) => self.signature_command(id, cx),
-            id if tests_here::handles(id) => self.run_tests_here(id, cx),
+            id if tests_here::handles(id) => self.run_tests_here(id, window, cx),
             test_tree::GO_TO => {
                 if let Some(at) = self.selected_test() {
                     self.go_to_test(at, true, window, cx);
@@ -8366,6 +8369,7 @@ impl Workbench {
                 self.choose_snippet(cmd.0, cx)
             }
             snippet_files::OPEN => self.configure_snippets(window, cx),
+            "editor.emmet.action.expandAbbreviation" if self.host.is_some() => self.execute(cmd.0),
             "format"
             | "formatSelection"
             | "formatChanges"

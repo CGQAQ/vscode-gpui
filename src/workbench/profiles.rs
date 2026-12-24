@@ -593,7 +593,7 @@ impl Workbench {
             .ok()
     }
 
-    fn window_with_profile(&self, ask: Ask, cx: &mut Context<Self>) {
+    pub(super) fn window_with_profile(&self, ask: Ask, cx: &mut Context<Self>) {
         let launch = Launch::empty(self.disable_extensions);
         cx.defer(move |cx| windows::open(launch, ask, None, None, cx));
     }

@@ -391,6 +391,11 @@ impl Workbench {
             .min(i32::MAX as u64)
     }
 
+    /// Auto Save writes this file so soon that nobody has to.
+    pub(super) fn has_short_delay(&self, doc: &Document) -> bool {
+        self.auto_mode_of(doc) == "afterDelay" && self.auto_save_delay(doc) <= 1000
+    }
+
     /// Auto Save writes this file as soon as the user leaves it. A question
     /// would already count as leaving, except on macOS.
     pub(super) fn saves_when_left(&self, ix: usize) -> bool {
@@ -413,11 +418,7 @@ impl Workbench {
     /// A timer saves this file in a moment.
     pub(super) fn saves_soon(&self, ix: usize) -> bool {
         let doc = self.model_index(ix).and_then(|ix| self.tabs[ix].doc());
-        doc.is_some_and(|doc| {
-            doc.path.is_some()
-                && self.auto_mode_of(doc) == "afterDelay"
-                && self.auto_save_delay(doc) <= 1000
-        })
+        doc.is_some_and(|doc| doc.path.is_some() && self.has_short_delay(doc))
     }
 
     /// A save of this file runs or waits for its timer.

@@ -1,8 +1,11 @@
 //! Native commands and shortcuts contributed by Code - OSS extensions.
 mod alternatives;
 mod bar;
+mod clicked;
+mod editor;
 mod explorer;
 mod group_titles;
+pub(super) mod items;
 mod line;
 mod notebook_toolbar;
 mod page;
@@ -16,7 +19,6 @@ mod tree;
 pub(super) mod user;
 use super::*;
 pub(super) use alternatives::Choice;
-pub(super) use bar::Added;
 #[cfg(feature = "smoke")]
 pub(super) use explorer::ExplorerAction;
 use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Subscription};
@@ -489,7 +491,17 @@ impl Contributions {
         path: Option<&Path>,
         explorer: bool,
     ) -> NativeMenu {
-        Self::build_menu(entries, mask, &|item, id| {
+        Self::build_menu(entries, mask, &self.maker(mask, path, explorer))
+    }
+
+    /// The name and the action of an entry of an extension.
+    fn maker(
+        &self,
+        mask: u32,
+        path: Option<&Path>,
+        explorer: bool,
+    ) -> impl Fn(&MenuEntry, &str) -> (String, Box<dyn gpui::Action>) {
+        move |item, id| {
             let action = MenuCommand {
                 id: id.to_owned(),
                 resource: path.map(Path::to_owned),
@@ -501,7 +513,7 @@ impl Contributions {
                 None => item.title.clone(),
             };
             (label, Box::new(action))
-        })
+        }
     }
 
     pub(super) fn build_menu<'a>(
@@ -685,10 +697,6 @@ impl Workbench {
             })
     }
 
-    pub(super) fn editor_menu(&self, title: bool, cx: &App) -> NativeMenu {
-        self.editor_menu_at(title, 0., 0, cx)
-    }
-
     /// What extensions have in the menu of an editor.
     pub(super) fn contributed_menu(&self, mask: u32) -> NativeMenu {
         match &self.contributions.state {
@@ -696,231 +704,6 @@ impl Workbench {
                 (self.contributions).append(&state.editor, mask, self.active_path(), false)
             }
             None => NativeMenu::new(),
-        }
-    }
-
-    pub(super) fn editor_menu_at(
-        &self,
-        title: bool,
-        width: f32,
-        focus: u16,
-        cx: &App,
-    ) -> NativeMenu {
-        let mask = self.menu_mask(focus, cx);
-        let mut menu = if title {
-            self.title_overflow(width, mask, cx)
-        } else {
-            self.contributed_menu(mask)
-        };
-        if !menu.is_empty() {
-            menu = menu.separator();
-        }
-        if !title {
-            menu = self.cursor_debug_menu(menu, cx);
-            if self.can_comment(false, cx) {
-                menu = menu.menu("Add Comment", Box::new(Cmd("workbench.action.addComment")));
-            }
-            if self.can_comment(true, cx) {
-                menu = menu.menu(
-                    "Add File Comment",
-                    Box::new(Cmd("workbench.action.addFileComment")),
-                );
-            }
-        }
-        if title && self.edits_message() {
-            let discard = source_control::helper::DISCARD;
-            menu = menu.menu("Cancel", Box::new(Cmd(discard))).separator();
-        }
-        if title {
-            let bar = self.toolbar(toolbars::EDITOR, cx);
-            let hidden = (self.own_title_tools().into_iter())
-                .filter(|(id, _)| bar.hides(shortcuts::known_name(id)));
-            menu = hidden.fold(menu, |menu, (id, title)| {
-                menu.menu(title, Box::new(Cmd(id)))
-            });
-            menu = menu.menu("Show All Commands…", Box::new(Cmd("commands")));
-            if matches!(self.tabs.get(self.active), Some(Tab::Terminal(_))) {
-                menu = Self::terminal_title_menu(menu)
-                    .separator()
-                    .menu(
-                        "Move Terminal into Panel",
-                        Box::new(Cmd(terminals::editor::TO_PANEL)),
-                    )
-                    .menu(
-                        "Move Terminal into New Window",
-                        Box::new(Cmd(auxiliary::MOVE_TERMINAL)),
-                    )
-                    .menu("Kill Terminal", Box::new(Cmd(terminals::editor::KILL)));
-            } else if self.diff_uri().is_some() {
-                menu = menu
-                    .menu(
-                        "Go to Previous Change",
-                        Box::new(Cmd(diff::commands::PREVIOUS)),
-                    )
-                    .menu("Go to Next Change", Box::new(Cmd(diff::commands::NEXT)));
-                menu = self.comparison_menu(menu);
-            } else if let Some(page) = self.active_multi_diff() {
-                menu = self.comparison_menu(page.menu(menu));
-            } else if self.active_shortcuts().is_some() {
-                menu = shortcuts::title_menu(menu.separator());
-            } else if self.active_merge().is_some() {
-                menu = self.merge_menu(menu);
-            } else {
-                if let Some(layout) = self.customize_menu() {
-                    menu = menu.submenu("Customize Notebook...", layout).separator();
-                }
-                if self.active_path().is_some() {
-                    menu = menu.menu(
-                        "Compare Active File with Saved",
-                        Box::new(Cmd("compareSaved")),
-                    );
-                }
-                menu = menu
-                    .menu("Toggle Word Wrap", Box::new(Cmd("wrap")))
-                    .menu("Toggle Minimap", Box::new(Cmd(minimap::TOGGLE)))
-                    .menu("Toggle Sticky Scroll", Box::new(Cmd(sticky::TOGGLE)))
-                    .menu("Fold", Box::new(Cmd("editor.fold")))
-                    .menu("Unfold", Box::new(Cmd("editor.unfold")))
-                    .menu("Fold All", Box::new(Cmd("editor.foldAll")))
-                    .menu("Unfold All", Box::new(Cmd("editor.unfoldAll")));
-            }
-            if self.groups.split() {
-                menu = menu
-                    .menu(
-                        "Toggle Editor Group Layout",
-                        Box::new(Cmd("group.toggleLayout")),
-                    )
-                    .menu("Move Editor into Other Group", Box::new(Cmd("group.move")))
-                    .menu(
-                        "Join Group with Next Group",
-                        Box::new(Cmd(group_merge::JOIN)),
-                    )
-                    .menu("Join All Editor Groups", Box::new(Cmd("group.join")))
-                    .menu_with_check(
-                        "Lock Group",
-                        self.groups.locked_focus(),
-                        Box::new(Cmd(group_merge::TOGGLE)),
-                    );
-            }
-            menu = menu
-                .menu("Split Editor", Box::new(Cmd("split")))
-                .menu(
-                    "Split Editor Orthogonal",
-                    Box::new(Cmd("workbench.action.splitEditorOrthogonal")),
-                )
-                .submenu(
-                    "Editor Layout",
-                    self.halves_menu(
-                        NativeMenu::new()
-                            .menu("Split Up", Box::new(Cmd("workbench.action.splitEditorUp")))
-                            .menu("Split Down", Box::new(Cmd("split.down")))
-                            .menu(
-                                "Split Left",
-                                Box::new(Cmd("workbench.action.splitEditorLeft")),
-                            )
-                            .menu(
-                                "Split Right",
-                                Box::new(Cmd("workbench.action.splitEditorRight")),
-                            ),
-                    ),
-                );
-            if !self.tabs.is_empty() {
-                if self.groups.is_preview(self.active) {
-                    menu = menu.menu("Keep Open", Box::new(Cmd("group.keep")));
-                }
-                menu = if self.groups.is_pinned(self.active) {
-                    menu.menu("Unpin Editor", Box::new(Cmd("group.unpin")))
-                } else {
-                    menu.menu("Pin Editor", Box::new(Cmd("group.pin")))
-                };
-            }
-            let previews = self.settings.get("workbench.editor.enablePreview", "") != false;
-            menu = menu.menu_with_check(
-                "Enable Preview Editors",
-                previews,
-                Box::new(Cmd(view::tab_strip::KEEP)),
-            );
-            menu.menu("Close Editor", Box::new(Cmd("close")))
-                .menu(
-                    "Close Saved Editors in Group",
-                    Box::new(Cmd(closing::SAVED)),
-                )
-                .menu("Close All Editors in Group", Box::new(Cmd(closing::GROUP)))
-                .separator()
-                .menu(
-                    "Configure Editors",
-                    Box::new(Cmd(settings::filtered::EDITORS)),
-                )
-        } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) {
-            let capabilities = doc
-                .editor
-                .read(cx)
-                .context_menu_capabilities()
-                .code_editor(false)
-                .selection(self.can_copy(&doc.editor, cx));
-            if self.host.is_some() {
-                if self.link_at_cursor(cx) {
-                    menu = menu.menu("Open Link", Box::new(Cmd("editor.action.openLink")));
-                }
-                // Only show commands installed in this build of the workbench.
-                for id in [
-                    "definition",
-                    "references",
-                    "gotoSymbol",
-                    "editor.action.linkedEditing",
-                    "renameSymbol",
-                    "codeAction",
-                    "format",
-                    formatters::DOCUMENT_WITH,
-                    "formatSelection",
-                    formatters::SELECTION_WITH,
-                ] {
-                    if self.formatters.hide(id) {
-                        continue;
-                    }
-                    if let Some((_, title, _)) = COMMANDS.iter().find(|entry| entry.0 == id) {
-                        menu = menu.menu(*title, Box::new(Cmd(id)));
-                    }
-                }
-                menu = menu
-                    .submenu(
-                        "Peek",
-                        NativeMenu::new()
-                            .menu(
-                                "Peek Definition",
-                                Box::new(Cmd("editor.action.peekDefinition")),
-                            )
-                            .menu(
-                                "Peek Declaration",
-                                Box::new(Cmd("editor.action.peekDeclaration")),
-                            )
-                            .menu(
-                                "Peek Type Definition",
-                                Box::new(Cmd("editor.action.peekTypeDefinition")),
-                            )
-                            .menu(
-                                "Peek Implementations",
-                                Box::new(Cmd("editor.action.peekImplementation")),
-                            )
-                            .menu(
-                                "Peek References",
-                                Box::new(Cmd("editor.action.referenceSearch.trigger")),
-                            )
-                            .menu(
-                                "Peek Call Hierarchy",
-                                Box::new(Cmd("editor.showCallHierarchy")),
-                            )
-                            .menu(
-                                "Peek Type Hierarchy",
-                                Box::new(Cmd("editor.showTypeHierarchy")),
-                            ),
-                    )
-                    .separator();
-            }
-            menu.text(capabilities)
-                .menu("Paste As...", Box::new(Cmd("pasteAs")))
-        } else {
-            menu
         }
     }
 
@@ -972,8 +755,8 @@ impl Workbench {
             return;
         };
         if !contributed {
-            self.menu_of_tab(ix, list, NativeMenu::new())
-                .show(position, window, cx);
+            let menu = self.menu_of_tab(ix, list, &[], window, cx);
+            menu.show(position, window, cx);
             return;
         }
         self.contributions.sequence += 1;
@@ -1020,19 +803,8 @@ impl Workbench {
         if self.tab_context(ix, cx).as_ref() != Some(&request.context) {
             return;
         }
-        let menu = Contributions::build_menu(items, 1, &|item, command| {
-            (
-                item.title.clone(),
-                Box::new(tabs::TabAction::Extension(
-                    tab_id.into(),
-                    command.into(),
-                    request.list,
-                )),
-            )
-        });
         #[cfg(feature = "smoke")]
         if std::env::var_os("CODE_GPUI_TAB_CONTEXT_PROBE").is_some() {
-            assert!(!menu.is_empty());
             smoke::select_tab_command(items, tab_id, window, cx);
             return;
         }
@@ -1040,15 +812,21 @@ impl Workbench {
         if smoke::keeps_menu(self.tabs[ix].title(), request.position) {
             return;
         }
-        self.menu_of_tab(ix, request.list, menu)
-            .show(request.position, window, cx);
+        let menu = self.menu_of_tab(ix, request.list, items, window, cx);
+        menu.show(request.position, window, cx);
     }
 
-    fn menu_of_tab(&self, ix: usize, list: bool, menu: NativeMenu) -> NativeMenu {
-        if list {
-            self.list_menu(ix, menu)
-        } else {
-            self.tab_menu(ix, menu)
+    fn menu_of_tab(
+        &self,
+        ix: usize,
+        list: bool,
+        entries: &[MenuEntry],
+        w: &Window,
+        cx: &App,
+    ) -> NativeMenu {
+        match list {
+            true => self.open_editor_menu(ix, entries, w, cx),
+            false => self.tab_menu(ix, entries, w, cx),
         }
     }
 

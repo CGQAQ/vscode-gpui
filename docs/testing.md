@@ -26,6 +26,8 @@ Tests come from extensions. Open Testing with the flask in the Activity Bar. The
 
 The test at the cursor is the smallest one around it. Without one, it is the next test above.
 
+In Explorer, right-click a file or a folder and select **Run Tests**, **Debug Tests** or **Run Tests with Coverage**. For a folder, this runs the tests of all files in it.
+
 Click a test in the tree, or go to it with the arrow keys:
 
 | Key | Action |

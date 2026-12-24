@@ -8,11 +8,6 @@ pub(super) fn handles(id: &str) -> bool {
     matches!(id, TO_CONSOLE | TO_WATCH)
 }
 
-pub(super) fn menu(menu: NativeMenu) -> NativeMenu {
-    menu.menu("Evaluate in Debug Console", Box::new(Cmd(TO_CONSOLE)))
-        .menu("Add to Watch", Box::new(Cmd(TO_WATCH)))
-}
-
 impl Workbench {
     pub(super) fn selection_command(
         &mut self,

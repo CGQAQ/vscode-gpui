@@ -5,6 +5,7 @@ use crate::workbench::diff::{
     self,
     many::{Entry, Opening, Page, contents},
 };
+use crate::workbench::menus::items::Items;
 use gpui::{
     AnyWindowHandle, AsyncApp, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, point,
@@ -229,6 +230,33 @@ pub(super) async fn exercise(
     assert!((f32::from(list.size.width) - 260.).abs() < 2., "{list:?}");
     rests!((false, true));
     draw(cx, "file-list");
+
+    // The menu above the editor has the same choices.
+    let chosen = view
+        .downgrade()
+        .update_in(cx, |app, w, cx| {
+            let menu = Items::of("EditorTitle", &app.facts(0, w, cx), &|id| {
+                Some(Box::new(Cmd(id)))
+            });
+            assert!(menu.titles().contains(&"Files View & Position".into()));
+            let facts = app.facts(0, w, cx);
+            let menu = Items::of("MultiDiffEditorFileListToggle", &facts, &|id| {
+                Some(Box::new(Cmd(id)))
+            });
+            let rows = menu.bar().into_iter().map(gpui::MenuItem::owned);
+            rows.filter_map(|row| match row {
+                gpui::OwnedMenuItem::Action {
+                    name,
+                    checked: true,
+                    disabled: false,
+                    ..
+                } => Some(name.to_string()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+        })
+        .unwrap();
+    assert_eq!(chosen, ["Toggle Files", "View as List", "Right"]);
 
     // A click brings a file into sight, and a double click goes to its lines.
     let row = place(cx, 4);

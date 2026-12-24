@@ -1,6 +1,6 @@
 //! Editor title contributions share one visibility mask and one dispatch path
 //! between the tab strip, drop-downs and More Actions.
-use super::*;
+use super::{items::Items, *};
 use toolbars::Bar;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -230,14 +230,22 @@ impl Workbench {
         mask: u32,
         act: fn(String) -> Action,
     ) -> NativeMenu {
-        Contributions::build_menu(entries, mask, &|item, id| {
+        Contributions::build_menu(entries, mask, &self.title_maker(mask, act))
+    }
+
+    fn title_maker(
+        &self,
+        mask: u32,
+        act: fn(String) -> Action,
+    ) -> impl Fn(&MenuEntry, &str) -> (String, Box<dyn gpui::Action>) {
+        move |item, id| {
             let label = match self.contributions.shortcut(id, mask) {
                 Some(shortcut) => format!("{}    {}", item.title, shortcut),
                 None => item.title.clone(),
             };
             let command = self.title_command(act(id.into()));
             (label, Box::new(command))
-        })
+        }
     }
 
     /// Everything that the header of the box above the editors has.
@@ -265,9 +273,10 @@ impl Workbench {
         menu
     }
 
-    pub(super) fn title_overflow(&self, width: f32, mask: u32, cx: &App) -> NativeMenu {
+    /// Entries of extensions that have no button.
+    pub(super) fn title_overflow(&self, width: f32, mask: u32, items: &mut Items, cx: &App) {
         let shown = self.title_sections(width, mask, cx).overflow;
-        self.title_menu(shown, mask, Action::Command)
+        items.contribute(shown, mask, &self.title_maker(mask, Action::Command));
     }
 
     pub(in crate::workbench) fn run_editor_title(

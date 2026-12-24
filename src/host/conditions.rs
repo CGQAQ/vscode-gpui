@@ -1,5 +1,6 @@
 //! What is left of a condition in `when` of an extension. The extension host
-//! knows the rest, see `host/src/open-conditions.mjs`.
+//! knows the rest, see `host/src/open-conditions.mjs`. The app writes the
+//! conditions of its own menus in the same words.
 use regex::{Regex, RegexBuilder};
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -44,6 +45,93 @@ impl From<(String, String, String)> for Pattern {
 }
 
 impl Condition {
+    /// Reads a condition as VS Code writes it, without `in`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut rest = text;
+        let all = Self::either(&mut rest)?;
+        rest.trim().is_empty().then_some(all)
+    }
+
+    fn either(rest: &mut &str) -> Option<Self> {
+        let mut parts = vec![Self::both(rest)?];
+        while taken(rest, "||") {
+            parts.push(Self::both(rest)?);
+        }
+        only(parts, Self::Any)
+    }
+
+    fn both(rest: &mut &str) -> Option<Self> {
+        let mut parts = vec![Self::one(rest)?];
+        while taken(rest, "&&") {
+            parts.push(Self::one(rest)?);
+        }
+        only(parts, Self::All)
+    }
+
+    fn one(rest: &mut &str) -> Option<Self> {
+        if taken(rest, "(") {
+            let inner = Self::either(rest)?;
+            return taken(rest, ")").then_some(inner);
+        }
+        if taken(rest, "!") {
+            return Some(Self::Not(word(rest)?));
+        }
+        let name = word(rest)?;
+        if taken(rest, "=~") {
+            let text = rest.trim_start().strip_prefix('/')?;
+            let mut before = ' ';
+            let end = text.find(|letter| {
+                let ends = letter == '/' && before != '\\';
+                before = letter;
+                ends
+            })?;
+            let after = &text[end + 1..];
+            let flags = after.find(|letter: char| !letter.is_ascii_alphabetic());
+            let (flags, after) = after.split_at(flags.unwrap_or(after.len()));
+            *rest = after;
+            let pattern = (name, text[..end].to_owned(), flags.to_owned());
+            return Some(Self::Like(pattern.into()));
+        }
+        for (sign, make) in [
+            ("==", Self::Equal as fn(String, String) -> Self),
+            ("!=", Self::Unequal),
+        ] {
+            if taken(rest, sign) {
+                return Some(make(name, word(rest)?));
+            }
+        }
+        for (sign, make) in [
+            (">=", Self::AtLeast as fn(String, f64) -> Self),
+            ("<=", Self::AtMost),
+            (">", Self::Above),
+            ("<", Self::Below),
+        ] {
+            if taken(rest, sign) {
+                return Some(make(name, word(rest)?.parse().ok()?));
+            }
+        }
+        Some(Self::Is(name))
+    }
+
+    /// All names that it asks for.
+    #[cfg(any(test, feature = "smoke"))]
+    pub fn names(&self) -> Vec<&str> {
+        match self {
+            Self::All(parts) | Self::Any(parts) => parts.iter().flat_map(Self::names).collect(),
+            Self::Like(pattern) | Self::Unlike(pattern) => vec![&pattern.name],
+            Self::Is(name)
+            | Self::Not(name)
+            | Self::Equal(name, _)
+            | Self::Unequal(name, _)
+            | Self::Above(name, _)
+            | Self::AtLeast(name, _)
+            | Self::Below(name, _)
+            | Self::AtMost(name, _)
+            | Self::Among(name, _)
+            | Self::Outside(name, _) => vec![name],
+        }
+    }
+
     /// `value` gives what a name stands for, and nothing if it is unknown.
     pub fn holds<'a>(&self, value: &impl Fn(&str) -> Option<Cow<'a, str>>) -> bool {
         let is = |name: &str| {
@@ -73,6 +161,36 @@ impl Condition {
             Self::Any(parts) => parts.iter().any(|part| part.holds(value)),
         }
     }
+}
+
+fn only(mut parts: Vec<Condition>, join: fn(Vec<Condition>) -> Condition) -> Option<Condition> {
+    match parts.len() {
+        1 => parts.pop(),
+        _ => Some(join(parts)),
+    }
+}
+
+/// Goes on behind this sign, if it comes next.
+fn taken(rest: &mut &str, sign: &str) -> bool {
+    let after = rest.trim_start().strip_prefix(sign);
+    if let Some(after) = after {
+        *rest = after;
+    }
+    after.is_some()
+}
+
+/// A name, or a value with or without quotes.
+fn word(rest: &mut &str) -> Option<String> {
+    let text = rest.trim_start();
+    if let Some(quoted) = text.strip_prefix('\'') {
+        let (value, after) = quoted.split_once('\'')?;
+        *rest = after;
+        return Some(value.to_owned());
+    }
+    let ends = |letter: char| letter.is_whitespace() || "()!=<>&|".contains(letter);
+    let (value, after) = text.split_at(text.find(ends).unwrap_or(text.len()));
+    *rest = after;
+    (!value.is_empty()).then(|| value.to_owned())
 }
 
 #[cfg(test)]
@@ -125,5 +243,46 @@ mod tests {
         ] {
             assert!(!holds(no.clone()), "{no}");
         }
+    }
+
+    #[test]
+    fn texts_are_read_as_in_vs_code() {
+        let holds = |text: &str| {
+            let condition = Condition::parse(text).unwrap_or_else(|| panic!("{text}"));
+            condition.holds(&|name| {
+                let value = match name {
+                    "shown" | "a.b-c" => "true",
+                    "hidden" => "false",
+                    "count" => "3",
+                    "file" => "Page.HTML",
+                    _ => return None,
+                };
+                Some(value.into())
+            })
+        };
+        for yes in [
+            "shown",
+            "!hidden && a.b-c",
+            "hidden || shown && count == 3",
+            "(hidden || shown) && !unknown",
+            "count != '4' && count > 2 && count<=3",
+            "file =~ /\\.(?:html?|a\\/b)$/i && shown",
+            "unknown == ''",
+        ] {
+            assert!(holds(yes), "{yes}");
+        }
+        for no in [
+            "hidden",
+            "shown && (hidden || unknown)",
+            "file =~ /html$/ || hidden",
+            "count >= 4",
+        ] {
+            assert!(!holds(no), "{no}");
+        }
+        for broken in ["", "shown &&", "(shown", "shown hidden", "a =~ b", "a < b"] {
+            assert!(Condition::parse(broken).is_none(), "{broken}");
+        }
+        let both = Condition::parse("a && (b =~ /c/ || !d)").unwrap();
+        assert_eq!(both.names(), ["a", "b", "d"]);
     }
 }

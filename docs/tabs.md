@@ -4,7 +4,7 @@ Search the Command Palette for **View** to find every command on this page. Shor
 
 ## Close tabs
 
-Right-click a tab, open **…** beside the tabs, or use a command:
+Right-click a tab, open **…** beside the tabs, or use a command. The menus only have the most common of these:
 
 | Command | Shortcut |
 | --- | --- |

@@ -589,6 +589,7 @@ export const nativeCommands = new Set([
   'testing.toggleResultsViewLayout', 'testing.callStack.run', 'testing.callStack.debug',
   'testing.runAtCursor', 'testing.debugAtCursor', 'testing.coverageAtCursor', 'testing.runCurrentFile',
   'testing.debugCurrentFile', 'testing.coverageCurrentFile', 'testing.editFocusedTest',
+  'testing.run.uri', 'testing.debug.uri', 'testing.coverage.uri',
   'editor.closeTestPeek', 'testing.explorer.filter', 'workbench.action.browser.open',
   'workbench.action.browser.openFile', 'workbench.action.browser.openOrList', 'workbench.action.browser.newTab',
   'workbench.action.browser.quickOpen', 'workbench.action.browser.focusUrlInput', 'workbench.action.browser.goBack',

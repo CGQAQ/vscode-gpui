@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.638.0
+
+**The menus have the entries of VS Code.** A program compared every entry of the menu bar and of the context menus of Explorer, Open Editors, tabs, editor groups and texts with VS Code: its place, its title, when it shows, when it works and its check mark. The app takes these menus from one table now.
+
+**The menu bar is that of VS Code.** **File**, **Edit**, **Selection**, **View**, **Go**, **Run**, **Terminal** and **Help** have the same groups and submenus, such as **View → Appearance**, **View → Editor Layout** and **Go → Switch Editor**. Entries have check marks, for example **Auto Save**, **Word Wrap** and the parts of the window. They are gray when they have nothing to do.
+
+**File → Open Recent** lists ten folders and ten files. **File → New Window with Profile** and the menu **Profiles** list your profiles, and **File → Share** has **Export Profile**.
+
+**The text menu shows what works here.** **Go to Definition**, **Rename Symbol**, **Format Document** and others only appear when an extension offers them for this file. **Peek** has a submenu, and files with tests have **Run Test at Cursor** and its relatives.
+
+**Run Tests**, **Debug Tests** and **Run Tests with Coverage** are in the menu of files and folders in Explorer.
+
+**The button beside the tabs** has **Show Opened Editors**, **Enable Preview Editors**, **Maximize Group**, **Lock Group** and **Configure Editors**, as well as the entries for comparisons, merges, notebooks and Keyboard Shortcuts. For the changes of many files it has **Files View & Position**.
+
+**Menus show Ctrl+X, Ctrl+C, Ctrl+V and Ctrl+Y** and not the second keys of these commands.
+
 ## 0.637.0
 
 An edit of an extension that changes cells between operations with whole folders is one step for **Undo** in Explorer. What another extension does during such an edit is a step of its own.

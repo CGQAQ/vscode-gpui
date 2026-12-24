@@ -254,7 +254,7 @@ impl Workbench {
             || id == test_tree::GO_TO
             || inline::commands::action(id).is_some()
             || signatures::handles(id)
-            || (tests_here::handles(id) && !self.offers_tests_here(cx))
+            || (tests_here::handles(id) && !self.offers_tests_here(id))
             || id == signals::ASK_READER
             || (id == lenses::LIST && !self.offers_lenses())
             || !self.offers_line_hints(id)

@@ -314,8 +314,21 @@ pub(in crate::workbench) async fn exercise(
     });
     click(cx, tab, right, plain);
     let tab_lines = lines(cx, "terminal-menus-tab");
-    let own = "Change Color...|Change Icon...|Move Terminal into Panel|Rename...|Toggle Size to Content Width";
+    let own =
+        "Change Color…|Change Icon…|Move Terminal into Panel|Rename…|Toggle Size to Content Width";
     assert!(tab_lines.contains(own), "{tab_lines}");
+    assert!(
+        tab_lines.ends_with("|-|Move into New Window"),
+        "{tab_lines}"
+    );
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            app.title_items(700., 0, w, cx).show(text, w, cx)
+        })
+        .unwrap();
+    let title = lines(cx, "terminal-menus-title");
+    let own = "Clear Terminal|Run Active File|Run Selected Text|-|Go to Recent Directory…|Run Recent Command…|Scroll to Previous Command|Scroll to Next Command|-|";
+    assert!(title.starts_with(own), "{title}");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
             app.terminal_tab_action(&list::ListAction(term, "rename"), w, cx);

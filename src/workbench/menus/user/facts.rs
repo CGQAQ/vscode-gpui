@@ -4,7 +4,7 @@ use super::*;
 use parts::Part;
 use std::collections::BTreeMap;
 
-pub(super) type Fact = (&'static str, Cow<'static, str>);
+pub(super) use super::super::items::Fact;
 
 /// Names in conditions of menus and views that the host can't decide.
 #[derive(Default)]
@@ -72,6 +72,13 @@ impl Workbench {
         let page = |yes: fn(&Tab) -> bool| tab.is_some_and(yes);
         let flags = [
             ("isMacNative", cfg!(target_os = "macos")),
+            (
+                "editorTabsVisible",
+                matches!(
+                    self.settings.get("workbench.editor.showTabs", ""),
+                    Value::Null
+                ) || self.settings.get("workbench.editor.showTabs", "") == "multiple",
+            ),
             ("isFullscreen", w.is_fullscreen()),
             ("titleBarVisible", !w.is_fullscreen()),
             ("dirtyWorkingCopies", self.tabs.iter().any(Tab::dirty)),
@@ -169,13 +176,8 @@ impl Workbench {
                 self.comments.focused_input(w, cx).is_some(),
             ),
         ];
-        let name = |setting: &str| {
-            let value = self.settings.get(setting, "");
-            value.as_str().unwrap_or_default().to_owned()
-        };
         let texts = [
             ("groupEditorsCount", strip.to_string()),
-            ("editorTabsVisible", name("workbench.editor.showTabs")),
             ("currentProfile", self.profiles.id().to_owned()),
             (
                 "activeOutputChannel",
@@ -187,6 +189,8 @@ impl Workbench {
             .map(|(name, value)| (*name, Cow::Borrowed(*value)))
             .chain(flags.map(|(name, on)| (name, if on { "true" } else { "false" }.into())))
             .chain(texts.map(|(name, text)| (name, text.into())))
+            .chain(self.window_facts())
+            .chain(self.editor_facts(self.active, cx))
             .collect()
     }
 

@@ -96,6 +96,11 @@ const held = platform === 'darwin' ? 'cmd' : platform === 'win32' ? 'win' : 'met
 const chord = c => [[c.ctrlKey, 'ctrl'], [c.shiftKey, 'shift'], [c.altKey, 'alt'], [c.metaKey, held]].filter(([on]) => on)
   .map(([, name]) => name + '+').join('') + ('keyCode' in c ? KeyCodeUtils.toUserSettingsUS(c.keyCode) : `[${ScanCodeUtils.toString(c.scanCode)}]`);
 const text = value => typeof value === 'string' ? value : value?.value;
+// What the menu bar shows, without the marks for Alt.
+const inBar = ({ title, command }) => {
+  const own = title ?? command?.title, on = command?.toggled;
+  return text(on?.mnemonicTitle ?? on?.title ?? own?.mnemonicTitle ?? own)?.replaceAll('&&', '');
+};
 // The names of a condition, and what it says.
 const when = expression => expression?.serialize();
 const names = new Map([...MenuId._instances ?? []].map(([name, id]) => [id, name]));
@@ -106,7 +111,7 @@ writeFileSync(answer, JSON.stringify({
   })),
   menus: [...names].flatMap(([menu, name]) => MenuRegistry.getMenuItems(menu).filter(item => places.menus.has(item)).map(item => ({
     menu: name, id: item.command?.id, submenu: item.submenu && names.get(item.submenu),
-    title: text(item.title ?? item.command?.title), short: text(item.command?.shortTitle), icon: item.command?.icon?.id ?? item.icon?.id,
+    title: text(item.title ?? item.command?.title), bar: inBar(item), short: text(item.command?.shortTitle), icon: item.command?.icon?.id ?? item.icon?.id,
     group: item.group, order: item.order, when: when(item.when), enabled: when(item.command?.precondition), alt: item.alt?.id,
     toggled: when(item.command?.toggled?.condition ?? item.command?.toggled), hidden: item.isHiddenByDefault,
     args: item.command?.arguments, lines: places.menus.get(item),

@@ -54,6 +54,9 @@ export function quoted(text) {
       code ? String.fromCodePoint(parseInt(code, 16)) : { n: '\n', t: '\t', r: '\r', 0: '\0' }[letter] ?? letter));
 }
 
+/** The titles in `menus/table.txt`. */
+export const titled = table => [...table.matchAll(/^[^#|\n]*\|[^|\n]*\|([^|\n]*)/gm)].map(([, title]) => title.trim());
+
 /** Which names the texts of the app have. */
 export function match(texts, known) {
   const loud = new Map();
@@ -97,7 +100,8 @@ export function read(folder) {
   }
   const smoke = /[\\/]workbench[\\/]smoke(?:[\\/]|\.rs$)/;
   const texts = files(app, path => path.endsWith('.rs') && !smoke.test(path))
-    .flatMap(path => quoted(readFileSync(path, 'utf8')));
+    .flatMap(path => quoted(readFileSync(path, 'utf8')))
+    .concat(titled(readFileSync(join(app, 'workbench/menus/table.txt'), 'utf8')));
   return match(texts, known);
 }
 

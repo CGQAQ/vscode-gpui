@@ -1,12 +1,11 @@
 //! How the list looks. The header of the file at the top stays in sight
 //! while its lines scroll.
 use super::*;
-use crate::workbench::locale::NativeMenu;
 use crate::{
     document,
     theme::Marks as _,
     workbench::{
-        Cmd,
+        locale::NativeMenu,
         source_control::{
             staging::{Act, acts_on},
             stash_tab,
@@ -1135,24 +1134,5 @@ impl List {
             let mut files = shown.iter().filter_map(|(ix, _)| self.files.get(*ix));
             files.find_map(File::text)
         })
-    }
-}
-
-impl Page {
-    /// The commands of the tab in the menu of its group.
-    pub fn menu(&self, menu: NativeMenu) -> NativeMenu {
-        let item = |menu: NativeMenu, title: &'static str, id| menu.menu(title, Box::new(Cmd(id)));
-        let menu = item(menu, "Go to Previous Change", commands::PREVIOUS);
-        let menu = item(menu, "Go to Next Change", commands::NEXT);
-        let menu = match self.list.all_collapsed() {
-            true => item(menu, "Expand All Diffs", commands::EXPAND_ALL),
-            false => item(menu, "Collapse All Diffs", commands::COLLAPSE_ALL),
-        };
-        let menu = item(menu, "Toggle Files", contents::TOGGLE);
-        match self.is_stash() {
-            true => (stash_tab::COMMANDS.into_iter())
-                .fold(menu.separator(), |menu, (id, title)| item(menu, title, id)),
-            false => menu,
-        }
     }
 }

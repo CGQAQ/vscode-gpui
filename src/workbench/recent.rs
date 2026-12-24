@@ -16,6 +16,23 @@ pub(crate) enum Entry {
     File(PathBuf),
 }
 
+/// Paths in the folder of the user are shorter, but not on Windows. Drives have
+/// a capital letter there.
+fn short(path: &Path) -> String {
+    if cfg!(windows) {
+        let mut text = path.display().to_string();
+        if text.as_bytes().get(1) == Some(&b':') {
+            text[..1].make_ascii_uppercase();
+        }
+        return text;
+    }
+    let rest = std::env::home_dir().and_then(|home| {
+        let rest = path.strip_prefix(home).ok()?;
+        Some(Path::new("~").join(rest))
+    });
+    rest.as_deref().unwrap_or(path).display().to_string()
+}
+
 impl Entry {
     /// Nothing for a window without a folder.
     pub fn project(project: &workspace::Project) -> Option<Self> {
@@ -43,6 +60,18 @@ impl Entry {
             ),
             Self::Folders(v) => v.iter().map(|p| name(p)).collect::<Vec<_>>().join(", "),
             Self::File(p) | Self::Folder(p) => name(p),
+        }
+    }
+
+    /// The whole path, as menus show it.
+    pub fn whole(&self) -> String {
+        match self {
+            Self::Workspace(path) => {
+                let place = path.with_extension("");
+                format!("{} (Workspace)", short(&place))
+            }
+            Self::Folders(_) => self.label(),
+            Self::File(path) | Self::Folder(path) => short(path),
         }
     }
 
@@ -158,6 +187,14 @@ fn write(dir: &Path, entries: Vec<Entry>) -> Result<Vec<Entry>> {
 /// The list as it is now.
 pub(super) fn read(cx: &gpui::App) -> Result<Vec<Entry>> {
     load(&profile(cx)?)
+}
+
+/// The same, but only read if no window has done so.
+pub(super) fn known(cx: &gpui::App) -> Vec<Entry> {
+    match cx.try_global::<List>() {
+        Some(list) => list.0.clone(),
+        None => read(cx).unwrap_or_default(),
+    }
 }
 
 /// Take out what has exactly these paths, and return the rest.

@@ -4,6 +4,7 @@ use super::terminal_drag::TerminalDrag;
 use super::title_scroll::Row;
 use super::*;
 use gpui::{ScrollDelta, ScrollEvent};
+use menus::items::Items;
 use std::time::{Duration, Instant};
 
 /// Where a tab is drawn, apart from what it shows.
@@ -189,7 +190,7 @@ impl Workbench {
                                 MouseButton::Right,
                                 cx.listener(move |app, _, w, cx| {
                                     app.focus_group_at(group, w, cx);
-                                    app.tab_bar_menu(w, cx)
+                                    app.table_menu("EditorTabsBarContext", w, cx)
                                 }),
                             )
                             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
@@ -603,43 +604,16 @@ impl Workbench {
         self.write_preference(workspace, key, value, cx)
     }
 
-    /// What the tab bar looks like, as commands to change it.
-    fn tab_bar_menu(&self, w: &mut Window, cx: &mut Context<Self>) {
-        let tabs = self.tab_mode();
-        let location = self.settings.get(ACTIONS, "");
-        let location = location.as_str().unwrap_or("default");
-        let check = |menu: NativeMenu, label: &str, on: bool, id: &'static str| {
-            menu.menu_with_check(label.to_owned(), on, Box::new(Cmd(id)))
-        };
-        let bar = check(
-            NativeMenu::new(),
-            "Multiple Tabs",
-            tabs == "multiple",
-            MULTIPLE,
-        );
-        let bar = check(bar, "Single Tab", tabs == "single", SINGLE);
-        let bar = check(bar, "Hidden", tabs == "none", HIDE);
-        let place = check(NativeMenu::new(), "Tab Bar", location == "default", IN_TABS);
-        let place = check(place, "Title Bar", location == "titleBar", IN_TITLE);
-        let place = check(place, "Hidden", location == "hidden", HIDE_ACTIONS);
-        let separate = self.settings.get(PINNED_ROW, "") == true;
-        check(
-            NativeMenu::new()
-                .menu("Move into New Window", Box::new(Cmd(detached::MOVE_GROUP)))
-                .menu("Copy into New Window", Box::new(Cmd(detached::COPY_GROUP)))
-                .separator()
-                .submenu("Tab Bar", bar)
-                .submenu("Editor Actions Position", place)
-                .separator(),
-            "Separate Pinned Editor Tabs",
-            separate,
-            SEPARATE,
-        )
-        .separator()
-        .menu("New Terminal", Box::new(Cmd(terminals::editor::NEW)))
-        .separator()
-        .menu("Configure Tabs", Box::new(Cmd(settings::filtered::TABS)))
-        .show(w.mouse_position(), w, cx);
+    /// The menu of a place without tabs, for the group that has the focus.
+    pub(in crate::workbench) fn table_menu(
+        &self,
+        menu: &'static str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let facts = self.facts(0, w, cx);
+        let items = Items::of(menu, &facts, &|id| Some(Box::new(Cmd(id))));
+        items.build().show(w.mouse_position(), w, cx);
     }
 
     pub(super) fn editor_actions(&self) -> Actions {
@@ -774,7 +748,7 @@ impl Workbench {
             ))
             .on_click(cx.listener(move |app, _, w, cx| {
                 let focus = app.binding_focus(w, cx);
-                let menu = app.editor_menu_at(true, width, focus, cx);
+                let menu = app.title_items(width, focus, w, cx);
                 app.open_menu("editor", menu, w, cx);
             }));
         tools.child(self.group_tool(group, more, cx))

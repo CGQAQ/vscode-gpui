@@ -52,7 +52,7 @@ use super::{
 };
 use crate::document::Pos;
 use crate::theme::{self, Palette};
-use crate::workbench::locale::{NativeMenu, Tooltip};
+use crate::workbench::locale::Tooltip;
 use gpui::{
     Context, Div, Pixels, Point, Role, ScrollStrategy, UniformListScrollHandle, div, prelude::*,
     px, rgb, svg, uniform_list,

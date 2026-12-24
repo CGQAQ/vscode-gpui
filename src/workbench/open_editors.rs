@@ -236,88 +236,23 @@ impl Workbench {
         w.focus(&self.open_editors.focus, cx);
         cx.notify();
         if let Some(editors) = self.chosen_editors(w).filter(|editors| editors.len() > 1) {
-            return self.chosen_menu(&editors).show(position, w, cx);
+            let menu = self.open_editors_items(&editors, None, w, cx);
+            return menu.show(position, w, cx);
         }
         self.open_editors.chosen.clear();
         match key {
-            Key::Group(id) => NativeMenu::new()
-                .menu(
-                    "Save All in Group",
-                    Box::new(GroupAction(*id, saving::commands::GROUP)),
-                )
-                .separator()
-                .menu("Close All", Box::new(GroupAction(*id, closing::GROUP)))
-                .show(position, w, cx),
+            Key::Group(id) => {
+                let group = self.groups.with_id(*id).unwrap_or_default();
+                let editors = self.groups.indices(group).to_vec();
+                let menu = self.open_editors_items(&editors, Some(*id), w, cx);
+                menu.show(position, w, cx);
+            }
             Key::Editor(_) => {
                 if let Some(Row::Editor { ix, .. }) = self.row_of(key) {
                     self.open_list_menu(ix, position, w, cx);
                 }
             }
         }
-    }
-
-    /// What the menu of an editor in the list offers, after the entries of
-    /// extensions.
-    pub(super) fn list_menu(&self, ix: usize, mut menu: NativeMenu) -> NativeMenu {
-        use tabs::TabAction;
-        let tab = &self.tabs[ix];
-        let id = tab.tab_id();
-        if !menu.is_empty() {
-            menu = menu.separator();
-        }
-        let file = |menu: NativeMenu, title: &'static str, command| {
-            menu.menu(title, Box::new(TabAction::File(id.clone(), command)))
-        };
-        let run = |menu: NativeMenu, title: &'static str, command| {
-            menu.menu(title, Box::new(TabAction::Run(id.clone(), command)))
-        };
-        if tab.path().is_some() {
-            for (title, command) in [
-                ("Open to the Side", file_commands::TO_SIDE),
-                (file_commands::REVEAL_TITLE, file_commands::REVEAL),
-            ] {
-                menu = file(menu, title, command);
-            }
-            menu = file(
-                menu.separator(),
-                "Reopen Editor With…",
-                file_commands::OPEN_WITH,
-            )
-            .separator();
-            for (title, command) in [
-                ("Copy Path", file_commands::COPY_PATH),
-                ("Copy Relative Path", file_commands::COPY_RELATIVE),
-            ] {
-                menu = file(menu, title, command);
-            }
-            menu = menu.separator();
-        }
-        if self.has_changes(ix) {
-            menu = run(menu, "Save", "save");
-            if tab.path().is_some() {
-                menu = run(menu, "Revert File", "revert");
-            }
-            menu = menu.separator();
-        }
-        if self.can_compare(ix) {
-            let saved = tab.path().is_some();
-            if saved && tab.dirty() && matches!(tab, Tab::Doc(_) | Tab::Linked(_)) {
-                menu = run(menu, "Compare with Saved", "compareSaved");
-            }
-            if self.comparing.first.is_some() {
-                menu = file(menu, "Compare with Selected", file_commands::COMPARE);
-            }
-            menu = file(menu, "Select for Compare", file_commands::SELECT).separator();
-        }
-        menu = menu.menu("Close", Box::new(TabAction::Close(id.clone())));
-        for (title, command) in [
-            ("Close Others", closing::OTHERS),
-            ("Close Saved", closing::SAVED),
-            ("Close All", closing::GROUP),
-        ] {
-            menu = menu.menu(title, Box::new(TabAction::CloseMany(id.clone(), command)));
-        }
-        menu
     }
 
     pub(super) fn open_editors_key(

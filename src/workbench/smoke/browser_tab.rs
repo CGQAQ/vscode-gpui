@@ -324,15 +324,16 @@ pub(super) async fn exercise(
 
     // A file of the workspace, with its neighbors only.
     let site = view.read_with(cx, |app, _| app.workspace.root.clone());
-    view.read_with(cx, |app, cx| {
-        let file = app.explorer_titles(&site.join("page.html"), false, cx);
+    let entries = |app: &mut Workbench, w: &mut Window, cx: &mut Context<Workbench>| {
+        let file = app.explorer_titles(&site.join("page.html"), false, w, cx);
         assert!(
             file.contains(&"Open in Integrated Browser".to_owned()),
             "{file:?}"
         );
-        let script = app.explorer_titles(&site.join("near.js"), false, cx);
+        let script = app.explorer_titles(&site.join("near.js"), false, w, cx);
         assert!(!script.contains(&"Open in Integrated Browser".to_owned()));
-    });
+    };
+    view.downgrade().update_here(cx, entries).unwrap();
     run(cx, browsers::OPEN_FILE);
     wait_for!(shows("File and near"));
     view.read_with(cx, |app, _| {
