@@ -92,6 +92,8 @@ Pictures and other data have a button that opens a comparison of their own. The 
 | --- | --- | --- |
 | `multiDiffEditor.experimental.variant` | `cards` | `cards` has space around each file. `noCards` shows one list from edge to edge. |
 
+An extension opens such a tab with the command `vscode.changes`, also for documents of its own. The tab shows a document again when the extension changes it. With the proposed API `scmMultiDiffEditor` an extension can show a group of its source control in one tab, and the list follows the group. `TabInputTextMultiDiff` tells extensions which files a tab compares.
+
 ## Limits
 
 - You cannot type or select text in a comparison. Open the file or the untitled document to edit it, to rename something or to fix a problem.

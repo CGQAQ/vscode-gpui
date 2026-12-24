@@ -31,6 +31,29 @@ test('Pinning preserves tab identities and updates isPinned independently of pre
   assert.deepEqual((await inspect(h)).events, [['changed', second, 'test.js']]);
 });
 
+test('a list of changes is an input with the comparisons that have two sides', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const file = fileUri(p.path);
+  let listVersion = 0;
+  const show = files => {
+    // Only a list that is new comes with its files.
+    if (files) h.send({ type: 'multiDiffList', version: ++listVersion, files });
+    sync(h, 0, { kind: 'changes', title: 'Changes', id: 'list', source: 'list:/one', listVersion });
+  };
+  const input = async () => (await inspect(h)).tabs[0][4];
+  show([['mem:/a', file], [null, 'mem:/new'], ['mem:/gone', null], ['mem:/b?1', 'mem:/b']]);
+  assert.deepEqual(await input(), ['several', ['diff', 'mem:/a', file], ['diff', 'mem:/b?1', 'mem:/b']]);
+  show([['mem:/a', file]]);
+  const { tabs: [[id, , , , shown]], events } = await inspect(h);
+  assert.deepEqual([shown, events], [['several', ['diff', 'mem:/a', file]], [['changed', id, 'Changes']]]);
+  show();
+  assert.deepEqual((await inspect(h)).events, []);
+  show([]);
+  assert.deepEqual(await input(), ['several']);
+  await h.stop();
+});
+
 test('Tab events preserve API object identity across activation, edits, moves, save-as and close', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture);

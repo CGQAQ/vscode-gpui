@@ -13,8 +13,24 @@ export function targetColumn(position) {
   if (position >= 0) return position;
 }
 
-function input({ kind, path, title, viewType, original, modified, uri, inputUri }) {
+// A list can have thousands of files. Make its input once, not with every change
+// of any tab.
+const lists = new WeakMap();
+function listInput(files) {
+  const known = lists.get(files);
+  if (known) return known;
+  // Code - OSS leaves out what has only one side.
+  const pairs = files.filter(sides => sides.every(Boolean)).map(sides => sides.map(resource));
+  const input = { kind: Input.MultiDiffEditorInput,
+    diffEditors: pairs.map(([original, modified]) => ({ kind: Input.TextDiffInput, original, modified })) };
+  lists.set(files, input);
+  return input;
+}
+
+function input({ kind, path, title, viewType, original, modified, uri, inputUri, files }) {
   switch (kind) {
+    case 'changes':
+      return listInput(files);
     case 'terminal':
       return { kind: Input.TerminalEditorInput };
     case 'virtual':

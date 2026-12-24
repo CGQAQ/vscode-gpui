@@ -10,7 +10,35 @@ function changed(original, modified) {
   return file;
 }
 
-export function createMultiDiff({ diff, send, request }) {
+export function createMultiDiff({ diff, docs, send, request }) {
+  // What lists in tabs compare, except for files. These documents are open for
+  // extensions once they were read, so that their providers can change them.
+  let listed = new Set();
+  const adopting = new Set();
+  docs.virtual.onChange(uri => {
+    const changed = uri.toString();
+    // A provider can have another text each time. Reading it is no change.
+    if (listed.has(changed) && !adopting.has(changed)) send({ type: 'multiDiffChanged', uri: changed });
+  });
+
+  // The files of a list come once, before the first tabs with its version.
+  let lists = new Map();
+  function attach(tabs) {
+    const shown = tabs.filter(tab => tab.kind === 'changes');
+    for (const tab of shown) tab.files = lists.get(tab.listVersion) ?? [];
+    lists = new Map(shown.map(tab => [tab.listVersion, tab.files]));
+    const sides = shown.flatMap(tab => tab.files.flat());
+    listed = new Set(sides.filter(uri => uri && !uri.startsWith('file:')));
+  }
+
+  async function adopt(uri, { text }) {
+    if (!listed.has(uri) || adopting.has(uri)) return;
+    adopting.add(uri);
+    try {
+      await docs.virtual.adopt(URI.parse(uri, true), text, true);
+    } finally { adopting.delete(uri); }
+  }
+
   async function open(message) {
     const { ok, value } = await request({ type: 'multiDiff', ...message });
     if (!ok) throw new Error(typeof value === 'string' && value ? value : 'Could not open the changes');
@@ -42,6 +70,8 @@ export function createMultiDiff({ diff, send, request }) {
   async function read({ id, original, modified }) {
     try {
       const [before, after] = await Promise.all([original, modified].map(side));
+      await adopt(original, before);
+      await adopt(modified, after);
       send({ type: 'multiDiffText', id, texts: [before.text, after.text], encoding: after.encoding ?? before.encoding });
     } catch (error) {
       send({ type: 'multiDiffText', id, binary: !!error?.binary, error: String(error?.message ?? error) });
@@ -49,6 +79,7 @@ export function createMultiDiff({ diff, send, request }) {
   }
 
   return {
+    open, attach, listed: () => listed,
     commands: new Map([
       ['vscode.changes', changes],
       ['_workbench.changes', changes],
@@ -56,6 +87,7 @@ export function createMultiDiff({ diff, send, request }) {
     ]),
     events: {
       multiDiffText: read,
+      multiDiffList: ({ version, files }) => { lists.set(version, files); },
       openMultiDiffPair: ({ original, modified, title }) => diff.show([original, modified].map(uri => URI.parse(uri, true)).concat(title)),
     },
   };

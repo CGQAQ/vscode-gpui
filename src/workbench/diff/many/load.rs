@@ -362,6 +362,20 @@ impl Workbench {
         )
     }
 
+    /// Read what an extension has changed again, when it is in sight.
+    pub(in crate::workbench) fn multi_diff_changed(&self, uri: &str, cx: &mut Context<Self>) {
+        for tab in &self.tabs {
+            let Tab::Changes(page) = tab else { continue };
+            for file in &page.list.files {
+                let sides = [&file.entry.original, &file.entry.modified];
+                if sides.into_iter().any(|side| side.as_deref() == Some(uri)) {
+                    file.ask();
+                }
+            }
+        }
+        cx.notify();
+    }
+
     /// The host is gone and with it the texts that it was asked for.
     pub(in crate::workbench) fn reset_multi_diffs(&mut self) {
         for tab in &self.tabs {

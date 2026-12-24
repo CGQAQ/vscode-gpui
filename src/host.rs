@@ -1540,6 +1540,15 @@ pub enum Event {
     ImageDiff(Box<ImageDiff>),
     MultiDiff(Box<MultiDiff>),
     MultiDiffText(Box<MultiDiffText>),
+    /// What a list of an extension has now.
+    MultiDiffFiles {
+        source: String,
+        files: Vec<ChangedFile>,
+    },
+    /// An extension has another text for a document in lists.
+    MultiDiffChanged {
+        uri: String,
+    },
     ReserveUntitled {
         number: usize,
     },

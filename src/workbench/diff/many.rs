@@ -14,6 +14,7 @@ use crate::{
 };
 use gpui::{FocusHandle, Window};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
@@ -38,6 +39,31 @@ pub(in crate::workbench) struct Entry {
     /// What Open File opens, if it is not the modified side.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open: Option<String>,
+}
+
+/// The files of the lists that the host does not know yet. They go there once,
+/// for each keystroke can bring another snapshot of the tabs.
+pub(in crate::workbench) fn new_lists<'a>(
+    tabs: &'a [Tab],
+    previous: Option<&Value>,
+) -> impl Iterator<Item = Value> + 'a {
+    let sent = previous.and_then(|snapshot| snapshot["tabs"].as_array());
+    let sent = sent.into_iter().flatten();
+    let sent: Vec<_> = sent.filter_map(|tab| tab["listVersion"].as_u64()).collect();
+    tabs.iter().filter_map(move |tab| match tab {
+        Tab::Changes(page) => page.list.news(&sent),
+        _ => None,
+    })
+}
+
+impl From<host::ChangedFile> for Entry {
+    fn from(file: host::ChangedFile) -> Self {
+        Self {
+            original: file.original,
+            modified: file.modified,
+            open: file.open,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -164,6 +190,8 @@ enum Goal {
 
 pub(in crate::workbench) struct List {
     pub files: Vec<File>,
+    /// Another number when there are other files.
+    version: u64,
     track: Rc<Track>,
     active: Cell<Option<u64>>,
     goal: Cell<Option<(u64, Goal)>>,
@@ -227,6 +255,7 @@ impl List {
     fn new(files: Vec<Entry>) -> Self {
         Self {
             files: files.into_iter().map(File::new).collect(),
+            version: number(),
             track: Rc::default(),
             active: Cell::new(None),
             goal: Cell::new(None),
@@ -252,6 +281,7 @@ impl List {
         if self.files.iter().map(|file| &file.entry).eq(&entries) {
             return;
         }
+        self.version = number();
         // Stay at the file in front, or at the one after it.
         let top = self.track.place();
         let ids = |files: &[File]| files.iter().map(|file| file.id).collect::<Vec<_>>();
@@ -287,6 +317,16 @@ impl List {
             });
             self.active.set(place);
         }
+    }
+
+    /// The files for the host, unless it has them.
+    fn news(&self, sent: &[u64]) -> Option<Value> {
+        if sent.contains(&self.version) {
+            return None;
+        }
+        let files = self.files.iter().map(|file| &file.entry);
+        let files: Vec<_> = files.map(|e| [&e.original, &e.modified]).collect();
+        Some(json!({"type": "multiDiffList", "version": self.version, "files": files}))
     }
 
     pub fn comparison(&self, version: u64) -> Option<&DiffEditor> {
@@ -360,6 +400,13 @@ impl Page {
                 )
             })
             .collect()
+    }
+
+    /// What extensions hear about the tab. The host keeps the list of one of
+    /// their groups up to date, by its address.
+    pub fn snapshot(&self) -> Value {
+        let source = self.git.is_none().then_some(&self.address);
+        json!({"kind": "changes", "listVersion": self.list.version, "source": source})
     }
 
     pub fn saved(&self) -> Saved {
@@ -458,20 +505,35 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let files = request.files.into_iter().map(|file| Entry {
-            original: file.original,
-            modified: file.modified,
-            open: file.open,
-        });
         let opening = Opening {
             label: request.title,
             address: request.source,
-            files: files.collect(),
+            files: request.files.into_iter().map(Entry::from).collect(),
             reveal: request.reveal,
             git: None,
         };
         self.show_multi_diff(opening, request.placement, w, cx);
         self.reply(request.request_id, true, serde_json::Value::Null);
+    }
+
+    /// Follow a group of an extension.
+    pub(in crate::workbench) fn multi_diff_files(
+        &mut self,
+        source: &str,
+        files: Vec<host::ChangedFile>,
+        cx: &mut Context<Self>,
+    ) {
+        let entries: Vec<_> = files.into_iter().map(Entry::from).collect();
+        for tab in &mut self.tabs {
+            if let Tab::Changes(page) = tab
+                && page.git.is_none()
+                && page.address == source
+            {
+                page.set_files(entries.clone());
+            }
+        }
+        self.sync_tabs();
+        cx.notify();
     }
 
     /// Whether a tab has this list already.
@@ -521,6 +583,20 @@ mod tests {
         assert_eq!(entry("git:/a", "").uri(), "git:/a");
         assert_eq!(title("", 1), "Multi Diff Editor (1 file)");
         assert_eq!(title("Changes", 0), "Changes (0 files)");
+    }
+
+    #[test]
+    fn the_host_hears_of_the_files_of_a_list_once() {
+        let files = || vec![entry("was:/a", "mem:/a"), entry("", "mem:/b")];
+        let mut list = List::new(files());
+        let news = |list: &List, sent: &[u64]| Some(list.news(sent)?["files"].clone());
+        let first = json!([["was:/a", "mem:/a"], [null, "mem:/b"]]);
+        assert_eq!(news(&list, &[]), Some(first));
+        let sent = [list.version];
+        list.set_files(files());
+        assert_eq!(news(&list, &sent), None);
+        list.set_files(vec![entry("was:/a", "")]);
+        assert_eq!(news(&list, &sent), Some(json!([["was:/a", null]])));
     }
 
     #[test]

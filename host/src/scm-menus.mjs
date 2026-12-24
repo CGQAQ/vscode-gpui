@@ -8,6 +8,7 @@ function scope(provider, group, state) {
     scmProvider: provider.id, scmProviderContext: provider.contextValue,
     scmProviderRootUri: provider.root?.toString(), scmProviderHasRootUri: !!provider.root,
     scmResourceGroup: group?.id, scmResourceGroupState: group?.contextValue,
+    multiDiffEditorEnableViewChanges: group?.multiDiffEditorEnableViewChanges,
     scmResourceState: state,
   };
 }

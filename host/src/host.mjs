@@ -195,7 +195,7 @@ const fileDecorations = createFileDecorations({ ext, send, report });
 const tabs = createTabs({ ext, request });
 const browsers = createBrowserTabs({ ext, request });
 const diff = createDiff({ docs, request, configuration });
-const multiDiff = createMultiDiff({ diff, send, request });
+const multiDiff = createMultiDiff({ diff, docs, send, request });
 
 const custom = createCustomEditors({
   ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: init.workspace.folders,
@@ -291,7 +291,7 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
   openFile: path => docs.showTextDocument(URI.file(path)), showProblems: () => execute('workbench.actions.view.problems') });
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
-const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request, watchEditors });
+const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, multiDiff, request, watchEditors });
 const testing = createTesting({ ext, activate, send, dispatch, request, menus, storage });
 const debug = createDebug({
   ext, init, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
@@ -605,6 +605,7 @@ async function execute(id, args = [], current) {
   if (windowCommands.has(id)) return void send({ type: 'window', ...windowCommands.get(id)(...args) });
   if (id === 'vscode.diff' || id === '_workbench.diff') return diff.show(args, current);
   if (multiDiff.commands.has(id)) return multiDiff.commands.get(id)(...args);
+  if (scm.lists.commands.has(id)) return scm.lists.commands.get(id)(...args);
   if (id === '_resolveNotebookContentProvider') return notebooks.contentProviders();
   if (docs.api.has(id)) return docs.runApi(id, args);
   if (id === '_markdown.syntaxScopes') return docs.syntaxScopes(...args);
@@ -749,7 +750,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); typing.registered(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', ...multiDiff.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, '_workbench.downloadResource', 'getContextKeyInfo', ...multiDiff.commands.keys(), ...scm.lists.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
@@ -905,6 +906,7 @@ const events = {
   timeline: timeline.handle,
   reviewComment(event) { dispatch(reviews.handle(event)); },
   multiDiffText(event) { dispatch(multiDiff.events.multiDiffText(event)); },
+  multiDiffList(event) { multiDiff.events.multiDiffList(event); },
   openMultiDiffPair(event) { dispatch(multiDiff.events.openMultiDiffPair(event)); },
   timelineMenuCommand: menuCommand(timeline.menuArguments),
   fileDecorations: fileDecorations.observe,
@@ -918,8 +920,10 @@ const events = {
   },
   async tabs(event) {
     menus.setMergeEditor(!!event.mergeEditor);
+    multiDiff.attach(event.tabs);
     await tabs.sync(event);
-    await diff.sync(event);
+    await diff.sync(event, multiDiff.listed());
+    scm.lists.follow(event.tabs);
     await notebooks.syncEditors(event);
   },
   showContributedView(event) { dispatch(showContributedView(event)); },

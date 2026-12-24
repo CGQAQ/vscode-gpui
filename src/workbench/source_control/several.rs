@@ -172,16 +172,24 @@ impl Workbench {
     /// stay in the list of changes.
     pub(in crate::workbench) fn view_change_in_group(
         &mut self,
-        key: &changes::Key,
+        row: usize,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let changes::Key::File(group, path) = key else {
+        let found = self.changes.rows.get(row).map(|row| row.key.clone());
+        let Some(changes::Key::File(group, path)) = found else {
             return;
         };
-        let command = command_of(*group).filter(|_| self.scm.active.is_none());
-        if let Some((id, _)) = command {
-            self.load_group(Followed::of(id), Some(path.clone()), w, cx);
+        if let Some(handle) = self.scm.active {
+            let resource = self.provided_resource(row);
+            if let Some(resource) = resource.filter(|_| self.require_trust(cx)) {
+                self.send(
+                    json!({"type":"scm", "op":"several", "handle":handle, "group":group,
+                    "resource":resource, "preserveFocus":true}),
+                );
+            }
+        } else if let Some((id, _)) = command_of(group) {
+            self.load_group(Followed::of(id), Some(path), w, cx);
         }
     }
 
@@ -404,12 +412,15 @@ impl Workbench {
             .filter(|(_, origin, _)| origin.root == root)
             .map(|(ix, _, group)| (ix, listed(repo, group, untracked)))
             .collect();
+        let mut changed = false;
         for (ix, files) in lists {
-            if let Some(Tab::Changes(page)) = self.tabs.get_mut(ix)
-                && page.follow(files)
-            {
-                cx.notify();
+            if let Some(Tab::Changes(page)) = self.tabs.get_mut(ix) {
+                changed |= page.follow(files);
             }
+        }
+        if changed {
+            self.sync_tabs();
+            cx.notify();
         }
     }
 

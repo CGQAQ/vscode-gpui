@@ -512,6 +512,8 @@ impl Workbench {
             Event::ImageDiff(request) => self.open_image_diff(*request, window, cx),
             Event::MultiDiff(request) => self.open_multi_diff(*request, window, cx),
             Event::MultiDiffText(texts) => self.multi_diff_text(*texts, cx),
+            Event::MultiDiffFiles { source, files } => self.multi_diff_files(&source, files, cx),
+            Event::MultiDiffChanged { uri } => self.multi_diff_changed(&uri, cx),
             Event::ReserveUntitled {number} => self.untitled = self.untitled.max(number),
             Event::VirtualDocument(event) => self.virtual_document(*event, window, cx),
             Event::VirtualLabels { labels } => self.virtual_labels(labels, window, cx),

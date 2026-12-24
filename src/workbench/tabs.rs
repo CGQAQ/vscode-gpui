@@ -86,7 +86,7 @@ impl Tab {
                 json!({"kind":"images","original":pair.original,"modified":pair.modified})
             }
             Self::Carousel(_) => json!({"kind":"carousel"}),
-            Self::Changes(_) => json!({"kind":"changes"}),
+            Self::Changes(page) => page.snapshot(),
         };
         item["id"] = self.tab_id().into();
         // Expose the Code OSS input kind without disclosing private profile
@@ -645,6 +645,9 @@ impl Workbench {
             // The host pairs these bounded messages with the following layout.
             for document in new_diff_documents(&self.tabs, self.last_tabs.as_ref()) {
                 host.send(document);
+            }
+            for list in diff::many::new_lists(&self.tabs, self.last_tabs.as_ref()) {
+                host.send(list);
             }
             self.last_tabs = Some(snapshot.clone());
             if let Some(id) = moved {

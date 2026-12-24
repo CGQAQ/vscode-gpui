@@ -104,8 +104,8 @@ export function createDiff({ docs, request, configuration }) {
   // The native tab snapshot precedes the command reply. Reuse the exact
   // provider results shown on screen without asking an extension to resolve
   // them again while the workbench is waiting on this event.
-  async function sync(event) {
-    const retained = new Set();
+  async function sync(event, listed) {
+    const retained = new Set(listed);
     for (const tab of event.tabs) {
       if (tab.kind !== 'diff') continue;
       retained.add(tab.original);

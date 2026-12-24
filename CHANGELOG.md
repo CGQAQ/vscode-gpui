@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.493.0
+
+Extensions can show a group of their source control in one tab, and the list follows the group (proposed API `scmMultiDiffEditor`).
+
+A click with the middle mouse button on a file in the source control of an extension opens its group at that file, if the extension says what to compare.
+
+`window.tabGroups` tells extensions which files such a tab compares (`TabInputTextMultiDiff`).
+
+When an extension changes a document of its own, tabs that compare the document show the new text.
+
 ## 0.492.0
 
 Before a link opens a website, Code GPUI shows the address and asks as VS Code does: open it, copy the address, or trust the site.

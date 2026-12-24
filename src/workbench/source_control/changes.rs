@@ -519,17 +519,21 @@ impl Workbench {
                 }
             }
             Some(handle) => {
-                let entry = self.scm.entries.get(&handle);
-                let groups = entry.map_or(&[][..], |entry| &entry.model.groups);
-                let resource = (groups.iter().find(|other| other.handle == group))
-                    .and_then(|group| group.resources.get(found.item))
-                    .map(|resource| resource.handle);
-                if let Some(resource) = resource {
+                if let Some(resource) = self.provided_resource(row) {
                     self.scm_resource(handle, group, resource, keeps_focus, cx);
                 }
             }
         }
         cx.notify();
+    }
+
+    /// What an extension calls the file of a row.
+    pub(super) fn provided_resource(&self, row: usize) -> Option<usize> {
+        let found = self.changes.rows.get(row)?;
+        let entry = self.scm.entries.get(&self.scm.active?)?;
+        let mut groups = entry.model.groups.iter();
+        let group = groups.find(|group| group.handle == found.key.group())?;
+        Some(group.resources.get(found.item)?.handle)
     }
 
     pub(in crate::workbench) fn changes_key(

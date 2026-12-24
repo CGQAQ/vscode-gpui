@@ -5,15 +5,17 @@ import { createScmValidation } from './scm-validation.mjs';
 import { createScmDiff } from './scm-diff.mjs';
 import { statusLabel } from './ui.mjs';
 import { createScmMenus, scmArgument } from './scm-menus.mjs';
+import { createScmLists, isCompared } from './scm-lists.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { basename, dirname, relative } from 'node:path';
 
-function resource(root, [handle, source, , tooltip, strike, faded, contextValue, command]) {
+function resource(root, [handle, source, , tooltip, strike, faded, contextValue, command, original, modified]) {
   const uri = URI.revive(source);
   const path = uri.scheme === 'file' ? uri.fsPath : uri.path;
   const folder = root && root.scheme === uri.scheme && root.authority === uri.authority
     ? relative(root.fsPath, dirname(path)) : dirname(path);
-  return { uri, command, contextValue, row: { handle, path, name: basename(path) || uri.toString(), folder,
+  const sides = [original, modified].map(side => URI.revive(side)?.toString());
+  return { uri, command, contextValue, sides, row: { handle, path, name: basename(path) || uri.toString(), folder,
     tooltip: [uri.scheme === 'file' ? path : uri.toString(), tooltip].filter(Boolean).join('\n'),
     strike: !!strike, faded: !!faded } };
 }
@@ -48,11 +50,12 @@ function splice(provider, splices) {
   }
 }
 
-export function createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, request, watchEditors }) {
+export function createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, multiDiff, request, watchEditors }) {
   const providers = new Map();
   const api = ext.ExtHostSCM;
   const history = createScmHistory({ api, providers, request, execute });
   const validation = createScmValidation({ providers, api, send });
+  const lists = createScmLists({ providers, open: multiDiff.open, send });
   const quick = createScmDiff({ ext, docs, request, send, diff, providers, watchEditors, dispatch });
   function update(handle, change) {
     const p = providers.get(handle);
@@ -78,6 +81,7 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
         status, statusVersion: p.statusVersion,
         hasHistoryProvider: !!p.hasHistoryProvider, hasArtifactProvider: !!p.hasArtifactProvider,
         groups, count, actions, input: p.input, accept: p.accept?.title, commandVersion: p.commandVersion } });
+      lists.update();
     });
   }
 
@@ -129,8 +133,8 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
     },
     $registerGroups(handle, groups, splices) {
       update(handle, p => {
-        for (const [group, id, label, features] of groups) {
-          p.groups.set(group, { handle: group, id, label, ...features, items: [] });
+        for (const [group, id, label, features, multiDiffEditorEnableViewChanges] of groups) {
+          p.groups.set(group, { handle: group, id, label, multiDiffEditorEnableViewChanges, ...features, items: [] });
         }
         splice(p, splices);
       });
@@ -177,10 +181,13 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
       if (command?.id && p.statusVersion === event.statusVersion) return execute(command.id, command.arguments);
       return;
     }
-    if (op === 'resource' || op === 'diff') {
+    if (op === 'resource' || op === 'diff' || op === 'several') {
       const item = p.groups.get(group)?.items.find(r => r.row.handle === resource);
       if (!item) return;
       if (op === 'diff') return quick.resource(p, item, event);
+      if (op === 'several' && p.root && isCompared(item) && openers.has(item.command?.id)) {
+        return lists.show({ provider: p, group: p.groups.get(group) }, { item, preserveFocus: event.preserveFocus });
+      }
       // vscode.open/diff are converted by ExtHostSCM. Other commands stay with
       // the resource state and receive its original arguments + preserveFocus.
       if (item.command) return execute(item.command.id, focusing(item.command, event.preserveFocus));
@@ -217,5 +224,5 @@ export function createScm({ ext, activate, execute, send, dispatch, menus, docs,
     validation.shutdown();
     quick.shutdown();
   }
-  return { service, action, refreshMenus, quick, shutdown };
+  return { service, action, refreshMenus, quick, lists, shutdown };
 }

@@ -5,7 +5,10 @@ use crate::workbench::diff::many::{
     Entry, Opening, Page, VARIANT, commands as ids,
     probe::{Sight, Spot},
 };
-use gpui::{AsyncApp, PlatformInput, ScrollDelta, ScrollEvent, point};
+use gpui::{
+    AsyncApp, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta, ScrollEvent,
+    point,
+};
 
 const MANY: usize = 3000;
 
@@ -27,19 +30,38 @@ pub(super) fn launch(root: &Path) -> Launch {
     fs::write(
         extension.join("package.json"),
         r#"{"name":"changes","publisher":"fixture","version":"1.0.0",
-        "engines":{"vscode":"*"},"main":"./extension.cjs","activationEvents":["*"]}"#,
+        "engines":{"vscode":"*"},"main":"./extension.cjs","activationEvents":["*"],
+        "enabledApiProposals":["scmMultiDiffEditor"]}"#,
     )
     .unwrap();
     fs::write(
         extension.join("extension.cjs"),
         r"
-const { commands, Uri, workspace } = require('vscode');
+const { commands, EventEmitter, scm, TabInputTextMultiDiff, Uri, window, workspace } = require('vscode');
 const [before, after] = ['was', 'mem'].map(scheme => name => Uri.parse(scheme + ':/src/' + name));
 const provide = scheme => workspace.registerTextDocumentContentProvider(scheme, { provideTextDocumentContent({ path }) {
   if (path.includes('broken')) throw new Error('The server is asleep.');
   return scheme === 'was' ? 'one\ntwo\n' : 'one\ntwo and a half\nthree\n';
 } });
-exports.activate = context => context.subscriptions.push(provide('was'), provide('mem'),
+const changed = new EventEmitter();
+let edition = 'one\n';
+const live = Uri.parse('live:/live.ts');
+const root = workspace.workspaceFolders[0].uri;
+const control = scm.createSourceControl('fixture', 'Fixture', root);
+const group = control.createResourceGroup('pending', 'Pending', { multiDiffEditorEnableViewChanges: true });
+const state = (name, original, modified) => ({ resourceUri: Uri.joinPath(root, name),
+  multiDiffEditorOriginalUri: original, multiFileDiffEditorModifiedUri: modified,
+  command: { command: 'vscode.open', title: 'Open', arguments: [Uri.joinPath(root, name)] } });
+const states = [state('api.ts', before('api.ts'), after('api.ts')), state('live.ts', before('live.ts'), live)];
+group.resourceStates = states;
+const lists = () => window.tabGroups.all.flatMap(group => group.tabs)
+  .filter(tab => tab.isActive && tab.input instanceof TabInputTextMultiDiff)
+  .map(tab => tab.input.textDiffs.map(({ original, modified }) => original + ' ' + modified).join(', '));
+exports.activate = context => context.subscriptions.push(provide('was'), provide('mem'), control,
+  workspace.registerTextDocumentContentProvider('live', { onDidChange: changed.event, provideTextDocumentContent: () => edition }),
+  commands.registerCommand('changes.edit', () => { edition = 'zero\none\n2\n'; changed.fire(live); }),
+  commands.registerCommand('changes.fewer', () => { group.resourceStates = states.slice(1); }),
+  commands.registerCommand('changes.tab', () => window.showInformationMessage('The tab has ' + lists())),
   commands.registerCommand('changes.show', () => commands.executeCommand('vscode.changes', 'From an Extension', [
     [after('api.ts'), before('api.ts'), after('api.ts')],
     [after('added.ts'), undefined, after('added.ts')],
@@ -411,7 +433,71 @@ pub(super) async fn exercise(
         let lists = app.tabs.iter().filter(|tab| matches!(tab, Tab::Changes(_)));
         assert_eq!(lists.count(), 4);
     });
+
+    // A group of an extension, from the middle button on its second file.
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let id = *app.scm.entries.keys().next().unwrap();
+            app.select_provider(Some(id), cx);
+            app.command(&Cmd("scm"), w, cx);
+        })
+        .unwrap();
+    settle!(|app: &Workbench, _: &App| app.changes.rows.len() == 3);
+    let row = view.read_with(cx, |app, _| {
+        let area = app.changes.scroll.0.borrow().base_handle.bounds();
+        point(area.left() + px(90.), area.top() + px(22. * 2.5))
+    });
+    let button = MouseButton::Middle;
+    for event in [
+        PlatformInput::MouseDown(MouseDownEvent {
+            button,
+            position: row,
+            click_count: 1,
+            ..Default::default()
+        }),
+        PlatformInput::MouseUp(MouseUpEvent {
+            button,
+            position: row,
+            click_count: 1,
+            ..Default::default()
+        }),
+    ] {
+        view.downgrade()
+            .update_in(cx, |_, w, cx| {
+                w.defer(cx, move |w, cx| {
+                    w.dispatch_event(event, cx);
+                });
+            })
+            .unwrap();
+    }
+    let named = |app: &Workbench, name: &str| {
+        let tab = app.tabs.get(app.active);
+        tab.is_some_and(|tab| tab.title() == name)
+    };
+    settle!(|app: &Workbench, _: &App| named(app, "Fixture: Pending (2 files)"));
+    settle!();
+    assert!(cursor(cx).starts_with("live.ts"));
+    let counts = |app: &Workbench| -> Vec<_> {
+        let sight = page(app).sight().into_iter();
+        sight.map(|file| (file.name, file.changes)).collect()
+    };
+    let both = [("api.ts", 1), ("live.ts", 1)].map(|(name, n)| (name.to_owned(), Some(n)));
+    view.read_with(cx, |app, _| assert_eq!(counts(app), both));
+    draw(cx, "multi-diff-group");
+    // What the extension hears of the tab.
+    view.read_with(cx, |app, _| app.execute("changes.tab"));
+    let heard = "The tab has was:/src/api.ts mem:/src/api.ts, was:/src/live.ts live:/live.ts";
+    settle!(|app: &Workbench, _: &App| app.output.iter().any(|line| line.contains(heard)));
+    // Its document changes, then its group does.
+    view.read_with(cx, |app, _| app.execute("changes.edit"));
+    settle!(|app: &Workbench, _: &App| counts(app)[1].1 == Some(2));
+    view.read_with(cx, |app, _| app.execute("changes.fewer"));
+    settle!(|app: &Workbench, _: &App| named(app, "Fixture: Pending (1 file)"));
+    settle!();
+    view.read_with(cx, |app, _| {
+        assert_eq!(counts(app), [("live.ts".to_owned(), Some(2))])
+    });
     println!(
-        "Verified the changes of several files in one tab: reading what is in sight, headers, keys, edits from elsewhere, saving, the settings, thousands of files, its return, and lists of extensions."
+        "Verified the changes of several files in one tab: reading what is in sight, headers, keys, edits from elsewhere, saving, the settings, thousands of files, its return, and lists and groups of extensions."
     );
 }
