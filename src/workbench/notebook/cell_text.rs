@@ -3,6 +3,7 @@
 //! text with the cursor, and for a moment for another one while that changes.
 use super::*;
 use crate::host::notebook::Address;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 /// The indentation that the host assumes for a cell.
 pub(super) const USUAL: document::indentation::Indent = document::indentation::Indent {
@@ -21,6 +22,8 @@ pub(super) struct Home {
     pub budget: preview::Budget,
     /// Whether nobody can change the cells, because they ran.
     pub ran: bool,
+    /// Editors from before the notebook was closed.
+    pub kept: Rc<RefCell<HashMap<u64, kept_undo::Reused>>>,
 }
 
 impl Home {
@@ -185,6 +188,7 @@ impl Notebook {
             address: self.address.clone(),
             budget: self.budget.clone(),
             ran: self.is_interactive(),
+            kept: Default::default(),
         }
     }
 }

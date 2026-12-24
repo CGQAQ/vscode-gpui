@@ -34,7 +34,40 @@ impl Notebook {
     }
 }
 
+/// A name for the undo steps of a cell in a closed notebook. Nothing on disk
+/// is below a file.
+pub(super) fn place(book: &Path, number: usize, markup: bool, language: &str) -> PathBuf {
+    book.join(format!("{number} {markup} {language}"))
+}
+
 impl Workbench {
+    /// Undo in a cell still works when the notebook opens again.
+    pub(in crate::workbench) fn keep_notebook(
+        &mut self,
+        mut book: Notebook,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = book.path.clone().filter(|_| !book.is_interactive()) else {
+            return;
+        };
+        let saved = match book.kept.take() {
+            Some(saved) => saved,
+            None if book.dirty => return,
+            None => book.cells_now(),
+        };
+        let mut open: BTreeMap<_, _> = (book.cells.into_iter())
+            .map(|cell| (cell.handle, cell))
+            .collect();
+        let cells = saved.0.into_iter().enumerate();
+        let cells = cells.filter_map(|(number, (handle, markup, language, text))| {
+            let cell = open.remove(&handle)?;
+            let same = cell.markup == markup && cell.language == language;
+            same.then(|| (place(&path, number, markup, &language), cell.doc, text))
+        });
+        self.keep_cell_steps(&path, cells.collect(), w, cx);
+    }
+
     /// After a change of the user that can be one of undo.
     pub(in crate::workbench) fn settle_notebook(&mut self, ix: usize) {
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {

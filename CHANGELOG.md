@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.561.0
+
+**Undo after closing works in notebooks too**: close a notebook and open it again, and every cell still knows its undo steps, as long as its text did not change on disk. Steps that add, move or delete cells are forgotten, as in VS Code. Set `files.restoreUndoStack` to `false` to forget all of them.
+
+A very large file that you close no longer makes the app forget the undo steps of all other closed files.
+
 ## 0.560.0
 
 **Walkthroughs and the welcome page for a screen reader.** A walkthrough is a list of steps with their state, such as "Choose your colors: not completed", and its links, boxes and pictures have names. The text of the open step can be read line by line in the Accessible View, with Alt+F2. Closing it chooses the step that you read last. When a step is done, a screen reader says so. `accessibility.verbosity.walkthrough` turns off the hint about this.

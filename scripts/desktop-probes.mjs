@@ -456,6 +456,8 @@ export const probes = [
     'Verified names, places and states of tabs, bars, lists and problems for a screen reader, the row and the cursor that it says, watched values, the title, faded views and lines below links.'],
   ['editor', 'SIGNALS', 'smoke/signals.rs',
     'Verified sounds and announcements for the cursor, saving, formatting, code actions, comparisons, terminals, notebooks, tasks, debugging and progress, their settings, delays and lists.'],
+  ['editor', 'CLOSED_CELLS', 'smoke/closed_cells.rs',
+    'Verified undo and redo in the cells of a notebook that was closed, after another program changed a cell, and without the setting.'],
   ['editor', 'CELL_TEXTS', 'smoke/cell_texts.rs',
     'Verified language features in the cells of a notebook: problems, hints, lenses, links, fixes, places and names across cells, linked names, suggestions and the save.'],
   ['editor', 'COMPARISON_TEXTS', 'smoke/comparison_texts.rs',

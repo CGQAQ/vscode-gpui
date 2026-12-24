@@ -981,6 +981,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = undo_files::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_CLOSED_CELLS_PROBE").is_some() {
+        let launch = closed_cells::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_MOVED_HISTORY_PROBE").is_some() {
         let launch = moved_history::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2254,6 +2258,8 @@ mod own_folds_probe;
 #[path = "smoke/sites.rs"]
 mod sites_probe;
 pub(super) use menu_key_probe::keeps as keeps_menu;
+#[path = "smoke/closed_cells.rs"]
+mod closed_cells;
 #[path = "smoke/detection.rs"]
 mod detection_probe;
 #[path = "smoke/docs_pictures.rs"]
@@ -3690,6 +3696,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_UNDO_FILES_PROBE").is_some() {
         undo_files::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_CLOSED_CELLS_PROBE").is_some() {
+        closed_cells::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_MOVED_HISTORY_PROBE").is_some() {

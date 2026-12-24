@@ -6,12 +6,17 @@ const SETTING: &str = "files.restoreUndoStack";
 /// How much text the closed editors may hold.
 const MOST: usize = 20 * 1024 * 1024;
 
+/// An editor with its undo steps.
+pub(super) type Reused = (Entity<EditorState>, document::EolHistory);
+
 struct Kept {
     path: PathBuf,
     editor: Entity<EditorState>,
     text: SharedString,
     crlf: bool,
     eol_history: document::EolHistory,
+    /// It is a cell, and the path is only a name for it.
+    cell: bool,
 }
 
 impl Kept {
@@ -28,9 +33,32 @@ pub(super) struct Closed {
     reused: std::collections::BTreeSet<u64>,
 }
 
+/// How many files that were closed long ago make room for another one. A file
+/// that never fits is not kept.
+fn crowded(sizes: &[usize], new: usize) -> Option<usize> {
+    let room = MOST.checked_sub(new)?;
+    let mut size: usize = sizes.iter().sum();
+    let mut old = 0;
+    while size > room {
+        size -= sizes[old];
+        old += 1;
+    }
+    Some(old)
+}
+
 impl Workbench {
     /// Keep the editor of a closed file for later.
-    pub(super) fn keep_undo(&mut self, mut doc: Document, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn keep_undo(&mut self, doc: Document, w: &mut Window, cx: &mut Context<Self>) {
+        self.keep_steps(doc, false, w, cx);
+    }
+
+    fn keep_steps(
+        &mut self,
+        mut doc: Document,
+        cell: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(path) = doc.path else {
             return;
         };
@@ -40,6 +68,13 @@ impl Workbench {
             return;
         }
         let text = doc.saved.text.clone();
+        let closed = &mut self.kept_undo.files;
+        closed.retain(|kept| kept.path != path);
+        let sizes: Vec<_> = closed.iter().map(|kept| kept.text.len()).collect();
+        let Some(old) = crowded(&sizes, text.len()) else {
+            return;
+        };
+        closed.drain(..old);
         if doc.text != text {
             // The changes that were not saved can come back with an undo.
             let turned = doc.crlf != doc.saved.crlf;
@@ -47,21 +82,58 @@ impl Workbench {
             doc.editor
                 .update(cx, |state, cx| state.replace_all(text.clone(), w, cx));
         }
-        let closed = &mut self.kept_undo.files;
-        closed.retain(|kept| kept.path != path);
-        closed.push_back(Kept {
+        self.kept_undo.files.push_back(Kept {
             path,
             editor: doc.editor,
             text,
             crlf: doc.saved.crlf,
             eol_history: doc.eol_history,
+            cell,
         });
-        let mut size: usize = closed.iter().map(|kept| kept.text.len()).sum();
-        while size > MOST
-            && let Some(kept) = closed.pop_front()
-        {
-            size -= kept.text.len();
+    }
+
+    /// Keep the texts of the cells in a closed notebook, as they are in its
+    /// file.
+    pub(super) fn keep_cell_steps(
+        &mut self,
+        path: &Path,
+        cells: Vec<(PathBuf, Document, SharedString)>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.forget_cell_steps(path);
+        for (key, mut doc, text) in cells {
+            doc.path = Some(key);
+            doc.saved.text = text;
+            doc.saved.crlf = doc.crlf;
+            self.keep_steps(doc, true, w, cx);
         }
+    }
+
+    /// The editors of cells that are the same in the file as before.
+    pub(super) fn take_cell_steps(
+        &mut self,
+        path: &Path,
+        cells: impl Iterator<Item = (u64, PathBuf, String)>,
+        cx: &gpui::App,
+    ) -> std::collections::HashMap<u64, Reused> {
+        let mut found = std::collections::HashMap::new();
+        for (handle, key, text) in cells {
+            let files = &mut self.kept_undo.files;
+            let same = |kept: &Kept| kept.path == key && kept.has_text(&text, cx);
+            if let Some(kept) = files.iter().position(same).and_then(|at| files.remove(at)) {
+                let id = kept.editor.entity_id().as_u64();
+                self.kept_undo.reused.insert(id);
+                found.insert(handle, (kept.editor, kept.eol_history));
+            }
+        }
+        self.forget_cell_steps(path);
+        found
+    }
+
+    fn forget_cell_steps(&mut self, path: &Path) {
+        let is_cell = |kept: &Kept| kept.cell && kept.path.starts_with(path);
+        self.kept_undo.files.retain(|kept| !is_cell(kept));
     }
 
     /// Closed files with a step of a change in several files.
@@ -70,7 +142,7 @@ impl Workbench {
         id: u64,
     ) -> impl Iterator<Item = (&Path, &document::EolHistory)> {
         let files = self.kept_undo.files.iter();
-        let files = files.filter(move |kept| kept.eol_history.has_link(id));
+        let files = files.filter(move |kept| !kept.cell && kept.eol_history.has_link(id));
         files.map(|kept| (&*kept.path, &kept.eol_history))
     }
 
@@ -112,7 +184,7 @@ impl Workbench {
         path: &Path,
         saved: &document::FileContents,
         cx: &gpui::App,
-    ) -> Option<(Entity<EditorState>, document::EolHistory)> {
+    ) -> Option<Reused> {
         let same = self.keeps_undo_of(path, saved, cx);
         let closed = &mut self.kept_undo.files;
         let at = closed.iter().position(|kept| kept.path == path)?;
@@ -124,5 +196,22 @@ impl Workbench {
             .reused
             .insert(kept.editor.entity_id().as_u64());
         Some((kept.editor, kept.eol_history))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_that_were_closed_first_make_room() {
+        let part = MOST / 4;
+        assert_eq!(crowded(&[], MOST), Some(0));
+        assert_eq!(crowded(&[part, part, part], part), Some(0));
+        assert_eq!(crowded(&[part, part, part], part + 1), Some(1));
+        assert_eq!(crowded(&[1, part * 3, part], part), Some(2));
+        assert_eq!(crowded(&[part, 0], MOST), Some(1));
+        // The others stay if this one would not fit alone.
+        assert_eq!(crowded(&[part], MOST + 1), None);
     }
 }

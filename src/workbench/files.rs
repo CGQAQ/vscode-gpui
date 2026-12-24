@@ -1427,8 +1427,10 @@ impl Workbench {
                 self.send(json!({"type":"close","path":key}));
             }
         }
-        if let Tab::Doc(doc) = tab {
-            self.keep_undo(*doc, window, cx);
+        match tab {
+            Tab::Doc(doc) => self.keep_undo(*doc, window, cx),
+            Tab::Notebook(book) => self.keep_notebook(*book, window, cx),
+            _ => {}
         }
         self.groups.removed(ix)
     }

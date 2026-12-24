@@ -48,7 +48,7 @@ Some extensions bring their own editors, for example for images or tables. **Reo
 
 ## Undo after closing
 
-A file that you close and open again keeps its undo steps, as long as it did not change on disk. This works until you close the window. Set `files.restoreUndoStack` to `false` to forget them.
+A file that you close and open again keeps its undo steps, as long as it did not change on disk. So do the texts of the cells in a notebook, but not steps that add, move or delete cells. This works until you close the window. Set `files.restoreUndoStack` to `false` to forget them.
 
 ## Differences from VS Code
 

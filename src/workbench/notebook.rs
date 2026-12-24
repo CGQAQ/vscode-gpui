@@ -306,18 +306,22 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> arrange::Face {
-        let editor = cx.new(|cx| {
-            EditorState::new(window, cx)
-                .language(document::highlighter(language).to_owned())
-                .auto_close(false)
-                // The notebook has one find box for all cells.
-                .searchable(false)
-                .indent_guides(false)
-                .line_number(false)
-                .soft_wrap(markup)
-                // A cell is as tall as its text.
-                .scroll_beyond_last_line(Some(0))
-                .default_value(text)
+        let kept = home.kept.borrow_mut().remove(&handle);
+        let (editor, history) = kept.unwrap_or_else(|| {
+            let editor = cx.new(|cx| {
+                EditorState::new(window, cx)
+                    .language(document::highlighter(language).to_owned())
+                    .auto_close(false)
+                    // The notebook has one find box for all cells.
+                    .searchable(false)
+                    .indent_guides(false)
+                    .line_number(false)
+                    .soft_wrap(markup)
+                    // A cell is as tall as its text.
+                    .scroll_beyond_last_line(Some(0))
+                    .default_value(text)
+            });
+            (editor, Default::default())
         });
         let sent = editor.read(cx).value();
         let saved = document::FileContents {
@@ -327,6 +331,7 @@ impl Workbench {
         let title = home.title.clone();
         let mut doc = self.new_text(None, title, language, saved, editor.clone(), window, cx);
         doc.address = home.key(handle);
+        doc.eol_history = history;
         doc.mode = Some(language.to_owned());
         // Settings of the folder that the notebook is in count.
         let path = home.path.as_deref();
@@ -792,7 +797,15 @@ impl Workbench {
                 address: address.map(|address| *address),
                 budget: Default::default(),
                 ran: input.is_some(),
+                kept: Default::default(),
             };
+            if let Some(path) = path.as_deref().filter(|_| input.is_none()) {
+                let texts = cells.iter().enumerate().map(|(number, cell)| {
+                    let key = kept::place(path, number, cell.markup, &cell.language);
+                    (cell.handle, key, cell.text.replace("\r\n", "\n"))
+                });
+                *home.kept.borrow_mut() = self.take_cell_steps(path, texts, cx);
+            }
             let cells = cells
                 .into_iter()
                 .map(|data| self.make_cell(data, &home, window, cx))
