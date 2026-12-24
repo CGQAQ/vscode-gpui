@@ -47,6 +47,23 @@ impl Test {
     pub fn printed(&self, task: usize) -> bool {
         self.output.iter().any(|(of, _)| *of == task)
     }
+
+    /// The last message of the tasks that failed, with its place among the
+    /// failures. A test that has only output shows that.
+    fn last_error(&self) -> Option<(usize, Option<usize>)> {
+        let failed = |task: usize| matches!(self.state(task), State::Failed | State::Errored);
+        let known = |place: &Option<Place>| place.is_some() || self.at.is_some();
+        let messages = self.failures.iter().enumerate();
+        let last = messages
+            .filter(|(_, failure)| failed(failure.task) && known(&failure.location))
+            .max_by_key(|(ix, failure)| (failure.task, *ix));
+        last.map(|(ix, failure)| (failure.task, Some(ix)))
+            .or_else(|| {
+                let mut tasks = 0..self.states.len();
+                let task = tasks.find(|task| failed(*task) && self.printed(*task))?;
+                self.at.is_some().then_some((task, None))
+            })
+    }
 }
 
 pub(super) struct Run {
@@ -369,6 +386,29 @@ impl Runs {
             test: Some(test.to_owned()),
             message: Some(failures.len() - 1),
         })
+    }
+
+    /// Why a test failed, or the first test of a group that did, in the newest
+    /// run that says how it went.
+    fn first_error(&self, id: &str) -> Option<Subject> {
+        let below =
+            |test: &Test| (test.id.strip_prefix(id)).is_some_and(|rest| rest.starts_with('\0'));
+        let ran = |test: &Test| test.states.iter().any(|state| *state != State::Unset);
+        let run = self.iter().find(|run| {
+            let mut tests = run.tests.iter();
+            tests.any(|test| (test.id == id || below(test)) && ran(test))
+        })?;
+        let error = |test: &Test| {
+            let (task, message) = test.last_error()?;
+            Some(Subject {
+                run: run.id.clone(),
+                task,
+                test: Some(test.id.clone()),
+                message,
+            })
+        };
+        let own = run.test(id).and_then(error);
+        own.or_else(|| run.tests.iter().filter(|test| below(test)).find_map(error))
     }
 
     /// Everything the newest or shown run wrote, for checks.

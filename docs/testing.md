@@ -92,6 +92,21 @@ The line numbers of a covered file are green for code that ran and red for code 
 
 While coverage is open, Explorer shows the percentage of files and folders. **Test: Toggle Coverage in Explorer** hides it. **Test: Toggle Test Coverage Toolbar** adds a bar with all of these actions above covered files.
 
+## Tests in extensions
+
+Other extensions can work with the tests, for example to offer a button that runs one. A test has an ID, for example `["node", "math", "adds"]`: the controller, the groups and the test. Join the parts with the character `\u0000`.
+
+| Command | Effect |
+| --- | --- |
+| `vscode.runTestsById` | Run tests. The first argument is what to do: 2 runs, 4 debugs and 8 runs with coverage. The IDs follow |
+| `vscode.revealTest` | Show a test in its file. `{ "openToSide": true }` opens the file beside the active one, and `{ "preserveFocus": true }` leaves the keyboard where it is |
+| `vscode.revealTestInExplorer` | Select a test in Testing |
+| `vscode.peekTestError` | Show the last message of a test in the code. For a group, it is the one of the first test that failed. The answer is `false` if there is none |
+| `vscode.testing.getTestsInFile` | The IDs of the tests in a file, each as a list of its parts |
+| `vscode.testing.getControllersWithTests` | The controllers that have tests |
+| `vscode.pickTestProfile` | Let the user choose a profile |
+| `vscode.pickMultipleTestProfiles` | Let the user choose several profiles |
+
 ## Settings
 
 | Setting | Effect |

@@ -131,6 +131,20 @@ impl Workbench {
         true
     }
 
+    /// The same for a test or a group, in the way of an extension.
+    pub(in crate::workbench) fn peek_first_error(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(subject) = self.results.runs.first_error(id) else {
+            return false;
+        };
+        self.peek_result(subject, window, cx);
+        true
+    }
+
     pub(in crate::workbench) fn close_test_peek(
         &mut self,
         window: &mut Window,

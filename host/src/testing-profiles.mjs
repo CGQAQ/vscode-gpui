@@ -5,7 +5,7 @@ export const testingProfileCommands = [
   { id: 'testing.selectDefaultTestProfiles', title: 'Test: Select Default Profile' },
 ];
 
-const groups = new Map([[Group.Run, 'Run'], [Group.Debug, 'Debug'], [Group.Coverage, 'Coverage']]);
+export const groupNames = new Map([[Group.Run, 'Run'], [Group.Debug, 'Debug'], [Group.Coverage, 'Coverage']]);
 const key = 'workbench/testingPreferredProfiles2';
 const identity = profile => JSON.stringify([profile.controllerId, profile.profileId]);
 export const byDefault = (a, b) => Number(b.isDefault) - Number(a.isDefault) || a.label.localeCompare(b.label);
@@ -42,7 +42,7 @@ export function testingProfiles({ api, controllers, storage, dispatch, request, 
     const active = Object.fromEntries([...controllers.keys()].map(id => [id, []]));
     const available = new Set();
     let hasNonDefaultProfile = false;
-    for (const group of groups.keys()) {
+    for (const group of groupNames.keys()) {
       const choices = profiles.filter(p => p.group === group);
       if (choices.length) available.add(group);
       if (choices.length > 1) hasNonDefaultProfile = true;
@@ -71,7 +71,7 @@ export function testingProfiles({ api, controllers, storage, dispatch, request, 
   async function pick(configure, group) {
     const title = configure ? 'Configure Test Profiles' : 'Select Default Profile';
     if (!configure && group === undefined) {
-      const items = [...groups].filter(([g]) => all().some(p => p.group === g))
+      const items = [...groupNames].filter(([g]) => all().some(p => p.group === g))
         .map(([handle, label]) => ({ handle, label }));
       if (!items.length) return;
       if (items.length === 1) group = items[0].handle;
@@ -87,7 +87,7 @@ export function testingProfiles({ api, controllers, storage, dispatch, request, 
     if (!profiles.length) return;
     const selected = new Set(defaults(profiles));
     const items = profiles.map((p, handle) => ({
-      handle, label: p.label, description: controllers.get(p.controllerId).label + ' · ' + groups.get(p.group),
+      handle, label: p.label, description: controllers.get(p.controllerId).label + ' · ' + groupNames.get(p.group),
       picked: configure ? undefined : selected.has(p),
     }));
     const { ok, value } = await request({ type: 'pick', title, items, canPickMany: !configure });

@@ -63,6 +63,30 @@ impl Workbench {
         self.test_tree.selected = self.testing.items.get(row).map(|item| item.id.clone());
     }
 
+    /// Select a test for an extension. The groups around it are open already.
+    pub(super) fn reveal_test(
+        &mut self,
+        id: String,
+        open: bool,
+        focus: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if open {
+            let before = w.focused(cx);
+            self.show_side(Sidebar::Testing, w, cx);
+            if let Some(before) = before.filter(|_| !focus) {
+                w.focus(&before, cx);
+            }
+        }
+        self.test_tree.selected = Some(id);
+        if let Some(row) = self.selected_test() {
+            let scroll = &self.test_tree.scroll;
+            scroll.scroll_to_item(row, ScrollStrategy::Center);
+        }
+        cx.notify();
+    }
+
     pub(super) fn click_test(
         &mut self,
         row: usize,

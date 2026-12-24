@@ -955,6 +955,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = textmate_probe::launch(&root, &file);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TEST_COMMANDS_PROBE").is_some() {
+        let launch = test_commands_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TEST_RESULTS_PROBE").is_some() {
         let launch = test_results_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2318,6 +2322,8 @@ mod terminal_start_probe;
 pub(super) mod terminal_suggest_probe;
 #[path = "smoke/terminal_tools.rs"]
 mod terminal_tools_probe;
+#[path = "smoke/test_commands.rs"]
+mod test_commands_probe;
 #[path = "smoke/test_results.rs"]
 mod test_results_probe;
 #[path = "smoke/textmate.rs"]
@@ -3535,6 +3541,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COVERAGE_VIEW_PROBE").is_some() {
         coverage_view_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TEST_COMMANDS_PROBE").is_some() {
+        test_commands_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TEST_RESULTS_PROBE").is_some() {

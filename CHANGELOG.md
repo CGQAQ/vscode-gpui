@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.535.0
+
+**Extensions can work with single tests.** `vscode.runTestsById` runs, debugs or covers tests by their IDs, also those in groups that nobody has opened yet. `vscode.revealTest` shows a test in its file, if wanted beside the active editor. `vscode.revealTestInExplorer` selects it in **Testing**. `vscode.peekTestError` shows the last message of a test in the code, or that of the first failed test of a group.
+
+`vscode.testing.getTestsInFile` and `vscode.testing.getControllersWithTests` tell an extension which tests there are.
+
+`vscode.pickTestProfile` and `vscode.pickMultipleTestProfiles` ask you for a profile. The list has a group for each kind, and a gear for profiles that can be configured.
+
 ## 0.534.0
 
 **A bar that tells you when a window is restricted.** A folder that you don't trust has a bar below the title, with **Manage** to trust it and **Learn More**. Close it once and it stays away for this folder. **View: Focus Banner** goes there by keyboard. `security.workspace.trust.banner` shows it each time or never, and `security.workspace.trust.startupPrompt` decides how often Code GPUI asks whether you trust a folder.

@@ -4,6 +4,7 @@ import { resultFeed } from './testing-results.mjs';
 import { testFilter } from './testing-filter.mjs';
 import { continuousTesting } from './continuous-testing.mjs';
 import { testingProfiles, byDefault } from './testing-profiles.mjs';
+import { testCommands, targetsOf } from './test-commands.mjs';
 import { randomUUID } from 'node:crypto';
 import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cancellation.js';
@@ -18,7 +19,7 @@ import { TestResultState as State, TestDiffOpType as Op, TestItemExpandState as 
 const text = value => typeof value === 'string' ? value : value?.value ?? '';
 const under = (root, id) => root === id || TestId.isChild(root, id);
 
-export function createTesting({ ext, activate, send, dispatch, request, menus, storage }) {
+export function createTesting({ ext, activate, send, dispatch, request, menus, storage, execute, choose }) {
   const api = ext.ExtHostTesting;
   const controllers = new Map();
   const nodes = new Map();
@@ -40,6 +41,25 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
   const feed = resultFeed({ send, runnable: id => ({ run: !!defaultProfiles(id).length, debug: !!defaultProfiles(id, Group.Debug).length }) });
   const runProfiles = testingProfiles({ api, controllers, storage, dispatch, request, menus,
     changed() { continuous.reconcile(); editor.reconcile(); changed(); } });
+  const profilesOf = id => [...controllers.get(id)?.profiles.values() ?? []].sort(byDefault);
+  const own = testCommands({ api, nodes, execute, request, send, choose,
+    profiles: () => [...controllers].map(([controllerId, { label }]) => ({ controllerId, label, profiles: profilesOf(controllerId) })),
+    async runTests(tests, group) {
+      history.live();
+      const targets = targetsOf(tests, group, profilesOf);
+      if (targets.length) await run({ targets, group });
+      else report('No matching test profile found.');
+    },
+    async unfold(id) {
+      if (!nodes.has(id) || expanded.has(id)) return;
+      expanded.add(id);
+      await api.$expandTest(id, 0);
+    },
+    discover: open,
+    publish() {
+      clearTimeout(timer);
+      publish();
+    } });
 
   function defaultProfiles(id, group = Group.Run) {
     const profiles = controllers.get(TestId.root(id))?.profiles;
@@ -173,6 +193,16 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
     await Promise.all([...controllers.keys()].map(root => api.$expandTest(root, 0)));
   }
 
+  // A palette command can arrive during initial view activation. Share the
+  // same expansion so the handler sees discovered roots exactly once.
+  function open() {
+    return opening ??= discover().catch(error => {
+      opening = undefined;
+      opened = false;
+      throw error;
+    });
+  }
+
   const commands = new Map([
     ['testing.runAll', 'run'], ['testing.debugAll', 'debug'], ['testing.coverageAll', 'coverage'],
     ['testing.coverageFilterToTest', 'filterCoverage'], ['testing.coverageFilterToTestInEditor', 'filterCoverageEditor'],
@@ -184,6 +214,7 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
     ['testing.reRunFailedFromLastRun', 'failed'], ['testing.debugFailedFromLastRun', 'debugFailed'],
     ['testing.cancelRun', 'cancel'], ['testing.refreshTests', 'refresh'],
     ['testing.configureProfile', 'configureProfile'], ['testing.selectDefaultTestProfiles', 'defaultProfiles'],
+    ...[...own.keys()].map(id => [id, id]),
   ]);
   const groups = new Map([['run', Group.Run], ['debug', Group.Debug], ['coverage', Group.Coverage]]);
 
@@ -229,15 +260,10 @@ export function createTesting({ ext, activate, send, dispatch, request, menus, s
       }
       return;
     }
-    // A palette command can arrive during initial view activation. Share the
-    // same expansion so the handler sees discovered roots exactly once.
-    opening ??= discover().catch(error => {
-      opening = undefined;
-      opened = false;
-      throw error;
-    });
-    if (op === 'watch' || op === 'watchUsing') return continuous.choose(id, opening, op === 'watchUsing');
-    await opening;
+    if (own.has(op)) return own.get(op)(...args);
+    const discovery = open();
+    if (op === 'watch' || op === 'watchUsing') return continuous.choose(id, discovery, op === 'watchUsing');
+    await discovery;
     if (op === 'configureProfile' || op === 'defaultProfiles') {
       return runProfiles.pick(op === 'configureProfile', args?.[0]);
     }

@@ -331,7 +331,7 @@ const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve,
 
 const watchEditors = init.extensions.allExtensions.some(e => e.enabledApiProposals?.includes('textEditorDiffInformation'));
 const scm = createScm({ ext, activate, execute, send, dispatch, menus, docs, diff, multiDiff, request, watchEditors });
-const testing = createTesting({ ext, activate, send, dispatch, request, menus, storage });
+const testing = createTesting({ ext, activate, send, dispatch, request, menus, storage, execute, choose: ui.choose });
 const debug = createDebug({
   ext, init, configuration, docs, request, send, report, workspace: init.workspace, activate, dispatch, menus,
   resolveInputs: inputs.resolve, runDebugTask: tasks.runDebugTask,
@@ -350,7 +350,7 @@ const themes = createThemes({ extensions: init.extensions.allExtensions, ext, se
 const providerCommands = new Set([...docs.api.keys(), '_resolveNotebookContentProvider']);
 ExtHostApiCommands.register({
   registerApiCommand({ id, internalId }) {
-    if (providerCommands.has(internalId)) providerCommands.add(id);
+    if (providerCommands.has(internalId) || testing.commands.has(internalId)) providerCommands.add(id);
   },
   registerCommand() {},
 });

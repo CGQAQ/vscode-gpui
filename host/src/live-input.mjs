@@ -166,8 +166,8 @@ export function liveInputs({ ext, send }) {
       update({
         ...options, id, type: 'quickPick', visible: true, canSelectMany: many, sortByLabel: false,
         buttons: back ? [{ handle: -1 }] : [],
-        items: items.map(({ separator, label, description, detail, buttons }, handle) => separator ? { type: 'separator', label }
-          : { handle, label, description, detail, buttons: buttons?.map(icon) }),
+        items: items.map(({ separator, label, description, detail, alwaysShow, buttons }, handle) => separator ? { type: 'separator', label }
+          : { handle, label, description, detail, alwaysShow, buttons: buttons?.map(icon) }),
         selectedItems: items.flatMap((item, handle) => item.picked ? [handle] : []),
       });
     });

@@ -252,3 +252,52 @@ fn a_message_can_compare_two_values() {
     assert_eq!(viewer::compared(&subject), [old.clone(), new]);
     assert_ne!(viewer::compared(&message("a", "x", 1))[0], old);
 }
+
+#[test]
+fn an_extension_finds_the_error_of_a_test_or_the_first_of_its_group() {
+    let mut runs = Runs::default();
+    let at = json!({"uri": "file:///a.js", "path": "/a.js",
+        "start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 4}});
+    let test = |id: &str, state: &str, messages: Value| {
+        let mut test = test(id, state, messages);
+        test["at"] = at.clone();
+        test
+    };
+    let run = |id: &str, order: u64, tests: Value| {
+        patch(json!({"id": id, "order": order, "running": false, "tests": tests}))
+    };
+    let printed = json!([{"task": 0, "from": 0, "to": 4}]);
+    let old = json!([
+        test("c\0math", "unset", json!([])),
+        test("c\0math\0adds", "passed", json!([error("only a note")])),
+        test(
+            "c\0math\0divides",
+            "failed",
+            json!([error("bad"), error("worse")])
+        ),
+        test("c\0math\0rounds", "errored", printed),
+        test("c\0maths", "failed", json!([error("another group")])),
+    ]);
+    runs.apply(vec![run("a", 1, old)], &[]);
+    assert_eq!(
+        runs.first_error("c\0math"),
+        Some(message("a", "c\0math\0divides", 1))
+    );
+    assert_eq!(runs.first_error("c\0math\0adds"), None);
+    // Without a message there is still what it wrote.
+    let mut output = message("a", "c\0math\0rounds", 0);
+    output.message = None;
+    assert_eq!(runs.first_error("c\0math\0rounds"), Some(output));
+    assert_eq!(runs.first_error("c\0text"), None);
+
+    // The newest run that says how it went decides, not one where it waits.
+    let waits = json!([test("c\0math\0divides", "unset", json!([]))]);
+    runs.apply(vec![run("b", 2, waits)], &[]);
+    assert_eq!(
+        runs.first_error("c\0math\0divides").unwrap().run,
+        "a".to_owned()
+    );
+    let passes = json!([test("c\0math\0divides", "passed", json!([]))]);
+    runs.apply(vec![run("c", 3, passes)], &[]);
+    assert_eq!(runs.first_error("c\0math\0divides"), None);
+}

@@ -1725,6 +1725,17 @@ pub enum Event {
         in_editor: bool,
     },
     TestCoverageDetails(testing::CoverageDetails),
+    /// Whether there is something to show decides the answer.
+    PeekTestError {
+        request_id: u64,
+        test: String,
+    },
+    RevealTest {
+        id: String,
+        /// Open the Testing view for it.
+        open: bool,
+        focus: bool,
+    },
     Debug {
         update: debug::Update,
     },

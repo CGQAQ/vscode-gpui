@@ -675,6 +675,11 @@ impl Workbench {
             Event::TestCoverage { files, tests } => self.coverage_files(files, tests, cx),
             Event::TestCoverageFilter { in_editor } => self.pick_coverage_test(in_editor, window, cx),
             Event::TestCoverageDetails(details) => self.coverage_details(details, cx),
+            Event::PeekTestError { request_id, test } => {
+                let found = self.peek_first_error(&test, window, cx);
+                self.reply(request_id, true, json!(found));
+            }
+            Event::RevealTest { id, open, focus } => self.reveal_test(id, open, focus, window, cx),
             Event::Debug { update } => self.handle_debug(update, window, cx),
             Event::Tree { mut tree, show, preserve, reveal } => {
                 let id = tree.id.clone();
