@@ -10,6 +10,7 @@ pub(in crate::workbench) enum Kind {
     Disassembly,
     Memory,
     Report,
+    Welcome,
 }
 
 impl Kind {
@@ -20,6 +21,7 @@ impl Kind {
             Self::Disassembly => "Disassembly",
             Self::Memory => "Memory",
             Self::Report => "Issue Reporter",
+            Self::Welcome => "Welcome",
         }
     }
 
@@ -31,6 +33,8 @@ impl Kind {
             LazyLock::new(|| icons::codicon('\u{ead8}').unwrap_or_default());
         static BYTES: LazyLock<Vec<u8>> =
             LazyLock::new(|| icons::codicon('\u{eae8}').unwrap_or_default());
+        static WELCOME: LazyLock<Vec<u8>> =
+            LazyLock::new(|| icons::codicon('\u{ebd5}').unwrap_or_default());
         static REPORT: LazyLock<Vec<u8>> =
             LazyLock::new(|| icons::codicon('\u{eb42}').unwrap_or_default());
         match self {
@@ -39,6 +43,7 @@ impl Kind {
             Self::Disassembly => ("debug", &CODE),
             Self::Memory => ("file-binary", &BYTES),
             Self::Report => ("report", &REPORT),
+            Self::Welcome => ("compass", &WELCOME),
         }
     }
 
@@ -49,6 +54,7 @@ impl Kind {
             Self::Disassembly => debug::disassembly::OPEN,
             Self::Memory => debug::memory::VIEW,
             Self::Report => report::OPEN,
+            Self::Welcome => walkthroughs::OPEN,
         }
     }
 }
@@ -59,6 +65,14 @@ pub(in crate::workbench) struct Tool {
     pub scroll: UniformListScrollHandle,
     /// The key of the row, so that it stays when the order changes.
     pub selected: String,
+    /// What the page is about now, if the kind alone doesn't tell.
+    pub about: Option<String>,
+}
+
+impl Tool {
+    pub fn title(&self) -> &str {
+        self.about.as_deref().unwrap_or(self.kind.title())
+    }
 }
 
 /// Where the selection goes from `at` in `count` rows.
@@ -81,22 +95,28 @@ fn step(key: &str, at: Option<usize>, count: usize) -> Option<usize> {
 }
 
 impl Workbench {
+    /// Where the tab of a tool is. A new one has no place yet.
+    pub(in crate::workbench) fn tool_tab(&mut self, kind: Kind, cx: &mut Context<Self>) -> usize {
+        let found = |tab: &Tab| matches!(tab, Tab::Tool(page) if page.kind == kind);
+        self.tabs.iter().position(found).unwrap_or_else(|| {
+            self.tabs.push(Tab::Tool(Box::new(Tool {
+                kind,
+                focus: cx.focus_handle().tab_stop(true),
+                scroll: UniformListScrollHandle::new(),
+                selected: String::new(),
+                about: None,
+            })));
+            self.tabs.len() - 1
+        })
+    }
+
     pub(in crate::workbench) fn show_tool(
         &mut self,
         kind: Kind,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let found = |tab: &Tab| matches!(tab, Tab::Tool(page) if page.kind == kind);
-        let ix = self.tabs.iter().position(found).unwrap_or_else(|| {
-            self.tabs.push(Tab::Tool(Box::new(Tool {
-                kind,
-                focus: cx.focus_handle().tab_stop(true),
-                scroll: UniformListScrollHandle::new(),
-                selected: String::new(),
-            })));
-            self.tabs.len() - 1
-        });
+        let ix = self.tool_tab(kind, cx);
         self.activate(ix, w, cx);
         self.focus_tool(w, cx);
         cx.notify();
@@ -115,7 +135,7 @@ impl Workbench {
         true
     }
 
-    pub(super) fn tool_shown(&self, kind: Kind) -> bool {
+    pub(in crate::workbench) fn tool_shown(&self, kind: Kind) -> bool {
         let mut tabs = self.tabs.iter().enumerate();
         tabs.any(|(ix, tab)| {
             matches!(tab, Tab::Tool(page) if page.kind == kind) && self.groups.visible(ix)
@@ -136,6 +156,7 @@ impl Workbench {
                 rows.map(|row| row.id.to_string()).collect()
             }
             Kind::Report => vec![],
+            Kind::Welcome => self.guide_steps(),
             Kind::Running => {
                 let list = &self.developer.running.list;
                 list.iter().map(|ext| ext.id.clone()).collect()
@@ -187,7 +208,7 @@ impl Workbench {
             Kind::Processes => self.process_menu(row, position, w, cx),
             Kind::Disassembly => self.instruction_menu(position, w, cx),
             Kind::Memory => {}
-            Kind::Report => {}
+            Kind::Report | Kind::Welcome => {}
         }
     }
 
@@ -204,7 +225,9 @@ impl Workbench {
         let Some(Tab::Tool(page)) = self.tabs.get(self.active) else {
             return false;
         };
-        if !page.focus.is_focused(w) {
+        // The arrows go through a walkthrough from each of its links too.
+        let inside = page.kind == Kind::Welcome && page.focus.contains_focused(w, cx);
+        if !inside && !page.focus.is_focused(w) {
             return false;
         }
         let (kind, selected) = (page.kind, page.selected.clone());
@@ -217,7 +240,10 @@ impl Workbench {
         if !key.modifiers.modified()
             && let Some(next) = step(name, at, rows.len())
         {
-            self.select_tool_row(kind, &rows[next], w, cx);
+            match kind {
+                Kind::Welcome => self.select_guide_step(&rows[next], w, cx),
+                _ => self.select_tool_row(kind, &rows[next], w, cx),
+            }
             return true;
         }
         if at.is_none() {
@@ -252,7 +278,7 @@ impl Workbench {
             }
             Kind::Processes => self.process_key(row, key, w, cx),
             Kind::Disassembly | Kind::Memory => false,
-            Kind::Report => false,
+            Kind::Report | Kind::Welcome => false,
         }
     }
 }

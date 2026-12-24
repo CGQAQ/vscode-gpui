@@ -206,6 +206,7 @@ mod view_locations;
 mod view_states;
 mod virtual_editor;
 mod wait;
+pub(crate) mod walkthroughs;
 pub(crate) mod webviews;
 pub(crate) mod windows;
 mod word_wrap;
@@ -4661,6 +4662,19 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Developer: Open Process Explorer",
         "",
     ),
+    (walkthroughs::OPEN, "Help: Welcome", ""),
+    (walkthroughs::LIST, "Welcome: Open Walkthrough…", ""),
+    (walkthroughs::BACK, "Welcome: Go Back", "escape"),
+    (
+        walkthroughs::ACCESS,
+        "Help: Get Started with Accessibility Features",
+        "",
+    ),
+    (
+        walkthroughs::RESET,
+        "Developer: Reset Welcome Page Walkthrough Progress",
+        "",
+    ),
     (developer::report::OPEN, "Help: Report Issue…", ""),
     (
         developer::report::SLOW,
@@ -6044,7 +6058,7 @@ impl Tab {
             Self::Settings(_) => say("Settings"),
             Self::Shortcuts(_) => say("Keyboard Shortcuts"),
             Self::Profiles(_) => say("Profiles"),
-            Self::Tool(page) => page.kind.title(),
+            Self::Tool(page) => page.title(),
             Self::Search(page) => &page.title,
             Self::Web(view) => &view.title,
             Self::Terminal(page) => &page.title,
@@ -6125,6 +6139,7 @@ pub struct Workbench {
     media: media::State,
     modal: modal::Modal,
     halves: Vec<halves::Half>,
+    guides: walkthroughs::Guides,
     editor_types: Vec<host::EditorType>,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
@@ -6414,6 +6429,7 @@ impl Workbench {
             media: Default::default(),
             modal: modal::Modal::new(cx),
             halves: vec![],
+            guides: Default::default(),
             editor_types: vec![],
             navigation: Default::default(),
             tab_focus: Default::default(),
@@ -6800,6 +6816,7 @@ impl Workbench {
             return;
         }
         self.signal_command(cmd.0, cx);
+        self.guide_event(&format!("onCommand:{}", cmd.0), cx);
         match cmd.0 {
             id if saving::conflict::handles(id) => self.settle_conflict(id, None, window, cx),
             id if browsers::handles(id) => self.browser_command(id, window, cx),
@@ -6963,6 +6980,7 @@ impl Workbench {
             id if closing::handles(id) => self.close_editors(id, None, window, cx),
             id if modal::handles(id) => self.modal_command(id, window, cx),
             id if halves::handles(id) => self.halves_command(id, window, cx),
+            id if walkthroughs::handles(id) => self.guides_command(id, window, cx),
             id if group_merge::handles(id) => self.group_merge_command(id, window, cx),
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, &Value::Null, window, cx);

@@ -15,12 +15,13 @@ test('extensions read how a window starts and looks', async t => {
     const settings = v.workspace.getConfiguration('workbench');
     const names = ['panel.opensMaximized', 'panel.showLabels', 'secondarySideBar.showLabels',
       'notifications.position', 'notifications.showInTitleBar', 'startupEditor', 'tips.enabled', 'reduceMotion',
+      'welcomePage.walkthroughs.openOnInstall',
       'namedLayouts.enabled'];
     await v.window.showInformationMessage(JSON.stringify(names.map(name => settings.inspect(name).defaultValue)));
   }).toString());
   const h = await launch(t, p, p.dir);
   assert.deepEqual(await h.message(),
-    ['preserve', true, true, 'bottom-right', true, 'welcomePage', true, 'auto', false]);
+    ['preserve', true, true, 'bottom-right', true, 'welcomePage', true, 'auto', true, false]);
   await h.stop();
 });
 

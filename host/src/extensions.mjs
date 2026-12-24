@@ -22,6 +22,7 @@ import { withoutDebugger } from './script-debugger.mjs';
 import { collectSettings } from './setting-contributions.mjs';
 import { createStorage } from './extension-storage.mjs';
 import { welcomeContents } from './views-welcome.mjs';
+import { walkthroughs } from './walkthroughs.mjs';
 import { hasWorkspace, workspaceLayout } from './workspace.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -219,7 +220,9 @@ async function loadExtension(root, language, packs) {
     isBuiltin: false, isUserBuiltin: false, isUnderDevelopment: false, targetPlatform: 'undefined',
   };
   const welcome = welcomeContents(many(contributes.viewsWelcome), label, manifest.enabledApiProposals);
-  return { description, label, views, containers, welcome, viewActions, customEditors, events: [...events],
+  const guides = walkthroughs(contributes.walkthroughs, { id, root, icon: manifest.icon, source: label(manifest.displayName) || name, label });
+  for (const guide of guides) events.add('onWalkthrough:' + guide.id.slice(id.length + 1));
+  return { description, label, views, containers, welcome, guides, viewActions, customEditors, events: [...events],
     info: { id, name: label(manifest.displayName) || name, version, description: label(manifest.description) || '',
       categories: texts(manifest.categories), commands,
       dependencies: texts(manifest.extensionDependencies), pack: texts(manifest.extensionPack),
@@ -513,6 +516,7 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.notifications.showInTitleBar'] = true;
   defaults['workbench.startupEditor'] = 'welcomePage';
   defaults['workbench.tips.enabled'] = true;
+  defaults['workbench.welcomePage.walkthroughs.openOnInstall'] = true;
   defaults['workbench.browser.openLocalhostLinks'] = false;
   defaults['workbench.browser.showInTitleBar'] = 'whenOpen';
   defaults['workbench.browser.searchEngine'] = 'bing';
@@ -966,7 +970,7 @@ export async function setup(workspace, roots, report) {
     customEditors: extensions.flatMap(entry => entry.customEditors.map(editor => (
       { ...editor, from: entry.description.isBuiltin ? undefined : entry.info.name }))),
     views, containers: [...containers.values()].map(({ id, title, art, location }) => ({ id, title, art, location })),
-    welcome: extensions.flatMap(entry => entry.welcome),
+    welcome: extensions.flatMap(entry => entry.welcome), guides: extensions.flatMap(entry => entry.guides),
     viewActions, icons,
     languages, modes,
     schemaSources: { extensions: extensions.map(({ description, label }) => ({ description, label })), defaults, languages, home: dataDir },

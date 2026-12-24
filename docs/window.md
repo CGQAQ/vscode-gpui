@@ -367,14 +367,14 @@ A window opens the editors you had last time. `workbench.startupEditor` decides 
 
 | Value | Result |
 | --- | --- |
-| `welcomePage` | The start page. This is the default. |
+| `welcomePage` | The [start page](welcome.md). This is the default. |
 | `readme` | The README of each folder, as text. The start page if there is none. |
 | `newUntitledFile` | A new file, but only in a window without a folder. |
 | `welcomePageInEmptyWorkbench` | The start page, but only in a window without a folder. |
 | `terminal` | A terminal in the editor area. |
 | `none` | Nothing. |
 
-While no editor is open, the editor area also lists some keyboard shortcuts. Set `workbench.tips.enabled` to `false` to hide them.
+While no editor is open, the editor area also lists some keyboard shortcuts. Set `workbench.tips.enabled` to `false` to hide them. **Help: Welcome** shows the start page at any time.
 
 ## Get help
 

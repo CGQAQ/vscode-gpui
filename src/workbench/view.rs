@@ -89,6 +89,7 @@ mod tree_drag;
 mod tree_row;
 mod unopened_view;
 pub(super) mod viewport;
+mod walkthroughs_view;
 mod webview_find;
 mod window_tabs;
 #[cfg(feature = "smoke")]
@@ -1411,7 +1412,7 @@ impl Workbench {
         let shown = (self.groups.selected(group)).filter(|ix| !self.passing(*ix));
         let Some(tab) = shown.and_then(|ix| self.tabs.get(ix)) else {
             if !self.groups.split() {
-                return area.child(self.welcome(cx));
+                return area.child(self.welcome(false, width, cx));
             }
             // A sparse extension placement reserves real, empty editor
             // groups. Give each one its own drop target and controls.
@@ -1494,7 +1495,7 @@ impl Workbench {
             Tab::Settings(page) => area.child(self.preferences_view(page, width, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
             Tab::Profiles(page) => area.child(self.profiles_view(page, width, cx)),
-            Tab::Tool(page) => area.child(self.tool_view(page, cx)),
+            Tab::Tool(page) => area.child(self.tool_view(page, width, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
             Tab::Image(_) if self.is_large_video(tab) => area,
@@ -1715,9 +1716,13 @@ impl Workbench {
         }
     }
 
-    fn welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The start page. Its tab always has all of it.
+    fn welcome(&self, tab: bool, width: f32, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let shown = self.start_page();
+        let shown = match tab {
+            true => startup::Start::FULL,
+            false => self.start_page(),
+        };
         let mut start = col()
             .gap(px(5.))
             .w(px(260.))
@@ -1854,6 +1859,22 @@ impl Workbench {
                     .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx))),
             );
         }
+        let guides = shown.page.then(|| self.guide_list(cx)).flatten();
+        let others = col()
+            .min_w_0()
+            .children(guides)
+            .when(shown.tips, |s| s.child(shortcuts));
+        let columns = match width < 640. {
+            true => col()
+                .gap(px(34.))
+                .when(shown.page, |s| s.child(start))
+                .child(others.w_full()),
+            false => row()
+                .items_start()
+                .gap(px(34.))
+                .when(shown.page, |s| s.child(start))
+                .child(others.flex_1()),
+        };
         let back = theme::line(cx, "welcomePage.background");
         let page = col()
             .id("welcome")
@@ -1867,6 +1888,7 @@ impl Workbench {
                 .items_center()
                 .justify_center()
                 .px(px(24.))
+                .when(tab, |s| s.pt(px(24.)))
                 .child(
                     col()
                         .w_full()
@@ -1889,13 +1911,8 @@ impl Workbench {
                                     .child(self.workspace.project.name()),
                             )
                         })
-                        .child(
-                            row()
-                                .items_start()
-                                .gap(px(34.))
-                                .when(shown.page, |s| s.child(start))
-                                .when(shown.tips, |s| s.child(shortcuts)),
-                        ),
+                        .child(columns)
+                        .when(shown.page, |s| s.child(self.startup_box(cx))),
                 ),
         )
     }
@@ -2785,6 +2802,9 @@ impl Render for Workbench {
                 }
                 if self.reader_optimized() {
                     context.add(crate::workbench::reading::CONTEXT);
+                }
+                if self.on_welcome_page() && self.picker.is_none() {
+                    context.add("WelcomePage");
                 }
                 context
             })

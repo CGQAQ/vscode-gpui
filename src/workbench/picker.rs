@@ -16,6 +16,7 @@ pub(super) enum Picker {
     ExtensionProfiles(Vec<String>),
     /// IDs and names of installed extensions, to choose another version.
     Installed(Vec<(String, String)>),
+    Walkthroughs,
     /// Folders whose recommended extensions a command changes.
     Places(Box<gallery::recommend::Places>),
     NewExtensionProfile(bool),
@@ -199,6 +200,7 @@ impl Picker {
             Self::Rollback(menu) => &menu.prompt,
             Self::Approvals(all) => all.prompt(),
             Self::Installed(_) => "Select Extension",
+            Self::Walkthroughs => "Select a Walkthrough to Open",
             Self::Places(places) => places.prompt(),
             Self::ExtensionProfiles(_) => "Select an extension profile for this workspace",
             Self::NewExtensionProfile(_) => "Enter a new extension profile name",
@@ -492,6 +494,11 @@ impl Workbench {
             Picker::Installed(items) => {
                 for (index, (id, name)) in items.iter().enumerate() {
                     add(index, name, id);
+                }
+            }
+            Picker::Walkthroughs => {
+                for (index, guide) in self.guides.all().enumerate() {
+                    add(index, &guide.title, &guide.about());
                 }
             }
             Picker::Places(places) => {
@@ -975,6 +982,12 @@ impl Workbench {
             Picker::Installed(items) => {
                 if let Some((id, _)) = item.and_then(|index| items.get(index)) {
                     self.versions_of(id, window, cx);
+                }
+            }
+            Picker::Walkthroughs => {
+                let guide = item.and_then(|index| self.guides.all().nth(index));
+                if let Some(id) = guide.map(|guide| guide.id.clone()) {
+                    self.show_guide(&id, window, cx);
                 }
             }
             Picker::ExtensionProfiles(names) => {

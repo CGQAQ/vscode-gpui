@@ -61,7 +61,7 @@ const toggles = new Set([
   'window.doubleClickIconToClose', 'window.autoDetectColorScheme', 'window.autoDetectHighContrast',
   'workbench.layoutControl.enabled', 'workbench.navigationControl.enabled', 'workbench.view.alwaysShowHeaderActions',
   'workbench.statusBar.visible', 'workbench.activityBar.compact', 'workbench.activityBar.autoHide',
-  'workbench.panel.showLabels', 'workbench.secondarySideBar.showLabels', 'workbench.secondarySideBar.forceMaximized', 'workbench.tips.enabled',
+  'workbench.panel.showLabels', 'workbench.secondarySideBar.showLabels', 'workbench.secondarySideBar.forceMaximized', 'workbench.tips.enabled', 'workbench.welcomePage.walkthroughs.openOnInstall',
   'workbench.browser.openLocalhostLinks', 'workbench.browser.autoReloadOnFileChange', 'workbench.trustedDomains.promptInTrustedWorkspace',
   'workbench.namedLayouts.enabled', 'workbench.tree.enableStickyScroll', 'workbench.list.horizontalScrolling',
   'workbench.notifications.showInTitleBar',

@@ -72,7 +72,7 @@ function setting(configuration, key, language, folder) {
   }
 }
 
-export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged }) {
+export function createMenus({ contributedCommands, init, configuration, send, activeDocument, activeNotebook, activePanel, activeDiff = () => undefined, views, containers, welcome = [], viewActions, scmChanged, treeChanged, timelineChanged, toolsChanged, commentsChanged, guidesChanged }) {
   const custom = new Map();
   let taskContext, workbenchContext;
   let terminalProcessSupported = false;
@@ -293,6 +293,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     treeChanged?.();
     timelineChanged?.();
     commentsChanged?.();
+    guidesChanged?.();
     const serialized = JSON.stringify([secondary, primary, panel]);
     if (publishedViews !== serialized) {
       publishedViews = serialized;

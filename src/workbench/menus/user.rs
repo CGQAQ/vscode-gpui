@@ -361,6 +361,7 @@ impl Keys {
                 .chain(wb.browser_facts())
                 .chain(wb.page_finder_facts(window, cx))
                 .chain(wb.halves_context())
+                .chain(wb.guides_context())
                 .collect(),
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),

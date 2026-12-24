@@ -370,6 +370,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = inner_views_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WALKTHROUGHS_PROBE").is_some() {
+        let launch = walkthroughs_probe::launch();
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_VIEWS_WELCOME_PROBE").is_some() {
         let launch = views_welcome_probe::launch();
         return open_probe(project, root, file, launch, cx);
@@ -2269,6 +2273,8 @@ mod view_containers_probe;
 mod view_keys_probe;
 #[path = "smoke/views_welcome.rs"]
 mod views_welcome_probe;
+#[path = "smoke/walkthroughs.rs"]
+mod walkthroughs_probe;
 #[path = "smoke/whitespace.rs"]
 mod whitespace_probe;
 #[path = "smoke/window_colors.rs"]
@@ -2890,6 +2896,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_INNER_VIEWS_PROBE").is_some() {
         inner_views_probe::exercise(handle, &view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WALKTHROUGHS_PROBE").is_some() {
+        walkthroughs_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_VIEWS_WELCOME_PROBE").is_some() {

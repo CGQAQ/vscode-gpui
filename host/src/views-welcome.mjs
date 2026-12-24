@@ -10,11 +10,11 @@ const views = new Map([
 ]);
 
 /** One entry per line. A line that is nothing but a link becomes a button. */
-export function welcomeLines(contents) {
+export function welcomeLines(contents, plain = text => [{ parts: statusParts(text) }]) {
   return contents.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
     const { nodes } = parseLinkedText(line);
     const button = nodes.length === 1 && typeof nodes[0] !== 'string';
-    return { button, nodes: nodes.map(node => typeof node === 'string' ? { parts: statusParts(node) }
+    return { button, nodes: nodes.flatMap(node => typeof node === 'string' ? plain(node)
       : { parts: button ? statusParts(node.label) : [{ text: node.label }], href: node.href, title: node.title }) };
   });
 }

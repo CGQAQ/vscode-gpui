@@ -1,0 +1,69 @@
+{
+  "name": "walkthroughs",
+  "publisher": "fixture",
+  "displayName": "Tour Guide",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      { "command": "tour.hello", "title": "Tour: Say Hello" },
+      { "command": "tour.ready", "title": "Tour: Get Ready" },
+      { "command": "tour.open", "title": "Tour: Open" }
+    ],
+    "views": { "explorer": [{ "id": "tour.places", "name": "Places", "visibility": "collapsed" }] },
+    "configuration": { "title": "Tour", "properties": { "tour.speed": { "type": "string", "default": "slow" } } },
+    "walkthroughs": [
+      {
+        "id": "start",
+        "title": "%title%",
+        "description": "A **short** tour with ``code`` and __more__.",
+        "featuredFor": ["*.tour"],
+        "steps": [
+          {
+            "id": "hello",
+            "title": "Say hello",
+            "description": "This greets you.\n[$(megaphone) Say Hello](command:tour.hello?%5B%22you%22%5D)\nOr read [the guide](https://example.com/tour).",
+            "media": { "svg": "media/hello.svg", "altText": "A greeting" }
+          },
+          {
+            "id": "ready",
+            "title": "Get ready",
+            "description": "[Get Ready](command:tour.ready)",
+            "media": { "markdown": "media/ready.md" },
+            "completionEvents": ["onContext:tour.isReady"]
+          },
+          {
+            "id": "speed",
+            "title": "Choose a speed",
+            "description": "[Open Settings](command:workbench.action.openSettings?%22tour.speed%22)",
+            "media": { "image": { "dark": "media/dark.png", "light": "media/light.png", "hc": "media/dark.png" }, "altText": "A picture" },
+            "completionEvents": ["onSettingChanged:tour.speed", "onCommand:toSide:tour.hello", "unknown:x"]
+          },
+          {
+            "id": "outside",
+            "title": "Look elsewhere",
+            "description": "Nothing to press here.",
+            "media": { "image": "../secret.png", "altText": "Not there" }
+          },
+          {
+            "id": "later",
+            "title": "Only when ready",
+            "description": "You are ready.",
+            "media": { "video": { "dark": "media/none.mp4", "light": "media/none.mp4" }, "altText": "A film" },
+            "completionEvents": ["onView:tour.places"],
+            "when": "tour.isReady"
+          }
+        ]
+      },
+      {
+        "id": "hidden",
+        "title": "Not here",
+        "description": "",
+        "when": "tour.never",
+        "steps": [{ "id": "one", "title": "One", "description": "", "media": { "markdown": "media/ready.md" } }]
+      },
+      { "id": "broken", "title": "No steps" }
+    ]
+  }
+}

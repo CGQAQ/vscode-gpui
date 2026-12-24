@@ -550,7 +550,13 @@ fn terminal() -> Menu {
 
 fn help(mac: bool) -> Menu {
     let mut items = vec![
+        item("Welcome", walkthroughs::OPEN),
         item("Show All Commands", "commands"),
+        item("Open Walkthrough…", walkthroughs::LIST),
+        item(
+            "Get Started with Accessibility Features",
+            walkthroughs::ACCESS,
+        ),
         item("Documentation", help::GUIDE),
         line(),
         item("Keyboard Shortcuts Reference", help::KEYS),

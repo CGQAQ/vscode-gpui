@@ -229,6 +229,7 @@ impl Workbench {
             || matches!(id, modal::NEXT | modal::PREVIOUS)
             || (modal::handles(id) && !self.offers_modal(id))
             || (halves::handles(id) && !self.offers_halves(id))
+            || (id == walkthroughs::BACK && !self.on_welcome_page())
             || (id == inline::snooze::RESUME && !self.snoozes_inline())
             || !self.debug.offers(id)
             || (repl::handles(id) && !self.console_offers(id))

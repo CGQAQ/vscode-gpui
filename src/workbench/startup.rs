@@ -13,6 +13,11 @@ pub(super) struct Start {
 }
 
 impl Start {
+    pub const FULL: Self = Self {
+        page: true,
+        tips: true,
+    };
+
     fn new(editor: Option<&str>, tips: bool, folder: bool) -> Self {
         let page = match editor {
             Some("none" | "newUntitledFile" | "terminal") => false,
@@ -39,6 +44,23 @@ fn readme(folder: &Path) -> Option<PathBuf> {
 }
 
 impl Workbench {
+    /// Whether new windows start with the start page.
+    pub(super) fn starts_with_page(&self) -> bool {
+        let editor = self.settings.get(EDITOR, "");
+        !matches!(
+            editor.as_str(),
+            Some("none" | "readme" | "newUntitledFile" | "terminal")
+        )
+    }
+
+    pub(super) fn toggle_start_page(&mut self, cx: &mut Context<Self>) {
+        let editor = match self.starts_with_page() {
+            true => "none",
+            false => "welcomePage",
+        };
+        self.set_preference(false, EDITOR, json!(editor), cx);
+    }
+
     pub(super) fn start_page(&self) -> Start {
         Start::new(
             self.settings.get(EDITOR, "").as_str(),
@@ -49,6 +71,7 @@ impl Workbench {
 
     /// Call this once for a new window, after its last session is back.
     pub(super) fn open_startup_editor(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        self.resume_guide(w, cx);
         if !self.tabs.is_empty() {
             return;
         }

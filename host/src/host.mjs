@@ -95,6 +95,7 @@ import { createDebug } from './debug/index.mjs';
 import { outputCommands } from './output.mjs';
 import { createUI } from './ui.mjs';
 import { openWelcomeLink } from './views-welcome.mjs';
+import { createWalkthroughs } from './walkthroughs.mjs';
 import { windowCommands } from './window-commands.mjs';
 import { locationCommands, showLocations } from './locations.mjs';
 import { sharedWorkspace } from './workspace.mjs';
@@ -150,7 +151,7 @@ function request(message, token) {
 const [workspaceArg, ...roots] = process.argv.slice(2);
 if (!workspaceArg) throw new Error('Expected a workspace path followed by extension roots');
 const workspace = resolve(workspaceArg);
-const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, viewActions, icons, customEditors, init, configuration, languages, modes, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
+const { info, inactive, builtins, builtinCommands, preferences, settingDefaults, schemaSources, views, containers, welcome, guides, viewActions, icons, customEditors, init, configuration, languages, modes, storage, settings, profileStorage, dataDir } = await setup(workspace, roots, report);
 
 const toMain = new Emitter();
 const toHost = new Emitter();
@@ -249,6 +250,10 @@ const mcp = createMcp({
 builtinCommands.push(...mcp.commands);
 builtinCommands.push(...testingProfileCommands);
 const contributedCommands = builtinCommands.concat(info.flatMap(extension => extension.commands));
+const walkthroughs = createWalkthroughs({
+  entries: guides, enabled: when => menus.taskEnabled(when), folders: init.workspace?.folders ?? [], send, activate,
+  exists: (...args) => search.methods.$checkExists(...args),
+});
 const menus = createMenus({
   activeNotebook: notebooks.activeContext, activePanel() {
     const panel = ui.panels.activeEditor();
@@ -257,7 +262,7 @@ const menus = createMenus({
   contributedCommands, init, configuration, send, activeDocument: docs.activeDocument, activeDiff: diff.active, views, containers, welcome, viewActions,
   scmChanged: () => scm.refreshMenus(), treeChanged: () => trees.refreshMenus(),
   timelineChanged: () => timeline.refreshMenus(), toolsChanged: languageModelTools.refresh,
-  commentsChanged: () => reviews.refresh(),
+  commentsChanged: () => reviews.refresh(), guidesChanged: () => walkthroughs.refresh(),
 });
 const schemas = createSchemas({
   ...schemaSources, menuKeys: menus.contextKeys, commandIds: () => services.MainThreadCommands.$getCommands(),
@@ -496,6 +501,7 @@ async function showContributedView({ viewId, extensionId, tree }) {
 }
 
 async function execute(id, args = [], current) {
+  walkthroughs.ran(id);
   if (id === checkManaged) return;
   // Only explicit native requests can begin or control microphone sessions.
   if (speech.handles(id) || mcp.handles(id)) return;
@@ -686,7 +692,8 @@ async function execute(id, args = [], current) {
     // A path to write to can be a field of the first argument, and so can a change of Git or its repository.
     const field = value => ['outputPath', 'resourceUri', 'rootUri'].find(name => revive(value?.[name]));
     const inside = value => field(value) ? { ...value, [field(value)]: plain(value[field(value)]) } : plain(value);
-    const arg = Array.isArray(args[0]) ? args[0].map(inside) : inside(args[0]);
+    const arg = args.length > 1 && id === 'workbench.action.openWalkthrough' ? { walkthrough: args[0], options: args[1] }
+      : Array.isArray(args[0]) ? args[0].map(inside) : inside(args[0]);
     // Commands of Git take a repository first, and then a branch or a commit.
     const text = id.startsWith('git.') ? args.slice(1).find(value => typeof value === 'string') : undefined;
     const { ok } = await request({ type: 'nativeCommand', id, arg, text });
@@ -876,6 +883,7 @@ send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, pre
   rules: syntax.snapshot('rules'), locale: hostLanguage() });
 send({ type: 'editorTypes', types: editorTypes(customEditors, notebooks.types) });
 menus.refresh();
+walkthroughs.start().catch(report);
 debug.refreshLanguages();
 themes.publish();
 typing.publish();
@@ -950,10 +958,13 @@ const events = {
     dispatch(openWelcomeLink(href, execute, open));
   },
   ...pageMenus,
+  walkthroughOpened(event) { dispatch(walkthroughs.opened(event)); },
   welcomeLink({ href }) { dispatch(openWelcomeLink(href, (id, args) => events.command({ id, args }), openers.open)); },
   treeAction(event) { dispatch(trees.act(event)); },
   panelFocus(event) {
-    dispatch(trees.focus(...[event.tree, event.secondaryTree, event.belowTree].flat()));
+    const open = [event.tree, event.secondaryTree, event.belowTree].flat();
+    walkthroughs.seen(open);
+    dispatch(trees.focus(...open));
     return ui.events.panelFocus(event);
   },
   scm(event) { dispatch(scm.action(event)); },

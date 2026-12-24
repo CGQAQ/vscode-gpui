@@ -410,6 +410,8 @@ export const probes = [
     'Verified the secondary side bar over the whole window and in new folders, edges that light up and are easy to grab, editors that scroll together, and the delay of tooltips.'],
   ['editor', 'LANGUAGE_DETECTION', 'smoke/detection.rs',
     'Verified languages of new files and of files without an ending, the hint for a chosen language, and the command.'],
+  ['editor', 'WALKTHROUGHS', 'smoke/walkthroughs.rs',
+    'Verified the welcome page: walkthroughs of the app and of an extension, their steps, pictures and texts, what completes them, and what is kept.'],
   ['editor', 'EDITOR_KIND', 'smoke/editor_kind.rs',
     'Verified the name of the editor beside the breadcrumbs: other editors for a file, for all files like it, pictures, and hidden editors.'],
   ['editor', 'HALVES', 'smoke/halves.rs',

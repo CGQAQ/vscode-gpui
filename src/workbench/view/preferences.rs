@@ -1473,6 +1473,12 @@ const SETTINGS: &[Setting] = &[
         ],
     },
     Setting {
+        key: "workbench.welcomePage.walkthroughs.openOnInstall",
+        title: "Workbench · Welcome Page: Open Walkthroughs on Install",
+        help: "Open the walkthrough of an extension after you install it.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "workbench.tips.enabled",
         title: "Workbench · Tips",
         help: "Show some keyboard shortcuts while no editor is open.",

@@ -18,17 +18,27 @@ pub struct Item {
     pub enabled: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct Line {
     pub button: bool,
     pub nodes: Vec<Node>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct Node {
     pub parts: Vec<StatusPart>,
     pub href: Option<String>,
     pub title: Option<String>,
+    pub look: Option<Look>,
+}
+
+/// How a walkthrough shows a part of its text.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    Bold,
+    Italic,
+    Code,
 }
 
 /// Something of a paragraph, with the node that it belongs to.
@@ -60,7 +70,7 @@ impl Item {
                 nodes: vec![Node {
                     parts,
                     href: button.then(|| format!("command:{command}")),
-                    title: None,
+                    ..Default::default()
                 }],
             }
         });
@@ -138,6 +148,8 @@ impl Line {
 
 impl Workbench {
     pub(super) fn follow_empty_view(&mut self, href: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let own = self.follow_guide(href, w, cx);
+        let href = own.as_str();
         // Buttons of the workbench also work without extensions.
         if let Some(id) = href.strip_prefix("command:")
             && (self.init_here(id, w, cx) || self.native_command(id, &Value::Null, w, cx))
@@ -196,7 +208,7 @@ mod tests {
         let node = |parts, href: Option<&str>| Node {
             parts,
             href: href.map(Into::into),
-            title: None,
+            ..Default::default()
         };
         let line = Line {
             button: false,

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.515.0
+
+The start page lists **walkthroughs** that show step by step what there is: Get Started with Code GPUI, Learn the Fundamentals and Get Started with Accessibility Features. Each step has a button for what it is about, and the commands with your own keys beside it. A step gets a check mark when you did it.
+
+**Help: Welcome** opens the start page in a tab at any time. A box on the page decides whether windows start with it. In a narrow editor area, its lists are now below each other.
+
+**Extensions** can bring walkthroughs with pictures, drawings, texts and videos. After you install an extension, its walkthrough opens. Turn that off with `workbench.welcomePage.walkthroughs.openOnInstall`.
+
+If you open a folder from a walkthrough, it goes on in the window with that folder.
+
 ## 0.514.0
 
 [Move single views](docs/window.md#move-views-to-another-place) out of Explorer, Source Control and Run and Debug: Open Editors, Outline, Timeline, Repositories, Graph, Variables, Watch, Call Stack and Breakpoints. Drag the header of a view to a side bar, to the panel or to another view, or choose **Move View…** in its menu.

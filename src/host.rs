@@ -2101,6 +2101,14 @@ pub enum Event {
         #[serde(default)]
         containers: Vec<ViewContainer>,
     },
+    /// The walkthroughs of extensions that fit the window.
+    Walkthroughs {
+        items: Vec<crate::workbench::walkthroughs::Guide>,
+    },
+    /// Something happened in an extension that completes steps.
+    WalkthroughProgress {
+        event: String,
+    },
     /// Everything that extensions show in empty views.
     ViewsWelcome {
         items: Vec<crate::workbench::empty_view::Item>,

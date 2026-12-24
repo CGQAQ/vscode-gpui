@@ -63,7 +63,7 @@ fn image_link(url: &str, alt: &str) -> Option<String> {
     Some(format!("[{label} ↗](<{}>)", url.replace('&', "&amp;")))
 }
 
-pub(super) fn prepare(source: &mut String) -> Vec<String> {
+pub(in crate::workbench) fn prepare(source: &mut String) -> Vec<String> {
     let mut paths = Vec::new();
     if !source.contains("![")
         && !source

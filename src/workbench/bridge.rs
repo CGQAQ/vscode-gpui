@@ -1596,6 +1596,8 @@ impl Workbench {
             Event::SecondaryViews { views, primary, panel, declared, containers } => {
                 self.publish_views([primary, views, panel], declared, containers, window, cx);
             }
+            Event::Walkthroughs { items } => self.guides_arrived(items, window, cx),
+            Event::WalkthroughProgress { event } => self.guide_event(&event, cx),
             Event::ViewsWelcome { items } => {
                 self.empty_views = empty_view::Contents::new(items);
                 cx.notify();

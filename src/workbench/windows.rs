@@ -807,6 +807,7 @@ impl Workbench {
             cx.defer(move |cx| open(launch, Default::default(), None, None, cx));
         } else {
             let project = Box::new(project);
+            self.keep_guide(&project, cx);
             self.leave(Next::Open { project, files }, w, cx);
         }
     }

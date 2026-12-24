@@ -121,6 +121,7 @@ macro_rules! glyphs {
 glyphs! {
     MENU = '\u{eb94}';
     CHECK = '\u{eab2}';
+    GUIDE = '\u{eb21}';
     CHROME_CLOSE = '\u{eab8}';
     MAXIMIZE = '\u{eab9}';
     MINIMIZE = '\u{eaba}';

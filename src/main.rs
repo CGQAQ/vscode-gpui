@@ -192,6 +192,8 @@ fn main() -> Result<()> {
                         Some(context)
                     } else if let Some(context) = workbench::multi_diff_key_context(id) {
                         Some(context)
+                    } else if id == workbench::walkthroughs::BACK {
+                        Some("WelcomePage")
                     } else if id.starts_with("workbench.action.browser.") {
                         Some("IntegratedBrowser")
                     } else if workbench::is_repl_command(id) {

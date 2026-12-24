@@ -26,7 +26,19 @@ impl Workbench {
         if self.editor_command(id, arg, true, w, cx) {
             return true;
         }
+        if !arg.is_null() {
+            // Without an argument it goes on as any other command.
+            self.guide_event(&format!("onCommand:{id}"), cx);
+        }
         match id {
+            walkthroughs::OPEN if !arg.is_null() => {
+                self.guide_command_with(id, arg, w, cx);
+                return true;
+            }
+            id if walkthroughs::takes_step(id) => {
+                self.guide_command_with(id, arg, w, cx);
+                return true;
+            }
             "undo" | "redo" => {
                 let found = self
                     .tabs
@@ -215,7 +227,10 @@ mod tests {
                 assert!(code_actions::handles(id));
                 continue;
             }
-            if gallery::commands::takes_argument(id) || developer::report::handles(id) {
+            if gallery::commands::takes_argument(id)
+                || developer::report::handles(id)
+                || walkthroughs::takes_step(id)
+            {
                 continue;
             }
             if file_commands::handles(id) {

@@ -6,7 +6,7 @@ use std::{collections::HashMap, sync::Arc};
 
 pub(super) mod features;
 pub(super) mod find;
-mod readme;
+pub(super) mod readme;
 pub(super) type Images = Arc<HashMap<gpui::SharedUri, Arc<gpui::RenderImage>>>;
 
 pub(super) struct ExtensionPage {

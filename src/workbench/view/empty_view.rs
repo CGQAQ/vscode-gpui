@@ -1,6 +1,6 @@
 //! Draws the texts, links and buttons of a view without content.
 use super::*;
-use crate::workbench::empty_view::{Item, Line, Node, Piece};
+use crate::workbench::empty_view::{Item, Line, Look, Node, Piece};
 use host::StatusPart;
 
 fn node_text(node: &Node) -> String {
@@ -46,9 +46,11 @@ impl Workbench {
                     [node] if line.button => (self)
                         .empty_view_button(view, index, node, item.enabled, cx)
                         .into_any_element(),
-                    _ => (self)
-                        .empty_view_text(view, index, line, item.enabled, cx)
-                        .into_any_element(),
+                    _ => {
+                        let glyphs = &self.empty_views.glyphs;
+                        self.empty_view_text(view, index, line, item.enabled, glyphs, cx)
+                            .into_any_element()
+                    }
                 };
                 body = body.child(line);
                 if links.enters(&format!("empty-view-{view}-{index}")) {
@@ -97,18 +99,19 @@ impl Workbench {
         })
     }
 
-    fn empty_view_text(
+    pub(super) fn empty_view_text(
         &self,
         view: &str,
         index: usize,
         line: &Line,
         enabled: bool,
+        glyphs: &BTreeMap<char, Vec<u8>>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let words = roles::words([line.nodes.iter().map(node_text).collect::<String>()]);
         let mut text = row()
-            .id(("empty-view-text", index))
+            .id(SharedString::from(format!("{view}-text-{index}")))
             .named(Role::Paragraph, words)
             .flex_shrink_0()
             .flex_wrap();
@@ -134,11 +137,17 @@ impl Workbench {
                         .id(id)
                         .min_w_0()
                         .text_color(rgb(color))
+                        .map(|s| match node.look {
+                            Some(Look::Bold) => s.font_weight(FontWeight::BOLD),
+                            Some(Look::Italic) => s.italic(),
+                            Some(Look::Code) => s.font_family(fonts::mono(cx)),
+                            None => s,
+                        })
                         .child(text.replace(' ', "\u{a0}")),
                     Piece::Icon(_, icon) => self.status_label(
                         div().id(id),
                         std::slice::from_ref::<StatusPart>(icon),
-                        &self.empty_views.glyphs,
+                        glyphs,
                         color,
                     ),
                 };
@@ -165,7 +174,7 @@ impl Workbench {
         text
     }
 
-    fn empty_view_link(
+    pub(super) fn empty_view_link(
         &self,
         element: Stateful<Div>,
         node: &Node,
