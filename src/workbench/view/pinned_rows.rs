@@ -31,7 +31,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn pinned_row(
-        &self,
+        &mut self,
         list: List,
         row: usize,
         w: &Window,
@@ -52,7 +52,7 @@ impl Workbench {
             }
             List::Crumbs => self.crumb_row(row, cx),
             List::Tree(ix) => Some(self.tree_item(ix, row, self.tree_marks(ix, w), cx)),
-            List::Changes => self.change_line(row, cx),
+            List::Changes => self.change_line(row, false, cx),
             List::Tests => {
                 self.testing.items.get(row)?;
                 Some(self.test_row(row, cx))

@@ -173,6 +173,9 @@ pub(in crate::workbench) struct Keys {
     changes: String,
     change_list: [(&'static str, &'static str); 2],
     repositories: (String, &'static str),
+    chosen_repositories: (String, &'static str),
+    /// Whether rows of repositories can close, and whether all are closed.
+    repository_rows: (bool, bool),
     graph: source_control::graph::Facts,
     last_group: bool,
     // Whether Go Back and similar commands lead anywhere.
@@ -330,6 +333,8 @@ impl Keys {
             changes: wb.marked_changes().to_string(),
             change_list: wb.change_list_context(),
             repositories: wb.repository_context(),
+            chosen_repositories: wb.choice_context(),
+            repository_rows: wb.changes.together.folds(),
             graph: wb.graph_facts(),
             last_group: wb.groups.focused() + 1 == wb.groups.grid_len(),
             navigation: (wb.find_context(window, cx))
@@ -554,6 +559,10 @@ impl Keys {
             "quickDiffDecorationCount" => return Some(&self.changes),
             "scmRepositoryCount" | "scm.providerCount" => return Some(&self.repositories.0),
             "scmRepositorySortKey" => return Some(self.repositories.1),
+            "scmRepositoryVisibleCount" => return Some(&self.chosen_repositories.0),
+            "scmRepositorySelectionMode" => return Some(self.chosen_repositories.1),
+            "scmViewIsAnyRepositoryCollapsible" => self.repository_rows.0,
+            "scmViewAreAllRepositoriesCollapsed" => self.repository_rows.1,
             "activeEditorGroupLast" => self.last_group,
             "activeEditorIsUntitled" => self.scheme.as_deref() == Some("untitled"),
             "editorLangId" | "resourceLangId" => return Some(self.lang.as_deref().unwrap_or("")),

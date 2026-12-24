@@ -444,6 +444,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = git_artifacts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_GIT_TOGETHER_PROBE").is_some() {
+        let launch = git_together_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_COMPARE_PROBE").is_some() {
         let launch = git_compare_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2088,6 +2092,8 @@ mod git_partial_probe;
 mod git_start_probe;
 #[path = "smoke/git_sync.rs"]
 mod git_sync_probe;
+#[path = "smoke/git_together.rs"]
+mod git_together_probe;
 #[path = "smoke/guides.rs"]
 mod guides_probe;
 #[path = "smoke/history.rs"]
@@ -3030,6 +3036,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_GIT_COMPARE_PROBE").is_some() {
         git_compare_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GIT_TOGETHER_PROBE").is_some() {
+        git_together_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_SYNC_PROBE").is_some() {

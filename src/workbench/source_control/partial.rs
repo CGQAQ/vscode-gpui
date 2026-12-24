@@ -41,7 +41,7 @@ impl Workbench {
             return false;
         };
         self.trust.trusted
-            && review.root == self.git_root()
+            && self.reaches(&review.root)
             && match action(id) {
                 None => editor.selection(false).is_some(),
                 Some((op, line)) => {
@@ -125,6 +125,13 @@ impl Workbench {
         if version.is_some_and(|v| v != editor.version) {
             return;
         }
+        let root = editor.partial.as_ref().map(|review| review.root.clone());
+        if !root.is_some_and(|root| self.enter_around(&root, w, cx)) {
+            return;
+        }
+        let Some(Tab::Diff(editor, _)) = self.tabs.get(self.active) else {
+            return;
+        };
         let Some((operation, line)) = action(id) else {
             editor.select_line(id == "git.selectNextChangedLine");
             cx.notify();

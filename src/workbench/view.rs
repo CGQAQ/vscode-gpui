@@ -655,6 +655,12 @@ impl Workbench {
                     s.child(self.in_header(refresh, cx))
                 },
             )
+            .when(side == Sidebar::Git, |s| {
+                s.children(
+                    self.fold_button(cx)
+                        .map(|button| self.in_header(button, cx)),
+                )
+            })
             .when(side == Sidebar::Explorer && has_folder, |s| {
                 s.child(tool(
                     "explorer.collapse",

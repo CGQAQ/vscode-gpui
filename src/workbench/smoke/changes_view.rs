@@ -54,6 +54,8 @@ fn shown(app: &Workbench) -> Vec<String> {
         let name = match &row.key {
             Key::Group(group) => app.change_group(*group).0,
             Key::Folder(..) => row.names.replace('\\', "/") + "/",
+            Key::Repository => format!("[{}]", row.names),
+            Key::Message(_) => "message".into(),
             Key::File(_, path) => path.file_name().unwrap().to_string_lossy().into_owned(),
         };
         let mark = if row.open == Some(false) { "+" } else { "" };

@@ -11,6 +11,7 @@ use gpui::{
 };
 use image::{Rgba, RgbaImage};
 use source_control::{
+    changes::Key,
     git_fixture::{run, seed},
     graph::VIEW,
 };
@@ -206,9 +207,20 @@ pub(super) async fn exercise(
     draw(cx, "git-list-changes");
 
     // A click with the middle button on a row goes to that file.
+    let notes = own.join("docs/notes.md");
+    let at = view.update(cx, |app, cx| {
+        let mut rows = app.changes.rows.iter();
+        let row = rows.position(|row| matches!(&row.key, Key::File(_, path) if *path == notes));
+        app.changes.select(row.unwrap());
+        cx.notify();
+        row.unwrap() as f32
+    });
+    draw(cx, "");
     let row = view.read_with(cx, |app, _| {
-        let area = app.changes.scroll.0.borrow().base_handle.bounds();
-        point(area.left() + px(90.), area.top() + px(22. * 4.5))
+        let scroll = app.changes.scroll.0.borrow();
+        let (area, offset) = (scroll.base_handle.bounds(), scroll.base_handle.offset());
+        let top = area.top() + offset.y;
+        point(area.left() + px(90.), top + px(22. * (at + 0.5)))
     });
     for down in [true, false] {
         let event = match down {

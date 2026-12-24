@@ -98,6 +98,8 @@ pub(super) async fn exercise(
         );
     };
 
+    // This list needs one repository at a time.
+    set(cx, "scm.repositories.selectionMode", json!("single"));
     // Without the setting there is nothing below a repository.
     key(cx, "ctrl-shift-g");
     wait_for!(|app: &Workbench, _: &App| app.git.own_branch() == Some("main"));

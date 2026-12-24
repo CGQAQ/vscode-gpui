@@ -36,10 +36,11 @@ impl CommitBox {
         });
         cx.subscribe(&input, |app, input, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                if input == app.git_commit.input {
+                if let Some(root) = app.field_with(|field| *field == input) {
+                    let root = root.to_owned();
                     let text = input.read(cx).value();
-                    app.note_message(app.git_place(), &text);
-                    app.tell_message(app.git_root(), &text);
+                    app.tell_message(&root, &text);
+                    app.note_message(("Git".into(), root), &text);
                 }
                 cx.notify();
             }

@@ -275,13 +275,20 @@ impl Workbench {
                 news |= is_new;
             }
             read.await;
-            let _ = this.update(cx, |app, _| {
-                let pause = PAUSES[usize::from(count > 0)];
+            let _ = this.update(cx, |app, cx| {
+                // Rows of all repositories should not be old.
+                let several = app.changes.together.on;
+                let pause = PAUSES[usize::from(count > 0 && !several)];
                 let finding = &mut app.repositories.finding;
                 finding.task = None;
                 finding.wait_until = Some(Instant::now() + pause.max(start.elapsed() * SHARE));
                 if news {
                     app.send(json!({"type":"gitUpdated"}));
+                }
+                let shown = app.repositories.shown;
+                let graph = app.graph_repository();
+                if graph.is_some_and(|known| Some(known.id) != shown) {
+                    app.look_at_graph(cx);
                 }
             });
         });

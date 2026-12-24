@@ -264,7 +264,7 @@ impl Workbench {
         if path.is_some_and(|path| self.compares_images(&path)) {
             self.open_listed_pictures(root, &entry, w, cx);
         } else {
-            self.open_version(root, &uri, position, w, cx);
+            self.open_version((root, &uri, None), position, w, cx);
         }
     }
 

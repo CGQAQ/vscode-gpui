@@ -34,6 +34,8 @@ const NAMES: &str = "\
     quickDiffDecorationCount quickInputAlignment \
     quickInputType resourceExtname resourceLangId resourceScheme \
     saveConflictResolutionContext scm.providerCount scmRepositoryCount scmRepositorySortKey \
+    scmRepositoryVisibleCount scmRepositorySelectionMode scmViewIsAnyRepositoryCollapsible \
+    scmViewAreAllRepositoriesCollapsed \
     searchInputBoxFocus selectionAnchorSet sideBarVisible stepBackSupported \
     suggestWidgetDetailsFocused suggestWidgetDetailsVisible \
     suggestWidgetHasFocusedSuggestion suggestWidgetMultipleSuggestions suggestWidgetVisible \

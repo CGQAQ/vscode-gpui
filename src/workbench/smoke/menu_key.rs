@@ -2,6 +2,7 @@
 //! of the system, so this only takes down where they would open.
 use super::*;
 use gpui::{AnyWindowHandle, AsyncApp, Pixels, PlatformInput, Point, ScrollStrategy, point};
+use source_control::changes::Key;
 use std::sync::Mutex;
 
 static OPENED: Mutex<Vec<(String, Point<Pixels>)>> = Mutex::new(Vec::new());
@@ -250,13 +251,19 @@ pub(super) async fn exercise(
 
     // A change that Git shows far below.
     update(cx, &|app, w, cx| app.show_side(Sidebar::Git, w, cx));
+    wait_for!(|app: &Workbench, _: &App| app.all_repositories().len() == 2);
     wait_for!(|app: &Workbench, _: &App| app.changes.rows.len() > 50);
     draw(cx, "");
+    // The other repository comes below all of its changes.
     update(cx, &|app, w, cx| {
+        let far = base.join("file59.txt");
+        let mut rows = app.changes.rows.iter();
+        let row = rows.position(|row| matches!(&row.key, Key::File(_, path) if *path == far));
+        app.changes.select(row.unwrap());
         w.focus(&app.changes.focus, cx);
         cx.notify();
     });
-    key(cx, "end");
+    draw(cx, "");
     let (about, at) = menu!("shift-f10");
     assert!(about.contains("file59.txt"), "{about}");
     view.read_with(cx, |app, _| {
@@ -265,7 +272,6 @@ pub(super) async fn exercise(
     });
     draw(cx, "menu-key-change");
     // The second of two repositories.
-    wait_for!(|app: &Workbench, _: &App| app.all_repositories().len() == 2);
     let place = view
         .downgrade()
         .update_in(cx, |app, w, cx| {

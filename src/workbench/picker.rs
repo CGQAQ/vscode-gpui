@@ -24,6 +24,8 @@ pub(super) enum Picker {
     Repositories(Vec<source_control::repositories::Repo>),
     /// The repository to show, or that of the editor.
     ActiveRepository(Vec<source_control::repositories::Repo>),
+    /// The same for the graph.
+    GraphRepository(Vec<source_control::repositories::Repo>),
     /// Branches and tags for the graph.
     GraphNames(source_control::graph::names::Menu),
     Breakpoint(debug::BreakpointEdit),
@@ -176,6 +178,9 @@ impl Picker {
             Self::Repositories(_) => "Select a Git repository",
             Self::ActiveRepository(_) => {
                 "Select the active repository, type to filter all repositories"
+            }
+            Self::GraphRepository(_) => {
+                "Select the repository to view, type to filter all repositories"
             }
             Self::GraphNames(_) => {
                 "Select one/more history item references to view, type to filter"
@@ -532,6 +537,14 @@ impl Workbench {
                 add(0, "Auto", auto);
                 for (ix, repo) in repos.iter().enumerate() {
                     add(ix + 1, &repo.name, &repo.title());
+                }
+            }
+            Picker::GraphRepository(repos) => {
+                let auto = "Show the source control graph for the active repository";
+                add(0, "Auto", auto);
+                for (ix, repo) in repos.iter().enumerate() {
+                    let root = repo.root.as_deref().unwrap_or(Path::new(""));
+                    add(ix + 1, &repo.name, &root.to_string_lossy());
                 }
             }
             Picker::GraphNames(menu) => {
@@ -1206,6 +1219,13 @@ impl Workbench {
                 if let Some(ix) = item {
                     let repo = ix.checked_sub(1).and_then(|ix| repos.get(ix));
                     self.pin_repository(repo.map(|repo| repo.id), window, cx);
+                }
+            }
+            Picker::GraphRepository(repos) => {
+                if let Some(ix) = item {
+                    let repo = ix.checked_sub(1).and_then(|ix| repos.get(ix));
+                    let root = repo.and_then(|repo| repo.root.clone());
+                    self.choose_graph_repository(root, window, cx);
                 }
             }
             Picker::GraphNames(menu) => self.choose_graph_names(&menu, cx),

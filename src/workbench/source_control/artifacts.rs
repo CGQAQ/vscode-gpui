@@ -379,7 +379,7 @@ fn fill(
 
 impl Workbench {
     pub(in crate::workbench) fn shows_artifacts(&self) -> bool {
-        *self.settings.get(SETTING, "") == true
+        *self.settings.get(SETTING, "") == true && !self.chooses_several()
     }
 
     /// The rows of the list, with what is open in it.
@@ -467,7 +467,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let (Id::Git(repo), Some(part)) = (id, &line.part) else {
-            self.show_repository(id, w, cx);
+            self.choose_repository(id, Default::default(), w, cx);
             return w.focus(&self.repositories.focus, cx);
         };
         self.choose_artifact(repo, part.clone(), w, cx);

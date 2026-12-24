@@ -138,6 +138,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !matches!(id, WITH_REMOTE | WITH_BASE) && !self.enter_graph(w, cx) {
+            return;
+        }
         let refs = self.graph.refs();
         let other = match id {
             WITH_REMOTE => &refs.remote,

@@ -206,7 +206,10 @@ impl Workbench {
 
     /// The change of a file that is not staged comes first.
     fn change_of(&self, path: &Path) -> Option<&Change> {
-        let mut changes: Vec<_> = (self.git.changes.iter())
+        let known = self.repositories.around(path);
+        let known = known.filter(|_| self.changes.together.on);
+        let git = known.map_or(&self.git, |known| self.state_of(known));
+        let mut changes: Vec<_> = (git.changes.iter())
             .filter(|change| change.path == path)
             .collect();
         changes.sort_by_key(|change| change.staged);
@@ -219,7 +222,7 @@ impl Workbench {
         let file = || self.changed_file().map(|(path, _)| path);
         match parse(id) {
             Some(Act::Rename | Act::Delete) => {
-                has_repository && file().is_some_and(|path| path.starts_with(self.git_root()))
+                has_repository && file().is_some_and(|path| self.reaches(&path))
             }
             Some(_) => file().is_some_and(|path| self.change_of(&path).is_some()),
             None => has_repository || id == "git.showOutput",
@@ -227,6 +230,9 @@ impl Workbench {
     }
 
     fn act_on_file(&mut self, act: Act, path: &Path, w: &mut Window, cx: &mut Context<Self>) {
+        if !self.enter_around(path, w, cx) {
+            return;
+        }
         let path = path.to_owned();
         match act {
             Act::Rename => {

@@ -1724,6 +1724,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (graph::FOCUS, "Source Control: Focus on Graph View", ""),
+    (graph::REPOSITORY, "Source Control: Repository Picker", ""),
+    (graph::FILE, "Source Control: Open File", ""),
     (
         repositories::FOCUS,
         "Source Control: Focus on Repositories View",

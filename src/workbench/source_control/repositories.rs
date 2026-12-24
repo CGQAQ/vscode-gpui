@@ -37,7 +37,7 @@ pub(in crate::workbench) enum Order {
     Path,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(in crate::workbench) enum Id {
     Git(usize),
     Provider(usize),
@@ -326,6 +326,7 @@ impl Workbench {
     ) {
         self.repositories.focused = self.repositories.focus.is_focused(w);
         self.sync_message_field(w, cx);
+        self.sync_together(w, cx);
         if !self.trust.trusted {
             return;
         }
@@ -337,18 +338,24 @@ impl Workbench {
         if let Some(file) = &file {
             self.look_beside(file, cx);
         }
+        let alone = self.scm.active.is_none() || self.changes.together.on;
         let next = file
             .as_deref()
-            .filter(|_| !self.repositories.pinned && self.scm.active.is_none())
+            .filter(|_| !self.repositories.pinned && alone)
             .and_then(|file| self.repositories.around(file))
             .map(|known| known.id);
-        if let Some(next) = next.filter(|next| self.repositories.shown != Some(*next)) {
+        if let Some(next) = next.filter(|next| self.shown_repository() != Some(Id::Git(*next))) {
             // Try again in the next frame.
             if self.git_is_busy(cx) {
                 return;
             }
-            self.show_known(next, w, cx);
-            self.refresh_git(cx);
+            if self.scm.active.is_some() {
+                self.select_provider(None, cx);
+            }
+            if self.repositories.shown != Some(next) {
+                self.show_known(next, w, cx);
+                self.refresh_git(cx);
+            }
             cx.notify();
         }
         self.repositories.followed = file;
@@ -382,6 +389,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         (self.repositories.at, self.repositories.part) = (Some(id), None);
+        self.add_to_choice(id);
         match id {
             Id::Provider(handle) => self.select_provider(Some(handle), cx),
             Id::Git(id) => {
@@ -437,15 +445,33 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let mods = event.keystroke.modifiers;
+        // Ctrl+Shift+Enter is what a click with Ctrl does.
+        let adds = self.changes.together.on
+            && event.keystroke.key == "enter"
+            && mods.secondary(cx)
+            && mods.shift
+            && !mods.alt;
         if self.picker.is_some()
             || !self.repositories.focus.is_focused(w)
-            || event.keystroke.modifiers.modified()
+            || mods.modified() && !adds
         {
             return false;
         }
         let repos = self.all_repositories();
         let lines = self.repository_lines(&repos);
         let current = self.repository_line(&repos, &lines);
+        if adds {
+            if let Some(ix) = current {
+                let mods = gpui::Modifiers {
+                    shift: false,
+                    ..mods
+                };
+                self.choose_repository(repos[lines[ix].repo].id, mods, w, cx);
+                w.focus(&self.repositories.focus, cx);
+            }
+            return true;
+        }
         let depth = current.map_or(0, |ix| lines[ix].depth);
         let open = current.and_then(|ix| lines[ix].open);
         let next = match (event.keystroke.key.as_str(), current) {
@@ -526,9 +552,10 @@ impl Workbench {
             ("Sort by Name", Order::Name, BY_NAME),
             ("Sort by Path", Order::Path, BY_PATH),
         ];
-        rows.into_iter().fold(menu, |menu, (title, own, id)| {
+        let menu = rows.into_iter().fold(menu, |menu, (title, own, id)| {
             menu.menu_with_check(title, order == own, Box::new(Cmd(id)))
-        })
+        });
+        self.selection_modes(menu)
     }
 
     pub(in crate::workbench) fn repository_context(&self) -> (String, &'static str) {

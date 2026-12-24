@@ -6,10 +6,11 @@ mod list;
 mod providers;
 mod repositories;
 mod submenus;
+mod together;
 use super::*;
 use crate::workbench::list_commands::List;
 use crate::workbench::source_control::{Change, changes::Key, finding, start};
-use gpui::{AnimationExt as _, rgba};
+use gpui::{AnimationExt as _, ClickEvent, rgba};
 use gpui_kit::component::input::{Textarea, TextareaState};
 
 /// Repositories that are there, but do not open by themselves.
@@ -147,6 +148,9 @@ impl Workbench {
                 s.child(self.repository_list(repos, cx))
             })
             .child(match self.scm.active {
+                _ if self.changes.together.on => {
+                    col().flex_1().min_h_0().child(self.change_list(cx))
+                }
                 Some(handle) => self.provider_view(handle, cx),
                 None => self.git_changes(cx),
             })
@@ -231,7 +235,7 @@ impl Workbench {
         )
     }
 
-    pub(super) fn shows_commit_button(&self) -> bool {
+    pub(in crate::workbench) fn shows_commit_button(&self) -> bool {
         self.settings.get("scm.showActionButton", "") != false
     }
 
@@ -302,7 +306,7 @@ impl Workbench {
                             s.invisible().group_hover("change", |s| s.visible())
                         })
                         .child(icon(glyph, 15., colors.text))
-                        .on_click(cx.listener(move |app, _, w, cx| {
+                        .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                             cx.stop_propagation();
                             if compares {
                                 app.compare_change(open.clone(), true, w, cx);

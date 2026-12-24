@@ -139,6 +139,15 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
                 ("path", "By path."),
             ],
         ),
+        choices(
+            "repositories.selectionMode",
+            "Repositories: Selection Mode",
+            "How many repositories of the list show their changes.",
+            &[
+                ("multiple", "Several at the same time, one below the other."),
+                ("single", "Only one."),
+            ],
+        ),
         Preference {
             minimum: Some(0.),
             maximum: Some(100.),
@@ -152,7 +161,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         row(
             "repositories.explorer",
             "Repositories: Explorer",
-            "Show the branches, stashes, tags and worktrees below each repository in the list.",
+            "Show the branches, stashes, tags and worktrees below each repository in the list. This needs the selection mode for a single repository.",
             json!(false),
         ),
         row(
@@ -228,7 +237,7 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
 #[test]
 fn rows_accept_their_own_defaults() {
     let rows = preferences().collect::<Vec<_>>();
-    assert_eq!(rows.len(), 22);
+    assert_eq!(rows.len(), 23);
     for row in rows {
         let fits = row.choices.is_empty() || row.choices.contains(&row.default);
         assert!(fits, "{}", row.key);

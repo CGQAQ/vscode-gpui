@@ -26,7 +26,9 @@ impl Workbench {
         let changes::Key::File(group, path) = self.changes.selected.as_ref()? else {
             return None;
         };
-        if self.scm.active.is_some() || !matches!(*group, groups::STAGED | groups::CHANGES) {
+        let is_here = self.changes.together.holds(self.shown_repository());
+        let fits = matches!(*group, groups::STAGED | groups::CHANGES);
+        if self.scm.active.is_some() || !is_here || !fits {
             return None;
         }
         self.file_in_main(path)?;

@@ -1,5 +1,6 @@
 //! The rows of changes in Source Control: groups with files, or with folders
 //! and the files in them.
+use super::super::repositories::Id;
 use crate::workspace::tree::{NameKey, name_key};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -43,6 +44,10 @@ pub struct Item<'a> {
 /// Names a row while others come and go. The number is that of the group.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Key {
+    /// The name of a repository, above all that belongs to it.
+    Repository,
+    /// A part of the field for a message and its button, from the top.
+    Message(usize),
     Group(usize),
     Folder(usize, PathBuf),
     File(usize, PathBuf),
@@ -52,12 +57,15 @@ impl Key {
     pub fn group(&self) -> usize {
         match self {
             Self::Group(group) | Self::Folder(group, _) | Self::File(group, _) => *group,
+            Self::Repository | Self::Message(_) => usize::MAX,
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
+    /// Whose change it is, if the list has several repositories.
+    pub repo: Option<Id>,
     pub key: Key,
     pub depth: usize,
     /// Whether a group or a folder shows what is in it.
@@ -141,6 +149,7 @@ impl Folder {
             let key = Key::Folder(at.group, path.clone());
             let open = !at.closed.contains(&key);
             rows.push(Row {
+                repo: None,
                 key,
                 depth: at.depth,
                 open: Some(open),
@@ -178,6 +187,7 @@ struct Place<'a> {
 impl Place<'_> {
     fn file(&self, item: usize) -> Row {
         Row {
+            repo: None,
             key: Key::File(self.group, self.items[item].path.to_owned()),
             depth: self.depth,
             open: None,
@@ -209,6 +219,7 @@ pub fn rows(
         let key = Key::Group(*group);
         let open = !closed.contains(&key);
         rows.push(Row {
+            repo: None,
             key,
             depth: 0,
             open: Some(open),
@@ -300,6 +311,7 @@ mod tests {
             let name = match &row.key {
                 Key::Group(group) => group.to_string(),
                 Key::Folder(..) => row.names.replace('\\', "/") + "/",
+                Key::Repository | Key::Message(_) => unreachable!(),
                 Key::File(_, path) => {
                     let path = path.strip_prefix(root()).unwrap();
                     path.to_string_lossy().replace('\\', "/")

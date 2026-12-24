@@ -69,6 +69,51 @@ impl Workbench {
         self.fill_message(w, cx);
     }
 
+    /// Make a field for the message of a repository that is not on screen.
+    pub(super) fn add_field(
+        &mut self,
+        root: &Path,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let is_new = !self.git_folders.drafts.contains_key(root);
+        if is_new {
+            let field = CommitBox::new(w, cx);
+            self.git_folders.drafts.insert(root.to_owned(), field);
+        }
+        is_new
+    }
+
+    /// The repository of a field.
+    pub(super) fn field_with(
+        &self,
+        is_it: impl Fn(&Entity<TextareaState>) -> bool,
+    ) -> Option<&Path> {
+        if is_it(&self.git_commit.input) {
+            return Some(
+                self.git_folders
+                    .field_of
+                    .as_deref()
+                    .unwrap_or(self.git_root()),
+            );
+        }
+        let mut drafts = self.git_folders.drafts.iter();
+        let found = drafts.find(|(_, commit)| is_it(&commit.input));
+        found.map(|(root, _)| root.as_path())
+    }
+
+    /// Lend the place on screen to another repository, or give it back.
+    pub(super) fn trade_places(&mut self, id: usize) {
+        let mut all = self.repositories.all.iter_mut();
+        let Some(known) = all.find(|known| known.id == id) else {
+            return;
+        };
+        std::mem::swap(&mut self.git, &mut known.git);
+        if let Some(field) = self.git_folders.drafts.get_mut(&known.place.root) {
+            std::mem::swap(&mut self.git_commit, field);
+        }
+    }
+
     /// What somebody has written for the next commit of a repository.
     pub(super) fn message_of(&self, root: &Path, cx: &gpui::App) -> String {
         let commit = match &self.git_folders.field_of {
@@ -143,7 +188,7 @@ impl Workbench {
         (self.git_update.is_some() || self.git_commit.running) && !self.git_helpers.is_editing()
     }
 
-    fn can_select_repository(&mut self, cx: &mut Context<Self>) -> bool {
+    pub(super) fn can_select_repository(&mut self, cx: &mut Context<Self>) -> bool {
         if self.repositories.all.len() <= 1 || !self.require_trust(cx) {
             return false;
         }
@@ -176,6 +221,7 @@ impl Workbench {
         if !self.can_select_repository(cx) || self.repositories.get(id).is_none() {
             return;
         }
+        self.add_to_choice(repositories::Id::Git(id));
         if self.repositories.shown != Some(id) {
             self.show_known(id, w, cx);
         }

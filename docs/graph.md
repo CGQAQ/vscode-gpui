@@ -10,7 +10,7 @@ Two more rows can appear. **Incoming Changes** stands for commits that only the 
 
 Click a commit to see its files, and a file to compare it with the version before. A merge is compared with its first parent. The rows for incoming and outgoing changes show all of their files together.
 
-Rest the mouse on a commit and click the button at the end of its row to see all of its files in one tab. The rows for incoming and outgoing changes have this button too, and **Open Changes** in the menu does the same. **Open File** in the header of a file shows it as it is in that commit.
+Rest the mouse on a commit and click the button at the end of its row to see all of its files in one tab. The rows for incoming and outgoing changes have this button too, and **Open Changes** in the menu does the same. **Open File** in the header of a file shows it as it is in that commit. A file below its commit has the same button and menu entry.
 
 The arrow keys work too. Right and Left open and close a commit, Enter opens a comparison, and typing jumps to a message. Right-click a commit for what you can do with it.
 
@@ -44,6 +44,8 @@ Choose **View as List** or **View as Tree** in the **…** menu of the graph to 
 ## Choose branches
 
 The graph starts from the current branch, its remote branch and the usual one. Click **Auto** above the graph to choose others. Press Space to check branches and tags, then Enter. **All** shows everything.
+
+With several repositories, the graph shows the active one. Click its name above the graph to choose another one that stays. **Auto** goes back to the active one. This works while Source Control shows [several repositories](repositories.md) together.
 
 Two more buttons are for the current branch: one pulls, the other pushes or publishes it. If the side bar is narrow, they are in the **…** menu.
 

@@ -14,7 +14,7 @@ pub(in crate::workbench) enum Act {
 }
 
 /// What the menu of a row does with it.
-const ROW_STAGE: &str = "codeGPUI.git.stageRow";
+pub(in crate::workbench) const ROW_STAGE: &str = "codeGPUI.git.stageRow";
 const ROW_UNSTAGE: &str = "codeGPUI.git.unstageRow";
 const ROW_DISCARD: &str = "codeGPUI.git.discardRow";
 pub(in crate::workbench) const ROW_CHANGES: &str = "codeGPUI.git.openRowChanges";
@@ -466,6 +466,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         use changes::Key::{File, Folder};
+        if !self.enter_selected(w, cx) {
+            return;
+        }
         let Some(File(group, path) | Folder(group, path)) = self.changes.selected.clone() else {
             return;
         };
@@ -509,6 +512,9 @@ impl Workbench {
         };
         if act == Act::Discard && shows_staged {
             // Nothing in the working tree belongs to that comparison.
+            return;
+        }
+        if !self.enter_around(&path, w, cx) {
             return;
         }
         let staged = act == Act::Unstage;

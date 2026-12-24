@@ -1,8 +1,24 @@
 # Several repositories
 
-A window can hold several repositories. Source Control lists them above the changes, with the branch of each one and how far it is from its remote. Click a repository to see its changes, or move with the arrow keys and press Enter. Click a branch to check out another one, or the arrows beside it to sync. Each repository keeps its own commit message.
+A window can hold several repositories. Source Control lists them at the top, with the branch of each one and how far it is from its remote. Click a branch to check out another one, or the arrows beside it to sync.
 
-An extension can add repositories of its own.
+Below the list are the changes of all repositories. Each repository has its own field for a message and its own button. An extension can add repositories of its own.
+
+## Choose which changes you see
+
+At first you see the changes of every repository. Click one in the list to see only that one.
+
+| In the list | What it does |
+| --- | --- |
+| Click, or Enter | Shows only this repository |
+| Ctrl+click, or Ctrl+Shift+Enter | Adds this one, or takes it away |
+| Shift+click | Shows all from the last one that you clicked to this one |
+
+On macOS, use Cmd instead of Ctrl. The window remembers your choice for its folder. A repository that opens later shows its changes too.
+
+Click the name of a repository above its changes to close or open them. A button in the title of Source Control does this for all repositories.
+
+To see one repository at a time, set `scm.repositories.selectionMode` to `single`. **Select Single Repository** in the **…** menu does the same, under **View & Sort** and **Repositories**.
 
 ## Which repositories open
 
@@ -46,7 +62,7 @@ The menu of a worktree can also open it as a folder, or delete it.
 
 ## Branches, stashes, tags and worktrees
 
-Turn on `scm.repositories.explorer` to open each repository in the list. Below it stand its **Branches**, **Stashes**, **Tags** and **Worktrees**. A ring marks the branch that is checked out. Names with slashes, such as `work/one`, are in folders.
+The list can also open each repository. Set `scm.repositories.selectionMode` to `single` and turn on `scm.repositories.explorer`. Below each one stand its **Branches**, **Stashes**, **Tags** and **Worktrees**. A ring marks the branch that is checked out. Names with slashes, such as `work/one`, are in folders.
 
 Click the arrow beside a name to open it, or double-click the name. With the keyboard, use Left and Right, or Enter. The window remembers which rows are open.
 
@@ -65,7 +81,9 @@ Click a stash to look into it.
 
 ## The active repository
 
-Source Control and the status bar show the repository of the file in the editor. Open a file of another repository, and it takes over. A click in the list shows another one until you go to another file. A repository of an extension stays until you choose another one.
+Commands, the status bar and the graph are about one repository, the active one. This is the repository of the file in the editor. Open a file of another repository, and that one takes over. A click on a repository, on one of its changes or into its field makes it the active one until you go to another file.
+
+If you see one repository at a time, a repository of an extension stays until you choose another one.
 
 To keep one repository, give `scm.setActiveProvider` a shortcut in `keybindings.json` and choose the repository from its list. A pin marks it. Choose **Auto** in the same list to follow the editor again.
 
@@ -83,11 +101,12 @@ Right-click a repository to open a terminal in its folder.
 | --- | --- | --- |
 | `scm.repositories.sortOrder` | `discovery time` | Order until you choose one in the menu: `discovery time`, `name` or `path` |
 | `scm.repositories.visible` | `10` | Rows before the list scrolls. `0` shows all of them. |
-| `scm.repositories.explorer` | `false` | Shows branches, stashes, tags and worktrees below each repository |
+| `scm.repositories.selectionMode` | `multiple` | How many repositories show their changes: `multiple` or `single` |
+| `scm.repositories.explorer` | `false` | Shows branches, stashes, tags and worktrees below each repository. Needs the selection mode `single`. |
 | `scm.alwaysShowRepositories` | `false` | Shows the list even if there is only one repository |
 | `scm.providerCountBadge` | `hidden` | Shows the number of changes beside each repository: `auto` if there are any, `visible` always |
 | `terminal.sourceControlRepositoriesKind` | `integrated` | Which terminal the menu of a repository offers: `integrated`, `external` or `both` |
 
 **Source Control: Focus on Repositories View** goes to the list. If there is only one repository, the list appears for as long as the window is open.
 
-While Source Control is open, the window looks at the other repositories every 20 seconds. If that takes long, it waits longer.
+While Source Control is open, the window looks at the other repositories every 4 seconds, or every 20 seconds if you see one at a time. If that takes long, it waits longer.

@@ -248,7 +248,7 @@ impl Workbench {
         };
         parse(id).is_some()
             && self.trust.trusted
-            && path.is_some_and(|path| path.starts_with(self.git_root()))
+            && path.is_some_and(|path| self.reaches(path))
             && !self.git.branch.is_empty()
     }
 
@@ -256,6 +256,10 @@ impl Workbench {
         let Some(act) = parse(id).filter(|_| self.lines_available(id)) else {
             return;
         };
+        let path = self.active_path().map(Path::to_owned);
+        if !path.is_some_and(|path| self.enter_around(&path, w, cx)) {
+            return;
+        }
         if let Some((_, shown)) = self.shown_text(cx) {
             self.git_flow(w, cx, async move |flow| flow.act_on_lines(act, shown).await);
         }

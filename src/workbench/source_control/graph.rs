@@ -2,6 +2,7 @@
 pub(in crate::workbench) mod acts;
 pub(in crate::workbench) mod lanes;
 pub(in crate::workbench) mod names;
+mod place;
 use super::*;
 use changes::{Item, Look as FileLook, Mode, Sort};
 use gpui::ScrollStrategy;
@@ -23,6 +24,8 @@ pub(in crate::workbench) const REFRESH: &str = "workbench.scm.action.graph.refre
 pub(in crate::workbench) const LIST: &str = "workbench.scm.action.graph.setListViewMode";
 pub(in crate::workbench) const TREE: &str = "workbench.scm.action.graph.setTreeViewMode";
 pub(in crate::workbench) const VIEW: &str = "workbench.scm.action.graph.viewChanges";
+pub(in crate::workbench) const REPOSITORY: &str = "workbench.scm.action.graph.pickRepository";
+pub(in crate::workbench) const FILE: &str = "workbench.scm.action.graph.openFile";
 pub(in crate::workbench) const COPY_ID: &str = "git.copyCommitId";
 pub(in crate::workbench) const COPY_MESSAGE: &str = "git.copyCommitMessage";
 
@@ -34,7 +37,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 pub(in crate::workbench) fn acts_inside(id: &str) -> bool {
     matches!(
         id,
-        NAMES | CURRENT | REFRESH | LIST | TREE | VIEW | COPY_ID | COPY_MESSAGE
+        NAMES | CURRENT | REFRESH | LIST | TREE | VIEW | REPOSITORY | FILE | COPY_ID | COPY_MESSAGE
     ) || acts::known(id).is_some()
 }
 
@@ -96,6 +99,8 @@ enum Files {
 
 pub(in crate::workbench) struct Graph {
     pub memory: Memory,
+    /// The repository that somebody chose for the graph.
+    own: Option<PathBuf>,
     root: Option<PathBuf>,
     look: Look,
     files_look: FileLook,
@@ -124,6 +129,7 @@ impl Graph {
     pub fn new(cx: &gpui::App) -> Self {
         Self {
             memory: Memory::default(),
+            own: None,
             root: None,
             look: Look::default(),
             files_look: FileLook::default(),
@@ -152,6 +158,10 @@ impl Graph {
 
     pub fn loading(&self) -> bool {
         self.loading.is_some() || !self.loaded
+    }
+
+    pub fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
     }
 
     pub fn refs(&self) -> &Refs {
@@ -321,7 +331,7 @@ fn rows(
                 changes::Key::File(_, path) => Place::File(path),
                 changes::Key::Folder(_, path) => Place::Folder(path),
                 // The commit itself is above them.
-                changes::Key::Group(_) => return None,
+                _ => return None,
             };
             Some(Row {
                 open: file.open,
@@ -337,7 +347,10 @@ fn rows(
 impl Workbench {
     /// The graph belongs to the built-in Git, not to a provider.
     pub(in crate::workbench) fn shows_graph(&self) -> bool {
-        self.scm.active.is_none() && !self.git.branch.is_empty()
+        match self.graph_repository() {
+            Some(known) => !self.state_of(known).branch.is_empty(),
+            None => self.scm.active.is_none() && !self.git.branch.is_empty(),
+        }
     }
 
     fn graph_look(&self) -> (FileLook, bool, bool) {
@@ -368,10 +381,11 @@ impl Workbench {
             return;
         }
         let (files, incoming, outgoing) = self.graph_look();
-        if self.graph.root.as_deref() != Some(self.git_root()) {
-            let root = self.git_root().to_owned();
+        if self.graph.root.as_deref() != Some(self.graph_root()) {
+            let root = self.graph_root().to_owned();
             self.graph = Graph {
                 memory: std::mem::take(&mut self.graph.memory),
+                own: self.graph.own.take(),
                 root: Some(root),
                 visible,
                 files_look: files,
@@ -766,7 +780,7 @@ impl Workbench {
             if !self.require_trust(cx) {
                 return;
             }
-            if self.scm.active.is_some() {
+            if self.scm.active.is_some() && self.graph_repository().is_none() {
                 self.select_provider(None, cx);
             }
             return self.present_view(Inner::Graph.view(), false, w, cx);
@@ -778,6 +792,17 @@ impl Workbench {
             NAMES if !self.graph.nodes.is_empty() => {
                 let menu = names::Menu::new(self.graph.filter(), self.graph.refs());
                 self.pick(Picker::GraphNames(menu), w, cx);
+            }
+            REPOSITORY => {
+                let repos = self.graph_repositories();
+                if !repos.is_empty() {
+                    self.pick(Picker::GraphRepository(repos), w, cx);
+                }
+            }
+            FILE => {
+                if let Some(row) = self.graph.position() {
+                    self.open_graph_file(row, w, cx);
+                }
             }
             CURRENT if self.graph.has_head() => self.reveal_head(cx),
             REFRESH => {

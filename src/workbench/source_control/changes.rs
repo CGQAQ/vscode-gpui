@@ -5,13 +5,16 @@ use commits::After;
 use gpui_kit::component::input::TextareaState;
 use groups::{CHANGES, MERGE, STAGED, UNTRACKED, Untracked};
 use messages::Messages;
+use repositories::Id;
 pub(in crate::workbench) use rows::{Item, Key, Row};
 pub(super) use rows::{Look, Mode, Sort, by_path, parts, rows};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
+use together::beside_fields;
 
 mod messages;
 mod rows;
+pub(in crate::workbench) mod together;
 
 pub(in crate::workbench) const LIST: &str = "workbench.scm.action.setListViewMode";
 pub(in crate::workbench) const TREE: &str = "workbench.scm.action.setTreeViewMode";
@@ -44,6 +47,7 @@ pub fn in_message(id: &str) -> bool {
 
 pub fn handles(id: &str) -> bool {
     in_message(id)
+        || together::handles(id)
         || matches!(
             id,
             LIST | TREE | LIST_TOO | TREE_TOO | BY_NAME | BY_PATH | BY_STATUS | COLLAPSE
@@ -64,6 +68,8 @@ pub(in crate::workbench) struct Memory {
     /// What to do after a commit in each folder.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     after: Vec<(PathBuf, After)>,
+    #[serde(skip_serializing_if = "together::Choice::is_empty")]
+    repositories: together::Choice,
 }
 
 /// What the rows were made of.
@@ -96,8 +102,9 @@ pub(in crate::workbench) struct Changes {
     grouped: (Untracked, bool),
     lines: (usize, usize),
     source: Option<Source>,
-    /// Closed groups and folders of Git or a provider.
-    closed: BTreeMap<Option<usize>, BTreeSet<Key>>,
+    /// Closed groups and folders of each repository.
+    closed: BTreeMap<Option<Id>, BTreeSet<Key>>,
+    pub together: together::Together,
     pub rows: Vec<Row>,
     pub selected: Option<Key>,
     pub scroll: UniformListScrollHandle,
@@ -119,6 +126,7 @@ impl Changes {
             lines: (1, 10),
             source: None,
             closed: BTreeMap::new(),
+            together: Default::default(),
             rows: vec![],
             selected: None,
             scroll: UniformListScrollHandle::new(),
@@ -134,6 +142,7 @@ impl Changes {
             self.messages.insert((label, root), Messages::new(all));
         }
         self.after.extend(memory.after);
+        self.together.choice = memory.repositories;
     }
 
     pub fn memory(&self) -> Memory {
@@ -147,6 +156,7 @@ impl Changes {
             sort: self.sort,
             messages: messages.collect(),
             after: self.after.clone().into_iter().collect(),
+            repositories: self.together.choice.clone(),
         }
     }
 
@@ -166,21 +176,32 @@ impl Changes {
     }
 
     pub fn position(&self) -> Option<usize> {
-        let selected = self.selected.as_ref()?;
-        self.rows.iter().position(|row| row.key == *selected)
+        self.rows.iter().position(|row| self.is_selected(row))
+    }
+
+    /// Select a row, wherever it is.
+    pub fn mark(&mut self, row: usize) {
+        if let Some(row) = self.rows.get(row) {
+            self.selected = Some(row.key.clone());
+            (self.together.at, self.together.enters) = (row.repo, row.repo);
+        }
     }
 
     pub fn select(&mut self, row: usize) {
-        if let Some(row) = self.rows.get(row) {
-            self.selected = Some(row.key.clone());
-        }
+        let row = self.near(row);
+        self.mark(row);
         self.scroll
             .scroll_to_item(row, gpui::ScrollStrategy::Nearest);
     }
 
     /// A folder is another one now, with other groups and files.
     pub fn forget(&mut self, provider: Option<usize>) {
-        self.closed.remove(&provider);
+        let several = self.together.on;
+        self.closed.retain(|id, _| match (id, provider) {
+            (Some(Id::Provider(handle)), Some(gone)) => *handle != gone,
+            (Some(Id::Git(_)) | None, None) => several,
+            _ => true,
+        });
         self.source = None;
     }
 }
@@ -256,7 +277,8 @@ impl Workbench {
 
     fn change_rows(&self) -> Vec<Row> {
         let none = BTreeSet::new();
-        let closed = self.changes.closed.get(&self.scm.active).unwrap_or(&none);
+        let closed = self.changes.closed.get(&self.shown_repository());
+        let closed = closed.unwrap_or(&none);
         let look = self.changes.look;
         let Some(handle) = self.scm.active else {
             let changes = &self.git.changes;
@@ -302,34 +324,18 @@ impl Workbench {
             return;
         }
         let look = self.change_look();
-        let same = match (&self.changes.source, self.scm.active) {
-            (Some(Source::Git(root, changes)), None) => {
-                root == self.git_root() && *changes == self.git.changes
-            }
-            (Some(Source::Provider(handle, serial)), Some(active)) => {
-                let entry = self.scm.entries.get(&active);
-                *handle == active && entry.is_some_and(|entry| entry.serial == *serial)
-            }
-            _ => false,
+        let (same, mut moved) = if self.changes.together.on {
+            let (other, moved) = self.look_at_all();
+            (!other, moved)
+        } else {
+            self.look_at_one()
         };
-        let mut moved = self.changes.followed.is_none();
-        if !same {
-            let source = match self.scm.active {
-                None => Source::Git(self.git_root().to_owned(), self.git.changes.clone()),
-                Some(handle) => {
-                    let entry = self.scm.entries.get(&handle);
-                    Source::Provider(handle, entry.map_or(0, |entry| entry.serial))
-                }
-            };
-            let old = self.changes.source.replace(source);
-            let new = self.changes.source.as_ref();
-            moved |= !old.is_some_and(|old| new.is_some_and(|new| new.same_place(&old)));
-        }
+        moved |= self.changes.followed.is_none();
         let grouped = (self.untracked(), self.shows_empty(STAGED));
         if !same || self.changes.look != look || self.changes.grouped != grouped {
             self.changes.look = look;
             self.changes.grouped = grouped;
-            self.changes.rows = self.change_rows();
+            self.build_changes();
             // The file can be in the list only now.
             moved |= self.changes.position().is_none();
         }
@@ -340,6 +346,43 @@ impl Workbench {
             self.changes.followed = Some(file);
             self.reveal_change(expand, cx);
         }
+    }
+
+    fn build_changes(&mut self) {
+        self.changes.rows = if self.changes.together.on {
+            self.all_rows()
+        } else {
+            self.change_rows()
+        };
+    }
+
+    /// Whether the list is still right, and whether it is about another
+    /// repository now.
+    fn look_at_one(&mut self) -> (bool, bool) {
+        let same = match (&self.changes.source, self.scm.active) {
+            (Some(Source::Git(root, changes)), None) => {
+                root == self.git_root() && *changes == self.git.changes
+            }
+            (Some(Source::Provider(handle, serial)), Some(active)) => {
+                let entry = self.scm.entries.get(&active);
+                *handle == active && entry.is_some_and(|entry| entry.serial == *serial)
+            }
+            _ => false,
+        };
+        let mut moved = false;
+        if !same {
+            let source = match self.scm.active {
+                None => Source::Git(self.git_root().to_owned(), self.git.changes.clone()),
+                Some(handle) => {
+                    let entry = self.scm.entries.get(&handle);
+                    Source::Provider(handle, entry.map_or(0, |entry| entry.serial))
+                }
+            };
+            let old = self.changes.source.replace(source);
+            let new = self.changes.source.as_ref();
+            moved = !old.is_some_and(|old| new.is_some_and(|new| new.same_place(&old)));
+        }
+        (same, moved)
     }
 
     fn sync_message_lines(&mut self, cx: &mut Context<Self>) {
@@ -413,15 +456,27 @@ impl Workbench {
             return;
         }
         let git = self.scm.active.is_none();
+        let shown = self.shown_repository();
+        let owner = shown.filter(|_| self.changes.together.on);
         // The staged side of a comparison is no file of its own.
         let fits = |group: usize| !(git && staged) || group == STAGED;
         let list = &mut self.changes;
         if let Some(Key::File(group, selected)) = &list.selected
             && *selected == path
             && fits(*group)
+            && (owner.is_none() || list.together.at == owner)
             && list.position().is_some()
         {
             return;
+        }
+        if let Some(owner) = owner {
+            match list.together.is_open(owner) {
+                Some(true) => {}
+                Some(false) if expand => {
+                    self.fold_repository(owner, false);
+                }
+                _ => return,
+            }
         }
         let groups: Vec<usize> = match self.scm.active {
             // From the last choice to the first.
@@ -440,16 +495,17 @@ impl Workbench {
                 continue;
             }
             let key = Key::File(group, path.clone());
-            let closed = self.changes.closed.entry(self.scm.active).or_default();
+            let closed = self.changes.closed.entry(shown).or_default();
             let around = rows::around(&key, closed);
             if !around.is_empty() {
                 if !expand {
                     continue;
                 }
                 closed.retain(|key| !around.contains(key));
-                self.changes.rows = self.change_rows();
+                self.build_changes();
             }
             self.changes.selected = Some(key);
+            self.changes.together.at = owner;
             if let Some(row) = self.changes.position() {
                 self.changes.select(row);
             }
@@ -474,6 +530,7 @@ impl Workbench {
     /// Open or close a group or a folder.
     pub(in crate::workbench) fn turn_changes(&mut self, row: usize, cx: &mut Context<Self>) {
         let Some(Row {
+            repo,
             key,
             open: Some(open),
             ..
@@ -481,14 +538,19 @@ impl Workbench {
         else {
             return;
         };
-        let (key, open) = (key.clone(), *open);
-        let closed = self.changes.closed.entry(self.scm.active).or_default();
+        let (repo, key, open) = (*repo, key.clone(), *open);
+        if let (Key::Repository, Some(repo)) = (&key, repo) {
+            self.fold_repository(repo, open);
+            return cx.notify();
+        }
+        let owner = repo.or(self.shown_repository());
+        let closed = self.changes.closed.entry(owner).or_default();
         if open {
             closed.insert(key);
         } else {
             closed.remove(&key);
         }
-        self.changes.rows = self.change_rows();
+        self.build_changes();
         cx.notify();
     }
 
@@ -504,7 +566,10 @@ impl Workbench {
         let Some(found) = self.changes.rows.get(row).cloned() else {
             return;
         };
-        self.changes.selected = Some(found.key.clone());
+        if matches!(found.key, Key::Message(_)) || !self.enter_row(row, w, cx) {
+            return;
+        }
+        self.changes.mark(row);
         w.focus(&self.changes.focus, cx);
         let Key::File(group, _) = found.key else {
             return self.turn_changes(row, cx);
@@ -560,8 +625,7 @@ impl Workbench {
                 }
             }
             "up" | "down" | "pageup" | "pagedown" | "home" | "end" => {
-                let count = list.rows.len();
-                if let Some(row) = tree_find::step(vec![], count, current, key) {
+                if let Some(row) = list.step(current, key) {
                     list.select(row);
                 }
             }
@@ -581,8 +645,8 @@ impl Workbench {
                         return true;
                     }
                     ("right", Some(true)) => {
-                        let next = list.rows.get(row + 1);
-                        next.filter(|next| next.depth > depth).map(|_| row + 1)
+                        let next = beside_fields(&list.rows, row + 1, false);
+                        next.filter(|next| list.rows[*next].depth > depth)
                     }
                     ("left", _) => (0..row).rev().find(|ix| list.rows[*ix].depth < depth),
                     _ => None,
@@ -611,10 +675,24 @@ impl Workbench {
     pub(in crate::workbench) fn change_name(&self, row: usize) -> String {
         let row = &self.changes.rows[row];
         match &row.key {
-            Key::Group(group) => self.change_group(*group).0,
-            Key::Folder(..) => row.names.clone(),
+            Key::Group(group) => {
+                let owner = row.repo.or(self.shown_repository());
+                self.group_title(owner, *group)
+            }
+            Key::Repository | Key::Folder(..) => row.names.clone(),
+            Key::Message(_) => String::new(),
             Key::File(_, path) => name(path),
         }
+    }
+
+    fn group_title(&self, owner: Option<Id>, group: usize) -> String {
+        let Some(Id::Provider(handle)) = owner else {
+            return groups::title(group).into();
+        };
+        let entry = self.scm.entries.get(&handle);
+        let mut groups = entry.iter().flat_map(|entry| &entry.model.groups);
+        let found = groups.find(|other| other.handle == group);
+        found.map_or_else(String::new, |group| group.label.clone())
     }
 
     /// Title of a group and how many changes are in it.
@@ -741,9 +819,10 @@ impl Workbench {
         let is_focused = self.changes.focus.is_focused(w);
         self.show_side(Sidebar::Git, w, cx);
         self.sync_changes(cx);
+        let owner = self.shown_repository();
         let list = &mut self.changes;
         let key = |row: &Row| match row.key {
-            Key::Group(group) => Some(group),
+            Key::Group(group) if row.repo.is_none() || row.repo == owner => Some(group),
             _ => None,
         };
         let groups: Vec<_> = list.rows.iter().filter_map(key).collect();
@@ -753,6 +832,7 @@ impl Workbench {
         };
         if let Some(group) = rows::next_group(&groups, current, back) {
             list.selected = Some(Key::Group(group));
+            list.together.at = owner;
             if let Some(row) = list.position() {
                 list.select(row);
             }
@@ -773,13 +853,8 @@ impl Workbench {
         }
         match id {
             NEXT_GROUP | PREVIOUS_GROUP => return self.select_group(id == PREVIOUS_GROUP, w, cx),
-            NEXT_INPUT | PREVIOUS_INPUT => {
-                self.show_side(Sidebar::Git, w, cx);
-                if let Some(input) = self.message_input() {
-                    w.focus(&input.focus_handle(cx), cx);
-                }
-                return;
-            }
+            NEXT_INPUT | PREVIOUS_INPUT => return self.focus_message(id == PREVIOUS_INPUT, w, cx),
+            together::SINGLE | together::MULTIPLE => return self.together_command(id, cx),
             _ if !self.side_visible(Sidebar::Git) => return,
             LIST | LIST_TOO => self.changes.mode = Some(Mode::List),
             TREE | TREE_TOO => self.changes.mode = Some(Mode::Tree),
@@ -790,7 +865,8 @@ impl Workbench {
                     _ => Sort::Path,
                 });
             }
-            COLLAPSE => self.close_folders(),
+            COLLAPSE if self.enter_selected(w, cx) => self.close_folders(),
+            _ if together::handles(id) => self.together_command(id, cx),
             _ => {}
         }
         cx.notify();
@@ -798,19 +874,21 @@ impl Workbench {
 
     /// Close every folder in the group of the selected row.
     fn close_folders(&mut self) {
-        let Some(group) = self.changes.selected.as_ref().map(Key::group) else {
+        let group = self.changes.selected.as_ref().map(Key::group);
+        let Some(group) = group.filter(|group| *group != usize::MAX) else {
             return;
         };
+        let owner = self.shown_repository();
         // Folders in closed folders have no row, so open them all first.
-        let closed = self.changes.closed.entry(self.scm.active).or_default();
+        let closed = self.changes.closed.entry(owner).or_default();
         closed.retain(|key| !matches!(key, Key::Folder(other, _) if *other == group));
         let rows = self.change_rows().into_iter().map(|row| row.key);
         let folders = rows.filter(|key| matches!(key, Key::Folder(other, _) if *other == group));
         let folders: Vec<_> = folders.collect();
-        let closed = self.changes.closed.entry(self.scm.active).or_default();
+        let closed = self.changes.closed.entry(owner).or_default();
         closed.extend(folders);
         self.changes.selected = Some(Key::Group(group));
-        self.changes.rows = self.change_rows();
+        self.build_changes();
     }
 
     fn message_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {

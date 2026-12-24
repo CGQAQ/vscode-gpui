@@ -464,8 +464,7 @@ impl Workbench {
     /// Open one version of a file, only to read it.
     pub(in crate::workbench) fn open_version(
         &mut self,
-        root: PathBuf,
-        uri: &str,
+        (root, uri, label): (PathBuf, &str, Option<&str>),
         line: Option<Pos>,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -474,6 +473,7 @@ impl Workbench {
             return;
         };
         let label = match &version {
+            _ if let Some(label) = label => label,
             Version::Head => "HEAD",
             Version::Index => "Index",
             Version::Commit(id) => self.short_commit(id),

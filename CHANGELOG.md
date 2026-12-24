@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.531.0
+
+With several repositories, Source Control shows the changes of all of them in one list. Each repository has its own field for a message and its own button.
+
+Click a repository at the top to see only that one. Ctrl+click adds one or takes it away, and Shift+click chooses all in between. The window remembers the choice.
+
+A click on the name of a repository closes its changes. A button in the title closes or opens all of them.
+
+`scm.repositories.selectionMode` with `single` shows one repository at a time, as before.
+
+The graph can stay with one repository: click its name above the graph to choose it.
+
+**Open File** shows a file of a commit in the graph as it is in that commit.
+
+Buttons in a comparison, such as **Stage Hunk**, work on the repository of that file, whichever repository is the active one.
+
 ## 0.530.0
 
 Shells go on while a window **reloads**, with the programs that run in them and in the same places: in the panel, beside each other, or as editors. They also stay when you save the window as a workspace, and when an empty window gets its first folder.

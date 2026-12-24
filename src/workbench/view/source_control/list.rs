@@ -11,7 +11,9 @@ impl Workbench {
     /// Whether the buttons of a row show without the mouse.
     pub(super) fn shows_actions(&self, key: Option<&Key>) -> bool {
         self.settings.get("scm.alwaysShowActions", "") == true
-            || (key.is_some() && key == self.changes.selected.as_ref())
+            || (key.is_some()
+                && key == self.changes.selected.as_ref()
+                && self.changes.together.holds(self.shown_repository()))
     }
 
     pub(super) fn change_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -19,7 +21,9 @@ impl Workbench {
             "changes",
             self.changes.rows.len(),
             cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                range.filter_map(|ix| app.change_line(ix, cx)).collect()
+                let start = range.start;
+                let line = |ix| app.change_line(ix, ix == start, cx);
+                range.filter_map(line).collect()
             }),
         )
         .size_full()
@@ -40,7 +44,8 @@ impl Workbench {
             .child(self.dress(List::Changes, rows, cx))
     }
 
-    pub(in crate::workbench) fn change_line(
+    /// A row of the repository that commands are about.
+    pub(super) fn plain_change_line(
         &self,
         ix: usize,
         cx: &mut Context<Self>,
@@ -58,12 +63,13 @@ impl Workbench {
             let mut groups = entry.model.groups.iter();
             groups.find(|other| other.handle == group)
         });
-        let selected = self.changes.selected.as_ref() == Some(&key);
+        let selected = self.changes.is_selected(found);
         let line = list_row(ix, selected, theme::palette(cx))
             .branch(found.depth, found.open)
             .follows(selected, self)
             .text_size(px(13.));
         let line = match &key {
+            Key::Repository | Key::Message(_) => return None,
             Key::Group(_) => {
                 if let (Some(target), Some(group)) = (&mut target, provided) {
                     target.menu = group.menu;
@@ -102,13 +108,15 @@ impl Workbench {
             }))
             .on_mouse_down(
                 MouseButton::Middle,
-                cx.listener(move |app, _, w, cx| app.view_change_in_group(ix, w, cx)),
+                self.here(cx, move |app, _: &gpui::MouseDownEvent, w, cx| {
+                    app.view_change_in_group(ix, w, cx);
+                }),
             )
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                self.here(cx, move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    app.changes.selected = Some(key.clone());
+                    app.changes.mark(ix);
                     app.change_menu(&key, target, event.position, w, cx);
                     cx.notify();
                 }),
@@ -145,11 +153,11 @@ impl Workbench {
 
     /// Files in a tree stand below the names of their folders.
     fn indented(&self, line: Stateful<Div>, row: &Row) -> Stateful<Div> {
-        if self.changes.is_tree() {
-            line.pl(px(START + self.indent_of(row.depth)))
-        } else {
-            line.pl(px(START))
-        }
+        let depth = match self.changes.is_tree() {
+            true => row.depth,
+            false => self.changes.together.depth(),
+        };
+        line.pl(px(START + self.indent_of(depth)))
     }
 
     pub(super) fn chevron(&self, open: Option<bool>, cx: &gpui::App) -> gpui::Svg {
@@ -171,7 +179,7 @@ impl Workbench {
         let (title, count) = self.change_group(row.key.group());
         let shown = self.shows_actions(Some(&row.key));
         line.says(roles::words([&*title, &roles::counted(count, "change")]))
-            .pl(px(4.))
+            .pl(px(4. + self.indent_of(row.depth)))
             .child(self.fold_mark((List::Changes, ix), self.chevron(row.open, cx), cx))
             .child(label(title.to_uppercase()))
             .child(spacer())

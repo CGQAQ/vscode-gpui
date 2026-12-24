@@ -337,9 +337,12 @@ pub(super) async fn exercise(
         })
         .unwrap();
     wait_for!(|app: &Workbench, _: &App| letters(app) == ["M file"]);
+    draw(cx, "");
     view.update(cx, |app, _| {
         assert!(app.change_of_worktree().is_none());
-        app.changes.selected = Some(Key::File(groups::CHANGES, other.clone()));
+        let changed = Key::File(groups::CHANGES, other.clone());
+        let row = app.changes.rows.iter().position(|row| row.key == changed);
+        app.changes.select(row.unwrap());
         assert!(app.change_of_worktree().is_some());
     });
     command(cx, "git.compareWithWorkspace");

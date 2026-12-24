@@ -41,10 +41,17 @@ impl Workbench {
     }
 
     pub(super) fn provider_view(&self, handle: usize, cx: &mut Context<Self>) -> Div {
+        let controls = self.provider_controls(handle, cx);
+        let view = col().flex_1().min_h_0().children(controls);
+        view.child(self.change_list(cx))
+    }
+
+    /// The field for a message, and the buttons of a provider.
+    pub(super) fn provider_controls(&self, handle: usize, cx: &mut Context<Self>) -> Option<Div> {
         let colors = theme::palette(cx);
-        let entry = &self.scm.entries[&handle];
+        let entry = self.scm.entries.get(&handle)?;
         let model = &entry.model;
-        let mut body = col().flex_1().min_h_0();
+        let mut body = col().flex_shrink_0();
         if model.has_history_provider || model.has_artifact_provider {
             let mut controls = row().flex_shrink_0().px(px(12.)).gap(px(6.)).mb(px(6.));
             for (visible, op, id, title) in [
@@ -125,6 +132,6 @@ impl Workbench {
             body = body.child(controls);
         }
 
-        body.child(self.change_list(cx))
+        Some(body)
     }
 }

@@ -57,7 +57,8 @@ pub(super) fn launch(root: &Path) -> Launch {
 fn listed(app: &Workbench) -> Vec<String> {
     let text = |row: &Row| match &row.key {
         Key::Group(group) => app.change_group(*group).0.to_uppercase(),
-        Key::Folder(..) => row.names.clone(),
+        Key::Repository | Key::Folder(..) => row.names.clone(),
+        Key::Message(_) => "message".into(),
         Key::File(_, path) => path.file_name().unwrap().to_string_lossy().into_owned(),
     };
     app.changes.rows.iter().map(text).collect()

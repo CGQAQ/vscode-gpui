@@ -303,7 +303,10 @@ impl Workbench {
             return self.merge_command(merge::ACCEPT, w, cx);
         }
         if command == elsewhere::COMPARE {
-            return self.compare_with_main(w, cx);
+            if self.enter_selected(w, cx) {
+                self.compare_with_main(w, cx);
+            }
+            return;
         }
         if command.starts_with("git.timeline.") {
             return self.git_row_command(command, w, cx);
@@ -325,12 +328,16 @@ impl Workbench {
             Some(Tab::Images(pair)) => pair.origin.git.as_ref().map(|(path, _)| path.as_path()),
             _ => self.active_path(),
         };
+        let path = path.map(Path::to_owned);
+        if (path.as_ref()).is_some_and(|path| !self.enter_around(path, w, cx)) {
+            return;
+        }
         let staged = command == "git.openStaged";
         let Some(change) = self
             .git
             .changes
             .iter()
-            .find(|c| c.staged == staged && Some(c.path.as_path()) == path)
+            .find(|c| c.staged == staged && Some(&c.path) == path.as_ref())
             .cloned()
         else {
             self.message(

@@ -232,6 +232,33 @@ fn state_word(status: &str) -> &'static str {
     }
 }
 
+/// A button in the title that says what is chosen.
+fn picker(
+    (id, command): (&'static str, &'static str),
+    glyph: &[u8],
+    text: String,
+    tip: String,
+    cx: &gpui::App,
+) -> Stateful<Div> {
+    let colors = theme::palette(cx);
+    row()
+        .id(id)
+        .min_w(px(36.))
+        .overflow_hidden()
+        .h(px(20.))
+        .px(px(3.))
+        .gap(px(3.))
+        .rounded(px(3.))
+        .text_size(px(12.))
+        .cursor_pointer()
+        .hover(|s| s.hovered(colors))
+        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+        .tooltip_show_delay(tip_delay::delay())
+        .child(icon(glyph, 14., colors.text))
+        .child(div().min_w_0().max_w(px(100.)).truncate().child(text))
+        .on_click(move |_, w, cx| w.dispatch_action(Box::new(Cmd(command)), cx))
+}
+
 impl Workbench {
     pub(super) fn graph_section(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
@@ -335,7 +362,7 @@ impl Workbench {
             .named(Role::Button, spoken)
             .aria_expanded(open)
             .flex_1()
-            .min_w_0()
+            .min_w(px(66.))
             .h_full()
             .gap(px(3.))
             .cursor_pointer()
@@ -382,34 +409,14 @@ impl Workbench {
         let colors = theme::palette(cx);
         let state = &self.graph;
         let mut tools = vec![];
+        tools.extend(self.repository_picker(cx));
         if !state.nodes.is_empty() {
             let tip = state.filter().tip(state.refs());
             let shown = state.filter().label(state.refs());
-            let names = row()
-                .id("graph-names")
-                .named(
-                    Role::Button,
-                    roles::words(["History Item Reference Picker", &shown]),
-                )
-                .min_w(px(36.))
-                .overflow_hidden()
-                .h(px(20.))
-                .px(px(3.))
-                .gap(px(3.))
-                .rounded(px(3.))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .hover(|s| s.hovered(colors))
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                .tooltip_show_delay(tip_delay::delay())
-                .child(icon(
-                    self.product_icons.get("git-branch", icons::GIT_BRANCH),
-                    14.,
-                    colors.text,
-                ))
-                .child(div().min_w_0().max_w(px(100.)).truncate().child(shown))
-                .on_click(|_, w, cx| w.dispatch_action(Box::new(Cmd(graph::NAMES)), cx));
-            tools.push(names);
+            let glyph = self.product_icons.get("git-branch", icons::GIT_BRANCH);
+            let id = ("graph-names", graph::NAMES);
+            let words = roles::words(["History Item Reference Picker", &shown]);
+            tools.push(picker(id, glyph, shown, tip, cx).named(Role::Button, words));
             if state.has_head() {
                 tools.push(self.head_tool(
                     graph::CURRENT,
@@ -419,7 +426,7 @@ impl Workbench {
                 ));
             }
         }
-        if self.inner_width(Inner::Graph) >= ROOM {
+        if self.graph_is_wide() {
             tools.extend(self.remote_buttons(cx));
         }
         tools.push(self.head_tool(
@@ -437,7 +444,7 @@ impl Workbench {
             .on_click(cx.listener(|app, _, w, cx| {
                 let tree = app.graph.is_tree();
                 let mut menu = NativeMenu::new();
-                if app.inner_width(Inner::Graph) < ROOM {
+                if !app.graph_is_wide() && app.enter_graph(w, cx) {
                     for (id, title, _, enabled) in app.remote_actions() {
                         menu = menu.menu_with_disabled(title, !enabled, Box::new(Cmd(id)));
                     }
@@ -450,6 +457,26 @@ impl Workbench {
             }));
         tools.push(self.in_header(more, cx));
         tools
+    }
+
+    /// Whether the title has room for the buttons that pull and push.
+    fn graph_is_wide(&self) -> bool {
+        let picker = !self.graph_repositories().is_empty();
+        self.inner_width(Inner::Graph) >= ROOM + if picker { 50. } else { 0. }
+    }
+
+    /// Whose commits the graph shows, if there are several repositories.
+    fn repository_picker(&self, cx: &gpui::App) -> Option<Stateful<Div>> {
+        let repos = self.graph_repositories();
+        let root = self.graph.root()?;
+        let mut repos = repos.into_iter();
+        let repo = repos.find(|repo| repo.root.as_deref() == Some(root))?;
+        let (name, glyph) = repo.kind.glyph();
+        let glyph = self.product_icons.get(name, icons::drawn(glyph));
+        let id = ("graph-repository", graph::REPOSITORY);
+        let words = roles::words(["Repository", &repo.name]);
+        let picker = picker(id, glyph, repo.name.clone(), repo.name, cx);
+        Some(picker.named(Role::Button, words))
     }
 
     /// To bring commits here, and to bring them to the remote.
@@ -478,7 +505,11 @@ impl Workbench {
                 .child(icon(glyph, 16., color))
                 .when(!enabled, |s| s.opacity(0.4))
                 .when(enabled, |s| {
-                    s.on_click(cx.listener(move |app, _, w, cx| app.git_command(id, w, cx)))
+                    s.on_click(cx.listener(move |app, _, w, cx| {
+                        if app.enter_graph(w, cx) {
+                            app.git_command(id, w, cx);
+                        }
+                    }))
                 })
         });
         buttons.collect()
@@ -523,6 +554,7 @@ impl Workbench {
                     Place::File(_) => {
                         let file = self.graph.files(found.node).get(found.item)?;
                         self.graph_file(line, file, cx)
+                            .children(self.graph_file_button(ix, selected, cx))
                     }
                     Place::Note(text) => line
                         .says(text.clone())
@@ -548,6 +580,10 @@ impl Workbench {
                                 return;
                             };
                             let menu = app.graph_menu(node);
+                            menu_key::show("commit", menu, event.position, w, cx);
+                        } else if app.graph_has_file(ix) {
+                            let menu = NativeMenu::new();
+                            let menu = menu.menu("Open File", Box::new(Cmd(graph::FILE)));
                             menu_key::show("commit", menu, event.position, w, cx);
                         }
                     }),
@@ -664,6 +700,22 @@ impl Workbench {
                     app.view_graph_changes(node, w, cx);
                 })),
         )
+    }
+
+    fn graph_file_button(&self, ix: usize, selected: bool, cx: &mut Context<Self>) -> Option<Div> {
+        let colors = theme::palette(cx);
+        let glyph = self.product_icons.get("go-to-file", icons::GO_TO_FILE);
+        self.graph_has_file(ix).then(|| {
+            row_files::above_end("commit", selected, colors).child(
+                tool_button(("graph-file", ix), "Open File", cx)
+                    .size(px(20.))
+                    .child(icon(glyph, 16., colors.text))
+                    .on_click(cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.open_graph_file(ix, w, cx);
+                    })),
+            )
+        })
     }
 
     fn graph_folder(

@@ -92,18 +92,18 @@ impl Workbench {
     ) -> Vec<Stateful<Div>> {
         let repos = self.listed_repositories();
         let lines = self.repository_lines(&repos);
-        let badge = self.settings.get("scm.providerCountBadge", "");
-        let least = match badge.as_str() {
-            Some("visible") => 0,
-            Some("auto") => 1,
-            _ => u64::MAX,
-        };
         let look = self.reference_look();
+        let chosen: Vec<_> = (self.chosen_repositories().iter())
+            .map(|repo| repo.id)
+            .collect();
         let row = |ix: usize| {
             let line = lines.get(ix)?;
             let repo = &repos[line.repo];
             match line.part {
-                None => Some(self.repository_row(ix, line, repo.clone(), least, cx)),
+                None => {
+                    let chosen = chosen.contains(&repo.id);
+                    Some(self.repository_row(ix, line, repo.clone(), chosen, cx))
+                }
                 Some(_) => self.artifact_row(ix, line, repo, &look, cx),
             }
         };
@@ -115,7 +115,7 @@ impl Workbench {
         ix: usize,
         line: &Line,
         repo: Repo,
-        least: u64,
+        chosen: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
@@ -127,27 +127,14 @@ impl Workbench {
             _ if shown && self.repositories.pinned => {
                 self.product_icons.get("pinned", icons::pin())
             }
-            Kind::Repository if shown => picture(("repo-selected", '\u{ec69}')),
+            Kind::Repository if chosen => picture(("repo-selected", '\u{ec69}')),
             kind => picture(kind.glyph()),
         };
-        let provider = match repo.id {
-            Id::Provider(handle) => Some(ScmTarget {
-                handle,
-                group: None,
-                resource: None,
-                menu: 0,
-            }),
-            Id::Git(_) => None,
-        };
-        let known = match repo.id {
-            Id::Git(id) => self.repositories.get(id),
-            Id::Provider(_) => None,
-        };
-        let items = known.and_then(|known| self.repository_items(known));
+        let provider = self.title_of(repo.id);
         let (id, tip) = (repo.id, repo.title());
         let count = roles::counted(repo.count as usize, "change");
         let (open, turned) = (line.open, id);
-        list_row(ix, shown, colors)
+        let line = list_row(ix, chosen, colors)
             .says(roles::words([&*repo.name, &repo.note, &count]))
             .branch(line.depth, open)
             .follows(at, self)
@@ -173,8 +160,60 @@ impl Workbench {
             .border_color(gpui::transparent_black())
             .when(at, |s| s.border_color(rgb(colors.accent)))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            .tooltip_show_delay(tip_delay::delay())
-            .child(icon(glyph, 14., colors.sidebar_text))
+            .tooltip_show_delay(tip_delay::delay());
+        self.repository_content(line, (ix, glyph), &repo, provider, cx)
+            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                app.choose_repository(id, event.modifiers(), w, cx);
+                w.focus(&app.repositories.focus, cx);
+                if let (Id::Git(id), 2, Some(_)) = (id, event.click_count(), open) {
+                    app.turn_artifact(id, None, cx);
+                }
+            }))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
+                    app.open_repository_menu(&repo, event, w, cx);
+                }),
+            )
+    }
+
+    /// Where a provider has its commands for a repository.
+    pub(super) fn title_of(&self, id: Id) -> Option<ScmTarget> {
+        let Id::Provider(handle) = id else {
+            return None;
+        };
+        Some(ScmTarget {
+            handle,
+            group: None,
+            resource: None,
+            menu: 0,
+        })
+    }
+
+    /// The name of a repository, its branch, and what else its row has.
+    pub(super) fn repository_content(
+        &self,
+        line: Stateful<Div>,
+        (ix, glyph): (usize, &[u8]),
+        repo: &Repo,
+        provider: Option<ScmTarget>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let colors = theme::palette(cx);
+        let id = repo.id;
+        let badge = self.settings.get("scm.providerCountBadge", "");
+        let least = match badge.as_str() {
+            Some("visible") => 0,
+            Some("auto") => 1,
+            _ => u64::MAX,
+        };
+        let picture = |(name, ch)| self.product_icons.get(name, icons::drawn(ch));
+        let known = match id {
+            Id::Git(id) => self.repositories.get(id),
+            Id::Provider(_) => None,
+        };
+        let items = known.and_then(|known| self.repository_items(known));
+        line.child(icon(glyph, 14., colors.sidebar_text))
             .child(div().min_w_0().truncate().child(repo.name.clone()))
             .child(
                 div()
@@ -206,28 +245,25 @@ impl Workbench {
             .when(repo.count >= least, |s| {
                 s.child(count_badge(repo.count, colors))
             })
-            .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
-                app.show_repository(id, w, cx);
-                w.focus(&app.repositories.focus, cx);
-                if let (Id::Git(id), 2, Some(_)) = (id, event.click_count(), open) {
-                    app.turn_artifact(id, None, cx);
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
-                    cx.stop_propagation();
-                    (app.repositories.at, app.repositories.part) = (Some(id), None);
-                    let menu = app.repository_menu(&repo, provider);
-                    #[cfg(feature = "smoke")]
-                    if smoke::keeps_menu(&repo.name, event.position) {
-                        return;
-                    }
-                    if !menu.is_empty() {
-                        menu.show(event.position, w, cx);
-                    }
-                }),
-            )
+    }
+
+    pub(super) fn open_repository_menu(
+        &mut self,
+        repo: &Repo,
+        event: &gpui::MouseDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        cx.stop_propagation();
+        (self.repositories.at, self.repositories.part) = (Some(repo.id), None);
+        let menu = self.repository_menu(repo, self.title_of(repo.id));
+        #[cfg(feature = "smoke")]
+        if smoke::keeps_menu(&repo.name, event.position) {
+            return;
+        }
+        if !menu.is_empty() {
+            menu.show(event.position, w, cx);
+        }
     }
 
     /// The branch or the sync state in a row. A click shows the repository
@@ -264,8 +300,7 @@ impl Workbench {
                 s.cursor_pointer()
                     .on_click(cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();
-                        app.show_repository(id, w, cx);
-                        if app.shown_repository() == Some(id) {
+                        if app.go_to_repository(id, w, cx) {
                             app.git_command(command, w, cx);
                         }
                     }))

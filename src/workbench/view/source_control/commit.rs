@@ -70,7 +70,9 @@ impl Workbench {
                 .cursor_pointer()
                 .link(fix.title(), cx)
                 .child(fix.title())
-                .on_click(cx.listener(move |app, _, w, cx| app.fix_message(fix, w, cx)))
+                .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
+                    app.fix_message(fix, w, cx);
+                }))
         });
         Some(
             row()
@@ -116,7 +118,9 @@ impl Workbench {
                     .child(icon(icons::drawn(glyph), 14., colors.button_text))
                     .child(div().truncate().child(title))
                     .when(enabled, |s| {
-                        s.on_click(cx.listener(move |app, _, w, cx| app.git_command(id, w, cx)))
+                        s.on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
+                            app.git_command(id, w, cx);
+                        }))
                     }),
             ),
         )
@@ -168,7 +172,7 @@ impl Workbench {
                     })
                     .child(div().truncate().child(title))
                     .when(enabled, |s| {
-                        s.on_click(cx.listener(|app, _, w, cx| {
+                        s.on_click(self.here(cx, |app, _: &ClickEvent, w, cx| {
                             app.git_command(commits::COMMIT, w, cx);
                         }))
                     }),
@@ -183,7 +187,7 @@ impl Workbench {
                         .tooltip_show_delay(tip_delay::delay())
                         .child(icon(icons::CHEVRON_DOWN, 14., colors.button_text))
                         .when(enabled, |s| {
-                            s.on_click(cx.listener(|app, _, w, cx| {
+                            s.on_click(self.here(cx, |app, _: &ClickEvent, w, cx| {
                                 let menu = NativeMenu::new()
                                     .menu("Commit", Box::new(Cmd(commits::ONLY)))
                                     .menu("Commit (Amend)", Box::new(Cmd("git.commitAmend")))
@@ -290,7 +294,7 @@ impl Workbench {
                 _ => "index",
             };
             self.act_button((name, ix), act.title(), act, shown, cx)
-                .on_click(cx.listener(move |app, _, w, cx| {
+                .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                     cx.stop_propagation();
                     let changes = app.changes_below(group, &path);
                     app.act_on_changes(act, changes, w, cx);
@@ -313,7 +317,7 @@ impl Workbench {
                 s.invisible().group_hover("change", |s| s.visible())
             })
             .child(icon(icons::DIFF, 16., theme::palette(cx).text))
-            .on_click(cx.listener(move |app, _, w, cx| {
+            .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                 cx.stop_propagation();
                 app.compare_change(change.clone(), true, w, cx);
             }))
@@ -332,7 +336,7 @@ impl Workbench {
                 .when(!shown, |s| {
                     s.invisible().group_hover("change", |s| s.visible())
                 })
-                .on_click(cx.listener(move |app, _, w, cx| {
+                .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                     cx.stop_propagation();
                     app.git_command(id, w, cx);
                 }))
@@ -340,7 +344,7 @@ impl Workbench {
         line.children(view)
             .children(actions.map(|(id, title, act)| {
                 self.act_button((id, group), title, act, shown, cx)
-                    .on_click(cx.listener(move |app, _, w, cx| {
+                    .on_click(self.here(cx, move |app, _: &ClickEvent, w, cx| {
                         cx.stop_propagation();
                         app.git_command(id, w, cx);
                     }))
