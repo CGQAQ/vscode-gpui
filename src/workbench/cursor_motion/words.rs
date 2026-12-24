@@ -1,6 +1,8 @@
 //! Word commands operate on logical text, independent of soft wraps.
 //! All offsets here are UTF-8 byte offsets in the entire buffer.
 
+use super::locale_words::{self, Rules};
+
 pub(in crate::workbench) const DEFAULT_SEPARATORS: &str = r#"`~!@#$%^&*()-=+[{]}\|;:'",.<>/?"#;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,7 +19,20 @@ pub(in crate::workbench) enum Word {
 }
 
 impl Word {
-    pub(super) fn parse(id: &str) -> Option<Self> {
+    /// Like `at`, with the words of a language if they are known.
+    pub(in crate::workbench) fn among(
+        self,
+        text: &str,
+        head: usize,
+        rules: Rules,
+        multicursor: bool,
+    ) -> usize {
+        let head = text.floor_char_boundary(head);
+        locale_words::go(self, text, head, rules, multicursor)
+            .unwrap_or_else(|| self.at(text, head, rules.separators, multicursor))
+    }
+
+    pub(in crate::workbench) fn parse(id: &str) -> Option<Self> {
         let name = id.strip_prefix("cursorWord")?;
         Some(match name.strip_suffix("Select").unwrap_or(name) {
             "Left" => Self::Left,
@@ -33,7 +48,7 @@ impl Word {
         })
     }
 
-    fn right(self) -> bool {
+    pub(super) fn right(self) -> bool {
         matches!(
             self,
             Self::EndRight | Self::StartRight | Self::AccessibilityRight | Self::PartRight
@@ -101,7 +116,7 @@ impl Word {
     }
 }
 
-#[derive(Clone, Copy, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(in crate::workbench) enum Kind {
     Edge,
     Space,
@@ -181,7 +196,7 @@ impl Scan<'_> {
     }
 }
 
-fn part(text: &str, start: usize, end: usize) -> usize {
+pub(super) fn part(text: &str, start: usize, end: usize) -> usize {
     let right = start < end;
     let bytes = text.as_bytes();
     let boundary = |&at: &usize| {

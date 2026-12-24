@@ -447,6 +447,9 @@ impl Render for EditorWindow {
             input.update(cx, |state, cx| state.set_spacer_provider(rows, cx));
             self.room = room;
         }
+        let letter = letters.column(cx);
+        let column = self.space.and_then(|space| space.column);
+        let width = column.map(|column| word_wrap::column::width(input.read(cx), column, letter));
         let area = view::pointer::keys(&self.pointer, input, div());
         // This window owns the input. The typing rules are the owner's.
         let area = keys::Keys::new(self.owner.clone(), input).all(area);
@@ -460,8 +463,13 @@ impl Render for EditorWindow {
                 .key_context("EditorWindow")
                 .capture_any_mouse_down(cx.listener(Self::follow_click))
                 .pt(px(self.space.map_or(0., |space| space.top)))
+                .children(
+                    self.space
+                        .filter(|_| width.is_some())
+                        .map(|space| word_wrap::column::beside(input, space.bar_width())),
+                )
                 .children(self.space.map(|space| {
-                    scrolling::prepare(input, space, self.metrics.height, &self.motion)
+                    scrolling::prepare(input, space, self.metrics.height, width, &self.motion)
                 }))
                 .child(view::lines::under(
                     input,
@@ -495,12 +503,16 @@ impl Render for EditorWindow {
                         .bordered(false)
                         .xsmall()
                         .size_full()
+                        .when_some(width, |s, width| s.w(width).max_w_full())
                         .text_color(rgb(colors.editor_text))
                         .font(self.font.clone())
                         .text_size(px(self.metrics.font))
                         .line_height(px(self.metrics.height))
                         .gutter_style(view::lines::gutter(&lines, count, letters.size)),
                 )
+                .children(self.space.zip(width).map(|(space, width)| {
+                    scrolling::bar(input, space, (width, letter), &self.motion)
+                }))
                 .children(
                     self.selecting
                         .map(|(mouse, _)| view::pointer::after(&self.pointer, input, mouse, text)),

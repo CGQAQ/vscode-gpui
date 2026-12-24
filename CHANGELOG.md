@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.607.0
+
+Lines can wrap at a column: set `editor.wordWrap` to `wordWrapColumn` or `bounded`, and `editor.wordWrapColumn` to the column, 80 without a choice. The scroll bar stays at the edge of the editor, and a click beside the text puts the cursor at the end of the row.
+
+The app knows words of Japanese, Chinese, Thai and other languages without spaces. Name yours in `editor.wordSegmenterLocales`, such as `["ja"]`. Commands that move the cursor by words or delete words then stop at each word.
+
 ## 0.606.0
 
 Code has more colors. The window now tells about 40 parts of a text apart instead of 31, and each part has the color that your theme gives it in VS Code: words that control the flow, types and storage words, parameters, built-in functions, keys of an object, the marks around a tag, elements in JSX, selectors and properties in CSS, headings, quotes and lists in Markdown and more.

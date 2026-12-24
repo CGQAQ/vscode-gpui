@@ -9,8 +9,7 @@ use gpui::{
     WeakEntity, canvas, fill, outline, point, rgba,
 };
 use gpui_kit::component::input::{
-    OverviewRulerDecoration, OverviewRulerDecorationCollection, Rope, RopeExt, TextDecoration,
-    TextDecorationCollection,
+    OverviewRulerDecoration, Rope, RopeExt, TextDecoration, TextDecorationCollection,
 };
 use std::{cell::RefCell, collections::HashMap, ops::Range, rc::Rc};
 
@@ -561,7 +560,7 @@ struct Echo {
     found: Vec<Range<usize>>,
     /// Those that are not selected.
     shown: Vec<Range<usize>>,
-    ruler: OverviewRulerDecorationCollection,
+    ruler: ruler::Ruler,
     letters: TextDecorationCollection,
     colored: (Option<u32>, Vec<Range<usize>>),
 }
@@ -575,7 +574,7 @@ impl Echo {
             needle: None,
             found: Vec::new(),
             shown: Vec::new(),
-            ruler: state.create_overview_ruler_decorations_collection(vec![], cx),
+            ruler: ruler::Ruler::new(state, vec![], cx),
             letters: state.create_decorations_collection(vec![], cx),
             colored: (None, Vec::new()),
         })

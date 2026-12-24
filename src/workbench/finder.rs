@@ -9,8 +9,7 @@ use super::{
 use document::{Ranges, Tracked};
 use gpui::{App, EntityId, Global, OperatingSystem, Subscription, WeakEntity, px, rgba};
 use gpui_kit::component::input::{
-    InputEditsEvent, OverviewRulerDecoration, OverviewRulerDecorationCollection, Rope, RopeExt,
-    TextareaState,
+    InputEditsEvent, OverviewRulerDecoration, Rope, RopeExt, TextareaState,
 };
 use matches::{MOST, Matcher, Steps};
 pub(super) use owner::{Finders, Numbers, SLOW};
@@ -220,7 +219,7 @@ pub(super) struct Memory {
 struct Registry {
     finders: HashMap<EntityId, WeakEntity<Finder>>,
     /// An editor cannot give these back, so they are used again.
-    rulers: HashMap<EntityId, (WeakEntity<EditorState>, OverviewRulerDecorationCollection)>,
+    rulers: HashMap<EntityId, (WeakEntity<EditorState>, ruler::Ruler)>,
     memory: Rc<RefCell<Memory>>,
 }
 impl Global for Registry {}
@@ -738,9 +737,9 @@ impl Finder {
             .map(|range| OverviewRulerDecoration::new(range).with_color(rgba(color).into()))
             .collect();
         let (editor, ruler) = known.unwrap_or_else(|| {
-            let ruler = self.editor.update(cx, |state, cx| {
-                state.create_overview_ruler_decorations_collection(vec![], cx)
-            });
+            let ruler = self
+                .editor
+                .update(cx, |state, cx| ruler::Ruler::new(state, vec![], cx));
             (self.editor.downgrade(), ruler)
         });
         ruler.set(marks, cx);

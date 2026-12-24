@@ -1,6 +1,9 @@
 //! Word deletion works on whole runs of one character class on the caret's
 //! line, unlike word movement, which also joins some punctuation to a word.
-use crate::workbench::cursor_motion::words::{Kind, classify};
+use crate::workbench::cursor_motion::{
+    locale_words::Rules,
+    words::{Kind, classify},
+};
 use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,8 +40,8 @@ impl Deletion {
 
     /// The text an empty caret at `at` deletes. May be empty at either end
     /// of the document.
-    pub(super) fn range(self, text: &str, at: usize, separators: &str) -> Range<usize> {
-        let line = Line::new(text, at, separators);
+    pub(super) fn range(self, text: &str, at: usize, rules: Rules) -> Range<usize> {
+        let line = Line::new(text, at, rules);
         match self {
             Self::Left { start, blanks } => line.left(start, blanks),
             Self::Right { start, blanks } => line.right(start, blanks),
@@ -50,7 +53,7 @@ impl Deletion {
                 } else {
                     Word::PartLeft
                 };
-                let to = word.at(text, at, separators, false);
+                let to = word.among(text, at, rules, false);
                 at.min(to)..at.max(to)
             }
         }
@@ -61,7 +64,7 @@ struct Line<'a> {
     text: &'a str,
     span: Range<usize>,
     at: usize,
-    separators: &'a str,
+    rules: Rules<'a>,
 }
 
 fn blank(c: char) -> bool {
@@ -69,25 +72,28 @@ fn blank(c: char) -> bool {
 }
 
 impl<'a> Line<'a> {
-    fn new(text: &'a str, at: usize, separators: &'a str) -> Self {
+    fn new(text: &'a str, at: usize, rules: Rules<'a>) -> Self {
         let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
         let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
         Self {
             text,
             span: start..end,
             at,
-            separators,
+            rules,
         }
     }
 
     fn same(&self, kind: Kind) -> impl Fn(char) -> bool + '_ {
-        move |c| classify(c, self.separators) == kind
+        move |c| classify(c, self.rules.separators) == kind
     }
 
     /// The run that ends before `at` or contains it.
     fn before(&self, at: usize) -> Option<Range<usize>> {
+        if let Some(line) = self.rules.line(self.text, at) {
+            return line.before(at).map(|word| word.range);
+        }
         let head = self.text[self.span.start..at].trim_end_matches(blank);
-        let kind = classify(head.chars().next_back()?, self.separators);
+        let kind = classify(head.chars().next_back()?, self.rules.separators);
         let start = self.span.start + head.trim_end_matches(self.same(kind)).len();
         let end = self.span.start + head.len();
         let rest = &self.text[end..self.span.end];
@@ -96,8 +102,11 @@ impl<'a> Line<'a> {
 
     /// The run that starts after `at` or contains it.
     fn after(&self, at: usize) -> Option<Range<usize>> {
+        if let Some(line) = self.rules.line(self.text, at) {
+            return line.after(at).map(|word| word.range);
+        }
         let tail = self.text[at..self.span.end].trim_start_matches(blank);
-        let kind = classify(tail.chars().next()?, self.separators);
+        let kind = classify(tail.chars().next()?, self.rules.separators);
         let start = self.span.end - tail.len();
         let end = self.span.end - tail.trim_start_matches(self.same(kind)).len();
         let head = &self.text[self.span.start..start];
@@ -124,7 +133,7 @@ impl<'a> Line<'a> {
             None if at > self.span.start => self.span.start,
             None => at.saturating_sub(1),
         };
-        to..at
+        to.min(at)..to.max(at)
     }
 
     fn right(&self, start: bool, blanks: bool) -> Range<usize> {
@@ -146,11 +155,11 @@ impl<'a> Line<'a> {
             Some(run) => run.end,
             None if at < self.span.end || at == self.text.len() => self.span.end,
             None => {
-                let next = Line::new(self.text, at + 1, self.separators);
+                let next = Line::new(self.text, at + 1, self.rules);
                 next.after(at + 1).map_or(next.span.end, |run| run.start)
             }
         };
-        at..to
+        at.min(to)..at.max(to)
     }
 
     fn inside(&self, only_word: bool) -> Range<usize> {
@@ -204,14 +213,17 @@ mod tests {
     use super::*;
     use crate::workbench::cursor_motion::words::DEFAULT_SEPARATORS;
 
+    const USUAL: Rules = Rules {
+        separators: DEFAULT_SEPARATORS,
+        segments: None,
+    };
+
     // `|` marks the caret and `[ ]` in the expectation marks the deletion.
     #[track_caller]
     fn check(id: &str, marked: &str, expected: &str) {
         let at = marked.find('|').unwrap();
         let text = marked.replacen('|', "", 1);
-        let range = Deletion::parse(id)
-            .unwrap()
-            .range(&text, at, DEFAULT_SEPARATORS);
+        let range = Deletion::parse(id).unwrap().range(&text, at, USUAL);
         let shown = format!(
             "{}[{}]{}",
             &text[..range.start],
@@ -266,7 +278,7 @@ mod tests {
         check("deleteInsideWord", "|\ntwo", "[\n]two");
         check("deleteInsideWord", "|", "[]");
         let only = Deletion::Inside { only_word: true };
-        assert_eq!(only.range("one two six", 5, DEFAULT_SEPARATORS), 4..7);
+        assert_eq!(only.range("one two six", 5, USUAL), 4..7);
     }
 
     // Expected stops from Code OSS 1.150 wordOperations.test.ts and
@@ -278,9 +290,7 @@ mod tests {
         let mut marks = vec![];
         for _ in 0..200 {
             let at = if right { 0 } else { text.len() };
-            let range = Deletion::parse(id)
-                .unwrap()
-                .range(&text, at, DEFAULT_SEPARATORS);
+            let range = Deletion::parse(id).unwrap().range(&text, at, USUAL);
             text.replace_range(range, "");
             marks.push(if right {
                 full.len() - text.len()
@@ -381,8 +391,7 @@ mod tests {
         ] {
             let (mut at, mut text) = (id, start.to_owned());
             for step in steps {
-                let range =
-                    Deletion::Inside { only_word: only }.range(&text, at, DEFAULT_SEPARATORS);
+                let range = Deletion::Inside { only_word: only }.range(&text, at, USUAL);
                 at = range.start;
                 text.replace_range(range, "");
                 assert_eq!(text, step, "{start}");

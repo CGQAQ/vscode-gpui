@@ -5,8 +5,7 @@
 use super::*;
 use gpui::{App, px, rgba};
 use gpui_kit::component::input::{
-    GutterDecorationCollection, OverviewRulerDecoration, OverviewRulerDecorationCollection,
-    OverviewRulerLane, Rope,
+    GutterDecorationCollection, OverviewRulerDecoration, OverviewRulerLane, Rope,
 };
 use std::{ops::Range, rc::Rc, sync::Arc};
 
@@ -27,7 +26,7 @@ struct Pane {
     editor: Entity<EditorState>,
     /// It only keeps the space for the marks.
     strip: Option<GutterDecorationCollection>,
-    ruler: Option<OverviewRulerDecorationCollection>,
+    ruler: Option<ruler::Ruler>,
 }
 
 impl Pane {
@@ -146,8 +145,7 @@ impl Session {
                 }
                 let added = (strip && !has_strip)
                     .then(|| state.create_gutter_decorations_collection(vec![], cx));
-                let ruler = ruler
-                    .then(|| state.create_overview_ruler_decorations_collection(marks.clone(), cx));
+                let ruler = ruler.then(|| ruler::Ruler::new(state, marks.clone(), cx));
                 (added, ruler)
             });
             pane.strip = pane.strip.take().or(added);

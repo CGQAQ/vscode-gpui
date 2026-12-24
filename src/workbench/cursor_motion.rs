@@ -2,12 +2,14 @@
 //! before acknowledging executeCommand, even for read-only provider text.
 pub(super) mod column_select;
 pub(super) mod columns;
+pub(super) mod locale_words;
 mod rows;
 pub(super) mod stops;
 pub(super) mod words;
 
 use super::*;
 use gpui_kit::component::input::RopeExt;
+use locale_words::Rules;
 use rows::Rows;
 use std::ops::Range;
 
@@ -94,12 +96,17 @@ impl Reader {
         if self.selections != selections {
             self.goals.clear();
         }
+        // The host does not look for the words of these texts.
+        let words = locale_words::Rules {
+            separators,
+            segments: None,
+        };
         let goals = self.goals.iter().copied().map(Some);
         let goals = goals.chain(std::iter::repeat(None));
         let (next, goals) = (selections.iter().zip(goals))
             .map(|(selection, goal)| {
                 let goal = goal.unwrap_or_default();
-                motion.apply(&rows, selection, goal, separators, selections.len() > 1)
+                motion.apply(&rows, selection, goal, words, selections.len() > 1)
             })
             .unzip();
         (self.selections, self.goals) = (next, goals);
@@ -259,7 +266,7 @@ impl Motion {
         rows: &Rows,
         selection: &Selection,
         previous: Goal,
-        separators: &str,
+        rules: Rules,
         multiple: bool,
     ) -> (Selection, Goal) {
         use Destination::*;
@@ -273,7 +280,7 @@ impl Motion {
         let line = rows.line(head);
         let wrap = rows.wrap(head, previous.trailing);
         let at = match self.to {
-            Word(word) => word.at(rows.text, head, separators, multiple),
+            Word(word) => word.among(rows.text, head, rules, multiple),
             Horizontal { right, half } => {
                 if !self.select && !range.is_empty() {
                     if right { range.end } else { range.start }
@@ -372,6 +379,10 @@ impl Workbench {
         if self.compares_in_front() && !types {
             return self.read_comparison(id, args, window, cx);
         }
+        if words::Word::parse(id).is_some() && self.waits_for_words(id, args, from_host, window, cx)
+        {
+            return true;
+        }
         let page = self
             .tabs
             .get(self.active)
@@ -440,6 +451,10 @@ impl Workbench {
             None
         }
         .unwrap_or(words::DEFAULT_SEPARATORS);
+        let rules = Rules {
+            separators,
+            segments: self.word_segments(),
+        };
         let tab_id = tab.tab_id();
         let selections = state.selections();
         let memory = self.cursor_goals.get(&tab_id).filter(|memory| {
@@ -469,7 +484,7 @@ impl Workbench {
                         .and_then(|m| m.goals.get(i))
                         .copied()
                         .unwrap_or_default(),
-                    separators,
+                    rules,
                     selections.len() > 1,
                 )
             })

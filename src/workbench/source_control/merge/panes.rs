@@ -6,9 +6,7 @@ use super::{
 };
 use crate::{theme, workbench::diff::Spot};
 use gpui::{App, Pixels, Subscription, px};
-use gpui_kit::component::input::{
-    OverviewRulerDecoration, OverviewRulerDecorationCollection, RopeExt, Spacer, SpacerProvider,
-};
+use gpui_kit::component::input::{OverviewRulerDecoration, RopeExt, Spacer, SpacerProvider};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -227,7 +225,7 @@ pub(super) struct Panes {
     pub last: Cell<usize>,
     pub line: Cell<usize>,
     /// The conflicts in the scroll bars.
-    marks: [OverviewRulerDecorationCollection; 4],
+    marks: [ruler::Ruler; 4],
     _events: Vec<Subscription>,
 }
 
@@ -270,11 +268,9 @@ impl Panes {
             leader: None,
             first: None,
         };
-        let marks = editors.each_ref().map(|editor| {
-            editor.update(cx, |state, cx| {
-                state.create_overview_ruler_decorations_collection(Vec::new(), cx)
-            })
-        });
+        let marks = editors
+            .each_ref()
+            .map(|editor| editor.update(cx, |state, cx| ruler::Ruler::new(state, Vec::new(), cx)));
         let panes = Self {
             sight: Rc::new(Sight::new(model, rules)),
             marks,

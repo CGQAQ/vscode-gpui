@@ -8,9 +8,8 @@ use colors::Colors;
 use find::{Bracket, Found, Language, Languages, Pair};
 use gpui::{App, EntityId, HighlightStyle, Subscription, WeakEntity, rgba};
 use gpui_kit::component::input::{
-    InputEditsEvent, OverviewRulerDecoration, OverviewRulerDecorationCollection, RangeDecoration,
-    RangeDecorationCollection, RangeDecorationStyle, Rope, TextDecoration,
-    TextDecorationCollection,
+    InputEditsEvent, OverviewRulerDecoration, RangeDecoration, RangeDecorationCollection,
+    RangeDecorationStyle, Rope, TextDecoration, TextDecorationCollection,
 };
 use std::{cell::Cell, collections::HashMap, ops::Range, sync::Arc};
 use text_watch::Doubt;
@@ -95,7 +94,7 @@ struct Layers {
     colors: TextDecorationCollection,
     fills: RangeDecorationCollection,
     texts: TextDecorationCollection,
-    ruler: OverviewRulerDecorationCollection,
+    ruler: ruler::Ruler,
 }
 
 /// Brackets of one editor. They follow edits until they are read again.
@@ -126,7 +125,7 @@ impl Brackets {
             colors: state.create_decorations_collection(vec![], cx),
             fills: state.create_range_decorations_collection(vec![], cx),
             texts: state.create_decorations_collection(vec![], cx),
-            ruler: state.create_overview_ruler_decorations_collection(vec![], cx),
+            ruler: ruler::Ruler::new(state, vec![], cx),
         });
         let edits = cx.subscribe(editor, |this, _, event: &InputEditsEvent, _| {
             this.edited(event);

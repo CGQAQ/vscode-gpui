@@ -130,7 +130,7 @@ impl Workbench {
         let step = |selection| {
             let several = selections.len() > 1;
             motion
-                .apply(&rows, selection, Goal::default(), "", several)
+                .apply(&rows, selection, Goal::default(), Rules::default(), several)
                 .0
         };
         let next = selections.iter().map(step).collect();

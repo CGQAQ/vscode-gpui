@@ -5,6 +5,7 @@ use gpui::{
     App, EntityId, HitboxBehavior, IntoElement, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, ScrollDelta, ScrollEvent, Styled, WeakEntity, canvas, point, px,
 };
+use gpui_kit::base::{ScrollbarHandle, input::EditorScrollbarContext};
 use gpui_kit::component::input::{RopeExt, WrappingIndent};
 use std::{
     cell::{Cell, RefCell},
@@ -118,6 +119,8 @@ struct State {
     wide: RefCell<HashSet<EntityId>>,
     /// Whether editors wrap lines, and whether the next rows are flat.
     wraps: RefCell<HashMap<EntityId, (bool, bool)>>,
+    /// The scroll bar of an editor that is narrower than its place.
+    apart: RefCell<Option<EditorScrollbarContext>>,
 }
 
 /// The scrolling of one window. GPUI scrolls by the distance in an event, so
@@ -322,6 +325,8 @@ pub(super) struct Space {
     bottom: f32,
     bars: bars::Bars,
     wraps: bool,
+    /// Where lines wrap, if not at the edge of the editor.
+    pub(super) column: Option<usize>,
     /// The next rows of a line begin at the left edge.
     flat: bool,
 }
@@ -331,6 +336,7 @@ impl Space {
     pub(super) fn wrapping(self, choice: Option<bool>) -> Self {
         Self {
             wraps: choice.unwrap_or(self.wraps),
+            column: self.column.filter(|_| choice.is_none()),
             ..self
         }
     }
@@ -352,9 +358,14 @@ impl Space {
             bottom: 0.,
             bars: self.bars.hidden(),
             wraps,
+            column: None,
             flat: false,
             ..self
         }
+    }
+
+    pub(super) fn bar_width(self) -> f32 {
+        self.bars.width()
     }
 
     /// Empty rows after the last line.
@@ -435,6 +446,7 @@ pub(super) fn prepare(
     state: &Entity<EditorState>,
     space: Space,
     line: f32,
+    width: Option<Pixels>,
     motion: &Motion,
 ) -> impl IntoElement + use<> {
     let id = state.entity_id();
@@ -445,8 +457,11 @@ pub(super) fn prepare(
             let height = f32::from(bounds.size.height) - space.top;
             let wide = first.0.wide.borrow().contains(&id);
             let rows = space.rows(height, line, wide);
-            let bars = bars::renderer(&editor, space.bars, &first);
+            let bars = bars::renderer(&editor, space.bars, width.is_some(), &first);
             editor.update(cx, |state, cx| {
+                if let Some(width) = width {
+                    word_wrap::column::widen(state, bounds.size.width, width);
+                }
                 state.set_scroll_beyond_last_line(Some(rows), w, cx);
                 state.set_scrollbar_renderer(Some(bars));
                 first.wrap(state, space, w, cx);
@@ -486,6 +501,41 @@ pub(super) fn prepare(
                     cx.notify(id);
                 }
             });
+        },
+    )
+    .absolute()
+    .inset_0()
+    .size_full()
+}
+
+/// Place this after an editor that is narrower than its place, and has a
+/// width for a column. The scroll bar and its marks are at the edge.
+pub(super) fn bar(
+    state: &Entity<EditorState>,
+    space: Space,
+    (width, letter): (Pixels, Pixels),
+    motion: &Motion,
+) -> impl IntoElement + use<> {
+    let (state, motion) = (state.clone(), motion.clone());
+    canvas(
+        move |_, w, cx| {
+            let wanted = |column| word_wrap::column::width(state.read(cx), column, letter);
+            if space.column.is_some_and(|column| wanted(column) != width) {
+                // The numbers beside the text became wider.
+                w.on_next_frame(|w, _| w.refresh());
+            }
+            let context = motion.0.apart.take()?;
+            let view = context.viewport_bounds();
+            let marks = ruler::quads(&state, &context, cx);
+            let mut bar = bars::draw(&context, space.bars, &state.downgrade(), &motion, cx);
+            bar.prepaint_as_root(view.origin, view.size.into(), w, cx);
+            Some((marks, bar))
+        },
+        |_, drawn, w, cx| {
+            if let Some((marks, mut bar)) = drawn {
+                marks.into_iter().for_each(|mark| w.paint_quad(mark));
+                bar.paint(w, cx);
+            }
         },
     )
     .absolute()
@@ -549,6 +599,7 @@ impl settings::Settings {
             bottom: pixels("editor.padding.bottom"),
             bars: bars::Bars::new(get),
             wraps: self.wraps(path, language),
+            column: self.wrap_column(path, language),
             flat: get("editor.wrappingIndent") == "none",
         }
     }

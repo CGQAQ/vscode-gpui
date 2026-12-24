@@ -207,7 +207,7 @@ test('names in the minimap, unusual line ends, wrapping and the hint in new file
     'workbench.editor.preferHistoryBasedLanguageDetection': false,
     'workbench.editor.languageDetectionHints': { untitledEditors: true, notebookEditors: true },
     'editor.maxTokenizationLineLength': 20000, 'editor.largeFileOptimizations': true,
-    'editor.wordWrap': 'off', 'editor.wordWrapIndicator': false, 'editor.wrappingIndent': 'same',
+    'editor.wordWrap': 'off', 'editor.wordWrapColumn': 80, 'editor.wordSegmenterLocales': [], 'editor.wordWrapIndicator': false, 'editor.wrappingIndent': 'same',
     'editor.defaultColorDecorators': 'auto',
   };
   const p = project(t);

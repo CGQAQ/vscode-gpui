@@ -941,6 +941,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = own_folds_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WRAP_COLUMN_PROBE").is_some() {
+        let launch = wrap_column_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PLACED_CURSORS_PROBE").is_some() {
         let launch = placed_cursors_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2436,6 +2440,8 @@ mod placed_cursors_probe;
 mod sites_probe;
 #[path = "smoke/toolbars.rs"]
 mod toolbars_probe;
+#[path = "smoke/wrap_column.rs"]
+mod wrap_column_probe;
 pub(super) use menu_key_probe::{keeps as keeps_menu, opened as opened_menus};
 #[path = "smoke/closed_cells.rs"]
 mod closed_cells;
@@ -3924,6 +3930,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_OWN_FOLDS_PROBE").is_some() {
         own_folds_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WRAP_COLUMN_PROBE").is_some() {
+        wrap_column_probe::exercise(&view, cx, &root, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PLACED_CURSORS_PROBE").is_some() {

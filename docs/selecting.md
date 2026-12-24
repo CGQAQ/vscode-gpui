@@ -62,6 +62,16 @@ Set `editor.roundedSelection` to `false` for selections with square corners. The
 
 **Expand Selection** takes in more code each time, starting with a part of a word, such as `foo` in `fooBar`. Set `editor.smartSelect.selectSubwords` to `false` to start with the word. Set `editor.smartSelect.selectLeadingAndTrailingWhitespace` to `false` to skip the step that adds the space around lines.
 
+## Languages without spaces
+
+Japanese, Chinese or Thai text has no spaces between words. Name the languages that you write, so that commands such as **Ctrl+→** and **Ctrl+Backspace** stop at each word:
+
+```json
+"editor.wordSegmenterLocales": ["ja"]
+```
+
+A double-click still selects everything between two spaces or signs.
+
 ## Limits
 
 - The marks for the same text do not appear in files over 20 MB, and an editor shows at most 999 of them.

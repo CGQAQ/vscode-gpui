@@ -345,6 +345,9 @@ impl Workbench {
         {
             return false;
         }
+        if matches!(action, Action::Delete(_)) && self.waits_for_words(id, args, from_host, w, cx) {
+            return true;
+        }
         if from_host {
             self.selection_input.command(&editor);
         }
@@ -435,7 +438,10 @@ impl Workbench {
                     .at(path, "editor.wordSeparators", language)
                     .as_str()
                     .unwrap_or(cursor_motion::words::DEFAULT_SEPARATORS);
-                let separators = separators.to_owned();
+                let rules = cursor_motion::locale_words::Rules {
+                    separators,
+                    segments: self.word_segments(),
+                };
                 let deleted = |item: &(Range<usize>, bool)| {
                     let caret = vec![item.clone()];
                     let pair = delete
@@ -444,7 +450,7 @@ impl Workbench {
                         .flatten();
                     match pair.and_then(|pairs| pairs.into_iter().next()) {
                         Some(pair) => pair,
-                        None if item.0.is_empty() => delete.range(&text, item.0.start, &separators),
+                        None if item.0.is_empty() => delete.range(&text, item.0.start, rules),
                         None => item.0.clone(),
                     }
                 };

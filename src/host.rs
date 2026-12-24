@@ -2376,6 +2376,11 @@ pub enum Event {
         options: Box<PickOptions>,
         notice: Option<CornerQuestion>,
     },
+    /// Where words start and end in some lines.
+    WordSegments {
+        id: u64,
+        lines: Vec<Vec<usize>>,
+    },
     RenameSuggestions {
         session: u64,
         revision: u64,

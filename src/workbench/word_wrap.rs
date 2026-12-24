@@ -1,13 +1,12 @@
 //! Long lines that go on in the next row: the setting for it, and a choice
 //! for one file that lasts until it is closed.
 use super::*;
+pub(super) mod column;
 
 pub(super) const COMMAND: &str = "wrap";
 const KEY: &str = "editor.wordWrap";
 
 impl settings::Settings {
-    /// The component can only wrap at the edge of the editor, so a column
-    /// has the same effect.
     pub(super) fn wraps(&self, path: Option<&Path>, language: &str) -> bool {
         match self.at(path, KEY, language) {
             Value::Bool(on) => *on,

@@ -2135,8 +2135,14 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "editor.wordWrap",
         title: "Editor · Word Wrap",
-        help: "Continue long lines in the next row. Toggle Word Wrap changes this for one file. The values wordWrapColumn and bounded do the same as on.",
-        values: &["off", "on"],
+        help: "Continue long lines in the next row, at the edge of the editor or at a column. Toggle Word Wrap changes this for one file. Both wordWrapColumn and bounded end at the edge if the editor is narrower.",
+        values: &["off", "on", "wordWrapColumn", "bounded"],
+    },
+    Setting {
+        key: "editor.wordWrapColumn",
+        title: "Editor · Word Wrap Column",
+        help: "The column where long lines wrap if Word Wrap is wordWrapColumn or bounded.",
+        values: &["80", "60", "100", "120"],
     },
     Setting {
         key: "editor.wrappingIndent",

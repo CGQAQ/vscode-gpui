@@ -9,8 +9,7 @@ use gpui::{
 };
 use gpui_kit::component::input::{
     InputEditsEvent, LineDecoration, LineDecorationProvider, OverviewRulerDecoration,
-    OverviewRulerDecorationCollection, OverviewRulerLane, Rope, RopeExt, TextDecoration,
-    TextDecorationCollection,
+    OverviewRulerLane, Rope, RopeExt, TextDecoration, TextDecorationCollection,
 };
 use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position};
 use serde::Deserialize;
@@ -165,7 +164,7 @@ struct Layer {
     spans: Rc<Spans>,
     looks: Rc<[OwnLook]>,
     text: Option<TextDecorationCollection>,
-    ruler: Option<OverviewRulerDecorationCollection>,
+    ruler: Option<ruler::Ruler>,
 }
 
 #[derive(Default)]
@@ -648,9 +647,7 @@ impl EditorLayers {
         }
         let marks = layer.marks(kind, cx);
         if !marks.is_empty() && !self.is_cell {
-            layer.ruler = Some(editor.update(cx, |state, cx| {
-                state.create_overview_ruler_decorations_collection(marks, cx)
-            }));
+            layer.ruler = Some(editor.update(cx, |state, cx| ruler::Ruler::new(state, marks, cx)));
         }
         self.layers.insert(key, layer);
     }

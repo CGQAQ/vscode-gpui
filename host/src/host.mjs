@@ -52,6 +52,7 @@ import { createMenus } from './menus.mjs';
 import { createSchemas } from './schemas.mjs';
 import { createScriptDebugger, needsScriptDebugger } from './script-debugger.mjs';
 import { createThemes } from './themes.mjs';
+import { createWordSegments } from './word-segments.mjs';
 import { createTabs } from './tabs.mjs';
 import { createBrowserTabs } from './browser-tabs.mjs';
 import { createDataChannels } from './data-channels.mjs';
@@ -447,6 +448,7 @@ const editorPickers = new Set([
 const editorZoom = new Set(['editor.action.fontZoomIn', 'editor.action.fontZoomOut', 'editor.action.fontZoomReset']);
 const setLayoutCommands = new Set(['vscode.setEditorLayout', 'layoutEditorGroups']);
 const moveCopyCommands = new Set(['moveActiveEditor', 'copyActiveEditor']);
+const wordSegments = createWordSegments();
 const getLayout = 'vscode.getEditorLayout';
 const searchResults = 'search.action.getSearchResults';
 const layoutCommands = new Set([
@@ -1164,6 +1166,7 @@ const events = {
   hierarchy(event) { dispatch(docs.hierarchies.browse(event)); },
   language(event) { dispatch(docs.language(event, debug)); },
   cancelLookup({ id }) { docs.cancelLookup(id); },
+  segmentWords({ id, locales, lines }) { send({ type: 'wordSegments', id, lines: wordSegments(locales, lines) }); },
   releaseHovers: event => docs.hovers.release(event),
   hoverVerbosity(event) { dispatch(docs.hovers.verbosity(event)); },
   codeActions(event) { dispatch(docs.codeActions.count(event)); },

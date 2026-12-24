@@ -131,6 +131,13 @@ impl Workbench {
             false => space,
         };
         let space = fit.map_or(space, |fit| space.beside(fit.wrap));
+        let letter = letters.column(cx);
+        let width = space
+            .column
+            .map(|column| word_wrap::column::width(state.read(cx), column, letter));
+        let editor = editor.when_some(width, |s, width| s.w(width).max_w_full());
+        let margin = width.map(|_| word_wrap::column::beside(state, space.bar_width()));
+        let bar = width.map(|width| scrolling::bar(state, space, (width, letter), &self.motion));
         let typed = state.clone();
         let mut style = self.settings.selection_style(path, language);
         if local.is_some_and(|doc| doc.large) {
@@ -187,6 +194,7 @@ impl Workbench {
             .relative()
             .size_full()
             .pl(beside)
+            .children(margin)
             .child(lines::under(state, lines, !cursor.is_native()))
             .children(self.coverage_gutter(state, lines, letters.clone()))
             .child(selection_layer::layer(
@@ -217,9 +225,11 @@ impl Workbench {
                         state,
                         space,
                         metrics.height,
+                        width,
                         &self.motion,
                     ))
-                    .child(editor),
+                    .child(editor)
+                    .children(bar),
             )
             .child(pointer::after(&self.pointer, state, mouse, text))
             .child(self.motion.area(self.settings.editor_wheel(path, language)))

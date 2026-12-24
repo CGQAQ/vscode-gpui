@@ -3,8 +3,7 @@ use super::*;
 use crate::workbench::decorations::Bands;
 use gpui::{App, EntityId, HighlightStyle, rgba};
 use gpui_kit::component::input::{
-    LineDecorationCollection, OverviewRulerDecoration, OverviewRulerDecorationCollection,
-    TextDecoration, TextDecorationCollection,
+    LineDecorationCollection, OverviewRulerDecoration, TextDecoration, TextDecorationCollection,
 };
 use std::{collections::HashMap, ops::Range, rc::Rc};
 
@@ -13,7 +12,7 @@ const MOST_LINES: usize = 4_096;
 
 struct Layer {
     text: TextDecorationCollection,
-    ruler: OverviewRulerDecorationCollection,
+    ruler: ruler::Ruler,
     lines: Vec<Range<usize>>,
 }
 
@@ -177,7 +176,7 @@ impl Workbench {
             let layer = marks.layers.entry(id).or_insert_with(|| {
                 editor.update(cx, |state, cx| Layer {
                     text: state.create_decorations_collection(vec![], cx),
-                    ruler: state.create_overview_ruler_decorations_collection(vec![], cx),
+                    ruler: ruler::Ruler::new(state, vec![], cx),
                     lines: vec![],
                 })
             });

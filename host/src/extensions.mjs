@@ -658,7 +658,7 @@ export async function setup(workspace, roots, report, mode) {
   };
   const letters = {
     renderControlCharacters: true, unusualLineTerminators: 'prompt', maxTokenizationLineLength: 20000, largeFileOptimizations: true,
-    wordWrap: 'off', wordWrapIndicator: false, wrappingIndent: 'same',
+    wordWrap: 'off', wordWrapColumn: 80, wordSegmenterLocales: [], wordWrapIndicator: false, wrappingIndent: 'same',
     'unicodeHighlight.nonBasicASCII': 'inUntrustedWorkspace', 'unicodeHighlight.invisibleCharacters': true,
     'unicodeHighlight.ambiguousCharacters': true, 'unicodeHighlight.includeComments': 'inUntrustedWorkspace',
     'unicodeHighlight.includeStrings': true, 'unicodeHighlight.allowedCharacters': {},

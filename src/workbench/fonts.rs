@@ -173,6 +173,12 @@ impl Letters {
         let system = window.text_system();
         system.layout_width(system.resolve_font(&self.font), self.size, letter)
     }
+
+    /// How wide a column is.
+    pub(super) fn column(&self, cx: &App) -> gpui::Pixels {
+        let system = cx.text_system();
+        system.layout_width(system.resolve_font(&self.font), self.size, 'n')
+    }
 }
 
 /// The family for code outside editors.

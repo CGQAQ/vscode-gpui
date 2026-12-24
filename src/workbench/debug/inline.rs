@@ -5,9 +5,7 @@ use gpui::{
     Bounds, ContentMask, CursorStyle, EntityId, HitboxBehavior, IntoElement, TransformationMatrix,
     canvas, point, px, rgba, size,
 };
-use gpui_kit::component::input::{
-    OverviewRulerDecoration, OverviewRulerDecorationCollection, OverviewRulerLane, Rope, RopeExt,
-};
+use gpui_kit::component::input::{OverviewRulerDecoration, OverviewRulerLane, Rope, RopeExt};
 use lsp_types::{InlayHint, InlayHintKind, InlayHintLabel, Position};
 use std::collections::{HashMap, HashSet};
 
@@ -28,7 +26,7 @@ pub(in crate::workbench) struct Places {
     files: HashMap<PathBuf, Lines>,
     /// The marks that every editor has made room for.
     shown: HashMap<EntityId, Vec<Mark>>,
-    rulers: HashMap<EntityId, OverviewRulerDecorationCollection>,
+    rulers: HashMap<EntityId, ruler::Ruler>,
 }
 
 impl Places {
@@ -239,9 +237,7 @@ impl Workbench {
                     })
                     .collect();
                 let layer = rulers.entry(id).or_insert_with(|| {
-                    editor.update(cx, |state, cx| {
-                        state.create_overview_ruler_decorations_collection(vec![], cx)
-                    })
+                    editor.update(cx, |state, cx| ruler::Ruler::new(state, vec![], cx))
                 });
                 layer.set(marks, cx);
             }

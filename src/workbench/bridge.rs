@@ -1161,7 +1161,9 @@ impl Workbench {
                 } else {
                     self.multi_cursor(&command, window, cx)
                 };
-                self.finish_command(&command, request_id, ok, window, cx);
+                if !self.answers_later(request_id) {
+                    self.finish_command(&command, request_id, ok, window, cx);
+                }
             }
             Event::SaveAsRequest { target, request_id } => {
                 self.workspace_save_as(target, request_id, window, cx);
@@ -1284,6 +1286,7 @@ impl Workbench {
                     self.focus_editor(window, cx);
                 }
             }
+            Event::WordSegments { id, lines } => self.receive_words(id, lines, window, cx),
             Event::RenameSuggestions { session, revision, names } => {
                 self.receive_rename_suggestions(session, revision, names, cx);
             }

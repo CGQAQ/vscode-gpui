@@ -152,6 +152,22 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         default: json!(default),
         ..Default::default()
     });
+    let locales = Preference {
+        key: "editor.wordSegmenterLocales".into(),
+        title: "Editor · Word Segmenter Locales".into(),
+        help: "Languages that write without spaces, such as ja, th or zh-CN. Commands that move the cursor by words or delete words know theirs.".into(),
+        kind: "array".into(),
+        scope: "language-overridable".into(),
+        default: json!([]),
+        collection: Some(Box::new(host::PreferenceCollection {
+            entry: Some(Preference {
+                kind: "string".into(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
     let application = |key: &str, title: &str, help: &str, kind: &str, default| Preference {
         key: key.into(),
         title: title.into(),
@@ -209,4 +225,5 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
         .chain(typed)
         .chain(themes)
         .chain(profiles)
+        .chain([locales])
 }

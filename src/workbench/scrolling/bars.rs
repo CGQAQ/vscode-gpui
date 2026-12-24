@@ -2,10 +2,7 @@
 //! about the cursor.
 use super::*;
 use gpui::{AnyElement, Bounds, ParentElement, div, fill, rgba, size};
-use gpui_kit::base::{
-    Scrollbar, ScrollbarHandle, ScrollbarMode,
-    input::{EditorScrollbarContext, EditorScrollbarRenderer},
-};
+use gpui_kit::base::{Scrollbar, ScrollbarMode, input::EditorScrollbarRenderer};
 use std::ops::Range;
 
 const LEAST: f64 = 20.;
@@ -66,6 +63,10 @@ impl Bars {
         }
     }
 
+    pub(super) fn width(self) -> f32 {
+        self.width
+    }
+
     /// The height to keep free for a horizontal bar.
     pub(super) fn reserved(self) -> f32 {
         if self.ignored || self.horizontal == Show::Never {
@@ -86,14 +87,21 @@ fn slider(track: f64, view: f64, content: f64, offset: f64) -> Range<f64> {
 pub(super) fn renderer(
     state: &Entity<EditorState>,
     bars: Bars,
+    apart: bool,
     motion: &Motion,
 ) -> EditorScrollbarRenderer {
     // The editor keeps this, so it must not keep the editor.
     let (state, motion) = (state.downgrade(), motion.clone());
-    Rc::new(move |context, _, cx| draw(&context, bars, &state, &motion, cx))
+    Rc::new(move |context, _, cx| {
+        if apart {
+            motion.0.apart.replace(Some(context));
+            return gpui::Empty.into_any_element();
+        }
+        draw(&context, bars, &state, &motion, cx)
+    })
 }
 
-fn draw(
+pub(super) fn draw(
     context: &EditorScrollbarContext,
     bars: Bars,
     state: &WeakEntity<EditorState>,

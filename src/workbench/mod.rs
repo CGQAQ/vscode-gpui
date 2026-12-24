@@ -170,6 +170,7 @@ mod restricted;
 mod review;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod routing;
+mod ruler;
 mod run_commands;
 mod saving;
 mod scm_gutter;
@@ -239,6 +240,7 @@ pub(crate) mod walkthroughs;
 pub(crate) mod webviews;
 mod window_focus;
 pub(crate) mod windows;
+mod word_locales;
 mod word_wrap;
 
 use crate::{
@@ -6900,6 +6902,7 @@ struct StatusItem {
 pub struct Workbench {
     activity: activity::Activity,
     selection_input: selection_input::Input,
+    word_locales: word_locales::State,
     cursor_goals: BTreeMap<String, cursor_motion::Memory>,
     column_selections: BTreeMap<String, cursor_motion::column_select::Memory>,
     focus: FocusHandle,
@@ -7215,6 +7218,7 @@ impl Workbench {
         let mut this = Self {
             activity: Default::default(),
             selection_input: Default::default(),
+            word_locales: Default::default(),
             cursor_goals: Default::default(),
             column_selections: Default::default(),
             focus,
