@@ -19,7 +19,8 @@ const PLAIN = 'plaintext';
 export function createInteractive({ ext, books, serializers, register, reopen, show, close, kernels, configuration, send, putCell,
   changeModel, toModel, activate, dispatch, setContext, storage, report }) {
   const backups = createBackups({ storage, report,
-    describe: book => encode(book, kernels().idOf(book) ?? book.wanted) });
+    describe: book => encode(book, kernels().idOf(book) ?? book.wanted,
+      documentSettings(configuration, {}).getValue('notebook.backup.sizeLimit')) });
   const taken = new Set();
   // The settings of the moment count for as long as the window is open.
   const isScratch = () => documentSettings(configuration, {}).getValue('interactiveWindow.promptToSaveOnClose') !== true;

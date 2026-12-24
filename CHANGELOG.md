@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.571.0
+
+**Ctrl+A** in the outputs of a cell selects all of them, and **Ctrl+C** copies their texts together.
+
+If the kernel tells where a cell failed, the place is underlined and the error is in **Problems**, until the cell runs again, changes or loses its outputs. **Ctrl+.** on the selected cell, or **Notebook: Show Cell Failure Actions**, goes there and shows the fixes that extensions have. `notebook.cellFailureDiagnostics` turns this off.
+
+Outputs with nothing to see take no place, except for the first one of a cell. **Show Empty Outputs** in the menu of an output shows them.
+
+**Open in Output Preview** shows an output in a tab of its own beside the notebook. As in VS Code, it is only there with `"notebook.output.openInPreviewEditor.enabled": true` in `settings.json`.
+
+`notebook.backup.sizeLimit` limits how much of the outputs of interactive windows and REPLs is kept for the next start.
+
 ## 0.570.0
 
 Extensions that say that they support Restricted Mode run in folders that you don't trust. All others stay off until you trust the folder, and so do extensions that need one of those and extensions that come with the folder itself.

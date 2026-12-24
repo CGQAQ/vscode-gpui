@@ -189,6 +189,20 @@ test('a window comes back after a restart with its cells, its text and its kerne
   assert.deepEqual([existsSync(backup), existsSync(other.event.input.backup)], [false, true]);
 });
 
+test('outputs over the limit are not there after a restart', async t => {
+  const first = await setup(t, { 'notebook.backup.sizeLimit': 0.001 });
+  const { input: { backup } } = await first.open(undefined, 'adder', 'Sums');
+  await first.h.message();
+  first.add(0, '20+3');
+  await first.output(0);
+  await first.state();
+  await first.h.stop();
+  const { h, reopen } = await setup(t, undefined, first.p);
+  const { cells: [cell] } = await reopen(backup);
+  assert.deepEqual([cell.text, cell.order, cell.output ?? ''], ['20+3', 1, '']);
+  await h.stop();
+});
+
 test('a window can ask before it closes, and becomes a notebook in a file', async t => {
   const { p, h, open, state, add, output, send } = await setup(t, { 'interactiveWindow.promptToSaveOnClose': true });
   const book = await open(undefined, 'adder', 'Sums');

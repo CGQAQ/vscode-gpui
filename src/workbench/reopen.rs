@@ -243,6 +243,8 @@ impl Workbench {
             Tab::Settings(_) => Editor::Settings,
             Tab::Shortcuts(_) => Editor::Shortcuts,
             Tab::Profiles(_) => Editor::Profiles,
+            // The output may not be there any more.
+            Tab::Tool(page) if page.kind == Kind::Output => return,
             Tab::Tool(page) => Editor::Tool(page.kind),
             Tab::Search(page) => match page.path() {
                 Some(path) => Editor::SavedSearch {

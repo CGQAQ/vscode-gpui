@@ -7,6 +7,7 @@ mod commands;
 pub(super) mod compare;
 mod context;
 mod drag;
+mod failures;
 mod find;
 mod folding;
 mod interactive;
@@ -18,6 +19,7 @@ mod look;
 mod opening;
 mod options;
 mod outline;
+pub(super) mod output_preview;
 mod outputs;
 mod paging;
 mod parts;
@@ -38,6 +40,7 @@ mod timing;
 mod variables;
 use selection::Selection;
 mod view;
+mod whole_output;
 pub(super) use commands::{Copied, handles};
 pub(super) use context::State;
 #[cfg(feature = "smoke")]
@@ -125,6 +128,10 @@ pub(super) struct Notebook {
     last_failed: Option<u64>,
     /// The output that a command is for, and its cell.
     picked: Option<(u64, String)>,
+    /// The cell whose outputs are all selected.
+    all_outputs: Option<u64>,
+    /// The output that the tab for one shows.
+    preview: Option<Box<preview::Part>>,
     scroll: ScrollHandle,
     outline: outline::Outline,
     sticky: sticky::Sticky,
@@ -481,6 +488,10 @@ impl Workbench {
                 }
             }
             command if self.cell_output_command(command) => {}
+            command if whole_output::handles(command) => {
+                self.whole_output_command(command, window, cx);
+            }
+            failures::ACTIONS => self.show_failure_actions(window, cx),
             command if texts::handles(command) => self.text_command(command, window, cx),
             command if outline::handles(command) => {
                 self.outline_book_command(command, window, cx);
@@ -849,6 +860,8 @@ impl Workbench {
                 retired: BTreeMap::new(),
                 last_failed: None,
                 picked: None,
+                all_outputs: None,
+                preview: None,
                 scroll,
                 outline: Default::default(),
                 sticky: Default::default(),
@@ -1007,7 +1020,11 @@ impl Workbench {
                 mime,
                 data,
                 name,
+                part,
             } => {
+                if let Some(part) = part {
+                    return self.preview_output(ix, *part, window, cx);
+                }
                 let data = outputs::Data {
                     text,
                     mime,
@@ -1127,6 +1144,8 @@ mod tests {
             retired: BTreeMap::new(),
             last_failed: None,
             picked: None,
+            all_outputs: None,
+            preview: None,
             scroll: ScrollHandle::default(),
             viewport: None,
             clock: None,

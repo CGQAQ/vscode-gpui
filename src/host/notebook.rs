@@ -338,6 +338,8 @@ pub enum Action {
         #[serde(default)]
         data: String,
         name: Option<String>,
+        /// An output for a tab of its own.
+        part: Option<Box<Preview>>,
     },
     Symbols {
         cells: Vec<CellSymbols>,

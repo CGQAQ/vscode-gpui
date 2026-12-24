@@ -68,6 +68,8 @@ pub(super) struct Page {
     /// What the output says without the renderer.
     pub text: text::Printed,
     pub height: f32,
+    /// Whether the renderer drew nothing.
+    pub empty: bool,
     /// What the renderer wants to keep while there is no page.
     state: Option<SharedString>,
     pub live: Live,
@@ -83,6 +85,7 @@ impl Page {
             data: data.into(),
             text,
             height: FIRST,
+            empty: false,
             state: None,
             live: Live::Waiting,
             place: Rc::default(),
@@ -91,6 +94,10 @@ impl Page {
 
     pub(super) fn is_picture(&self) -> bool {
         self.mime.starts_with("image/")
+    }
+
+    pub(super) fn token(&self) -> &str {
+        &self.info.token
     }
 
     pub(super) fn close(&mut self) {
@@ -106,6 +113,19 @@ pub(super) struct Browser {
     /// The settings and fonts that the page knows.
     look: Value,
     _receive: Task<()>,
+}
+
+impl Browser {
+    /// Tell the page about other settings and fonts.
+    pub(super) fn follow(&mut self, look: &Value) {
+        if self.look != *look
+            && (self.panel)
+                .post_message(&json!({"op":"look","look":look}))
+                .is_ok()
+        {
+            self.look = look.clone();
+        }
+    }
 }
 
 impl Drop for Browser {
@@ -197,7 +217,11 @@ impl Workbench {
         let Tab::Notebook(book) = &mut self.tabs[ix] else {
             return Next::Stop;
         };
-        let Some(page) = book.page_mut(token) else {
+        // The tab for one output has no list of cells around it.
+        let alone = book.preview.as_mut().and_then(|part| part.page_mut());
+        let alone = alone.is_some_and(|page| page.token() == token);
+        let all = book.all_outputs;
+        let Some((cell, page)) = book.page_mut(token) else {
             return Next::Stop;
         };
         let Live::Shown(browser) = &page.live else {
@@ -236,10 +260,11 @@ impl Workbench {
             Some("resize") => {
                 if let Some(height) = data["height"].as_f64() {
                     page.height = (height as f32).clamp(1., TALLEST);
+                    page.empty = height <= 0.;
                     cx.notify();
                 }
             }
-            Some("scroll") => {
+            Some("scroll") if !alone => {
                 let delta = |key: &str| px(data[key].as_f64().unwrap_or(0.) as f32);
                 let (offset, most) = (book.scroll.offset(), book.scroll.max_offset().y);
                 let y = (offset.y - delta("y")).clamp(-most, px(0.));
@@ -247,7 +272,21 @@ impl Workbench {
                 cx.notify();
             }
             // Only the page that has the keyboard can give it away.
-            Some("leave") if browser.panel.focus_handle(cx).is_focused(w) => {
+            Some(op @ ("selectAll" | "copyAll" | "selectOther"))
+                if browser.panel.focus_handle(cx).is_focused(w) =>
+            {
+                match op {
+                    _ if alone => {}
+                    "selectAll" => book.select_outputs(cell),
+                    "selectOther" => book.select_outputs(None),
+                    _ if all == cell && ix == self.active => {
+                        self.notebook_command(whole_output::COPY, w, cx);
+                    }
+                    _ => {}
+                }
+                cx.notify();
+            }
+            Some("leave") if !alone && browser.panel.focus_handle(cx).is_focused(w) => {
                 let command = match data["to"].as_str() {
                     Some("next") => "notebook.focusNextEditor",
                     Some("text") => paging::OUT_OF_OUTPUT,
@@ -311,13 +350,8 @@ impl Workbench {
         let view = book.scroll.bounds();
         let mut pages: Vec<_> = book.cells.iter_mut().flat_map(Cell::pages_mut).collect();
         for page in &mut pages {
-            if let Live::Shown(browser) = &mut page.live
-                && browser.look != look
-                && (browser.panel)
-                    .post_message(&json!({"op":"look","look":look}))
-                    .is_ok()
-            {
-                browser.look = look.clone();
+            if let Live::Shown(browser) = &mut page.live {
+                browser.follow(&look);
             }
         }
         let places: Vec<_> = pages
@@ -344,9 +378,21 @@ impl Workbench {
         if changes.is_empty() {
             return;
         }
-        let id = id.to_owned();
         // Closing first keeps the number of browsers small.
         changes.sort_by_key(|(_, opens)| *opens);
+        self.change_pages(id, changes, look, w, cx);
+    }
+
+    /// Open pages, or close them.
+    pub(super) fn change_pages(
+        &self,
+        id: &str,
+        changes: Vec<(String, bool)>,
+        look: Value,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) {
+        let id = id.to_owned();
         // Windows handles other messages while a browser starts. Only in a
         // task do they leave the workbench alone.
         cx.spawn_in(w, async move |this, cx| {
@@ -378,7 +424,7 @@ impl Workbench {
         let Tab::Notebook(book) = &mut self.tabs[ix] else {
             return;
         };
-        let Some(page) = book.page_mut(token) else {
+        let Some((_, page)) = book.page_mut(token) else {
             return;
         };
         if !opens {
@@ -395,7 +441,7 @@ impl Workbench {
     }
 
     /// The settings that renderers follow.
-    fn page_look(&self, book: &Notebook, cx: &App) -> Value {
+    pub(super) fn page_look(&self, book: &Notebook, cx: &App) -> Value {
         let path = book.path.as_deref();
         let options = self.settings.notebook(path, &book.view_type);
         let font = self
@@ -461,20 +507,12 @@ fn plan(pages: &[(Option<Bounds<Pixels>>, bool)], view: Bounds<Pixels>) -> Vec<W
 }
 
 impl Cell {
-    fn pages(&self) -> impl Iterator<Item = &Page> {
-        self.rendered.iter().filter_map(|part| match &part.output {
-            preview::Output::Page(page) => Some(&**page),
-            _ => None,
-        })
+    pub(super) fn pages(&self) -> impl Iterator<Item = &Page> {
+        self.rendered.iter().filter_map(preview::Part::page)
     }
 
     fn pages_mut(&mut self) -> impl Iterator<Item = &mut Page> {
-        self.rendered
-            .iter_mut()
-            .filter_map(|part| match &mut part.output {
-                preview::Output::Page(page) => Some(&mut **page),
-                _ => None,
-            })
+        self.rendered.iter_mut().filter_map(preview::Part::page_mut)
     }
 
     pub(super) fn close_pages(&mut self) {
@@ -487,10 +525,32 @@ impl Cell {
     }
 }
 
+impl preview::Part {
+    fn page(&self) -> Option<&Page> {
+        match &self.output {
+            preview::Output::Page(page) => Some(page),
+            _ => None,
+        }
+    }
+
+    pub(super) fn page_mut(&mut self) -> Option<&mut Page> {
+        match &mut self.output {
+            preview::Output::Page(page) => Some(page),
+            _ => None,
+        }
+    }
+}
+
 impl Notebook {
-    fn page_mut(&mut self, token: &str) -> Option<&mut Page> {
-        let mut pages = self.cells.iter_mut().flat_map(Cell::pages_mut);
-        pages.find(|page| page.info.token == token)
+    /// A page and its cell. The tab for one output has none.
+    fn page_mut(&mut self, token: &str) -> Option<(Option<u64>, &mut Page)> {
+        let alone = self.preview.iter_mut().filter_map(|part| part.page_mut());
+        let pages = self.cells.iter_mut().flat_map(|cell| {
+            let handle = Some(cell.handle);
+            cell.pages_mut().map(move |page| (handle, page))
+        });
+        let mut pages = pages.chain(alone.map(|page| (None, page)));
+        pages.find(|(_, page)| page.info.token == token)
     }
 
     /// Start all pages again, also those that failed.
@@ -510,7 +570,7 @@ impl Notebook {
         renderer: Option<&str>,
         message: &Value,
     ) {
-        if let Some(Live::Shown(browser)) = self.page_mut(token).map(|page| &page.live)
+        if let Some(Live::Shown(browser)) = self.page_mut(token).map(|(_, page)| &page.live)
             && let Err(error) = browser
                 .panel
                 .post_message(&json!({"op":"message","renderer":renderer,"message":message}))
@@ -521,7 +581,8 @@ impl Notebook {
 
     #[cfg(windows)]
     pub(in crate::workbench) fn exclude_overlay(&self, bounds: gpui::Bounds<gpui::Pixels>) {
-        for page in self.cells.iter().flat_map(Cell::pages) {
+        let alone = self.preview.iter().filter_map(|part| part.page());
+        for page in self.cells.iter().flat_map(Cell::pages).chain(alone) {
             if let Live::Shown(browser) = &page.live {
                 browser.panel.exclude_overlay(bounds);
             }

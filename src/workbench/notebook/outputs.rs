@@ -39,6 +39,8 @@ pub(super) struct Face<'a> {
     pub printed: &'a fonts::Text,
     pub markup: &'a fonts::Text,
     pub find: Option<&'a find::Find>,
+    /// The color of a selection, if all outputs of a cell are selected.
+    pub all: Option<gpui::Hsla>,
     /// The space that a cell has.
     pub width: f32,
 }
@@ -206,6 +208,22 @@ fn found(
     (combine_highlights(styles, marks).collect(), current)
 }
 
+/// The text is selected with the other outputs.
+fn selected(
+    styles: Vec<(std::ops::Range<usize>, HighlightStyle)>,
+    end: usize,
+    face: &Face,
+) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let Some(color) = face.all else {
+        return styles;
+    };
+    let mark = HighlightStyle {
+        background_color: Some(color),
+        ..Default::default()
+    };
+    combine_highlights(styles, [(0..end, mark)]).collect()
+}
+
 /// Tell the search where the current match is. This comes after its text.
 fn marks_match(text: gpui::TextLayout, at: usize, face: &Face) -> impl IntoElement + use<> {
     let seek = face.find.map(|find| find.seek.clone());
@@ -245,6 +263,7 @@ fn lines(
     let marks = ranges.iter().map(|range| (range.clone(), marked));
     let styles = combine_highlights(styles, marks).collect::<Vec<_>>();
     let (styles, current) = found(styles, place, face, cx);
+    let styles = selected(styles, shown.text.len(), face);
     let text = StyledText::new(shown.text.clone()).with_highlights(styles);
     let mark = current.map(|at| marks_match(text.layout().clone(), at, face));
     // A text with links tells a screen reader about itself.
@@ -409,6 +428,7 @@ fn output(
             }
             let (styles, current) = found(runs, place, face, cx);
             let shown = text.text();
+            let styles = selected(styles, shown.len(), face);
             let text = StyledText::new(shown.clone()).with_highlights(styles);
             let mark = current.map(|at| marks_match(text.layout().clone(), at, face));
             let markup = div().id(place.id("markup")).role(Role::Label);
@@ -419,11 +439,15 @@ fn output(
         }
         Output::Raster(raster) => {
             let scale = ((face.width - MARGIN) / raster.width).clamp(0.01, 1.);
-            div().child(
-                gpui::img(raster.image.clone())
-                    .w(px(raster.width * scale))
-                    .h(px(raster.height * scale)),
-            )
+            let (width, height) = (px(raster.width * scale), px(raster.height * scale));
+            let mark = face.all.map(|color| {
+                let mark = div().absolute().top_0().left_0().w(width).h(height);
+                mark.bg(color.opacity(0.5))
+            });
+            div()
+                .relative()
+                .child(gpui::img(raster.image.clone()).w(width).h(height))
+                .children(mark)
         }
         Output::Page(page) => {
             let area = div().relative().w_full().child(marks_place(page));
@@ -478,6 +502,12 @@ pub(super) fn area(cell: &Cell, face: &Face, cx: &mut Context<Workbench>) -> Div
     let rows = cell.rendered.iter().enumerate().map(|(index, part)| {
         let place = Place { handle, index };
         let group = place.id("output");
+        if part.hides(index) {
+            // A page has to be there to tell when it has something to show.
+            let page = matches!(part.output, Output::Page(_));
+            let page = page.then(|| output(part, &place, face, scrolls, cx));
+            return div().id(group).pl(px(MARGIN)).children(page);
+        }
         let button = face.options.output_button.then(|| {
             let glyph = gpui::svg()
                 .data(icons::drawn(ELLIPSIS))
@@ -504,6 +534,7 @@ pub(super) fn area(cell: &Cell, face: &Face, cx: &mut Context<Workbench>) -> Div
             .relative()
             .pl(px(MARGIN))
             .py(px(4.))
+            .when(part.forced, |s| s.min_h(px(face.printed.line + 8.)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |app, _, w, cx| {
@@ -542,6 +573,7 @@ impl Workbench {
     fn pick_output(&mut self, handle: u64, index: usize, cx: &mut Context<Self>) {
         let id = self.part_mut(handle, index).map(|part| part.id.clone());
         if let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) {
+            book.select_outputs(None);
             book.picked = id.map(|id| (handle, id));
             cx.notify();
         }
@@ -556,10 +588,25 @@ impl Workbench {
     ) {
         self.pick_output(handle, index, cx);
         self.touch_output(handle, cx);
-        if let Some(part) = self.part_mut(handle, index) {
-            let commands = part.commands();
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            return;
+        };
+        let cell = book.cells.iter().find(|cell| cell.handle == handle);
+        if let Some(commands) = cell.and_then(|cell| self.output_commands(cell, index)) {
             parts::menu(&commands).show(w.mouse_position(), w, cx);
         }
+    }
+
+    /// The commands in the menu of an output.
+    fn output_commands(&self, cell: &Cell, index: usize) -> Option<Vec<&'static str>> {
+        let mut commands = cell.rendered.get(index)?.commands();
+        if self.offers_output_preview() {
+            commands.push(output_preview::OPEN);
+        }
+        if cell.hides_outputs() {
+            commands.extend(["", whole_output::SHOW]);
+        }
+        Some(commands)
     }
 
     /// The output that a command is for: the one that was clicked last in the
@@ -576,7 +623,7 @@ impl Workbench {
         Some((book, cell, part))
     }
 
-    fn ask_for_output(&mut self, action: &str) {
+    pub(super) fn ask_for_output(&mut self, action: &str) {
         let fits = |part: &Part| match action {
             "save" => part.is_picture(),
             "pick" => part.choices,
@@ -600,6 +647,7 @@ impl Workbench {
             OPEN => self.ask_for_output("open"),
             SAVE => self.ask_for_output("save"),
             PICK => self.ask_for_output("pick"),
+            output_preview::OPEN => self.ask_for_output("preview"),
             ORDER => self.send(json!({"type":"notebook", "op":"saveOrder"})),
             _ => return false,
         }
@@ -617,8 +665,8 @@ impl Workbench {
     ) {
         let bytes = || BASE64_STANDARD.decode(&output.data).ok();
         match (action, output.text, output.name) {
-            ("copy", Some(text), _) => self.copy_text(text, cx),
-            ("copy", None, _) => {
+            ("copy" | "copyAll", Some(text), _) => self.copy_text(text, cx),
+            ("copy" | "copyAll", None, _) => {
                 let format = match output.mime.as_deref() {
                     Some("image/jpeg") => gpui::ImageFormat::Jpeg,
                     _ => gpui::ImageFormat::Png,
@@ -672,6 +720,19 @@ impl Workbench {
 }
 
 #[cfg(feature = "smoke")]
+impl Workbench {
+    /// As a click on an output of the notebook in front.
+    pub fn click_output(&mut self, index: usize, output: usize, cx: &mut Context<Self>) {
+        let Some(Tab::Notebook(book)) = self.tabs.get(self.active) else {
+            panic!("No notebook is in front");
+        };
+        let handle = book.cells[index].handle;
+        self.pick_output(handle, output, cx);
+        self.touch_output(handle, cx);
+    }
+}
+
+#[cfg(feature = "smoke")]
 impl Notebook {
     /// What the outputs of a cell show.
     pub fn parts_of(&self, index: usize, app: &Workbench) -> Vec<String> {
@@ -710,6 +771,10 @@ impl Notebook {
             text + choices
         });
         parts.collect()
+    }
+
+    pub fn output_menu(&self, index: usize, output: usize, app: &Workbench) -> Vec<&'static str> {
+        app.output_commands(&self.cells[index], output).unwrap()
     }
 
     /// Where a link of the first output of a cell is.

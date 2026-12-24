@@ -9,6 +9,10 @@ pub(in crate::workbench) struct State {
     pub text: bool,
     /// Whether the outputs of the cell have it.
     pub in_output: bool,
+    /// Whether all outputs of the cell are selected.
+    pub all_outputs: bool,
+    /// Whether the place is known where the cell failed.
+    pub failure: bool,
     /// Whether the find box is open, and whether it has the keyboard.
     pub finding: bool,
     pub in_box: bool,
@@ -109,6 +113,7 @@ impl State {
             "notebookCellEditable" => s.cell && !s.interactive,
             "notebookCellMarkdownEditMode" => s.markup && s.editing,
             "notebookCellHasOutputs" => s.outputs,
+            "notebookCellHasErrorDiagnostics" => s.failure,
             "notebookHasOutputs" => s.any_outputs,
             "notebookCellExecuting" => s.running,
             "notebookHasRunningCell" | "notebookHasSomethingRunning" => s.any_running,
@@ -179,6 +184,8 @@ impl Workbench {
         state.running = cell.running;
         state.success = cell.success;
         state.outputs = cell.has_output();
+        state.all_outputs = book.all_outputs == Some(cell.handle);
+        state.failure = self.failure_of(cell).is_some();
         state.input_hidden = cell.look.input;
         state.output_hidden = cell.look.output;
         state.lines = cell.look.lines;

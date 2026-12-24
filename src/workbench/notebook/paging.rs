@@ -120,6 +120,7 @@ impl Workbench {
             if let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active)
                 && book.focus_outputs(w, cx)
             {
+                book.select_outputs(None);
                 book.in_text = false;
                 cx.notify();
             }
@@ -190,14 +191,14 @@ impl Notebook {
         self.cells[index].rendered[0].scroll.offset().y.into()
     }
 
-    /// Run a script in the page of a cell.
+    /// Run a script in the first page of a cell.
     pub(in crate::workbench) fn ask_page(
         &self,
         index: usize,
         script: &str,
         answer: std::sync::mpsc::Sender<String>,
     ) {
-        if let Output::Page(page) = &self.cells[index].rendered[0].output
+        if let Some(page) = self.cells[index].pages().next()
             && let Live::Shown(browser) = &page.live
         {
             let send = move |text| drop(answer.send(text));

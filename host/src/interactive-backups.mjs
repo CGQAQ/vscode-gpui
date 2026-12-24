@@ -10,14 +10,26 @@ const NAME = /^((?:Interactive|Repl)-[1-9]\d{0,8})\.interactive$/;
 // Text that a kernel prints piece by piece is not worth a file each time.
 const PAUSE = 500;
 
-export function encode({ name, metadata, cells, input, repl, uri, viewType, dirty }, kernel) {
+const KILOBYTE = 1024;
+
+/** Whether outputs are small enough to be kept. Zero means that all are. */
+function fits(cells, limit) {
+  if (!(limit > 0)) return true;
+  let size = 0;
+  for (const { outputs } of cells) for (const { items } of outputs) for (const { valueBytes } of items) size += valueBytes.byteLength;
+  return size <= limit * KILOBYTE;
+}
+
+/** `limit` counts for all outputs together, in kilobytes. */
+export function encode({ name, metadata, cells, input, repl, uri, viewType, dirty }, kernel, limit = 0) {
+  const keeps = fits(cells, limit);
   const bytes = data => Buffer.from(data.buffer).toString('base64');
   return JSON.stringify({
     version: 1, name, metadata, kernel, text: input?.source, language: input?.language,
     repl: repl && { label: repl.label, uri: uri.toString(), viewType, dirty },
     cells: cells.map(({ cellKind, language, mime, source, metadata, internalMetadata, outputs }) => ({
       cellKind, language, mime, source, metadata, internalMetadata,
-      outputs: outputs.map(({ outputId, metadata, items }) => ({
+      outputs: (keeps ? outputs : []).map(({ outputId, metadata, items }) => ({
         outputId, metadata, items: items.map(({ mime, valueBytes }) => ({ mime, data: bytes(valueBytes) })),
       })),
     })),

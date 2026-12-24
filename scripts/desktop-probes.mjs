@@ -726,6 +726,8 @@ export const probes = [
     'Verified layouts of notebooks: the walkthrough, three sets of settings, names in the toolbar, buttons between cells, the menu of the gear, and pages that start again.'],
   ['extensions', 'NOTEBOOK_LOOK', 'smoke/notebook_look.rs',
     'Verified the look of cells: buttons, times of runs, frames, dragging, keys for pages, the keyboard in outputs, and the kernel after opening again.'],
+  ['extensions', 'NOTEBOOK_OUTPUTS', 'smoke/notebook_outputs.rs',
+    'Verified outputs of notebooks: all selected and copied, empty ones, one in a tab of its own, and the places where cells failed with their fixes.'],
   ['extensions', 'NOTEBOOK_OUTLINE', 'smoke/notebook_outline.rs',
     'Verified the outline of a notebook, its breadcrumbs, Go to Symbol, headings that stay in view, and commands for sections.'],
   ['extensions', 'NOTEBOOK_SELECTIONS', 'smoke.rs',

@@ -165,6 +165,26 @@
         signal.addEventListener("abort", () => observer.disconnect());
     }
 
+    // Whether all of the page is selected, with the other outputs of the cell.
+    let whole = false;
+    function select(all) {
+        if (!all && !whole) return;
+        whole = all;
+        const selection = getSelection();
+        if (all) selection.selectAllChildren(root);
+        else selection.removeAllRanges();
+    }
+    addEventListener("pointerdown", () => {
+        if (!whole) return;
+        whole = false;
+        send({ op: "selectOther" });
+    });
+    addEventListener("copy", event => {
+        if (!whole || !event.isTrusted) return;
+        event.preventDefault();
+        send({ op: "copyAll" });
+    });
+
     // The notebook scrolls when nothing below the pointer can.
     addEventListener("wheel", event => {
         if (event.defaultPrevented || event.ctrlKey) return;
@@ -195,6 +215,12 @@
         const { key, shiftKey: shift, ctrlKey: control, metaKey: meta, altKey: alt } = event;
         if (event.defaultPrevented || event.isComposing || alt) return;
         const mac = /^Mac/.test(navigator.platform);
+        if (key.toLowerCase() === "a" && !shift && (mac ? meta && !control : control && !meta)) {
+            // Fields select their own text.
+            if (document.activeElement?.closest("input, textarea, [contenteditable]")) return;
+            event.preventDefault();
+            return send({ op: "selectAll" });
+        }
         const held = mac ? control && meta && !shift : control && !meta;
         const move = key === "Escape" && !shift && !control && !meta ? "list"
             : held && key === "ArrowDown" && !shift ? "next"
@@ -208,6 +234,7 @@
         if (signal.aborted) return;
         if (data?.op === "dispose") return dispose();
         if (data?.op === "look") return follow(data.look);
+        if (data?.op === "select") return select(data.all);
         if (data?.op === "module") return records.get(data.renderer)?.resolve?.(data.src);
         if (data?.op === "message") {
             const listeners = data.renderer == null ? kernel : records.get(data.renderer)?.listeners;

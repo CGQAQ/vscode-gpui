@@ -56,6 +56,7 @@ impl Workbench {
             Kind::Trust => self.trust_view(page, width, cx),
             Kind::Welcome => self.welcome_tab_view(page, width, cx),
             Kind::Notes => self.release_notes_view(cx),
+            Kind::Output => self.output_preview_view(page, width, cx),
             // The form gives the keyboard to its own fields.
             Kind::Report => return self.report_view(cx).into_any_element(),
         };

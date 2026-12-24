@@ -284,6 +284,12 @@ fn rows() -> Vec<Row> {
             "Ask before you delete a cell that runs.",
             on(),
         ),
+        (
+            "notebook.cellFailureDiagnostics",
+            "Notebook · Cell Failure Diagnostics",
+            "Mark the place in a cell where its run failed, if the kernel tells it. It is in the Problems view until the cell runs again or changes.",
+            on(),
+        ),
     ]
 }
 
@@ -332,6 +338,16 @@ pub(in crate::workbench) fn preferences() -> impl Iterator<Item = Preference> {
             json!(30),
             Some((1., 10_000.)),
         )]))
+        .chain([Preference {
+            key: "notebook.backup.sizeLimit".into(),
+            title: "Notebook · Backup: Size Limit".into(),
+            help: "Interactive windows and REPLs come back after a restart. If their outputs have more than this many kilobytes together, only the cells come back. 0 has no limit.".into(),
+            default: json!(10_000),
+            kind: "number".into(),
+            minimum: Some(0.),
+            scope: "window".into(),
+            ..Default::default()
+        }])
         .chain([Preference {
             key: "notebook.defaultFormatter".into(),
             title: "Notebook · Default Formatter".into(),

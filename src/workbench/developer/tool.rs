@@ -13,6 +13,7 @@ pub(in crate::workbench) enum Kind {
     Trust,
     Welcome,
     Notes,
+    Output,
 }
 
 impl Kind {
@@ -26,6 +27,7 @@ impl Kind {
             Self::Trust => "Workspace Trust",
             Self::Welcome => "Welcome",
             Self::Notes => "Release Notes",
+            Self::Output => "Notebook Output Preview",
         }
     }
 
@@ -50,6 +52,7 @@ impl Kind {
             Self::Trust => ("shield", icons::drawn('\u{eb53}')),
             Self::Welcome => ("compass", &WELCOME),
             Self::Notes => ("book", icons::drawn('\u{eaa4}')),
+            Self::Output => ("notebook", icons::drawn('\u{eb85}')),
         }
     }
 
@@ -63,6 +66,7 @@ impl Kind {
             Self::Trust => trust::MANAGE,
             Self::Welcome => walkthroughs::OPEN,
             Self::Notes => updates::NOTES,
+            Self::Output => notebook::output_preview::OPEN,
         }
     }
 }
@@ -179,7 +183,7 @@ impl Workbench {
             }
             Kind::Disassembly => self.instruction_rows(),
             // It has bytes instead of rows.
-            Kind::Memory => vec![],
+            Kind::Memory | Kind::Output => vec![],
         }
     }
 
@@ -223,7 +227,7 @@ impl Workbench {
             Kind::Running => self.running_menu(row, position, w, cx),
             Kind::Processes => self.process_menu(row, position, w, cx),
             Kind::Disassembly => self.instruction_menu(position, w, cx),
-            Kind::Memory => {}
+            Kind::Memory | Kind::Output => {}
             Kind::Report | Kind::Trust | Kind::Welcome | Kind::Notes => {}
         }
     }
@@ -306,7 +310,8 @@ impl Workbench {
                     true
                 }
             }
-            Kind::Disassembly | Kind::Memory | Kind::Report | Kind::Notes => false,
+            Kind::Disassembly | Kind::Memory | Kind::Output => false,
+            Kind::Report | Kind::Notes => false,
         }
     }
 }

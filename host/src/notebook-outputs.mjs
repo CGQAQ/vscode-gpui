@@ -15,6 +15,8 @@ const native = new Map([
   ['image/png', 8 * 1024 * 1024], ['image/jpeg', 8 * 1024 * 1024], ['text/markdown', 256 * 1024],
   ['application/json', maxText], [errorMime, Infinity], ['text/plain', Infinity],
 ]);
+/** Stands for the cell of an output that an editor of its own shows. */
+const ALONE = -1;
 const drawn = new Set(['image/png', 'image/jpeg', 'text/markdown']);
 const copied = ['text/latex', 'text/html', errorMime, 'application/vnd.code.notebook.stdout',
   'application/x.notebook.stdout', 'application/x.notebook.stream', 'application/vnd.code.notebook.stderr',
@@ -211,6 +213,18 @@ export function createOutputs({ renderers, displayOrder }) {
       }
       const text = textOf(book, group);
       return text === undefined ? undefined : { text };
+    },
+    /** What selecting all outputs of a cell copies. */
+    copyAll(book, cell) {
+      const all = groups(cell);
+      if (all.length < 2) return all.length ? this.copy(book, all[0]) : undefined;
+      return { text: all.map(group => textOf(book, group)).filter(text => text !== undefined).join('\n') };
+    },
+    /** One output for an editor of its own. There is one such editor. */
+    alone(book, group, budget) {
+      renderers.clear(book, ALONE);
+      const part = show(book, ALONE, group, budget);
+      return Object.assign(part, clip(part.text, maxText));
     },
     /** All outputs of a cell, or one of them, as a file. */
     whole(book, cell, id) {

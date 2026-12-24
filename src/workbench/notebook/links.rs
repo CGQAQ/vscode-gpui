@@ -182,21 +182,30 @@ impl Workbench {
                     let text = format!("No cell in this notebook ran as number {count}.");
                     return self.message("info", text, cx);
                 };
-                self.edit_cell_at(index, line.unwrap_or(1).saturating_sub(1) as usize, w, cx);
+                let start = Pos {
+                    line: line.unwrap_or(1).saturating_sub(1) as usize,
+                    character: 0,
+                };
+                self.edit_cell_at(index, (start, start), w, cx);
             }
         }
     }
 
-    /// Put the cursor at the start of a line of a cell.
-    fn edit_cell_at(&mut self, index: usize, line: usize, w: &mut Window, cx: &mut Context<Self>) {
+    /// Select a part of the text of a cell.
+    pub(super) fn edit_cell_at(
+        &mut self,
+        index: usize,
+        range: (Pos, Pos),
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
             return;
         };
         let cell = &mut book.cells[index];
         cell.look.input = false;
         cell.look.editing = cell.markup;
-        let start = Pos { line, character: 0 };
-        multi_cursor::set(&cell.editor, (start, start), &[], cx);
+        multi_cursor::set(&cell.editor, range, &[], cx);
         book.selection = Selection::single(index, book.cells.len());
         book.ask(false);
         book.unfold_to(index);

@@ -251,6 +251,7 @@ const notebooks = createNotebooks({
   execute, saveAsPrompt: ui.saveAsPrompt,
   menusChanged: () => menus.changed(), putCell: docs.putCell, syncCells: docs.syncCells,
   variableMenu: values => menus.scm('notebook/variables/context', values), isDebugging: () => debug.isActive(),
+  problems: ui.services.MainThreadDiagnostics,
   ext, activate, send, request, report, dispatch, extensions: starters, configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args),
   kernelFile: join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'notebook-kernels.json'),

@@ -61,6 +61,8 @@ pub(super) struct Part {
     pub cut: bool,
     /// Whether the stack is shown below a short error.
     pub open: bool,
+    /// Whether to show it although it is empty.
+    pub forced: bool,
     pub scroll: ScrollHandle,
     pub output: Output,
 }
@@ -272,6 +274,7 @@ impl Part {
             scrolls: item.scrolls,
             cut: item.cut,
             open: false,
+            forced: false,
             scroll,
             output,
         }
@@ -286,6 +289,7 @@ impl Part {
             self.scroll = old.scroll.clone();
         }
         self.open = old.open;
+        self.forced = old.forced;
         if let (Output::Page(page), Output::Page(old)) = (&mut self.output, &old.output) {
             page.height = old.height;
         }

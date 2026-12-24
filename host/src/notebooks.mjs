@@ -4,6 +4,7 @@ import { targetColumn } from './tabs.mjs';
 import { cellChanges, noRun } from './notebook-cells.mjs';
 import { createComparisons } from './notebook-compare.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
+import { createCellFailures } from './notebook-failures.mjs';
 import { createNotebookFormatting } from './notebook-formatting.mjs';
 import { createNotebookIndentation } from './notebook-indentation.mjs';
 import { createNotebookSymbols } from './notebook-symbols.mjs';
@@ -107,7 +108,7 @@ function toModel(book, cell) {
 }
 
 export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
-  putCell, syncCells, kernelFile, setContext, storage, variableMenu, isDebugging }) {
+  putCell, syncCells, kernelFile, setContext, storage, variableMenu, isDebugging, problems }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
@@ -132,6 +133,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       variables.kernelChanged(book);
     } });
   const setting = name => documentSettings(configuration, {}).getValue(name);
+  const failures = createCellFailures({ problems, isWanted: () => setting('notebook.cellFailureDiagnostics') !== false,
+    uriOf: (book, cell) => CellUri.generate(book.uri, cell.handle) });
   const variables = createNotebookVariables({ kernels: runtime, active: () => active, isVisible: book => visible.has(book.id),
     isBusy: runtime.busy, send, report, menu: variableMenu, execute, setContext,
     isWanted: book => !!book.repl || !!setting('notebook.variablesView') || !!setting('notebook.experimental.variablesView') });
@@ -234,6 +237,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       // Avoid formatting every URI when none of the menu rules needs it.
       get notebookCellResource() { return cell && CellUri.generate(uri, cell.handle).toString(); },
       notebookCellExecuting: !!cell?.running, notebookCellHasOutputs: !markup && !!cell?.outputs.length,
+      notebookCellHasErrorDiagnostics: failures.has(cell),
       notebookCellExecutionState: executionState(cell), notebookCellLineNumbers: lines,
       notebookCellInputIsCollapsed: input, notebookCellOutputIsCollapsed: output,
     };
@@ -583,6 +587,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     book.dirty ||= dirty;
     interactive.changed(book);
     comparisons.touched(book);
+    failures.changed(book);
     book.lasting ||= dirty && lasting;
     await documents.$acceptModelChanged(book.uri,
       new Envelope({ rawEvents, versionId: ++book.versionId }), book.dirty);
@@ -599,6 +604,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     const changes = [change(cell.source, next)];
     cell.source = next;
     cell.version = event.version ?? cell.version + 1;
+    failures.clear(cell);
     if (book.attached) putCell(book, cell);
     await ext.ExtHostDocuments.$acceptModelChanged(model.uri,
       { versionId: cell.version, changes, eol: model.eol }, true);
@@ -706,6 +712,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     runtime.close(book);
     variables.closed(book);
     values.clear(book);
+    failures.changed(book);
     status.sync(book);
     const next = new Set(visible);
     next.delete(book.id);
@@ -813,10 +820,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     if (!cell) return;
     const reply = fields => fields && notify(book, 'outputData', { action, ...fields });
     if (action === 'open') return reply({ text: outputs.whole(book, cell, output) ?? '' });
+    if (action === 'copyAll') return reply(outputs.copyAll(book, cell));
     const group = outputs.find(cell, output);
     if (!group) return;
     if (action === 'copy') return reply(outputs.copy(book, group));
     if (action === 'save') return reply(outputs.image(book, group));
+    if (action === 'preview') return reply({ part: outputs.alone(book, group, { bytes: richBudget }) });
     if (action !== 'pick') return;
     const { ways, current } = outputs.ways(book, group);
     const result = await request({ type: 'pick', placeholder: 'Select mimetype to render for current output',
@@ -848,6 +857,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     settingsChanged() {
       if (outputs.reorder()) for (const book of books.values()) if (book.attached) refreshPreloads(book);
       variables.settingsChanged();
+      failures.settingsChanged();
       if (setting('notebook.inlineValues') === 'off') for (const book of books.values()) values.clear(book);
     },
     syncEditors, saveTarget: path => saveTarget(byPath(path)), activeContext,
@@ -995,6 +1005,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
           if (!cell || book.pendingEdit) return;
           cell.running = true;
           cell.pending = true;
+          failures.clear(cell);
           // As in VS Code, nothing of the last run is left.
           cell.internalMetadata = { ...cell.internalMetadata, ...noRun };
           changeModel(book, [{ kind: Change.ChangeCellInternalMetadata, index: book.cells.indexOf(cell),
@@ -1017,6 +1028,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
           execution.cell.running = false;
           execution.book.cellRevision++;
           executionUpdate(execution, [value]);
+          failures.ended(execution.book, execution.cell);
           variables.ended(execution.book);
           dispatch(values.ended(execution.book, execution.cell));
         },

@@ -123,6 +123,11 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         (key("cmd-up", "ctrl-home"), "notebook.focusTop", LIST),
         (key("cmd-down", "ctrl-end"), "notebook.focusBottom", LIST),
         ("cmd-a", ALL, CELL),
+        ("cmd-a", whole_output::SELECT, OUTPUT),
+        ("cmd-c", whole_output::COPY, |s| {
+            s.in_output && s.all_outputs
+        }),
+        ("cmd-.", failures::ACTIONS, |s| CELL(s) && s.failure),
         ("ctrl-enter", "notebook.cell.execute", BOTH),
         ("shift-enter", "notebook.cell.executeAndSelectBelow", BOTH),
         ("alt-enter", "notebook.cell.executeAndInsertBelow", BOTH),
@@ -250,6 +255,7 @@ fn is_for_text(key: &str, os: OperatingSystem) -> bool {
 fn is_for_output(key: &str, os: OperatingSystem) -> bool {
     let state = State {
         in_output: true,
+        all_outputs: true,
         cell: true,
         outputs: true,
         ..Default::default()

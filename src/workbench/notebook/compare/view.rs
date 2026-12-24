@@ -520,6 +520,7 @@ impl Workbench {
             printed: &printed,
             markup: &markup,
             find: None,
+            all: None,
             width: width - 24.,
         };
         let colors = frame.colors;

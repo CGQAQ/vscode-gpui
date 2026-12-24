@@ -5962,6 +5962,22 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("notebook.cellOutput.saveImage", "Notebook: Save Image", ""),
     (
+        "notebook.cellOutput.openInOutputPreview",
+        "Notebook: Open in Output Preview",
+        "",
+    ),
+    (
+        "notebook.cellOuput.showEmptyOutputs",
+        "Notebook: Show Empty Outputs",
+        "",
+    ),
+    ("notebook.cell.output.selectAll", "Notebook: Select All", ""),
+    (
+        "notebook.cell.openFailureActions",
+        "Notebook: Show Cell Failure Actions",
+        "",
+    ),
+    (
         "notebook.output.pickMimetype",
         "Notebook: Change Presentation",
         "",

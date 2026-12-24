@@ -62,8 +62,16 @@ Move the mouse over an output and click **…**, or right-click it, for its acti
 | **Copy Cell Output** | Copy its text or image |
 | **Open Cell Output in Text Editor** | Open all of its text in a new editor |
 | **Save Image** | Save a PNG, JPEG or SVG image as a file |
+| **Open in Output Preview** | Show the output in a tab of its own, beside the notebook. There is one such tab. The action is only there with the line `"notebook.output.openInPreviewEditor.enabled": true` in `settings.json`. |
+| **Show Empty Outputs** | Outputs with nothing to see take no place, except for the first one of a cell. This shows them. |
 
-These commands are in the command palette as well. There they work on the output you clicked last in the selected cell, or on its first one. **Notebook: Save Mimetype Display Order** writes the forms you chose to `notebook.displayOrder`.
+The first four are in the command palette as well. There they work on the output you clicked last in the selected cell, or on its first one. **Notebook: Save Mimetype Display Order** writes the forms you chose to `notebook.displayOrder`.
+
+Go into the outputs of a cell with the keyboard and press **Ctrl+A** (⌘A) to select all of them. **Ctrl+C** (⌘C) then copies their texts together. A single image is copied as an image. In a text field of a web page, **Ctrl+A** selects the text of the field.
+
+### Cells that fail
+
+Some kernels tell the place in the text where a cell failed. The app underlines it and lists the error under **Problems**, until the cell runs again, its text changes or its outputs are cleared. Select the cell in the list and press **Ctrl+.** (⌘.), or use **Notebook: Show Cell Failure Actions**, to go to that place and see the fixes that extensions have for it. Turn this off with `notebook.cellFailureDiagnostics`.
 
 ## Editor groups
 
@@ -267,6 +275,8 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.consolidatedOutputButton` | `true` | The **…** button beside an output |
 | `notebook.displayOrder` | `[]` | Which form of an output to show if it has several, such as `["text/plain"]` |
 | `notebook.confirmDeleteRunningCell` | `true` | Ask before a running cell is deleted |
+| `notebook.cellFailureDiagnostics` | `true` | Mark the place where a cell failed, if its kernel tells it |
+| `notebook.backup.sizeLimit` | `10000` | Interactive windows and REPLs come back after a restart. If their outputs have more than this many kilobytes together, they come back without them. `0` has no limit. |
 | `notebook.find.filters` | all `true` | Where a search looks at first: `markupSource`, `markupPreview`, `codeSource` and `codeOutput` |
 | `notebook.outline.showMarkdownHeadersOnly` | `true` | Leave out Markdown cells without a heading in **Outline** and in the lists of breadcrumbs |
 | `notebook.outline.showCodeCells` | `false` | Show cells with code there |

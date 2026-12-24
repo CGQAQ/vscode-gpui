@@ -335,6 +335,8 @@ impl Notebook {
                         printed: &printed,
                         markup: &markup,
                         find,
+                        all: (self.all_outputs == Some(handle))
+                            .then(|| rgb(colors.selection).into()),
                         // Without the space around the list and the frames.
                         width: width - 56. - margin,
                     };
@@ -452,6 +454,7 @@ impl Notebook {
                 move |app, _: Vec<gpui::Bounds<gpui::Pixels>>, w, cx| {
                     app.sync_notebook_viewport(&notebook);
                     app.sync_cells(&notebook, w, cx);
+                    app.sync_selected_outputs(&notebook, w, cx);
                     app.sync_headings(&notebook, w, cx);
                     app.sync_run_times(&notebook, cx);
                     app.follow_cells(&notebook, cx);

@@ -25,6 +25,7 @@ const NAMES: &str = "\
     isInDiffRightEditor isLinux isMac isWindows loadedScriptsItemType localHistoryItemSelectedForCompare mainEditorAreaVisible majorMinorUpdateAvailable mergeEditorLayout \
     mostRecentReplEditor multiCursorModifier multipleEditorGroups notebookCellEditable notebookCellEditorFocused \
     notebookCellExecuting notebookCellExecutionState notebookCellFocused \
+    notebookCellHasErrorDiagnostics \
     notebookCellHasOutputs notebookCellInputIsCollapsed notebookCellLineNumbers \
     notebookCellListFocused notebookCellMarkdownEditMode notebookCellOutputIsCollapsed \
     notebookCellType notebookEditable notebookEditorFocused notebookHasOutputs \

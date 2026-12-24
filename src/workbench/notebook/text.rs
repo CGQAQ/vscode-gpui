@@ -70,6 +70,11 @@ impl Printed {
     }
 
     /// All of it without colors, to read it somewhere else.
+    /// Whether there is nothing to see, except for colors.
+    pub(super) fn is_empty(&self) -> bool {
+        self.source.len() < 256 && self.plain().is_empty()
+    }
+
     pub(super) fn plain(&self) -> String {
         ansi::parse(&self.source).0
     }

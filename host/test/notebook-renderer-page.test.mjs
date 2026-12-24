@@ -105,3 +105,34 @@ test('a page gives away the keys that leave it, but only unused ones', { timeout
   for (const key of ['ArrowDown', 'ArrowUp', 'a', 'Tab']) assert.equal(press(key), undefined);
   assert.equal(press('ArrowDown', { ...move, altKey: true }), undefined);
 });
+
+test('all of a page is selected with the other outputs until a click in it', { timeout: 3000 }, async t => {
+  const p = page({ base: { source: 'export function activate() { return { renderOutputItem() {} }; }' } });
+  await p.finished;
+  const done = [];
+  globalThis.getSelection = () => ({
+    selectAllChildren: node => done.push(node === p.element && 'all'), removeAllRanges: () => done.push('none'),
+  });
+  t.after(() => { delete globalThis.getSelection; });
+  const copies = isTrusted => {
+    let taken = false;
+    p.listeners.copy({ isTrusted, preventDefault() { taken = true; } });
+    return taken;
+  };
+  p.sent.length = 0;
+  const mac = /^Mac/.test(navigator.platform);
+  p.listeners.keydown({ key: 'a', ctrlKey: !mac, metaKey: mac, preventDefault() {} });
+  p.deliver({ op: 'select', all: false });
+  p.listeners.pointerdown();
+  assert.deepEqual([done, copies(true)], [[], false]);
+  p.deliver({ op: 'select', all: true });
+  assert.deepEqual([copies(true), copies(false)], [true, false]);
+  p.deliver({ op: 'select', all: false });
+  assert.deepEqual([done, copies(true)], [['all', 'none'], false]);
+  p.deliver({ op: 'select', all: true });
+  p.listeners.pointerdown();
+  // The click has another selection already.
+  p.deliver({ op: 'select', all: false });
+  assert.deepEqual(done, ['all', 'none', 'all']);
+  assert.deepEqual(p.sent.map(({ op }) => op), ['selectAll', 'copyAll', 'selectOther']);
+});

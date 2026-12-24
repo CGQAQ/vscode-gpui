@@ -60,6 +60,8 @@ pub(super) fn allows(command: &str) -> bool {
         command => [
             "notebook.cancelExecution",
             "notebook.cell.collapse",
+            "notebook.cell.openFailure",
+            "notebook.cell.output.",
             "notebook.cell.expand",
             "notebook.cell.toggle",
             "notebook.cellOutput.",
@@ -524,6 +526,10 @@ impl Workbench {
             layout::CONFIGURE => false,
             layout::SELECT => self.settings.get(layout::GUIDED, "") != true,
             id if layout::handles(id) => true,
+            whole_output::SHOW | output_preview::OPEN => true,
+            failures::ACTIONS => !book
+                .and_then(|book| book.chosen())
+                .is_some_and(|cell| self.failure_of(cell).is_some()),
             id => commands::handles(id) && (book.is_none() || interactive && !allows(id)),
         }
     }
