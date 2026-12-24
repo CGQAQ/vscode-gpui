@@ -1495,6 +1495,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (diff::commands::MOVES, "Toggle Show Moved Code Blocks", ""),
     (diff::commands::SYNC, "Resize All Diffs Together", ""),
+    (diff::commands::LEAVE_MOVE, "Exit Compare Move", ""),
     (diff::commands::REVERT, "Diff Editor: Revert", ""),
     (diff::commands::SWITCH, "Diff Editor: Switch Side", ""),
     (diff::commands::PRIMARY, "Focus the Modified Side", ""),

@@ -28,6 +28,8 @@ pub(in crate::workbench) enum Spot {
     Fold(usize),
     /// The label of a moved block on the original or the modified side.
     Moved(usize, bool),
+    /// The button in this label that compares the block alone.
+    CompareMove(usize, bool),
     /// The first code lens above a line of the original or the modified text.
     Lens(usize, bool),
     /// The first line of a change on one of the sides.
@@ -89,8 +91,8 @@ impl DiffEditor {
             }
             (Item::Line { row, part: 0 }, Spot::Fold(region)) => first(region) == Some(row),
             (Item::Hidden(region), Spot::Hidden(wanted, _)) => region == wanted,
-            (Item::Moved(block, side), Spot::Moved(wanted, old)) => {
-                block == wanted && (side == Side::Old) == old
+            (Item::Moved(_), Spot::Moved(wanted, old) | Spot::CompareMove(wanted, old)) => {
+                self.label_row(wanted, old) == Some(i)
             }
             (Item::Lenses(lines), Spot::Lens(line, old)) => lines[usize::from(!old)] == Some(line),
             _ => false,
@@ -98,10 +100,12 @@ impl DiffEditor {
         let middle = f32::from(state.middle());
         let x = match spot {
             Spot::Fold(_) => middle + f32::from(model.gutter()) + 10.,
-            Spot::Revert(_) if layout == Layout::Split => middle - 12.,
+            Spot::Revert(_) if layout == Layout::Split => middle - self.lanes() - 12.,
+            Spot::CompareMove(_, old) => self.compare_button(old),
+            Spot::Moved(_, old) => self.compare_button(old) + 40.,
             Spot::Revert(_) => width - 25.,
             Spot::Hidden(_, button) => 15. + 22. * button as f32,
-            Spot::Moved(_, old) | Spot::Line(_, old) | Spot::Lens(_, old) if old => 90.,
+            Spot::Line(_, old) | Spot::Lens(_, old) if old => 90.,
             Spot::Lens(..) if layout == Layout::Unified => 110.,
             _ => middle + 90.,
         };
@@ -122,6 +126,43 @@ impl DiffEditor {
     /// The widths of both sides.
     pub(in crate::workbench) fn halves(&self) -> [f32; 2] {
         [Side::Old, Side::New].map(|side| self.state.area(side).size.width.into())
+    }
+
+    /// The space for the arrows of moved code.
+    pub(in crate::workbench) fn lanes(&self) -> f32 {
+        let state = &self.state;
+        state.lanes(&state.model(), state.layout()).into()
+    }
+
+    /// The row in the list with the label of a moved block.
+    pub(in crate::workbench) fn label_row(&self, block: usize, old: bool) -> Option<usize> {
+        let rows = self.state.rows.borrow();
+        (0..rows.len()).find(|&row| match rows.item(row) {
+            Item::Moved(blocks) => blocks[usize::from(!old)] == Some(block),
+            _ => false,
+        })
+    }
+
+    /// Where the button in such a label is, from the left of the comparison.
+    pub(in crate::workbench) fn compare_button(&self, old: bool) -> f32 {
+        let state = &self.state;
+        let numbers = f32::from(state.model().gutter()) + line::SIGN + 9.;
+        let left = if old {
+            0.
+        } else {
+            f32::from(state.middle()) + 1.
+        };
+        left + numbers
+    }
+
+    /// The moved block with the cursor, and the one that is compared alone.
+    pub(in crate::workbench) fn moving(&self) -> (Option<usize>, Option<usize>) {
+        (self.state.moving.active(), self.state.model().compared)
+    }
+
+    /// Whether the changes have a button that takes them back.
+    pub(in crate::workbench) fn takes_back(&self) -> bool {
+        self.reverts()
     }
 
     /// The lines below each row with code lenses.

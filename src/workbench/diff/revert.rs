@@ -32,7 +32,8 @@ impl DiffEditor {
     /// Whether changes can be taken back. A preview does not have the end of
     /// a very long file, which would be lost.
     pub(super) fn reverts(&self) -> bool {
-        self.writable() && !self.state.model().limited
+        let model = self.state.model();
+        self.writable() && !model.limited && model.compared.is_none()
     }
 
     /// The whole text without one of the changes.
@@ -83,6 +84,7 @@ impl DiffEditor {
             viewer: state.viewer.next(),
             lenses: Default::default(),
             select: Default::default(),
+            moving: Default::default(),
         };
         next.replace(model);
         Self {

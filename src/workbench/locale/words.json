@@ -988,7 +988,8 @@
 "vs/workbench/services/workingCopy/common/storedFileWorkingCopySaveParticipant",
 "vs/workbench/services/workingCopy/common/workingCopyHistoryService",
 "vs/workbench/services/workspaces/browser/abstractWorkspaceEditingService",
-"vs/workbench/services/workspaces/electron-browser/workspaceEditingService"
+"vs/workbench/services/workspaces/electron-browser/workspaceEditingService",
+"vs/editor/browser/widget/diffEditor/features/movedBlocksLinesFeature"
 ],
 "words":{
 " (Current)":[[145,"currentDisplayLanguage"]],

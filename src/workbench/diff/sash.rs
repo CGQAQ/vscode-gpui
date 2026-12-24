@@ -61,6 +61,26 @@ impl Style {
         [middle, width - middle - px(1.)]
     }
 
+    /// The width without the arrows of moved code.
+    pub fn panes(&self, width: Pixels) -> [Pixels; 2] {
+        let [old, new] = self.halves(width);
+        [old - self.lanes, new]
+    }
+
+    /// Put both sides into a row, with the line between them.
+    pub fn columns(&self, row: Div, old: Div, new: Div) -> Div {
+        let line = div().w(px(1.)).flex_shrink_0().h_full();
+        let old = if self.lanes > px(0.) {
+            let lanes = div().w(self.lanes).flex_shrink_0();
+            div().flex().h_full().child(old).child(lanes)
+        } else {
+            old
+        };
+        row.child(self.share(Side::Old, old))
+            .child(line.bg(gpui::rgba(self.inks.middle)))
+            .child(self.share(Side::New, new))
+    }
+
     /// Give a side its part of a row.
     pub fn share(&self, side: Side, pane: Div) -> Div {
         match (self.split, side) {

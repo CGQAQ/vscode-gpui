@@ -80,7 +80,9 @@ impl State {
         let top = -scroll.base_handle.offset().y / px(LINE);
         let pending = scroll.deferred_scroll_to_item;
         drop(scroll);
-        if let Some(target) = pending {
+        if self.keep_line(&next) {
+            // It has scrolled already.
+        } else if let Some(target) = pending {
             let row = goal.map_or_else(
                 || current.anchor(&next, target.item_index),
                 |(row, from)| current.target(&next, row, from),
@@ -245,6 +247,7 @@ mod tests {
             wrap: false,
             notes: true,
             split: None,
+            lanes: px(0.),
         };
         let split = inset_bounds(&style, body, 2..6, px(-60.));
         assert_eq!(split.left(), px(467.));

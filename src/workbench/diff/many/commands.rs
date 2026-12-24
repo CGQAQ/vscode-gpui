@@ -37,6 +37,16 @@ impl File {
         Some(range.map_or(model.new.len().saturating_sub(1), |range| range.start.line))
     }
 
+    /// Show all changes again if only a moved block was compared.
+    fn leave_move(&self) {
+        if let Some(diff) = self.text()
+            && diff.state.leave_move()
+        {
+            let row = diff.state.cursor_row();
+            self.row.set(row.map(|row| (row, Layout::Split)));
+        }
+    }
+
     /// The change after or before the line of the cursor.
     fn step(&self, next: bool) -> Option<usize> {
         let diff = self.text().filter(|_| !self.collapsed.get())?;
@@ -206,6 +216,9 @@ impl Workbench {
             return;
         }
         let (page_id, list) = (page.id, &page.list);
+        if let Some(file) = list.active().filter(|_| matches!(id, NEXT | PREVIOUS)) {
+            file.leave_move();
+        }
         match id {
             NEXT | PREVIOUS => match list.step(id == NEXT) {
                 Some(Step::Row(change)) => {

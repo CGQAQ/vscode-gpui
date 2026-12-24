@@ -13,8 +13,8 @@ pub(super) enum Item {
     },
     /// The control in place of hidden lines, by the index of their region.
     Hidden(usize),
-    /// The label over a moved block.
-    Moved(usize, Side),
+    /// The labels over moved blocks of the original and the modified text.
+    Moved([Option<usize>; 2]),
     /// Code lenses above a line of the original or the modified text.
     Lenses([Option<usize>; 2]),
     Inset,
@@ -28,7 +28,7 @@ enum Kind {
     Inset(u64),
     /// Room that an editor needs below a line.
     Space,
-    Moved(usize, Side),
+    Moved([Option<usize>; 2]),
     Lenses([Option<usize>; 2]),
     Hidden(usize),
     Wrapped,
@@ -113,13 +113,17 @@ impl Rows {
             }
         }
         if layout == Layout::Split {
+            let mut labels = BTreeMap::<_, [Option<usize>; 2]>::new();
             for (i, block) in model.moves.iter().enumerate() {
                 let old = model.original_row(block.old.start, layout);
                 let new = model.modified_row(block.new.start, layout);
                 for (row, side) in [(old, Side::Old), (new, Side::New)] {
-                    gaps.extend(row.map(|row| gap(Kind::Moved(i, side), row, 0, 1)));
+                    if let Some(row) = row {
+                        labels.entry(row).or_default()[side.index()] = Some(i);
+                    }
                 }
             }
+            gaps.extend((labels.into_iter()).map(|(row, i)| gap(Kind::Moved(i), row, 0, 1)));
         }
         gaps.extend(
             lens_rows(&model, layout, &extra.lenses)
@@ -141,7 +145,7 @@ impl Rows {
             let order = match gap.kind {
                 Kind::Space => 0,
                 Kind::Inset(_) => 1,
-                Kind::Moved(..) => 2,
+                Kind::Moved(_) => 2,
                 Kind::Lenses(_) => 3,
                 _ => 4,
             };
@@ -204,7 +208,7 @@ impl Rows {
         }
         match gap.kind {
             Kind::Inset(_) | Kind::Space => Item::Inset,
-            Kind::Moved(block, side) => Item::Moved(block, side),
+            Kind::Moved(blocks) => Item::Moved(blocks),
             Kind::Lenses(lines) => Item::Lenses(lines),
             Kind::Hidden(region) => Item::Hidden(region),
             Kind::Wrapped => Item::Line {
@@ -224,6 +228,15 @@ impl Rows {
                 gap.at + gap.height + row - gap.row - gap.rows
             }
         })
+    }
+
+    /// The list row after all parts of a line.
+    pub fn below(&self, row: usize) -> usize {
+        let start = self.display(row);
+        match self.before(start) {
+            Some(gap) if gap.at == start => start + gap.height,
+            _ => start + 1,
+        }
     }
 
     /// The rows of the comparison in a part of the list. Hidden lines at
@@ -250,10 +263,7 @@ impl Rows {
             Item::Line { row, part } => {
                 let row = self.model.carry(row, self.layout, &next.model, next.layout);
                 let start = next.display(row);
-                let height = match next.before(start) {
-                    Some(gap) if gap.at == start => gap.height,
-                    _ => 1,
-                };
+                let height = next.below(row) - start;
                 return (start + part.min(height - 1)).min(last);
             }
             Item::Tail(row) => return (next.end() + row).min(last),

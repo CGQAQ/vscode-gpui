@@ -296,6 +296,8 @@ pub(super) struct Style {
     pub notes: bool,
     /// The part of the width that the original has, or a half of it.
     pub split: Option<f32>,
+    /// The space at the end of the original for the arrows of moved code.
+    pub lanes: Pixels,
 }
 
 impl Style {
@@ -303,7 +305,9 @@ impl Style {
     pub fn text_widths(&self, width: Pixels) -> [Pixels; 2] {
         // The buttons that take changes back and the scroll bar are beside it.
         match self.layout {
-            Layout::Split => (self.halves(width)).map(|half| half - self.gutter - px(SIGN + 22.)),
+            Layout::Split => self
+                .panes(width)
+                .map(|pane| pane - self.gutter - px(SIGN + 22.)),
             Layout::Unified => [width - self.old_gutter - self.gutter - px(SIGN + 36.); 2],
         }
     }
@@ -315,7 +319,7 @@ impl Style {
         let model = state.model();
         let width = state.width.get();
         let spaces = match self.layout {
-            Layout::Split => self.halves(width).map(|half| half - self.gutter),
+            Layout::Split => self.panes(width).map(|pane| pane - self.gutter),
             Layout::Unified => [width - self.old_gutter - self.gutter; 2],
         };
         let lost = self.lost_columns(&model);
@@ -487,17 +491,14 @@ impl Style {
         let old_no =
             |number: Option<usize>, gutter| self.number(number.filter(|_| part == 0), gutter);
         let line = if self.layout == Layout::Split {
-            let old = self.pane(old_no(item.old, self.gutter), old, paint);
-            let new = self.pane(old_no(item.new, self.gutter), new, paint);
-            line.child(self.share(Side::Old, old))
-                .child(
-                    div()
-                        .w(px(1.))
-                        .flex_shrink_0()
-                        .h_full()
-                        .bg(rgba(self.inks.middle)),
-                )
-                .child(self.share(Side::New, new))
+            let [old, new] = [(item.old, old), (item.new, new)].map(|(number, shown)| {
+                // One text is over, or moved code begins further down in it.
+                if shown.is_none() && !item.changed {
+                    return div().flex_1().h_full();
+                }
+                self.pane(old_no(number, self.gutter), shown, paint)
+            });
+            self.columns(line, old, new)
         } else {
             let removed = old.is_some();
             let left = item.old.filter(|_| !item.insertion || is_inline);
@@ -619,24 +620,18 @@ impl Style {
         })
     }
 
-    /// A label for one side in a row of its own.
-    pub fn label(&self, side: Side, label: impl IntoElement) -> Div {
-        let pane = |side| self.share(side, row().h_full().overflow_hidden());
-        let label = pane(side)
-            .bg(rgba(self.colors.modified << 8 | 0x18))
-            .child(div().w(self.gutter + px(SIGN)).flex_shrink_0())
-            .child(label);
-        let (left, right) = match side {
-            Side::Old => (label, self.hatched(pane(Side::New))),
-            Side::New => (self.hatched(pane(Side::Old)), label),
-        };
-        row()
-            .w_full()
-            .h(px(LINE))
-            .whitespace_nowrap()
-            .child(left)
-            .child(div().w(px(1.)).flex_shrink_0().h_full())
-            .child(right)
+    /// Labels for one side or both in a row of their own.
+    pub fn labels(&self, sides: [Option<AnyElement>; 2]) -> Div {
+        let [old, new] = sides.map(|label| {
+            let pane = row().flex_1().min_w_0().h_full().overflow_hidden();
+            let Some(label) = label else {
+                return self.hatched(pane);
+            };
+            pane.bg(rgba(self.colors.modified << 8 | 0x18))
+                .child(div().w(self.gutter + px(SIGN)).flex_shrink_0())
+                .child(label)
+        });
+        self.columns(row().w_full().h(px(LINE)).whitespace_nowrap(), old, new)
     }
 }
 

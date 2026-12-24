@@ -19,7 +19,7 @@ pub(super) struct Lines {
 }
 
 impl State {
-    pub(super) fn style(&self, model: &Model, hide_line_numbers: bool, cx: &App) -> Style {
+    pub(super) fn style(&self, model: &Arc<Model>, hide_line_numbers: bool, cx: &App) -> Style {
         let options = self.options.get();
         let layout = self.layout();
         let gutter = if hide_line_numbers {
@@ -52,6 +52,7 @@ impl State {
             wrap: options.wrap,
             notes: true,
             split: self.ratio(),
+            lanes: self.lanes(model, layout),
         };
         // Changing the gutter can expose more text without resizing the list.
         style.x = style.x.min(style.max_x(self));
@@ -82,8 +83,8 @@ impl Lines {
             Item::Lenses(lines) => return self.lens_row(lines),
             Item::Hidden(region) => return toolbar::hidden(state, region, index, style, owner),
             Item::Tail(row) => return style.tail(model, row == 0).into_any_element(),
-            Item::Moved(block, side) => {
-                return toolbar::moved(state, (block, side), style, owner, cx);
+            Item::Moved(blocks) => {
+                return toolbar::moved(state, blocks, (self.version, style), owner, cx);
             }
         };
         let mut line = style.line(model, i, part, wrapper, self.paint.as_ref());

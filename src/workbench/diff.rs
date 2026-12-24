@@ -13,6 +13,7 @@ mod line;
 mod lines;
 pub(super) mod many;
 mod model;
+mod moves;
 pub(super) mod options;
 mod partial;
 mod plain;
@@ -170,6 +171,7 @@ struct State {
     viewer: viewer::Viewer,
     lenses: RefCell<lenses::Lenses>,
     select: select::Selecting,
+    moving: moves::Moving,
 }
 
 #[derive(Default)]
@@ -206,6 +208,7 @@ impl State {
     }
 
     fn navigate(&self, next: bool) {
+        self.leave_move();
         let model = self.model();
         let count = model.changes.len();
         if count == 0 {
@@ -223,6 +226,7 @@ impl State {
 
     /// Show another comparison of the same texts at the same place.
     fn replace(&self, next: Arc<Model>) {
+        self.moving.forget();
         let last = self.model.replace(next.clone());
         self.selected.set(None);
         let line = last.changes.get(self.current.get()).map(|h| h.ranges().1);
@@ -237,6 +241,9 @@ impl State {
     /// Bring the hidden regions in line with the comparison and its options.
     fn sync_regions(&self) {
         let mut regions = self.regions.borrow_mut();
+        if self.model.borrow().compared.is_some() {
+            return;
+        }
         let Some(hide) = self.options.get().hide else {
             *regions = Regions::default();
             return;
@@ -310,6 +317,7 @@ impl DiffEditor {
                 viewer: Default::default(),
                 lenses: Default::default(),
                 select: Default::default(),
+                moving: Default::default(),
             }),
         }
     }
@@ -420,6 +428,8 @@ impl DiffEditor {
             }
             self.compare_again(cx);
         }
+        self.follow_editor(cx);
+        state.sync_moves();
         state.sync_regions();
         let options = state.options.get();
         let model = state.model();
@@ -481,6 +491,7 @@ impl DiffEditor {
             self.right_layer(place, &style, cx)
         });
         let (count, lines) = (rows.len(), rows.end());
+        let moved = moves::layer(state, &model, &rows, style, true);
         let widths = style.text_widths(state.width.get());
         let mut list = uniform_list(("diff-lines", key), count, {
             let family = family.clone();
@@ -550,6 +561,7 @@ impl DiffEditor {
             })
             .child(list)
             .children(text)
+            .children(moved)
             .children(overlay)
             .children(place.as_ref().and_then(|place| {
                 let group = (place.group, false);

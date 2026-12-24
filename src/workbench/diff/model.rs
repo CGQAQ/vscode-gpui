@@ -265,6 +265,10 @@ pub(super) struct Model {
     /// How much longer the texts of the original make a line.
     pub(super) lost_columns: usize,
     pub moves: Vec<Move>,
+    /// The moved block that is compared alone.
+    pub(super) compared: Option<usize>,
+    /// How much lower both texts begin, so that the block has the same rows.
+    shift: [usize; 2],
     /// Only the whitespace differs that the rules ignore.
     pub whitespace: bool,
     pub timed_out: bool,
@@ -299,6 +303,8 @@ impl Model {
             marks: None,
             lost_columns: 0,
             moves: Vec::new(),
+            compared: None,
+            shift: [0; 2],
             whitespace: false,
             timed_out: false,
             too_large: false,
@@ -318,6 +324,38 @@ impl Model {
             && model.changes.is_empty()
             && (0..model.old.len()).any(|i| model.old.line(i) != model.new.line(i));
         model
+    }
+
+    /// Only the changes in a moved block, with both places of it side by side.
+    pub(super) fn of_move(&self, block: usize) -> Option<Self> {
+        let moved = self.moves.get(block)?;
+        let (old, new) = (self.old.clone(), self.new.clone());
+        let top = moved.old.start.max(moved.new.start);
+        let mut model = Self {
+            old: old.clone(),
+            new: new.clone(),
+            rules: self.rules,
+            changes: Vec::new(),
+            marks: None,
+            lost_columns: 0,
+            moves: self.moves.clone(),
+            compared: Some(block),
+            shift: [top - moved.old.start, top - moved.new.start],
+            whitespace: false,
+            timed_out: false,
+            too_large: false,
+            added: 0,
+            removed: 0,
+            limited: self.limited,
+            simplified: false,
+        };
+        let lines = |range: &Range<usize>, most: usize| range.start.min(most)..range.end.min(most);
+        for hunk in &moved.changes {
+            model.push(lines(&hunk.old, old.len()), lines(&hunk.new, new.len()));
+        }
+        let marks = moved.changes.iter().flat_map(|hunk| hunk.marks.clone());
+        model.marks = Some(in_bytes(marks, &old.editor_lines(), &new.editor_lines()));
+        Some(model)
     }
 
     /// Space for the longest line number.
@@ -357,19 +395,8 @@ impl Model {
             from = next;
         }
         self.push(last.0..old.len(), last.1..new.len());
-        let mut a = Columns::default();
-        let mut b = Columns::default();
-        self.marks = Some(
-            found
-                .hunks
-                .into_iter()
-                .flat_map(|h| h.marks)
-                .map(|m| Mark {
-                    old: a.bytes(&left, m.old.start)..a.bytes(&left, m.old.end),
-                    new: b.bytes(&right, m.new.start)..b.bytes(&right, m.new.end),
-                })
-                .collect(),
-        );
+        let marks = found.hunks.into_iter().flat_map(|h| h.marks);
+        self.marks = Some(in_bytes(marks, &left, &right));
         self.moves = found.moves;
         for block in &mut self.moves {
             block.old.end = block.old.end.min(old.len());
@@ -405,9 +432,12 @@ impl Model {
         if old.is_empty() && new.is_empty() {
             return;
         }
-        let split = self.changes.last().map_or(old.start, |last| {
-            last.end(Layout::Split) + old.start - last.old.end
-        });
+        let split = self
+            .changes
+            .last()
+            .map_or(old.start + self.shift[0], |last| {
+                last.end(Layout::Split) + old.start - last.old.end
+            });
         let unified = old.start + self.added;
         self.added += new.len();
         self.removed += old.len();
@@ -617,9 +647,12 @@ impl Model {
     }
 
     pub fn rows(&self, layout: Layout) -> usize {
-        self.changes.last().map_or(self.old.len(), |last| {
-            last.end(layout) + self.old.len() - last.old.end
-        })
+        let (old, new) = (self.old.len(), self.new.len());
+        let Some(last) = self.changes.last() else {
+            return (old + self.shift[0]).max(new + self.shift[1]);
+        };
+        let rest = (old.saturating_sub(last.old.end)).max(new.saturating_sub(last.new.end));
+        last.end(layout) + rest
     }
 
     // Number of modified lines strictly before a display-row boundary. This
@@ -628,10 +661,10 @@ impl Model {
     fn modified_before(&self, row: usize, layout: Layout) -> usize {
         let count = self.changes.partition_point(|h| h.start(layout) <= row);
         let Some(h) = self.changes[..count].last() else {
-            return row;
+            return row.saturating_sub(self.shift[1]).min(self.new.len());
         };
         if row >= h.end(layout) {
-            h.new.end + (row - h.end(layout))
+            (h.new.end + (row - h.end(layout))).min(self.new.len())
         } else {
             h.new.start
                 + row
@@ -677,7 +710,7 @@ impl Model {
         }
         let count = self.changes.partition_point(|h| h.new.start <= line);
         let Some(h) = self.changes[..count].last() else {
-            return Some(line);
+            return Some(line + self.shift[1]);
         };
         Some(if line < h.new.end {
             h.modified_start(layout) + (line - h.new.start)
@@ -693,7 +726,7 @@ impl Model {
         }
         let count = self.changes.partition_point(|h| h.old.start <= line);
         let Some(h) = self.changes[..count].last() else {
-            return Some(line);
+            return Some(line + self.shift[0]);
         };
         Some(if line < h.old.end {
             h.start(layout) + (line - h.old.start)
@@ -738,6 +771,7 @@ impl Model {
 
     pub(super) fn actionable(&self) -> bool {
         !self.changes.is_empty()
+            && self.compared.is_none()
             && !self.limited
             && !self.simplified
             && self.old.long_line_lengths.is_empty()
@@ -754,7 +788,7 @@ impl Model {
 
     pub fn row(&self, index: usize, layout: Layout) -> Row {
         let pos = self.changes.partition_point(|h| h.start(layout) <= index);
-        let (mut old, mut new) = (index, index);
+        let [mut old, mut new] = self.shift.map(|shift| index.checked_sub(shift));
         if pos > 0 {
             let h = &self.changes[pos - 1];
             if index < h.end(layout) {
@@ -771,16 +805,26 @@ impl Model {
                     insertion,
                 };
             }
-            old = h.old.end + index - h.end(layout);
-            new = h.new.end + index - h.end(layout);
+            old = Some(h.old.end + index - h.end(layout));
+            new = Some(h.new.end + index - h.end(layout));
         }
         Row {
-            old: Some(old),
-            new: Some(new),
+            old: old.filter(|&line| line < self.old.len()),
+            new: new.filter(|&line| line < self.new.len()),
             changed: false,
             insertion: false,
         }
     }
+}
+
+fn in_bytes(marks: impl Iterator<Item = Mark>, old: &[&str], new: &[&str]) -> Vec<Mark> {
+    let mut a = Columns::default();
+    let mut b = Columns::default();
+    let marks = marks.map(|m| Mark {
+        old: a.bytes(old, m.old.start)..a.bytes(old, m.old.end),
+        new: b.bytes(new, m.new.start)..b.bytes(new, m.new.end),
+    });
+    marks.collect()
 }
 
 /// Turns columns of characters into bytes. The marks of a long line come in order.

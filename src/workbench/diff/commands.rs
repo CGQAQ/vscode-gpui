@@ -22,6 +22,7 @@ pub(in crate::workbench) const COLLAPSE_ALL: &str = "diffEditor.collapseAllUncha
 pub(in crate::workbench) const SHOW_ALL: &str = "diffEditor.showAllUnchangedRegions";
 pub(in crate::workbench) const MOVES: &str = "diffEditor.toggleShowMovedCodeBlocks";
 pub(in crate::workbench) const SYNC: &str = "multiDiffEditor.toggleSyncSplitView";
+pub(in crate::workbench) const LEAVE_MOVE: &str = "diffEditor.exitCompareMove";
 pub(in crate::workbench) const REVERT: &str = "diffEditor.revert";
 pub(in crate::workbench) const SWITCH: &str = "diffEditor.switchSide";
 pub(in crate::workbench) const PRIMARY: &str = "workbench.action.compareEditor.focusPrimarySide";
@@ -52,6 +53,7 @@ const ALL: &[(&str, bool)] = &[
     (COLLAPSE, false),
     (MOVES, false),
     (SYNC, false),
+    (LEAVE_MOVE, false),
     (PRIMARY, false),
     (SECONDARY, false),
     (OTHER, false),
@@ -194,6 +196,30 @@ impl Workbench {
             .unwrap_or(true)
     }
 
+    /// Whether the comparison in front shows only a moved block.
+    pub(super) fn compares_move(&self) -> bool {
+        let front = self.front_comparison();
+        front.is_some_and(|diff| diff.state.model().compared.is_some())
+    }
+
+    /// Escape in one of the texts ends the comparison of one block.
+    pub(in crate::workbench) fn escape_move(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let key = &event.keystroke;
+        let ends = key.key == "escape"
+            && !key.modifiers.modified()
+            && self.compares_move()
+            && self.compared_side(w, cx).is_some();
+        if ends {
+            self.comparison_command(LEAVE_MOVE, None, w, cx);
+        }
+        ends
+    }
+
     /// What counts as a change in this file.
     pub(in crate::workbench) fn diff_rules(&self, path: &Path) -> Rules {
         let uri = url::Url::from_file_path(path).map_or_else(|()| String::new(), String::from);
@@ -235,7 +261,7 @@ impl Workbench {
             // Neither side of a comparison is typed in, and these views do not exist.
             ("diffEditorOriginalWritable", false),
             ("diffEditorTemporaryInlineMode", false),
-            ("comparingMovedCode", false),
+            ("comparingMovedCode", self.compares_move()),
             ("isInDiffEditor", self.compares_in_front()),
             (
                 "accessibleDiffViewerVisible",
@@ -373,6 +399,9 @@ impl Workbench {
                         self.announce(words, cx);
                     }
                 }
+            }
+            LEAVE_MOVE => {
+                state.leave_move();
             }
             COLLAPSE_ALL | SHOW_ALL => {
                 for region in &mut state.regions.borrow_mut().list {

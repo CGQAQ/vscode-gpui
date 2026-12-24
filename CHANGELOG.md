@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.552.0
+
+Comparisons show where code has moved: an arrow leads from its old place to the new one, and a frame marks the block with the cursor. Turn it on with **Toggle Show Moved Code Blocks** or `diffEditor.experimental.showMoves`.
+
+Choose **Compare** in the label of a moved block to see only what has changed inside it. **Escape** or **Exit Compare Move** goes back to all changes.
+
+**Next Change**, **Previous Change** and the Accessible Diff Viewer stay in the moved block while you compare it.
+
 ## 0.551.0
 
 **Every action on the Keyboard Shortcuts page is a command**, with the names, keys and conditions of VS Code. Give them other keys, take a key away, or run them from an extension.

@@ -1354,6 +1354,8 @@ impl Workbench {
             self.gallery
                 .query
                 .update(cx, |input, cx| input.clean(window, cx));
+        } else if self.escape_move(event, window, cx) {
+            // All changes of the file are back.
         } else if key == "escape" && self.escape_toasts(window, cx) {
             // They are still in the list.
         } else if self.modal_escape(event, window, cx) || self.zen_escape(event, window, cx) {

@@ -135,6 +135,10 @@ impl Workbench {
         state.width.set(px(width));
         state.split.set(file.split.get());
         diff.compare_again(cx);
+        if state.sync_moves() {
+            let row = state.cursor_row();
+            file.row.set(row.map(|row| (row, state.layout())));
+        }
         state.sync_regions();
         if let Some(height) = state.viewer_height() {
             file.height.set(Some(height));
@@ -672,6 +676,9 @@ impl Workbench {
             let sash = self.compared_sash(diff, &style, group, cx)?;
             Some(sash.top(px(before)).h(px(count as f32 * LINE)))
         });
+        let state = &lines.state;
+        let moved = moves::layer(state, &lines.model, &lines.rows, style, false);
+        let moved = moved.map(|layer| layer.top(px(before)).h(px(count as f32 * LINE)));
         body.h(px(before + count as f32 * LINE))
             .when_some(notice, |body, notice| {
                 body.child(notice.h(px(NOTICE)).overflow_hidden())
@@ -687,6 +694,7 @@ impl Workbench {
                     .line_height(px(LINE))
                     .children(shown),
             )
+            .children(moved)
             .children(sash)
             .children(tracks)
             .on_children_prepainted({

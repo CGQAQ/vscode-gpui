@@ -21,6 +21,9 @@ pub(super) struct Inks {
     pub middle: u32,
     pub hidden: u32,
     pub hidden_text: u32,
+    /// Around moved code, and around the block with the cursor.
+    pub moved: u32,
+    pub moving: u32,
 }
 
 impl Inks {
@@ -48,6 +51,8 @@ impl Inks {
             middle: or(named("diffEditor.border"), border),
             hidden: named("diffEditor.unchangedRegionBackground"),
             hidden_text: named("diffEditor.unchangedRegionForeground"),
+            moved: named("diffEditor.move.border"),
+            moving: named("diffEditor.moveActive.border"),
         }
     }
 }

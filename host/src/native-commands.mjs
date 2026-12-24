@@ -17,7 +17,7 @@ export const nativeCommands = new Set([
   'diffEditor.setViewMode.automatic', 'diffEditor.toggleUseInlineViewWhenSpaceIsLimited',
   'toggle.diff.ignoreTrimWhitespace', 'diffEditor.toggleCollapseUnchangedRegions',
   'diffEditor.collapseAllUnchangedRegions', 'diffEditor.showAllUnchangedRegions',
-  'diffEditor.toggleShowMovedCodeBlocks', 'diffEditor.revert', 'diffEditor.switchSide',
+  'diffEditor.toggleShowMovedCodeBlocks', 'diffEditor.exitCompareMove', 'diffEditor.revert', 'diffEditor.switchSide',
   'workbench.action.compareEditor.focusPrimarySide', 'workbench.action.compareEditor.focusSecondarySide',
   'workbench.action.compareEditor.focusOtherSide', 'workbench.action.compareEditor.openSide',
   'workbench.action.compareEditor.swapSides',

@@ -299,6 +299,14 @@ impl List {
         self.in_text.get() && self.active().is_some_and(shows)
     }
 
+    /// The keyboard goes to the text of a file.
+    pub fn enter(&self, version: u64) {
+        if let Some(file) = self.file_of(version) {
+            self.active.set(Some(file.id));
+            self.in_text.set(true);
+        }
+    }
+
     /// Scroll to the cursor of a comparison.
     pub fn bring(&self, version: u64) {
         let file = self.file_of(version);

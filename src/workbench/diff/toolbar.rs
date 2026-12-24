@@ -2,7 +2,7 @@
 //! notices, and the controls in the list.
 use super::{commands as ids, *};
 use crate::theme::Marks as _;
-use crate::workbench::locale::NativeMenu;
+use crate::workbench::locale::{NativeMenu, phrase};
 use crate::workbench::view::roles::{Spoken, counted};
 use gpui::{AnyElement, App, Role, Stateful, WeakEntity};
 
@@ -19,6 +19,7 @@ const FOLD_DOWN: char = '\u{eaf3}';
 const REVERT: char = '\u{ea9c}';
 const DISCARD: char = '\u{eae2}';
 const CELLS: char = '\u{ebaf}';
+const COMPARE: char = '\u{eafd}';
 
 type Owner = WeakEntity<Workbench>;
 
@@ -130,7 +131,9 @@ impl DiffEditor {
         let mut right = half().pl(px(10.)).pr(px(6.));
         let mut left = None;
         if model.changes.is_empty() {
-            right = right.pl(px(12.)).child(if model.limited {
+            right = right.pl(px(12.)).child(if model.compared.is_some() {
+                "No changes in the moved code"
+            } else if model.limited {
                 "No changes in preview"
             } else {
                 "No changes"
@@ -531,59 +534,81 @@ pub(super) fn revert_button(
     let place = div().absolute().top(px(1.)).child(tool);
     if split {
         // On the side of the original, as an arrow to the other one.
-        place.left(state.middle() - px(21.))
+        place.left(state.middle() - style.lanes - px(21.))
     } else {
         place.right(px(16.))
     }
     .into_any_element()
 }
 
-/// The label over a block that is somewhere else on the other side.
+/// The labels over blocks that are somewhere else on the other side.
 pub(super) fn moved(
     state: &Rc<State>,
-    (block, side): (usize, Side),
-    style: Style,
+    blocks: [Option<usize>; 2],
+    (version, style): (u64, Style),
     owner: &Owner,
     cx: &App,
 ) -> AnyElement {
+    let labels = Side::BOTH.map(|side| {
+        let block = blocks[side.index()]?;
+        moved_label(state, (block, side), (version, style), owner, cx)
+    });
+    style.labels(labels).into_any_element()
+}
+
+fn moved_label(
+    state: &Rc<State>,
+    (block, side): (usize, Side),
+    (version, style): (u64, Style),
+    owner: &Owner,
+    cx: &App,
+) -> Option<AnyElement> {
     let model = state.model();
-    let Some(moved) = model.moves.get(block) else {
-        return div().h(px(LINE)).into_any_element();
-    };
+    let moved = model.moves.get(block)?;
     let (word, lines) = match side {
         Side::Old => ("to", &moved.new),
         Side::New => ("from", &moved.old),
     };
-    let edited = if moved.edited { " with changes" } else { "" };
-    let label = format!(
-        "Code moved{edited} {word} line {}-{}",
-        lines.start + 1,
-        lines.end
-    );
+    let edited = match moved.changes.is_empty() {
+        true => "",
+        false => " with changes",
+    };
+    let (first, last) = (lines.start + 1, lines.end);
+    let label = format!("Code moved{edited} {word} line {first}-{last}");
+    let label = phrase(&label).into_owned();
     let start = lines.start;
-    let (state, owner) = (state.clone(), owner.clone());
+    let (state, target) = (state.clone(), owner.clone());
     let colors = style.colors;
-    style
-        .label(
-            side,
-            div()
-                .id(("diff-moved", block * 2 + usize::from(side == Side::New)))
-                .cursor_pointer()
-                .text_size(px(12.))
-                .text_color(rgb(colors.link))
-                .link(label.clone(), cx)
-                .child(label)
-                .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
-                .on_click(move |_, _, cx| {
-                    let row = match side {
-                        Side::Old => model.modified_row(start, Layout::Split),
-                        Side::New => model.original_row(start, Layout::Split),
-                    };
-                    if let Some(row) = row {
-                        state.scroll_to(row, ScrollStrategy::Center);
-                        changed(&owner, cx);
-                    }
-                }),
-        )
-        .into_any_element()
+    let key = block * 2 + side.index();
+    let compared = model.compared == Some(block);
+    let compare = control(("diff-compare-move", key), "Compare", COMPARE, colors);
+    let owner = owner.clone();
+    let compare = compare
+        .when(compared, |s| s.bg(gpui::rgba(colors.accent << 8 | 0x40)))
+        .on_click(move |_, w, cx| {
+            cx.stop_propagation();
+            let _ = owner.update(cx, |app, cx| {
+                app.compare_moved(version, (block, side), w, cx);
+            });
+        });
+    let link = div()
+        .id(("diff-moved", key))
+        .cursor_pointer()
+        .text_size(px(12.))
+        .text_color(rgb(colors.link))
+        .link(label.clone(), cx)
+        .child(label)
+        .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
+        .on_click(move |_, _, cx| {
+            let row = match side {
+                Side::Old => model.modified_row(start, Layout::Split),
+                Side::New => model.original_row(start, Layout::Split),
+            };
+            if let Some(row) = row {
+                state.scroll_to(row, ScrollStrategy::Center);
+                changed(&target, cx);
+            }
+        });
+    let label = row().gap(px(4.)).child(compare).child(link);
+    Some(label.into_any_element())
 }

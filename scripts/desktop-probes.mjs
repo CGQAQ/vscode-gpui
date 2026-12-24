@@ -484,6 +484,8 @@ export const probes = [
     'Verified code lenses on both sides of a comparison and in one column, their setting, clicks on them, and changed words in the line that they are in.'],
   ['editor', 'DIFF_SELECTION', 'smoke/diff_selection.rs',
     'Verified selected text in both sides of a comparison: the mouse, keys and commands, copying, Find, one column, files in a list, and lines for Git.'],
+  ['editor', 'DIFF_MOVES', 'smoke/diff_moves.rs',
+    'Verified moved code in comparisons: arrows between both sides, the block with the cursor, comparing one block alone, the ways back, hidden lines, one column, and lists of files.'],
   ['editor', 'DIFF_SPLIT', 'smoke/diff_split.rs',
     'Verified the line between the sides of a comparison: dragging it, with and without an editor, its limits, the double click, wrapped lines, the next comparisons of a group, and lists of files.'],
   ['editor', 'DIFF_VIEWER', 'smoke/diff_viewer.rs',

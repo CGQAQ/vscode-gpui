@@ -118,12 +118,7 @@ impl Style {
         let row = div().flex().w_full().h(px(LINE)).whitespace_nowrap();
         let [old, new] = sides;
         match self.layout {
-            Layout::Split => {
-                let middle = div().w(px(1.)).flex_shrink_0().h_full();
-                row.child(self.share(Side::Old, pane(old, self.gutter)))
-                    .child(middle.bg(gpui::rgba(self.inks.middle)))
-                    .child(self.share(Side::New, pane(new, self.gutter)))
-            }
+            Layout::Split => self.columns(row, pane(old, self.gutter), pane(new, self.gutter)),
             Layout::Unified => row.child(pane(new, self.old_gutter + self.gutter)),
         }
     }

@@ -1133,11 +1133,13 @@ mod tests {
         assert_eq!(result.moves.len(), 1);
         assert_eq!(result.moves[0].old, 0..4);
         assert_eq!(result.moves[0].new, 12..16);
-        assert!(!result.moves[0].edited);
+        assert!(result.moves[0].changes.is_empty());
         let edited = block.replace("second_call", "other_call");
         let result = found(&format!("{block}{rest}"), &format!("{rest}{edited}"), true);
         assert_eq!(result.moves.len(), 1);
-        assert!(result.moves[0].edited);
+        let changes = &result.moves[0].changes;
+        assert_eq!(changes.len(), 1);
+        assert_eq!((&changes[0].old, &changes[0].new), (&(2..3), &(14..15)));
         assert!(found("a\nb", "b\na", true).moves.is_empty());
     }
 }

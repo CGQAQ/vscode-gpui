@@ -285,6 +285,7 @@ impl State {
     /// Begin at a line of the modified text. Without changes there is nothing
     /// to show.
     fn open_viewer(&self, at: usize, focus: FocusHandle) -> bool {
+        self.leave_move();
         let Some(page) = Page::at(self.model(), at) else {
             return false;
         };

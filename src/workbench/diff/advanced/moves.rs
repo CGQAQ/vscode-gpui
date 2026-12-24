@@ -7,8 +7,8 @@ use std::collections::HashSet;
 pub(in super::super) struct Move {
     pub old: Range<usize>,
     pub new: Range<usize>,
-    /// The block was also edited.
-    pub edited: bool,
+    /// What was also edited in the block.
+    pub changes: Vec<Hunk>,
 }
 
 type Block = (Range<usize>, Range<usize>);
@@ -59,9 +59,10 @@ pub(super) fn find(search: &mut Search, hunks: &[Hunk], left: &[u32], right: &[u
         .map(|(old, new)| {
             // Only the hunks of a comparison say if its time was over.
             let timed_out = search.timed_out;
-            let edited = !search.refine(old.clone(), new.clone()).is_empty();
+            let marks = search.refine(old.clone(), new.clone());
+            let changes = search.hunks(marks);
             search.timed_out = timed_out;
-            Move { old, new, edited }
+            Move { old, new, changes }
         })
         .collect()
 }

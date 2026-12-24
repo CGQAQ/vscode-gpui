@@ -439,6 +439,15 @@ impl DiffEditor {
         }
     }
 
+    /// Moved code asks the comparison where the cursor is.
+    pub(super) fn follow_editor(&self, cx: &App) {
+        if let Some(right) = &self.right {
+            let editor = right.editor.read(cx);
+            let at = Pos::at(editor.text(), editor.cursor());
+            self.state.cursors[Side::New.index()].set(Some(at));
+        }
+    }
+
     /// The change that a command goes to depends on the cursor.
     pub(super) fn aim(&self, next: bool, cx: &App) {
         if let Some(right) = &self.right

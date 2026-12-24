@@ -30,6 +30,9 @@ pub(in crate::workbench) enum Spot {
     Row(usize),
     /// The button that takes a change back.
     Revert(usize),
+    /// The button that compares a moved block alone, on the original or the
+    /// modified side.
+    CompareMove(usize, bool),
     /// A line of the Accessible Diff Viewer.
     Viewer(usize),
 }
@@ -134,6 +137,12 @@ impl Page {
             Spot::Header => (right - 90., header),
             Spot::Row(at) => (half()? + 90., row(at)?),
             Spot::Viewer(at) => (middle, y + look.head + (at as f32 + 0.5) * LINE),
+            Spot::CompareMove(block, old) => {
+                let diff = self.list.files[ix].text()?;
+                let row = diff.label_row(block, old)? as f32 + 0.5;
+                let left = f32::from(diff.state.origin.get().x - view.origin.x);
+                (left + diff.compare_button(old), y + look.head + row * LINE)
+            }
             Spot::Revert(change) => {
                 let model = self.list.files[ix].text()?.state.model();
                 let start = model.changes.get(change)?.start(Layout::Split);

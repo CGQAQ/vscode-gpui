@@ -114,9 +114,15 @@ Set `diffEditor.renderGutterMenu` to `false` to have the button only in two colu
 | `diffEditor.diffAlgorithm` | `advanced` | `advanced` marks whole words and keeps related lines together. `legacy` looks for the fewest changed lines. |
 | `diffEditor.maxComputationTime` | `5000` | Milliseconds until the comparison gives up and shows a rougher result. `0` has no limit. |
 | `diffEditor.maxFileSize` | `50` | Megabytes. Larger files count as one change. `0` has no limit. |
-| `diffEditor.experimental.showMoves` | `false` | In two columns, says where moved code came from and where it went. Click the label to go there. |
+| `diffEditor.experimental.showMoves` | `false` | In two columns, [shows which code was moved](#see-what-was-moved) |
 | `diffEditor.experimental.showEmptyDecorations` | `true` | Marks the place where the other side has more characters |
 | `diffEditor.experimental.useTrueInlineView` | `false` | In one column, shows changed words in one line. The old words are struck through, in front of the new ones. Lines that were added, removed or joined still have rows of their own. While you can type in the modified side, all old lines have. |
+
+## See what was moved
+
+Turn on `diffEditor.experimental.showMoves`, or run **Toggle Show Moved Code Blocks**. In two columns, code that is somewhere else in the modified text gets a frame, and an arrow leads to its new place. The frame and the arrow of the code with the cursor have another color.
+
+A label above each frame says where the code came from or where it went. Click the label to go there. The button beside it puts both places next to each other, and only what was edited in this code counts as a change. Press **Escape**, click the button again or put the cursor somewhere else to see all changes again.
 
 ## Code lenses
 
