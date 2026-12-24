@@ -154,8 +154,10 @@ pub(super) async fn exercise(
     view.read_with(cx, |app, _| {
         assert_eq!(app.tabs.len(), tabs + 1);
         assert!(!app.tabs[app.active].dirty());
-        assert_eq!(book(app).counts(), ["", "[1]", "[2]", "[3]", "", "[4]", ""]);
     });
+    // The only kernel counts its runs, so cells that never ran show it too.
+    wait_for!(|app: &Workbench, _: &App| book(app).counts()
+        == ["", "[1]", "[2]", "[3]", "[ ]", "[4]", "[ ]"]);
     draw(cx, "");
     wait_for!(|app: &Workbench, _: &App| book(app).has_pictures(0));
     draw(cx, "jupyter-notebook");
@@ -273,7 +275,6 @@ pub(super) async fn exercise(
     select(cx, 6);
     run(cx, "notebook.cell.execute");
     wait_for!(|app: &Workbench, _: &App| book(app).has_output("one\ntwo"));
-    // The kernel counts, so cells that never ran show it.
     view.read_with(cx, |app, _| {
         assert_eq!(book(app).counts()[4..], ["[ ]", "[4]", "[1]"]);
     });

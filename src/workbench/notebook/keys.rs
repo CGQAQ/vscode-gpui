@@ -22,6 +22,7 @@ const LIST: When = |s| s.list;
 const CELL: When = |s| s.list && s.cell;
 const TEXT: When = |s| s.text;
 const BOTH: When = |s| s.cell;
+const OUTPUT: When = |s| s.in_output;
 const FINDING: When = |s| s.finding;
 const ONE_PLACE: When = |s| s.text && !s.selection && !s.cursors;
 
@@ -48,7 +49,9 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         ("shift-f3", finder::PREVIOUS, TEXT),
         ("enter", "notebook.cell.edit", CELL),
         ("escape", ONE, |s| s.list && s.several),
-        ("escape", "notebook.cell.quitEdit", ONE_PLACE),
+        ("escape", "notebook.cell.quitEdit", |s| {
+            ONE_PLACE(s) || s.in_output
+        }),
         ("down", DOWN, CELL),
         ("up", UP, CELL),
         ("shift-down", EXTEND_DOWN, CELL),
@@ -66,6 +69,27 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         ("up", "cursorTop", |s| {
             ONE_PLACE(s) && s.first_row && !s.at_start
         }),
+        ("pagedown", paging::PAGE_DOWN, CELL),
+        ("pageup", paging::PAGE_UP, CELL),
+        ("pagedown", "notebook.cell.cursorPageDown", TEXT),
+        ("pageup", "notebook.cell.cursorPageUp", TEXT),
+        ("shift-pagedown", "notebook.cell.cursorPageDownSelect", TEXT),
+        ("shift-pageup", "notebook.cell.cursorPageUpSelect", TEXT),
+        (
+            key("ctrl-cmd-down", "cmd-down"),
+            "notebook.focusNextEditor",
+            OUTPUT,
+        ),
+        (
+            key("ctrl-cmd-down", "cmd-shift-down"),
+            paging::INTO_OUTPUT,
+            |s| s.outputs,
+        ),
+        (
+            key("ctrl-cmd-up", "cmd-shift-up"),
+            paging::OUT_OF_OUTPUT,
+            OUTPUT,
+        ),
         (key("cmd-up", "ctrl-home"), "notebook.focusTop", LIST),
         (key("cmd-down", "ctrl-end"), "notebook.focusBottom", LIST),
         ("cmd-a", ALL, CELL),
@@ -137,10 +161,11 @@ fn table(os: OperatingSystem) -> Vec<Row> {
     if windows {
         rows.extend([
             ("ctrl-alt-enter", "notebook.cell.execute", BOTH),
+            ("cmd-down", paging::INTO_OUTPUT, |s| s.outputs),
             ("ctrl-insert", "notebook.cell.copy", CELL),
             ("shift-delete", "notebook.cell.cut", CELL),
             ("shift-insert", "notebook.cell.paste", LIST),
-        ] as [Row; 4]);
+        ] as [Row; 5]);
     }
     rows
 }
@@ -168,6 +193,7 @@ fn is_for_text(key: &str, os: OperatingSystem) -> bool {
         text: true,
         finding: true,
         cell: true,
+        outputs: true,
         first_row: true,
         last_row: true,
         at_start: end,
@@ -181,6 +207,18 @@ fn is_for_text(key: &str, os: OperatingSystem) -> bool {
         .any(|(other, _, when)| *other == key && states.iter().any(when))
 }
 
+/// The same for outputs, which scroll with the other keys.
+fn is_for_output(key: &str, os: OperatingSystem) -> bool {
+    let state = State {
+        in_output: true,
+        cell: true,
+        outputs: true,
+        ..Default::default()
+    };
+    let rows = table(os).into_iter();
+    { rows }.any(|(other, _, when)| other == key && when(&state))
+}
+
 pub fn bind(cx: &mut App) {
     let os = cx.platform_info().os;
     let mut seen = std::collections::HashSet::new();
@@ -188,11 +226,13 @@ pub fn bind(cx: &mut App) {
         if !seen.insert(key) {
             continue;
         }
-        let places: &[_] = if is_for_text(key, os) {
-            &["NotebookList", "Notebook > Input"]
-        } else {
-            &["NotebookList"]
-        };
+        let mut places = vec!["NotebookList"];
+        if is_for_text(key, os) {
+            places.push("Notebook > Input");
+        }
+        if is_for_output(key, os) {
+            places.push("NotebookOutput");
+        }
         let strokes = menus::user::native_keys(key, os);
         // What the keyboard sends for keys such as Shift+[.
         #[cfg(not(windows))]
@@ -200,7 +240,7 @@ pub fn bind(cx: &mut App) {
         #[cfg(windows)]
         let typed = None;
         for strokes in std::iter::once(strokes).chain(typed) {
-            for place in places {
+            for place in &places {
                 let context = gpui::KeyBindingContextPredicate::parse(place).unwrap();
                 let action = Box::new(Pressed(key));
                 let context = Some(context.into());
@@ -219,7 +259,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let state = self.notebook_state(w, cx);
-        let state = state.filter(|s| s.list || s.text || s.in_box);
+        let state = state.filter(|s| s.list || s.text || s.in_box || s.in_output);
         let os = cx.platform_info().os;
         let row = state.and_then(|state| {
             table(os).into_iter().find(|(key, id, when)| {
@@ -283,6 +323,40 @@ mod tests {
     }
 
     #[test]
+    fn keys_go_into_outputs_and_out_again() {
+        let output = State {
+            in_output: true,
+            cell: true,
+            outputs: true,
+            ..Default::default()
+        };
+        let list = State {
+            in_output: false,
+            list: true,
+            ..output.clone()
+        };
+        let next = Some("notebook.focusNextEditor");
+        let windows = OperatingSystem::Windows;
+        for (os, down, up) in [
+            (windows, "cmd-down", "cmd-shift-up"),
+            (OperatingSystem::Linux, "cmd-down", "cmd-shift-up"),
+            (OperatingSystem::Mac, "ctrl-cmd-down", "ctrl-cmd-up"),
+        ] {
+            assert_eq!(run(os, down, &output), next);
+            assert_eq!(run(os, up, &output), Some(paging::OUT_OF_OUTPUT));
+            assert_eq!(run(os, up, &list), None);
+            assert_eq!(run(os, "escape", &output), Some("notebook.cell.quitEdit"));
+            assert!(is_for_output(down, os) && is_for_output("shift-enter", os));
+            assert!(!is_for_output("d d", os) && !is_for_output("pagedown", os));
+        }
+        let enter = Some(paging::INTO_OUTPUT);
+        assert_eq!(run(windows, "cmd-down", &list), enter);
+        assert_eq!(run(windows, "cmd-shift-down", &list), enter);
+        assert_eq!(run(OperatingSystem::Mac, "ctrl-cmd-down", &list), enter);
+        assert_eq!(run(OperatingSystem::Linux, "cmd-down", &list), None);
+    }
+
+    #[test]
     fn up_and_down_leave_a_cell_at_the_ends_of_its_text() {
         let has = |key, state: &State| run(OperatingSystem::Linux, key, state);
         let mut state = State {
@@ -319,7 +393,16 @@ mod tests {
                         "{stroke}"
                     );
                 }
-                let own = [DOWN, UP, EXTEND_DOWN, EXTEND_UP, ALL, ONE];
+                let own = [
+                    DOWN,
+                    UP,
+                    EXTEND_DOWN,
+                    EXTEND_UP,
+                    ALL,
+                    ONE,
+                    paging::PAGE_DOWN,
+                    paging::PAGE_UP,
+                ];
                 let editor = ["undo", "redo", "cursorBottom", "cursorTop"];
                 assert!(
                     own.contains(&id)

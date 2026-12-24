@@ -63,6 +63,8 @@ impl Goal {
 }
 
 pub(super) struct Memory {
+    /// Another one after the cursor went to another cell.
+    editor: gpui::EntityId,
     version: u64,
     selections: Vec<Selection>,
     goals: Vec<Goal>,
@@ -365,16 +367,16 @@ impl Workbench {
         let Some(tab) = self.tabs.get(self.active) else {
             return false;
         };
-        let (editor, text, version, tab_size, path, language) = match tab {
-            Tab::Doc(doc) => (
+        let (editor, text, version, tab_size, path, language) = match (tab, tab.placed_text()) {
+            (Tab::Doc(_) | Tab::Notebook(_), Some((doc, path))) => (
                 &doc.editor,
                 doc.text.as_ref(),
                 doc.version,
                 doc.indent.tab_size,
-                doc.path.as_deref(),
+                path,
                 doc.language(),
             ),
-            Tab::Virtual(doc) => (
+            (Tab::Virtual(doc), _) => (
                 &doc.editor,
                 doc.text.as_ref(),
                 doc.version,
@@ -398,10 +400,11 @@ impl Workbench {
         .unwrap_or(words::DEFAULT_SEPARATORS);
         let tab_id = tab.tab_id();
         let selections = state.selections();
-        let memory = self
-            .cursor_goals
-            .get(&tab_id)
-            .filter(|memory| memory.version == version && memory.selections == selections);
+        let memory = self.cursor_goals.get(&tab_id).filter(|memory| {
+            memory.editor == editor.entity_id()
+                && memory.version == version
+                && memory.selections == selections
+        });
         let primary_only = shown.is_some()
             || matches!(
                 motion.to,
@@ -444,30 +447,27 @@ impl Workbench {
                 state.set_selections(next.clone(), cx);
             });
         }
-        match &mut self.tabs[self.active] {
-            Tab::Doc(doc) => {
-                if doc.capture_selections(cx)
-                    && doc.key().is_some()
-                    && let Some(host) = &self.host
-                {
-                    host.send(doc.selection_event(self.selection_input.source(&doc.editor)));
-                }
-            }
-            Tab::Virtual(_) => self.virtual_selection(self.active, cx),
-            _ => unreachable!(),
+        let editor = editor.entity_id();
+        if let Tab::Virtual(_) = self.tabs[self.active] {
+            self.virtual_selection(self.active, cx);
+        } else if let Some(doc) = self.tabs[self.active].text_mut()
+            && doc.capture_selections(cx)
+        {
+            self.send_selection(self.active);
         }
         // Only reuse these goals if GPUI kept all selections in this order.
         // Merging overlaps invalidates the saved list on the next command.
         self.cursor_goals.insert(
             tab_id,
             Memory {
+                editor,
                 version,
                 selections: next,
                 goals,
             },
         );
         if moved {
-            if let Some(doc) = self.tabs[self.active].doc() {
+            if let Some(doc) = self.tabs[self.active].text() {
                 self.check_smart_select(doc.selection);
             }
             self.refresh_signature(None, window, cx);

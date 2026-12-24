@@ -207,6 +207,7 @@ const notebooks = createNotebooks({
   menusChanged: () => menus.changed(), putCell: docs.putCell, syncCells: docs.syncCells,
   ext, activate, send, request, report, dispatch, extensions: init.extensions.allExtensions, configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args),
+  kernelFile: join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'notebook-kernels.json'),
 });
 
 const accounts = createAccounts({ ext, activate, request, ui, send, execute, extensions: init.extensions.allExtensions,

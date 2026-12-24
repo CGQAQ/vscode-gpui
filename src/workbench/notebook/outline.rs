@@ -247,7 +247,7 @@ impl Workbench {
         }
     }
 
-    fn book_by_id_mut(&mut self, id: &str) -> Option<&mut Notebook> {
+    pub(super) fn book_by_id_mut(&mut self, id: &str) -> Option<&mut Notebook> {
         let ix = self.notebook_by_id(id)?;
         match self.tabs.get_mut(ix)? {
             Tab::Notebook(book) => Some(book),

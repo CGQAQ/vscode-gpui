@@ -1,13 +1,14 @@
 // The extension host owns serializer and kernel implementations. Keep binary
 // output and metadata on this side of the pipe, including formats GPUI cannot draw.
 import { targetColumn } from './tabs.mjs';
-import { cellChanges } from './notebook-cells.mjs';
+import { cellChanges, noRun } from './notebook-cells.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
 import { createNotebookFormatting } from './notebook-formatting.mjs';
 import { createNotebookIndentation } from './notebook-indentation.mjs';
 import { createNotebookSymbols } from './notebook-symbols.mjs';
 import { createTextChanges } from './notebook-texts.mjs';
 import { cellTitle } from './notebook-menus.mjs';
+import { createKernelMemory } from './notebook-kernel-memory.mjs';
 import { createNotebookKernels } from './notebook-kernels.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
@@ -99,7 +100,7 @@ function toModel(book, cell) {
 }
 
 export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
-  putCell, syncCells }) {
+  putCell, syncCells, kernelFile }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
@@ -118,15 +119,17 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     return Array.isArray(order) ? order.filter(mime => typeof mime === 'string') : [];
   } });
   const runtime = createNotebookKernels({ books, kernels, controllers, request, execute, send, report,
-    active: () => active, menusChanged, refreshPreloads });
+    active: () => active, menusChanged, refreshPreloads, memory: createKernelMemory(kernelFile, report) });
   function cellPreview(book, cell, budget = { bytes: richBudget }, changed = true) {
-    const order = cell.internalMetadata?.executionOrder ?? undefined;
+    const { executionOrder, runStartTime, runEndTime } = cell.internalMetadata ?? {};
+    const last = { order: executionOrder ?? undefined, started: runStartTime ?? undefined, ended: runEndTime ?? undefined,
+      clock: runEndTime == null ? undefined : new Date(runEndTime).toLocaleTimeString() };
     // A kernel start/end signal does not replace live interactive output.
     if (!changed && [...book.renderers.values()].some(slot => slot.handle === cell.handle)) {
-      return { order, preservePreview: true };
+      return { ...last, preservePreview: true };
     }
     renderers.clear(book, cell.handle);
-    return { order, ...outputs.preview(book, cell, budget) };
+    return { ...last, ...outputs.preview(book, cell, budget) };
   }
 
   /** What the workbench has to know of a cell that it shows for the first time. */
@@ -409,6 +412,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     const { id, path, viewType, cells, language } = book;
     if (book.attached) return { type: 'notebook', event: { id, op: 'reveal', ...options } };
     book.attached = true;
+    runtime.restore(book);
     dispatch(syncCells(book));
     const budget = { bytes: richBudget };
     return { type: 'notebook', event: { id, op: 'opened', path, viewType, language, kernel: runtime.snapshot(book), selections: book.selections, ...options,
@@ -906,6 +910,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
           if (!cell || book.pendingEdit) return;
           cell.running = true;
           cell.pending = true;
+          // As in VS Code, nothing of the last run is left.
+          cell.internalMetadata = { ...cell.internalMetadata, ...noRun };
+          changeModel(book, [{ kind: Change.ChangeCellInternalMetadata, index: book.cells.indexOf(cell),
+            internalMetadata: cell.internalMetadata }], false).catch(report);
           status.update(book, cell);
           book.cellRevision++;
           executionMenusChanged();

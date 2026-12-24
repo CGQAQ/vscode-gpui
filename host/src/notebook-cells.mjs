@@ -5,6 +5,9 @@ import { randomUUID } from 'node:crypto';
 import { moves, splices } from './cell-order.mjs';
 import { CellKind, NotebookCellsChangeType as Change } from 'vs/workbench/contrib/notebook/common/notebookCommon.js';
 
+/** What a cell remembers of its last run, before there is one. */
+export const noRun = { runStartTime: null, runStartTimeAdjustment: null, runEndTime: null, executionOrder: null, lastRunSuccess: null };
+
 const plain = source => source.replace(/\r\n|\r/g, '\n');
 
 // VS Code gives the outputs of a copy new ids and leaves metadata behind.
@@ -68,8 +71,7 @@ export function cellChanges({ batch, cancel, changeModel, toModel, renderers, sh
         cell.outputs = [];
         events.push({ kind: Change.Output, index, outputs: [] });
         if (cell.running) continue;
-        cell.internalMetadata = { ...cell.internalMetadata, runStartTime: null, runStartTimeAdjustment: null,
-          runEndTime: null, executionOrder: null, lastRunSuccess: null };
+        cell.internalMetadata = { ...cell.internalMetadata, ...noRun };
         events.push({ kind: Change.ChangeCellInternalMetadata, index, internalMetadata: cell.internalMetadata });
       }
       if (!events.length) return;

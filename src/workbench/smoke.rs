@@ -450,6 +450,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = notebook_format_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_LOOK_PROBE").is_some() {
+        let launch = notebook_look_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_OUTLINE_PROBE").is_some() {
         let launch = notebook_outline_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1911,6 +1915,9 @@ mod notebook_files_probe;
 mod notebook_find_probe;
 #[path = "smoke/notebook_format.rs"]
 mod notebook_format_probe;
+#[path = "smoke/notebook_look.rs"]
+mod notebook_look_probe;
+#[cfg(feature = "smoke")]
 #[path = "smoke/notebook_outline.rs"]
 mod notebook_outline_probe;
 #[path = "smoke/notifications.rs"]
@@ -2722,6 +2729,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_FORMAT_PROBE").is_some() {
         notebook_format_probe::exercise(&view, cx, &root, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_LOOK_PROBE").is_some() {
+        notebook_look_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_NOTEBOOK_OUTLINE_PROBE").is_some() {
@@ -9117,7 +9128,26 @@ async fn exercise(
             assert_eq!(narrow.len(), 1);
             assert_eq!(narrow[0].label, "More Cell Actions");
         });
-        draw(cx, "notebook-cell-actions");
+        // The buttons of a cell show up under the mouse, if the user wants that.
+        view.update(cx, |app, cx| {
+            let key = "notebook.cellToolbarVisibility";
+            app.write_preference(false, key, json!("hover"), cx)
+                .unwrap();
+            app.apply_settings(cx);
+        });
+        draw(cx, "");
+        let hover = |cx: &mut gpui::AsyncApp, x, y| {
+            let event = gpui::MouseMoveEvent {
+                position: gpui::point(px(x), px(y)),
+                ..Default::default()
+            };
+            handle
+                .update(cx, |_, w, cx| {
+                    w.dispatch_event(gpui::PlatformInput::MouseMove(event), cx);
+                })
+                .unwrap();
+            draw(cx, "");
+        };
         // Both headers place Inspect immediately before More and Delete.
         // Invoke the second cell without moving the first cell's selection.
         let row = |cx: &mut gpui::AsyncApp, index| {
@@ -9129,12 +9159,15 @@ async fn exercise(
             })
         };
         let y = row(cx, 1);
+        hover(cx, 1065., y);
+        draw(cx, "notebook-cell-actions");
         click(cx, 1065., y);
         wait_for!(|app: &Workbench, _: &App| app
             .output
             .iter()
             .any(|line| line.contains(r#"["code",1,"hello",true,0]"#)));
         let y = row(cx, 0);
+        hover(cx, 1065., y);
         click(cx, 1065., y);
         wait_for!(|app: &Workbench, _: &App| app
             .output

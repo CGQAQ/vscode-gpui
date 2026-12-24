@@ -7,7 +7,7 @@ import { MarshalledId } from 'vs/base/common/marshallingIds.js';
 import { URI } from 'vs/base/common/uri.js';
 import { variablePageSize } from 'vs/workbench/contrib/notebook/common/notebookKernelService.js';
 
-export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads }) {
+export function createNotebookKernels({ books, kernels, controllers, request, execute, send, report, active, menusChanged, refreshPreloads, memory }) {
   const tasks = new Map();
   const sources = new Map();
   const affinities = new Map();
@@ -19,9 +19,13 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
   const busy = book => book.execution != null || book.cells.some(cell => cell.running);
   function snapshot(book) {
     const controller = kernels.get(book.kernel);
-    return { label: controller?.label, detecting: detecting(book), busy: !!book.execution,
+    const choices = controller ? [] : matching(book);
+    const next = controller ?? kernels.get(suggested(book, choices));
+    // As in VS Code, a kernel that is not the only one is not named before it is chosen.
+    const label = controller || choices.length === 1 ? next?.label : undefined;
+    return { label, selected: !!controller, detecting: detecting(book), busy: !!book.execution,
       started: !!book.execution?.started, interruptible: !!controller?.supportsInterrupt,
-      variables: !!controller?.hasVariableProvider, counts: !!controller?.supportsExecutionOrder };
+      variables: !!controller?.hasVariableProvider, counts: !!next?.supportsExecutionOrder };
   }
   function update(book) {
     if (!book.attached || book.closed) return;
@@ -84,6 +88,37 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
       && (!k.supportedLanguages?.length || languages.every(language => k.supportedLanguages.includes(language))))
       .sort(([a], [b]) => (priorities?.get(b) ?? 1) - (priorities?.get(a) ?? 1));
   }
+  /** The kernel for a run without a question: the one that the notebook had
+   * before, the preferred one, or the only one. */
+  function suggested(book, choices) {
+    const own = memory.of(book);
+    const before = choices.filter(([, k]) => k.id === own);
+    const preferred = choices.filter(([handle]) => affinities.get(key(book.uri))?.get(handle) === 2);
+    return [before, preferred, choices].find(list => list.length === 1)?.[0][0];
+  }
+
+  /** The selected kernel comes first, then those that were used last. */
+  function inOrder(book, choices) {
+    const recent = memory.recent(book.viewType);
+    const place = ([handle, { id }]) => {
+      const at = recent.indexOf(id);
+      return handle === book.kernel ? -1 : at < 0 ? recent.length : at;
+    };
+    return choices.sort((a, b) => place(a) - place(b));
+  }
+
+  /** Give a notebook the kernel that it had when it was open before. */
+  function restore(book) {
+    if (book.closed || kernels.has(book.kernel)) return;
+    const own = memory.of(book);
+    const handle = own && [...kernels].find(([, k]) => k.id === own && k.notebookType === book.viewType)?.[0];
+    if (handle === undefined) return;
+    book.kernel = handle;
+    controllers.$acceptNotebookAssociation(handle, book.uri, true).catch(report);
+    if (kernels.get(handle).preloads?.length) refreshPreloads(book);
+    publish(book);
+  }
+
   async function select(book, options = {}, languages = [], valid = () => true, automatic = false) {
     if (!book || book.closed || !valid()) return;
     if (options.skipIfAlreadySelected && kernels.has(book.kernel)) return book.kernel;
@@ -96,14 +131,13 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
       if (selected === undefined) return;
     } else if (automatic) {
       if (choices.some(([handle]) => handle === book.kernel)) return book.kernel;
-      const preferred = choices.filter(([handle]) => affinities.get(key(book.uri))?.get(handle) === 2);
-      if (preferred.length === 1) selected = preferred[0][0];
-      else if (choices.length === 1) selected = choices[0][0];
+      selected = suggested(book, choices);
     }
     if (selected === undefined) {
       const row = await interact(book, 'kernel', async token => {
-        const rows = matching(book, languages).map(([handle, k]) => ({
-          handle, label: k.label, description: k.description || k.id, detail: k.detail,
+        const rows = inOrder(book, matching(book, languages)).map(([handle, k]) => ({
+          handle, label: k.label, detail: k.detail,
+          description: (k.description || k.id) + (handle === book.kernel ? ' - Currently Selected' : ''),
         }));
         const providers = [...sources].filter(([, source]) => source.type === book.viewType);
         const actions = await Promise.all(providers.map(async ([handle]) => {
@@ -139,6 +173,7 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
     dismiss(book);
     const previous = book.kernel;
     book.kernel = selected;
+    memory.use(book, kernels.get(selected).id);
     if (previous != null) await controllers.$acceptNotebookAssociation(previous, book.uri, false);
     if (book.closed || book.kernel !== selected) return;
     await controllers.$acceptNotebookAssociation(selected, book.uri, true);
@@ -210,15 +245,17 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
   }
 
   return {
-    select, matching, snapshot, variables, interrupt, dismiss,
+    select, matching, snapshot, variables, interrupt, dismiss, restore,
     close(book) {
       dismiss(book);
+      if (!book.path) memory.forget(book);
       if (book.execution) executions.delete(book.execution.handle);
       affinities.delete(key(book.uri));
     },
     commands: new Map([
       ['_notebook.selectKernel', options => select(options?.notebookEditorId ? books.get(options.notebookEditorId) : active(), options)],
       ['notebook.interruptExecution', () => interrupt(active())],
+      ['notebook.clearNotebookKernelsMRUCache', () => memory.clear()],
       ['notebook.openVariablesView', () => variables(active())],
       ['_executeNotebookVariableProvider', uri => {
         // The upstream host resets all parent ids on every root query.
@@ -227,7 +264,11 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
       }],
     ]),
     service: {
-      $addKernel(handle, data) { kernels.set(handle, data); changed(data.notebookType); },
+      $addKernel(handle, data) {
+        kernels.set(handle, data);
+        for (const book of books.values()) if (memory.of(book) === data.id) restore(book);
+        changed(data.notebookType);
+      },
       $updateKernel(handle, data) {
         const kernel = kernels.get(handle);
         if (!kernel) return;

@@ -29,7 +29,7 @@ function page(scripts) {
   });
   const modules = Object.entries(scripts).map(([id, { parent, messaging }]) => ({ id, parent, messaging, dependencies: [] }));
   deliver({ op: 'render', renderer: 'base', output: 'abc', data: '', modules, preloads: [] });
-  return { element, sent, deliver, finished: promise, close: () => listeners.pagehide() };
+  return { element, sent, deliver, listeners, finished: promise, close: () => listeners.pagehide() };
 }
 
 test('renderer page caches APIs, scopes state and listeners, and aborts and disposes once', { timeout: 3000 }, async () => {
@@ -83,4 +83,25 @@ test('getRenderer cycles fail the output without hanging the page', { timeout: 3
   });
   await p.finished;
   assert.match(p.sent.at(-1).reason, /Cyclic getRenderer/);
+});
+
+test('a page gives away the keys that leave it, but only unused ones', { timeout: 3000 }, async () => {
+  const p = page({ base: { source: 'export function activate() { return { renderOutputItem() {} }; }' } });
+  await p.finished;
+  const mac = /^Mac/.test(navigator.platform);
+  const press = (key, held = {}, defaultPrevented = false) => {
+    let taken = false;
+    p.sent.length = 0;
+    p.listeners.keydown({ key, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, defaultPrevented,
+      preventDefault() { taken = true; }, ...held });
+    assert.equal(taken, p.sent.length === 1);
+    return p.sent[0]?.to;
+  };
+  const move = { ctrlKey: true, metaKey: mac };
+  assert.equal(press('Escape'), 'list');
+  assert.equal(press('Escape', {}, true), undefined);
+  assert.equal(press('ArrowDown', move), 'next');
+  assert.equal(press('ArrowUp', { ...move, shiftKey: !mac }), 'text');
+  for (const key of ['ArrowDown', 'ArrowUp', 'a', 'Tab']) assert.equal(press(key), undefined);
+  assert.equal(press('ArrowDown', { ...move, altKey: true }), undefined);
 });

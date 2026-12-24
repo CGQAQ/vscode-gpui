@@ -246,6 +246,17 @@ impl Workbench {
                 book.scroll.set_offset(point(offset.x, y));
                 cx.notify();
             }
+            // Only the page that has the keyboard can give it away.
+            Some("leave") if browser.panel.focus_handle(cx).is_focused(w) => {
+                let command = match data["to"].as_str() {
+                    Some("next") => "notebook.focusNextEditor",
+                    Some("text") => paging::OUT_OF_OUTPUT,
+                    _ => "notebook.cell.quitEdit",
+                };
+                if ix == self.active {
+                    self.notebook_command(command, w, cx);
+                }
+            }
             Some("link") => {
                 let url = data["href"].as_str().unwrap_or_default();
                 return links::ask_for_page(url, w, cx).map_or(Next::Go, Next::Wait);

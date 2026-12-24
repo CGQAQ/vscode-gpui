@@ -582,6 +582,8 @@ export const probes = [
     'Verified controller discovery, notebook execution, interrupt, source and variable pickers.'],
   ['extensions', 'NOTEBOOK_KEYS', 'smoke/notebook_cells.rs',
     'Verified notebook cells with keys: both modes, moving through texts, several cells, copies, undo, runs, folding, split, join, settings and own shortcuts.'],
+  ['extensions', 'NOTEBOOK_LOOK', 'smoke/notebook_look.rs',
+    'Verified the look of cells: buttons, times of runs, frames, dragging, keys for pages, the keyboard in outputs, and the kernel after opening again.'],
   ['extensions', 'NOTEBOOK_OUTLINE', 'smoke/notebook_outline.rs',
     'Verified the outline of a notebook, its breadcrumbs, Go to Symbol, headings that stay in view, and commands for sections.'],
   ['extensions', 'NOTEBOOK_SELECTIONS', 'smoke.rs',

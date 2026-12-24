@@ -45,7 +45,7 @@ fn is_for_one(command: &str) -> bool {
 }
 
 /// What to do after the list of cells has its new form.
-struct Then {
+pub(super) struct Then {
     run: Vec<u64>,
     cancel: Vec<u64>,
     clear: Vec<u64>,
@@ -100,7 +100,7 @@ fn other_side(value: &Value, view_type: &str) -> Value {
 }
 
 impl Notebook {
-    fn choose(&mut self, index: usize) {
+    pub(super) fn choose(&mut self, index: usize) {
         self.selection = Selection::single(index, self.cells.len());
     }
 
@@ -153,7 +153,7 @@ impl Notebook {
         idle.map(|cell| cell.handle).collect()
     }
 
-    fn drafts(&self, cells: impl IntoIterator<Item = usize>) -> Vec<Draft> {
+    pub(super) fn drafts(&self, cells: impl IntoIterator<Item = usize>) -> Vec<Draft> {
         let cells = cells.into_iter().map(|index| &self.cells[index]);
         cells
             .map(|cell| Draft {
@@ -289,6 +289,17 @@ impl Workbench {
                 book.selection = Selection::new(all, Some(focus), len);
             }
             keys::ONE => book.choose(focus),
+            paging::PAGE_DOWN | paging::PAGE_UP => {
+                book.turn_page(command == paging::PAGE_DOWN);
+                then.reveal = Reveal::No;
+            }
+            paging::OUT_OF_OUTPUT if len > 0 => {
+                if book.cells[focus].is_formatted() {
+                    book.show_in_list(focus);
+                } else {
+                    book.enter_text(focus, Caret::Stay, w, cx);
+                }
+            }
             "cursorTop" | "cursorBottom" => {
                 if let Some(cell) = book.cells.get(focus) {
                     cell.editor.update(cx, |state, cx| {
@@ -581,7 +592,7 @@ impl Workbench {
     }
 
     /// Tell the host about the new state and put the keyboard where it goes.
-    fn settle_cells(
+    pub(super) fn settle_cells(
         &mut self,
         (revision, ranges): (u64, Vec<Range<usize>>),
         then: Then,

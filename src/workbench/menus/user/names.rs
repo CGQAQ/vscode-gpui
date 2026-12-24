@@ -44,7 +44,7 @@ const NAMES: &str = "\
     webviewFindWidgetVisible webviewFindWidgetFocused editorWordWrap canToggleWordWrap \
     isWindowAlwaysOnTop focusedSessionIsAttach terminateThreadsSupported \
     stepIntoTargetsSupported hasProfiles isCurrentProfileTransient \
-    notebookFindWidgetFocused";
+    notebookFindWidgetFocused notebookOutputFocused";
 
 impl Keys {
     /// The value of every name, as extensions write them.

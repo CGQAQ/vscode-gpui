@@ -33,6 +33,42 @@ fn rows() -> Vec<Row> {
             on(),
         ),
         (
+            "notebook.cellToolbarVisibility",
+            "Notebook · Cell Toolbar Visibility",
+            "When to show the buttons of a cell: on the selected one, or also on the one under the mouse.",
+            vec![json!("click"), json!("hover")],
+        ),
+        (
+            "notebook.cellFocusIndicator",
+            "Notebook · Cell Focus Indicator",
+            "Mark selected cells with a line at the left, or with a border around them.",
+            vec![json!("gutter"), json!("border")],
+        ),
+        (
+            "notebook.compactView",
+            "Notebook · Compact View",
+            "Have less space at the left of code cells.",
+            on(),
+        ),
+        (
+            "notebook.showFoldingControls",
+            "Notebook · Show Folding Controls",
+            "When to show the arrow that folds a section: under the mouse and on the selected cell, always or never.",
+            vec![json!("mouseover"), json!("always"), json!("never")],
+        ),
+        (
+            "notebook.dragAndDropEnabled",
+            "Notebook · Drag And Drop Enabled",
+            "Move cells by dragging their heading.",
+            on(),
+        ),
+        (
+            "notebook.cellExecutionTimeVerbosity",
+            "Notebook · Cell Execution Time Verbosity",
+            "Show how long the last run of a cell took, or also when it was.",
+            vec![json!("default"), json!("verbose")],
+        ),
+        (
             "notebook.consolidatedRunButton",
             "Notebook · Consolidated Run Button",
             "Put the commands that run the cells above or below in a menu beside Run.",

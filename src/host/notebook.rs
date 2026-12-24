@@ -73,8 +73,8 @@ pub struct Cell {
     pub output: String,
     #[serde(default)]
     pub previews: Vec<Preview>,
-    /// The number of its last run.
-    pub order: Option<u64>,
+    #[serde(flatten)]
+    pub last: LastRun,
     /// Pictures inside a Markdown cell as data URLs.
     #[serde(default)]
     pub attachments: BTreeMap<String, String>,
@@ -103,6 +103,18 @@ pub struct CellText {
     pub text: String,
     #[serde(default)]
     pub spans: Vec<crate::document::Span>,
+}
+
+/// The last run of a cell, or the one that goes on.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct LastRun {
+    /// Its number, if the kernel counts.
+    pub order: Option<u64>,
+    /// Milliseconds since 1970.
+    pub started: Option<f64>,
+    pub ended: Option<f64>,
+    /// The time of the day when it ended.
+    pub clock: Option<String>,
 }
 
 /// The symbols in a cell with code.
@@ -143,7 +155,9 @@ pub struct NotebookEvent {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Kernel {
+    /// Also of the only kernel, before it is selected.
     pub label: Option<String>,
+    pub selected: bool,
     pub detecting: bool,
     pub busy: bool,
     pub started: bool,
@@ -218,7 +232,8 @@ pub enum Action {
         running: bool,
         success: Option<bool>,
         dirty: bool,
-        order: Option<u64>,
+        #[serde(flatten)]
+        last: LastRun,
     },
     /// An output for the clipboard, an editor or a file.
     OutputData {

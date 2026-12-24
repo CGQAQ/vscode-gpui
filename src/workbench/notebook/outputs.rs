@@ -409,11 +409,7 @@ fn output(
 }
 
 /// All outputs of a cell, one below the other.
-pub(super) fn area(
-    cell: &Cell,
-    face: &Face,
-    cx: &mut Context<Workbench>,
-) -> impl IntoElement + use<> {
+pub(super) fn area(cell: &Cell, face: &Face, cx: &mut Context<Workbench>) -> Div {
     let handle = cell.handle;
     let color = crate::theme::palette(cx).text;
     let scrolls = cell.look.is_scrolling(face.options);
@@ -447,9 +443,10 @@ pub(super) fn area(
             .py(px(4.))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |app, _, _, cx| {
+                cx.listener(move |app, _, w, cx| {
                     app.pick_output(handle, index, cx);
                     app.touch_output(handle, cx);
+                    app.touch_list(w, cx);
                 }),
             )
             .on_mouse_down(
@@ -462,7 +459,11 @@ pub(super) fn area(
             .children(button)
             .child(output(part, &place, face, scrolls, cx))
     });
-    div().py(px(5.)).text_color(rgb(color)).children(rows)
+    div()
+        .key_context("NotebookOutput")
+        .py(px(5.))
+        .text_color(rgb(color))
+        .children(rows)
 }
 
 impl Workbench {

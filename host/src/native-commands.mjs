@@ -50,6 +50,8 @@ export const nativeCommands = new Set([
   'notebook.cell.expandAllCellOutputs', 'notebook.cell.toggleOutputs', 'notebook.cell.toggleOutputScrolling',
   'notebook.cell.toggleLineNumbers', 'notebook.toggleLineNumbers', 'notebook.toggleCellToolbarPosition',
   'notebook.focusNextEditor', 'notebook.focusPreviousEditor', 'notebook.focusTop', 'notebook.focusBottom',
+  'notebook.cell.cursorPageUp', 'notebook.cell.cursorPageUpSelect', 'notebook.cell.cursorPageDown',
+  'notebook.cell.cursorPageDownSelect', 'notebook.cell.focusInOutput', 'notebook.cell.focusOutOutput',
   'notebook.centerActiveCell', 'notebook.fold', 'notebook.unfold', 'notebook.cellOutput.copy',
   'notebook.cellOutput.openInTextEditor', 'notebook.cellOutput.saveImage', 'notebook.output.pickMimetype',
   'notebook.saveMimeTypeOrder', 'welcome.showNewFileEntries',

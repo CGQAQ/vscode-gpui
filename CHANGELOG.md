@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.478.0
+
+The heading of a cell says how its last run went and how long it took. While it runs, the time goes on.
+
+A notebook has the same kernel again when it opens the next time, and **Notebook: Select Kernel…** has those you used last at the top.
+
+Drag the heading of a cell to move it, or several cells if they are selected. Hold **Ctrl** (⌥ on macOS) to copy.
+
+**Page Up** and **Page Down** work in the list of cells and in their text.
+
+Go into the outputs of a cell with **Ctrl+Shift+Down** (⌃⌘↓ on macOS, and on Windows also **Ctrl+Down**), scroll there with the keyboard, and go back with **Escape**.
+
+A cell shows its buttons only when it is selected, as in VS Code. Set `notebook.cellToolbarVisibility` to `hover` to also see them under the mouse.
+
 ## 0.477.0
 
 Adds the **Disassembly** view for debuggers that support it, from the call stack, the menu of the text and `Open Disassembly View`: instructions with their lines of code, the running line and the frame that you chose, and more instructions as you scroll.

@@ -4986,6 +4986,41 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("notebook.focusTop", "Notebook: Focus First Cell", ""),
     ("notebook.focusBottom", "Notebook: Focus Last Cell", ""),
     (
+        "notebook.cell.cursorPageUp",
+        "Notebook: Cell Cursor Page Up",
+        "",
+    ),
+    (
+        "notebook.cell.cursorPageUpSelect",
+        "Notebook: Cell Cursor Page Up Select",
+        "",
+    ),
+    (
+        "notebook.cell.cursorPageDown",
+        "Notebook: Cell Cursor Page Down",
+        "",
+    ),
+    (
+        "notebook.cell.cursorPageDownSelect",
+        "Notebook: Cell Cursor Page Down Select",
+        "",
+    ),
+    (
+        "notebook.cell.focusInOutput",
+        "Notebook: Focus In Active Cell Output",
+        "",
+    ),
+    (
+        "notebook.cell.focusOutOutput",
+        "Notebook: Focus Out Active Cell Output",
+        "",
+    ),
+    (
+        "notebook.clearNotebookKernelsMRUCache",
+        "Developer: Clear Notebook Kernels MRU Cache",
+        "",
+    ),
+    (
         "notebook.centerActiveCell",
         "Notebook: Center Active Cell",
         "",

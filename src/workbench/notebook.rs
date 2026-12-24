@@ -5,6 +5,7 @@ mod arrange;
 mod cell_text;
 mod commands;
 mod context;
+mod drag;
 mod find;
 mod folding;
 mod keys;
@@ -14,6 +15,7 @@ mod opening;
 mod options;
 mod outline;
 mod outputs;
+mod paging;
 mod parts;
 mod pictures;
 mod plain;
@@ -25,6 +27,7 @@ mod status;
 mod sticky;
 mod text;
 mod texts;
+mod timing;
 use selection::Selection;
 mod view;
 pub(super) use commands::{Copied, handles};
@@ -40,7 +43,9 @@ pub(super) use sticky::TOGGLE as STICKY;
 pub(super) use texts::INDENTATION;
 
 use super::*;
-use crate::host::notebook::{Action, Address, Cell as CellData, Edit, Kernel, NotebookEvent};
+use crate::host::notebook::{
+    Action, Address, Cell as CellData, Edit, Kernel, LastRun, NotebookEvent,
+};
 use cell_text::Home;
 use gpui::{App, ScrollHandle, Subscription};
 use gpui_kit::component::text::TextViewState;
@@ -59,8 +64,7 @@ struct Cell {
     rendering: Option<Task<()>>,
     running: bool,
     success: Option<bool>,
-    /// The number of its last run.
-    order: Option<u64>,
+    last: LastRun,
     status: Option<Box<status::Bar>>,
     look: look::Look,
     /// What the host knows of the look.
@@ -93,6 +97,8 @@ pub(super) struct Notebook {
     /// The keyboard is in the list of cells or in the text of one.
     list: Option<FocusHandle>,
     in_text: bool,
+    /// The outputs of the selected cell have the keyboard.
+    outputs: Option<FocusHandle>,
     folded: BTreeSet<u64>,
     history: arrange::History,
     find: Option<Box<find::Find>>,
@@ -105,6 +111,8 @@ pub(super) struct Notebook {
     outline: outline::Outline,
     sticky: sticky::Sticky,
     viewport: Option<std::ops::Range<usize>>,
+    /// Draws running times again after a moment.
+    clock: Option<Task<()>>,
     pub(super) revision: u64,
     saving_as: Option<PathBuf>,
     saving: Option<bool>, // whether to close after a successful save
@@ -329,7 +337,7 @@ impl Workbench {
             rendering: None,
             running: false,
             success: None,
-            order: data.order,
+            last: data.last,
             status: None,
             look: look::Look::default(),
             told: look::Told::default(),
@@ -412,6 +420,7 @@ impl Workbench {
             command if outline::handles(command) => {
                 self.outline_book_command(command, window, cx);
             }
+            command if self.page_command(command, window, cx) => {}
             _ => self.cell_action(command, None, window, cx),
         }
     }
@@ -745,6 +754,7 @@ impl Workbench {
                 selection,
                 list: Some(cx.focus_handle()),
                 in_text: false,
+                outputs: Some(cx.focus_handle()),
                 folded: BTreeSet::new(),
                 history: Default::default(),
                 find: None,
@@ -755,6 +765,7 @@ impl Workbench {
                 outline: Default::default(),
                 sticky: Default::default(),
                 viewport: None,
+                clock: None,
                 revision,
                 dirty,
                 saving: None,
@@ -865,7 +876,7 @@ impl Workbench {
                 running,
                 success,
                 dirty,
-                order,
+                last,
             } => {
                 if let Some(cell) = book.cells.iter_mut().find(|c| c.handle == handle) {
                     if !preserve_preview {
@@ -875,7 +886,7 @@ impl Workbench {
                     let ended = cell.running && !running;
                     cell.running = running;
                     cell.success = success;
-                    cell.order = order;
+                    cell.last = last;
                     if success == Some(false) {
                         book.last_failed = Some(handle);
                     }
@@ -1006,6 +1017,7 @@ mod tests {
             selection: Selection::single(0, 0),
             list: None,
             in_text: false,
+            outputs: None,
             folded: BTreeSet::new(),
             history: Default::default(),
             find: None,
@@ -1014,6 +1026,7 @@ mod tests {
             picked: None,
             scroll: ScrollHandle::default(),
             viewport: None,
+            clock: None,
             revision: 1,
             dirty: true,
             saving: Some(true),

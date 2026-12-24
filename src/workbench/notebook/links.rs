@@ -179,7 +179,7 @@ impl Workbench {
             }
             Target::Cell(count, line) => {
                 let mut cells = book.cells.iter();
-                let Some(index) = cells.position(|cell| cell.order == Some(*count)) else {
+                let Some(index) = cells.position(|cell| cell.last.order == Some(*count)) else {
                     let text = format!("No cell in this notebook ran as number {count}.");
                     return self.message("info", text, cx);
                 };

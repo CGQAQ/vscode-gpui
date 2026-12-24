@@ -228,7 +228,7 @@ impl Workbench {
                 version: 1,
                 output: String::new(),
                 previews: vec![],
-                order: None,
+                last: LastRun::default(),
                 attachments: attachments.unwrap_or_default(),
             };
             let cell = self.make_cell(data, &home, window, cx);

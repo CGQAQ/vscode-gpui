@@ -190,6 +190,19 @@
         if (name.startsWith("#")) document.getElementById(name.slice(1))?.scrollIntoView();
         else if (/^https?:/i.test(name)) send({ op: "link", href: link.href });
     });
+    // Keys that leave the page, unless it has a use for them.
+    addEventListener("keydown", event => {
+        const { key, shiftKey: shift, ctrlKey: control, metaKey: meta, altKey: alt } = event;
+        if (event.defaultPrevented || event.isComposing || alt) return;
+        const mac = /^Mac/.test(navigator.platform);
+        const held = mac ? control && meta && !shift : control && !meta;
+        const move = key === "Escape" && !shift && !control && !meta ? "list"
+            : held && key === "ArrowDown" && !shift ? "next"
+            : held && key === "ArrowUp" && (mac || shift) ? "text" : undefined;
+        if (!move) return;
+        event.preventDefault();
+        send({ op: "leave", to: move });
+    });
     addEventListener("pagehide", dispose);
     addEventListener("message", ({ data }) => {
         if (signal.aborted) return;

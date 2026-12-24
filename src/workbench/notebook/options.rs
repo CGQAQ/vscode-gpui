@@ -8,6 +8,14 @@ pub(super) enum Side {
     Hidden,
 }
 
+/// When something is on a cell that is not selected.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Shows {
+    Always,
+    Hover,
+    Never,
+}
+
 /// How far to scroll for the next cell after running one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Reveal {
@@ -25,6 +33,17 @@ pub(super) struct Options {
     pub in_toolbar: bool,
     pub toolbar: bool,
     pub cell_tools: Side,
+    /// The buttons of a cell, and the arrow of a section that is open.
+    pub tools: Shows,
+    pub arrows: Shows,
+    /// Whether selected cells have a frame instead of a line.
+    pub framed: bool,
+    pub compact: bool,
+    /// Whether a mouse can move cells.
+    pub drags: bool,
+    /// Whether cells say how their last run went, and when it was.
+    pub says_runs: bool,
+    pub says_when: bool,
     /// Whether running the cells above and below is in a menu.
     pub run_menu: bool,
     /// Whether Up and Down leave the text of a cell.
@@ -85,6 +104,20 @@ impl settings::Settings {
                 Some("hidden") => Side::Hidden,
                 _ => Side::Right,
             },
+            tools: match get("notebook.cellToolbarVisibility") == "hover" {
+                true => Shows::Hover,
+                false => Shows::Never,
+            },
+            arrows: match get("notebook.showFoldingControls").as_str() {
+                Some("always") => Shows::Always,
+                Some("never") => Shows::Never,
+                _ => Shows::Hover,
+            },
+            framed: get("notebook.cellFocusIndicator") == "border",
+            compact: get("notebook.compactView") != false,
+            drags: get("notebook.dragAndDropEnabled") != false,
+            says_runs: get("notebook.showCellStatusBar") != "hidden",
+            says_when: get("notebook.cellExecutionTimeVerbosity") == "verbose",
             run_menu: get("notebook.consolidatedRunButton") == true,
             leaves_cell: get("notebook.navigation.allowNavigateToSurroundingCells") != false,
             reveal: match get("notebook.scrolling.revealNextCellOnExecute").as_str() {
@@ -142,14 +175,33 @@ mod tests {
         assert!(options.leaves_cell && options.asks_to_delete);
         assert!(!options.run_menu && !options.scrolls && !options.wraps);
         assert!(options.links_files && options.output_button && !options.short_errors);
+        assert_eq!(
+            (options.tools, options.arrows),
+            (Shows::Never, Shows::Hover)
+        );
+        assert!(options.compact && options.drags && !options.framed);
+        assert!(options.says_runs && !options.says_when);
         settings.user = json!({
             "notebook.lineNumbers": "on",
             "notebook.insertToolbarLocation": "notebookToolbar",
             "notebook.cellToolbarLocation": {"default": "left", "jupyter-notebook": "hidden"},
             "notebook.scrolling.revealNextCellOnExecute": "firstLine",
             "notebook.output.textLineLimit": 0,
+            "notebook.cellToolbarVisibility": "hover",
+            "notebook.showFoldingControls": "always",
+            "notebook.cellFocusIndicator": "border",
+            "notebook.compactView": false,
+            "notebook.dragAndDropEnabled": false,
+            "notebook.showCellStatusBar": "hidden",
+            "notebook.cellExecutionTimeVerbosity": "verbose",
         });
         let options = settings.notebook(None, "jupyter-notebook");
+        assert_eq!(
+            (options.tools, options.arrows),
+            (Shows::Hover, Shows::Always)
+        );
+        assert!(!options.compact && !options.drags && options.framed);
+        assert!(!options.says_runs && options.says_when);
         assert!(options.lines && !options.between && options.in_toolbar);
         assert_eq!(options.cell_tools, Side::Hidden);
         assert_eq!((options.reveal, options.text_lines), (Reveal::FirstLine, 1));

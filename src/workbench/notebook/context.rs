@@ -7,6 +7,8 @@ pub(in crate::workbench) struct State {
     /// Whether the list of cells or the text of one has the keyboard.
     pub list: bool,
     pub text: bool,
+    /// Whether the outputs of the cell have it.
+    pub in_output: bool,
     /// Whether the find box is open, and whether it has the keyboard.
     pub finding: bool,
     pub in_box: bool,
@@ -77,7 +79,8 @@ impl State {
                     None => "inherit",
                 });
             }
-            "notebookEditorFocused" => s.list || s.text || s.in_box,
+            "notebookEditorFocused" => s.list || s.text || s.in_box || s.in_output,
+            "notebookOutputFocused" => s.in_output,
             "notebookFindWidgetFocused" => s.in_box,
             "notebookCellListFocused" | "notebookCellFocused" => s.cell && (s.list || s.text),
             "notebookCellEditorFocused" => s.cell && s.text,
@@ -126,13 +129,14 @@ impl Workbench {
         let running = book.cells.iter().any(|cell| cell.running);
         let mut state = State {
             list: book.list.as_ref().is_some_and(|list| list.is_focused(w)),
+            in_output: book.in_outputs(w, cx),
             finding: book.finds(),
             in_box: book.in_find_box(w, cx),
             view_type: book.view_type.clone(),
             several: book.selection.indices().len() > 1,
             any_outputs: book.cells.iter().any(Cell::has_output),
             any_running: running || book.kernel.busy,
-            kernel: book.kernel.label.is_some(),
+            kernel: book.kernel.selected,
             interruptible: book.kernel.interruptible,
             leaves_cell: options.leaves_cell,
             ..Default::default()
@@ -201,6 +205,7 @@ mod tests {
             assert_eq!(get(key), Some("true"), "{key}");
         }
         assert_eq!(get("notebookCellHasOutputs"), Some("false"));
+        assert_eq!(get("notebookOutputFocused"), Some("false"));
         assert_eq!(get("notebookCellLineNumbers"), Some("inherit"));
         assert_eq!(get("notebookCellExecutionState"), Some(""));
         // Unknown keys must not make a condition true by a negation.

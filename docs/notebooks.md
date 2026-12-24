@@ -85,13 +85,19 @@ Extensions can register a `notebooks.registerNotebookCellStatusBarItemProvider` 
 
 GPUI reports the cells on screen through `NotebookEditor.visibleRanges` and `window.onDidChangeNotebookEditorVisibleRanges`. The host refreshes visible items on cell changes and provider events, cancels outstanding requests as cells leave the viewport and releases cached actions when the provider or notebook closes.
 
-Set `notebook.showCellStatusBar` to `visible` (default), `hidden` or `visibleAfterExecute`. The last option shows status items during execution and after a recorded success or failure.
+Set `notebook.showCellStatusBar` to `visible` (default), `hidden` or `visibleAfterExecute`. The last option shows status items during execution and after a recorded success or failure. With `hidden`, the headings of cells don’t say how a run went either.
 
 ## Select and run cells
 
 Click a cell heading to select it. Shift-click another heading to extend the selection. Use ⌘-click on macOS or Ctrl-click on Windows to toggle individual cells. Combine the modifier with Shift to add a range. **Select All** selects the entire notebook.
 
 Press **Ctrl+Enter** or click **Run Selected** to send the selected code cells to one compatible kernel, once each in document order. Markdown cells are skipped. **Stop Selected** forwards cancellation for running cells in the selection. **Delete Selected** removes all selected cells, including Markdown cells. The app asks before it deletes a cell that runs.
+
+The heading of a cell says how its last run went and how long it took. While a cell runs, the time goes on. Move the mouse over it to see when the run was, or set `notebook.cellExecutionTimeVerbosity` to `verbose` to always see it. This is not saved with the notebook.
+
+**Notebook: Select Kernel…** lists the kernels that fit. The selected one comes first, then those you used last. The next time a notebook opens, it has the same kernel again. **Developer: Clear Notebook Kernels MRU Cache** forgets the order of the list.
+
+Drag the heading of a cell to move it, or several if they are selected. Hold **Ctrl** (⌥ on macOS) when you let go to copy instead.
 
 Extensions can use `NotebookEditor.selections` and `window.onDidChangeNotebookEditorSelection` with multiple ranges. End indexes are exclusive. Inserting or removing other cells keeps surviving selected cells selected, even when that splits a range.
 
@@ -106,6 +112,8 @@ A notebook has two modes. In the list you select whole cells, and letters are co
 | **Up**, **Down** | Select the cell above or below | At the first or last line, go on to the next cell |
 | **Shift+Up**, **Shift+Down** | Select several cells | Select text |
 | **Ctrl+Home**, **Ctrl+End** (⌘↑, ⌘↓) | First or last cell | Start or end of the text |
+| **Page Up**, **Page Down** | Select a cell one page further | Move one page, as high as the notebook |
+| **Ctrl+Shift+Down** (⌃⌘↓) | Go into the outputs of the cell | Same |
 | **Ctrl+Enter** | Run the selected cells | Run the cell |
 | **Shift+Enter** | Run, then select the next cell | Same |
 | **Alt+Enter** | Run, then insert a cell below | Same |
@@ -124,6 +132,8 @@ A notebook has two modes. In the list you select whole cells, and letters are co
 | **Ctrl+K Ctrl+Shift+\\** (⌘) | | Split the cell at each cursor |
 
 With **Shift+Enter** on the last cell, a new one of the same kind appears. On Windows, **Ctrl+Alt+Enter** also runs a cell. On macOS, **⌘Enter** in the list inserts a code cell below, and **⇧⌘Enter** inserts one above. Elsewhere, **Ctrl+Shift+Enter** inserts one above.
+
+When outputs have the keyboard, the arrow keys, **Page Up**, **Page Down**, **Home** and **End** scroll them. **Escape** goes back to the list, **Ctrl+Shift+Up** (⌃⌘↑) to the text of the cell, and **Ctrl+Down** (⌃⌘↓) to the next cell. On Windows, **Ctrl+Down** goes into outputs too. A web page in an output has all other keys for itself.
 
 The other commands are in the command palette under **Notebook**. Among them are running the cells above or below, joining cells, going to the cell that runs or that failed last, and collapsing all texts or outputs. **Change Cell Language** also has the key **Ctrl+K M**. Right-click a cell heading for a menu.
 
@@ -192,7 +202,7 @@ The app finds the indentation of a cell in its text, as it does for files. The s
 
 A Markdown cell shows its text formatted. Press **Enter** or double-click to edit it. **Escape** or **Ctrl+Enter** formats it again. Attachments of the cell and PNG and JPEG files in the folder of the notebook or in the workspace are shown. Images from the web and HTML are not. Links open in the browser if they start with `https`.
 
-A heading starts a section, which goes on to the next heading of the same or a higher level. Click the arrow beside the heading to fold the section. Copying, cutting and moving treat a folded section as one. Deleting a folded heading keeps the cells below it. Folded sections and collapsed cells are not saved with the notebook.
+A heading starts a section, which goes on to the next heading of the same or a higher level. Click the arrow beside the heading to fold the section. It appears under the mouse and on the selected cell. Copying, cutting and moving treat a folded section as one. Deleting a folded heading keeps the cells below it. Folded sections and collapsed cells are not saved with the notebook.
 
 ## Settings
 
@@ -202,6 +212,12 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.insertToolbarLocation` | `both` | Where the buttons that insert cells are: `betweenCells`, `notebookToolbar`, `both` or `hidden` |
 | `notebook.globalToolbar` | `true` | The toolbar above the cells. Without it, its actions are only in the command palette. |
 | `notebook.cellToolbarLocation` | `{"default": "right"}` | Where the buttons of a cell are: `left`, `right` or `hidden`. A notebook type can have its own place. |
+| `notebook.cellToolbarVisibility` | `click` | When a cell shows its buttons: only when it is selected, or with `hover` also under the mouse |
+| `notebook.cellFocusIndicator` | `gutter` | Mark selected cells with a line at the left, or with a `border` around them |
+| `notebook.compactView` | `true` | Less space at the left of code cells |
+| `notebook.showFoldingControls` | `mouseover` | When to show the arrow of an open section: `mouseover`, `always` or `never`. With `never`, closed sections have none either. |
+| `notebook.dragAndDropEnabled` | `true` | Move cells with the mouse |
+| `notebook.cellExecutionTimeVerbosity` | `default` | `verbose` also shows when a run was |
 | `notebook.consolidatedRunButton` | `false` | Put the commands that run the cells above or below in a menu beside **Run** |
 | `notebook.navigation.allowNavigateToSurroundingCells` | `true` | **Up** and **Down** leave the text of a cell |
 | `notebook.scrolling.revealNextCellOnExecute` | `fullCell` | How far **Shift+Enter** scrolls: `fullCell`, `firstLine` or `none` |

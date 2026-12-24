@@ -70,8 +70,8 @@ impl Cell {
     /// The number of the last run in brackets, if the kernel counts.
     pub(super) fn count(&self, kernel: &Kernel) -> Option<String> {
         let counts =
-            !self.markup && (kernel.counts || kernel.label.is_none() && self.order.is_some());
-        counts.then(|| match self.order {
+            !self.markup && (kernel.counts || kernel.label.is_none() && self.last.order.is_some());
+        counts.then(|| match self.last.order {
             Some(order) => format!("[{order}]"),
             None => "[ ]".into(),
         })

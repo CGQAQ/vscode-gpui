@@ -8,7 +8,7 @@ use gpui_kit::component::{
     Sizable,
     input::{self, Editor, RopeExt},
 };
-use options::Side;
+use options::{Shows, Side};
 use parts::row;
 
 fn action(
@@ -203,16 +203,22 @@ impl Notebook {
                     &cell.language
                 };
                 let section = sections.remove(&ix);
-                let heading = row()
+                let focused = ix == self.selection.focus;
+                let group = SharedString::from(format!("cell-{handle}"));
+                let mut heading = row()
                     .id(("cell-heading", handle))
                     .cursor_pointer()
                     .hover(|s| s.hovered(colors));
-                let own_tools = if options.cell_tools == Side::Hidden || width < 500. {
+                if options.drags && !self.disconnected {
+                    heading = self.draggable(heading, ix);
+                }
+                let shown = options.cell_tools != Side::Hidden
+                    && (focused || options.tools != Shows::Never);
+                let own_tools = if !shown || width < 500. {
                     vec![]
                 } else {
                     parts::tools(cell, &options, !kernel.busy, cx)
                 };
-                let shown = options.cell_tools != Side::Hidden;
                 let mut buttons =
                     row()
                         .gap(px(6.))
@@ -237,23 +243,32 @@ impl Notebook {
                                 cx,
                             ))
                         });
+                if !focused {
+                    let buttons_there = buttons.invisible();
+                    buttons = buttons_there.group_hover(group.clone(), |s| s.visible());
+                }
                 let mut left = None;
                 if options.cell_tools == Side::Left {
                     left = Some(std::mem::replace(&mut buttons, row()));
                 }
+                let arrow = section.as_ref().map(|(_, folded)| *folded);
+                let arrow = arrow.filter(|_| options.arrows != Shows::Never);
                 let tools = parts::selects(heading, handle, cx)
                     .text_size(px(12.))
                     .h(px(31.))
                     .gap(px(6.))
                     .text_color(rgb(colors.dim))
-                    .when_some(section.as_ref(), |row, (_, folded)| {
-                        row.child(parts::arrow(handle, *folded, cx))
+                    .when_some(arrow, |row, folded| {
+                        let hides = options.arrows == Shows::Hover && !folded && !focused;
+                        let arrow = parts::arrow(handle, folded, cx);
+                        row.child(arrow.when(hides, |arrow| {
+                            let group = group.clone();
+                            arrow.invisible().group_hover(group, |s| s.visible())
+                        }))
                     })
                     .children(cell.count(kernel).map(|count| {
                         div()
-                            .when(ix == self.selection.focus, |d| {
-                                d.text_color(rgb(colors.bright))
-                            })
+                            .when(focused, |d| d.text_color(rgb(colors.bright)))
                             .child(count)
                     }))
                     .when(!cell.markup && !kernel.busy, |row| {
@@ -279,14 +294,7 @@ impl Notebook {
                             row.child(parts::run_arrow(handle, cx))
                         })
                     })
-                    .when(!cell.running && cell.success.is_some(), |row| {
-                        let ok = cell.success == Some(true);
-                        row.child(
-                            div()
-                                .text_color(rgb(if ok { colors.added } else { 0xf48771 }))
-                                .child(if ok { "✓ Completed" } else { "Failed" }),
-                        )
-                    })
+                    .children(timing::view(cell, &options, cx))
                     .children(left)
                     .child(div().flex_1())
                     .child(div().min_w_0().truncate().child(caption.to_owned()))
@@ -311,7 +319,7 @@ impl Notebook {
                 };
                 let keys = pointer::keys(&app.pointer, &cell.editor, div());
                 let keys = app.keys_of(&cell.editor, cx).all(keys);
-                let typing = self.in_text && ix == self.selection.focus;
+                let typing = self.in_text && focused;
                 let shows_text = cell.shows_text();
                 let rows = lines + app.spacer_rows(&cell.editor);
                 let pressed = cell.editor.clone();
@@ -423,6 +431,11 @@ impl Notebook {
                 };
                 let count = section.filter(|(_, folded)| *folded);
                 let count = count.map(|(section, _)| section.len() - 1);
+                // More space at the left of code than of Markdown.
+                let margin = match options.compact || cell.markup {
+                    true => 0.,
+                    false => 16.,
+                };
                 let output = cell.has_output().then(|| {
                     if cell.look.output {
                         return parts::collapsed_output(handle, cx).into_any_element();
@@ -432,14 +445,34 @@ impl Notebook {
                         printed: &printed,
                         markup: &markup,
                         find,
-                        // Without the space around the list and the frame.
-                        width: width - 54.,
+                        // Without the space around the list and the frames.
+                        width: width - 56. - margin,
                     };
-                    outputs::area(cell, &face, cx).into_any_element()
+                    let area = outputs::area(cell, &face, cx);
+                    let area = area.border_1().border_color(gpui::transparent_black());
+                    let keyboard = self.outputs.as_ref().filter(|_| focused);
+                    area.when_some(keyboard, |area, keyboard| {
+                        area.track_focus(keyboard)
+                            .focus(|s| s.border_color(rgb(colors.accent)))
+                            .on_key_down(cx.listener(Workbench::scroll_outputs))
+                    })
+                    .into_any_element()
                 });
                 let frame = div()
-                    .border_l_2()
-                    .border_color(rgb(color))
+                    .ml(px(margin))
+                    .map(|frame| match options.framed {
+                        // Both are equally wide.
+                        true => frame
+                            .border_1()
+                            .rounded(px(4.))
+                            .px(px(6.))
+                            .pb(px(6.))
+                            .when(included, |frame| frame.border_color(rgb(color)))
+                            .when(!included, |frame| {
+                                frame.border_color(gpui::transparent_black())
+                            }),
+                        false => frame.border_l_2().border_color(rgb(color)).pl(px(12.)),
+                    })
                     .when(
                         find.is_some_and(|find| find.has_in_scope(handle)),
                         |frame| frame.bg(gpui::rgba(searched)),
@@ -447,7 +480,6 @@ impl Notebook {
                     .when(self.outline.pointed == Some(handle), |frame| {
                         frame.bg(gpui::rgba(pointed))
                     })
-                    .pl(px(12.))
                     .child(tools)
                     .child(text_box)
                     .when_some(
@@ -459,6 +491,7 @@ impl Notebook {
                     .children(output);
                 div()
                     .id(("cell", handle))
+                    .group(group)
                     .relative()
                     .when(ix == 0, |cell| {
                         let top = parts::gap(None, &options, cx);
@@ -469,7 +502,10 @@ impl Notebook {
                         cell.child(parts::folded(handle, count, cx))
                     })
                     .child(parts::gap(Some(handle), &options, cx))
+                    .children(self.drop_areas(ix, &options, cx))
             }));
+        let cell = self.cells.get(self.selection.focus);
+        let has_outputs = cell.is_some_and(|cell| cell.has_output() && !cell.look.output);
         div()
             .flex()
             .flex_col()
@@ -498,6 +534,14 @@ impl Notebook {
                     .on_action(cx.listener(move |app, _: &input::Paste, w, cx| paste(app, w, cx)))
                     .on_action(cx.listener(move |app, _: &input::SelectAll, w, cx| all(app, w, cx)))
             }))
+            // The keyboard stays while a cell that runs has no output yet.
+            .when_some(
+                self.outputs.as_ref().filter(|_| !has_outputs),
+                |page, outputs| {
+                    let place = div().key_context("NotebookOutput");
+                    page.child(place.track_focus(outputs))
+                },
+            )
             .when(options.toolbar, |page| page.child(toolbar))
             .child(
                 div()
@@ -515,6 +559,7 @@ impl Notebook {
                     app.sync_notebook_viewport(&notebook);
                     app.sync_cells(&notebook, w, cx);
                     app.sync_headings(&notebook, w, cx);
+                    app.sync_run_times(&notebook, cx);
                 },
             ))
     }
