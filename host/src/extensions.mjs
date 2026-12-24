@@ -686,6 +686,7 @@ export async function setup(workspace, roots, report) {
     'notebook.confirmDeleteRunningCell': true, 'notebook.cellToolbarVisibility': 'click',
     'notebook.showFoldingControls': 'mouseover', 'notebook.cellFocusIndicator': 'gutter', 'notebook.compactView': true,
     'notebook.dragAndDropEnabled': true, 'notebook.cellExecutionTimeVerbosity': 'default',
+    'notebook.diff.ignoreMetadata': false, 'notebook.diff.ignoreOutputs': false, 'notebook.diff.experimental.toggleInline': false,
     'notebook.outline.showMarkdownHeadersOnly': true, 'notebook.outline.showCodeCells': false,
     'notebook.outline.showCodeCellSymbols': true, 'notebook.breadcrumbs.showCodeCells': true,
     'notebook.gotoSymbols.showAllSymbols': true, 'notebook.stickyScroll.enabled': false, 'notebook.stickyScroll.mode': 'indented',

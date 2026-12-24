@@ -138,6 +138,7 @@ impl Workbench {
                 || enabled("codeGPUI.html.enabled", "CODE_GPUI_CELL_TEXTS_PROBE"),
             notebooks: [
                 "CODE_GPUI_JUPYTER_PROBE",
+                "CODE_GPUI_NOTEBOOK_COMPARE_PROBE",
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",
                 "CODE_GPUI_NOTEBOOK_FIND_PROBE",
                 "CODE_GPUI_NOTEBOOK_FORMAT_PROBE",
@@ -323,6 +324,7 @@ impl Workbench {
         }
         self.reopen_windows(window, cx);
         self.ask_for_notebooks();
+        self.ask_for_all_cells();
         if self.trust.trusted
             && let Some(store) = &self.session
         {
@@ -785,6 +787,8 @@ impl Workbench {
                 }
             }
             Event::NotebookVariables { repl, rows } => self.receive_variables(repl, rows, cx),
+            Event::NotebookFiles { patterns } => self.notebook_files = patterns,
+            Event::NotebookCompared(compared) => self.notebook_compared(*compared, cx),
             Event::NotebookEdits { request_id, edits } => {
                 let selections = self.apply_notebook_edits(edits, window, cx);
                 self.reply(request_id, selections.is_some(), json!(selections));

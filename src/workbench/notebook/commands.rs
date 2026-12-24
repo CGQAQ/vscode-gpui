@@ -14,6 +14,7 @@ const DELETE_NOW: &str = "deleteCell.confirmed";
 pub(in crate::workbench) fn handles(id: &str) -> bool {
     let is = [interactive::handles, repls::handles, variables::handles];
     (id.starts_with("notebook.") || is.iter().any(|is| is(id)))
+        && !compare::handles(id)
         && COMMANDS.iter().any(|row| row.0 == id)
 }
 

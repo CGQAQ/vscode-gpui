@@ -190,7 +190,9 @@ impl Workbench {
             || (id == sites::TOOLS && !cfg!(windows))
             || self.window_command_hidden(id)
             || id == view::tab_strip::KEEP
-            || (editor_types::handles(id) && !self.editor_type_available())
+            || (editor_types::handles(id)
+                && !self.editor_type_available()
+                && !(id == editor_types::TOGGLE && self.toggles_cells()))
             || matches!(id, detached::COMPACT_ON | detached::COMPACT_OFF)
             || frame::on_top::hidden(id)
             || tree_find::handles(id)

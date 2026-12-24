@@ -138,6 +138,16 @@ impl DiffEditor {
     ) -> Vec<(Range<usize>, gpui::Hsla)> {
         let side = usize::from(!old);
         let text = self.texts().nth(side).unwrap().editor.read(cx).text();
+        self.colors_in(side, text, line, cx)
+    }
+
+    pub(in crate::workbench) fn colors_in(
+        &self,
+        side: usize,
+        text: &gpui_kit::component::input::Rope,
+        line: usize,
+        cx: &gpui::App,
+    ) -> Vec<(Range<usize>, gpui::Hsla)> {
         let range = colors::line_range(text, line).unwrap();
         let theme = &cx.theme().highlight_theme;
         let styles = self.state.colors[side]

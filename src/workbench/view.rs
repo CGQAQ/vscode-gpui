@@ -1478,6 +1478,9 @@ impl Workbench {
         let colors = theme::palette(cx);
         let area = col().flex_1().min_h_0().min_w_0().overflow_hidden();
         match tab {
+            Tab::Diff(editor, _) if let Some(cells) = &editor.cells => {
+                area.child(self.compared_view(editor, cells, width, cx))
+            }
             Tab::Diff(editor, id) => area.child(editor.render_in_tab(
                 diff::Place {
                     options: self.diff_options(&editor.modified),
@@ -2779,8 +2782,11 @@ impl Render for Workbench {
                 let mut context = gpui::KeyContext::parse(debug).unwrap_or_default();
                 if self.active_multi_diff().is_some() {
                     context.add("MultiDiff");
-                } else if self.visible_comparison().is_some() {
-                    context.add("Comparison");
+                } else if let Some(diff) = self.visible_comparison() {
+                    context.add(match diff.cells {
+                        Some(_) => "NotebookComparison",
+                        None => "Comparison",
+                    });
                 }
                 if self.results.peek.is_some() {
                     context.add("TestPeek");

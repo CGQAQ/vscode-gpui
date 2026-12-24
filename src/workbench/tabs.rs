@@ -53,6 +53,9 @@ impl Tab {
 
     pub(super) fn tab_snapshot(&self) -> Value {
         let mut item = match self {
+            Self::Diff(editor, _) if let Some(cells) = &editor.cells => {
+                json!({"kind":"notebookDiff","original":editor.original,"modified":editor.modified,"viewType":cells.view_type})
+            }
             Self::Diff(editor, _) => {
                 json!({"kind":"diff","original":editor.original,"modified":editor.modified,"diffVersion":editor.version})
             }
@@ -115,7 +118,7 @@ fn new_diff_documents<'a>(
         .collect::<std::collections::BTreeSet<_>>();
     tabs.iter().filter_map(move |tab| {
         let Tab::Diff(diff, _) = tab else { return None };
-        if sent.contains(&diff.version) {
+        if diff.cells.is_some() || sent.contains(&diff.version) {
             return None;
         }
         let (before, text) = diff.both_texts();

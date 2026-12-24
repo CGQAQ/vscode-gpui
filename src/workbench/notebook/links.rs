@@ -156,14 +156,14 @@ fn local(path: &str, folder: &Path) -> Option<PathBuf> {
 impl Workbench {
     /// Open what a click in an output of the active notebook asks for.
     pub(super) fn open_target(&mut self, target: &Target, w: &mut Window, cx: &mut Context<Self>) {
+        if let Target::Web(url) = target {
+            return self.open_page(&url.clone(), sites::From::Workspace, false, w, cx);
+        }
         let Some(Tab::Notebook(book)) = self.tabs.get_mut(self.active) else {
             return;
         };
         match target {
-            Target::Web(url) => {
-                let url = url.clone();
-                self.open_page(&url, sites::From::Workspace, false, w, cx);
-            }
+            Target::Web(_) => {}
             Target::File(name, place) => {
                 let folder = book.path.as_deref().and_then(Path::parent);
                 let folder = folder.unwrap_or(&self.workspace.root);

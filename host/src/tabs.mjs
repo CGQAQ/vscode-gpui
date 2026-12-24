@@ -39,6 +39,8 @@ function input({ kind, path, title, viewType, original, modified, uri, inputUri,
       return { kind: Input.TextInput, uri: path ? resource(path) : URI.from({ scheme: 'untitled', path: title }) };
     case 'diff':
       return { kind: Input.TextDiffInput, original: resource(original), modified: resource(modified) };
+    case 'notebookDiff':
+      return { kind: Input.NotebookDiffInput, original: resource(original), modified: resource(modified), notebookType: viewType };
     case 'custom':
       return { kind: Input.CustomEditorInput, uri: resource(path), viewType };
     case 'notebook':

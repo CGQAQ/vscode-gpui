@@ -204,7 +204,7 @@ impl RichText {
 }
 
 /// What takes time to prepare.
-enum Drawing {
+pub(super) enum Drawing {
     Markdown(RichText),
     Raster(Raster),
 }
@@ -218,7 +218,42 @@ fn draw(mime: &str, data: &str, budget: &Budget) -> Option<Drawing> {
     }
 }
 
+/// The outputs that are more than text, by their place.
+pub(super) fn drawings(items: &[Preview], budget: &Budget) -> Vec<(usize, Drawing)> {
+    let items = items.iter().take(MAX_PARTS).enumerate();
+    items
+        .filter(|(_, item)| !item.data.is_empty())
+        .filter_map(|(ix, item)| Some((ix, draw(&item.mime, &item.data, budget)?)))
+        .collect()
+}
+
+pub(super) fn parts(items: &mut [Preview], drawings: Vec<(usize, Drawing)>) -> Vec<Part> {
+    let mut parts: Vec<_> = items.iter_mut().take(MAX_PARTS).map(Part::new).collect();
+    for (ix, drawing) in drawings {
+        parts[ix].draw(drawing);
+    }
+    parts
+}
+
 impl Part {
+    fn draw(&mut self, drawing: Drawing) {
+        self.output = match drawing {
+            Drawing::Markdown(text) => Output::Markdown(text),
+            Drawing::Raster(raster) => Output::Raster(raster),
+        };
+    }
+
+    /// Whether the page shows the same text for both. Pictures can differ.
+    pub(super) fn looks_like(&self, other: &Self) -> bool {
+        match (&self.output, &other.output) {
+            (Output::Text(a) | Output::Error(_, a), Output::Text(b) | Output::Error(_, b)) => {
+                a.plain() == b.plain()
+            }
+            (Output::Markdown(a), Output::Markdown(b)) => a.plain() == b.plain(),
+            _ => false,
+        }
+    }
+
     fn new(item: &mut Preview) -> Self {
         let text = text::Printed::new(&item.text, item.mime == ERROR);
         let output = match (item.renderer.take(), item.header.take()) {
@@ -300,10 +335,7 @@ impl Cell {
         });
         self.rendering = Some(cx.spawn(async move |this, cx| {
             for (ix, drawing) in load.await {
-                parts[ix].output = match drawing {
-                    Drawing::Markdown(text) => Output::Markdown(text),
-                    Drawing::Raster(raster) => Output::Raster(raster),
-                };
+                parts[ix].draw(drawing);
             }
             let _ = this.update(cx, |app, cx| {
                 if let Some(ix) = app.notebook_by_id(&id)

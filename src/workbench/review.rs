@@ -165,6 +165,7 @@ impl Workbench {
         // Refreshing a comparison keeps its tab but replaces the immutable snapshot.
         self.version += 1;
         editor.version = self.version;
+        let mut last = None;
         let ix = if let Some((ix, current)) =
             self.tabs.iter_mut().enumerate().find_map(|(i, tab)| {
                 if let Tab::Diff(current, _) = tab
@@ -175,12 +176,13 @@ impl Workbench {
                 }
                 None
             }) {
-            **current = editor;
+            last = Some(std::mem::replace(&mut **current, editor));
             ix
         } else {
             self.tabs.push(Tab::Diff(Box::new(editor), self.version));
             self.tabs.len() - 1
         };
+        self.compare_cells(ix, last, window, cx);
         self.place_tab(ix, placement, window, cx)
     }
 

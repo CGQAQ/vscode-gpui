@@ -18,6 +18,7 @@ const FOLD_UP: char = '\u{eaf4}';
 const FOLD_DOWN: char = '\u{eaf3}';
 const REVERT: char = '\u{ea9c}';
 const DISCARD: char = '\u{eae2}';
+const CELLS: char = '\u{ebaf}';
 
 type Owner = WeakEntity<Workbench>;
 
@@ -101,6 +102,10 @@ impl DiffEditor {
             None if self.history.is_some() => "Current File",
             None => (self.merge_labels.as_ref()).map_or("Modified", |(_, right)| right),
         }
+    }
+
+    pub(in crate::workbench) fn labels(&self) -> [&str; 2] {
+        [self.left_label(), self.right_label()]
     }
 
     pub(super) fn header(
@@ -215,6 +220,14 @@ impl DiffEditor {
     ) -> Vec<Stateful<Div>> {
         let options = self.state.options.get();
         let mut tools = Vec::new();
+        if self.as_text {
+            let version = self.version;
+            let tool = button(("diff-cells", key), "Show Cells", CELLS, 22., colors);
+            tools.push(tool.on_click(cx.listener(move |app, _, _, cx| {
+                app.compare_as_text(version, false);
+                cx.notify();
+            })));
+        }
         if self.can_swap() {
             let tool = button(
                 ("diff-swap", key),

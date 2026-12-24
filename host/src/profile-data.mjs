@@ -81,6 +81,7 @@ const toggles = new Set([
   'notebook.globalToolbar', 'notebook.consolidatedRunButton', 'notebook.navigation.allowNavigateToSurroundingCells',
   'notebook.output.scrolling', 'notebook.output.wordWrap', 'notebook.confirmDeleteRunningCell', 'notebook.variablesView',
   'notebook.compactView', 'notebook.dragAndDropEnabled',
+  'notebook.diff.ignoreMetadata', 'notebook.diff.ignoreOutputs', 'notebook.diff.experimental.toggleInline',
   'notebook.output.linkifyFilePaths', 'notebook.output.minimalErrorRendering', 'notebook.consolidatedOutputButton',
   'notebook.outline.showMarkdownHeadersOnly', 'notebook.outline.showCodeCells', 'notebook.outline.showCodeCellSymbols',
   'notebook.breadcrumbs.showCodeCells', 'notebook.gotoSymbols.showAllSymbols', 'notebook.stickyScroll.enabled',

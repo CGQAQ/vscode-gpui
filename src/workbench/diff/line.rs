@@ -230,6 +230,8 @@ pub(super) struct Style {
     pub indicators: bool,
     pub empty_marks: bool,
     pub wrap: bool,
+    /// Whether to say that a line break is missing at the end.
+    pub notes: bool,
 }
 
 impl Style {
@@ -274,7 +276,11 @@ impl Style {
         let [old, new] = self.sides(&item);
         let mut count = |source: &super::model::Source, line: Option<usize>| {
             let long = line.filter(|&i| wrapper.breaks(source.most_columns(i)));
-            long.map_or(1, |i| wrapper.parts(&source.display(i, item.changed)).len())
+            long.map_or(1, |i| {
+                wrapper
+                    .parts(&source.display(i, item.changed && self.notes))
+                    .len()
+            })
         };
         count(&model.old, old).max(count(&model.new, new))
     }
@@ -296,7 +302,7 @@ impl Style {
                 &model.new
             };
             line.map(|i| {
-                let text = source.display(i, item.changed);
+                let text = source.display(i, item.changed && self.notes);
                 let mut marks = model.marks(&item, side, &text);
                 if !self.empty_marks {
                     marks.retain(|mark| !mark.is_empty());

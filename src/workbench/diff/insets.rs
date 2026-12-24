@@ -86,7 +86,8 @@ impl State {
 
 impl DiffEditor {
     pub(in crate::workbench) fn accepts_inset(&self, view: &View) -> bool {
-        view.diff_version == Some(self.version)
+        self.cells.is_none()
+            && view.diff_version == Some(self.version)
             && view.path.is_none()
             && view.uri.as_ref() == Some(&self.modified)
             && view.line < self.state.new.len()
@@ -227,6 +228,7 @@ mod tests {
             indicators: true,
             empty_marks: true,
             wrap: false,
+            notes: true,
         };
         let split = inset_bounds(&style, body, 2..6, px(-60.));
         assert_eq!(split.left(), px(467.));

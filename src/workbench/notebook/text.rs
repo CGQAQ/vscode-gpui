@@ -35,6 +35,8 @@ pub(super) struct Wish {
     pub scrolls: bool,
     /// Whether paths of files are links.
     pub files: bool,
+    /// Whether only web pages are links. The others need the notebook.
+    pub web: bool,
 }
 
 /// What is on the page of a printed text.
@@ -111,6 +113,10 @@ impl Printed {
         } else {
             links::find(&text, wish.files)
         };
+        if wish.web {
+            let is_page = |target: &links::Target| matches!(target, links::Target::Web(_));
+            shown.links.retain(|(_, target)| is_page(target));
+        }
         shown.styles.append(&mut styles);
         shown.text = std::mem::take(&mut text).into();
         shown
@@ -122,6 +128,7 @@ impl Printed {
             lines: 1000,
             scrolls: false,
             files: false,
+            web: false,
         });
         let mut links = shown.links.iter();
         let (range, target) =
@@ -161,6 +168,7 @@ mod tests {
         lines: 8,
         scrolls: false,
         files: false,
+        web: false,
     };
 
     fn numbers(count: usize) -> String {
@@ -182,6 +190,15 @@ mod tests {
                 .shown(Wish { lines: 3, ..FEW })
                 .cut
         );
+    }
+
+    #[test]
+    fn only_web_pages_stay_links_away_from_the_notebook() {
+        let text = Printed::new("See https://example.com and ./src/main.rs:3", false);
+        let files = Wish { files: true, ..FEW };
+        assert_eq!(text.shown(files).links.len(), 2);
+        let shown = text.shown(Wish { web: true, ..files });
+        assert!(matches!(&shown.links[..], [(_, links::Target::Web(_))]));
     }
 
     #[test]

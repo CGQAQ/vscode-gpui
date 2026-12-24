@@ -2,6 +2,7 @@
 // output and metadata on this side of the pipe, including formats GPUI cannot draw.
 import { targetColumn } from './tabs.mjs';
 import { cellChanges, noRun } from './notebook-cells.mjs';
+import { createComparisons } from './notebook-compare.mjs';
 import { notebookEdits } from './notebook-edits.mjs';
 import { createNotebookFormatting } from './notebook-formatting.mjs';
 import { createNotebookIndentation } from './notebook-indentation.mjs';
@@ -490,6 +491,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     const attached = book.attached;
     const result = await request(display(book, {
       column: targetColumn(options.position), preserveFocus: !!options.preserveFocus, cell: selections[0]?.start,
+      background: !!options.background,
       ...(selections.length && { selections }),
     }));
     if (book.closed || !result.ok) {
@@ -580,6 +582,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   async function changeModel(book, rawEvents, dirty = true, lasting = false) {
     book.dirty ||= dirty;
     interactive.changed(book);
+    comparisons.touched(book);
     book.lasting ||= dirty && lasting;
     await documents.$acceptModelChanged(book.uri,
       new Envelope({ rawEvents, versionId: ++book.versionId }), book.dirty);
@@ -710,6 +713,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     if (book.kernel != null) await controllers.$acceptNotebookAssociation(book.kernel, book.uri, false);
     for (const [key, value] of executions) if (value.book === book) executions.delete(key);
     books.delete(book.id);
+    comparisons.touched(book);
     await syncCells(book);
     await interactive.closed(book);
     await delta({ removedEditors: [book.id], removedDocuments: [book.uri] });
@@ -787,7 +791,17 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
 
   const cells = cellChanges({ batch, cancel, changeModel, toModel, renderers, showOutputs, menusChanged });
   const texts = createTextChanges({ ...features, byUri, cellDocument, request, edit });
-  const applyEdits = notebookEdits({ status, byUri, notify, request, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
+  const editCells = notebookEdits({ status, byUri, notify, request, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
+  const applyEdits = edits => editCells(edits).finally(async () => {
+    for (const book of new Set(edits.map(({ resource }) => resource && byUri(resource)))) if (book) comparisons.touched(book);
+    for (const book of books.values()) {
+      interactive.changed(book);
+      if (edits.some(({ cellEdit, resource }) => cellEdit?.cells?.length && byUri(resource) === book)) interactive.grew(book);
+      if (book.attached) await syncCells(book);
+    }
+    menusChanged();
+  });
+  const comparisons = createComparisons({ api, serializerFor, typesOf, byUri, read, document, show, outputs, applyEdits, clean, send });
   const formatting = createNotebookFormatting({ features, configuration, activate, send, texts });
   const symbols = createNotebookSymbols({ symbols: features.symbols, about: formatting.about, notify });
   const indent = createNotebookIndentation({ configuration, request, saveSetting, texts, about: formatting.about });
@@ -871,14 +885,10 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
           options: { transientOutputs, transientCellMetadata, transientDocumentMetadata } };
       });
     },
-    applyEdits: edits => applyEdits(edits).finally(async () => {
-      for (const book of books.values()) {
-        interactive.changed(book);
-        if (edits.some(({ cellEdit, resource }) => cellEdit?.cells?.length && byUri(resource) === book)) interactive.grew(book);
-        if (book.attached) await syncCells(book);
-      }
-      menusChanged();
-    }),
+    applyEdits,
+    /** The names of files that can be notebooks. */
+    patterns: () => Object.fromEntries(types.filter(({ type }) => type && creatable(type)).flatMap(({ type }) =>
+      selectors(type).filter(({ include }) => typeof include === 'string').map(({ include }) => [include, type]))),
     async handle(event) {
       if (event.op === 'new') return dispatch(newNotebook(event.viewType));
       if (event.op === 'open') {
@@ -889,6 +899,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       }
       if (event.op === 'saveOrder') return dispatch(saveOrder());
       if (event.op.startsWith('variable') && event.op !== 'variables') return dispatch(variables.handle(event));
+      if (event.op === 'compare' || event.op === 'revert') return dispatch(comparisons[event.op](event));
+      if (event.op === 'forget') return comparisons.forget(event);
       const book = books.get(event.id);
       if (event.op === 'focus') return focus(book);
       if (!book) return;

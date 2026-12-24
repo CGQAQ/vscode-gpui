@@ -580,6 +580,7 @@ test('notebook settings have the defaults of VS Code', async t => {
     consolidatedOutputButton: true, displayOrder: [], confirmDeleteRunningCell: true,
     cellToolbarVisibility: 'click', showFoldingControls: 'mouseover', cellFocusIndicator: 'gutter', compactView: true,
     dragAndDropEnabled: true, cellExecutionTimeVerbosity: 'default',
+    'diff.ignoreMetadata': false, 'diff.ignoreOutputs': false, 'diff.experimental.toggleInline': false,
     'outline.showMarkdownHeadersOnly': true, 'outline.showCodeCells': false, 'outline.showCodeCellSymbols': true,
     'breadcrumbs.showCodeCells': true, 'gotoSymbols.showAllSymbols': true, 'stickyScroll.enabled': false, 'stickyScroll.mode': 'indented',
     defaultFormatter: null, 'formatOnSave.enabled': false, formatOnCellExecution: false, insertFinalNewline: false,

@@ -72,6 +72,7 @@ fn wish(options: &Options, scrolls: bool) -> Wish {
         lines: options.text_lines,
         scrolls,
         files: options.links_files,
+        web: false,
     }
 }
 
@@ -80,6 +81,7 @@ const DETAILS: Wish = Wish {
     lines: 1000,
     scrolls: false,
     files: false,
+    web: false,
 };
 
 /// An output and its place in a cell.
@@ -431,6 +433,32 @@ fn output(
     }
 }
 
+/// An output outside of a notebook: no buttons, and web pages as text.
+pub(super) fn still(
+    part: &Part,
+    (handle, index): (u64, usize),
+    face: &Face,
+    cx: &mut Context<Workbench>,
+) -> Div {
+    let place = Place { handle, index };
+    let text = match &part.output {
+        Output::Text(text) | Output::Error(_, text) => text,
+        Output::Page(page) => &page.text,
+        Output::Markdown(_) | Output::Raster(_) => return output(part, &place, face, false, cx),
+    };
+    let shown = text.shown(Wish {
+        files: false,
+        web: true,
+        ..wish(face.options, false)
+    });
+    let dim = crate::theme::palette(cx).dim;
+    let note = (shown.cut || part.cut).then(|| {
+        let note = div().text_size(px(12.)).text_color(rgb(dim));
+        note.child("Output is truncated.")
+    });
+    div().child(lines(&shown, &place, face, cx)).children(note)
+}
+
 /// All outputs of a cell, one below the other.
 pub(super) fn area(cell: &Cell, face: &Face, cx: &mut Context<Workbench>) -> Div {
     let handle = cell.handle;
@@ -636,11 +664,7 @@ impl Notebook {
         let scrolls = cell.look.is_scrolling(&options);
         let parts = cell.rendered.iter().map(|part| {
             let printed = |text: &Printed| {
-                let shown = text.shown(Wish {
-                    lines: options.text_lines,
-                    scrolls,
-                    files: options.links_files,
-                });
+                let shown = text.shown(wish(&options, scrolls));
                 let mark = match () {
                     _ if scrolls => "scrolls ",
                     _ if shown.cut => "cut ",

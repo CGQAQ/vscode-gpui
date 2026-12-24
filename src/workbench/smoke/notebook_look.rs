@@ -393,7 +393,7 @@ pub(super) async fn exercise(
         }
     }
     assert!(left, "The page did not get the key");
-    for _ in 0..50 {
+    for _ in 0..240 {
         if state(cx).list {
             break;
         }

@@ -4,6 +4,7 @@ mod ansi;
 mod arrange;
 mod cell_text;
 mod commands;
+pub(super) mod compare;
 mod context;
 mod drag;
 mod find;
@@ -135,7 +136,7 @@ pub(super) struct Notebook {
 /// Commands that the palette leaves out, as in VS Code. Their lists and menus
 /// offer them.
 pub(super) fn is_listed_elsewhere(id: &str) -> bool {
-    texts::is_listed_elsewhere(id) || outline::is_in_menus(id)
+    texts::is_listed_elsewhere(id) || outline::is_in_menus(id) || compare::handles(id)
 }
 
 impl Notebook {

@@ -117,7 +117,7 @@ pub(super) fn fits(pattern: &str, path: &Path) -> bool {
 }
 
 /// The editor that the settings name for a file. The longest pattern wins.
-fn associated(rules: &serde_json::Map<String, Value>, path: &Path) -> Option<String> {
+pub(super) fn associated(rules: &serde_json::Map<String, Value>, path: &Path) -> Option<String> {
     let mut found: Vec<_> = (rules.iter())
         .filter_map(|(pattern, id)| Some((pattern, id.as_str()?)))
         .filter(|(pattern, _)| fits(pattern, path))

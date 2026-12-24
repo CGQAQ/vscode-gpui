@@ -2508,6 +2508,11 @@ pub enum Event {
         repl: bool,
         rows: Vec<notebook::Variable>,
     },
+    /// The names of files that can be notebooks, and the type of each.
+    NotebookFiles {
+        patterns: serde_json::Map<String, Value>,
+    },
+    NotebookCompared(Box<notebook::Compared>),
     NotebookEdits {
         request_id: u64,
         edits: Vec<notebook::Edit>,

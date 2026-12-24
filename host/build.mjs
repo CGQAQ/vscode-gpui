@@ -46,6 +46,10 @@ const diffWorker = await build({
   entryPoints: ['src/structural-worker.mjs'], bundle: true, write: false, alias,
   platform: 'node', format: 'cjs', target: 'node24',
 });
+const notebookWorker = await build({
+  entryPoints: ['src/notebook-compare-worker.mjs'], bundle: true, write: false, alias,
+  platform: 'node', format: 'cjs', target: 'node24',
+});
 const license = readFileSync('CODE-OSS-LICENSE.txt', 'utf8');
 await buildEmmet(source + '/extensions/emmet', license);
 await buildTypeScript(license);
@@ -78,6 +82,7 @@ await build({
   define: {
     CODE_OSS_VERSION: JSON.stringify(version),
     STRUCTURAL_DIFF_WORKER: JSON.stringify(diffWorker.outputFiles[0].text),
+    NOTEBOOK_COMPARE_WORKER: JSON.stringify(notebookWorker.outputFiles[0].text),
     TEXTMATE_WORKER: JSON.stringify(readFileSync('src/textmate-worker.cjs', 'utf8')),
     WATCHDOG: JSON.stringify(readFileSync('src/watchdog.cjs', 'utf8')),
     TEXTMATE_BUILTINS: JSON.stringify(buildTextMate()),

@@ -3,7 +3,7 @@
 use super::*;
 use crate::{
     document,
-    workbench::{Cmd, Tab, signals::Signal},
+    workbench::{Cmd, Tab, notebook, signals::Signal},
 };
 use gpui::Window;
 use serde_json::{Value, json};
@@ -61,6 +61,9 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 
 /// The key context in which the shortcuts of these commands work.
 pub(crate) fn key_context(id: &str) -> Option<&'static str> {
+    if notebook::compare::handles(id) {
+        return Some("NotebookComparison");
+    }
     handles(id).then_some("Comparison")
 }
 
@@ -139,7 +142,8 @@ impl Workbench {
                 _ => None,
             };
             if let Some(shown) = shown {
-                *shown = next;
+                let last = std::mem::replace(shown, next);
+                self.keep_cells(self.version, last);
                 return;
             }
         }
@@ -186,12 +190,13 @@ impl Workbench {
     pub(in crate::workbench) fn comparison_context(
         &self,
     ) -> impl Iterator<Item = (&'static str, bool)> + use<> {
-        let active = self.active_comparison();
+        let shows_text = |diff: &&DiffEditor| diff.cells.is_none();
+        let active = self.active_comparison().filter(shows_text);
         let is = |test: fn(&DiffEditor) -> bool| active.is_some_and(test);
         [
             (
                 "textCompareEditorVisible",
-                self.visible_comparison().is_some(),
+                self.visible_comparison().filter(shows_text).is_some(),
             ),
             ("textCompareEditorActive", active.is_some()),
             ("inDiffEditor", active.is_some()),
@@ -227,6 +232,10 @@ impl Workbench {
         let Some(diff) = self.front_comparison() else {
             return menu;
         };
+        if diff.cells.is_some() {
+            let id = "notebook.diff.switchToText";
+            return menu.menu("Open Text Diff Editor", Box::new(Cmd(id)));
+        }
         let options = diff.state.options.get();
         let view = toolbar::menu(NativeMenu::new(), options, diff.narrow());
         let mut menu = menu.submenu("Diff View", view).menu_with_check(
@@ -250,14 +259,15 @@ impl Workbench {
 
     /// Whether the command palette offers a command.
     pub(in crate::workbench) fn comparison_available(&self, id: &str) -> bool {
+        let shows_text = |diff: &&DiffEditor| diff.cells.is_none();
+        let active = self.active_comparison().filter(shows_text);
+        let visible = self.visible_comparison().filter(shows_text);
         match ALL.iter().find(|(own, _)| *own == id) {
             None => true,
             Some((_, false)) => false,
-            Some((SWAP, _)) => self.active_comparison().is_some_and(DiffEditor::can_swap),
-            Some((NEXT | PREVIOUS, _)) => {
-                self.active_multi_diff().is_none() && self.visible_comparison().is_some()
-            }
-            Some(_) => self.front_comparison().is_some(),
+            Some((SWAP, _)) => active.is_some_and(DiffEditor::can_swap),
+            Some((NEXT | PREVIOUS, _)) => self.active_multi_diff().is_none() && visible.is_some(),
+            Some(_) => self.front_comparison().filter(shows_text).is_some(),
         }
     }
 
@@ -285,6 +295,10 @@ impl Workbench {
         };
         let Some(diff) = diff else { return };
         let version = diff.version;
+        if diff.cells.is_some() {
+            self.compared_command(id, version, w, cx);
+            return;
+        }
         let state = diff.state.clone();
         let options = state.options.get();
         let mut set = |key: &str, value: Value| self.set_comparison_option(version, key, value, cx);
@@ -351,7 +365,7 @@ impl Workbench {
     }
 
     /// Write a setting where it is set already, for the language too.
-    fn set_comparison_option(
+    pub(in crate::workbench) fn set_comparison_option(
         &mut self,
         version: u64,
         key: &str,

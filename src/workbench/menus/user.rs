@@ -440,6 +440,9 @@ impl Keys {
             editor: match tab {
                 Some(Tab::Doc(_)) => "workbench_dot_editors_dot_files_dot_textFileEditor",
                 Some(Tab::Virtual(_)) => "workbench_dot_editors_dot_textResourceEditor",
+                Some(Tab::Diff(diff, _)) if diff.cells.is_some() => {
+                    "workbench_dot_editor_dot_notebookTextDiffEditor"
+                }
                 Some(Tab::Diff(..)) => "workbench_dot_editors_dot_textDiffEditor",
                 Some(Tab::Web(_) | Tab::Custom(_)) => "WebviewEditor",
                 Some(Tab::Browser(_)) => "workbench_dot_editor_dot_browser",
@@ -836,7 +839,8 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
             || detached::handles(id)
             || modal::handles(id)
             || halves::handles(id)
-            || notebook::handles(id) =>
+            || notebook::handles(id)
+            || notebook::compare::handles(id) =>
         {
             return COMMANDS
                 .iter()

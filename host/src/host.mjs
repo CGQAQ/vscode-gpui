@@ -881,6 +881,7 @@ process.on('uncaughtException', error => { if (error?.code !== 'EPIPE') log(erro
 send({ type: 'ready', extensions: info, inactive, builtins, builtinCommands, preferences, settingDefaults, icons, languages: [...languages], modes,
   comments: syntax.snapshot('comments'), brackets: syntax.snapshot('brackets'),
   rules: syntax.snapshot('rules'), locale: hostLanguage() });
+send({ type: 'notebookFiles', patterns: notebooks.patterns() });
 send({ type: 'editorTypes', types: editorTypes(customEditors, notebooks.types) });
 menus.refresh();
 walkthroughs.start().catch(report);

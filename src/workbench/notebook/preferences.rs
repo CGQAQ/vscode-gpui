@@ -123,6 +123,24 @@ fn rows() -> Vec<Row> {
             vec![json!("default"), json!("verbose")],
         ),
         (
+            "notebook.diff.ignoreMetadata",
+            "Notebook · Diff: Ignore Metadata",
+            "Leave out the metadata of the notebook and of its cells when two versions are compared.",
+            off(),
+        ),
+        (
+            "notebook.diff.ignoreOutputs",
+            "Notebook · Diff: Ignore Outputs",
+            "Leave out the outputs of cells when two versions of a notebook are compared.",
+            off(),
+        ),
+        (
+            "notebook.diff.experimental.toggleInline",
+            "Notebook · Diff › Experimental: Toggle Inline",
+            "Offer an inline view in the menu of comparisons of notebooks.",
+            off(),
+        ),
+        (
             "notebook.consolidatedRunButton",
             "Notebook · Consolidated Run Button",
             "Put the commands that run the cells above or below in a menu beside Run.",

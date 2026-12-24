@@ -5406,6 +5406,44 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Notebook: Focus Out Active Cell Output",
         "",
     ),
+    ("notebook.diff.switchToText", "Open Text Diff Editor", ""),
+    ("notebook.diff.openFile", "Open File", ""),
+    ("notebook.diff.action.next", "Show Next Change", "alt-f3"),
+    (
+        "notebook.diff.action.previous",
+        "Show Previous Change",
+        "shift-alt-f3",
+    ),
+    ("notebook.diff.showOutputs", "Show Outputs Differences", ""),
+    (
+        "notebook.diff.showMetadata",
+        "Show Metadata Differences",
+        "",
+    ),
+    ("notebook.diff.inline.toggle", "Toggle Inline View", ""),
+    (
+        "notebook.diff.cell.toggleCollapseUnchangedRegions",
+        "Toggle Collapse Unchanged Regions",
+        "",
+    ),
+    (
+        "notebook.toggle.diff.cell.ignoreTrimWhitespace",
+        "Show Leading/Trailing Whitespace Differences",
+        "",
+    ),
+    (
+        "notebook.diff.cell.switchOutputRenderingStyleToText",
+        "Switch Output Rendering",
+        "",
+    ),
+    ("notebook.diff.cell.revertInput", "Revert Input", ""),
+    ("notebook.diff.cell.revertOutputs", "Revert Outputs", ""),
+    ("notebook.diff.cell.revertMetadata", "Revert Metadata", ""),
+    (
+        "notebook.diff.revertMetadata",
+        "Revert Notebook Metadata",
+        "",
+    ),
     (
         "notebook.clearNotebookKernelsMRUCache",
         "Developer: Clear Notebook Kernels MRU Cache",
@@ -6130,6 +6168,8 @@ pub struct Workbench {
     /// Whether comparisons wrap. Files have a choice of their own.
     wrap: bool,
     editor_zoom: i8,
+    /// The names of files that extensions read as notebooks.
+    notebook_files: serde_json::Map<String, Value>,
     closed_editors: reopen::History,
     kept_undo: kept_undo::Closed,
     view_states: view_states::Views,
@@ -6426,6 +6466,7 @@ impl Workbench {
             comparing: Default::default(),
             linked_undo: Default::default(),
             unopened: Default::default(),
+            notebook_files: Default::default(),
             media: Default::default(),
             modal: modal::Modal::new(cx),
             halves: vec![],
@@ -6914,6 +6955,7 @@ impl Workbench {
             | "addMarkdown" | "deleteCell" | "selectAllCells" => {
                 self.notebook_command(cmd.0, window, cx)
             }
+            id if notebook::compare::handles(id) => self.cells_command(id, window, cx),
             id if notebook::handles(id) => self.notebook_command(id, window, cx),
             "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), window, cx),
             id if projects::commands::handles(id) => self.project_command(id, window, cx),
@@ -6985,6 +7027,7 @@ impl Workbench {
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, &Value::Null, window, cx);
             }
+            editor_types::TOGGLE if self.toggles_cells() => self.toggle_cells(cx),
             id if editor_types::handles(id) => self.editor_type_command(id),
             id if tab_moves::handles(id) => self.move_editor_command(id, &Value::Null, window, cx),
             id if linked::is_split(id) || id.starts_with("group.") => {

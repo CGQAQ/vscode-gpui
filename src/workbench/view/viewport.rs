@@ -93,7 +93,7 @@ impl Workbench {
             let (editor, version, model, key) = match tab {
                 Tab::Diff(diff, _) => {
                     let id = tab.tab_id();
-                    let viewport = if hidden { None } else { diff.viewport() };
+                    let viewport = diff.viewport().filter(|_| !hidden && diff.cells.is_none());
                     if let Some(Measurement::Diff {
                         version,
                         viewport: last,

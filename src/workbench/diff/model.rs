@@ -250,6 +250,11 @@ pub(super) struct Model {
 }
 
 impl Model {
+    /// Whether only one of the texts ends with a line break.
+    pub fn ends_differ(&self) -> bool {
+        self.old.len() > 0 && self.new.len() > 0 && self.old.ends_line() != self.new.ends_line()
+    }
+
     pub fn new(before: String, after: String) -> Self {
         Self::with(
             Arc::new(Source::new(before)),
@@ -894,6 +899,8 @@ mod tests {
         let eof = Model::new("é\n".into(), "é".into());
         assert_eq!((eof.added, eof.removed), (1, 1));
         assert_eq!(eof.new.display(0, true), "é  ⟨no newline⟩");
+        assert!(eof.ends_differ() && !crlf.ends_differ());
+        assert!(!Model::new(String::new(), "é".into()).ends_differ());
         let (a, b) = ("α🦀abc", "αéabc");
         let (old, new) = highlight(a, b);
         assert_eq!((&a[old], &b[new]), ("🦀", "é"));

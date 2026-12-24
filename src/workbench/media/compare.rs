@@ -39,6 +39,14 @@ impl Workbench {
         wanted.map_or_else(|| is_image(path), |id| id == IMAGE)
     }
 
+    /// Whether the user wants the text of a file that has another comparison.
+    pub(in crate::workbench) fn compares_as_text(&self, path: &Path) -> bool {
+        let wanted = [ASSOCIATIONS, super::ASSOCIATIONS]
+            .iter()
+            .find_map(|key| associated(&self.settings.merged(Some(path), key), path));
+        wanted.is_some_and(|id| id == "default")
+    }
+
     /// Compare pictures, in the tab that compares them already if there is one.
     pub(in crate::workbench) fn show_images(
         &mut self,

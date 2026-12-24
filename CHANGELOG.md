@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.518.0
+
+Two versions of a notebook are compared cell by cell, side by side: from Source Control, with **Compare Selected**, and wherever else two files are compared. This works for Jupyter notebooks and for those of extensions.
+
+The input, metadata and outputs of a cell each have their own section. The ones that changed are open.
+
+The code in the cells has its syntax colors, and metadata has those of JSON.
+
+Cells that did not change share one line, such as "3 hidden cells".
+
+A button brings back the input, metadata or outputs of a cell from the older version. The notebook is not saved by that and can undo it.
+
+**Alt+F3** and **Shift+Alt+F3** go through the changes.
+
+**Open Text Diff Editor** shows the text of the files, and **Show Cells** goes back.
+
 ## 0.517.0
 
 **The list of commands and settings of VS Code** counts by what this app really has. The script asks the app and the extension host about every name, so names that are put together from parts are found, such as `accessibility.signals.save`, and buttons of messages, such as Overwrite in the message of a save conflict. It also finds more names in the sources of VS Code: views with their `.focus`, commands in tables and in enums. Names that make no sense here, such as those for remote machines or for the page of a browser, stand at the end of the [list](host/protocol/parity.md) with a reason and no longer in the tables.

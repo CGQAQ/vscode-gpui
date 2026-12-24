@@ -91,6 +91,8 @@ impl DiffEditor {
             conflict: self.conflict.clone(),
             // Git needs a saved file.
             partial: None,
+            cells: None,
+            as_text: false,
             known: [None, None],
             texts: None,
             state: Rc::new(next),

@@ -259,6 +259,9 @@ impl Workbench {
             let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) else {
                 continue;
             };
+            if diff.cells.is_some() {
+                continue;
+            }
             let version = diff.version;
             if diff.texts.is_none() {
                 self.make_compared_texts(ix, w, cx);
@@ -637,7 +640,7 @@ fn wave(color: gpui::Hsla) -> HighlightStyle {
 }
 
 /// All line endings of a comparison count the same. Editors have line feeds.
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     match text.contains('\r') {
         true => text.replace("\r\n", "\n").replace('\r', "\n"),
         false => text.to_owned(),

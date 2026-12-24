@@ -66,6 +66,65 @@ pub struct Preview {
     pub data: String,
 }
 
+/// Two versions of a notebook, with the cells that belong together.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Compared {
+    pub version: u64,
+    /// Counts the answers, as notebooks change while they are compared.
+    pub round: u64,
+    pub error: Option<String>,
+    #[serde(default)]
+    pub view_type: String,
+    /// What the notebooks have besides their cells.
+    #[serde(default)]
+    pub metadata: [String; 2],
+    #[serde(default)]
+    pub items: Vec<ComparedItem>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ComparedItem {
+    pub kind: ComparedKind,
+    pub original: Option<ComparedCell>,
+    pub modified: Option<ComparedCell>,
+    #[serde(default)]
+    pub outputs: Difference,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum ComparedKind {
+    Unchanged,
+    Modified,
+    Insert,
+    Delete,
+}
+
+/// How the outputs of two cells differ.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum Difference {
+    #[default]
+    Same,
+    Metadata,
+    Other,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ComparedCell {
+    pub index: usize,
+    pub language: String,
+    pub text: String,
+    pub metadata: String,
+    /// The outputs as text. Some cells have no place for outputs.
+    pub details: Option<String>,
+    #[serde(default)]
+    pub output: String,
+    #[serde(default)]
+    pub previews: Vec<Preview>,
+}
+
 /// What comes before and after the number of a cell in its address.
 #[derive(Clone, Debug, Default, Deserialize)]
 pub struct Address {

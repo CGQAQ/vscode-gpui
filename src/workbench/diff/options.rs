@@ -126,6 +126,10 @@ impl Options {
         }
     }
 
+    pub fn collapses(&self) -> bool {
+        self.hide.is_some()
+    }
+
     /// Whether there are buttons beside the changes that take them back.
     pub(super) fn reverts(&self, layout: Layout) -> bool {
         self.gutter_menu || (self.revert_icon && layout == Layout::Split)

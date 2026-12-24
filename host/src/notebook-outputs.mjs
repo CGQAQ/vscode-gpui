@@ -70,7 +70,7 @@ function pretty(text) {
 }
 
 /** The start and the end of a text that is too long to show. */
-function clip(text, most) {
+export function clip(text, most) {
   if (text.length <= most) return { text };
   const start = text.lastIndexOf('\n', most / 4);
   const end = text.indexOf('\n', text.length - most * 3 / 4);

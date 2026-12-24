@@ -1,6 +1,7 @@
 //! Read-only snapshots. One virtualized list keeps the two panes aligned,
 //! including insertions and deletions that have no row in the other file.
 mod advanced;
+pub(super) mod cell;
 mod colors;
 pub(super) mod commands;
 mod inks;
@@ -27,7 +28,7 @@ pub(super) use partial::Selection;
 use std::{path::Path, sync::Arc};
 
 use super::{
-    Workbench, icons,
+    Workbench, icons, notebook,
     view::{
         roles::{Spoken as _, words},
         viewport::clip,
@@ -105,6 +106,10 @@ pub(super) struct DiffEditor {
     /// The file that could not be saved, because it has other changes.
     pub conflict: Option<std::path::PathBuf>,
     pub partial: Option<super::source_control::PartialReview>,
+    /// The cells of notebooks, in place of the text of their files.
+    pub cells: Option<Box<notebook::compare::Cells>>,
+    /// Whether the user wants the text instead.
+    pub as_text: bool,
     /// What the extension host knows the sides by, if it has the same texts.
     known: [Option<crate::host::ComparedText>; 2],
     texts: Option<Box<sides::Texts>>,
@@ -251,6 +256,8 @@ impl DiffEditor {
             history: None,
             conflict: None,
             partial: None,
+            cells: None,
+            as_text: false,
             known: [None, None],
             texts: None,
             state: Rc::new(State {
@@ -355,17 +362,18 @@ impl DiffEditor {
 
     /// A comparison inside another view.
     pub(super) fn render(&self, hide_line_numbers: bool, cx: &mut Context<Workbench>) -> Div {
-        self.show(hide_line_numbers, None, cx)
+        self.show(hide_line_numbers, None, None, cx)
     }
 
     pub(super) fn render_in_tab(&self, place: Place, cx: &mut Context<Workbench>) -> Div {
-        self.show(place.hide_line_numbers, Some(place), cx)
+        self.show(place.hide_line_numbers, Some(place), None, cx)
     }
 
     fn show(
         &self,
         hide_line_numbers: bool,
         place: Option<Place>,
+        cell: Option<Paint>,
         cx: &mut Context<Workbench>,
     ) -> Div {
         let colors = theme::palette(cx);
@@ -386,20 +394,30 @@ impl DiffEditor {
             state.selected.set(None);
         }
         state.strips.borrow_mut().clear();
-        let paint = place.as_ref().map(|place| self.paint(place, cx));
+        let in_cell = cell.is_some();
+        let paint = cell.or_else(|| Some(self.paint(place.as_ref()?, cx)));
         let key = Rc::as_ptr(state) as usize;
-        let style = state.style(&model, hide_line_numbers, cx);
+        let mut style = state.style(&model, hide_line_numbers, cx);
+        if in_cell {
+            style.current = None;
+            // Cells hardly ever end with a line break.
+            style.notes = model.ends_differ();
+        }
         let mut area = div()
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h_0()
             .min_w_0()
             .overflow_hidden()
-            .bg(rgb(colors.editor))
-            .children(self.history_bar(colors, key, cx))
-            .children(self.conflict_bar(colors, key, cx))
-            .child(self.header(&model, style, key, place.is_some(), cx));
+            .bg(rgb(colors.editor));
+        area = if in_cell {
+            area.flex_shrink_0().min_h(px(LINE))
+        } else {
+            area.flex_1()
+                .min_h_0()
+                .children(self.history_bar(colors, key, cx))
+                .children(self.conflict_bar(colors, key, cx))
+                .child(self.header(&model, style, key, place.is_some(), cx))
+        };
         let actionable = self.partial.is_some() && model.actionable();
         if actionable {
             area = area.child(self.partial_bar(colors, key, cx));
@@ -465,9 +483,12 @@ impl DiffEditor {
             .relative()
             .flex()
             .flex_col()
-            .flex_1()
             .min_h_0()
             .min_w_0()
+            .map(|body| match in_cell {
+                true => body.h(cell::height(count)),
+                false => body.flex_1(),
+            })
             .when(place.is_some(), |body| {
                 // A click chooses the side, like the focus of an editor.
                 body.on_any_mouse_down(cx.listener(move |app, event, w, cx| {
