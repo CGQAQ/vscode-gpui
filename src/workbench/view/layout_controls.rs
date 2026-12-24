@@ -86,6 +86,43 @@ impl Workbench {
             })
     }
 
+    /// Accounts and the gear, which have no other place while the icons are in
+    /// the side bars.
+    pub(super) fn account_buttons(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl Iterator<Item = Stateful<Div>> + use<> {
+        let colors = theme::palette(cx);
+        let button = |id: &'static str, glyph, hint: String, cx: &mut Context<Self>| {
+            tool_button(id, hint, cx)
+                .relative()
+                .child(self.place_of(id))
+                .child(icon(glyph, 16., colors.text))
+                .on_click(cx.listener(move |app, _, w, cx| app.account_command(id, w, cx)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.hide_menu(id, w, cx);
+                    }),
+                )
+        };
+        let people = self.accounts_shown().then(|| {
+            let glyph = (self.product_icons).get("accounts-view-bar-icon", icons::account());
+            let badge = (self.account_badge()).map(|count| {
+                (count_badge(count, colors).absolute())
+                    .right(px(-5.))
+                    .bottom(px(-4.))
+            });
+            button(accounts::ACCOUNTS, glyph, self.accounts_hint().into(), cx)
+                .mr(px(8.))
+                .children(badge)
+        });
+        let gear = (self.product_icons).get("settings-gear", icons::SETTINGS_GEAR);
+        let gear = button(accounts::MANAGE, gear, self.manage_hint(), cx).mr(px(9.));
+        people.into_iter().chain([gear])
+    }
+
     fn layout_menu(&self, w: &mut Window, cx: &mut Context<Self>) {
         let shown = [
             ("Primary Side Bar", "sidebar", self.sidebar_visible),

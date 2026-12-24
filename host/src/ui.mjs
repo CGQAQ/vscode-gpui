@@ -165,7 +165,7 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
     return (await request({ type: 'openExternal', url, clicked })).ok;
   }
   return {
-    panels, openExternal, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
+    panels, openExternal, choose: quick.choose, modalMessage: native.modalMessage, writeClipboard: native.writeClipboard,
     copyShare: native.copyShare, saveAsPrompt: native.saveAsPrompt, readForPaste: native.readForPaste,
     events: { ...quick.events, ...panels.events, ...native.events, ...output.events, statusClick: status.click, windowState },
     showView: panels.showView,

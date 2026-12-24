@@ -248,7 +248,7 @@ The activity bar can also go into the side bars. Right-click it and choose **Act
 | `bottom` | In a row at the bottom of each side bar. |
 | `hidden` | Nowhere. **Focus Activity Bar** brings them back to their last place. |
 
-With `top` and `bottom`, the button for Settings moves to the title bar. So does the menu button if `window.menuBarVisibility` is `compact`.
+With `top` and `bottom`, the [Accounts](accounts.md) button and the gear move to the title bar. So does the menu button if `window.menuBarVisibility` is `compact`. With `hidden`, the title bar has no button for accounts or settings. Use the Command Palette for them.
 
 | Setting | What it does |
 | --- | --- |

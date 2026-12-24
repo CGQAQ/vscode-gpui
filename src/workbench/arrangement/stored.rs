@@ -16,6 +16,9 @@ pub struct Stored {
     /// Where the activity bar was before it was hidden.
     #[serde(skip_serializing_if = "Option::is_none")]
     activity_bar: Option<String>,
+    /// Whether the Accounts button is there. It is, unless somebody hid it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    accounts: Option<bool>,
 }
 
 impl Stored {
@@ -28,6 +31,14 @@ impl Stored {
 
     pub fn set_activity_bar(&mut self, place: &str) {
         self.activity_bar = Some(place.to_owned());
+    }
+
+    pub fn accounts(&self) -> bool {
+        self.accounts != Some(false)
+    }
+
+    pub fn set_accounts(&mut self, shown: bool) {
+        self.accounts = (!shown).then_some(false);
     }
 }
 
@@ -75,6 +86,18 @@ mod tests {
         let state = read(dir).unwrap();
         assert_eq!(state.alignment, Alignment::Justify);
         assert_eq!(state.activity_bar(), "top");
+        assert!(state.accounts());
+        assert!(
+            !change(dir, |state| state.set_accounts(false))
+                .unwrap()
+                .accounts()
+        );
+        assert!(!read(dir).unwrap().accounts());
+        assert!(
+            change(dir, |state| state.set_accounts(true))
+                .unwrap()
+                .accounts()
+        );
         // A newer version may store more, or places that this one lacks.
         fs::write(dir.join(FILE), r#"{"activityBar":"middle","other":1}"#).unwrap();
         assert_eq!(read(dir).unwrap().activity_bar(), "default");

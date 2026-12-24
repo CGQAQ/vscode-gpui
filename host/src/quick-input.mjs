@@ -97,5 +97,5 @@ export function createQuickInput({ request, ext, send }) {
       return ext.ExtHostQuickOpen.$onItemSelected(handle);
     }
   }
-  return { service, events: { validateInput, focusPick, quickInput: live.onEvent } };
+  return { service, choose: live.choose, events: { validateInput, focusPick, quickInput: live.onEvent } };
 }

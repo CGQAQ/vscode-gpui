@@ -336,7 +336,7 @@ This flow runs in the shared extension host. Use it only with trusted extensions
 
 ## Extension accounts
 
-When an installed extension declares an authentication provider, **Accounts: Sign Out...** lists the available providers and accounts. Review the selected account, number of sessions and extensions granted access in this window. Confirming asks the provider to end the listed sessions. Removing several sessions can partially succeed if the provider fails during sign-out.
+The **Accounts** button above the gear lists accounts of services that extensions bring. Its menu shows which extensions wait for an account, decides which ones may use it, and signs out. See [Accounts of extensions](docs/accounts.md).
 
 ## Compare text embeddings
 

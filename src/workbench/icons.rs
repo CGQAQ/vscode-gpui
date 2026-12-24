@@ -140,6 +140,10 @@ pub fn drawn(ch: char) -> &'static [u8] {
     let glyph = || &*Box::leak(codicon(ch).unwrap_or_default().into_boxed_slice());
     (drawn.get_or_insert_default().entry(ch)).or_insert_with(glyph)
 }
+/// Somebody who is signed in.
+pub fn account() -> &'static [u8] {
+    drawn('\u{eb99}')
+}
 pub fn lightbulb() -> &'static [u8] {
     static LIGHTBULB: std::sync::LazyLock<Vec<u8>> =
         std::sync::LazyLock::new(|| codicon('\u{ea61}').unwrap());

@@ -1,4 +1,5 @@
 pub(crate) mod accessible_view;
+mod accounts;
 mod activity;
 mod arrangement;
 mod auto_indent;
@@ -2028,6 +2029,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("extensions", "View: Show Extensions", "cmd-shift-x"),
+    (accounts::ACCOUNTS, "Accounts", ""),
+    (accounts::MANAGE, "Manage", ""),
     (
         "sidebar",
         "View: Toggle Primary Side Bar Visibility",
@@ -5685,6 +5688,7 @@ pub struct Workbench {
     sidebar_width: f32,
     centered: centered::Mode,
     zen: zen::State,
+    accounts: accounts::State,
     expanded: bool,
     bottom: Bottom,
     bottom_visible: bool,
@@ -5951,6 +5955,7 @@ impl Workbench {
             sidebar_width: 252.,
             centered: Default::default(),
             zen: Default::default(),
+            accounts: Default::default(),
             expanded: true,
             bottom: Bottom::Terminal,
             bottom_visible: false,
@@ -6361,6 +6366,7 @@ impl Workbench {
             id if settings::commands::handles(id) => {
                 self.settings_command(id, &Value::Null, window, cx)
             }
+            id if accounts::handles(id) => self.account_command(id, window, cx),
             id if profiles::handles(id) => self.profiles_command(id, window, cx),
             PROFILE_IMPORT | PROFILE_EXPORT => {
                 if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {

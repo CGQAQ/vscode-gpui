@@ -83,10 +83,9 @@ test('secret store APIs use the native bridge and report changes, including fail
   await h.stop();
 });
 
-async function accounts(t) {
-  const p = project(t);
+async function accounts(t, p = project(t)) {
   const commands = (prefix, names) => names.split(' ').map(name => ({ command: prefix + '.' + name, title: name }));
-  const provider = fixture(p.dir, 'provider', {
+  const provider = () => fixture(p.dir, 'provider', {
     authentication: [{ id: 'test', label: 'Local' }],
     commands: commands('provider', 'status expire restore dispose register fail widen'),
   }, `
@@ -136,7 +135,7 @@ async function accounts(t) {
     });
   `);
   const client = name => fixture(p.dir, name, {
-    commands: commands(name, 'ask silent force signOut events'),
+    commands: commands(name, 'ask silent force signOut events wait'),
   }, `
     const events = [];
     v.authentication.onDidChangeSessions(event => events.push(event.provider.id));
@@ -150,23 +149,58 @@ async function accounts(t) {
     command('silent', () => read({ silent: true }));
     command('force', () => read({ forceNewSession: true }));
     command('events', () => events);
+    command('wait', () => read());
     command('signOut', async () => {
       await v.commands.executeCommand('_signOutOfAccount', { providerId: 'test', accountLabel: 'Alice' });
       return 'done';
     });
   `);
-  const h = await launch(t, p, provider, client('first'), client('second'));
+  const extensions = p.extensions ??= [provider(), client('first'), client('second')];
+  const h = await launch(t, p, ...extensions);
   const read = async id => { h.command(id); return h.message(); };
-  async function grant(name) {
+  // Allow the sign-in, and choose the account in the list.
+  async function choose(name) {
     h.command(name + '.ask');
     const consent = await h.next('consent');
     assert.equal(consent.extension, 'local.' + name);
-    assert.equal(consent.account, 'Alice');
+    assert.equal(consent.name, name);
+    assert.equal(consent.account, undefined);
     assert.doesNotMatch(JSON.stringify(consent), /private-token/);
     h.result(consent, undefined);
+    const pick = await h.next('pick');
+    assert.deepEqual(pick.items.map(item => item.label), ['Alice', 'Bob', 'Sign in to another account']);
+    assert.doesNotMatch(JSON.stringify(pick), /private-token/);
+    return pick;
+  }
+  async function grant(name) {
+    h.result(await choose(name), 0);
     assert.equal(await h.message(), 'Alice');
   }
-  return { h, read, grant };
+  // What the Accounts button shows once it matches.
+  async function shown(matches) {
+    for (;;) {
+      const state = await h.next('accounts');
+      assert.doesNotMatch(JSON.stringify(state), /private-token/);
+      if (matches(state)) return state;
+    }
+  }
+  // A list of the workbench, answered with the names or a button.
+  async function list(answer) {
+    let shown;
+    do shown = await h.next('pick'); while (!shown.options.live?.opening);
+    const { session, revision } = shown.options.live;
+    const event = (action, more) => h.send({ type: 'quickInput', session, revision, action, ...more });
+    const handle = label => shown.items.find(item => item.label === label).handle;
+    if (Array.isArray(answer)) {
+      event('selection', { value: answer.map(handle) });
+      event('accept');
+    } else if (answer?.item) {
+      const at = handle(answer.item);
+      event('button', { item: at, handle: shown.items.find(item => item.handle === at).buttons.findIndex(b => b.tooltip.startsWith(answer.button)) });
+    } else event(answer === 'back' ? 'button' : 'hide', { handle: -1 });
+    return { title: shown.title, items: shown.items.map(({ label, description, picked }) => ({ label, description, picked })) };
+  }
+  return { h, read, grant, choose, shown, list };
 }
 
 const signOut = 'codeGPUI.accounts.signOut';
@@ -185,7 +219,7 @@ test('generic providers require independent consent and sign-out removes only ap
   const cancel = await h.next('modalMessage');
   assert.match(cancel.text, /Alice/);
   assert.match(cancel.detail, /Sessions: 2/);
-  assert.match(cancel.detail, /local.first, local.second/);
+  assert.match(cancel.detail, /Used by: first, second/);
   assert.doesNotMatch(JSON.stringify([pick, cancel]), /private-token/);
   h.result(cancel, undefined, false);
   assert.deepEqual((await read('provider.status')).removed, []);
@@ -197,8 +231,9 @@ test('generic providers require independent consent and sign-out removes only ap
   assert.match((await h.next('message')).text, /Signed out of Alice/);
   assert.equal(await h.message(), 'done');
   assert.deepEqual(await read('provider.status'), { removed: ['one', 'two'], active: ['three'] });
-  assert.deepEqual(await read('first.events'), ['test', 'test']);
-  assert.deepEqual(await read('second.events'), ['test', 'test']);
+  // Once for the choice of the account, and once for each session.
+  assert.deepEqual(await read('first.events'), ['test', 'test', 'test']);
+  assert.deepEqual(await read('second.events'), ['test', 'test', 'test']);
   h.command('provider.restore');
   assert.equal(await read('first.silent'), null);
   assert.equal(await read('second.silent'), null);
@@ -206,7 +241,7 @@ test('generic providers require independent consent and sign-out removes only ap
   await h.stop();
 });
 
-test('removed sessions and disposed providers invalidate grants and late consent replies', async t => {
+test('removed sessions and disposed providers end open questions, and the choice for an account stays', async t => {
   const { h, read, grant } = await accounts(t);
   await grant('first');
   h.command('second.ask');
@@ -214,10 +249,10 @@ test('removed sessions and disposed providers invalidate grants and late consent
   h.command('provider.expire');
   assert.equal(await h.message(), 'blocked');
   h.result(stale);
-  h.command('provider.restore');
   assert.equal(await read('first.silent'), null);
+  h.command('provider.restore');
+  assert.equal(await read('first.silent'), 'Alice');
   assert.equal(await read('second.silent'), null);
-  await grant('first');
   h.command('second.ask');
   const old = await h.next('consent');
   h.command('provider.dispose');
@@ -225,7 +260,7 @@ test('removed sessions and disposed providers invalidate grants and late consent
   assert.equal(await read('second.silent'), 'blocked');
   h.command('provider.register');
   h.result(old);
-  assert.equal(await read('first.silent'), null);
+  assert.equal(await read('first.silent'), 'Alice');
   assert.equal(await read('second.silent'), null);
   await grant('second');
   await h.stop();
@@ -240,31 +275,26 @@ test('unregister cancels account picks and sign-out cannot act on replacement pr
   assert.equal((await h.next('dismissPick')).requestId, pick.requestId);
   h.command('provider.register');
   h.result(pick, 0);
-  await grant('first');
   h.command('first.signOut');
   const prompt = await h.next('modalMessage');
   h.command('provider.dispose');
   assert.equal(await h.message(), 'done');
   h.command('provider.register');
   h.result(prompt, prompt.buttons[0].handle);
-  assert.equal(await read('first.silent'), null);
+  assert.equal(await read('first.silent'), 'Alice');
   assert.deepEqual((await read('provider.status')).removed, []);
   assert(!h.pendingTypes().includes('modalMessage'));
   await h.stop();
 });
 
-test('a newly created session with extra scopes needs fresh consent before sharing', async t => {
+test('a new session needs an answer, and the extension keeps its account', async t => {
   const { h, read } = await accounts(t);
   for (const allowed of [false, true]) {
     h.command('first.force');
     const request = await h.next('consent');
     assert.deepEqual(request.scopes, ['email']);
-    h.result(request);
-    const more = await h.next('consent');
-    assert.equal(more.account, 'Created');
-    assert.deepEqual(more.scopes, ['email', 'admin']);
-    assert.doesNotMatch(JSON.stringify(more), /private-token/);
-    h.result(more, undefined, allowed);
+    assert.equal(request.again, true);
+    h.result(request, undefined, allowed);
     assert.equal(await h.message(), allowed ? 'Created' : 'blocked');
     assert.equal(await read('first.silent'), allowed ? 'Created' : null);
     assert.equal(await read('second.silent'), null);
@@ -272,13 +302,12 @@ test('a newly created session with extra scopes needs fresh consent before shari
   await h.stop();
 });
 
-test('consent and sign-out recheck the selected session even if the provider omitted its event', async t => {
-  const { h, read } = await accounts(t);
-  h.command('first.ask');
-  const consent = await h.next('consent');
+test('a choice and a sign-out recheck the session even if the provider omitted its event', async t => {
+  const { h, read, choose } = await accounts(t);
+  const pick = await choose('first');
   h.command('provider.widen');
   await read('provider.status');
-  h.result(consent);
+  h.result(pick, 0);
   assert.equal(await h.message(), 'blocked');
   assert.equal(await read('first.silent'), null);
   h.command('first.signOut');
@@ -289,6 +318,80 @@ test('consent and sign-out recheck the selected session even if the provider omi
   assert.equal((await h.next('message')).level, 'warn');
   assert.equal(await h.message(), 'done');
   assert.deepEqual((await read('provider.status')).removed, []);
+  await h.stop();
+});
+
+test('a request without a question waits in the Accounts menu until somebody answers it', async t => {
+  const { h, read, shown } = await accounts(t);
+  assert.equal(await read('first.wait'), null);
+  assert.equal(await read('first.wait'), null);
+  assert.equal(await read('second.wait'), null);
+  const state = await shown(state => state.requests.length === 2 && state.providers[0].accounts.length);
+  assert.deepEqual(state.providers, [{ id: 'test', label: 'Local', accounts: ['Alice', 'Bob'] }]);
+  assert.deepEqual(state.requests.map(({ title, access }) => ({ title, access })), [
+    { title: 'Grant access to Local for first... (1)', access: true },
+    { title: 'Grant access to Local for second... (1)', access: true },
+  ]);
+  // Leaving the list keeps the request.
+  h.send({ type: 'accountAction', action: 'request', id: state.requests[0].id });
+  h.result(await h.next('pick'), undefined, false);
+  h.send({ type: 'accountAction', action: 'request', id: state.requests[0].id });
+  const pick = await h.next('pick');
+  assert.equal(pick.title, "The extension 'first' wants to access a Local account");
+  h.result(pick, 0);
+  assert.deepEqual((await shown(state => state.requests.length === 1)).requests[0].id, state.requests[1].id);
+  assert.equal(await read('first.wait'), 'Alice');
+  // Without a session there is nothing to allow yet.
+  h.command('provider.expire');
+  await shown(state => !state.requests.length);
+  assert.equal(await read('second.wait'), null);
+  const [request] = (await shown(state => state.requests.length)).requests;
+  assert.equal(request.title, 'Sign in with Local to use second (1)');
+  h.send({ type: 'accountAction', action: 'request', id: request.id });
+  await shown(state => !state.requests.length && state.providers[0].accounts.includes('Created'));
+  assert.equal(await read('second.wait'), 'Created');
+  await h.stop();
+});
+
+test('people see and change which extensions use an account, also after a restart', async t => {
+  const p = project(t);
+  let { h, read, grant, list, shown } = await accounts(t, p);
+  await grant('first');
+  await grant('second');
+  assert.deepEqual((await shown(state => state.clients.length === 2)).clients, ['local.first', 'local.second']);
+  await h.stop();
+  ({ h, read, grant, list } = await accounts(t, p));
+  assert.equal(await read('first.silent'), 'Alice');
+  const used = /^Last used this account /;
+  h.command('workbench.action.manageAccounts');
+  assert.deepEqual((await list(['Alice'])).items, [
+    { label: 'Alice', description: 'Local', picked: undefined }, { label: 'Bob', description: 'Local', picked: undefined },
+  ]);
+  assert.equal((await list('back')).title, "Manage 'Alice'");
+  await list(['Alice']);
+  await list(['Manage Trusted Extensions']);
+  const trusted = await list(['second']);
+  assert.equal(trusted.title, 'Manage Trusted Extensions');
+  assert.deepEqual(trusted.items.map(item => [item.label, item.picked]), [['second', true], ['first', true]]);
+  for (const item of trusted.items) assert.match(item.description, used);
+  assert.equal(await read('first.silent'), null);
+  assert.equal(await read('second.silent'), 'Alice');
+  // The gear of a row leads to the account that the extension prefers.
+  h.send({ type: 'accountAction', action: 'trust', provider: 'test', account: 'Alice' });
+  await list({ item: 'second', button: 'Manage account' });
+  const accountsOf = await list(['Bob']);
+  assert.equal(accountsOf.title, "'second' Account Preferences For This Workspace");
+  assert.deepEqual(accountsOf.items.map(item => [item.label, item.description]),
+    [['Alice', 'Current account'], ['Bob', undefined], ['Use a new account...', undefined]]);
+  // Bob has no session for these scopes, and Alice is still allowed.
+  assert.equal(await read('second.silent'), 'Alice');
+  h.command('_manageAccountPreferencesForExtension');
+  assert.deepEqual((await list(['second'])).items.map(item => item.label), ['first', 'second']);
+  assert.deepEqual((await list()).items[1], { label: 'Bob', description: 'Current account', picked: undefined });
+  h.command('workbench.action.removeDynamicAuthenticationProviders');
+  const none = await h.next('modalMessage');
+  assert.equal(none.text, 'No dynamic authentication providers');
+  h.result(none);
   await h.stop();
 });
 

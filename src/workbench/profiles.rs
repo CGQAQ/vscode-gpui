@@ -454,6 +454,24 @@ impl Workbench {
         stored.chain(live.map(Held::from)).collect()
     }
 
+    /// IDs and names, with a mark at the profile of this window.
+    pub(super) fn profile_names(&self, cx: &App) -> Vec<(String, String, bool)> {
+        let current = self.profiles.id();
+        let row = |held: Held| {
+            let Profile { id, name, .. } = held.profile;
+            let on = id == current;
+            (id, name, on)
+        };
+        self.all_profiles(cx).into_iter().map(row).collect()
+    }
+
+    pub(super) fn enter_profile(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        let mut all = self.all_profiles(cx).into_iter();
+        if let Some(held) = all.find(|held| held.profile.id == id) {
+            self.switch_profile(held, w, cx);
+        }
+    }
+
     /// Create a profile. `sources` are the profiles that it copies from.
     fn create_profile(
         &mut self,

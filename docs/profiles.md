@@ -27,7 +27,7 @@ Click **Create**. The window keeps its profile until you check **Use this profil
 | Developer: Reset Workspace Profiles Associations | Forget which folder has which profile |
 | Developer: Cleanup Profiles | Delete files that are left from profiles that no longer exist |
 
-A switch starts the extensions of the window again. The icon of the profile replaces the gear at the bottom of the activity bar. A profile without an icon adds its first two letters to the gear.
+A switch starts the extensions of the window again. The icon of the profile replaces the gear at the bottom of the activity bar. A profile without an icon adds its first two letters to the gear. With several profiles, the menu of the gear lists them, and a click on one switches to it.
 
 A folder keeps the profile that it was last open with, and gets it back when you open it again. A new window without a folder has the profile of the window you used last. To use the same one each time, check **Use this profile as the default for new windows**, or set `window.newWindowProfile` to its name.
 

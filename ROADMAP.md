@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.475.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.476.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,7 +36,7 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1222/1587 (77.0%) | 365 |
+| Commands | 1227/1587 (77.3%) | 360 |
 | Settings | 690/905 (76.2%) | 215 |
 <!-- parity:end -->
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.476** · [An Accounts button](docs/accounts.md) for the accounts of extensions, and who may use them.
 - [x] **0.475** · [Named layouts](docs/window.md) of the window, and more pages in the Help menu.
 - [x] **0.474** · [Trust in publishers](docs/extensions.md), links to extensions, and those that need each other.
 - [x] **0.473** · [Git asks in the window](docs/git.md) for names and passwords, and opens commit messages in an editor.

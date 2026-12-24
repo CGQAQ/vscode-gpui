@@ -372,6 +372,17 @@ impl Workbench {
         if self.extension_link(id).is_some() {
             menu = menu.menu("Copy Link", action(Step::Copy(COPY_LINK)));
         }
+        if self
+            .accounts
+            .now
+            .clients
+            .iter()
+            .any(|client| client.eq_ignore_ascii_case(id))
+        {
+            let step = accounts::Step::Preferences(Some(id.to_owned()));
+            let act = Box::new(accounts::AccountAction(step));
+            menu = menu.separator().menu("Account Preferences", act);
+        }
         let advice = self.recommend_actions(id);
         if !advice.is_empty() {
             menu = menu.separator();

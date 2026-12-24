@@ -620,6 +620,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = colors_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_ACCOUNTS_PROBE").is_some() {
+        let launch = accounts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_MENU_KEY_PROBE").is_some() {
         let launch = menu_key_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1710,6 +1714,8 @@ macro_rules! wait_until {
 
 #[path = "smoke/accessible_view.rs"]
 mod accessible_view_probe;
+#[path = "smoke/accounts.rs"]
+mod accounts_probe;
 #[path = "smoke/arrange.rs"]
 mod arrange_probe;
 #[path = "smoke/auto_indent.rs"]
@@ -2432,6 +2438,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_FIND_PROBE").is_some() {
         extension_find_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_ACCOUNTS_PROBE").is_some() {
+        accounts_probe::exercise(handle, &view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_MENU_KEY_PROBE").is_some() {

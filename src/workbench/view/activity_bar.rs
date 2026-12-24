@@ -439,11 +439,25 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let places = ActivityBar::MENU.map(|(label, id, _)| (label, id));
         let menu = place.map_or_else(NativeMenu::new, |id| self.place_menu(id));
-        let menu = self.bar_list(side, menu);
-        let mut menu = menu.submenu("Activity Bar Position", self.checked_menu(places));
+        self.bar_menu_after(menu, side, place.unwrap_or("bar"), w, cx);
+    }
+
+    pub(in crate::workbench) fn bar_menu_after(
+        &self,
+        menu: NativeMenu,
+        side: Side,
+        about: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let places = ActivityBar::MENU.map(|(label, id, _)| (label, id));
+        let mut menu = self.bar_list(side, menu);
         let primary = side == Side::Primary;
+        if primary && self.activity_bar() == ActivityBar::Side {
+            menu = self.accounts_toggle(menu).separator();
+        }
+        menu = menu.submenu("Activity Bar Position", self.checked_menu(places));
         if primary && self.activity_bar() == ActivityBar::Side {
             let sizes = [("Default", ICONS_DEFAULT), ("Compact", ICONS_COMPACT)];
             menu = menu.submenu("Activity Bar Size", self.checked_menu(sizes));
@@ -471,7 +485,7 @@ impl Workbench {
         if self.side_open(side) {
             menu = menu.menu(format!("Hide {name} Side Bar"), Box::new(hide));
         }
-        self.open_menu(place.unwrap_or("bar"), menu, w, cx);
+        self.open_menu(about, menu, w, cx);
     }
 
     pub(super) fn activities(&mut self, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -512,38 +526,58 @@ impl Workbench {
             }
             None => (gear, None),
         };
-        let hint = match profile {
-            Some((name, _)) => format!("Settings ({name} Profile)"),
-            None => "Settings".into(),
+        let button = |glyph, id| {
+            row()
+                .h(px(if small { 28. } else { 48. }))
+                .flex_shrink_0()
+                .justify_center()
+                .relative()
+                .text_color(rgb(colors.activity_dim))
+                .child(self.place_of(id))
+                .child(icon(
+                    glyph,
+                    if small { 16. } else { 24. },
+                    colors.activity_dim,
+                ))
         };
-        let settings = row()
-            .h(px(if small { 28. } else { 48. }))
-            .justify_center()
-            .relative()
-            .text_color(rgb(colors.activity_dim))
-            .child(icon(
-                gear,
-                if small { 16. } else { 24. },
-                colors.activity_dim,
-            ))
-            .children(badge.map(|letters| {
-                div()
-                    .absolute()
-                    .right(px(5.))
-                    .bottom(px(8.))
-                    .px(px(3.))
-                    .rounded(px(3.))
-                    .text_size(px(9.))
-                    .line_height(px(13.))
-                    .bg(rgb(colors.badge))
-                    .text_color(rgb(colors.badge_text))
-                    .child(letters)
-            }));
-        let press = run(|app, w, cx| app.command(&Cmd("settings"), w, cx));
-        let settings = items
-            .add("manage", settings, press, cx)
-            .hover(|s| s.text_color(rgb(colors.activity_text)))
-            .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx));
+        let add = |id: &'static str, item, hint: String, cx: &mut Context<Self>| {
+            let press = run(move |app, w, cx| app.account_command(id, w, cx));
+            (items.add(id, item, press, cx))
+                .hover(|s| s.text_color(rgb(colors.activity_text)))
+                .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |app, _, w, cx| {
+                        cx.stop_propagation();
+                        app.hide_menu(id, w, cx);
+                    }),
+                )
+        };
+        let people = self.accounts_shown().then(|| {
+            let glyph = (self.product_icons).get("accounts-view-bar-icon", icons::account());
+            let (right, bottom) = if small { (1., 1.) } else { (5., 6.) };
+            let badge = self.account_badge().map(|count| {
+                (count_badge(count, colors).absolute())
+                    .right(px(right))
+                    .bottom(px(bottom))
+            });
+            let item = button(glyph, accounts::ACCOUNTS).children(badge);
+            add(accounts::ACCOUNTS, item, self.accounts_hint().into(), cx)
+        });
+        let manage = button(gear, accounts::MANAGE).children(badge.map(|letters| {
+            div()
+                .absolute()
+                .right(px(5.))
+                .bottom(px(8.))
+                .px(px(3.))
+                .rounded(px(3.))
+                .text_size(px(9.))
+                .line_height(px(13.))
+                .bg(rgb(colors.badge))
+                .text_color(rgb(colors.badge_text))
+                .child(letters)
+        }));
+        let manage = add(accounts::MANAGE, manage, self.manage_hint(), cx);
         // Icons of extensions may need more room than there is.
         let views = col()
             .id("activity-views")
@@ -553,7 +587,7 @@ impl Workbench {
             .track_scroll(&self.parts.activity.scroll)
             .children(views.into_iter().map(|view| view.flex_shrink_0()))
             .children(self.bar_rest(Side::Primary, cx));
-        rail.child(views).child(settings).children(items.finish())
+        (rail.child(views).children(people).child(manage)).children(items.finish())
     }
 }
 

@@ -40,13 +40,17 @@ export function valueSelection(range) {
 export function liveInputs({ ext, send }) {
   const sessions = new Map();
   let next = 0;
+  let asked = 0;
   let visible;
+  // Lists of the workbench itself, with what takes the place of an extension.
+  const own = new Map();
+  const owner = id => own.get(id) ?? ext.ExtHostQuickOpen;
 
   function hide(state, notify = true) {
     if (!state || state !== visible) return;
     visible = undefined;
     send({ type: 'closeQuickInput', session: state.session });
-    if (notify) ext.ExtHostQuickOpen.$onDidHide(state.id);
+    if (notify) owner(state.id).$onDidHide(state.id);
   }
 
   function update(params) {
@@ -94,7 +98,7 @@ export function liveInputs({ ext, send }) {
         validation: state.validationMessage ? { message: state.validationMessage, severity: state.severity ?? 3 } : undefined,
       },
     });
-    if (valueChanged) ext.ExtHostQuickOpen.$onDidChangeValue(id, state.value);
+    if (valueChanged) owner(id).$onDidChangeValue(id, state.value);
   }
 
   function onEvent({ session, revision, action, value, handle, item }) {
@@ -106,7 +110,7 @@ export function liveInputs({ ext, send }) {
     if (action === 'value') {
       if (typeof value === 'string' && value !== state.value) {
         state.value = value;
-        return ext.ExtHostQuickOpen.$onDidChangeValue(id, value);
+        return owner(id).$onDidChangeValue(id, value);
       }
       return;
     }
@@ -120,8 +124,8 @@ export function liveInputs({ ext, send }) {
         checked = button.toggle.checked = !button.toggle.checked;
         update({ id });
       }
-      if (item === undefined) return ext.ExtHostQuickOpen.$onDidTriggerButton(id, handle, checked);
-      return ext.ExtHostQuickOpen.$onDidTriggerItemButton(id, item, handle, checked);
+      if (item === undefined) return owner(id).$onDidTriggerButton(id, handle, checked);
+      return owner(id).$onDidTriggerItemButton(id, item, handle, checked);
     }
     if (action === 'active' || action === 'selection') {
       if (!Array.isArray(value) || !value.every(h => state.handles.has(h))) return;
@@ -129,17 +133,48 @@ export function liveInputs({ ext, send }) {
       const old = state[key];
       if (value.length === old.length && value.every((h, i) => old[i] === h)) return;
       state[key] = value;
-      if (action === 'active') return ext.ExtHostQuickOpen.$onDidChangeActive(id, value);
-      return ext.ExtHostQuickOpen.$onDidChangeSelection(id, value);
+      if (action === 'active') return owner(id).$onDidChangeActive(id, value);
+      return owner(id).$onDidChangeSelection(id, value);
     }
     if (action === 'accept') {
       if (state.validationMessage && state.severity === 3) return;
       if (state.type === 'quickPick' && !state.canSelectMany && !state.selectedItems.length) return;
-      return ext.ExtHostQuickOpen.$onDidAccept(id);
+      return owner(id).$onDidAccept(id);
     }
   }
 
+  // Show one list and end it with the first answer: what somebody chose, the
+  // button of a row, or a step back. Nothing if they left it.
+  function choose({ items, many, back, ...options }) {
+    const id = 'own-' + ++asked;
+    const icon = ({ tooltip, icon }, handle) => ({ handle, tooltip, iconPathDto: { id: icon } });
+    return new Promise(resolve => {
+      function finish(answer) {
+        if (!own.delete(id)) return;
+        hide(sessions.get(id), false);
+        sessions.delete(id);
+        resolve(answer);
+      }
+      const quiet = () => {};
+      own.set(id, {
+        $onDidHide: () => finish(),
+        $onDidAccept: () => finish({ chosen: sessions.get(id).selectedItems.map(handle => items[handle]) }),
+        $onDidTriggerButton: () => finish({ back: true }),
+        $onDidTriggerItemButton: (_, item, button) => finish({ item: items[item], button: items[item].buttons[button] }),
+        $onDidChangeValue: quiet, $onDidChangeActive: quiet, $onDidChangeSelection: quiet,
+      });
+      update({
+        ...options, id, type: 'quickPick', visible: true, canSelectMany: many, sortByLabel: false,
+        buttons: back ? [{ handle: -1 }] : [],
+        items: items.map(({ separator, label, description, detail, buttons }, handle) => separator ? { type: 'separator', label }
+          : { handle, label, description, detail, buttons: buttons?.map(icon) }),
+        selectedItems: items.flatMap((item, handle) => item.picked ? [handle] : []),
+      });
+    });
+  }
+
   return {
+    choose,
     service: {
       $createOrUpdate: update,
       $dispose(id) {

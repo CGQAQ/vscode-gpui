@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.476.0
+
+The activity bar has an **Accounts** button above the gear. Its menu lists the accounts of the sign-in providers that extensions bring. If the activity bar is at the top or bottom, the button is in the title bar.
+
+An extension that needs an account without asking for it now waits in that menu, and a badge on the button counts such requests.
+
+**Manage Trusted Extensions** lists the extensions that may use an account and when they last did. Take the access away or give it back there. The answer to an extension stays after a restart.
+
+**Manage Extension Account Preferences** chooses which account an extension uses in a folder.
+
+An extension asks for access to an account with the question of VS Code, and then which account to use if there are several.
+
+The gear opens a menu with the Command Palette, profiles, Settings, Extensions, shortcuts, snippets, tasks and themes, as in VS Code.
+
+Right-click the activity bar to hide the Accounts button.
+
 ## 0.475.0
 
 **Named layouts**: arrange the window in one way to write and in another way to debug, and switch between both with **View: Switch Layout…**. Set `workbench.namedLayouts.enabled` to `true` first. A layout has the side bars, the panel, their sizes and views, and the grid of the editor groups. Your editors stay open.

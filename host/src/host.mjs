@@ -34,6 +34,7 @@ import { createEmbeddings, compareEmbeddings } from './embeddings.mjs';
 import { createRelated, searchRelated } from './related.mjs';
 import { createLanguageModels } from './language-models.mjs';
 import { createAccounts } from './accounts.mjs';
+import { createAccountStore } from './account-store.mjs';
 import { movementCommands, moveCursor } from './cursor-move.mjs';
 import { foldingCommands } from './folding.mjs';
 import { hierarchyCommands } from './hierarchies.mjs';
@@ -208,7 +209,8 @@ const notebooks = createNotebooks({
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args),
 });
 
-const accounts = createAccounts({ ext, activate, request, ui, send, extensions: init.extensions.allExtensions });
+const accounts = createAccounts({ ext, activate, request, ui, send, execute, extensions: init.extensions.allExtensions,
+  store: createAccountStore(join(dataDir, 'state', 'global', 'accounts.json'), join(dataDir, 'state', init.workspace.id, 'accounts.json')) });
 builtinCommands.push(...accounts.contributions);
 const profiles = createProfiles({ ext, activate, extensions: init.extensions.allExtensions, ui, request, send, settings, profileStorage });
 builtinCommands.push(...profiles.contributions);
@@ -486,7 +488,7 @@ async function execute(id, args = [], current) {
   if (id === searchRelated && related.contributions.length) return related.search();
   if (notebooks.commands.has(id)) return notebooks.commands.get(id)(args[0]);
   if (reviews.commands.has(id)) return reviews.commands.get(id)(args[0]);
-  if (accounts.commands.has(id)) return accounts.commands.get(id)(args[0]);
+  if (accounts.commands.has(id)) return accounts.commands.get(id)(...args);
   if (outputCommands.has(id)) return send({ type: 'outputChannel', op: outputCommands.get(id) });
   if (id === 'workbench.action.editor.nextChange' || id === 'workbench.action.editor.previousChange') {
     return send({ type: 'navigateScmChange', previous: id.endsWith('.previousChange') });
@@ -885,6 +887,7 @@ const events = {
   },
   languageStatusAction: languageStatus.click,
   gitUpdated() { gitExtension.refresh(); },
+  accountAction(event) { dispatch(accounts.act(event)); },
   timeline: timeline.handle,
   reviewComment(event) { dispatch(reviews.handle(event)); },
   multiDiffText: multiDiff.events.multiDiffText,

@@ -109,7 +109,7 @@ impl Workbench {
     /// Open a menu at the pointer, or below what has the keyboard.
     pub(in crate::workbench) fn open_menu(
         &self,
-        _about: &str,
+        about: &str,
         menu: NativeMenu,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -118,6 +118,17 @@ impl Workbench {
             true => self.parts.links.corner.get(),
             false => w.mouse_position(),
         };
+        self.open_menu_at(about, menu, at, w, cx);
+    }
+
+    pub(in crate::workbench) fn open_menu_at(
+        &self,
+        _about: &str,
+        menu: NativeMenu,
+        at: Point<Pixels>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         #[cfg(feature = "smoke")]
         if smoke::keeps_menu(_about, at) {
             return;

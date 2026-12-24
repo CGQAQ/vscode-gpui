@@ -256,8 +256,10 @@ pub(super) async fn exercise(
     assert!(view.read_with(cx, |app, _| !app.sidebar_visible));
     run(cx, "workbench.action.focusActivityBar");
     press(cx, "end");
-    assert_eq!(view_id(cx).as_deref(), Some("manage"));
+    assert_eq!(view_id(cx).as_deref(), Some(accounts::MANAGE));
     press(cx, "down");
+    press(cx, "up");
+    assert_eq!(view_id(cx).as_deref(), Some(accounts::ACCOUNTS));
     press(cx, "up");
     let last = view_id(cx).unwrap();
     assert!(last.ends_with(".birds"), "{last}");

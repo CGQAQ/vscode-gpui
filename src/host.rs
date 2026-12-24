@@ -1,4 +1,5 @@
 //! The native side of the Code - OSS bridge. Never block GPUI on an extension.
+pub mod accounts;
 pub mod colors;
 pub mod debug;
 pub mod insets;
@@ -1741,13 +1742,8 @@ pub enum Event {
     DisposeTree {
         id: String,
     },
-    Consent {
-        request_id: u64,
-        extension: String,
-        provider: String,
-        account: Option<String>,
-        scopes: Vec<String>,
-    },
+    Consent(accounts::Consent),
+    Accounts(accounts::Accounts),
     Secret {
         request_id: u64,
         extension: String,

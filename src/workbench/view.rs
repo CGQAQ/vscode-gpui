@@ -452,8 +452,7 @@ impl Workbench {
                 s.child(self.title_bell(cx).mr(px(3.)))
             })
             .when(self.activity_bar().inside(), |s| {
-                let gear = (self.product_icons).get("settings-gear", icons::SETTINGS_GEAR);
-                s.child(tool("settings", gear, "Settings", cx).mr(px(9.)))
+                s.children(self.account_buttons(cx))
             })
     }
 
@@ -2731,6 +2730,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::explorer_action))
             .on_action(cx.listener(Self::run_page_menu))
             .on_action(cx.listener(Self::notice_action))
+            .on_action(cx.listener(Self::account_action))
             .capture_any_mouse_down(cx.listener(|app, event: &MouseDownEvent, _, cx| {
                 app.hover_pressed(event.position, cx);
                 app.menu_alt_used();

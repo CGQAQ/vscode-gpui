@@ -363,6 +363,7 @@ impl Workbench {
         #[cfg(target_os = "macos")]
         self.proxy_tunnel.take();
         self.host = None;
+        self.accounts.now = Default::default();
         self.extension_paste = Default::default();
         self.testing = Default::default();
         self.clear_results(window, cx);
@@ -753,25 +754,17 @@ impl Workbench {
                 })
                 .detach();
             }
-            Event::Consent {
-                request_id,
-                extension,
-                provider,
-                account,
-                scopes,
-            } => {
+            Event::Accounts(now) => self.accounts.now = now,
+            Event::Consent(consent) => {
+                let request_id = consent.request_id;
                 let Some(host) = &self.host else {
                     return Ok(());
                 };
                 let sender = host.sender.clone();
-                let account = account.unwrap_or_else(|| "a new account".into());
-                let details = format!(
-                    "Provider: {provider}\nAccount: {account}\nRequested scopes: {}\nAccess lasts until the extension host restarts.",
-                    scopes.join(", ")
-                );
+                let [question, details] = consent.text();
                 let prompt = window.prompt(
-                    PromptLevel::Warning,
-                    &format!("Allow {extension} to access this account?"),
+                    PromptLevel::Info,
+                    &question,
                     Some(&details),
                     &["Cancel", "Allow"],
                     cx,

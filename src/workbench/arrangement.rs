@@ -227,7 +227,7 @@ impl Columns {
 /// the session.
 #[derive(Default)]
 pub(super) struct Arrangement {
-    stored: Stored,
+    pub(super) stored: Stored,
     /// Whether the panel was open when the window was last drawn.
     panel_open: Option<bool>,
     named: named::Named,
@@ -422,6 +422,10 @@ impl Workbench {
             }
         }
         cx.notify();
+    }
+
+    pub(super) fn show_accounts(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.change_arrangement(|stored| stored.set_accounts(shown), cx);
     }
 
     /// A hidden activity bar comes back where it was.
