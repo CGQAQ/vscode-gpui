@@ -912,6 +912,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = terminal_start_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TERMINAL_MENUS_PROBE").is_some() {
+        let launch = terminals::offers::probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_DRAG_PROBE").is_some() {
         let launch = terminals::moves::probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -4003,6 +4007,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_START_PROBE").is_some() {
         terminal_start_probe::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TERMINAL_MENUS_PROBE").is_some() {
+        terminals::offers::probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_DRAG_PROBE").is_some() {

@@ -740,15 +740,8 @@ impl Workbench {
             });
             menu = menu.menu("Show All Commands…", Box::new(Cmd("commands")));
             if matches!(self.tabs.get(self.active), Some(Tab::Terminal(_))) {
-                menu = menu
-                    .menu(
-                        "New Terminal in Editor Area",
-                        Box::new(Cmd(terminals::editor::NEW)),
-                    )
-                    .menu(
-                        "New Terminal to the Side",
-                        Box::new(Cmd(terminals::editor::SIDE)),
-                    )
+                menu = Self::terminal_title_menu(menu)
+                    .separator()
                     .menu(
                         "Move Terminal into Panel",
                         Box::new(Cmd(terminals::editor::TO_PANEL)),

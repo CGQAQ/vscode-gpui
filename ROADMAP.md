@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.630.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.631.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.631** · [Menus and buttons of terminals](docs/terminal.md) as in VS Code, with a choice of profiles behind an arrow.
 - [x] **0.630** · [Lines with their inlay hints](docs/accessibility.md) for screen readers, and a question when one starts.
 - [x] **0.629** · [Files open in half the time](docs/opening.md), and many tabs cost less.
 - [x] **0.628** · [Files that both sides of a merge renamed](docs/merging.md) can be resolved in the app.

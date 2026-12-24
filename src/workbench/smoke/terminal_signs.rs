@@ -243,7 +243,7 @@ pub(super) async fn exercise(
     wait_for!(|_: &Workbench, cx: &App| count(cx) == before + 1 && ready(cx));
     let last = term.read_with(cx, |term, _| term.commands().pop().unwrap());
     assert_eq!(last.text(), "git status");
-    assert!(term.read_with(cx, |term, _| term.fixes().is_empty()));
+    wait_for!(|_: &Workbench, cx: &App| term.read(cx).fixes().is_empty());
     set(cx, "shellIntegration.quickFixEnabled", json!(false));
     execute(cx, "git sttatus").await;
     assert!(term.read_with(cx, |term, _| term.fixes().is_empty()));

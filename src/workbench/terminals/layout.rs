@@ -149,14 +149,25 @@ impl Layout {
 
     /// Go to the next or previous group, starting over at either end.
     pub fn turn(&mut self, previous: bool) {
-        let Some((index, i)) = self.selected.and_then(|id| self.location(id)) else {
+        let Some((index, _)) = self.selected.and_then(|id| self.location(id)) else {
             return;
         };
-        for (n, slot) in self.groups[index].iter_mut().enumerate() {
-            slot.last = n == i;
-        }
         let count = self.groups.len();
-        let group = &self.groups[(index + if previous { count - 1 } else { 1 }) % count];
+        let next = (index + if previous { count - 1 } else { 1 }) % count;
+        self.show(self.groups[next][0].id);
+    }
+
+    /// Go to the group of a terminal, to the one that was the last there.
+    pub fn show(&mut self, id: Id) {
+        let Some((next, _)) = self.location(id) else {
+            return;
+        };
+        if let Some((index, i)) = self.selected.and_then(|id| self.location(id)) {
+            for (n, slot) in self.groups[index].iter_mut().enumerate() {
+                slot.last = n == i;
+            }
+        }
+        let group = &self.groups[next];
         let slot = group.iter().find(|slot| slot.last).unwrap_or(&group[0]);
         self.selected = Some(slot.id);
     }
@@ -181,8 +192,15 @@ impl Layout {
         }
     }
 
-    /// Move the right border of the selected pane. The last pane has none, so
-    /// there it is the left one.
+    /// Give all panes of a group the same room.
+    pub fn even(&mut self, id: Id) {
+        if let Some((index, _)) = self.location(id) {
+            distribute(&mut self.groups[index]);
+        }
+    }
+
+    /// Move the border after the selected pane. The last pane has none, so
+    /// there it is the one before. `left` is also up.
     pub fn nudge(&mut self, left: bool, step: f32, minimum: f32) {
         let Some((index, i)) = self.selected.and_then(|id| self.location(id)) else {
             return;
@@ -312,6 +330,8 @@ mod tests {
         assert_eq!(widths(&layout), [4., 6.]);
         layout.nudge(true, 0.9, 0.1);
         assert_eq!(widths(&layout), [1., 9.]);
+        layout.even(Shell(2));
+        assert_eq!(widths(&layout), [5., 5.]);
     }
 
     #[test]

@@ -97,6 +97,7 @@ pub(super) mod tab_drag;
 pub(super) mod tab_strip;
 mod tab_style;
 mod terminal_drag;
+mod terminal_title;
 mod test_results;
 mod testing;
 mod text_area;
@@ -2198,57 +2199,11 @@ impl Workbench {
                             cx,
                         ))
                     })
-                    .children(tool(
-                        "terminalNew",
-                        self.product_icons.get("add", icons::ADD),
-                        "Create New Terminal",
-                        cx,
-                    ))
-                    .children(tool(
-                        "terminalProfile",
-                        self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
-                        "Create New Terminal (With Profile)",
-                        cx,
-                    ))
-                    .when(self.may_move_terminal(), |s| {
-                        static UP: std::sync::LazyLock<Vec<u8>> = std::sync::LazyLock::new(|| {
-                            icons::codicon('\u{eaa1}')
-                                .unwrap_or_else(|| icons::LAYOUT_PANEL.to_vec())
-                        });
-                        s.children(tool(
-                            terminals::editor::TO_EDITOR,
-                            self.product_icons.get("arrow-up", &UP),
-                            "Move Terminal into Editor Area",
-                            cx,
-                        ))
-                    })
-                    .when(self.header_has_terminal_actions(), |s| {
-                        let split = tool(
-                            "terminalSplitPanel",
-                            self.product_icons.get("split-horizontal", icons::SPLIT),
-                            "Split Terminal",
-                            cx,
-                        );
-                        let kill = row()
-                            .id("kill")
-                            .named(Role::Button, "Kill Terminal")
-                            .cursor_pointer()
-                            .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
-                            .tooltip_show_delay(tip_delay::delay())
-                            .child(icon(
-                                self.product_icons.get("trash", icons::TRASH),
-                                15.,
-                                colors.icon,
-                            ))
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.close_terminal(w, cx);
-                            }));
-                        let id = "workbench.action.terminal.kill";
-                        let kill = self.on_bar(&bar, id, "Kill Terminal", kill, cx);
-                        s.children(split).children(kill)
-                    })
+                    .child(self.terminal_tools(&bar, cx))
             })
-            .children(self.hidden_button(&bar, "tab-hidden", cx))
+            .when(tab != Bottom::Terminal, |s| {
+                s.children(self.hidden_button(&bar, "tab-hidden", cx))
+            })
     }
 
     fn tab_body(&self, tab: Bottom, height: f32, cx: &mut Context<Self>) -> gpui::AnyElement {
@@ -2491,6 +2446,12 @@ impl Workbench {
             picker_view = picker_view
                 .child((div().pt(px(5.)).text_size(px(12.))).child(note.to_owned()))
                 .children(mistake.map(|mistake| remark("error", mistake, cx)));
+        }
+        if let Picker::Terminal(menu) = picker
+            && let Some(note) = menu.note()
+        {
+            let note = div().pt(px(5.)).text_size(px(12.)).child(translated(note));
+            picker_view = picker_view.child(note);
         }
         if height > 0. {
             picker_view = picker_view.child(
@@ -2862,6 +2823,8 @@ impl Workbench {
             .on_action(cx.listener(Self::section_action))
             .on_action(cx.listener(Self::terminal_tab_action))
             .on_action(cx.listener(Self::sign_action))
+            .on_action(cx.listener(Self::start_offered))
+            .on_action(cx.listener(Self::set_terminal_list))
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::choose_in_widget))
             .on_action(cx.listener(Self::hint_action))
@@ -2995,12 +2958,8 @@ impl Workbench {
                             start,
                             origin,
                         } => {
-                            this.terminals.resize(
-                                left,
-                                right,
-                                start,
-                                f32::from(e.position.x) - origin,
-                            );
+                            let moved = this.along_terminals(e.position) - origin;
+                            this.terminals.resize(left, right, start, moved);
                         }
                         Resize::TerminalList { start, origin } => {
                             this.drag_terminal_list(start, f32::from(e.position.x) - origin);

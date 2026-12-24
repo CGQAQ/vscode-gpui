@@ -2585,7 +2585,7 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "terminal.integrated.tabs.enabled",
         title: "Terminal · Tabs: Enabled",
-        help: "Show a list of the terminals beside them. Without it, their names are in the header of the panel.",
+        help: "Show a list of the terminals beside them. Without it, the header of the panel has a menu with their names.",
         values: &["true", "false"],
     },
     Setting {

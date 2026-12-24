@@ -655,6 +655,8 @@ export const probes = [
     'Verified suggestions of commands, files and folders in shells, their keys, details, buttons and settings.'],
   ['terminals', 'TERMINAL_TABS', 'smoke/terminal_tabs.rs',
     'Verified the list of terminals, its width, mouse and keys, names from templates, and icons and colors of terminals.'],
+  ['terminals', 'TERMINAL_MENUS', 'smoke/terminal_menus.rs',
+    'Verified the menus of terminals, their rows, their tabs and their buttons, new ones with profiles, a task that its row runs again, buttons that wait behind the dots, and new ones in another window.'],
   ['terminals', 'TERMINAL_DRAG', 'smoke/terminal_drag.rs',
     'Verified terminals dragged within their list, beside others, into editors and back, and files dropped on terminals.'],
   ['terminals', 'TERMINAL_TOLD', 'smoke/terminal_told.rs',

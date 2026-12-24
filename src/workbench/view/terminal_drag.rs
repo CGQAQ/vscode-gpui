@@ -169,13 +169,14 @@ impl Workbench {
             return None;
         }
         let back = theme::line(cx, "terminal.dropBackground");
+        let stacked = self.stacks_terminals();
         let halves = [false, true].map(|after| {
-            let half = div()
-                .absolute()
-                .top_0()
-                .bottom_0()
-                .w(relative(0.5))
-                .map(|s| if after { s.right_0() } else { s.left_0() });
+            let half = div().absolute().map(|s| match (stacked, after) {
+                (false, false) => s.left_0().top_0().bottom_0().w(relative(0.5)),
+                (false, true) => s.right_0().top_0().bottom_0().w(relative(0.5)),
+                (true, false) => s.top_0().left_0().right_0().h(relative(0.5)),
+                (true, true) => s.bottom_0().left_0().right_0().h(relative(0.5)),
+            });
             self.takes_terminals(half, Spot::Beside { id, after }, back, cx)
         });
         let whole = div().id("terminal-drop").absolute().inset_0().occlude();

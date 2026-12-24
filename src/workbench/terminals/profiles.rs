@@ -14,8 +14,8 @@ mod model;
 pub(in crate::workbench) mod probe;
 
 pub(in crate::workbench) const SELECT: &str = "workbench.action.terminal.selectDefaultShell";
-const EXTENSIONS: &str = "Extension Profiles…";
-const SYSTEM: &str = "System Default";
+pub(super) const EXTENSIONS: &str = "Extension Profiles…";
+pub(super) const SYSTEM: &str = "System Default";
 
 pub(in crate::workbench) fn preferences() -> impl Iterator<Item = host::Preference> {
     [
@@ -118,7 +118,7 @@ impl Menu {
             });
         }
         if !choosing_default {
-            if trusted && !app.disable_extensions {
+            if app.offers_extension_shells() {
                 rows.push(Row {
                     label: EXTENSIONS.into(),
                     detail: "Choose an extension terminal provider".into(),
@@ -201,11 +201,7 @@ impl Menu {
         );
         ensure!(index < self.rows.len(), "Profile not found.");
         match self.rows.swap_remove(index).target {
-            Target::Providers => {
-                if app.require_trust(cx) && (app.host.is_some() || app.start_host(w, cx)) {
-                    app.execute("workbench.action.terminal.newWithProfile");
-                }
-            }
+            Target::Providers => app.choose_extension_shell(w, cx),
             Target::SetDefault => app.choose_shell_profile(true, w, cx),
             Target::Configure => app.open_preference_file("settings.user", w, cx),
             Target::Open(choice) if self.choosing_default => {
@@ -341,14 +337,62 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let started = self.profile_named(Some(name)).and_then(|choice| {
+        self.start_profile(Some(name), self.usual_place(), None, w, cx);
+    }
+
+    /// The same in some place. Beside another terminal, the shell starts in
+    /// the folder that splits start in.
+    pub(super) fn start_profile(
+        &mut self,
+        name: Option<&str>,
+        place: Destination,
+        parent: Option<Id>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // The main window owns all shells, wherever they appear.
+        let own = name.map(str::to_owned);
+        let panel = matches!(place, Destination::Panel(_));
+        let there = move |app: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            app.start_profile(own.as_deref(), place, parent, w, cx);
+        };
+        if self.in_main(panel, w, cx, there) {
+            return;
+        }
+        let start = parent.and_then(|parent| self.split_start(parent, cx));
+        let (folder, start) = start.unwrap_or_else(|| (self.active_shell_folder(), None));
+        let started = self.profile_named(name).and_then(|choice| {
+            let name = name.unwrap_or(SYSTEM);
             let choice =
                 choice.with_context(|| format!("There is no profile with the name {name}."))?;
-            let (folder, place) = (self.active_shell_folder(), self.usual_place());
-            self.launch_shell(folder, place, Some(choice), None, w, cx)
+            self.launch_shell(folder, place, Some(choice), start.as_deref(), w, cx)
         });
         if let Err(error) = started {
             self.message("error", format!("Could not start terminal. {error}"), cx);
+        }
+    }
+
+    /// The names of all profiles, and whether new terminals use one of them.
+    pub(super) fn shell_offers(&self) -> Vec<(Option<String>, bool)> {
+        let own = self.trust.trusted || self.own_shells_anyway();
+        let catalog = match own {
+            true => Catalog::load(self).unwrap_or_else(|_| Catalog::restricted()),
+            false => Catalog::restricted(),
+        };
+        let offers = catalog.choices().map(|choice| {
+            let usual = choice.name == catalog.default;
+            (choice.name, usual)
+        });
+        offers.collect()
+    }
+
+    pub(super) fn offers_extension_shells(&self) -> bool {
+        self.trust.trusted && !self.disable_extensions
+    }
+
+    pub(super) fn choose_extension_shell(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.require_trust(cx) && (self.host.is_some() || self.start_host(w, cx)) {
+            self.execute("workbench.action.terminal.newWithProfile");
         }
     }
 

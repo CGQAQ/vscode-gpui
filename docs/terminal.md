@@ -392,13 +392,13 @@ On macOS and Linux, **Terminal: Send Signal** sends a signal to the shell of the
 
 ## Use the list of terminals
 
-With two or more terminals, a list at their right shows each one with its icon and name. Lines in front join terminals that are beside each other. A single terminal has its name in the header of the panel.
+With two or more terminals, a list at their right shows each one with its icon and name. Lines in front join terminals that are beside each other. A single terminal has its name in the header of the panel. Click the name for the menu that a row has.
 
 - Click a row to look at its terminal, and double-click to type there.
-- Alt+click splits a terminal, and a middle click stops it. Two buttons at the end of a row do the same.
+- Alt+click splits a terminal, and a middle click stops it. Two buttons at the end of a row do the same. The row of a task has a third one that runs the task again.
 - Right-click a row to rename the terminal, change its icon or color, move it into the editor area, or take it out of a split.
 - Ctrl+click (⌘+click on macOS) more rows to choose them too, or Shift+click for all rows up to there. Stopping, splitting, an icon, a color and the width of the content then go to all of them. **Join Terminals** in their menu puts them beside each other.
-- Double-click the empty part of the list for a new terminal.
+- Double-click the empty part of the list for a new terminal. Right-click it to move the list to the other side or to hide it.
 - Drag the border of the list. If it gets too narrow for names, it shows icons alone. Double-click the border to fit the longest name, and again for icons alone. The next start keeps the width. In a panel at the side, the list has a width of its own and starts with icons alone.
 
 Rest the mouse on a row to see the process, the command line and what else there is to know. **Focus Hover** (Ctrl+K Ctrl+I, or ⌘K ⌘I) shows the same without the mouse, and the next key takes it away.
@@ -418,13 +418,21 @@ The terminal of a [task](tasks.md) has a sign beside its name: one that turns wh
 | Delete, or also ⌘Backspace on macOS | Stop the terminal |
 | Ctrl+Shift+5, or also ⌘\ on macOS | Split |
 
+### Use the buttons for terminals
+
+The plus in the header of the panel makes a new terminal. With Alt it splits the active one. The arrow beside it opens a menu with all your profiles. Choose one for a new terminal, or under **Split Terminal with Profile** for one beside the active terminal. The menu also opens a terminal in a window of its own, and leads to the settings of the terminal, to the choice of the default profile and to tasks.
+
+Behind the three dots are more buttons: **Scroll to Previous Command**, **Scroll to Next Command**, **Clear Terminal**, **Run Active File**, **Run Selected Text** and **Move Terminal into Editor Area**. To have one of them in the header, right-click a button there and check its name. The dots also open the recent folders and commands.
+
+Above a terminal in the editor area are the same plus and arrow. The plus and the profiles there open new terminals as editors.
+
 ### Move terminals with the mouse
 
 Drag a row of the list, or the name in the header of the panel if there is only one. Several chosen rows go together. Drop them
 
 - on another row to take its place. Terminals that are beside each other move together, unless you drop one on a row of its own group.
 - below the rows to put them at the end.
-- on the left or right half of a terminal to put them beside it.
+- on the left or right half of a terminal to put them beside it. In a panel at the side, these are its upper and lower half.
 - on the editor area to open them there. Near an edge they get a group of their own, and between tabs they stay where you drop them. The terminals of tasks and debugging can't leave the panel.
 
 The tab of a terminal in the editor area goes back in the same way: drop it on a row or on a terminal of the panel. Hold what you drag over a row for half a second to see its terminal.
@@ -467,7 +475,7 @@ All of them start with `terminal.integrated.tabs`.
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `enabled` | `true` | Without the list, all names are in the header of the panel |
+| `enabled` | `true` | Without the list, the header of the panel has a menu with all terminals. **Show Tabs** in it brings the list back |
 | `hideCondition` | `singleTerminal` | When to hide the list. `singleGroup` also hides it while all terminals are beside each other, `never` always shows it |
 | `location` | `right` | The side of the list, also `left` |
 | `focusMode` | `doubleClick` | With `singleClick`, one click lets you type in the terminal |
@@ -481,6 +489,7 @@ All of them start with `terminal.integrated.tabs`.
 - **Rename** gives the terminal another name. For a key of your own, use `workbench.action.terminal.renameWithArg` with `"args": { "name": "Server" }`.
 - **Focus Next Terminal Group** and **Focus Previous Terminal Group** are Ctrl+PageDown and Ctrl+PageUp, or ⇧⌘] and ⇧⌘[. The commands `workbench.action.terminal.focusAtIndex1` to `focusAtIndex9` go to one by its number.
 - **Join Terminals** puts another terminal next to this one.
+- Terminals of a group are beside each other. In a panel at the left or right side they are below each other. Drag the line between two of them, or double-click it to give all of them the same room.
 - **Resize Terminal Left, Right, Up** and **Down** move the edge of a pane or of the panel. The keys are ⌃⌘ with an arrow key on macOS, and Ctrl+Shift+Left and Ctrl+Shift+Right on Linux.
 - **Relaunch Active Terminal** stops the shell and starts it again with your current settings. **Kill All Terminals** closes every terminal, also those in editors.
 - **Create New Terminal Starting in a Custom Working Directory** takes the folder from a key: `"args": { "cwd": "${fileDirname}" }`.

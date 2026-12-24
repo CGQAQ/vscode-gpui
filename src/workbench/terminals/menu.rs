@@ -106,25 +106,33 @@ impl Workbench {
             return NativeMenu::new();
         };
         let run = |id| Box::new(Cmd(id));
-        let mut menu = NativeMenu::new();
-        if !self.terminals.layout.contains(id) {
-            menu = menu
-                .menu("New Terminal", run("terminalNew"))
-                .menu("New Terminal Window", run(auxiliary::NEW_TERMINAL))
-                .menu("Split Terminal", run("workbench.action.terminal.split"))
-                .separator();
-        }
         let selected = pane.terminal.read(cx).has_selection();
-        menu.menu_with_disabled(
-            "Copy",
-            !selected,
-            run("workbench.action.terminal.copySelection"),
-        )
-        .menu("Paste", run("workbench.action.terminal.paste"))
-        .menu("Select All", run("workbench.action.terminal.selectAll"))
-        .separator()
-        .menu("Clear", run("workbench.action.terminal.clear"))
-        .separator()
-        .menu("Kill Terminal", run("workbench.action.terminal.kill"))
+        let menu = NativeMenu::new()
+            .menu_with_disabled(
+                "Copy",
+                !selected,
+                run("workbench.action.terminal.copySelection"),
+            )
+            .menu_with_disabled(
+                "Copy as HTML",
+                !selected,
+                run("workbench.action.terminal.copySelectionAsHtml"),
+            )
+            .menu("Paste", run("workbench.action.terminal.paste"))
+            .menu("Select All", run("workbench.action.terminal.selectAll"))
+            .separator()
+            .menu("Clear", run("workbench.action.terminal.clear"))
+            .separator()
+            .menu("Kill Terminal", run("workbench.action.terminal.kill"))
+            .separator()
+            .menu_with_check(
+                "Toggle Size to Content Width",
+                self.fits_content(id, cx),
+                run("workbench.action.terminal.sizeToContentWidth"),
+            );
+        match self.task_of(id).is_some() {
+            true => menu.separator().menu("Rerun Task", run(tasks::RERUN)),
+            false => menu,
+        }
     }
 }

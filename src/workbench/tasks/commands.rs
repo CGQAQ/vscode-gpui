@@ -82,15 +82,22 @@ impl Workbench {
                 self.channels.begin(CHANNEL);
                 self.choose_output(Some(CHANNEL.0.to_owned()), false, w, cx);
             }
-            RERUN => {
-                let Some(terminal) = self.task_terminal() else {
-                    return self.message("info", "The active terminal has no task.", cx);
-                };
-                if self.require_trust(cx) {
-                    self.send(json!({"type":"task","op":"rerunTerminal","terminal":terminal}));
-                }
-            }
+            RERUN => self.rerun_task(self.task_terminal(), cx),
             _ => {}
+        }
+    }
+
+    /// Run the task of a terminal again.
+    pub(in crate::workbench) fn rerun_task(
+        &mut self,
+        terminal: Option<u64>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(terminal) = terminal else {
+            return self.message("info", "The active terminal has no task.", cx);
+        };
+        if self.require_trust(cx) {
+            self.send(json!({"type":"task","op":"rerunTerminal","terminal":terminal}));
         }
     }
 

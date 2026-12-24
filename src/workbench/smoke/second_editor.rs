@@ -254,7 +254,7 @@ pub(super) async fn exercise(
         cx.background_executor().timer(pause).await;
     }
     wait_for!(window);
-    println!("{DONE}");
+    println!(
+        "Verified colors, hints, links, color boxes and folds of extensions in both editors of a file: in two groups, after an edit, with another focus, in halves of a tab and in another window."
+    );
 }
-
-const DONE: &str = "Verified colors, hints, links, color boxes and folds of extensions in both editors of a file: in two groups, after an edit, with another focus, in halves of a tab and in another window.";

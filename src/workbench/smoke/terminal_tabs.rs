@@ -371,7 +371,7 @@ pub(in crate::workbench) async fn exercise(
     });
     assert!(list.right() <= panes.left());
 
-    // Without a list, all names are in the header.
+    // Without a list, the header has a menu with all names.
     set(cx, "tabs.enabled", json!(false));
     assert!(!lists(cx));
     draw(cx, "terminal-tabs-header");

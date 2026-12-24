@@ -128,6 +128,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some((index, start)) = self.split_start(parent, cx) else {
+            return self.pick(Picker::TerminalFolder(place), w, cx);
+        };
+        self.start_shell(index, place, start.as_deref(), w, cx);
+    }
+
+    /// Where it starts: the workspace folder, and a folder of its own. None if
+    /// somebody has to choose.
+    pub(super) fn split_start(&self, parent: Id, cx: &App) -> Option<(usize, Option<PathBuf>)> {
         let pane = &self.terminals.panes[&parent];
         let term = pane.terminal.read(cx);
         let first = || term.first_folder().unwrap_or(&pane.folder).to_owned();
@@ -135,14 +144,14 @@ impl Workbench {
             Some("workspaceRoot") => match self.workspace.project.folders.as_slice() {
                 [] => None,
                 [folder] => Some(folder.path.clone()),
-                _ => return self.pick(Picker::TerminalFolder(place), w, cx),
+                _ => return None,
             },
             Some("initial") => Some(first()),
             _ => Some(term.current_folder().unwrap_or_else(first)),
         };
         let index = start.as_deref().and_then(|start| self.holds(start));
         let index = index.or_else(|| self.holds(&pane.folder)).unwrap_or(0);
-        self.start_shell(index, place, start.as_deref(), w, cx);
+        Some((index, start))
     }
 
     /// The folder where shells of this workspace folder start.

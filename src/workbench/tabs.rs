@@ -249,11 +249,17 @@ impl Workbench {
             }
             menu = menu.submenu("Split", sides);
         }
-        if matches!(self.tabs[ix], Tab::Terminal(_)) {
-            menu = menu.menu(
-                "Move Terminal into Panel",
-                Box::new(TabAction::MoveTerminalToPanel(id.clone())),
-            );
+        if let Some(term) = self.tab_terminal(ix) {
+            let run = |name| Box::new(terminals::list::ListAction(term, name));
+            menu = menu
+                .menu("Change Color...", run("changeColor"))
+                .menu("Change Icon...", run("changeIcon"))
+                .menu(
+                    "Move Terminal into Panel",
+                    Box::new(TabAction::MoveTerminalToPanel(id.clone())),
+                )
+                .menu("Rename...", run("rename"))
+                .menu("Toggle Size to Content Width", run("sizeToContentWidth"));
         }
         if self.roams(ix) {
             let action = |command| Box::new(TabAction::Window(id.clone(), command));

@@ -106,8 +106,17 @@ impl Menu {
 
     /// A text is asked for, and there is no list.
     pub fn is_input(&self) -> bool {
-        use Kind::{Columns, Name, Rows, Sequence, SignalName};
-        matches!(self.kind, Name | Sequence | Columns | Rows | SignalName)
+        self.note().is_some() || matches!(self.kind, Kind::Columns | Kind::Rows)
+    }
+
+    /// The text below the field.
+    pub fn note(&self) -> Option<&'static str> {
+        match self.kind {
+            Kind::Sequence => Some("Enter sequence to send to the terminal"),
+            Kind::Data => Some("Enter data to write directly to the terminal, bypassing the pty"),
+            Kind::Name | Kind::SignalName => Some(self.prompt()),
+            _ => None,
+        }
     }
 
     pub fn choices(&self, mut add: impl FnMut(usize, &str, &str)) {
@@ -709,19 +718,18 @@ impl Workbench {
             return;
         }
         let cell = term.read(cx).cell();
-        let left = name == "resizePaneLeft";
-        if left || name == "resizePaneRight" {
-            let width = self.terminals.width.max(1.);
-            let step = f32::from(cell.width) * STEP / width;
-            self.terminals.layout.nudge(left, step, 80. / width);
+        let sideways = matches!(name, "resizePaneLeft" | "resizePaneRight");
+        let back = matches!(name, "resizePaneLeft" | "resizePaneUp");
+        let step = STEP * f32::from(if sideways { cell.width } else { cell.height });
+        if sideways != self.stacks_terminals() {
+            let extent = self.terminals.width.max(1.);
+            self.terminals
+                .layout
+                .nudge(back, step / extent, 80. / extent);
         } else {
-            let step = f32::from(cell.height) * STEP;
-            let up = name == "resizePaneUp";
-            match self.panel_position() {
-                Position::Bottom => self.resize_panel_by(if up { step } else { -step }, w),
-                Position::Top => self.resize_panel_by(if up { -step } else { step }, w),
-                Position::Left | Position::Right => return,
-            };
+            // The edge of the panel moves instead.
+            let first = matches!(self.panel_position(), Position::Top | Position::Left);
+            self.resize_panel_by(if back == first { -step } else { step }, w);
         }
         cx.notify();
     }

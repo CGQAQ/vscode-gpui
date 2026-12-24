@@ -611,6 +611,11 @@ fn terminal() -> Menu {
         line(),
         item("Run Task…", "runTask"),
         item("Run Build Task…", "buildTask"),
+        item("Run Active File", "workbench.action.terminal.runActiveFile"),
+        item(
+            "Run Selected Text",
+            "workbench.action.terminal.runSelectedText",
+        ),
         item("Run Test Task…", "testTask"),
         item("Rerun Last Task", "rerunTask"),
         line(),
@@ -619,6 +624,7 @@ fn terminal() -> Menu {
         item("Terminate Task…", "stopTask"),
         line(),
         item("Configure Tasks…", tasks::CONFIGURE),
+        item("Configure Default Build Task…", tasks::DEFAULT_BUILD),
     ])
 }
 

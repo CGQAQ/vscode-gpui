@@ -45,6 +45,11 @@ const USUAL: Widths = [120., NARROW];
 #[action(no_json)]
 pub(in crate::workbench) struct ListAction(pub Id, pub &'static str);
 
+/// A setting for the list, after `terminal.integrated.tabs`.
+#[derive(Clone, Debug, PartialEq, gpui::Action)]
+#[action(no_json)]
+pub(in crate::workbench) struct ListSetting(pub(super) &'static str, pub(super) Value);
+
 pub(super) struct List {
     pub focus: FocusHandle,
     scroll: UniformListScrollHandle,
@@ -254,7 +259,12 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let ListAction(id, name) = *action;
-        if !self.terminals.layout.contains(id) {
+        let anywhere = ["rename", "changeIcon", "changeColor", "sizeToContentWidth"];
+        let known = match anywhere.contains(&name) {
+            true => self.terminals.panes.contains_key(&id),
+            false => self.terminals.layout.contains(id),
+        };
+        if !known {
             return;
         }
         let ids = self.terminals_with(id);
@@ -271,6 +281,10 @@ impl Workbench {
             return;
         }
         match name {
+            "group" => {
+                self.terminals.layout.show(id);
+                self.show_bottom(Bottom::Terminal, w, cx);
+            }
             "open" | "unsplit" => {
                 self.terminals.layout.selected = Some(id);
                 if name == "unsplit" {
@@ -286,6 +300,7 @@ impl Workbench {
             "window" => self.terminal_to_new_window(id, false, w, cx),
             "kill" => self.kill_terminals(ids, w, cx),
             "join" => self.gather_terminals(&ids, w, cx),
+            "rerunTask" => self.rerun_task(self.task_of(id), cx),
             "sizeToContentWidth" => {
                 let term = self.terminals.panes[&id].terminal.clone();
                 term.update(cx, |term, cx| term.toggle_content_width(cx));
@@ -322,23 +337,54 @@ impl Workbench {
             .menu_with_disabled("Move Terminal into Editor Area", fixed, run("editor"))
             .menu_with_disabled("Move Terminal into New Window", fixed, run("window"))
             .separator()
-            .menu_with_disabled("Rename...", several, run("rename"))
-            .menu("Change Icon...", run("changeIcon"))
             .menu("Change Color...", run("changeColor"))
+            .menu("Change Icon...", run("changeIcon"))
+            .menu_with_disabled("Rename...", several, run("rename"))
             .menu_with_check(
                 "Toggle Size to Content Width",
                 self.fits_content(id, cx),
                 run("sizeToContentWidth"),
             )
-            .separator()
-            .menu_with_disabled("Join Terminals", !several, run("join"))
-            .menu_with_disabled("Unsplit Terminal", alone, run("unsplit"))
             .separator();
+        let menu = match (several, alone) {
+            (true, _) => menu.menu("Join Terminals", run("join")).separator(),
+            (_, false) => menu.menu("Unsplit Terminal", run("unsplit")).separator(),
+            _ => menu,
+        };
         let menu = match stale {
             true => menu.menu("Relaunch Terminal", run("relaunch")),
             false => menu,
         };
         menu.menu("Kill Terminal", run("kill"))
+    }
+
+    /// The menu of the space below the rows.
+    fn terminal_list_menu(&self) -> NativeMenu {
+        let set = |key, value: Value| Box::new(ListSetting(key, value));
+        let menu = NativeMenu::new()
+            .menu("New Terminal", Box::new(Cmd("terminalNew")))
+            .menu(
+                "New Terminal With Profile...",
+                Box::new(Cmd("terminalProfile")),
+            )
+            .separator();
+        let menu = match self.tab_setting("location") == "left" {
+            true => menu.menu("Move Tabs Right", set("location", json!("right"))),
+            false => menu.menu("Move Tabs Left", set("location", json!("left"))),
+        };
+        menu.menu("Hide Tabs", set("enabled", json!(false)))
+    }
+
+    pub(in crate::workbench) fn set_terminal_list(
+        &mut self,
+        ListSetting(key, value): &ListSetting,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = format!("terminal.integrated.tabs.{key}");
+        if let Err(error) = self.write_preference(false, &key, value.clone(), cx) {
+            self.message("warn", format!("Could not save the choice. {error:#}"), cx);
+        }
     }
 
     /// Show another terminal while the list keeps the keyboard.
@@ -510,15 +556,10 @@ impl Workbench {
             }))
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(|_, event: &MouseDownEvent, w, cx| {
+                cx.listener(|app, event: &MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    NativeMenu::new()
-                        .menu("New Terminal", Box::new(Cmd("terminalNew")))
-                        .menu(
-                            "New Terminal With Profile...",
-                            Box::new(Cmd("terminalProfile")),
-                        )
-                        .show(event.position, w, cx);
+                    let menu = app.terminal_list_menu();
+                    app.open_menu_at("terminal-list", menu, event.position, w, cx);
                 }),
             )
             .child(
@@ -549,8 +590,13 @@ impl Workbench {
     pub(super) fn terminal_words(&self, id: Id, line: &str) -> String {
         let pane = &self.terminals.panes[&id];
         let label = &pane.face.label;
+        let title = match &*label.title {
+            // Its program is not known yet.
+            name if name.trim().is_empty() => crate::workbench::locale::say("Terminal"),
+            name => name,
+        };
         words([
-            &*label.title,
+            title,
             &*label.detail,
             if line.is_empty() { "" } else { "split" },
             if pane.bell.is_some() { "bell" } else { "" },
@@ -655,6 +701,7 @@ impl Workbench {
                 };
                 let split = self.product_icons.get("split-horizontal", icons::SPLIT);
                 let trash = self.product_icons.get("trash", icons::TRASH);
+                let again = self.product_icons.get("refresh", icons::REFRESH);
                 s.child(
                     div()
                         .absolute()
@@ -676,6 +723,14 @@ impl Workbench {
                             "split",
                             cx,
                         ))
+                        .children(self.task_of(id).map(|_| {
+                            act(
+                                button("terminal-row-again", "Rerun Task", id, colors)
+                                    .child(view::icon(again, 14., colors.text)),
+                                "rerunTask",
+                                cx,
+                            )
+                        }))
                         .child(act(
                             button("terminal-row-kill", "Kill Terminal", id, colors)
                                 .child(view::icon(trash, 14., colors.text)),
@@ -728,7 +783,7 @@ impl Workbench {
     /// What the header of the panel shows about terminals.
     pub(in crate::workbench) fn terminal_tabs(&self, cx: &mut Context<Self>) -> Div {
         if !self.has_terminal_tabs() {
-            return self.terminal_strip(cx);
+            return self.terminal_switch(cx);
         }
         let area = div().flex().min_w_0();
         match self.terminals.layout.selected {
@@ -765,16 +820,16 @@ impl Workbench {
             .child(self.terminal_icon(id, 15., colors.text, cx))
             .child(div().truncate().child(label))
             .children(self.terminal_sign(pane, colors, cx));
-        self.drag_terminals(tab, id, pane.face.label.title.clone().into(), cx)
+        let tab = self
+            .drag_terminals(tab, id, pane.face.label.title.clone().into(), cx)
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
-                let name = if event.modifiers().alt {
-                    "split"
-                } else {
-                    "open"
-                };
-                app.terminal_tab_action(&ListAction(id, name), w, cx);
+                if event.modifiers().alt {
+                    return app.terminal_tab_action(&ListAction(id, "split"), w, cx);
+                }
+                let menu = app.terminal_tab_menu(id, cx);
+                app.open_menu("terminal-active", menu, w, cx);
             }))
             .on_mouse_down(
                 MouseButton::Middle,
@@ -788,61 +843,8 @@ impl Workbench {
                     cx.stop_propagation();
                     app.show_terminal_menu(id, true, event.position, w, cx);
                 }),
-            )
-    }
-
-    /// All terminals in the header, for those who do not want a list.
-    fn terminal_strip(&self, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
-        let rows = rows(&self.terminals.layout);
-        let rows = rows.into_iter().map(|(id, line)| {
-            let pane = &self.terminals.panes[&id];
-            let active = self.terminals.layout.selected == Some(id);
-            let tab = div()
-                .id(("terminal-tab", pane.terminal.entity_id().as_u64()))
-                .tab(self.terminal_words(id, line), active)
-                .rounded(px(3.))
-                .px(px(6.))
-                .py(px(3.))
-                .max_w(px(150.))
-                .flex_shrink_0()
-                .cursor_pointer()
-                .text_size(px(12.))
-                .when(active, |s| s.chosen(colors))
-                .hover(|s| s.hovered(colors))
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .when(!line.is_empty(), |s| {
-                    s.child(div().text_color(rgb(colors.dim)).child(line))
-                })
-                .map(|s| match self.terminal_sign(pane, colors, cx) {
-                    Some(sign) => s.child(sign),
-                    None => s.child(self.terminal_icon(id, 14., colors.text, cx)),
-                })
-                .child(div().truncate().child(pane.face.label.title.clone()));
-            let tab = self.drag_terminals(tab, id, pane.face.label.title.clone().into(), cx);
-            self.terminal_row_target(tab, id, cx)
-                .on_click(cx.listener(move |app, _, w, cx| {
-                    app.terminal_tab_action(&ListAction(id, "open"), w, cx);
-                }))
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |app, event: &MouseDownEvent, w, cx| {
-                        cx.stop_propagation();
-                        app.show_terminal_menu(id, true, event.position, w, cx);
-                    }),
-                )
-        });
-        div().flex().min_w_0().child(
-            div()
-                .id("terminal-tabs")
-                .named(Role::TabList, "Terminals")
-                .flex()
-                .gap(px(3.))
-                .overflow_x_scroll()
-                .children(rows),
-        )
+            );
+        self.in_header(tab, cx)
     }
 }
 

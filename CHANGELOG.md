@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.631.0
+
+The arrow beside **New Terminal** opens a menu with all your profiles, for a new terminal or for one beside the active one. Alt+click on the plus splits.
+
+More buttons for terminals: scroll to the previous or next command, clear, run the active file or the selected text. They wait behind the three dots until you check them in the menu of a right click.
+
+The menus of a terminal, of its row and of its tab in the editor area have the entries of VS Code in the same order. New are **Copy as HTML**, **Toggle Size to Content Width** and **Rerun Task**, and for editors the name, the icon and the color.
+
+Click the name of a single terminal in the header for the menu of its row.
+
+Right-click below the rows to move the list to the other side or to hide it.
+
+Terminals of a group are below each other when the panel is at the left or right side. Double-click the line between two of them to give all the same room.
+
+The row of a task has a button that runs it again.
+
+With **Terminal: Tabs: Enabled** off, the header has one field with all terminals in its menu. **Show Tabs** in the menu brings the list back.
+
 ## 0.630.0
 
 **Read a line with its inlay hints.** **Read Line with Inlay Hints** gives a screen reader the line of the cursor with the hints that are drawn between its letters. Escape goes back to the text. The signal `accessibility.signals.noInlayHints` tells about a line without hints.

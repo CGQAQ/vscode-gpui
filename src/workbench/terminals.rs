@@ -22,6 +22,7 @@ pub(super) mod list;
 mod menu;
 pub(super) mod moves;
 pub(super) mod notes;
+pub(super) mod offers;
 pub(super) mod preferences;
 pub(super) mod profiles;
 pub(super) mod sessions;
@@ -30,6 +31,7 @@ pub(super) mod skip;
 mod start;
 pub(super) mod state;
 pub(super) mod suggest;
+mod switch;
 mod symbols;
 mod told;
 mod tools;
@@ -184,7 +186,11 @@ impl Workbench {
 
     /// The terminal in front, when it belongs to a task.
     pub(super) fn task_terminal(&self) -> Option<u64> {
-        let id = self.selected_terminal_id()?;
+        self.task_of(self.selected_terminal_id()?)
+    }
+
+    /// The number of a terminal for the host, when it belongs to a task.
+    fn task_of(&self, id: Id) -> Option<u64> {
         let pane = self.terminals.panes.get(&id)?;
         id.host().filter(|_| pane.panel_only)
     }
@@ -419,8 +425,10 @@ impl Workbench {
     fn terminal_panes(&self, cx: &mut Context<Self>) -> Div {
         let colors = crate::theme::palette(cx);
         let visible = self.terminals.layout.visible();
+        let stacked = self.stacks_terminals();
         let mut body = div()
             .flex()
+            .when(stacked, |s| s.flex_col())
             .relative()
             .size_full()
             .overflow_hidden()
@@ -435,10 +443,11 @@ impl Workbench {
                     ))
                     .role(gpui::Role::Group)
                     .aria_label(self.terminal_words(id, ""))
-                    .h_full()
-                    .w(relative(slot.width))
+                    .map(|s| match stacked {
+                        true => s.w_full().h(relative(slot.width)).min_h_0(),
+                        false => s.h_full().w(relative(slot.width)).min_w_0(),
+                    })
                     .relative()
-                    .min_w_0()
                     .overflow_hidden()
                     .capture_any_mouse_down(cx.listener(move |this, _, w, cx| {
                         if this.terminals.layout.contains(id)
@@ -462,31 +471,36 @@ impl Workbench {
             let left = pair[0].id;
             let right = pair[1].id;
             let start = pair[0].width;
-            let half = (start + pair[1].width) / 2.;
             offset += start;
             body = body.child(
-                self.sash(("terminal-split", i), true, cx)
+                self.sash(("terminal-split", i), !stacked, cx)
                     .absolute()
-                    .top_0()
-                    .bottom_0()
-                    .left(relative(offset))
-                    .ml(px(-self.sash_size() / 2.))
                     .occlude()
                     .flex()
                     .justify_center()
-                    .child(div().w(px(1.)).h_full().bg(rgb(colors.border)))
+                    .map(|s| {
+                        let back = px(-self.sash_size() / 2.);
+                        let line = div().bg(rgb(colors.border));
+                        match stacked {
+                            true => (s.left_0().right_0().top(relative(offset)).mt(back))
+                                .flex_col()
+                                .child(line.h(px(1.)).w_full()),
+                            false => (s.top_0().bottom_0().left(relative(offset)).ml(back))
+                                .child(line.w(px(1.)).h_full()),
+                        }
+                    })
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {
                             if event.click_count == 2 {
-                                this.terminals.layout.resize(left, right, half, 0.);
+                                this.terminals.layout.even(left);
                                 this.resizing = None;
                             } else {
                                 this.resizing = Some(Resize::Terminal {
                                     left,
                                     right,
                                     start,
-                                    origin: f32::from(event.position.x),
+                                    origin: this.along_terminals(event.position),
                                 });
                             }
                             cx.notify();
@@ -500,10 +514,22 @@ impl Workbench {
             .pb(px(4.))
             .child(body)
             .on_children_prepainted(cx.processor(
-                |this, bounds: Vec<gpui::Bounds<gpui::Pixels>>, _, _| {
-                    this.terminals.width = f32::from(bounds[0].size.width);
+                move |this, bounds: Vec<gpui::Bounds<gpui::Pixels>>, _, _| {
+                    let size = bounds[0].size;
+                    this.terminals.width = if stacked { size.height } else { size.width }.into();
                 },
             ))
+    }
+
+    /// Panes stand below each other in a panel at the side.
+    pub(super) fn stacks_terminals(&self) -> bool {
+        self.panel_position().vertical()
+    }
+
+    /// Where the pointer is in the direction in which the panes follow each
+    /// other.
+    pub(super) fn along_terminals(&self, at: gpui::Point<gpui::Pixels>) -> f32 {
+        f32::from(if self.stacks_terminals() { at.y } else { at.x })
     }
 
     pub(super) fn close_terminal(&mut self, window: &mut Window, cx: &mut Context<Self>) {

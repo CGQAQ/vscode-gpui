@@ -636,6 +636,8 @@ impl Workbench {
             SEPARATE,
         )
         .separator()
+        .menu("New Terminal", Box::new(Cmd(terminals::editor::NEW)))
+        .separator()
         .menu("Configure Tabs", Box::new(Cmd(settings::filtered::TABS)))
         .show(w.mouse_position(), w, cx);
     }
@@ -688,8 +690,9 @@ impl Workbench {
         if self.shown_page_file().is_some() {
             tools.push((OPEN_FILE, "Open in Integrated Browser"));
         }
-        if self.has_split_tools() {
-            tools.extend(self.text_tools());
+        tools.extend(self.text_tools(self.active));
+        if self.tab_terminal(self.active).is_some() {
+            tools.extend(Self::terminal_title_names());
         }
         tools
     }
@@ -727,6 +730,7 @@ impl Workbench {
         }
         let customize = self.customize_button(cx);
         tools = tools.children(customize.map(|button| self.group_tool(group, button, cx)));
+        tools = self.terminal_title_tools(tools, &bar, cx);
         for (index, action) in self
             .editor_title_actions(width, focus, cx)
             .into_iter()
@@ -757,12 +761,10 @@ impl Workbench {
             let title = "Open in Integrated Browser";
             tools = tools.children(self.on_bar(&bar, OPEN_FILE, title, button, cx));
         }
-        if self.has_split_tools() {
-            for (id, title) in self.text_tools() {
-                let glyph = self.text_tool_glyph(id);
-                let button = tool(id, glyph, title, cx);
-                tools = tools.children(self.on_bar(&bar, id, title, button, cx));
-            }
+        for (id, title) in self.text_tools(self.active) {
+            let glyph = self.text_tool_glyph(id);
+            let button = tool(id, glyph, title, cx);
+            tools = tools.children(self.on_bar(&bar, id, title, button, cx));
         }
         let more = tool_button("more", "More Actions", cx)
             .child(icon(
@@ -778,10 +780,12 @@ impl Workbench {
         tools.child(self.group_tool(group, more, cx))
     }
 
-    /// The button after the last tab takes the place of the one for new files.
-    fn text_tools(&self) -> impl Iterator<Item = (&'static str, &'static str)> + use<> {
-        let instead = self.has_new_tab_button();
-        (TEXT_TOOLS.into_iter()).filter(move |(id, _)| *id != "new" || !instead)
+    /// The button after the last tab takes the place of the one for new files,
+    /// and a terminal has a plus of its own.
+    fn text_tools(&self, ix: usize) -> impl Iterator<Item = (&'static str, &'static str)> + use<> {
+        let instead = self.has_new_tab_button() || self.tab_terminal(ix).is_some();
+        let any = ix != self.active || self.has_split_tools();
+        (TEXT_TOOLS.into_iter()).filter(move |(id, _)| any && (*id != "new" || !instead))
     }
 
     fn new_tab_button(
@@ -842,7 +846,8 @@ impl Workbench {
                 let button = self.on_bar_as(&bar, &name, title, None, button, cx);
                 tools = tools.children(button).children(arrow);
             }
-            for (id, title) in self.text_tools() {
+            let shown = self.groups.selected(group).unwrap_or(self.active);
+            for (id, title) in self.text_tools(shown) {
                 let button = tool_button(id, title, cx)
                     .child(icon(self.text_tool_glyph(id), 16., colors.text))
                     .on_click(cx.listener(move |app, _, w, cx| {

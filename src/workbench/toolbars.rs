@@ -25,18 +25,34 @@ pub(super) const RESET: &str = "menu.resetHiddenStates";
 const FILE: &str = "hidden-buttons.json";
 const MAX_BYTES: u64 = 1024 * 1024;
 
-/// The hidden commands of each menu, in the form that VS Code keeps them in.
+/// Buttons that hide until somebody wants them.
+const SHY: [&str; 6] = [
+    "workbench.action.terminal.scrollToPreviousCommand",
+    "workbench.action.terminal.scrollToNextCommand",
+    "workbench.action.terminal.clear",
+    "workbench.action.terminal.runActiveFile",
+    "workbench.action.terminal.runSelectedText",
+    "workbench.action.terminal.moveToEditor",
+];
+
+fn shy(menu: &str, name: &str) -> bool {
+    matches!(menu, VIEW | EDITOR) && SHY.contains(&name)
+}
+
+/// The commands of each menu that somebody hid, or showed if they hide from
+/// the start, in the form that VS Code keeps them in.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(transparent)]
 pub(super) struct Hidden(BTreeMap<String, BTreeSet<String>>);
 
 impl Hidden {
     pub fn has(&self, menu: &str, name: &str) -> bool {
-        self.0.get(menu).is_some_and(|names| names.contains(name))
+        let changed = self.0.get(menu).is_some_and(|names| names.contains(name));
+        changed != shy(menu, name)
     }
 
     fn set(&mut self, menu: &str, name: &str, hidden: bool) {
-        if hidden {
+        if hidden != shy(menu, name) {
             let names = self.0.entry(menu.to_owned()).or_default();
             names.insert(name.to_owned());
         } else if let Some(names) = self.0.get_mut(menu) {
@@ -477,6 +493,19 @@ mod tests {
             serde_json::to_string(&state).unwrap(),
             r#"{"EditorTitle":["x"]}"#
         );
+    }
+
+    #[test]
+    fn some_buttons_hide_until_somebody_wants_them() {
+        let clear = "workbench.action.terminal.clear";
+        let mut state = Hidden::default();
+        assert!(state.has(VIEW, clear) && !state.has(DEBUG, clear));
+        state.set(VIEW, clear, true);
+        assert_eq!(state, Hidden::default());
+        state.set(VIEW, clear, false);
+        assert!(!state.has(VIEW, clear) && state.has(EDITOR, clear));
+        let text = serde_json::to_string(&state).unwrap();
+        assert_eq!(text, r#"{"ViewTitle":["workbench.action.terminal.clear"]}"#);
     }
 
     #[test]
