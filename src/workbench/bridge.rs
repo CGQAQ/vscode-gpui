@@ -717,6 +717,9 @@ impl Workbench {
                     .detach();
                 }
             }
+            Event::ExtensionRequest { request_id, ask } => {
+                self.extension_request(request_id, ask, window, cx)
+            }
             Event::ExtensionUri {
                 request_id,
                 id,

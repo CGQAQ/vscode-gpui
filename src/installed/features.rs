@@ -473,6 +473,31 @@ pub(crate) fn fetch(item: &Listing, package: &Path) -> Result<Vec<Feature>> {
     Ok(read(&selected.manifest))
 }
 
+/// The table that an extension names by its ID in VS Code.
+pub fn label_of(id: &str) -> Option<&'static str> {
+    Some(match id {
+        "activationEvents" => "Activation Events",
+        "enabledApiProposals" => "API Proposals",
+        "authentication" => "Authentication",
+        "colors" => "Colors",
+        "commands" => "Commands",
+        "customEditors" => "Custom Editors",
+        "debuggers" => "Debuggers",
+        "jsonValidation" => "JSON Validation",
+        "languageModelTools" => "Language Model Tools",
+        "localizations" => "Language Packs",
+        "notebookRenderer" => "Notebook Renderers",
+        "notebooks" => "Notebooks",
+        "languages" => "Programming Languages",
+        "configuration" => "Settings",
+        "configurationDefaults" => "Settings Default Overrides",
+        "themes" => "Themes",
+        "viewsContainers" => "View Containers",
+        "views" => "Views",
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

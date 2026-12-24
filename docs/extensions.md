@@ -194,6 +194,17 @@ Run **Extensions: Manage Trusted Extension Publishers** to stop trusting one. It
 - If you uninstall an extension that others need, the question names all of them. **Uninstall All** removes them together.
 - If you uninstall a pack, choose **Uninstall All** to remove its extensions too, or **Uninstall Only the Pack** to keep them.
 
+## Extensions that ask for others
+
+An extension can ask to install, enable or uninstall another one. Code GPUI always shows you a question, with the reason that the extension gives. If you agree to look for it, its ID goes to Open VSX. You then confirm once more before anything is installed. An extension can also open the page of another one.
+
+For authors: `workbench.extensions.installExtension` takes an ID, an ID with a version such as `publisher.name@1.2.3`, or the URI of a VSIX file, and the options of VS Code. `workbench.extensions.uninstallExtension` and `extension.open` take an ID. All extensions restart after an installation or removal, so the call that asked for it never returns. It fails with "Canceled" if the user says no.
+
+| Setting | What it does |
+| --- | --- |
+| `extensions.supportNodeGlobalNavigator` | Turn on if an extension needs the global `navigator` of Node.js. It is hidden at first, as in VS Code. Restart the extensions afterwards |
+| `extensions.experimental.deferredStartupFinishedActivation` | Turn on to start extensions that wait for the end of the startup in small groups |
+
 ## Links that extensions open
 
 A link such as `code-gpui://publisher.name/path` goes to the extension that it names, for example at the end of a sign-in. Code GPUI shows the link and asks first. The extension does not start or see the link before you choose **Open**. With **Open and Don't Ask Again**, it opens all later links to it. **Extensions: Manage Authorized Extension URIs…** takes that back.

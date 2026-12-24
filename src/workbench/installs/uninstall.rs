@@ -35,6 +35,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.uninstall_as(path, None, window, cx);
+    }
+
+    pub(super) fn uninstall_as(
+        &mut self,
+        path: PathBuf,
+        answer: Option<Answer>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.gallery.installing.is_some() || !self.can_restart_host(cx) {
             return;
         }
@@ -57,8 +67,12 @@ impl Workbench {
             0 => "Removes the installed copy",
             _ => "Removes the installed copies",
         };
+        let why = match answer {
+            Some(_) => "An extension asks for this.\n\n",
+            None => "",
+        };
         let detail = format!(
-            "{}{what}, restarts the host and closes extension panels and terminals. The original VSIX and extension settings are retained.",
+            "{why}{}{what}, restarts the host and closes extension panels and terminals. The original VSIX and extension settings are retained.",
             others.detail()
         );
         // A pack only names its members. They work without it.
@@ -77,6 +91,7 @@ impl Workbench {
         let profile = self.gallery.profile.clone();
         let prompt = window.prompt(PromptLevel::Warning, &title, Some(&detail), buttons, cx);
         cx.spawn_in(window, async move |this, cx| {
+            let _answer = answer;
             let files = match prompt.await {
                 Ok(1) => &files[..],
                 Ok(2) => &files[..1],

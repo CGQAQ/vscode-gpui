@@ -422,10 +422,11 @@ test('settings of the Extensions view are quiet by default', async t => {
     const names = [
       'autoCheckUpdates', 'closeExtensionDetailsOnViewChange', 'ignoreRecommendations', 'showRecommendationsOnlyOnDemand',
       'autoUpdate', 'autoUpdateDelay', 'confirmedUriHandlerExtensionIds',
+      'supportNodeGlobalNavigator', 'experimental.deferredStartupFinishedActivation',
     ];
     await v.window.showInformationMessage(JSON.stringify(names.map(name => config.inspect(name).defaultValue)));
   });
-  assert.deepEqual(await h.message(), [false, false, false, false, 'off', 12, []]);
+  assert.deepEqual(await h.message(), [false, false, false, false, 'off', 12, [], false, false]);
 });
 
 test('Search Editors have the settings and commands of VS Code', async t => {

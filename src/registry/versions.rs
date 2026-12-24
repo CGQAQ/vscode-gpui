@@ -102,6 +102,27 @@ pub fn latest(id: &str, previews: bool) -> Result<Option<Choice>> {
     Ok(look(id, &lowest, previews, fetch)?.0)
 }
 
+/// One version, if this editor can use it.
+pub fn exact(id: &str, version: &Version) -> Result<Option<Choice>> {
+    exact_with(id, version, |url| http::bytes(url, METADATA_LIMIT))
+}
+
+fn exact_with(
+    id: &str,
+    version: &Version,
+    mut fetch: impl FnMut(&str) -> Result<Option<Vec<u8>>>,
+) -> Result<Option<Choice>> {
+    let mut catalog = Catalog::new();
+    for _ in 0..16 {
+        catalog.load_with(id, &mut fetch)?;
+        let found = catalog.items.iter().find(|own| own.version == *version);
+        if found.is_some() || !catalog.more() {
+            return Ok(found.cloned());
+        }
+    }
+    bail!("Too many versions of {id}. Choose this one on its page.")
+}
+
 /// What the registry says about an extension that is installed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct News {
@@ -399,6 +420,31 @@ mod tests {
         })?;
         assert_eq!(dated.0.unwrap().published, Some(1_767_323_045));
         assert!(find_update("pub.tool", &old, |_| anyhow::bail!("connection lost")).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn one_version_can_be_on_a_later_page() -> Result<()> {
+        let fetch = |url: &str| {
+            let last = url.contains("offset=1");
+            let target = match url.contains("targetPlatform=universal") {
+                true => "universal",
+                false => platform(),
+            };
+            let list = match last {
+                true => vec![entry("1.0.0", target)],
+                false => vec![entry("2.0.0", target)],
+            };
+            let batch = json!({"offset":last as u8, "totalSize":2, "extensions":list});
+            Ok(Some(serde_json::to_vec(&batch)?))
+        };
+        let find = |version: &str| exact_with("pub.tool", &Version::parse(version)?, fetch);
+        for version in ["2.0.0", "1.0.0"] {
+            let found = find(version)?.unwrap();
+            assert_eq!(found.version.to_string(), version);
+            assert_eq!(found.target, platform());
+        }
+        assert!(find("3.0.0")?.is_none());
         Ok(())
     }
 

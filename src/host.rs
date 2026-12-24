@@ -5,7 +5,7 @@ pub mod debug;
 pub mod insets;
 pub mod notebook;
 pub mod power;
-mod queue;
+pub mod queue;
 pub use queue::Sender;
 pub mod refactor;
 pub mod review_comments;
@@ -834,6 +834,24 @@ pub struct SystemInfo {
     pub cpus: Option<String>,
     pub load: Option<String>,
     pub memory: String,
+}
+
+/// What an extension wants to happen with another one.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ExtensionAsk {
+    pub op: String,
+    pub id: String,
+    pub version: String,
+    /// A VSIX file instead of an ID.
+    pub file: Option<PathBuf>,
+    pub previews: bool,
+    /// Turn it on if it is installed and disabled.
+    pub enable: bool,
+    pub reason: String,
+    /// The part of the page to show, and one of the tables of features.
+    pub tab: String,
+    pub feature: String,
 }
 #[derive(Debug, Clone, Deserialize)]
 pub struct Contribution {
@@ -2129,6 +2147,12 @@ pub enum Event {
         /// The user clicked a link to this address.
         #[serde(default)]
         clicked: bool,
+    },
+    /// An extension wants another one installed, removed or shown.
+    ExtensionRequest {
+        request_id: u64,
+        #[serde(flatten)]
+        ask: ExtensionAsk,
     },
     /// A link that an extension handles, if the user allows it.
     ExtensionUri {

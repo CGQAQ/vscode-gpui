@@ -6,11 +6,13 @@ use crate::{
 use anyhow::{Context as _, Result, ensure};
 use installed::channels::Wish;
 use std::collections::BTreeSet;
+mod asked;
 mod profiles;
 mod rollback;
 pub(super) use rollback::RollbackMenu;
 mod uninstall;
 mod versions;
+pub(super) use asked::Answer;
 pub(super) use profiles::PROFILES;
 pub(super) use versions::VersionMenu;
 
@@ -22,6 +24,9 @@ pub(super) struct Question {
     pub ask: Option<(&'static str, String)>,
     /// What to say when there is nothing to install.
     pub nothing: String,
+    /// Shown first if an extension asks for this.
+    pub reason: String,
+    pub answer: Option<Answer>,
 }
 
 /// A version that the user chose, which may be older than the installed one.
@@ -41,6 +46,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.install_files_as(paths, Question::default(), window, cx);
+    }
+
+    fn install_files_as(
+        &mut self,
+        paths: Vec<PathBuf>,
+        question: Question,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let label = match &paths[..] {
             [] => return self.message("info", "Select a VSIX file first.", cx),
             [path] => name(path),
@@ -48,7 +63,7 @@ impl Workbench {
         };
         self.prepare_install(
             label,
-            Question::default(),
+            question,
             move |dir, installed, session| {
                 let packages = paths.iter().map(|path| {
                     let source = format!("Local VSIX file {:?}.", name(path));
@@ -225,6 +240,7 @@ impl Workbench {
         let question = Question {
             ask: Some(("Check for extension updates?", detail)),
             nothing: "No newer compatible versions found on Open VSX.".to_owned(),
+            ..Default::default()
         };
         self.prepare_install(
             format!("extensions for {scope}"),
@@ -281,6 +297,7 @@ impl Workbench {
         let question = Question {
             ask: Some((title, detail)),
             nothing: "Open VSX has no version of these extensions for this editor.".to_owned(),
+            ..Default::default()
         };
         self.prepare_install(
             label.to_owned(),
@@ -330,12 +347,17 @@ impl Workbench {
         let paths = self.installed.clone();
         let session = self.session_ids();
         let session_paths = self.extension_paths.clone();
-        let Question { ask, nothing } = question;
+        let Question {
+            ask,
+            nothing,
+            reason,
+            mut answer,
+        } = question;
         let prompt = ask.map(|(title, detail)| {
             window.prompt(
                 PromptLevel::Warning,
                 title,
-                Some(&detail),
+                Some(&format!("{reason}{detail}")),
                 &["Cancel", "Check and Download for Review"],
                 cx,
             )
@@ -354,6 +376,9 @@ impl Workbench {
                     Ok(Some((plan, missing)))
                 });
                 let Some((mut plan, mut missing)) = scan.await? else {
+                    if let Some(answer) = answer.take() {
+                        answer.fail(&*nothing);
+                    }
                     let _ = this.update(cx, |app, cx| {
                         app.read_channels();
                         app.message("info", nothing, cx);
@@ -440,7 +465,7 @@ impl Workbench {
                 let destination = if named { "Profile" } else { "Workspace" };
                 let action = format!("{verb} for {destination}");
                 let details = format!(
-                    "{new}Changes apply to {scope}.\n\n{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
+                    "{reason}{new}Changes apply to {scope}.\n\n{}\n\nEnabled packages can run as your user whenever you reopen {workspace}. \
                      Continue only if you trust all publishers and this folder. \
                      The extension host will restart and close its panels and terminals.",
                     plan.summary()
@@ -461,7 +486,12 @@ impl Workbench {
                 app.gallery.installing = None;
                 cx.notify();
                 match result {
-                    Err(e) => app.message("error", format!("Install failed. {e:#}"), cx),
+                    Err(e) => {
+                        if let Some(answer) = answer.take() {
+                            answer.fail(format!("{e:#}"));
+                        }
+                        app.message("error", format!("Install failed. {e:#}"), cx)
+                    }
                     Ok(None) => {}
                     Ok(Some(_)) if session_paths != app.extension_paths => {
                         app.message("warn", "Loaded extensions changed. Try again.", cx)
@@ -626,6 +656,16 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.enablement_asked(id, None, window, cx);
+    }
+
+    fn enablement_asked(
+        &mut self,
+        id: &str,
+        answer: Option<Answer>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.disable_extensions
             || self.gallery.installing.is_some()
             || !self.can_restart_host(cx)
@@ -657,6 +697,7 @@ impl Workbench {
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {
+            let _answer = answer;
             if !matches!(prompt.await, Ok(1)) {
                 return;
             }

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.496.0
+
+An extension can ask to install, enable or uninstall another one. Code GPUI always asks you first, and shows the reason that the extension gives. Before you agree, nothing is sent, downloaded or changed. Then you confirm the complete list once more, as with every installation.
+
+An extension can also open the page of another one, at a certain tab or table of features.
+
+**Extensions: Support Node Global Navigator**: extensions don't see the global `navigator` of Node.js any more, because some take it for the sign of a browser. This is what VS Code does. The setting shows it to them again.
+
+**Extensions: Deferred Startup Finished Activation** starts extensions that wait for the end of the startup in small groups.
+
 ## 0.495.0
 
 Shells of the terminal panel now get the environment variables that extensions add to terminals.

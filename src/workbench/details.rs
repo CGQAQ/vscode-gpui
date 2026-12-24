@@ -17,6 +17,8 @@ pub(super) struct ExtensionPage {
     pub state: PageState,
     pub find: Option<find::Find>,
     pub features: features::Features,
+    /// The table to show first, when an extension asked for one.
+    pub wanted: Option<&'static str>,
     #[cfg(feature = "smoke")]
     pub button_bounds: HashMap<String, gpui::Bounds<gpui::Pixels>>,
 }
@@ -369,6 +371,7 @@ impl Workbench {
             state: PageState::Loading { _task: task },
             find: None,
             features: features::Features::Unloaded,
+            wanted: None,
             #[cfg(feature = "smoke")]
             button_bounds: HashMap::new(),
         }));

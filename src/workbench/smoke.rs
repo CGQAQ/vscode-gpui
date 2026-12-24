@@ -1019,6 +1019,10 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_EXTENSION_PAGE_PROBE").is_some() {
         extension_page_probe::launch(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_EXTENSION_REQUESTS_PROBE").is_some() {
+        answers::install(cx);
+        extension_requests_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() {
         launch.extensions.clear();
         modal::install(cx);
@@ -1918,6 +1922,8 @@ mod extension_page_probe;
 mod extension_profiles;
 #[path = "smoke/extension_recommendations.rs"]
 mod extension_recommendations_probe;
+#[path = "smoke/extension_requests.rs"]
+mod extension_requests_probe;
 #[path = "smoke/extension_updates.rs"]
 mod extension_updates_probe;
 #[path = "smoke/extension_views.rs"]
@@ -2598,6 +2604,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_PAGE_PROBE").is_some() {
         extension_page_probe::exercise(&view, cx, draw, click_extension, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_REQUESTS_PROBE").is_some() {
+        extension_requests_probe::exercise(&root, &view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() {

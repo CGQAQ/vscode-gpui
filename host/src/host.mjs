@@ -64,6 +64,8 @@ import { createProxyAuth } from './proxy-auth.mjs';
 import { createEditorCommands, editorCommands, editorTarget } from './editor-commands.mjs';
 import { createTyping } from './typing.mjs';
 import { nativeCommands } from './native-commands.mjs';
+import { createExtensionRequests } from './extension-requests.mjs';
+import { hideNavigator } from './navigator.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
 import { createDocuments, filePath } from './documents.mjs';
@@ -129,7 +131,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git'];
+    const interactive = ['saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git', 'extensionRequest'];
     const browserPrompt = message.type === 'browserTab' && ['open', 'attach'].includes(message.op);
     const timer = interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
@@ -157,6 +159,8 @@ const rpc = new RPCProtocol({
 const ext = Object.fromEntries(Object.entries(ExtHostContext).map(([name, id]) => [name, rpc.getProxy(id)]));
 const activate = name => ext.ExtHostExtensionService.$activateByEvent(name, 0);
 const runtime = createExtensionRuntime({ extensions: init.extensions.allExtensions, ext, send, report });
+const extensionRequests = createExtensionRequests(request);
+if (!configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue('extensions.supportNodeGlobalNavigator')) hideNavigator(log);
 const profiler = createProfiler({ extensions: init.extensions.allExtensions, send, log, stuck: runtime.stuck,
   folder: URI.revive(init.logsLocation).fsPath });
 const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
@@ -599,6 +603,7 @@ async function execute(id, args = [], current) {
     }
     return id === getLayout ? value : undefined;
   }
+  if (extensionRequests.has(id)) return extensionRequests.get(id)(...args);
   if (id === '_workbench.configurationSchemas') return schemas.all();
   if (id === 'getContextKeyInfo') return schemas.contextKeys();
   // ExtHostQuickOpen sends a single [options] tuple as the command argument.
@@ -767,7 +772,7 @@ const services = {
       'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...lineCommands, ...editorCommands, ...nativeCommands, 'workbench.action.files.saveAll', 'tab', 'workbench.action.quickOpen',
-      ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
+      ...extensionRequests.keys(), ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', ...layoutCommands, 'editor.action.triggerSuggest',
       ...docs.snippetCommands.keys(), 'editor.action.triggerParameterHints'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),

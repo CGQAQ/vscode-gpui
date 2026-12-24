@@ -20,11 +20,18 @@ pub enum Features {
     },
 }
 
+fn label_of(id: &str) -> Option<&'static str> {
+    match id {
+        "runtimeStatus" => Some(RUNTIME),
+        _ => installed::features::label_of(id),
+    }
+}
+
 impl Features {
-    fn ready(list: Vec<Feature>) -> Self {
+    fn ready(list: Vec<Feature>, chosen: Option<&'static str>) -> Self {
         Self::Ready {
             list,
-            chosen: None,
+            chosen,
             rows: ListState::new(0, ListAlignment::Top, px(300.)),
         }
     }
@@ -56,7 +63,7 @@ impl ExtensionPage {
                     });
                     if let Some(page) = page {
                         page.features = match result {
-                            Ok(list) => Features::ready(list),
+                            Ok(list) => Features::ready(list, page.wanted.take()),
                             Err(error) => Features::Failed(format!("{error:#}")),
                         };
                         cx.notify();
@@ -68,6 +75,22 @@ impl ExtensionPage {
 }
 
 impl Workbench {
+    /// Show the table with this ID or label when the page has its features.
+    pub(in crate::workbench) fn want_feature(&mut self, id: &str) {
+        let Some(label) = label_of(id) else {
+            return;
+        };
+        if let Some(Tab::Extension(page)) = self.tabs.get_mut(self.active) {
+            match &mut page.features {
+                Features::Ready { chosen, rows, .. } => {
+                    *chosen = Some(label);
+                    rows.reset(0);
+                }
+                _ => page.wanted = Some(label),
+            }
+        }
+    }
+
     pub(in crate::workbench) fn choose_feature(
         &mut self,
         label: &'static str,

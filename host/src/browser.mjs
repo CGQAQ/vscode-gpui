@@ -8,10 +8,11 @@ import { realpath } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { isWithin } from './workspace.mjs';
 import { registerResolver, resolveManaged } from './managed-resolvers.mjs';
+import { nodeNavigator } from './navigator.mjs';
 
 // This function also runs in each dedicated worker thread. Keep it self-contained
 // so the packaged app can ship a single host bundle and no worker script files.
-async function browserRuntime(load, { root, href, name, module, entryBlob }, api) {
+async function browserRuntime(load, { root, href, name, module, entryBlob }, api, navigator = globalThis.navigator) {
   const { parentPort, Worker, MessagePort } = load('node:worker_threads');
   const { readFileSync, realpathSync } = load('node:fs');
   const { readFile, realpath } = load('node:fs/promises');
@@ -134,7 +135,7 @@ async function browserRuntime(load, { root, href, name, module, entryBlob }, api
     },
   };
   for (const key of [
-    'console', 'crypto', 'navigator', 'performance', 'structuredClone', 'atob', 'btoa',
+    'console', 'crypto', 'performance', 'structuredClone', 'atob', 'btoa',
     'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask',
     'AbortController', 'AbortSignal', 'Blob', 'File', 'FormData', 'Headers', 'Request', 'Response',
     'ReadableStream', 'WritableStream', 'TransformStream', 'TextEncoder', 'TextDecoder',
@@ -143,6 +144,7 @@ async function browserRuntime(load, { root, href, name, module, entryBlob }, api
     'Event', 'EventTarget', 'CustomEvent', 'DOMException', 'BroadcastChannel',
     'ArrayBuffer', 'SharedArrayBuffer', 'Uint8Array', 'DataView',
   ]) globals[key] = globalThis[key];
+  globals.navigator = navigator;
   globals.self = globals;
   if (!api) {
     // Worker scopes declare these. Strict code, including every module, cannot
@@ -291,7 +293,7 @@ export class ExtHostExtensionService extends NodeService {
     await this._extHostLocalizationService.initializeLocalizedMessages(extension);
     times.codeLoadingStart();
     try {
-      return await browserRuntime(load, { root, href: pathToFileURL(file).href, name: '', module }, load('vscode'));
+      return await browserRuntime(load, { root, href: pathToFileURL(file).href, name: '', module }, load('vscode'), nodeNavigator);
     } finally {
       times.codeLoadingStop();
     }

@@ -473,6 +473,8 @@ export async function setup(workspace, roots, report) {
   defaults['extensions.closeExtensionDetailsOnViewChange'] = false;
   defaults['extensions.allowOpenInModalEditor'] = false;
   defaults['extensions.ignoreRecommendations'] = false;
+  defaults['extensions.supportNodeGlobalNavigator'] = false;
+  defaults['extensions.experimental.deferredStartupFinishedActivation'] = false;
   defaults['extensions.showRecommendationsOnlyOnDemand'] = false;
   defaults['workbench.list.defaultFindMode'] = 'highlight';
   defaults['workbench.list.defaultFindMatchType'] = 'fuzzy';

@@ -868,6 +868,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "extensions.supportNodeGlobalNavigator",
+        title: "Extensions · Support Node Global Navigator",
+        help: "Let extensions see the global navigator object of Node.js. Some take it for the sign of a browser. This applies after the extension host restarts.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "extensions.experimental.deferredStartupFinishedActivation",
+        title: "Extensions · Deferred Startup Finished Activation",
+        help: "Start extensions that wait for the end of the startup one after another, with pauses, instead of all at once.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "extensions.autoCheckUpdates",
         title: "Extensions · Auto Check Updates",
         help: "Send the IDs of installed extensions to Open VSX when a window opens and every 12 hours, and mark those that have an update. Nothing is downloaded, unless you also turn on Auto Update.",
