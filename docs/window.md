@@ -84,11 +84,30 @@ The copy is not in **Open Recent…**. When you close it while another window is
 
 ### Use the `code-gpui` command in every terminal
 
-Run **Shell Command: Install 'code-gpui' command in PATH** once. Code GPUI first shows what it will change, and does nothing until you choose **Install**. On Windows it writes a small command file to its data folder and adds that folder to the PATH of your account. Open a new terminal afterwards. **Shell Command: Uninstall 'code-gpui' command from PATH** takes both away again.
+On Windows, the setup program can do this for you. Leave its box **Add the command "code-gpui" to PATH** checked. The uninstaller takes the command away again.
+
+In all other cases, use the command of the app. Run **Shell Command: Install 'code-gpui' command in PATH** once. Code GPUI first shows what it will change, and does nothing until you choose **Install**. On Windows it writes a small command file to its data folder and adds that folder to the PATH of your account. Open a new terminal afterwards. **Shell Command: Uninstall 'code-gpui' command from PATH** takes both away again.
 
 The command file starts the copy of Code GPUI that installed it. Install it again after you move the app. The terminal stays busy until that copy ends.
 
 **Developer: Reveal User Data Folder** shows the folder with your settings and sessions in the file manager.
+
+### Open files and folders from the system
+
+**On Windows**, the setup program has a page with these boxes:
+
+| Box | What it does |
+| --- | --- |
+| Add "Open with Code GPUI" to the menu of files in Explorer | Opens the file with one click. On Windows 11 the entry is under **Show more options** |
+| Add "Open with Code GPUI" to the menu of folders in Explorer | The same for a folder, for the empty space in it, and for a drive |
+| Offer Code GPUI in "Open with" for the file types that it knows | Lists the app for about 140 types, such as `.js`, `.md` and `.yaml`. What opens them now stays as it is |
+| Add the command "code-gpui" to PATH | See above |
+
+The first two are off until you choose them. To change something later, run the setup program again. A box that you clear then does not take away what is there. The uninstaller removes everything that the setup program added. An update from inside the app keeps your choices. If your version is older than these boxes, it adds none of them.
+
+**On macOS**, Finder lists Code GPUI under **Open With** for files and folders. You can also drop them on the icon of the app.
+
+On both, [links](extensions.md#links-to-files) that start with `code-gpui:` open the app from a browser or another program. Code GPUI asks before it opens a file or an extension.
 
 ## Keep a window on top
 

@@ -29,6 +29,8 @@ pub(crate) enum Begin {
 /// client has said everything already.
 pub(crate) fn begin(raw: &[OsString], worker: bool) -> Result<Begin> {
     let mut args = Args::parse(raw);
+    #[cfg(windows)]
+    without_quotes(&mut args.paths);
     if worker {
         args.input = stdin::announced();
     } else {
@@ -166,6 +168,22 @@ fn script(shell: &str) -> Result<PathBuf> {
     file.context("The scripts for shells are missing")
 }
 
+/// The menu of Explorer hands over a drive as `"C:\"`. For Windows, the
+/// quote at its end is part of the path.
+#[cfg(windows)]
+fn without_quotes(paths: &mut [OsString]) {
+    for path in paths {
+        let plain = path.to_str().and_then(|text| text.strip_suffix('"'));
+        let Some(mut plain) = plain.map(str::to_owned) else {
+            continue;
+        };
+        if plain.ends_with(':') {
+            plain.push('\\');
+        }
+        *path = plain.into();
+    }
+}
+
 /// Paths can come as addresses too.
 fn name_addresses(args: &mut Args) -> Result<()> {
     let mut paths = vec![];
@@ -236,6 +254,14 @@ mod tests {
             assert!(of_address(wrong).is_err(), "{wrong}");
         }
         Ok(())
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_drive_from_explorer_has_no_quote() {
+        let mut paths = [r#"D:""#, r#"D:\a b""#, r"D:\a.txt"].map(OsString::from);
+        without_quotes(&mut paths);
+        assert_eq!(paths, [r"D:\", r"D:\a b", r"D:\a.txt"]);
     }
 
     #[test]

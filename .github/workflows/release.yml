@@ -66,6 +66,12 @@ jobs:
       - run: npm run build --prefix host
       - run: cargo build --locked --release
       - run: scripts/package-macos.sh
+      - name: Look for the address and the documents of the app
+        run: |
+          plist='dist/Code GPUI.app/Contents/Info.plist'
+          read_entry() { /usr/libexec/PlistBuddy -c "Print $1" "$plist"; }
+          test "$(read_entry :CFBundleURLTypes:0:CFBundleURLSchemes:0)" = code-gpui
+          test "$(read_entry :CFBundleDocumentTypes:1:LSItemContentTypes:0)" = public.folder
       - name: Try the packaged extension host
         run: node scripts/smoke-package.mjs
       - run: bash scripts/package-dmg.sh
@@ -94,20 +100,25 @@ jobs:
       - run: npm run build --prefix host
       - run: cargo build --locked --release
       - run: node scripts/package-windows.mjs
+      - run: node --test scripts/windows-setup.test.mjs
       - run: node scripts/package-setup.mjs
       - name: Install it, start it and remove it
         run: |
           $setup = (Get-Item dist\*-setup.exe).FullName
           $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
-          $done = Start-Process $setup $quiet -Wait -PassThru
+          $path = & scripts\check-setup.ps1 path
+          $tasks = '/TASKS=addcontextmenufiles,addcontextmenufolders,associatewithfiles,addtopath'
+          $done = Start-Process $setup ($quiet + $tasks) -Wait -PassThru
           if ($done.ExitCode) { throw "The setup program ended with $($done.ExitCode)." }
           $app = "$env:LOCALAPPDATA\Programs\Code GPUI"
           $version = & "$app\bin\code-gpui.exe" --version
           if ($version -ne 'Code GPUI ${{ needs.version.outputs.version }}') { throw "Found $version" }
           if (-not (Test-Path "$app\bin\code-gpui-window.exe")) { throw 'The program for the Start menu is missing.' }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Code GPUI.lnk")) { throw 'The Start menu has no entry.' }
+          & scripts\check-setup.ps1 installed -Before $path
           $done = Start-Process "$app\unins000.exe" $quiet -Wait -PassThru
           if ($done.ExitCode) { throw "Removing it ended with $($done.ExitCode)." }
+          & scripts\check-setup.ps1 removed -Before $path
       - uses: actions/upload-artifact@v7
         with:
           name: windows

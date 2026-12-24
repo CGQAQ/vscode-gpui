@@ -14,6 +14,8 @@ The installers have no signature of a registered developer. macOS and Windows wa
 
 To make the installers on your computer, follow the steps for [Windows](#windows) or [macOS](#macos) below. Then run `node scripts/package-setup.mjs` on Windows, which needs [Inno Setup 6](https://jrsoftware.org/isinfo.php), or `bash scripts/package-dmg.sh` on macOS.
 
+The setup program also writes to the registry of the current user: the address `code-gpui:`, the menus of Explorer, PATH, and an entry for each file type in `scripts/file-types.mjs`. After a change to it, run `node --test scripts/windows-setup.test.mjs`. This needs no Inno Setup. The release workflow installs and removes the setup program and looks at the registry with `scripts/check-setup.ps1`.
+
 ## The icon
 
 The icon has two drawings in `assets/icon`: `code-gpui.svg`, and `code-gpui-small.svg` for sizes up to 32 pixels, where thin lines would blur. After a change, run

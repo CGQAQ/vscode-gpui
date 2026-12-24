@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.582.0
+
+The setup program for Windows can put the command `code-gpui` on PATH, add "Open with Code GPUI" to the menus of files, folders and drives in Explorer, and offer the app in "Open with" for about 140 file types. It never changes what opens a file now, and the uninstaller removes all of it.
+
+Browsers and other programs can open links that start with `code-gpui:`, on Windows and macOS.
+
+Finder lists Code GPUI under **Open With** for files and folders.
+
+A drive that Explorer hands over opens (its path arrives with a quote at the end).
+
 ## 0.581.0
 
 Links such as `code-gpui://file/C:/work/app.js:12:5` open a file on a line, or a folder. Code GPUI shows the path and asks before it looks at the file. The link goes to the window that has the folder of the file.
