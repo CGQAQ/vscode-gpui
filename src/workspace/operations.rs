@@ -221,7 +221,25 @@ pub(super) fn move_between(
             libc::RENAME_NOREPLACE,
         )
     };
-    if result < 0 {
+    if result == 0 {
+        return Ok(());
+    }
+    let error = io::Error::last_os_error();
+    // Drives of other computers and other systems can't do both in one step.
+    if !matches!(
+        error.raw_os_error(),
+        Some(libc::EINVAL | libc::ENOSYS | libc::ENOTSUP)
+    ) {
+        return Err(error.into());
+    }
+    let mut found = std::mem::MaybeUninit::uninit();
+    let flags = libc::AT_SYMLINK_NOFOLLOW;
+    // SAFETY: as above, and the result of a found file is not read.
+    let is_free = unsafe { libc::fstatat(to, dest.as_ptr(), found.as_mut_ptr(), flags) } != 0
+        && io::Error::last_os_error().kind() == io::ErrorKind::NotFound;
+    ensure!(is_free, io::Error::from_raw_os_error(libc::EEXIST));
+    // SAFETY: as above.
+    if unsafe { libc::renameat(from, source.as_ptr(), to, dest.as_ptr()) } != 0 {
         return Err(io::Error::last_os_error().into());
     }
     Ok(())
@@ -274,9 +292,28 @@ pub fn trash(root: &Path, path: &Path) -> Result<()> {
     })
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+/// Each desktop has its own Trash. This program of GNOME's library knows it.
+#[cfg(target_os = "linux")]
+pub fn trash(root: &Path, path: &Path) -> Result<()> {
+    entry(root, path)?;
+    let done = std::process::Command::new("gio")
+        .args(["trash", "--"])
+        .arg(path)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .context("Move to Trash needs the program gio, which is part of GLib")?;
+    let why = String::from_utf8_lossy(&done.stderr);
+    ensure!(
+        done.status.success(),
+        "Could not move item to Trash. {}",
+        why.trim()
+    );
+    Ok(())
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub fn trash(_: &Path, _: &Path) -> Result<()> {
-    anyhow::bail!("Move to Trash requires macOS or Windows")
+    anyhow::bail!("Move to Trash is unavailable on this platform")
 }
 
 /// Create the folders above a path that do not exist yet, and add them to a list.

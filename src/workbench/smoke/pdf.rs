@@ -140,7 +140,7 @@ pub(super) async fn exercise(
     cx: &mut AsyncApp,
     root: &Path,
     draw: impl Fn(&mut AsyncApp, &str),
-    key: impl Fn(&mut AsyncApp, &'static str),
+    #[cfg_attr(not(windows), allow(unused_variables))] key: impl Fn(&mut AsyncApp, &'static str),
 ) {
     let root = &workspace::canonicalize(root).unwrap();
     let path = root.join("book.pdf");

@@ -186,7 +186,7 @@ impl Workbench {
                     modal::PREVIOUS,
                     "chevron-left",
                     '\u{eab5}',
-                    "Previous (Alt+Up)",
+                    with_keys("Previous (⌥↑)", "Previous (Alt+Up)"),
                     at > 1,
                     cx,
                 ))
@@ -195,7 +195,7 @@ impl Workbench {
                     modal::NEXT,
                     "chevron-right",
                     '\u{eab6}',
-                    "Next (Alt+Down)",
+                    with_keys("Next (⌥↓)", "Next (Alt+Down)"),
                     at < count,
                     cx,
                 ))

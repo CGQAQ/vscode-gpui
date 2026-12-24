@@ -35,6 +35,8 @@ pub(super) use commands::*;
 pub(crate) use commands::{keys, open_key};
 pub(super) use devices::Drag;
 
+/// Linux has no view for web pages, so pages open in the browser there.
+pub(super) const HERE: bool = cfg!(any(target_os = "macos", windows));
 const BLANK: &str = "about:blank";
 const LOCAL_LINKS: &str = "workbench.browser.openLocalhostLinks";
 const PLACE: &str = "workbench.browser.newTabPlacement";
@@ -162,11 +164,23 @@ pub(super) fn web_link(raw: &str) -> Option<String> {
 /// The page of this computer that gets a tab here instead of the browser.
 pub(super) fn tab_link(settings: &settings::Settings, url: &str) -> Option<String> {
     let here = settings.get(LOCAL_LINKS, "").as_bool() == Some(true);
-    local_page(url).filter(|_| here)
+    local_page(url).filter(|_| here && HERE)
+}
+
+/// Whether a file can have a browser tab. WebView2 lets the editor say which
+/// other files the page can use.
+pub(super) fn opens_file(path: &Path) -> bool {
+    cfg!(windows) && is_page_file(path)
+}
+
+/// Whether a setting does something on this system.
+pub(super) fn offers_setting(key: &str) -> bool {
+    let files = key == "workbench.browser.autoReloadOnFileChange";
+    !key.starts_with("workbench.browser.") || HERE && (cfg!(windows) || !files)
 }
 
 /// A file that a browser can show.
-pub(super) fn is_page_file(path: &Path) -> bool {
+fn is_page_file(path: &Path) -> bool {
     let extension = path.extension().and_then(|text| text.to_str());
     extension.is_some_and(|text| {
         ["html", "htm", "mht", "mhtml"]

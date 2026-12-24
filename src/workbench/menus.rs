@@ -15,7 +15,7 @@ use gpui::{App, FocusHandle, KeybindingKeystroke, Keystroke, OperatingSystem, Su
 use gpui_kit::component::input;
 use host::{Binding, MenuEntry, Menus};
 pub(super) use notebook_toolbar::NotebookButton;
-#[cfg(feature = "smoke")]
+#[cfg(all(windows, feature = "smoke"))]
 pub(super) use page::{PageCommand, Shown};
 pub(super) use scm::{ScmCommand, ScmTarget};
 use std::time::Instant;

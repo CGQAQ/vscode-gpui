@@ -104,7 +104,7 @@ fn program(config: &DebugRequest, cwd: &Path) -> Option<(PathBuf, Identity)> {
         }
     }) {
         Some((_, path)) => std::ffi::OsString::from(path.as_ref()?),
-        None => std::env::var_os("PATH")?,
+        None => crate::shell_env::var("PATH")?,
     };
     std::env::split_paths(&search).find_map(|dir| candidate(cwd.join(dir).join(requested)))
 }
@@ -198,17 +198,21 @@ impl Reservation {
     }
 }
 
+fn answer(reviews: &mut BTreeMap<u64, Reservation>, id: u64, approved: bool) -> bool {
+    let Some(review) = reviews.get_mut(&id) else {
+        return false;
+    };
+    if approved {
+        review.approved = true;
+    } else {
+        reviews.remove(&id);
+    }
+    true
+}
+
 impl Terminals {
     pub(in crate::workbench) fn answer_debug(&mut self, id: u64, approved: bool) -> bool {
-        let Some(review) = self.reviews.get_mut(&id) else {
-            return false;
-        };
-        if approved {
-            review.approved = true;
-        } else {
-            self.reviews.remove(&id);
-        }
-        true
+        answer(&mut self.reviews, id, approved)
     }
 }
 
@@ -359,12 +363,11 @@ mod tests {
                 .any(|s| s.contains("Remove") && s.contains("REMOVE"))
         );
         assert!(review.environment.iter().any(|s| s.contains("fake-value")));
-        let mut panes = Terminals::default();
-        panes.reviews.insert(7, plan);
-        assert!(!panes.answer_debug(6, true));
-        assert!(panes.answer_debug(7, true));
-        let plan = panes.reviews.remove(&7).unwrap();
-        assert!(!panes.answer_debug(7, true));
+        let mut reviews = BTreeMap::from([(7, plan)]);
+        assert!(!answer(&mut reviews, 6, true));
+        assert!(answer(&mut reviews, 7, true));
+        let plan = reviews.remove(&7).unwrap();
+        assert!(!answer(&mut reviews, 7, true));
         assert!(plan.current(&project));
         fs::rename(&executable, executable.with_extension("old")).unwrap();
         fs::copy(executable.with_extension("old"), &executable).unwrap();

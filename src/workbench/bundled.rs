@@ -1,6 +1,8 @@
 //! The small extensions that come with VS Code. The extension host runs them
 //! as they are, and each one loads when something needs it.
 use super::*;
+use crate::shell_env;
+use gpui::FutureExt as _;
 
 /// They can wait until a new window is ready to work with.
 const DELAY: Duration = Duration::from_secs(3);
@@ -62,8 +64,34 @@ impl Workbench {
             cx.background_executor().timer(DELAY).await;
             let _ = owner.update_here(cx, |app, w, cx| {
                 if app.host.is_none() && !app.bundled_extensions().is_empty() {
-                    app.start_host(w, cx);
+                    app.start_first_host(w, cx);
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// Extensions need what the shell sets, so wait for its answer.
+    pub(super) fn start_first_host(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(answer) = shell_env::waiting() else {
+            self.start_host(w, cx);
+            return;
+        };
+        let limit = &self
+            .settings
+            .get("application.shellEnvironmentResolutionTimeout", "");
+        let limit = Duration::from_secs_f64(limit.as_f64().unwrap_or(10.).clamp(1., 120.));
+        let executor = cx.background_executor().clone();
+        cx.spawn_in(w, async move |owner, cx| {
+            let _ = answer.recv().with_timeout(limit, &executor).await;
+            let _ = owner.update_here(cx, |app, w, cx| {
+                if app.host.is_some() || !app.trust.trusted {
+                    return;
+                }
+                if let Some(problem) = shell_env::problem() {
+                    app.message("warn", problem, cx);
+                }
+                app.start_host(w, cx);
             });
         })
         .detach();

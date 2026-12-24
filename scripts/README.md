@@ -75,3 +75,19 @@ For a debug bundle, run `cargo build --locked` and `scripts/package-macos.sh --d
 The app uses its own Node executable and Code - OSS host. Run `node scripts/smoke-package.mjs` after packaging to verify the runtime and the bundled TypeScript, JSON, CSS, HTML, Markdown and Emmet extensions with an empty `PATH`. The HTML checks include CSS value and JavaScript DOM completions. Pass `--extension` with a trusted extension directory or VSIX when launching the executable. Extensions have your user account's access to files and processes.
 
 The scripts skip Developer ID signing and notarization. Third-party notices are in `Contents/Resources/Notices`.
+
+## Check the code for another system
+
+A change made on Windows can break the build on macOS or Linux. Find that out without such a computer:
+
+```sh
+rustup target add x86_64-unknown-linux-gnu aarch64-apple-darwin
+node scripts/check-system.mjs linux
+node scripts/check-system.mjs macos
+```
+
+This type-checks the app, then the tests and the desktop workflows. With `--clippy` it also runs Clippy, and warnings are errors. The first run takes some minutes. If the libraries of Rust for a system are missing, the script says how to get them.
+
+Nothing gets linked, so you need no compiler, no SDK and no libraries of that system. `scripts/stand-in.rs` takes the place of the C compiler and of `pkg-config`. It makes empty files. The results are only good for this check, and Cargo keeps them in the folder of the target, apart from your own builds. If you build for that system on this computer in another way, run `cargo clean --target` with its name first.
+
+The script can't tell whether the app links, starts or behaves well there. Tests have to run on the system itself.

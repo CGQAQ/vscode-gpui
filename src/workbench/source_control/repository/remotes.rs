@@ -148,7 +148,8 @@ impl Tool {
     }
 
     pub fn remove_remote(&self, name: &str) -> Done {
-        self.run(&["remote", "remove", "--", name]).map(|_| ())
+        // Older versions of Git take "--" for the name here.
+        self.run(&["remote", "remove", name]).map(|_| ())
     }
 
     pub fn upstream(&self, branch: &str) -> Option<Upstream> {

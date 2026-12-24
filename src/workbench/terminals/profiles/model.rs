@@ -1,6 +1,7 @@
 //! Resolve direct process invocations from the user layer. Workspace settings,
 //! command variables and relative paths never participate in shell selection.
 use super::*;
+use crate::shell_env;
 use sha2::{Digest, Sha256};
 use std::{env, fs};
 
@@ -58,6 +59,7 @@ impl Shell {
         } else {
             CommandBuilder::new_default_prog()
         };
+        command = crate::terminal::inheriting(command);
         for (name, value) in &self.env {
             if let Some(value) = value {
                 command.env(name, value);
@@ -90,7 +92,7 @@ fn expand(input: &str) -> Result<String> {
                 !name.is_empty() && !name.contains('='),
                 "Invalid terminal environment variable."
             );
-            env::var(name).ok()
+            shell_env::var(name).and_then(|value| value.into_string().ok())
         } else {
             anyhow::bail!("Only userHome and env variables are supported in terminal profiles.");
         };
@@ -193,7 +195,7 @@ fn resolve(raw: &str, project: &workspace::Project) -> Option<Executable> {
     if path.file_name() != Some(path.as_os_str()) {
         return None;
     }
-    let dirs = env::var_os("PATH")?;
+    let dirs = shell_env::var("PATH")?;
     env::split_paths(&dirs)
         .filter(|dir| dir.is_absolute())
         .find_map(|dir| executable(&dir.join(&path), project))
@@ -365,11 +367,14 @@ impl Catalog {
             if profiles.get(name).is_none()
                 && let Some(path) = resolve(program, project)
             {
+                // On macOS each terminal has a login shell. Only that one
+                // sets the PATH there.
+                let is_login = cfg!(target_os = "macos") && matches!(name, "bash" | "zsh" | "fish");
                 catalog.profiles.insert(
                     name.into(),
                     Shell {
                         path: Some(path),
-                        args: vec![],
+                        args: is_login.then(|| "-l".into()).into_iter().collect(),
                         env: catalog.system.env.clone(),
                         face: Face::new(None, symbols::of_profile(name)),
                     },

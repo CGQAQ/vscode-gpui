@@ -1,5 +1,8 @@
 use super::*;
-use crate::workbench::view::roles::{Spoken, words};
+use crate::workbench::view::{
+    roles::{Spoken, words},
+    with_keys,
+};
 use gpui::{Div, FontWeight, Role, div, px, relative, rgb, uniform_list};
 use gpui_kit::component::input::Input;
 
@@ -147,7 +150,10 @@ impl Workbench {
                 actions = actions.child(button("Reset Command", Action::Reset, false, cx));
             }
         }
-        let hints = "Enter to change   ·   Delete to remove   ·   Shift+Delete to reset   ·   Alt+K to record keys   ·   F5 to refresh";
+        let hints = with_keys(
+            "Enter to change   ·   Delete to remove   ·   ⇧Delete to reset   ·   ⌥K to record keys   ·   F5 to refresh",
+            "Enter to change   ·   Delete to remove   ·   Shift+Delete to reset   ·   Alt+K to record keys   ·   F5 to refresh",
+        );
         let headings = table_line(
             div().truncate().child("Command"),
             div().truncate().child("Keybinding"),

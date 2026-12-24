@@ -77,11 +77,12 @@ impl Terminal {
             program = program::Program::named(&shell);
             let integration = config.integration.as_ref().filter(|_| !config.strict);
             run = (!config.task).then(|| {
-                let mut command = CommandBuilder::new(&shell);
+                let mut command = inheriting(CommandBuilder::new(&shell));
                 command.args(&config.args);
                 ending::Run::new(&command)
             });
-            let mut command = CommandBuilder::new(integration.map_or(&shell, |i| &i.shell));
+            let program = integration.map_or(&shell, |i| &i.shell);
+            let mut command = inheriting(CommandBuilder::new(program));
             command.args(integration.map_or(&config.args, |i| &i.args));
             if config.strict {
                 command.env_clear();

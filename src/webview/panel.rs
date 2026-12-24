@@ -431,8 +431,11 @@ impl Panel {
         ));
         let browser = Rc::new(browser?);
         #[cfg(windows)]
-        if is_offline {
-            windows::simplify(&browser)?;
+        {
+            windows::guard(&browser, is_offline)?;
+            if is_offline {
+                windows::simplify(&browser)?;
+            }
         }
         weak_browser.set(Rc::downgrade(&browser)).unwrap();
         let native = mount(&browser, window, cx)?;

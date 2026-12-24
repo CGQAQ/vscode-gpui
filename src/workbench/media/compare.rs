@@ -22,7 +22,9 @@ pub(in crate::workbench) struct Versions {
 fn source(uri: &str, data: Option<String>) -> Option<Source> {
     let uri = url::Url::parse(uri).ok()?;
     let Some(data) = data else {
-        return Some(Source::File(uri.to_file_path().ok()?));
+        // Other addresses can look like a path on macOS and Linux.
+        let file = (uri.scheme() == "file").then(|| uri.to_file_path().ok())?;
+        return file.map(Source::File);
     };
     let bytes = BASE64_STANDARD.decode(data).ok()?;
     let name = uri.path().rsplit('/').next().unwrap_or_default();

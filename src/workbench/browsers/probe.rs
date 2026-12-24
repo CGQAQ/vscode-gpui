@@ -5,7 +5,10 @@ impl Page {
     pub fn loads(&self) -> u64 {
         self.loads
     }
+}
 
+#[cfg(windows)]
+impl Page {
     /// Whether the history has the page that is shown. The browser has to say
     /// first which page of the tab it is.
     pub fn noted(&self) -> bool {
@@ -38,6 +41,7 @@ impl Page {
     }
 }
 
+#[cfg(windows)]
 impl Workbench {
     /// Press this button at the next questions of pages.
     pub(in crate::workbench) fn answer_pages(&mut self, button: usize) {

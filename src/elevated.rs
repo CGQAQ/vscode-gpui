@@ -176,10 +176,10 @@ fn run(program: &Path, args: &[OsString]) -> Result<bool> {
     // The script gets the words as they are and quotes them itself.
     let mut command = std::process::Command::new("/usr/bin/osascript");
     for line in [
-        "on run words",
+        "on run argv",
         "set told to \"\"",
-        "repeat with word in words",
-        "set told to told & quoted form of word & \" \"",
+        "repeat with part in argv",
+        "set told to told & quoted form of (part as text) & \" \"",
         "end repeat",
         "do shell script told with administrator privileges",
         "end run",

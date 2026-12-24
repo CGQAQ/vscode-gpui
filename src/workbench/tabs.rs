@@ -207,7 +207,7 @@ impl Workbench {
             menu = menu
                 .menu("Close All Browser Tabs", run(browsers::CLOSE_GROUP))
                 .menu("Duplicate Tab", run(browsers::DUPLICATE));
-        } else if self.tabs[ix].path().is_some_and(browsers::is_page_file) {
+        } else if self.tabs[ix].path().is_some_and(browsers::opens_file) {
             let action = TabAction::Run(id.clone(), browsers::OPEN_FILE);
             menu = menu.menu("Open in Integrated Browser", Box::new(action));
         }

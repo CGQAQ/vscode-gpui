@@ -51,7 +51,10 @@ test('selection is exact, ordered and deduplicated, with only documented platfor
   assert.ok(selected.every(c => areas.includes(c.area)));
   assert.deepEqual(selection('win32').filter(c => c.skip).map(c => c.id).sort(), ['SHELL', 'TERMINAL_FIXES']);
   assert.ok(selection('win32', [], ['DEBUG_TERMINAL'])[0].limitation);
-  assert.equal(selection('darwin').some(c => c.skip), false);
+  const skipped = platform => selection(platform).filter(c => c.skip).map(c => c.id);
+  assert.deepEqual(skipped('darwin'), ['BROWSER_DEVICE', 'BROWSER_SITE', 'BROWSER_TAB']);
+  assert.ok(['BROWSER', 'BROWSER_TAB', 'PDF'].every(id => skipped('linux').includes(id)));
+  assert.ok(!skipped('linux').includes('SHELL'));
   assert.throws(() => selection('darwin', ['git'], ['GIT_PARTIAL']));
   assert.throws(() => parse(['--timeout-ms', 'NaN']));
   assert.equal(parse([]).jobs, 1);
@@ -98,9 +101,11 @@ test('a headless plan never launches a binary or reports verification, reports a
 });
 
 test('only a complete run can claim full coverage, and skipped workflows stay visible by area', () => {
-  const simulate = platform => selection(platform).map(row =>
-    row.skip ? row : { ...row, launched: true, status: 'passed' });
-  const all = simulate('darwin');
+  const pass = row => ({ ...row, launched: true, status: 'passed' });
+  const simulate = platform => selection(platform).map(row => row.skip ? row : pass(row));
+  // Each system skips some, so pretend.
+  const all = selection('darwin').map(pass);
+  assert.equal(coverage('desktop', simulate('darwin')).complete, false);
   const full = coverage('desktop', all);
   assert.ok(full.complete);
   assert.equal(Object.keys(full.areas).length, 10);

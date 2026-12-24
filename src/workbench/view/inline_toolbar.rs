@@ -154,9 +154,11 @@ impl Workbench {
         if count > 1 {
             panel = panel
                 .child(
-                    control("inline-previous", "Previous Suggestion (⌥[)", || {
-                        InlineAction::ShowPrevious
-                    })
+                    control(
+                        "inline-previous",
+                        with_keys("Previous Suggestion (⌥[)", "Previous Suggestion (Alt+[)"),
+                        || InlineAction::ShowPrevious,
+                    )
                     .child(icon(icons::ARROW_LEFT, 14., colors.text)),
                 )
                 .child(
@@ -168,9 +170,11 @@ impl Workbench {
                         .child(format!("{} / {count}", index + 1)),
                 )
                 .child(
-                    control("inline-next", "Next Suggestion (⌥])", || {
-                        InlineAction::ShowNext
-                    })
+                    control(
+                        "inline-next",
+                        with_keys("Next Suggestion (⌥])", "Next Suggestion (Alt+])"),
+                        || InlineAction::ShowNext,
+                    )
                     .child(icon(icons::ARROW_RIGHT, 14., colors.text)),
                 )
                 .child(
@@ -193,11 +197,7 @@ impl Workbench {
             .child(
                 control(
                     "inline-word",
-                    if cfg!(windows) {
-                        "Accept Next Word (Ctrl+→)"
-                    } else {
-                        "Accept Next Word (⌘→)"
-                    },
+                    with_keys("Accept Next Word (⌘→)", "Accept Next Word (Ctrl+→)"),
                     || InlineAction::AcceptNextWord,
                 )
                 .w(px(46.))

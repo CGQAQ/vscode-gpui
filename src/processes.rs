@@ -295,7 +295,8 @@ type Entry = Process;
 fn all() -> Result<Vec<Entry>> {
     let output = std::process::Command::new("/bin/ps")
         .env("LC_ALL", "C")
-        .args(["-ax", "-o", "pid=,ppid=,pcpu=,rss=,lstart=,args="])
+        // Otherwise macOS cuts the lines.
+        .args(["-ax", "-ww", "-o", "pid=,ppid=,pcpu=,rss=,lstart=,args="])
         .output()
         .context("Cannot run /bin/ps")?;
     let found = unix_processes::listed(&String::from_utf8_lossy(&output.stdout));

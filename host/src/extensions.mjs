@@ -470,6 +470,7 @@ export async function setup(workspace, roots, report) {
     'ripgrep.maxThreads': 0, ...(mac ? { 'globalFindClipboard': false } : {}),
   };
   for (const [key, value] of Object.entries(search)) defaults['search.' + key] = value;
+  if (process.platform !== 'win32') defaults['application.shellEnvironmentResolutionTimeout'] = 10;
   defaults['workbench.quickOpen.closeOnFocusLost'] = true;
   defaults['workbench.quickOpen.preserveInput'] = false;
   defaults['workbench.settings.settingsSearchTocBehavior'] = 'filter';

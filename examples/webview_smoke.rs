@@ -5,6 +5,18 @@
 #[allow(dead_code)]
 #[path = "../src/long_path.rs"]
 mod long_path;
+// All that a page here needs from the themes of the app.
+#[cfg(target_os = "macos")]
+mod theme {
+    pub struct Palette {
+        pub editor: u32,
+    }
+
+    pub fn palette(_: &gpui::App) -> Palette {
+        Palette { editor: 0x1f1f1f }
+    }
+}
+#[cfg(any(target_os = "macos", windows))]
 #[path = "../src/webview.rs"]
 mod webview;
 

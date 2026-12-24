@@ -119,7 +119,7 @@ More commands work on part of the list. **Go Back in Edit Locations** visits onl
 
 ## Use the menu bar
 
-Windows and Linux show the menus in the title bar. macOS keeps them at the top of the screen.
+Windows and Linux show the menus in the title bar. macOS keeps them at the top of the screen. There, the **Code GPUI** menu has **Hide Code GPUI** (⌘H) and **Hide Others** (⌥⌘H), and the **Window** menu has **Minimize** (⌘M), **Zoom** and the list of windows.
 
 Hold Alt and press a menu's first letter to open it, for example Alt+F for **File**. Press Alt alone to select the menu bar, then use the arrow keys. Escape closes the open menu, and a second Escape returns to the editor. When the window is too narrow, the menus that don't fit move into a **…** menu.
 

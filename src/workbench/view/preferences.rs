@@ -764,6 +764,13 @@ const SETTINGS: &[Setting] = &[
         help: "How many threads search files. Zero chooses a number for this computer.",
         values: &["0", "1", "2", "4", "8"],
     },
+    #[cfg(not(windows))]
+    Setting {
+        key: "application.shellEnvironmentResolutionTimeout",
+        title: "Application · Shell Environment Resolution Timeout",
+        help: "How many seconds extensions wait for the variables of your shell, if you did not start Code GPUI from a terminal. From 1 to 120.",
+        values: &["10", "1", "30", "60", "120"],
+    },
     #[cfg(target_os = "macos")]
     Setting {
         key: "search.globalFindClipboard",
@@ -3606,9 +3613,21 @@ use settings::{Action, Page, Scope};
 const QUICK: &str = "editor.quickSuggestions";
 const THRESHOLDS: &str = "testing.coverageBarThresholds";
 
+/// One list. A chain of this many iterators needs megabytes of stack without
+/// optimization, and the threads of tests have two.
+struct All(Vec<Preference>);
+
+impl All {
+    fn chain(mut self, more: impl IntoIterator<Item = Preference>) -> Self {
+        self.0.extend(more);
+        self
+    }
+}
+
 pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
-    SETTINGS
+    let own = SETTINGS
         .iter()
+        .filter(|setting| browsers::offers_setting(setting.key))
         .map(|setting| {
             let choices: Vec<Value> = setting
                 .values
@@ -3689,7 +3708,8 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
                 .into(),
                 ..Default::default()
             }
-        })
+        });
+    All(own.collect())
         .chain(file_settings::preferences())
         .chain(frame::border::preferences())
         .chain(sites::preferences())
@@ -3722,6 +3742,8 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::accessible_view::preferences())
         .chain(crate::workbench::reading::preferences())
         .chain(crate::workbench::updates::preferences())
+        .0
+        .into_iter()
 }
 
 #[test]
@@ -4176,8 +4198,9 @@ impl Workbench {
         } else {
             ""
         };
+        let alt = with_keys("⌥", "Alt+");
         let hint = format!(
-            "{count} settings    ·    ↑ ↓ select{categories}    ·    Alt+← → change scope    ·    Enter edit    ·    Delete reset"
+            "{count} settings    ·    ↑ ↓ select{categories}    ·    {alt}← → change scope    ·    Enter edit    ·    Delete reset"
         );
         area = area
             .child(Input::new(&page.filter).field(p).cleanable(true))

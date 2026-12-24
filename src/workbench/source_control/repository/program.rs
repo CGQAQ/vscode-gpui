@@ -1,4 +1,5 @@
 //! Which Git runs. Only the user can say so, never a folder that is open.
+use crate::shell_env;
 use serde_json::Value;
 use std::{path::PathBuf, process::Command, sync::RwLock};
 
@@ -26,21 +27,52 @@ pub(in crate::workbench) fn follow(setting: &Value) -> bool {
     changes
 }
 
-pub(super) fn git() -> Command {
+fn chosen() -> Option<PathBuf> {
     let chosen = CHOSEN.read().unwrap_or_else(|lock| lock.into_inner());
-    Command::new(chosen.clone().unwrap_or_else(|| "git".into()))
+    chosen.clone()
+}
+
+pub(super) fn git() -> Command {
+    let name = chosen().unwrap_or_else(|| "git".into());
+    #[cfg(target_os = "macos")]
+    let name = if name.is_absolute() {
+        name
+    } else {
+        // Nothing has this name, so Git is missing.
+        path().unwrap_or_else(|| "/usr/bin/git/missing".into())
+    };
+    let mut git = Command::new(name);
+    git.envs(shell_env::vars());
+    git
+}
+
+/// Without the developer tools, the Git of macOS only opens a dialog that
+/// offers them, each time that it runs.
+#[cfg(target_os = "macos")]
+fn is_placeholder(path: &std::path::Path) -> bool {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static INSTALLED: AtomicBool = AtomicBool::new(false);
+    if path != "/usr/bin/git" || INSTALLED.load(Ordering::Relaxed) {
+        return false;
+    }
+    let tools = Command::new("/usr/bin/xcode-select").arg("-p").output();
+    let installed = tools.is_ok_and(|tools| tools.status.success());
+    INSTALLED.store(installed, Ordering::Relaxed);
+    !installed
 }
 
 /// Where it is. The system looks for its name in the same folders.
 pub(super) fn path() -> Option<PathBuf> {
-    let chosen = CHOSEN.read().unwrap_or_else(|lock| lock.into_inner());
-    if chosen.is_some() {
-        return chosen.clone();
+    if let Some(path) = chosen() {
+        return Some(path);
     }
     let name = format!("git{}", std::env::consts::EXE_SUFFIX);
-    let folders = std::env::var_os("PATH")?;
+    let folders = shell_env::var("PATH")?;
     let mut all = std::env::split_paths(&folders).map(|folder| folder.join(&name));
-    all.find(|path| path.is_file())
+    let found = all.find(|path| path.is_file());
+    #[cfg(target_os = "macos")]
+    let found = found.filter(|path| !is_placeholder(path));
+    found
 }
 
 #[test]

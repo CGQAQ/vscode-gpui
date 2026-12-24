@@ -220,7 +220,7 @@ On Windows, the lines on the screen become one line again. Lines above the scree
 
 ## Choose the shell and its environment
 
-**Terminal: Select Default Profile** chooses the shell for new terminals, and **New Terminal With Profile...** opens one with another shell. On Windows, each Linux system of WSL has a profile too. Your own profiles belong into your user settings, never into those of a folder:
+**Terminal: Select Default Profile** chooses the shell for new terminals, and **New Terminal With Profile...** opens one with another shell. On Windows, each Linux system of WSL has a profile too. On macOS, the profiles for Bash, Zsh and Fish start a login shell. Your own profiles belong into your user settings, never into those of a folder:
 
 ```json
 "terminal.integrated.profiles.windows": {
@@ -229,6 +229,8 @@ On Windows, the lines on the screen become one line again. Lines above the scree
 ```
 
 Extensions can add variables to your shells, such as a folder with their tools to `PATH`. **Terminal: Show Environment Contributions** shows all of them. A shell only gets them when it starts. If they change later, a shell that you haven't used yet starts again by itself. All others get a warning sign in the list of terminals. Rest the mouse on it to see which extension wants what, and choose **Relaunch Terminal** in its menu when you are done there.
+
+On macOS and Linux, programs that start from the desktop don't get the variables that the files of your shell set, such as a longer `PATH`. So Code GPUI asks your shell for them once when it starts. Extensions, Git, tasks and terminals use the answer. Extensions wait for it, 10 seconds at most. Change `application.shellEnvironmentResolutionTimeout` if your shell needs longer. If you start Code GPUI from a terminal, it uses the variables of that terminal. Files of a shell can leave out slow parts while `VSCODE_RESOLVING_ENVIRONMENT` is set.
 
 Terminals only show UTF-8. If the variable `LANG` doesn't say so, Code GPUI sets it to `en_US.UTF-8`.
 

@@ -704,6 +704,8 @@ export const probes = [
     'Verified log files, filters by word and level, levels and their defaults, compound logs, smart scrolling, export, import and the logs of this start.'],
   ['extensions', 'PACK', 'smoke.rs',
     'Verified a reviewed pack, member registration, skipped nested pack and local Extension Info.'],
+  ['extensions', 'PAGE_RIGHTS', 'smoke/page_rights.rs',
+    'Verified a page of an extension that gets no camera, microphone or location, without a question.'],
   ['extensions', 'PANEL_ICON', 'smoke/panel_icon.rs',
     'Verified early webview icon, hidden tab updates, theme variants, PNG, SVG, fallback and page continuity.'],
   ['extensions', 'PORTS', 'smoke/ports.rs',
@@ -776,6 +778,12 @@ export const probes = [
 ].map(([area, id, source, marker, stream = 'stdout']) =>
   ({ area, id, source, marker, stream, flag: 'CODE_GPUI_' + id + '_PROBE' }));
 
+// Linux has no view for web pages, and these open one.
+const pages = new Set([
+  'BROWSER', 'CUSTOM_NAVIGATION', 'INSET', 'MARKDOWN_PREVIEW', 'MODAL_EDITOR', 'MOVE_VIEWS', 'PAGE_RIGHTS',
+  'PANEL_ICON', 'PDF', 'PLAYERS', 'SAVE', 'SECONDARY', 'SPLIT', 'VIEW_COLUMNS', 'VIEW_CONTAINERS', 'WEBVIEW_RESTORE', 'WORKBENCH',
+]);
+
 export function selection(platform, areas = [], ids = []) {
   for (const area of areas) {
     if (!probes.some(p => p.area === area)) throw new Error('Unknown area ' + area);
@@ -795,6 +803,11 @@ export function selection(platform, areas = [], ids = []) {
         if (id === 'TASK_TERMINAL' || id === 'DEBUG_TERMINAL') {
           row.limitation = 'Windows checks terminal state. The separate process existence assertion is Unix-only.';
         }
+      } else {
+        if (/^BROWSER_/.test(id)) row.skip = 'The look into the pages of a tab is compiled only on Windows.';
+        if (id === 'BROWSER') row.limitation = 'Changes and sizes of elements are checked only on Windows.';
+        if (id === 'MARKDOWN_PREVIEW' || id === 'PDF') row.limitation = 'Clicks and keys in the page are checked only on Windows.';
+        if (platform === 'linux' && pages.has(id)) row.skip = 'This workflow opens a page, and Linux has no view for it.';
       }
       if (row.skip) row.status = 'skipped';
       return row;

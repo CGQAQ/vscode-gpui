@@ -163,18 +163,32 @@ impl Workbench {
                         })),
                 )
                 .child(
-                    tool_button(editor::LESS, "Decrease Context Lines (Alt+-)", cx)
-                        .child("−")
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            app.search_editor_command(editor::LESS, w, cx)
-                        })),
+                    tool_button(
+                        editor::LESS,
+                        with_keys(
+                            "Decrease Context Lines (⌥-)",
+                            "Decrease Context Lines (Alt+-)",
+                        ),
+                        cx,
+                    )
+                    .child("−")
+                    .on_click(
+                        cx.listener(|app, _, w, cx| app.search_editor_command(editor::LESS, w, cx)),
+                    ),
                 )
                 .child(
-                    tool_button(editor::MORE, "Increase Context Lines (Alt+=)", cx)
-                        .child("+")
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            app.search_editor_command(editor::MORE, w, cx)
-                        })),
+                    tool_button(
+                        editor::MORE,
+                        with_keys(
+                            "Increase Context Lines (⌥=)",
+                            "Increase Context Lines (Alt+=)",
+                        ),
+                        cx,
+                    )
+                    .child("+")
+                    .on_click(
+                        cx.listener(|app, _, w, cx| app.search_editor_command(editor::MORE, w, cx)),
+                    ),
                 )
                 .child(
                     tool_button("save-search", "Save Search", cx)

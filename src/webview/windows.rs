@@ -3,7 +3,7 @@
 use super::*;
 use ::windows::{
     Win32::{
-        Foundation::HWND,
+        Foundation::{E_POINTER, HWND},
         Graphics::Gdi::{CombineRgn, CreateRectRgn, RGN_DIFF, RGN_ERROR, SetWindowRgn},
         UI::{HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::*},
     },
@@ -20,8 +20,15 @@ use webview2_com::{
         COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
         COREWEBVIEW2_PDF_TOOLBAR_ITEMS_FULL_SCREEN, COREWEBVIEW2_PDF_TOOLBAR_ITEMS_MORE_SETTINGS,
         COREWEBVIEW2_PDF_TOOLBAR_ITEMS_PRINT, COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE,
-        COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS, ICoreWebView2Settings7,
+        COREWEBVIEW2_PDF_TOOLBAR_ITEMS_SAVE_AS, COREWEBVIEW2_PERMISSION_KIND,
+        COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+        COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS,
+        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION, COREWEBVIEW2_PERMISSION_STATE,
+        COREWEBVIEW2_PERMISSION_STATE_ALLOW, COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+        COREWEBVIEW2_PERMISSION_STATE_DENY, ICoreWebView2Settings7,
     },
+    PermissionRequestedEventHandler,
 };
 use wry::{
     Rect, WebView, WebViewExtWindows,
@@ -75,6 +82,49 @@ pub(super) fn simplify(browser: &WebView) -> Result<()> {
                     | COREWEBVIEW2_PDF_TOOLBAR_ITEMS_MORE_SETTINGS,
             )?;
         }
+    }
+    Ok(())
+}
+
+/// What a page gets when it asks. `allowedPermissionsInWebview` in `app.ts` of
+/// VS Code has the same list for extensions. A file from anywhere gets nothing.
+fn answer(kind: COREWEBVIEW2_PERMISSION_KIND, offline: bool) -> COREWEBVIEW2_PERMISSION_STATE {
+    match kind {
+        COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY => COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ
+        | COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS
+            if !offline =>
+        {
+            COREWEBVIEW2_PERMISSION_STATE_ALLOW
+        }
+        // VS Code asks where to save each file. Here WebView2 asks once.
+        COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS if !offline => {
+            COREWEBVIEW2_PERMISSION_STATE_DEFAULT
+        }
+        _ => COREWEBVIEW2_PERMISSION_STATE_DENY,
+    }
+}
+
+/// Without this, WebView2 asks the user in a dialog of its own, also about the
+/// camera and the microphone. Browser tabs have questions of ours.
+pub(super) fn guard(browser: &WebView, offline: bool) -> Result<()> {
+    let asked = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+        let args = args.ok_or(E_POINTER)?;
+        let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
+        // SAFETY: The arguments are valid while the handler runs.
+        unsafe {
+            args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+            args.PermissionKind(&mut kind)?;
+            args.SetState(answer(kind, offline))
+        }
+    }));
+    let mut token = 0;
+    // SAFETY: Called on the UI thread with a live browser, which owns the
+    // handler.
+    unsafe {
+        browser
+            .webview()
+            .add_PermissionRequested(&asked, &mut token)?;
     }
     Ok(())
 }
@@ -686,6 +736,33 @@ mod tests {
         let open = find(VK_ESCAPE, Modifiers::default(), Some(true));
         assert_eq!(open.as_deref(), Some("escape"));
         assert_eq!(find(VK_RETURN, Modifiers::default(), Some(true)), None);
+    }
+
+    #[test]
+    fn pages_get_only_what_vs_code_gives_them() {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        for kind in [
+            COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION,
+            COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+            COREWEBVIEW2_PERMISSION_KIND_CAMERA,
+            COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION,
+            COREWEBVIEW2_PERMISSION_KIND_OTHER_SENSORS,
+            COREWEBVIEW2_PERMISSION_KIND_FILE_READ_WRITE,
+            COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS,
+            COREWEBVIEW2_PERMISSION_KIND_MIDI_SYSTEM_EXCLUSIVE_MESSAGES,
+            COREWEBVIEW2_PERMISSION_KIND_WINDOW_MANAGEMENT,
+        ] {
+            for offline in [false, true] {
+                assert_eq!(answer(kind, offline), COREWEBVIEW2_PERMISSION_STATE_DENY);
+            }
+        }
+        for kind in [
+            COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+            COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS,
+        ] {
+            assert_eq!(answer(kind, false), COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+            assert_eq!(answer(kind, true), COREWEBVIEW2_PERMISSION_STATE_DENY);
+        }
     }
 
     #[test]

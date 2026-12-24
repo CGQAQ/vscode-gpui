@@ -4,7 +4,7 @@ use super::*;
 use crate::workbench::locale::NativeMenu;
 use crate::{
     theme::Marks as _,
-    workbench::view::{icon, tool_button, webview_cutout},
+    workbench::view::{icon, tool_button, webview_cutout, with_keys},
 };
 use gpui::{Div, Stateful, StatefulInteractiveElement as _, deferred, div, img, px, rgb};
 use gpui_kit::component::input::{Escape, Input, MoveDown, MoveUp};
@@ -134,18 +134,24 @@ impl Workbench {
         if let Some(on) = follows {
             menu = menu.menu_with_check("Refresh Automatically", on, run(FOLLOW));
         }
-        menu.menu_with_disabled("Open in External Browser", !has_url, run(OUTSIDE))
+        menu = menu
+            .menu_with_disabled("Open in External Browser", !has_url, run(OUTSIDE))
             .separator()
             .menu_with_disabled("Find in Page", !shown, run(FIND))
             .menu_with_disabled("Zoom In", !larger, run(ZOOM_IN))
             .menu_with_disabled("Zoom Out", !smaller, run(ZOOM_OUT))
-            .menu_with_disabled("Reset Zoom", !shown, run(ZOOM_RESET))
-            .menu_with_check("Device Emulation", emulated, run(DEVICE))
+            .menu_with_disabled("Reset Zoom", !shown, run(ZOOM_RESET));
+        if offers(DEVICE) {
+            menu = menu.menu_with_check("Device Emulation", emulated, run(DEVICE));
+        }
+        menu = menu
             .separator()
             .menu("History", run(HISTORY))
-            .menu_with_disabled(star, !has_url, run(FAVORITE))
-            .menu_with_disabled("Site Permissions", !has_url, run(RIGHTS))
-            .menu(clear.0, run(clear.1))
+            .menu_with_disabled(star, !has_url, run(FAVORITE));
+        if offers(RIGHTS) {
+            menu = menu.menu_with_disabled("Site Permissions", !has_url, run(RIGHTS));
+        }
+        menu.menu(clear.0, run(clear.1))
             .separator()
             .menu("Browser Settings", run(SETTINGS))
             .show(w.mouse_position(), w, cx);
@@ -348,7 +354,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
         let shown = self.settings.get("workbench.browser.showInTitleBar", "");
-        let shown = shown.as_bool().unwrap_or_else(|| self.has_browsers());
+        let shown = HERE && shown.as_bool().unwrap_or_else(|| self.has_browsers());
         let colors = theme::palette(cx);
         shown.then(|| {
             tool_button("browser-button", "Browser", cx)
@@ -392,7 +398,10 @@ impl Workbench {
                     true => (("sync", '\u{ea77}'), "Reload (Automatic Refresh Enabled)"),
                     false => (
                         ("refresh", '\u{eb37}'),
-                        "Reload (Alt+Click for Hard Reload)",
+                        with_keys(
+                            "Reload (⌥Click for Hard Reload)",
+                            "Reload (Alt+Click for Hard Reload)",
+                        ),
                     ),
                 };
                 let enabled = page.url != BLANK;
@@ -426,14 +435,11 @@ impl Workbench {
             .child(load)
             .child(self.address_field(page, cx))
             .children(self.zoom_pill(page, cx))
-            .child(self.bar_button(
-                page,
-                TOOLS,
-                "Developer Tools",
-                ("tools", '\u{eb6d}'),
-                page.url != BLANK && page.failure.is_none(),
-                cx,
-            ))
+            .children(offers(TOOLS).then(|| {
+                let shown = page.url != BLANK && page.failure.is_none();
+                let picture = ("tools", '\u{eb6d}');
+                self.bar_button(page, TOOLS, "Developer Tools", picture, shown, cx)
+            }))
             .child(more);
         // What stands in for a page has its keyboard too.
         let instead = match &page.failure {

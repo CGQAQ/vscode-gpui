@@ -224,6 +224,14 @@ struct Session {
     parser: Arc<Mutex<Buffer>>,
 }
 
+/// A program of a terminal, with the variables that all of them get.
+pub fn inheriting(mut command: CommandBuilder) -> CommandBuilder {
+    for (name, value) in crate::shell_env::vars() {
+        command.env(name, value);
+    }
+    command
+}
+
 impl Session {
     fn spawn(
         root: &Path,
@@ -1121,7 +1129,7 @@ mod tests {
         drop(child);
 
         let (input, keys) = mpsc::channel();
-        let parser = Arc::new(Mutex::new(Buffer::new(size.rows, size.cols, 0, input)));
+        let parser = Arc::new(Mutex::new(Buffer::new(size.rows, size.cols, 10, input)));
         let changed = Session::pump(
             pair.slave,
             pair.master.try_clone_reader().unwrap(),
@@ -1151,7 +1159,7 @@ mod tests {
         let stream = OutputStream::Events(Arc::new(AtomicBool::new(false)));
         let pair = native_pty_system().openpty(PtySize::default()).unwrap();
         let (input, keys) = mpsc::channel();
-        let parser = Arc::new(Mutex::new(Buffer::new(24, 80, 0, input)));
+        let parser = Arc::new(Mutex::new(Buffer::new(24, 80, 10, input)));
         // Pace the reader explicitly, independent of shell and TTY settings.
         let (reader, mut child) = UnixStream::pair().unwrap();
         let changed = Session::pump(

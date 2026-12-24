@@ -2705,6 +2705,7 @@ impl Host {
                 .unwrap_or_else(|| "node".into())
         };
         let mut command = Command::new(node);
+        command.envs(crate::shell_env::vars());
         #[cfg(feature = "smoke")]
         if env::args_os()
             .nth(1)

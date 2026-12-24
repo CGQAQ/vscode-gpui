@@ -89,7 +89,8 @@ fn process(root: &Path, literal_paths: bool) -> Command {
     let mut git = program::git();
     // An inherited GIT_DIR, GIT_INDEX_FILE or pathspec setting could redirect
     // a mutation into a different checkout than the one the user selected.
-    for (name, _) in std::env::vars_os() {
+    let set = crate::shell_env::vars().map(|(name, _)| name.to_owned());
+    for name in std::env::vars_os().map(|(name, _)| name).chain(set) {
         if name.as_encoded_bytes().starts_with(b"GIT_") {
             git.env_remove(name);
         }

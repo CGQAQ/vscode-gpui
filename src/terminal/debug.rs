@@ -11,7 +11,7 @@ impl Session {
         program: &Path,
         config: &DebugRequest,
     ) -> anyhow::Result<(Self, async_channel::Receiver<Vec<u8>>)> {
-        let mut command = CommandBuilder::new(program);
+        let mut command = inheriting(CommandBuilder::new(program));
         command.args(config.args.iter().skip(1));
         Self::terminal_env(&mut command);
         for (name, value) in &config.env {

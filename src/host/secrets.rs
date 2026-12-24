@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase")]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub enum Operation {
     Get { key: String },
     Keys,
@@ -20,6 +21,7 @@ impl std::fmt::Debug for Operation {
     }
 }
 
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 fn apply(values: &mut BTreeMap<String, String>, operation: Operation) -> (Value, bool) {
     match operation {
         Operation::Get { key } => (json!(values.get(&key)), false),

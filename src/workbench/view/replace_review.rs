@@ -296,17 +296,14 @@ impl Workbench {
                     .child(text),
             )
         };
-        let shortcut = if cfg!(target_os = "macos") {
-            "⌘ Enter"
-        } else {
-            "Ctrl+Enter"
-        };
+        let shortcut = with_keys("⌘ Enter", "Ctrl+Enter");
+        let next = with_keys("⌥F5", "Alt+F5");
         col().absolute().left_0().top_0().size_full().pt(px(35.)).occlude()
             .children(webview_cutout(cx))
             .child(col().flex_1().min_h_0().bg(rgb(colors.editor)).text_size(px(12.))
                 .child(actions)
                 .child(row().items_stretch().flex_1().min_h_0().overflow_hidden().child(sidebar).child(preview))
                 .child(row().flex_shrink_0().h(px(28.)).px(px(12.)).bg(rgb(colors.chrome)).border_t_1().border_color(rgb(colors.border))
-                    .text_color(rgb(colors.dim)).child(div().truncate().child(format!("↑ ↓ Move   ·   ← → File   ·   Space Toggle   ·   Alt+F5 Next change   ·   {shortcut} Apply selected   ·   Esc Cancel")))))
+                    .text_color(rgb(colors.dim)).child(div().truncate().child(format!("↑ ↓ Move   ·   ← → File   ·   Space Toggle   ·   {next} Next change   ·   {shortcut} Apply selected   ·   Esc Cancel")))))
     }
 }

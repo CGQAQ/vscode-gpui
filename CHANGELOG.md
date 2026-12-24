@@ -1,5 +1,25 @@
 # Milestones
 
+## 0.547.0
+
+On Windows, pages of extensions can no longer use the camera, the microphone, the location or devices, as in VS Code. Before, a question of WebView2 appeared.
+
+Code GPUI compiles for Linux again. Commands, menus and settings for browser tabs are not offered there, and links open in your browser.
+
+On macOS and Linux, extensions, Git, tasks and terminals get the variables that your shell sets, such as a longer `PATH`, also if you start Code GPUI from the desktop. The new setting `application.shellEnvironmentResolutionTimeout` limits how long extensions wait for the shell.
+
+On macOS, the menu of the app has **Hide Code GPUI**, **Hide Others**, **Show All** and **Services**, and there is a **Window** menu.
+
+On macOS, the terminal profiles for Bash, Zsh and Fish start a login shell, as in VS Code.
+
+On macOS, Code GPUI no longer takes the placeholder of the system for Git if the developer tools are not installed.
+
+On Linux, **Move to Trash** works. It needs `gio`, which comes with GLib.
+
+On macOS and Linux, new files get the usual permissions, so other people of the computer can read them if your settings allow it.
+
+Tooltips name the keys of your system. Some had those of macOS on Windows, and the other way round.
+
 ## 0.546.0
 
 What waits for a file, a question or an extension now goes on in the window where it began.

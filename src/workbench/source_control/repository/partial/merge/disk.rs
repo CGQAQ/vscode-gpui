@@ -155,7 +155,7 @@ impl MergeReview {
                     plan.target = Some(mode);
                 }
             } else {
-                let mut temp = NamedTempFile::new_in(self.path().parent().context(STALE)?)?;
+                let mut temp = crate::document::unnamed(self.path().parent().context(STALE)?)?;
                 temp.write_all(result.as_bytes())?;
                 let mode = file_mode(&temp.as_file().metadata()?.permissions(), executable);
                 temp.as_file().set_permissions(mode.clone())?;

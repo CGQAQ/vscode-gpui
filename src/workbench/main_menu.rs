@@ -1,8 +1,33 @@
 //! The application menus, in the order VS Code uses. macOS draws them itself.
 //! Other systems get the menu bar in `view/menu_bar.rs`.
 use super::*;
-use gpui::{Menu, MenuItem};
+use gpui::{App, Menu, MenuItem};
 use gpui_kit::component::input;
+
+// What macOS does for every app, if its menus ask for it.
+gpui::actions!(mac, [Hide, HideOthers, ShowAll, Minimize, Zoom]);
+
+pub fn bind_mac(cx: &mut App) {
+    cx.bind_keys([
+        gpui::KeyBinding::new("cmd-h", Hide, None),
+        gpui::KeyBinding::new("cmd-alt-h", HideOthers, None),
+        gpui::KeyBinding::new("cmd-m", Minimize, None),
+    ]);
+    cx.on_action(|_: &Hide, cx| cx.hide());
+    cx.on_action(|_: &HideOthers, cx| cx.hide_other_apps());
+    cx.on_action(|_: &ShowAll, cx| cx.unhide_other_apps());
+    cx.on_action(|_: &Minimize, cx| in_front(cx, |w| w.minimize_window()));
+    cx.on_action(|_: &Zoom, cx| in_front(cx, |w| w.zoom_window()));
+}
+
+/// The window can still be busy with the key.
+fn in_front(cx: &mut App, act: fn(&Window)) {
+    cx.defer(move |cx| {
+        if let Some(window) = cx.active_window() {
+            let _ = window.update(cx, |_, w, _| act(w));
+        }
+    });
+}
 
 fn item(title: &'static str, id: &'static str) -> MenuItem {
     MenuItem::action(say(title), Cmd(id))
@@ -25,6 +50,12 @@ pub fn menus(mac: bool) -> Vec<Menu> {
             line(),
             preferences(),
             line(),
+            MenuItem::os_submenu(say("Services"), gpui::SystemMenuType::Services),
+            line(),
+            MenuItem::action(say("Hide Code GPUI"), Hide),
+            MenuItem::action(say("Hide Others"), HideOthers),
+            MenuItem::action(say("Show All"), ShowAll),
+            line(),
             item("Quit Code GPUI", windows::QUIT),
         ]);
         menus.push(Menu::new("Code GPUI").items(items));
@@ -37,8 +68,17 @@ pub fn menus(mac: bool) -> Vec<Menu> {
         go(),
         run(),
         terminal(),
-        help(mac),
     ]);
+    if mac {
+        // The system adds the windows, if the menu has this name.
+        menus.push(Menu::new(locale::menu("Window")).items([
+            MenuItem::action(say("Minimize"), Minimize),
+            MenuItem::action(say("Zoom"), Zoom),
+            line(),
+            item("Switch Window…", windows::SWITCH),
+        ]));
+    }
+    menus.push(help(mac));
     menus
 }
 
@@ -226,7 +266,8 @@ fn view(mac: bool) -> Menu {
         item("Zoom Out", frame::ZOOM_OUT),
         item("Reset Zoom", frame::ZOOM_RESET),
     ]);
-    Menu::new(locale::menu("View")).items([
+    let browser = browsers::HERE.then(|| item("Browser", browsers::OPEN_OR_LIST));
+    let views = [
         item("Command Palette…", "commands"),
         line(),
         submenu("Appearance", appearance),
@@ -243,7 +284,8 @@ fn view(mac: bool) -> Menu {
         item("Output", "output"),
         item("Debug Console", "debug.console"),
         item("Terminal", "terminal"),
-        item("Browser", browsers::OPEN_OR_LIST),
+    ];
+    let looks = [
         line(),
         item("Word Wrap", "wrap"),
         submenu(
@@ -279,7 +321,8 @@ fn view(mac: bool) -> Menu {
                 item("Unfold All", "editor.unfoldAll"),
             ],
         ),
-    ])
+    ];
+    Menu::new(locale::menu("View")).items(views.into_iter().chain(browser).chain(looks))
 }
 
 fn layout() -> Vec<MenuItem> {

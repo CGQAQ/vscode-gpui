@@ -840,7 +840,6 @@ impl Workbench {
     pub(in crate::workbench) fn sync_panes(&mut self, w: &Window, cx: &App) {
         let focused = (self.view_locations.panes.focus.iter())
             .find(|(id, focus)| {
-                #[cfg(any(target_os = "macos", windows))]
                 if let Some(Loaded::Page(ix)) = self.loaded_view(id)
                     && self.views[ix].panel.focus_handle(cx).is_focused(w)
                 {

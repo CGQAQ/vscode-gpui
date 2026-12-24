@@ -110,7 +110,7 @@ pub(super) fn program(process: u32) -> Option<String> {
         String::from_utf8_lossy(name).into_owned()
     } else {
         let output = std::process::Command::new("/bin/ps")
-            .args(["-o", "comm=", "-p", &process.to_string()])
+            .args(["-ww", "-o", "comm=", "-p", &process.to_string()])
             .output();
         String::from_utf8_lossy(&output.ok()?.stdout)
             .trim()
@@ -162,7 +162,7 @@ fn processes() -> Vec<Process> {
 #[cfg(unix)]
 fn processes() -> Vec<Process> {
     let output = std::process::Command::new("/bin/ps")
-        .args(["-ax", "-o", "pid=,ppid=,comm="])
+        .args(["-ax", "-ww", "-o", "pid=,ppid=,comm="])
         .output();
     output.map_or(vec![], |output| {
         listed(&String::from_utf8_lossy(&output.stdout))

@@ -18,7 +18,7 @@ impl MergeReview {
         let temp = if self.snapshot.disk.is_some() {
             self.snapshot.temp_file(&text)?
         } else {
-            let mut temp = NamedTempFile::new_in(self.path().parent().context(STALE)?)?;
+            let mut temp = crate::document::unnamed(self.path().parent().context(STALE)?)?;
             temp.write_all(text.as_bytes())?;
             temp.as_file().sync_all()?;
             temp

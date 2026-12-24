@@ -115,8 +115,9 @@ impl Project {
                             .as_str()
                             .context("Expected a folder path or file URI")?,
                     )?;
-                    uri.to_file_path()
-                        .map_err(|_| anyhow::anyhow!("Only local file URIs are supported"))?
+                    let path = (uri.scheme() == "file").then(|| uri.to_file_path().ok());
+                    path.flatten()
+                        .context("Only local file URIs are supported")?
                 };
                 add(path, entry["name"].as_str())?;
             }

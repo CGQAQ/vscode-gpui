@@ -95,6 +95,7 @@ async fn cdp(
 }
 
 /// Run something in the page itself, as its own scripts do.
+#[cfg(windows)]
 async fn in_page(view: &Entity<Workbench>, cx: &mut AsyncApp, script: &str) {
     let ran = view.read_with(cx, |app, _| {
         let Tab::Browser(page) = &app.tabs[app.active] else {
@@ -108,6 +109,7 @@ async fn in_page(view: &Entity<Workbench>, cx: &mut AsyncApp, script: &str) {
 }
 
 /// The next changes of the page that session 1 hears of.
+#[cfg(windows)]
 async fn changes(view: &Entity<Workbench>, cx: &mut AsyncApp, count: usize) -> Vec<Value> {
     let mut heard = vec![];
     for _ in 0..100 {
@@ -125,6 +127,7 @@ async fn changes(view: &Entity<Workbench>, cx: &mut AsyncApp, count: usize) -> V
 }
 
 /// The changes of single nodes, and the size of an element.
+#[cfg(windows)]
 async fn follow(view: &Entity<Workbench>, cx: &mut AsyncApp) {
     in_page(
         view,
@@ -402,6 +405,7 @@ pub(super) async fn exercise(
         .title()
         == "Hostile page");
     inspect(view, cx).await;
+    #[cfg(windows)]
     follow(view, cx).await;
     let closed = extension(view, cx, json!(["close", 0])).await;
     assert_eq!(closed["tabs"], json!([]), "{closed}");

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
-import { fileUri, launch, project } from './helpers.mjs';
+import { fileUri, launch, project, tabless } from './helpers.mjs';
 
 const fixture = 'test/sharing-fixture';
 const share = 'workbench.action.share';
@@ -173,7 +173,7 @@ test('document invalidation cancels opener probing without a fallback prompt', a
   await h.stop();
 });
 
-test('links to this computer open in a tab when a setting says so, and other links when they are chosen for it', async t => {
+test('links to this computer open in a tab when a setting says so, and other links when they are chosen for it', { skip: tabless }, async t => {
   const open = async (h, url, side) => {
     const tab = await h.next('browserTab');
     assert.deepEqual([tab.op, tab.url, tab.side], ['open', url, side]);

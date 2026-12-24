@@ -1,6 +1,6 @@
 # Browser tabs
 
-A browser tab shows a web page next to your files. Run **Browser: Open Integrated Browser**, or press Ctrl+Alt+/ (Cmd+Option+/ on macOS). The browser of the system draws the page: WebView2 on Windows and WebKit on macOS.
+A browser tab shows a web page next to your files. Run **Browser: Open Integrated Browser**, or press Ctrl+Alt+/ (Cmd+Option+/ on macOS). The browser of the system draws the page: WebView2 on Windows and WebKit on macOS. There are no browser tabs on Linux, so links open in your browser.
 
 On macOS browser tabs can do less. What works on Windows only says so below.
 

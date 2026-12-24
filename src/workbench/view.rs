@@ -254,6 +254,15 @@ pub(super) fn notebook_button(
         }))
 }
 
+/// A text that names keys, for macOS and for the other systems.
+pub(super) fn with_keys(mac: &'static str, other: &'static str) -> &'static str {
+    if cfg!(target_os = "macos") {
+        mac
+    } else {
+        other
+    }
+}
+
 pub(super) fn tool_button(
     id: impl Into<gpui::ElementId>,
     title: impl Into<SharedString>,

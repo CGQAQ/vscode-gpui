@@ -44,7 +44,7 @@ impl Finder {
     }
 }
 
-#[cfg(feature = "smoke")]
+#[cfg(all(windows, feature = "smoke"))]
 impl Finder {
     pub fn found(&self) -> (usize, usize) {
         (self.hits.at, self.hits.count)

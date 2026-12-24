@@ -183,7 +183,10 @@ impl Source {
             operations::create(&target.root, &target.root, ".vscode", true)?;
         }
         self.check_disk()?;
-        let mut temp = tempfile::NamedTempFile::new_in(target.parent())?;
+        let mut temp = match self.disk {
+            Some(_) => tempfile::NamedTempFile::new_in(target.parent())?,
+            None => crate::document::unnamed(target.parent())?,
+        };
         temp.write_all(text.as_bytes())?;
         if let Some(old) = &self.disk {
             ensure!(

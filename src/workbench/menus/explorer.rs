@@ -246,7 +246,7 @@ impl Workbench {
             let title = "Open in Images Preview";
             items.add("navigation", 25, title, Cmd(carousel::OPEN));
         }
-        if !folder && browsers::is_page_file(path) {
+        if !folder && browsers::opens_file(path) {
             let title = "Open in Integrated Browser";
             items.add("navigation", 29, title, Cmd(browsers::OPEN_FILE));
         }

@@ -131,6 +131,23 @@ impl Panel {
         match *self {}
     }
 
+    pub fn focus_handle(&self, _: &App) -> gpui::FocusHandle {
+        match *self {}
+    }
+
+    pub fn visible(&self) -> bool {
+        match *self {}
+    }
+
+    pub fn open_tools(&self) -> Result<()> {
+        match *self {}
+    }
+
+    #[cfg(feature = "smoke")]
+    pub fn probe(&self, _: &str, _: impl Fn(String) + Send + 'static) -> Result<()> {
+        match *self {}
+    }
+
     pub fn clipboard(&self, _: Clipboard) -> Result<()> {
         match *self {}
     }

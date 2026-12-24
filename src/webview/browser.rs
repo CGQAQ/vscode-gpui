@@ -1,7 +1,7 @@
 //! Ordinary pages have no editor IPC, resource protocol, preload or extension state.
 use super::*;
 use anyhow::{Context as _, ensure};
-use gpui::{FocusHandle, Styled as _, prelude::*};
+use gpui::FocusHandle;
 use std::path::Path;
 use url::Url;
 
@@ -364,6 +364,7 @@ fn plain(text: &str) -> String {
 #[cfg(any(target_os = "macos", windows))]
 mod native {
     use super::*;
+    use gpui::{Styled as _, prelude::*};
     use std::rc::Rc;
     use wry::{NewWindowResponse, PageLoadEvent, WebView, WebViewBuilder};
     #[cfg(target_os = "macos")]
@@ -893,7 +894,7 @@ pub enum Browser {}
 #[cfg(not(any(target_os = "macos", windows)))]
 impl Browser {
     pub fn new(
-        _: &str,
+        _: Start<'_>,
         _: Option<Files>,
         _: &Storage,
         _: std::rc::Rc<Trust>,
@@ -902,6 +903,15 @@ impl Browser {
         _: &mut App,
     ) -> Result<Self> {
         anyhow::bail!("Browser tabs require macOS or Windows")
+    }
+    pub fn set_agent(&self, _: Option<&str>) {
+        match *self {}
+    }
+    pub fn emulate(&self, _: Option<super::Screen>, _: f64) {
+        match *self {}
+    }
+    pub fn renew_device(&self) {
+        match *self {}
     }
     pub fn element(&self) -> AnyElement {
         match *self {}
@@ -969,7 +979,11 @@ impl Browser {
     pub fn place(&self, _: &PageMenu, _: &Window) -> gpui::Point<gpui::Pixels> {
         match *self {}
     }
-    pub fn inspect(&self, _: String) -> Result<std::future::Ready<Result<String>>> {
+    pub fn inspect(
+        &self,
+        _: String,
+        _: Option<bool>,
+    ) -> Result<std::future::Ready<Result<String>>> {
         match *self {}
     }
 }

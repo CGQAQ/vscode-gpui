@@ -83,6 +83,15 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
     ) || devices::handles(id)
 }
 
+/// Whether the pages of this system can do this. The rest needs WebView2.
+pub(super) fn offers(id: &str) -> bool {
+    let windows = matches!(
+        id,
+        TOOLS | RIGHTS | DEVICE | MOBILE | PRESET | USER_AGENT | DEVICE_RESET | OPEN_FILE | FOLLOW
+    ) || devices::handles(id);
+    HERE && (cfg!(windows) || !windows)
+}
+
 /// Keys that a page has besides those in the list of commands.
 pub fn keys(os: gpui::OperatingSystem) -> Vec<(&'static str, String, &'static str)> {
     const PAGE: &str = "IntegratedBrowser";
@@ -131,11 +140,11 @@ pub fn keys(os: gpui::OperatingSystem) -> Vec<(&'static str, String, &'static st
 }
 
 /// This key works everywhere.
-pub fn open_key(os: gpui::OperatingSystem) -> (&'static str, &'static str) {
-    match os {
+pub fn open_key(os: gpui::OperatingSystem) -> Option<(&'static str, &'static str)> {
+    HERE.then_some(match os {
         gpui::OperatingSystem::Mac => (OPEN_OR_LIST, "cmd-alt-/"),
         _ => (OPEN_OR_LIST, "ctrl-alt-/"),
-    }
+    })
 }
 
 impl Workbench {
@@ -153,7 +162,7 @@ impl Workbench {
     /// The file in the editor, if a browser can show it.
     pub(super) fn shown_page_file(&self) -> Option<PathBuf> {
         let path = self.tabs.get(self.active)?.path()?;
-        is_page_file(path).then(|| path.to_owned())
+        opens_file(path).then(|| path.to_owned())
     }
 
     /// Run a command for a tab that may not be the active one.
@@ -176,6 +185,7 @@ impl Workbench {
     pub(in crate::workbench) fn browser_available(&self, command: &str) -> bool {
         let page = self.shown_browser();
         match command {
+            _ if !offers(command) => false,
             OPEN | LIST => true,
             OPEN_FILE => self.shown_page_file().is_some(),
             CLOSE_ALL => self.has_browsers(),
@@ -387,7 +397,7 @@ impl Workbench {
             OPEN_FILE => {
                 // The file can be chosen in Explorer.
                 let files = self.chosen_files(w).into_iter();
-                for path in files.filter(|path| is_page_file(path)) {
+                for path in files.filter(|path| opens_file(path)) {
                     self.open_page_file(&path, w, cx);
                 }
             }

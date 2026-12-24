@@ -91,6 +91,8 @@ async function environment(dir, flag) {
   if (windows) Object.assign(env, { APPDATA: config, LOCALAPPDATA: data });
   else Object.assign(env, { SHELL: '/bin/bash', ZDOTDIR: home });
   if (flag === 'CODE_GPUI_LOCALIZATION_PROBE') env.CODE_GPUI_LOCALE = 'fr';
+  // Without a camera, a page would hear that there is none, not that it may not use it.
+  if (flag === 'CODE_GPUI_PAGE_RIGHTS_PROBE') env.WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--use-fake-device-for-media-stream';
   if (flag) env[flag] = flag === 'CODE_GPUI_SETI_PROBE' ? await setiFixture(dir) : '1';
   return env;
 }

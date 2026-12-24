@@ -126,7 +126,7 @@ fn screen(device: &Device, place: &Place) -> Screen {
     }
 }
 
-#[cfg(feature = "smoke")]
+#[cfg(all(windows, feature = "smoke"))]
 impl Page {
     pub fn device(&self) -> Option<Place> {
         self.emulated.as_ref().map(|emulated| emulated.place())

@@ -206,6 +206,7 @@ const ranges = new Map([
   ['explorer.openEditors.visible', [1, 1000]], ['explorer.openEditors.minVisible', [0, 100]],
   ['search.searchOnTypeDebouncePeriod', [0, 60000]], ['search.maxResults', [1, 1000000]],
   ['search.searchEditor.defaultNumberOfContextLines', [0, 1000]],
+  ['application.shellEnvironmentResolutionTimeout', [1, 120]],
   ['search.ripgrep.maxThreads', [0, 64]], ['workbench.commandPalette.history', [0, 1000]],
   ['editor.quickSuggestionsDelay', [0, 60000]], ['editor.suggestFontSize', [0, 1000]], ['editor.suggestLineHeight', [0, 1000]],
   ['editor.inlineSuggest.minShowDelay', [0, 10000]], ['editor.maxTokenizationLineLength', [1, 2097152]],

@@ -576,6 +576,7 @@ mod tests {
         assert_eq!(Found::read(&path).pdf, (false, false));
     }
 
+    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn a_pdf_page_has_no_scripts() {
         let path = if cfg!(windows) {
@@ -595,6 +596,7 @@ mod tests {
         }
     }
 
+    #[cfg(any(target_os = "macos", windows))]
     #[test]
     fn pages_only_get_their_file() {
         let path = if cfg!(windows) {

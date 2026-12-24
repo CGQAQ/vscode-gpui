@@ -177,9 +177,11 @@ mod unix {
             std::os::unix::fs::symlink(script, link)
         };
         make().with_context(|| {
+            // New computers with macOS do not have the folder.
             format!(
-                "Could not create {}. Run this in a terminal instead: sudo ln -s '{}' '{}'",
+                "Could not create {}. Run this in a terminal instead: sudo mkdir -p '{}' && sudo ln -s '{}' '{}'",
                 link.display(),
+                link.parent().unwrap_or(link).display(),
                 script.display(),
                 link.display()
             )

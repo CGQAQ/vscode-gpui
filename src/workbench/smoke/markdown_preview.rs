@@ -151,6 +151,7 @@ pub(super) async fn exercise(
         });
         draw(cx, "");
     };
+    #[cfg(windows)]
     let line = |app: &Workbench| {
         let doc = app.tabs.get(app.active).and_then(Tab::doc);
         doc.map(|doc| doc.selection.1.line)

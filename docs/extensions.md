@@ -267,6 +267,10 @@ This works for links in files, in pages and empty views of extensions, and for l
 | --- | --- |
 | `extensions.confirmedUriHandlerExtensionIds` | IDs of extensions that open their links without a question. Only your user settings count |
 
+## What pages of extensions can use
+
+Pages of extensions can't use the camera or the microphone, as in VS Code. On Windows they get no location and no devices either, but they can read the clipboard and show notifications without a question. [Browser tabs](browser.md) have rules of their own.
+
 ## Close pages with the view
 
 Turn on `extensions.closeExtensionDetailsOnViewChange` to close the pages of extensions when you go from the Extensions view to another view in the side bar. Other editors stay open.

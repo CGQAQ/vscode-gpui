@@ -54,6 +54,7 @@ pub(super) fn systems() -> Vec<String> {
 }
 
 /// Docker keeps systems of its own that nobody is meant to work in.
+#[cfg(any(windows, test))]
 fn usable(name: &str) -> bool {
     !name.is_empty() && !name.starts_with("docker-desktop") && !name.chars().any(char::is_control)
 }

@@ -1840,10 +1840,11 @@ impl Workbench {
                 }
             }
             Event::Dispose { id } => {
-                if let Some(ix) = self.views.iter().position(|v| v.id == id) {
-                    let view = self.views.remove(ix);
-                    if let Some(id) = &view.view_id {
-                        self.forget_view(id, window, cx);
+                if let Some(view) = self.views.iter().find(|v| v.id == id) {
+                    let shown = view.view_id.clone();
+                    self.views.retain(|view| view.id != id);
+                    if let Some(id) = shown {
+                        self.forget_view(&id, window, cx);
                     }
                     self.sync_panels();
                 } else if let Some(ix) = self.panel_index(&id) {

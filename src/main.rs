@@ -11,6 +11,7 @@ mod processes;
 mod profile_lock;
 mod registry;
 mod releases;
+mod shell_env;
 mod terminal;
 mod theme;
 mod vsix;
@@ -64,6 +65,10 @@ fn main() -> Result<()> {
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     if let Some(done) = elevated::worker(&args) {
         return done;
+    }
+    #[cfg(unix)]
+    if let Some(done) = shell_env::worker(&args) {
+        return Ok(done?);
     }
     let worker = args.first().is_some_and(|arg| arg == cli::wait::WORKER);
     if worker {
@@ -135,6 +140,18 @@ fn main() -> Result<()> {
         }
         (Some(launch), startup, reply)
     };
+    // The app would run without a window and say nothing.
+    #[cfg(target_os = "linux")]
+    if !["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    {
+        anyhow::bail!("Code GPUI needs a display. DISPLAY and WAYLAND_DISPLAY are not set");
+    }
+    #[cfg(unix)]
+    if !smoke {
+        shell_env::start();
+    }
     gpui_kit::application()
         .with_assets(workbench::EditorAssets)
         .run(move |cx| {
@@ -345,8 +362,9 @@ fn main() -> Result<()> {
             for (id, key, context) in workbench::browser_keys(os) {
                 bind(&key, id, Some(context), cx);
             }
-            let (id, key) = workbench::browser_open_key(os);
-            bind(key, id, None, cx);
+            if let Some((id, key)) = workbench::browser_open_key(os) {
+                bind(key, id, None, cx);
+            }
             for (id, key) in workbench::accessible_view::keys(os) {
                 bind(key, id, Some(workbench::accessible_view::CONTEXT), cx);
             }
@@ -448,21 +466,25 @@ fn main() -> Result<()> {
             }
             cx.bind_keys([
                 KeyBinding::new(
-                    if cfg!(windows) { "ctrl-z" } else { "cmd-z" },
+                    if cfg!(target_os = "macos") {
+                        "cmd-z"
+                    } else {
+                        "ctrl-z"
+                    },
                     input::Undo,
                     Some("CustomEditor"),
                 ),
                 KeyBinding::new(
-                    if cfg!(windows) {
-                        "ctrl-shift-z"
-                    } else {
+                    if cfg!(target_os = "macos") {
                         "cmd-shift-z"
+                    } else {
+                        "ctrl-shift-z"
                     },
                     input::Redo,
                     Some("CustomEditor"),
                 ),
             ]);
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             cx.bind_keys([KeyBinding::new("ctrl-y", input::Redo, Some("CustomEditor"))]);
             let copy = if cfg!(target_os = "macos") {
                 "cmd-c"
@@ -483,6 +505,9 @@ fn main() -> Result<()> {
                     Some("PdfPreview"),
                 ),
             ]);
+            if cfg!(target_os = "macos") {
+                workbench::main_menu::bind_mac(cx);
+            }
             cx.set_menus(workbench::main_menu::menus(cfg!(target_os = "macos")));
             cx.on_window_closed(|cx, _| {
                 windows::closed(cx);

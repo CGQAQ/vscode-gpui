@@ -5212,7 +5212,15 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("collapseSectionCodeAction", "Collapse section", ""),
     ("expandSectionCodeAction", "Expand section", ""),
     ("toggleSectionCodeAction", "Toggle section", ""),
-    ("format", "Format Document", "alt-shift-f"),
+    (
+        "format",
+        "Format Document",
+        if cfg!(target_os = "linux") {
+            "cmd-shift-i"
+        } else {
+            "alt-shift-f"
+        },
+    ),
     (formatters::DOCUMENT_WITH, "Format Document With...", ""),
     (formatters::SELECTION_WITH, "Format Selection With...", ""),
     ("formatSelection", "Format Selection", "cmd-k cmd-f"),
@@ -6933,7 +6941,7 @@ impl Workbench {
                 || !this.installed.is_empty()
                 || this.has_script_tabs())
         {
-            this.start_host(window, cx);
+            this.start_first_host(window, cx);
         }
         this.start_host_soon(window, cx);
         this.title(window);

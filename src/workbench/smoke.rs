@@ -23,17 +23,15 @@ pub(crate) static FAILED: AtomicBool = AtomicBool::new(false);
 // Drive the same commands on both platforms, including GPUI's editor defaults.
 // Send the event a keyboard would, with Shift folded into a symbol.
 pub(super) fn keystroke(key: &'static str, cx: &App) -> Keystroke {
-    let key = if cfg!(windows) {
-        let key = match key {
-            "cmd-shift-z" => "ctrl-y",
-            "ctrl-cmd-shift-right" => "alt-shift-right",
-            "ctrl-cmd-shift-left" => "alt-shift-left",
-            _ => &key.replace("cmd-", "ctrl-"),
-        };
-        Keystroke::parse_with_os(key, gpui::OperatingSystem::Windows).unwrap()
-    } else {
-        Keystroke::parse(key).unwrap()
+    let os = cx.platform_info().os;
+    let key = match key {
+        _ if os == gpui::OperatingSystem::Mac => key,
+        "cmd-shift-z" => "ctrl-y",
+        "ctrl-cmd-shift-right" => "alt-shift-right",
+        "ctrl-cmd-shift-left" => "alt-shift-left",
+        _ => &key.replace("cmd-", "ctrl-"),
     };
+    let key = Keystroke::parse_with_os(key, os).unwrap();
     shifted::event(key, cx)
 }
 
@@ -869,14 +867,17 @@ pub(crate) fn run(cx: &mut App) {
         let launch = suggestions_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    #[cfg(windows)]
     if std::env::var_os("CODE_GPUI_BROWSER_TAB_PROBE").is_some() {
         let launch = browser_tab_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    #[cfg(windows)]
     if std::env::var_os("CODE_GPUI_BROWSER_DEVICE_PROBE").is_some() {
         let launch = browser_device_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    #[cfg(windows)]
     if std::env::var_os("CODE_GPUI_BROWSER_SITE_PROBE").is_some() {
         let launch = browser_site_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1150,6 +1151,9 @@ pub(crate) fn run(cx: &mut App) {
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_FIND_PROBE").is_some() {
         extension_find_probe::launch(&root, &mut launch);
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {
+        page_rights_probe::launch(&root, &mut launch);
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_RECOMMENDATIONS_PROBE").is_some() {
         answers::install(cx);
@@ -1983,12 +1987,18 @@ mod automatic_tasks_probe;
 mod brackets_probe;
 #[path = "smoke/breakpoints.rs"]
 mod breakpoints_probe;
+// It looks into its pages as only WebView2 can.
+#[cfg(windows)]
 #[path = "smoke/browser_device.rs"]
 mod browser_device_probe;
 #[path = "smoke/browsers.rs"]
 mod browser_probe;
+// It looks into its pages as only WebView2 can.
+#[cfg(windows)]
 #[path = "smoke/browser_site.rs"]
 mod browser_site_probe;
+// It looks into its pages as only WebView2 can.
+#[cfg(windows)]
 #[path = "smoke/browser_tab.rs"]
 mod browser_tab_probe;
 #[path = "smoke/builtin_views.rs"]
@@ -2237,6 +2247,8 @@ mod npm_scripts_probe;
 mod offline_rollback;
 #[path = "smoke/output_views.rs"]
 mod output_views;
+#[path = "smoke/page_rights.rs"]
+mod page_rights_probe;
 #[path = "smoke/pairs.rs"]
 mod pairs_probe;
 #[path = "smoke/panel_containers.rs"]
@@ -2800,6 +2812,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_FIND_PROBE").is_some() {
         extension_find_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PAGE_RIGHTS_PROBE").is_some() {
+        page_rights_probe::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_ACCOUNTS_PROBE").is_some() {
@@ -3634,14 +3650,17 @@ async fn exercise(
         browser_probe::exercise(&view, cx, draw, key).await;
         return;
     }
+    #[cfg(windows)]
     if std::env::var_os("CODE_GPUI_BROWSER_TAB_PROBE").is_some() {
         browser_tab_probe::exercise(&view, cx, draw, key).await;
         return;
     }
+    #[cfg(windows)]
     if std::env::var_os("CODE_GPUI_BROWSER_DEVICE_PROBE").is_some() {
         browser_device_probe::exercise(&view, cx, draw, key).await;
         return;
     }
+    #[cfg(windows)]
     if std::env::var_os("CODE_GPUI_BROWSER_SITE_PROBE").is_some() {
         browser_site_probe::exercise(&view, cx, draw, key).await;
         return;
@@ -3871,7 +3890,6 @@ async fn exercise(
             .downgrade()
             .update_in(cx, |a, w, cx| {
                 let pane = a.secondary_pane().unwrap();
-                #[cfg(any(target_os = "macos", windows))]
                 assert!(pane.panel.focus_handle(cx).is_focused(w));
                 pane.id.clone()
             })
@@ -10598,7 +10616,6 @@ async fn exercise(
         return;
     }
 
-    #[cfg(any(target_os = "macos", windows))]
     if std::env::var_os("CODE_GPUI_MARKDOWN_PREVIEW_PROBE").is_some() {
         markdown_preview_probe::exercise(&view, cx, &root, draw, key).await;
         return;

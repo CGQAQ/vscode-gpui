@@ -1,6 +1,6 @@
 [package]
 name = "code-gpui"
-version = "0.546.0"
+version = "0.547.0"
 edition = "2024"
 publish = false
 default-run = "code-gpui"
@@ -19,9 +19,11 @@ libc = "0.2"
 jiff = "0.2"
 lsp-types = "0.97"
 markdown = "1"
+mime_guess = "2"
 miniz_oxide = "0.9"
 ignore = "0.4"
 globset = "0.4"
+percent-encoding = "2"
 regex = "1"
 # Already part of the build through url. Compares accented file names.
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
@@ -57,8 +59,6 @@ gpui_apple = { package = "gpui-pre-apple", version = "=0.3.16" }
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 wry = { version = "0.55", default-features = false, features = ["protocol"] }
-mime_guess = "2"
-percent-encoding = "2"
 
 [target.'cfg(windows)'.dependencies]
 dunce = "1"

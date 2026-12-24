@@ -874,8 +874,10 @@ impl Workbench {
             "Use {} to delete symbolic links.",
             if cfg!(windows) {
                 "File Explorer"
-            } else {
+            } else if cfg!(target_os = "macos") {
                 "Finder"
+            } else {
+                "a terminal"
             }
         );
         for tab in &self.tabs {

@@ -113,7 +113,7 @@ impl Workbench {
                 Button::Side => (
                     "choice-side",
                     icons.get("split-horizontal", icons::SPLIT),
-                    "Open to the Side (Alt+Enter)",
+                    with_keys("Open to the Side (⌥Enter)", "Open to the Side (Alt+Enter)"),
                 ),
                 Button::Forget => (
                     "choice-forget",

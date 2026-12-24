@@ -170,7 +170,11 @@ impl Local {
         let style = &self.destination.as_ref().unwrap_or(&self.sources[0]).file;
         let raw = document::serialized(text, style, style.crlf, style.format());
         check_text(&raw)?;
-        let mut temp = NamedTempFile::new_in(self.path().parent().unwrap())?;
+        let folder = self.path().parent().unwrap();
+        let mut temp = match self.destination {
+            Some(_) => NamedTempFile::new_in(folder)?,
+            None => document::unnamed(folder)?,
+        };
         temp.write_all(&document::checked_bytes(&raw, style.format())?)?;
         if let Some(old) = &self.destination {
             temp.as_file().set_permissions(old.permissions.clone())?;

@@ -513,6 +513,20 @@ pub fn unlock(path: &Path) -> Result<()> {
     Ok(fs::set_permissions(path, perms)?)
 }
 
+/// A file that will be new in a folder of the user. Temporary files belong to
+/// one person on macOS and Linux, but this one gets the usual permissions.
+pub fn unnamed(folder: &Path) -> std::io::Result<tempfile::NamedTempFile> {
+    #[cfg(unix)]
+    {
+        let usual = std::os::unix::fs::PermissionsExt::from_mode(0o666);
+        tempfile::Builder::new()
+            .permissions(usual)
+            .tempfile_in(folder)
+    }
+    #[cfg(not(unix))]
+    tempfile::NamedTempFile::new_in(folder)
+}
+
 /// Give a finished file its final place. Windows refuses this while another
 /// program has the old file open, which usually lasts for a moment only.
 pub fn replace(mut file: tempfile::NamedTempFile, path: &Path) -> std::io::Result<()> {
@@ -568,8 +582,11 @@ pub fn save_with_format(
 ) -> Result<FileContents> {
     let raw = serialized(text, saved, crlf, format);
     let bytes = checked_bytes(&raw, format)?;
-    let mut file =
-        tempfile::NamedTempFile::new_in(path.parent().context("Missing parent directory")?)?;
+    let folder = path.parent().context("Missing parent directory")?;
+    let mut file = match existing {
+        Existing::Nothing => unnamed(folder)?,
+        _ => tempfile::NamedTempFile::new_in(folder)?,
+    };
     file.write_all(&bytes)?;
     drop(bytes);
     file.as_file().sync_all()?;
@@ -675,6 +692,23 @@ mod tests {
         let start = Instant::now();
         assert!(replace(tempfile::NamedTempFile::new_in(dir.path())?, dir.path()).is_err());
         assert!(start.elapsed() < Duration::from_millis(900));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_new_files_get_the_usual_permissions() -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir()?;
+        let [usual, path] = ["usual.txt", "new.txt"].map(|name| dir.path().join(name));
+        let mode = |path: &Path| fs::metadata(path).map(|meta| meta.permissions().mode() & 0o777);
+        fs::write(&usual, "")?;
+        let format = FileContents::default().format();
+        let saved = save_as(&path, "one", &Default::default(), false, format)?;
+        assert_eq!(mode(&path)?, mode(&usual)?);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o700))?;
+        save_as(&path, "two", &saved, false, format)?;
+        assert_eq!(mode(&path)?, 0o700);
         Ok(())
     }
 

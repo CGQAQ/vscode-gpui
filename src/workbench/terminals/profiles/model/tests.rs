@@ -172,6 +172,25 @@ fn os_specific_user_settings_hide_builtins_and_exclude_other_scopes() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn found_shells_are_login_shells_on_macos_only() {
+    let (_dir, project, _exe) = fixture();
+    let catalog = Catalog::from_user(&json!({}), &project).unwrap();
+    let mac = cfg!(target_os = "macos");
+    let usual = ["bash", "zsh", "fish"];
+    let mut found = catalog.profiles.iter();
+    assert!(found.any(|(name, _)| usual.contains(&&**name)));
+    for (name, shell) in &catalog.profiles {
+        let wanted: &[&str] = if mac && usual.contains(&&**name) {
+            &["-l"]
+        } else {
+            &[]
+        };
+        assert_eq!(shell.args, wanted, "{name}");
+    }
+}
+
 #[test]
 fn expansion_rejects_executable_or_workspace_variables_and_malformed_settings() {
     for variable in [
