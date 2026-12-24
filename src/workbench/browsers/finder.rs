@@ -123,7 +123,9 @@ impl Workbench {
         let Some(id) = self.shown_browser().map(|page| page.id.clone()) else {
             return;
         };
-        let selected = self.shown_browser().map(|page| page.browser.selected());
+        let selected = self
+            .shown_browser()
+            .and_then(|page| page.browser.selected());
         cx.spawn_in(w, async move |this, cx| {
             let text = match selected {
                 Some(selected) => selected.await.unwrap_or_default(),

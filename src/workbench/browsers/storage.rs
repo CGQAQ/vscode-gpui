@@ -2,10 +2,12 @@
 //! The history, the permissions and accepted certificates belong to it.
 use super::*;
 use crate::webview::Storage;
+use serde::{Deserialize, Serialize};
 
 pub(super) const STORAGE: &str = "workbench.browser.dataStorage";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub(super) enum Kind {
     /// All folders share it.
     Global,
@@ -56,6 +58,33 @@ impl Workbench {
         let has_folder = !self.workspace.project.is_empty() && self.storage_key().is_some();
         let kind = choose(setting.as_str(), self.trust.trusted, has_folder);
         self.storage_of(kind, cx)
+    }
+
+    /// The storage of a tab that comes back. What private tabs stored is gone,
+    /// but those that shared it share the new one.
+    pub(super) fn storage_again(
+        &mut self,
+        kind: Kind,
+        private: Option<String>,
+        cx: &App,
+    ) -> Result<Rc<Shared>> {
+        let has_folder = !self.workspace.project.is_empty() && self.storage_key().is_some();
+        let kind = choose(Some(kind.name()), self.trust.trusted, has_folder);
+        let Some(key) = private.filter(|_| kind == Kind::Ephemeral) else {
+            return self.storage_of(kind, cx);
+        };
+        let open = self.tabs.iter().find_map(|tab| match tab {
+            Tab::Browser(page) if page.shared.key == key => Some(page.shared.clone()),
+            _ => None,
+        });
+        let renewed = self.browsers.renewed.get(&key);
+        if let Some(shared) = open.or_else(|| renewed?.upgrade()) {
+            return Ok(shared);
+        }
+        let shared = self.storage_of(kind, cx)?;
+        (self.browsers.renewed).retain(|_, shared| shared.strong_count() > 0);
+        self.browsers.renewed.insert(key, Rc::downgrade(&shared));
+        Ok(shared)
     }
 
     fn storage_of(&mut self, kind: Kind, cx: &App) -> Result<Rc<Shared>> {
@@ -136,7 +165,7 @@ impl Workbench {
         let scope = shared.key.clone();
         self.change_browser_store(store::Edit::Wipe { scope }, cx);
         let open = self.tabs.iter().find_map(|tab| match tab {
-            Tab::Browser(page) if Rc::ptr_eq(&page.shared, &shared) => Some(page.browser.clear()),
+            Tab::Browser(page) if Rc::ptr_eq(&page.shared, &shared) => page.browser.clear(),
             _ => None,
         });
         let cleared = match open {

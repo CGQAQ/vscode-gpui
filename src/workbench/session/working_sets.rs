@@ -109,6 +109,7 @@ impl Workbench {
             Tab::Linked(_) => self.model_index(ix).is_some(),
             Tab::Doc(doc) => doc.path.is_some() && !doc.dirty(),
             Tab::Search(page) => page.path().is_some() && !self.tabs[ix].dirty(),
+            Tab::Browser(_) => true,
             _ => false,
         }
     }

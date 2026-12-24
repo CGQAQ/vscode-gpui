@@ -22,6 +22,7 @@ fn col() -> Div {
 fn number(name: &str) -> Option<i32> {
     Some(match name {
         "ERR_FAILED" => -2,
+        "ERR_FILE_NOT_FOUND" => -6,
         "ERR_TIMED_OUT" => -7,
         "ERR_ACCESS_DENIED" => -10,
         "ERR_BLOCKED_BY_CLIENT" => -20,

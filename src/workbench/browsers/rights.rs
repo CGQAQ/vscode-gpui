@@ -240,6 +240,7 @@ impl Workbench {
         for tab in &self.tabs {
             if let Tab::Browser(page) = tab
                 && Rc::ptr_eq(&page.shared, shared)
+                && !page.browser.sleeps()
             {
                 for (right, decision) in changes {
                     page.browser.set_right(origin, *right, *decision);

@@ -1087,6 +1087,11 @@ pub(crate) fn run(cx: &mut App) {
         return open_probe(project, root, file, launch, cx);
     }
     #[cfg(windows)]
+    if std::env::var_os("CODE_GPUI_BROWSER_RESTART_PROBE").is_some() {
+        let launch = browser_site_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
+    #[cfg(windows)]
     if std::env::var_os("CODE_GPUI_BROWSER_SITE_PROBE").is_some() {
         let launch = browser_site_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2241,6 +2246,9 @@ mod browser_device_probe;
 #[path = "smoke/browsers.rs"]
 mod browser_probe;
 // It looks into its pages as only WebView2 can.
+#[cfg(windows)]
+#[path = "smoke/browser_restart.rs"]
+mod browser_restart_probe;
 #[cfg(windows)]
 #[path = "smoke/browser_site.rs"]
 mod browser_site_probe;
@@ -4267,6 +4275,11 @@ async fn exercise(
     #[cfg(windows)]
     if std::env::var_os("CODE_GPUI_BROWSER_DEVICE_PROBE").is_some() {
         browser_device_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    #[cfg(windows)]
+    if std::env::var_os("CODE_GPUI_BROWSER_RESTART_PROBE").is_some() {
+        browser_restart_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     #[cfg(windows)]

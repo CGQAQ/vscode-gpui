@@ -370,6 +370,11 @@ impl Workbench {
         let Some(page) = self.shown_browser() else {
             return;
         };
+        if page.browser.sleeps() {
+            let id = page.id.clone();
+            self.wake_browser(&id, w, cx);
+            return self.focus_editor(w, cx);
+        }
         let result = match &page.failure {
             // The page before is still in the view.
             Some(failure) if failure.kept => page.browser.navigate(&failure.url),

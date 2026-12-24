@@ -51,6 +51,9 @@ struct Entry {
     /// A comparison, around the text of this entry if there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     compared: Option<diff::kept::Kept>,
+    /// A page of the browser. It loads when somebody sees it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    browser: Option<browsers::Saved>,
     /// The number of a shell that a window can have again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     terminal: Option<u64>,
@@ -759,6 +762,16 @@ impl Workbench {
                                 ..Default::default()
                             });
                         }
+                        if let Tab::Browser(page) = tab {
+                            slots[ix] = Some(next);
+                            next += 1;
+                            return Some(Entry {
+                                browser: Some(page.saved()),
+                                selected: self.groups.selected(group) == Some(ix),
+                                pinned: slot < self.groups.pinned_count(group),
+                                ..Default::default()
+                            });
+                        }
                         let compared = match self.tabs.get(ix)? {
                             Tab::Diff(diff, _) => diff.kept(),
                             _ => None,
@@ -804,6 +817,7 @@ impl Workbench {
                             media: None,
                             changes: None,
                             compared,
+                            browser: None,
                             terminal: None,
                             path: doc.path.clone(),
                             linked,
@@ -1107,6 +1121,11 @@ impl Workbench {
                 let (ix, model) = if let Some(here) = here {
                     let ix = known.remove(here);
                     models.insert((group, slot), ix);
+                    (ix, ix)
+                } else if let Some(page) = entry.browser {
+                    let Some(ix) = self.restore_browser(page, w, cx) else {
+                        continue;
+                    };
                     (ix, ix)
                 } else if let Some(changes) = entry.changes {
                     let ix = self.restore_multi_diff(changes, cx);
@@ -2048,6 +2067,7 @@ mod tests {
             selected: true,
             pinned: true,
             preview: false,
+            browser: None,
             image: None,
             media: None,
             changes: None,

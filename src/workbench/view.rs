@@ -2698,6 +2698,7 @@ impl Render for Workbench {
         self.smooth_letters(window, cx);
         self.sync_zoom(window, cx);
         self.sync_page_zoom(window);
+        self.wake_browsers(window, cx);
         self.sync_title(window, cx);
         self.sync_linked(window, cx);
         self.sync_right_sides(window, cx);

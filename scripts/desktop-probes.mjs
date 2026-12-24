@@ -668,6 +668,8 @@ export const probes = [
     'Verified browser isolation, approvals, editor placement, navigation, URL changes, DOM inspection and changes, measured elements, session events, disposal and links to this computer.'],
   ['extensions', 'BROWSER_DEVICE', 'smoke/browser_device.rs',
     'Verified devices, sizes, scales, touch and user agents of browser tabs.'],
+  ['extensions', 'BROWSER_RESTART', 'smoke/browser_restart.rs',
+    'Verified browser tabs after a restart, of which only those in front load, a file that is gone and private tabs.'],
   ['extensions', 'BROWSER_SITE', 'smoke/browser_site.rs',
     'Verified sizes, find, permissions, downloads, storage and automatic reload of browser tabs.'],
   ['extensions', 'BROWSER_TAB', 'smoke/browser_tab.rs',

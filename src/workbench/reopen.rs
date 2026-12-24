@@ -83,6 +83,9 @@ enum Editor {
         view: media::zoom::View,
     },
     Changes(diff::many::Saved),
+    /// Another window must not find the pages that were closed in this one.
+    #[serde(skip)]
+    Browser(Box<browsers::Saved>),
     // Provider-backed views must be opened by a live host, never restored
     // from persisted extension identifiers.
     #[serde(skip)]
@@ -266,6 +269,7 @@ impl Workbench {
                 view: page.view(),
             },
             Tab::Changes(page) if !refactor::is_preview(page) => Editor::Changes(page.saved()),
+            Tab::Browser(page) => Editor::Browser(Box::new(page.saved())),
             Tab::Extension(page) => Editor::Extension {
                 id: page.listing.id.clone(),
                 name: page.listing.display_name.clone(),
@@ -384,6 +388,16 @@ impl Workbench {
                 }
                 let ix = self.restore_multi_diff(saved, cx);
                 self.place_tab(ix, host::Placement::default(), w, cx);
+            }
+            Editor::Browser(saved) => {
+                let Some(ix) = self.restore_browser(*saved, w, cx) else {
+                    return false;
+                };
+                let placement = host::Placement {
+                    preview: Some(false),
+                    ..Default::default()
+                };
+                self.place_tab(ix, placement, w, cx);
             }
             Editor::Shortcuts => {
                 if self.tabs.iter().any(|tab| matches!(tab, Tab::Shortcuts(_))) {

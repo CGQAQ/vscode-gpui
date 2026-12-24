@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.627.0
+
+**Browser tabs come back after a restart**, with their titles and icons. Only the pages in front load. Each of the others loads when you go to its tab. A page that can't load any more, such as a deleted file, says so.
+
+**View: Reopen Closed Editor** brings back a browser tab that you closed. Working sets keep theirs.
+
 ## 0.626.0
 
 **Search finds text in files of any size**, also in logs that are too large for an editor, and in files with letters that don't fit their encoding.

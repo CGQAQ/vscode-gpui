@@ -39,7 +39,7 @@ On Windows, right-click a page for its menu: open or copy links and pictures, an
 
 **Quick Open Browser Tab…** lists all browser tabs with buttons to close them. The globe in the title bar does the same.
 
-Browser tabs do not come back after a restart.
+Your browser tabs come back when you open the folder again. The pages in front load at once. Each of the others loads when you go to its tab. Forms that you filled in and the way back to earlier pages are gone. Private tabs come back too, but without what they stored. **View: Reopen Closed Editor** brings back a tab that you closed.
 
 ## Size
 

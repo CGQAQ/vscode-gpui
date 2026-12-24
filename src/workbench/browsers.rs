@@ -15,6 +15,7 @@ use std::{
 };
 
 mod address;
+mod asleep;
 mod bar;
 mod commands;
 mod devices;
@@ -31,6 +32,7 @@ mod store;
 mod suggest;
 mod zoom;
 
+pub(super) use asleep::Saved;
 pub(super) use commands::*;
 pub(crate) use commands::{keys, open_key};
 pub(super) use devices::Drag;
@@ -53,6 +55,8 @@ pub(super) struct State {
     quit: Option<gpui::Subscription>,
     /// By their key, without those of private tabs.
     storages: BTreeMap<String, Rc<storage::Shared>>,
+    /// New storages of private tabs that came back, by the key from before.
+    renewed: BTreeMap<String, std::rc::Weak<storage::Shared>>,
     clearing: Option<Task<()>>,
     /// The device and scale that the next emulated tab starts with.
     device: (crate::webview::Device, Option<f64>),
@@ -70,7 +74,7 @@ pub(super) struct Page {
     pub title: String,
     label: String,
     pub url: String,
-    pub browser: Browser,
+    pub browser: asleep::Sleeper,
     pub address: Entity<InputState>,
     /// The tab belongs to a file and shows nothing else.
     pub file: Option<PathBuf>,
@@ -106,10 +110,6 @@ pub(super) struct Page {
     /// Sites where the user let an extension read the page.
     approved: BTreeSet<String>,
     loads: u64,
-    _events: Task<()>,
-    _file: Option<Task<()>>,
-    _location: Option<Task<()>>,
-    _focus: gpui::Subscription,
     _input: gpui::Subscription,
 }
 
@@ -399,14 +399,19 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Value> {
+        let files = self.files_of(path)?;
+        let url = files.url().to_owned();
+        self.start_browser(url, Some((path.to_owned(), files)), None, placement, w, cx)
+    }
+
+    /// The files that the page of a file can use.
+    fn files_of(&self, path: &Path) -> Result<Files> {
         let folders = &self.workspace.project.folders;
         let roots: Vec<_> = match self.trust.trusted {
             true => folders.iter().map(|folder| folder.path.clone()).collect(),
             false => vec![],
         };
-        let files = Files::new(path, &roots)?;
-        let url = files.url().to_owned();
-        self.start_browser(url, Some((path.to_owned(), files)), None, placement, w, cx)
+        Files::new(path, &roots)
     }
 
     fn start_browser(
@@ -420,6 +425,28 @@ impl Workbench {
     ) -> Result<Value> {
         self.load_browser_store(cx);
         let (file, files) = file.unzip();
+        self.forget_private();
+        let shared = match shared {
+            Some(shared) => shared,
+            None => self.new_storage(cx)?,
+        };
+        let mut page = self.new_page(url, file, shared, w, cx);
+        page.wake(self.usual_agent(), files, w, cx)?;
+        let dto = page.snapshot();
+        self.tabs.push(Tab::Browser(page));
+        self.place_tab(self.tabs.len() - 1, placement, w, cx);
+        Ok(dto)
+    }
+
+    /// A tab whose page has not started yet.
+    fn new_page(
+        &self,
+        url: String,
+        file: Option<PathBuf>,
+        shared: Rc<storage::Shared>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Box<Page> {
         let hint = self.address_hint();
         let address = cx.new(|cx| {
             let mut field = InputState::new(w, cx).placeholder(hint);
@@ -427,40 +454,6 @@ impl Workbench {
             field
         });
         let id = format!("browser:{}", address.entity_id().as_u64());
-        let (reporter, woken) = Reporter::new();
-        self.forget_private();
-        let shared = match shared {
-            Some(shared) => shared,
-            None => self.new_storage(cx)?,
-        };
-        let trust = shared.trust.clone();
-        let agent = self.usual_agent();
-        let start = Start { url: &url, agent };
-        let browser = Browser::new(start, files, &shared.place, trust, &reporter, w, cx)?;
-        let _file = (file.clone()).map(|path| Self::follow_file(id.clone(), path, cx));
-        // WKWebView does not say that a script changed the address.
-        let _location = cfg!(target_os = "macos").then(|| {
-            let executor = cx.background_executor().clone();
-            let bell = reporter.bell();
-            cx.background_spawn(async move {
-                while !bell.is_closed() {
-                    executor.timer(Duration::from_millis(500)).await;
-                    let _ = bell.try_send(());
-                }
-            })
-        });
-        let focus = browser.focus_handle(cx);
-        let _focus = cx.on_focus(&focus, w, {
-            let id = id.clone();
-            move |app, w, cx| {
-                if let Some(ix) = app.browser_index(&id)
-                    && app.groups.visible(ix)
-                    && ix != app.active
-                {
-                    app.activate(ix, w, cx);
-                }
-            }
-        });
         let _input = cx.subscribe_here(&address, w, {
             let id = id.clone();
             move |app, field, event: &InputEvent, w, cx| match event {
@@ -478,29 +471,12 @@ impl Workbench {
                 }
             }
         });
-        let _events = cx.spawn_in(w, {
-            let id = id.clone();
-            async move |this, cx| {
-                while woken.recv().await.is_ok() {
-                    let (news, asks) = reporter.take();
-                    let heard = this.update_here(cx, |app, w, cx| {
-                        app.hear_browser(&id, news, w, cx);
-                        for ask in asks {
-                            app.answer_page(&id, ask, w, cx);
-                        }
-                    });
-                    if heard.is_err() {
-                        break;
-                    }
-                }
-            }
-        });
         let title = host_label(&url);
         let page = Box::new(Page {
             id,
             label: shortened(&title),
             title,
-            browser,
+            browser: asleep::Sleeper::new(&url, cx),
             address,
             file,
             shared,
@@ -512,7 +488,7 @@ impl Workbench {
             refreshes: None,
             icon: None,
             png: None,
-            loading: (url != BLANK).then(|| url.clone()),
+            loading: None,
             url,
             failure: None,
             below: None,
@@ -524,17 +500,10 @@ impl Workbench {
             visit: None,
             approved: BTreeSet::new(),
             loads: 0,
-            _focus,
             _input,
-            _events,
-            _file,
-            _location,
         });
         page.set_address(w, cx);
-        let dto = page.snapshot();
-        self.tabs.push(Tab::Browser(page));
-        self.place_tab(self.tabs.len() - 1, placement, w, cx);
-        Ok(dto)
+        page
     }
 
     fn hear_browser(&mut self, id: &str, news: News, w: &mut Window, cx: &mut Context<Self>) {
@@ -761,7 +730,9 @@ impl Workbench {
         let Some(page) = self.browser_page(id).filter(|page| page.url != BLANK) else {
             return;
         };
-        let place = page.browser.entry();
+        let Some(place) = page.browser.entry() else {
+            return;
+        };
         let id = id.to_owned();
         cx.spawn(async move |this, cx| {
             if let Ok((place, url)) = place.await {
@@ -1060,6 +1031,7 @@ impl Workbench {
             }
             BrowserAction::Attach { id } => {
                 let ix = self.browser_index(&id).ok_or_else(closed)?;
+                self.wake_browser(&id, w, cx);
                 if let Tab::Browser(page) = &mut self.tabs[ix] {
                     page.approved.extend(page_origin(&page.url));
                 }
