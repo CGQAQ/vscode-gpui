@@ -387,6 +387,23 @@ With two or more terminals, a list at their right shows each one with its icon a
 | Delete, or also ⌘Backspace on macOS | Stop the terminal |
 | Ctrl+Shift+5, or also ⌘\ on macOS | Split |
 
+### Move terminals with the mouse
+
+Drag a row of the list, or the name in the header of the panel if there is only one. Several chosen rows go together. Drop them
+
+- on another row to take its place. Terminals that are beside each other move together, unless you drop one on a row of its own group.
+- below the rows to put them at the end.
+- on the left or right half of a terminal to put them beside it.
+- on the editor area to open them there. Near an edge they get a group of their own, and between tabs they stay where you drop them. The terminals of tasks and debugging can't leave the panel.
+
+The tab of a terminal in the editor area goes back in the same way: drop it on a row or on a terminal of the panel. Hold what you drag over a row for half a second to see its terminal.
+
+### Drop files on a terminal
+
+Drop a file on a terminal or on its row to type its path. The path is written the way the shell reads it, with quotes if it has spaces. Nothing runs until you press Enter. This works for files of the Explorer, for tabs of editors and for files from other programs. If you drop several files, only the first one counts.
+
+On a terminal in the editor area, a file opens as an editor. Hold **Shift** to type its path instead.
+
 ### Change names, icons and colors
 
 A terminal is called like the program that runs in it. On Windows this is the shell, or another shell that you started in it. Behind the name is the folder, unless the terminal is in the workspace folder itself. A name that you choose stays.

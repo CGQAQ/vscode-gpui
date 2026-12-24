@@ -619,6 +619,8 @@ export const probes = [
     'Verified suggestions of commands, files and folders in shells, their keys, details, buttons and settings.'],
   ['terminals', 'TERMINAL_TABS', 'smoke/terminal_tabs.rs',
     'Verified the list of terminals, its width, mouse and keys, names from templates, and icons and colors of terminals.'],
+  ['terminals', 'TERMINAL_DRAG', 'smoke/terminal_drag.rs',
+    'Verified terminals dragged within their list, beside others, into editors and back, and files dropped on terminals.'],
   ['terminals', 'TERMINAL_SPLIT', 'smoke.rs',
     'Verified split terminal layout, drag resizing, pointer and keyboard focus, host cleanup and shell lifetime.'],
   ['terminals', 'EDITOR_TERMINAL', 'terminals/editor/probe.rs',

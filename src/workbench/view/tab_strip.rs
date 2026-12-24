@@ -1,5 +1,6 @@
 //! The row of tabs above a group and the buttons beside it.
 use super::tab_style::{Actions, Sizing, Style};
+use super::terminal_drag::TerminalDrag;
 use super::title_scroll::Row;
 use super::*;
 use gpui::{ScrollDelta, ScrollEvent};
@@ -118,6 +119,9 @@ impl Workbench {
                 .named(Role::TabList, roles::group_words(group))
                 .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
                     app.drop_tab(drag, group, end, w, cx);
+                }))
+                .on_drop(cx.listener(move |app, drag: &TerminalDrag, w, cx| {
+                    app.terminals_on_group(drag, group, None, Some(end), w, cx);
                 }))
                 .on_scroll(cx.listener(move |app, event, w, cx| {
                     app.wheel_tabs(group, event, w, cx);

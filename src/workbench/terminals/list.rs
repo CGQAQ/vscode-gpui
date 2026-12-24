@@ -554,6 +554,7 @@ impl Workbench {
                 .size_full()
                 .track_scroll(&list.scroll),
             )
+            .children(self.terminal_end_target(ROW * count as f32, cx))
             .child(border)
     }
 
@@ -694,6 +695,8 @@ impl Workbench {
                         )),
                 )
             });
+        let row = self.drag_terminals(row, id, label.title.clone().into(), cx);
+        let row = self.terminal_row_target(row, id, cx);
         row.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
@@ -756,7 +759,7 @@ impl Workbench {
             .unwrap_or(label::SEPARATOR);
         let label: SharedString = pane.face.label.whole(separator).into();
         let tip = pane.tip(label.to_string());
-        div()
+        let tab = div()
             .id("terminal-active")
             .named(Role::Button, self.terminal_words(id, ""))
             .flex()
@@ -772,7 +775,8 @@ impl Workbench {
             .hover(|s| s.hovered(colors))
             .child(self.terminal_icon(id, 15., colors.text, cx))
             .child(div().truncate().child(label))
-            .children(self.terminal_sign(pane, colors))
+            .children(self.terminal_sign(pane, colors));
+        self.drag_terminals(tab, id, pane.face.label.title.clone().into(), cx)
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
@@ -805,7 +809,7 @@ impl Workbench {
         let rows = rows.into_iter().map(|(id, line)| {
             let pane = &self.terminals.panes[&id];
             let active = self.terminals.layout.selected == Some(id);
-            div()
+            let tab = div()
                 .id(("terminal-tab", pane.terminal.entity_id().as_u64()))
                 .tab(self.terminal_words(id, line), active)
                 .rounded(px(3.))
@@ -827,7 +831,9 @@ impl Workbench {
                     Some(sign) => s.child(sign),
                     None => s.child(self.terminal_icon(id, 14., colors.text, cx)),
                 })
-                .child(div().truncate().child(pane.face.label.title.clone()))
+                .child(div().truncate().child(pane.face.label.title.clone()));
+            let tab = self.drag_terminals(tab, id, pane.face.label.title.clone().into(), cx);
+            self.terminal_row_target(tab, id, cx)
                 .on_click(cx.listener(move |app, _, w, cx| {
                     app.terminal_tab_action(&ListAction(id, "open"), w, cx);
                 }))

@@ -2,10 +2,12 @@
 //! splits it.
 use super::file_drop::FileDrag;
 use super::tab_drag::TabDrag;
+use super::terminal_drag::TerminalDrag;
 use super::*;
 use crate::workbench::panel_position::Layout;
 use editor_layout::Direction::{self, Down, Left, Right, Up};
 use gpui::{DragMoveEvent, ExternalPaths};
+use std::any::TypeId;
 
 /// The side that a drop at this point splits off. Sideways splits get the
 /// larger area where the user prefers them.
@@ -140,8 +142,19 @@ impl Workbench {
                     app.track_drop(group, event, None, cx);
                 }),
             )
+            .on_drag_move(
+                cx.listener(move |app, event: &DragMoveEvent<TerminalDrag>, _, cx| {
+                    app.track_drop(group, event, None, cx);
+                }),
+            )
             .on_drop(cx.listener(move |app, drag: &TabDrag, w, cx| {
                 app.drop_on_editor(drag, w, cx);
+            }))
+            .on_drop(cx.listener(move |app, drag: &TerminalDrag, w, cx| {
+                if let Some(Target { group, side }) = app.drop_target.take() {
+                    app.resizing = None;
+                    app.terminals_on_group(drag, group, side, None, w, cx);
+                }
             }))
             .children(mark);
         Some(area)
@@ -156,7 +169,8 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let point = event.event.position;
-        let files = std::any::TypeId::of::<T>() != std::any::TypeId::of::<TabDrag>();
+        let files = [TypeId::of::<TabDrag>(), TypeId::of::<TerminalDrag>()];
+        let files = !files.contains(&TypeId::of::<T>());
         let modifiers = event.event.modifiers;
         // So far files only open in the main window.
         let takes = !files || self.groups.window_of(group) == groups::MAIN;
@@ -298,6 +312,9 @@ impl Workbench {
         };
         if !file_drop::valid_paths(paths) {
             self.message("warn", "Drop up to 64 files with valid local paths.", cx);
+            return;
+        }
+        if self.path_on_editor(group, paths, w, cx) {
             return;
         }
         let files = paths.iter().filter(|path| path.is_file());

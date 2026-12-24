@@ -20,6 +20,7 @@ mod layout;
 pub(super) mod links;
 pub(super) mod list;
 mod menu;
+pub(super) mod moves;
 pub(super) mod preferences;
 pub(super) mod profiles;
 pub(super) mod sessions;
@@ -77,6 +78,7 @@ pub(super) struct Terminals {
     reviews: BTreeMap<u64, debug::Reservation>,
     layout: Layout,
     list: list::List,
+    rest: moves::Rest,
     pub(super) panel_focused: bool,
     serial: u64,
     moving_to_panel: bool,
@@ -98,6 +100,7 @@ impl Terminals {
             reviews: Default::default(),
             layout: Default::default(),
             list: list::List::new(cx),
+            rest: Default::default(),
             panel_focused: false,
             serial: 0,
             moving_to_panel: false,
@@ -420,6 +423,7 @@ impl Workbench {
                     .aria_label(self.terminal_words(id, ""))
                     .h_full()
                     .w(relative(slot.width))
+                    .relative()
                     .min_w_0()
                     .overflow_hidden()
                     .capture_any_mouse_down(cx.listener(move |this, _, w, cx| {
@@ -435,7 +439,8 @@ impl Workbench {
                         |s, left| s.opacity(left),
                     )
                     .child(self.terminals.panes[&id].terminal.clone())
-                    .children(self.terminal_wheel(cx).into_iter().flatten()),
+                    .children(self.terminal_wheel(cx).into_iter().flatten())
+                    .children(self.terminal_pane_target(id, cx)),
             );
         }
         let mut offset = 0.;

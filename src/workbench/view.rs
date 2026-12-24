@@ -94,6 +94,7 @@ pub(crate) mod suggestions;
 pub(super) mod tab_drag;
 pub(super) mod tab_strip;
 mod tab_style;
+mod terminal_drag;
 mod test_results;
 mod testing;
 mod text_area;
@@ -1538,7 +1539,11 @@ impl Workbench {
         let shown = (self.groups.selected(group)).filter(|ix| !self.passing(*ix));
         let Some(tab) = shown.and_then(|ix| self.tabs.get(ix)) else {
             if !self.groups.split() && self.groups.front_window() == groups::MAIN {
-                return area.child(self.welcome(false, width, cx));
+                return self.takes_terminal_tabs(
+                    area.child(self.welcome(false, width, cx)),
+                    group,
+                    cx,
+                );
             }
             // A sparse extension placement reserves real, empty editor
             // groups. Give each one its own drop target and controls.
@@ -1549,6 +1554,7 @@ impl Workbench {
                     .size_full()
                     .bg(theme::line(cx, "editorGroup.emptyBackground"))
                     .when(self.groups.focused() == group, |s| s.lined(edge))
+                    .map(|s| self.takes_terminal_tabs(s, group, cx))
                     .on_drop(cx.listener(move |app, drag: &tab_drag::TabDrag, w, cx| {
                         app.drop_tab(drag, group, 0, w, cx);
                     }))
@@ -2231,6 +2237,8 @@ impl Workbench {
                     let button = button("terminalNew", "Create New Terminal", cx);
                     self.reachable("terminalNew", button, cx)
                 })
+                .relative()
+                .children(self.terminal_end_target(0., cx))
                 .into_any_element(),
             Bottom::Terminal => self.terminal_view(cx).into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),

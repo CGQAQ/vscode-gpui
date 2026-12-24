@@ -144,7 +144,10 @@ pub(super) async fn exercise(
 
     // The terminal takes its guest along to the side bar.
     menu(cx, PaneAction::Place("terminal".into(), Side::Primary));
-    assert_eq!(tabs(cx), "Output, Debug Console, Ports, Tasks, Wide, Page Box");
+    assert_eq!(
+        tabs(cx),
+        "Output, Debug Console, Ports, Tasks, Wide, Page Box"
+    );
     view.read_with(cx, |app, cx| {
         assert_eq!(app.open_views(Side::Primary), ["terminal", PROBLEMS]);
         assert!(app.sidebar == Sidebar::Views && app.bottom == Bottom::Output);

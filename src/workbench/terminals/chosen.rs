@@ -53,7 +53,7 @@ impl Chosen {
 
 impl Workbench {
     /// What an action for a row means: all chosen ones if it is one of them.
-    pub(super) fn terminals_with(&self, id: Id) -> Vec<Id> {
+    pub(in crate::workbench) fn terminals_with(&self, id: Id) -> Vec<Id> {
         let chosen = &self.terminals.list.chosen;
         match chosen.contains(id) {
             true => chosen.all(self.terminals.layout.ids()),

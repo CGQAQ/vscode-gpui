@@ -1,5 +1,22 @@
 # Milestones
 
+## 0.596.0
+
+Drag terminals within their list to put them in another order. Several chosen rows go together, and terminals beside each other
+  stay together.
+
+Drop a terminal on the left or right half of another one to put it beside it.
+
+Drag terminals from the panel into the editor area, between tabs or to an edge for a group of their own, and drag the tab of a
+  terminal back into the panel.
+
+Drop a file on a terminal or on its row to type its path, with quotes where the shell needs them. This works from the Explorer,
+  from tabs and from other programs.
+
+On a terminal in the editor area, hold Shift while you drop a file to type its path. Without Shift the file opens.
+
+Hold what you drag over a row for half a second to see its terminal.
+
 ## 0.595.0
 
 A mistake in the settings of a folder or workspace no longer turns off your own settings. Only the file with the mistake is ignored, and the message names it.

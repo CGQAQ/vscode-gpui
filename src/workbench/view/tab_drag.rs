@@ -1,5 +1,6 @@
 //! An editor can be moved while a drag is in progress by an extension.
 //! Resolve it by the same identity as the extension host, never a stale index.
+use super::terminal_drag::TerminalDrag;
 use super::*;
 
 #[derive(Clone)]
@@ -184,22 +185,28 @@ impl Workbench {
         self.drag_tab_row(row, ix, cx)
             .when(cx.has_active_drag(), |tab| {
                 tab.children([false, true].map(|after| {
+                    let mark = move |s: gpui::StyleRefinement| {
+                        let s = s.border_color(mark);
+                        if after {
+                            s.border_r_2()
+                        } else {
+                            s.border_l_2()
+                        }
+                    };
+                    let slot = slot + usize::from(after);
                     div()
                         .absolute()
                         .top_0()
                         .bottom_0()
                         .w(relative(0.5))
                         .map(|s| if after { s.right_0() } else { s.left_0() })
-                        .drag_over::<TabDrag>(move |s, _, _, _| {
-                            let s = s.border_color(mark);
-                            if after {
-                                s.border_r_2()
-                            } else {
-                                s.border_l_2()
-                            }
-                        })
+                        .drag_over::<TabDrag>(move |s, _, _, _| mark(s))
+                        .drag_over::<TerminalDrag>(move |s, _, _, _| mark(s))
                         .on_drop(cx.listener(move |app, drag: &TabDrag, w, cx| {
-                            app.drop_tab(drag, group, slot + usize::from(after), w, cx);
+                            app.drop_tab(drag, group, slot, w, cx);
+                        }))
+                        .on_drop(cx.listener(move |app, drag: &TerminalDrag, w, cx| {
+                            app.terminals_on_group(drag, group, None, Some(slot), w, cx);
                         }))
                 }))
             })

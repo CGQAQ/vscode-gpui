@@ -8,6 +8,7 @@ mod children;
 mod contrast;
 mod cursor;
 mod debug;
+mod dropped;
 mod ending;
 mod extension;
 mod find;

@@ -39,7 +39,7 @@ fn distribute(group: &mut [Slot]) {
 }
 
 impl Layout {
-    fn location(&self, id: Id) -> Option<(usize, usize)> {
+    pub fn location(&self, id: Id) -> Option<(usize, usize)> {
         self.groups
             .iter()
             .enumerate()
