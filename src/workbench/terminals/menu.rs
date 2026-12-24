@@ -31,18 +31,21 @@ impl Workbench {
             Wish::Fixes(at) => app.fix_menu(id, cx).show(*at, w, cx),
             Wish::Sticky(at) => app.sticky_menu().show(*at, w, cx),
             Wish::Open(target) => app.open_link_target(id, target.clone(), w, cx),
+            Wish::Note(note) => app.terminal_note(id, note, w, cx),
         })
     }
 
     fn ring(&mut self, id: Id, cx: &mut Context<Self>) {
-        self.signal(signals::Signal::TerminalBell, cx);
+        // One setting was for both in earlier versions of Code - OSS.
+        let both = *self.terminal_setting("enableBell") == true;
+        self.ring_bell(both, cx);
         let get = |key: &str| self.settings.get(&format!("terminal.integrated.{key}"), "");
         let time = get("bellDuration")
             .as_f64()
             .unwrap_or(1000.)
             .clamp(0., 60_000.);
         let time = Duration::from_millis(time as u64);
-        if get("enableVisualBell") != true {
+        if get("enableVisualBell") != true && !both {
             return;
         }
         let Some(pane) = self.terminals.panes.get_mut(&id) else {

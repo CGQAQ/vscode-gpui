@@ -51,6 +51,8 @@ impl Buffer {
             kitty: Default::default(),
             console: false,
             facts: Default::default(),
+            notes: Default::default(),
+            reported: Default::default(),
         };
         Self {
             parser: Parser::new_with_callbacks(rows, cols, lines, replies),
@@ -162,6 +164,14 @@ impl Buffer {
 
     pub fn marks(&mut self) -> &mut Marks {
         &mut self.parser.callbacks_mut().marks
+    }
+
+    pub fn reported(&mut self) -> &mut super::reported::Reported {
+        &mut self.parser.callbacks_mut().reported
+    }
+
+    pub fn notes(&mut self) -> &mut super::notify::Notes {
+        &mut self.parser.callbacks_mut().notes
     }
 
     pub fn process(&mut self, bytes: &[u8]) {

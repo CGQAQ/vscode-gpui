@@ -21,17 +21,18 @@ pub(super) mod links;
 pub(super) mod list;
 mod menu;
 pub(super) mod moves;
+pub(super) mod notes;
 pub(super) mod preferences;
 pub(super) mod profiles;
 pub(super) mod sessions;
 pub(super) mod signs;
 pub(super) mod skip;
 mod start;
-mod suggest;
+pub(super) mod state;
+pub(super) mod suggest;
 mod symbols;
 mod told;
 mod tools;
-
 mod variables;
 pub(super) use layout::Id;
 
@@ -59,6 +60,8 @@ struct Pane {
     fixes: Option<u64>,
     /// Shown as long as this runs.
     bell: Option<gpui::Task<()>>,
+    /// How a task is doing, and whether it waits for the next change.
+    task: Option<(host::terminals::TaskState, bool)>,
     added: environment::Added,
     told: told::Told,
     /// The extension did not show it yet.
@@ -79,6 +82,8 @@ pub(super) struct Terminals {
     layout: Layout,
     list: list::List,
     rest: moves::Rest,
+    /// The terminal whose text a key brought up.
+    pub(super) hover: Option<Id>,
     pub(super) panel_focused: bool,
     serial: u64,
     moving_to_panel: bool,
@@ -87,6 +92,8 @@ pub(super) struct Terminals {
     pub may_end: bool,
     /// Records a terminal now.
     tape: Option<tools::Tape>,
+    /// Messages of programs that did not go away yet.
+    notes: Vec<notes::Told>,
     sessions: sessions::Sessions,
     /// The active terminal as extensions know it.
     front: std::cell::Cell<Option<Id>>,
@@ -104,12 +111,14 @@ impl Terminals {
             layout: Default::default(),
             list: list::List::new(cx),
             rest: Default::default(),
+            hover: None,
             panel_focused: false,
             serial: 0,
             moving_to_panel: false,
             width: 0.,
             may_end: false,
             tape: None,
+            notes: vec![],
             sessions: Default::default(),
             front: Default::default(),
             usual: json!({}),
@@ -239,7 +248,7 @@ impl Workbench {
         if let (Some(id), Some(name)) = (row, name) {
             return self.terminal_tab_action(&list::ListAction(id, name), window, cx);
         }
-        if let Some(name) = command.strip_prefix(commands::PREFIX)
+        if let Some(name) = commands::name(command)
             && self.suggest_command_here(name, window, cx)
         {
             return;
@@ -614,11 +623,12 @@ impl Workbench {
                     }
                 }
                 self.localize(&mut config);
+                config.bare = !config.task && self.terminal_setting("inheritEnv") == false;
                 let scripts = self.shell_scripts();
                 let terminal = match Terminal::open_extension(
                     &self.workspace.root,
                     &config,
-                    scripts.as_deref(),
+                    scripts.as_ref(),
                     window,
                     cx,
                 ) {
@@ -685,6 +695,7 @@ impl Workbench {
                         choice: None,
                         fixes: None,
                         bell: None,
+                        task: None,
                         added: Default::default(),
                         told: Default::default(),
                         hidden: later,
@@ -830,6 +841,11 @@ impl Workbench {
                 }
                 self.name_terminals(cx);
                 self.title(window);
+            }
+            Action::Status { state, waits } => {
+                if let Some(pane) = self.terminals.panes.get_mut(&key) {
+                    pane.task = state.map(|state| (state, waits));
+                }
             }
             Action::StopTask => {
                 if let Some(pane) = pane {

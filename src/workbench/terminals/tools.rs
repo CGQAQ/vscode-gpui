@@ -1,7 +1,7 @@
 //! Commands for one terminal that people need now and then: its size, a
 //! signal, a copy with colors, and a recording.
 use super::{commands::Kind, *};
-use crate::terminal::{Recording, SIGNALS, fixed_count};
+use crate::terminal::{Recording, SIGNALS, fixed_count, sequence};
 use gpui::App;
 
 /// A recording ends when nothing happened for so long.
@@ -35,6 +35,15 @@ impl Workbench {
     ) -> bool {
         match name {
             "recordSession" => self.record_terminal(w, cx),
+            "writeDataToTerminal" => {
+                if self.current_terminal_id().is_none() {
+                    self.new_panel_shell(w, cx);
+                }
+                if let Some(id) = self.current_terminal_id() {
+                    self.bring_shell(id, w, cx);
+                    self.ask_terminal(id, Kind::Data, vec![], "", w, cx);
+                }
+            }
             "detachSession" => self.detach_shell(w, cx),
             "attachToSession" => self.ask_session(w, cx),
             "switchTerminal" => self.switch_terminal(arg.as_str().unwrap_or_default(), w, cx),
@@ -145,6 +154,9 @@ impl Workbench {
                 Some(signal) => self.send_signal(id, signal, cx),
                 None => {}
             },
+            Kind::Data if !typed.is_empty() => {
+                term.update(cx, |term, cx| term.show_data(&sequence(typed), cx));
+            }
             Kind::SignalName if !typed.trim().is_empty() => self.send_signal(id, typed.trim(), cx),
             _ => {}
         }

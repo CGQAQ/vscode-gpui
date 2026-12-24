@@ -40,7 +40,8 @@ impl Workbench {
         }
     }
 
-    /// The variables of the shell stay here. Some let Git ask for passwords.
+    /// The variables that a shell gets stay here. Some let Git ask for passwords.
+    /// What it reports itself is for all.
     pub(super) fn introduce_shell(&self, id: Id, cx: &App) {
         let Some(pane) = self.terminals.panes.get(&id) else {
             return;
@@ -52,7 +53,7 @@ impl Workbench {
         let data = json!({
             "name": pane.face.label.title, "path": path, "args": term.args(), "cwd": start,
             "shell": term.shell().name(), "pid": term.pid(), "secret": term.secret(),
-            "rows": rows, "columns": columns,
+            "env": term.variables(), "rows": rows, "columns": columns,
         });
         self.tell_terminal(id, "shellOpened", data);
     }

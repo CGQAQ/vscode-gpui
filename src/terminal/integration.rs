@@ -1,14 +1,24 @@
 //! Shell integration: the scripts of VS Code that make a shell tell where its
 //! prompts and commands are. Arguments decide whether that is possible, as in
 //! `terminalEnvironment.ts` of Code - OSS.
-use super::Shell;
+use super::{Shell, reported::NAMES};
 use portable_pty::CommandBuilder;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// A workflow adds a line in front of the scripts, so that its shells don't
 /// touch the history of the user.
 #[cfg(feature = "smoke")]
 pub static SCRIPTS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// What a shell loads when it starts.
+pub struct Scripts {
+    pub dir: PathBuf,
+    /// The shell tells some of its variables as well.
+    pub reports: bool,
+}
+
+const SECRET: &str = "VSCODE_NONCE";
+const REPORTS: &str = "VSCODE_SHELL_ENV_REPORTING";
 
 /// Arguments and environment of a shell.
 type Start = (Vec<String>, Vec<(&'static str, String)>);
@@ -99,7 +109,7 @@ fn name(command: &mut CommandBuilder) -> Option<()> {
     }
     let shell = command.get_env("SHELL").map(ToOwned::to_owned);
     let shell = shell.or_else(|| std::env::var_os("SHELL"))?;
-    let known = Shell::named(Path::new(&shell), false);
+    let known = Shell::named(std::path::Path::new(&shell), false);
     matches!(known, Shell::Bash | Shell::Zsh | Shell::Fish).then(|| {
         // As before, it reads the files for a login.
         command.get_argv_mut().extend([shell, "-l".into()]);
@@ -118,10 +128,13 @@ pub(super) fn secret() -> Option<String> {
 /// behind its reports. True if it is loaded.
 pub(super) fn integrate(
     mut command: CommandBuilder,
-    dir: Option<&Path>,
+    scripts: Option<&Scripts>,
     secret: Option<&str>,
 ) -> (CommandBuilder, bool) {
-    let Some(dir) = dir.and_then(Path::to_str) else {
+    // The app can have them from a terminal of VS Code.
+    command.env_remove(REPORTS);
+    command.env_remove(SECRET);
+    let Some((dir, scripts)) = scripts.and_then(|own| Some((own.dir.to_str()?, own))) else {
         return (command, false);
     };
     #[cfg(unix)]
@@ -140,6 +153,10 @@ pub(super) fn integrate(
         let own = own.or_else(|| std::env::home_dir().map(PathBuf::into_os_string));
         command.env("USER_ZDOTDIR", own.unwrap_or_default());
     }
+    // The console of Windows is not fit for the reports of Git Bash.
+    if scripts.reports && shell != Shell::GitBash {
+        command.env(REPORTS, NAMES);
+    }
     let argv = command.get_argv_mut();
     argv.truncate(1);
     argv.extend(args.into_iter().map(Into::into));
@@ -147,7 +164,7 @@ pub(super) fn integrate(
         command.env(name, value);
     }
     if let Some(secret) = secret {
-        command.env("VSCODE_NONCE", secret);
+        command.env(SECRET, secret);
     }
     (command, true)
 }
@@ -205,15 +222,30 @@ mod tests {
     fn keeps_the_program_and_its_environment() {
         let mut command = CommandBuilder::new("/usr/bin/fish");
         command.env("A", "b");
-        let (loaded, done) = integrate(command.clone(), Some(Path::new("/dir")), Some("secret"));
+        let mut scripts = Scripts {
+            dir: "/dir".into(),
+            reports: false,
+        };
+        let (loaded, done) = integrate(command.clone(), Some(&scripts), Some("secret"));
         assert!(done);
         assert_eq!(loaded.get_argv()[0], "/usr/bin/fish");
         assert_eq!(loaded.get_argv().len(), 3);
         assert_eq!(loaded.get_env("A").unwrap(), "b");
         assert_eq!(loaded.get_env("VSCODE_INJECTION").unwrap(), "1");
-        assert_eq!(loaded.get_env("VSCODE_NONCE").unwrap(), "secret");
+        assert_eq!(loaded.get_env(SECRET).unwrap(), "secret");
+        assert!(loaded.get_env(REPORTS).is_none());
+        scripts.reports = true;
+        let (loaded, _) = integrate(command.clone(), Some(&scripts), Some("secret"));
+        assert_eq!(loaded.get_env(REPORTS).unwrap(), NAMES);
+        let bash = CommandBuilder::new("C:\\Git\\bash.exe");
+        if cfg!(windows) {
+            let (loaded, done) = integrate(bash, Some(&scripts), Some("secret"));
+            assert!(done && loaded.get_env(REPORTS).is_none());
+        }
+        // Without scripts, nothing of another terminal stays.
+        command.env(SECRET, "other");
         let (same, done) = integrate(command, None, Some("secret"));
-        assert!(!done && same.get_env("VSCODE_NONCE").is_none());
+        assert!(!done && same.get_env(SECRET).is_none());
         assert_eq!(same.get_argv().len(), 1);
     }
 }

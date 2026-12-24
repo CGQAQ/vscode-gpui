@@ -445,6 +445,8 @@ export const nativeCommands = new Set([
   'workbench.action.terminal.acceptSelectedSuggestionEnter', 'workbench.action.terminal.hideSuggestWidget',
   'workbench.action.terminal.hideSuggestWidgetAndNavigateHistory', 'workbench.action.terminal.suggestToggleDetails',
   'workbench.action.terminal.suggestToggleDetailsFocus', 'workbench.action.terminal.resetSuggestWidgetSize',
+  'terminalSuggestToggleExplainMode', 'workbench.action.terminal.focusHover', 'workbench.action.terminal.pastePwsh',
+  'workbench.action.terminal.writeDataToTerminal',
   'workbench.action.terminal.changeSelectionModeNever', 'workbench.action.terminal.changeSelectionModePartial',
   'workbench.action.terminal.changeSelectionModeAlways', 'workbench.action.terminal.doNotShowSuggestOnType',
   'workbench.action.terminal.showSuggestOnType', 'workbench.action.terminal.suggestLearnMore',

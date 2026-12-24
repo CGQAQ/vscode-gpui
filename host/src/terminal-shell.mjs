@@ -1,11 +1,11 @@
-// What the scripts of the shell integration report: folders, commands, and how
-// they ended. The workbench loads the scripts, also in the shells that someone
-// opens, and passes on what they write.
+// What the scripts of the shell integration report: folders, commands, how they
+// ended, and some variables. The workbench loads the scripts, also in the
+// shells that someone opens, and passes on what they write.
 import { release } from 'node:os';
 import { isAbsolute } from 'node:path';
 import { setImmediate as immediate } from 'node:timers/promises';
 import { StringDecoder } from 'node:string_decoder';
-import { stripVTControlCharacters } from 'node:util';
+import { isDeepStrictEqual, stripVTControlCharacters } from 'node:util';
 import { TerminalShellExecutionCommandLineConfidence as Confidence } from 'vs/workbench/api/common/extHostTypes.js';
 
 // The console of Windows 10 can tear long reports, so PowerShell doesn't sign
@@ -85,6 +85,7 @@ export function shellReports(term, { api, run, known, settle, fixes, listeners }
   let data = '';
   let secret, shell;
   let found, cwd, requested, running, command, ended, closed;
+  let variables, coming;
 
   function next() {
     if (closed || !found || running || requested != null || !queue.length) return;
@@ -97,7 +98,31 @@ export function shellReports(term, { api, run, known, settle, fixes, listeners }
     found = true;
     events.push(['$shellIntegrationChange', true]);
     if (!cwd) events.push(['$cwdChange', undefined]);
+    tellVariables();
     known();
+  }
+
+  function tellVariables() {
+    if (found && variables) events.push(['$shellEnvChange', [...variables.keys()], [...variables.values()], true]);
+  }
+
+  // They come at every prompt, all at once or one by one.
+  function hearVariables(report) {
+    const [kind, name, value = ''] = report.split(';');
+    if (kind === 'EnvSingleStart') coming = new Map(name === '1' ? [] : variables);
+    else if (kind === 'EnvSingleEntry') coming?.set(name, decode(value));
+    else if (kind === 'EnvSingleDelete') coming?.delete(name);
+    else {
+      let all = coming;
+      coming = undefined;
+      if (kind === 'EnvJson') {
+        try { all = new Map(Object.entries(JSON.parse(decode(name))).filter(([, text]) => typeof text === 'string')); }
+        catch { return; }
+      }
+      if (!all || isDeepStrictEqual(all, variables)) return;
+      variables = all;
+      tellVariables();
+    }
   }
 
   function end(code) {
@@ -147,6 +172,8 @@ export function shellReports(term, { api, run, known, settle, fixes, listeners }
   }
 
   const scan = scanner(whole => {
+    // Some scripts end the report with one more sign after the secret.
+    if (/^EnvSingle(?:Start|End);.*;$/.test(whole)) whole = whole.slice(0, -1);
     const signed = !!secret && whole.endsWith(';' + secret);
     const value = signed ? whole.slice(0, -secret.length - 1) : whole;
     // The raw listener gets VT sequences, never the shell's authentication
@@ -156,7 +183,9 @@ export function shellReports(term, { api, run, known, settle, fixes, listeners }
     // shell that signs the rest.
     const loose = !secret || torn && shell === 'pwsh';
     const counts = signed || loose;
-    if (counts && value.startsWith('P;Cwd=')) {
+    if (signed && /^Env(?:Json|Single(?:Start|Entry|Delete|End))(?:;|$)/.test(value)) {
+      hearVariables(value);
+    } else if (counts && value.startsWith('P;Cwd=')) {
       const path = decode(value.slice(6));
       if (!isAbsolute(path)) return;
       const moved = cwd !== path;
@@ -187,8 +216,14 @@ export function shellReports(term, { api, run, known, settle, fixes, listeners }
   }, output);
 
   return {
-    /** The shell runs. Without a secret it has no scripts. */
-    begin(name, own) { [shell, secret] = [name, own]; },
+    /**
+     * The shell runs. Without a secret it has no scripts. The workbench may
+     * have heard variables before this host was there.
+     */
+    begin(name, own, heard) {
+      [shell, secret] = [name, own];
+      if (heard) variables = new Map(Object.entries(heard));
+    },
     known: () => !closed && !!found,
     atPrompt: () => !closed && !!found && !running,
     folder: () => cwd,

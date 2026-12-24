@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.613.0
+
+Programs in a terminal can show messages with a title and buttons (OSC 99). They come as notifications, and a program hears which button you clicked. Turn them off with `terminal.integrated.enableNotifications`.
+
+The terminal of a task has a sign beside its name: one that turns while the task runs, then a check mark, or a sign for errors, warnings or infos.
+
+**Terminal: Focus Hover** (Ctrl+K Ctrl+I) shows the process and the command line of a terminal without the mouse.
+
+`terminal.integrated.shellIntegration.environmentReporting` lets shells tell variables such as `PATH`, so that suggestions and extensions know them (`shellIntegration.env`).
+
+`terminal.integrated.shellIntegration.timeout` sets how long a command waits for a new shell.
+
+Paste a copied file into a terminal to get its path.
+
+On macOS and Linux, `terminal.integrated.inheritEnv` decides which variables a shell gets.
+
+More for the terminal: `showLinkHover`, `tabs.enableAnimation`, **Developer: Write Data to Terminal**, and an explanation of each suggestion (`terminalSuggestToggleExplainMode`).
+
 ## 0.612.0
 
 One edit of an extension is one step for Undo, also when it changes cells, texts and files together. Undo in one of the places takes back all of them, and asks first if other texts change too, as after a refactoring. New cells in several notebooks are one step as well.

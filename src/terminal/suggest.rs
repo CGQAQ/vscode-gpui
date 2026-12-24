@@ -83,6 +83,8 @@ pub(super) struct Suggest {
     /// Ask again as soon as the blank after a suggestion is there.
     again: bool,
     view: View,
+    /// The details say why a suggestion is there.
+    explain: bool,
     dress: Option<Dress>,
 }
 
@@ -113,6 +115,37 @@ impl Suggest {
         let list = self.list.as_ref()?;
         let row = list.rows.get(list.selected?)?;
         list.items.get(row.item)
+    }
+
+    /// Where the selected suggestion comes from and why it has its place.
+    fn explained(&self) -> Option<(String, String)> {
+        let list = self.list.as_ref()?;
+        let row = list.rows.get(list.selected?)?;
+        let item = list.items.get(row.item)?;
+        let line = self.seen.as_ref()?;
+        let before = &line.text[..line.cursor];
+        let units = |at: usize| {
+            line.text
+                .get(..at)
+                .map_or(0, |text| text.encode_utf16().count())
+        };
+        let word = before.get(item.start..).filter(|word| !word.is_empty());
+        let provider = match item.inline() {
+            true => "core:inlineSuggestion",
+            false => &item.data.provider,
+        };
+        let about = [
+            format!("score: {}", row.score.value),
+            format!("prefix: {}", word.unwrap_or("(no prefix)")),
+            format!(
+                "valueSelection: [{}, {}]",
+                units(item.start),
+                units(line.cursor)
+            ),
+            format!("index: {}", row.item),
+            format!("promptInputModel: {before}|{}", &line.text[line.cursor..]),
+        ];
+        Some((format!("Provider: {provider}"), about.join("\n")))
     }
 
     fn folders(&self) -> bool {
@@ -344,6 +377,7 @@ impl Terminal {
         let state = &mut self.suggest;
         state.explicit = state.asked.as_ref().is_some_and(|asked| asked.explicit);
         state.navigated = false;
+        state.explain = false;
         state.view.drag = None;
         state.view.focused = false;
         state.view.frames.set(None);
@@ -459,13 +493,14 @@ impl Terminal {
         });
     }
 
-    /// Something that a person typed, which can open the list.
-    pub(super) fn typed_input(&mut self, text: String, cx: &mut Context<Self>) {
-        if text.contains('\r') {
+    /// Something that a person typed, which can open the list, and what the
+    /// key means to most programs.
+    pub(super) fn typed_input(&mut self, text: String, means: String, cx: &mut Context<Self>) {
+        if means.contains('\r') {
             self.dismiss_suggestions(cx);
         }
-        self.write(text.clone(), cx);
-        self.suggest.key = Some(text);
+        self.write_as(text, &means, cx);
+        self.suggest.key = Some(means);
     }
 
     pub fn receive_completions(
@@ -587,6 +622,7 @@ impl Terminal {
             }
             "suggestToggleDetails" => self.toggle_details(cx),
             "suggestToggleDetailsFocus" => self.toggle_details_focus(cx),
+            "terminalSuggestToggleExplainMode" => self.toggle_explain(cx),
             _ => return false,
         }
         true
@@ -595,10 +631,21 @@ impl Terminal {
     fn toggle_details(&mut self, cx: &mut Context<Self>) {
         let open = self.suggest.kept.details;
         let more = |item: &Item| widget::expands(&item.data);
-        if open || self.suggest.row().is_some_and(more) {
+        if open || self.suggest.explain || self.suggest.row().is_some_and(more) {
             self.suggest.view.focused = false;
             cx.emit(Wish::Suggest(Ask::Details(!open)));
         }
+    }
+
+    fn toggle_explain(&mut self, cx: &mut Context<Self>) {
+        if self.suggest.row().is_none() {
+            return;
+        }
+        self.suggest.explain = !self.suggest.explain;
+        if !self.suggest.kept.details {
+            self.toggle_details(cx);
+        }
+        cx.notify();
     }
 
     fn toggle_details_focus(&mut self, cx: &mut Context<Self>) {
@@ -672,6 +719,12 @@ impl Terminal {
     #[cfg(feature = "smoke")]
     pub fn selected_suggestion(&self) -> Option<&str> {
         self.suggest.row().map(|item| item.data.label.as_str())
+    }
+
+    /// What stands beside the list while it explains itself.
+    #[cfg(feature = "smoke")]
+    pub fn explained(&self) -> Option<(String, String)> {
+        self.suggest.explained().filter(|_| self.suggest.explain)
     }
 
     /// The names in the list, best first.

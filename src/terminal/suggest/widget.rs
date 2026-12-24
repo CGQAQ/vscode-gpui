@@ -467,15 +467,22 @@ impl Terminal {
         const LONGEST: usize = 100_000;
         let item = self.suggest.row()?;
         let data = &item.data;
-        if !self.suggest.kept.details || !expands(data) {
+        let explained = self.suggest.explained().filter(|_| self.suggest.explain);
+        if !self.suggest.kept.details || explained.is_none() && !expands(data) {
             return None;
         }
         let (height, font) = self.suggestion_metrics();
         let state = &self.suggest.view;
         let row = self.suggest.list.as_ref()?.selected.unwrap_or_default();
-        let detail = Some(data.detail.chars().take(LONGEST).collect::<String>());
+        let detail = Some(match &explained {
+            Some((provider, _)) => provider.clone(),
+            None => data.detail.chars().take(LONGEST).collect(),
+        });
         let detail = detail.filter(|text| !text.trim().is_empty());
-        let docs = Some(data.documentation.as_str()).filter(|text| !text.trim().is_empty());
+        let docs = explained
+            .as_ref()
+            .map_or(&data.documentation, |(_, about)| about);
+        let docs = Some(docs.as_str()).filter(|text| !text.trim().is_empty());
         let both = detail.is_some() && docs.is_some();
         let alone = detail.is_none();
         let link = theme::named_color(cx, "textLink.foreground", look.back);
@@ -498,7 +505,8 @@ impl Terminal {
         let body = docs.map(|text| {
             let body = div().w_full().px(px(5.)).py(px(4.)).whitespace_normal();
             let body = body.when(alone, |s| s.pr(px(24.)));
-            let Some((_, text)) = state.docs.as_ref().filter(|_| data.markdown) else {
+            let formatted = data.markdown && explained.is_none();
+            let Some((_, text)) = state.docs.as_ref().filter(|_| formatted) else {
                 let lines = text.lines().map(|line| {
                     let line = if line.is_empty() { " " } else { line };
                     div().w_full().child(line.to_owned())

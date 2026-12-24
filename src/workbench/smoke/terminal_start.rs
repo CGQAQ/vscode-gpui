@@ -218,22 +218,27 @@ pub(super) async fn exercise(
             .is_empty());
         draw(cx, "");
     };
-    toast(cx);
+    // It has a button, so it is more than a plain message.
+    let alert = |cx: &mut AsyncApp| {
+        let texts = view.update(cx, |app, _| app.notices.list.clear());
+        let mut texts = texts.into_iter().map(|notice| notice.text.shown);
+        texts.find(|text| text.starts_with("The terminal process \""))
+    };
+    alert(cx);
     end(cx, 3).await;
     draw(cx, "terminal-ended");
-    let text = toast(cx).unwrap();
-    assert!(text.starts_with("The terminal process \""), "{text}");
+    let text = alert(cx).unwrap();
     assert!(text.ends_with("terminated with exit code: 3."), "{text}");
     assert!(!view.read_with(cx, |app, _| app.bottom_visible));
     set(cx, "showExitAlert", json!(false));
     end(cx, 4).await;
-    assert_eq!(toast(cx), None);
+    assert_eq!(alert(cx), None);
     let logged = |app: &Workbench| app.output.iter().any(|line| line.ends_with("code: 4."));
     assert!(view.read_with(cx, |app, _| logged(app)));
     set(cx, "showExitAlert", json!(true));
     set(cx, "hideOnLastClosed", json!(false));
     end(cx, 0).await;
-    assert_eq!(toast(cx), None);
+    assert_eq!(alert(cx), None);
     assert!(view.read_with(cx, |app, _| app.bottom_visible));
     draw(cx, "terminal-panel-empty");
 

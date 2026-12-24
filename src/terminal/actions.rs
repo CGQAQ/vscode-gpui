@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use gpui::Div;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The kind of program that reads the input.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -314,6 +314,11 @@ impl Terminal {
         self.buffer().marks().running().map(str::to_owned)
     }
 
+    /// The variables that the shell reports.
+    pub fn variables(&self) -> Option<std::collections::BTreeMap<String, String>> {
+        self.buffer().reported().vars().cloned()
+    }
+
     pub fn folders(&self) -> Vec<String> {
         self.buffer().marks().folders().to_vec()
     }
@@ -345,9 +350,31 @@ impl Terminal {
 
     /// Type a command at the prompt in place of what is there.
     pub fn run_command(&mut self, text: String, run: bool, cx: &mut Context<Self>) {
+        // A shell that just started may not have a prompt yet.
+        let ran = self.run.as_ref().map(|run| run.ran());
+        let patience = ran.map_or(Duration::ZERO, |ran| {
+            self.options.patience.saturating_sub(ran)
+        });
+        if patience.is_zero() || self.typed_text().is_some() {
+            return self.type_command(text, run, cx);
+        }
+        let end = Instant::now() + patience;
+        cx.spawn(async move |this, cx| {
+            let waits = |this: &Self, _: &App| this.typed_text().is_none() && this.pid().is_some();
+            while Instant::now() < end && this.read_with(cx, waits).unwrap_or(false) {
+                let pause = Duration::from_millis(50);
+                cx.background_executor().timer(pause).await;
+            }
+            let _ = this.update(cx, |this, cx| this.type_command(text, run, cx));
+        })
+        .detach();
+    }
+
+    fn type_command(&mut self, text: String, run: bool, cx: &mut Context<Self>) {
         let empty = self.typed_text().is_some_and(|typed| typed.is_empty());
         if !run || empty {
-            return self.run_text(&text, run, false, cx);
+            // Several lines that only get typed must not run.
+            return self.run_text(&text, run, !run, cx);
         }
         self.send("\x03".into(), cx);
         cx.spawn(async move |this, cx| {

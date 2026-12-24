@@ -270,6 +270,10 @@ fn terminal(list: &mut List) {
         "workbench.action.terminal.splitActiveTab",
     );
     let kill = "workbench.action.terminal.killActiveTab";
+    let hover = "workbench.action.terminal.focusHover";
+    for place in [terminal, tabs] {
+        list.add("secondary-k secondary-i", hover, place);
+    }
     list.add("ctrl-shift-5", split, terminal);
     list.add("ctrl-shift-5", split_tab, tabs);
     list.add("delete", kill, tabs);

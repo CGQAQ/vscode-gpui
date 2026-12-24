@@ -3,6 +3,7 @@
 use super::{signs::Shows, sticky::Sticky};
 use gpui::{App, Modifiers};
 use serde_json::Value;
+use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum RightClick {
@@ -41,11 +42,18 @@ pub struct Options {
     pub(super) signs: Shows,
     pub(super) sticky: Sticky,
     pub(super) file_links: bool,
+    /// A link tells how to open it.
+    pub(super) link_hints: bool,
+    /// Programs can show messages outside of the terminal.
+    pub(super) notes: bool,
     pub(super) pictures: bool,
     /// Programs can ask for more about keys.
     pub(super) kitty: bool,
     /// So can the console of Windows.
     pub(super) win32: bool,
+    /// How long a new shell has for its first prompt before a command is
+    /// typed anyway.
+    pub(super) patience: Duration,
     /// Questions of programs, and what to type then.
     pub(super) answers: Vec<(String, String)>,
     /// Alt opens links instead of Ctrl or Cmd.
@@ -99,6 +107,12 @@ impl Options {
             // It was true or false once.
             file_links: !matches!(get("enableFileLinks"), Value::Bool(false))
                 && get("enableFileLinks") != "off",
+            link_hints: get("showLinkHover") != false,
+            notes: get("enableNotifications") != false,
+            patience: patience(
+                &get("shellIntegration.timeout"),
+                get("shellIntegration.enabled") != false,
+            ),
             answers: answers(&get("autoReplies")),
             alt_opens: !alt,
         }
@@ -113,6 +127,17 @@ impl Options {
             (false, false) => (Modifiers::secondary_key(cx), "Ctrl"),
         }
     }
+}
+
+/// Less than half a second is as good as nothing, so only 0 is less.
+fn patience(setting: &Value, integrated: bool) -> Duration {
+    let time = match setting.as_f64() {
+        Some(0.) => 0,
+        Some(time) if time > 0. => (time as u64).clamp(500, 60_000),
+        _ if integrated => 5000,
+        _ => 2000,
+    };
+    Duration::from_millis(time)
 }
 
 fn answers(rules: &Value) -> Vec<(String, String)> {
@@ -151,6 +176,18 @@ mod tests {
         assert!(set.middle_click_pastes);
         assert_eq!(read(json!({ "scrollback": -1 })).history, 0);
         assert_eq!(read(json!({ "scrollback": 5000 })).history, 5000);
+        for (setting, integrated, time) in [
+            (json!(-1), true, 5000),
+            (json!(-1), false, 2000),
+            (json!("0"), true, 5000),
+            (json!(0), true, 0),
+            (json!(1), true, 500),
+            (json!(9000), false, 9000),
+            (json!(90_000), true, 60_000),
+        ] {
+            let time = Duration::from_millis(time);
+            assert_eq!(patience(&setting, integrated), time, "{setting}");
+        }
         assert!(!Options::read(|_| Value::Null, false).alt_click_moves);
         assert_eq!(read(json!({ "tabStopWidth": 0 })).tab, 1);
         assert!(!read(json!({ "enableFileLinks": "off" })).file_links);

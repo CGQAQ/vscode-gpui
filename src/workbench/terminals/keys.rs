@@ -21,6 +21,8 @@ enum When {
     Whole,
     /// PowerShell pastes several lines as one command.
     PowerShell,
+    /// It has names of its own for keys that the usual sequences lack.
+    Named,
     /// The window serves a screen reader.
     Reader,
     /// There can be suggestions, but there is no list.
@@ -115,6 +117,7 @@ static LIST: &[Key] = &[
     ),
     run(terminal!("acceptSelectedSuggestion"), "enter", When::Insert),
     run(terminal!("hideSuggestWidget"), "escape", When::Listed),
+    run(super::suggest::EXPLAIN, "secondary-/", When::Listed),
 ];
 
 const ALL: &[Key] = &[
@@ -127,6 +130,10 @@ const ALL: &[Key] = &[
         "secondary-shift-o",
         When::Focus,
     ),
+    // The scripts of the shell integration know these as F12 and a letter.
+    send("\x1b[24~a", "ctrl-space", When::Named),
+    send("\x1b[24~b", "alt-space", When::Named),
+    send("\x1b[24~c", "shift-enter", When::Named),
     send("\0", "ctrl-shift-2", When::Focus),
     send("\x1e", "ctrl-shift-6", When::Focus),
     send("\x07", "ctrl-alt-g", When::Focus),
@@ -175,6 +182,8 @@ const MAC: &[Key] = &[
     send("\x1b[1;5B", "alt-down", When::Focus),
     send("\x1bf", "alt-right", When::Focus),
     send("\x1bb", "alt-left", When::Focus),
+    send("\x1b[24~d", "cmd-shift-right", When::Named),
+    send("\x1b[1;2H", "cmd-shift-left", When::Named),
 ];
 
 /// Windows and Linux.
@@ -211,7 +220,7 @@ const OTHERS: &[Key] = &[
 
 const WINDOWS: &[Key] = &[
     run(terminal!("focusAccessibleBuffer"), "alt-f2", When::Reader),
-    send("\x16", "ctrl-v", When::PowerShell),
+    run(terminal!("pastePwsh"), "ctrl-v", When::PowerShell),
     run(terminal!("paste"), "ctrl-v", When::Focus),
     run(terminal!("copyAndClearSelection"), "ctrl-c", When::Selected),
     run(terminal!("scrollUp"), "ctrl-alt-pageup", When::Buffer),
@@ -265,6 +274,7 @@ struct Now {
     split: bool,
     shell: Shell,
     reader: bool,
+    named: bool,
     list: crate::terminal::suggest::Now,
 }
 
@@ -277,7 +287,8 @@ impl When {
             Self::Unsearched => now.selected && !now.finds,
             Self::Panel => !now.editor,
             Self::Whole => !now.split,
-            Self::PowerShell => now.shell == Shell::Pwsh,
+            Self::PowerShell => now.shell == Shell::Pwsh && !now.reader,
+            Self::Named => now.shell == Shell::Pwsh && !now.reader && now.named,
             Self::Reader => now.reader,
             Self::Suggests => now.list.available && !now.list.visible,
             Self::Listed => now.list.visible,
@@ -361,6 +372,7 @@ impl Workbench {
             finds: state.finds(),
             shell: state.shell(),
             reader: self.reader_optimized(),
+            named: state.names_keys(),
             list: state.suggest_state(),
             split: !editor && self.terminals.layout.visible().len() > 1,
             editor,
@@ -443,7 +455,22 @@ mod tests {
             shell: Shell::Pwsh,
             ..plain
         };
-        assert_eq!(first(windows, "ctrl-v", shell).unwrap().text, "\x16");
+        assert_eq!(id(windows, "ctrl-v", shell), Some("pastePwsh"));
+        assert_eq!(id(windows, "shift-enter", shell), None);
+        let named = Now {
+            named: true,
+            ..shell
+        };
+        assert_eq!(
+            first(windows, "shift-enter", named).unwrap().text,
+            "\x1b[24~c"
+        );
+        let reader = Now {
+            reader: true,
+            ..named
+        };
+        assert_eq!(id(windows, "ctrl-v", reader), Some("paste"));
+        assert_eq!(id(windows, "shift-enter", reader), None);
         assert_eq!(first(windows, "alt-left", plain).unwrap().text, "\x1b[1;5D");
         let split = Now {
             split: true,

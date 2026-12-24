@@ -95,13 +95,13 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     tuneAll();
   }
 
-  function follow(term, shell, secret) {
+  function follow(term, shell, secret, variables) {
     term.shell = shell || undefined;
     if (term.shell) {
       api.$acceptTerminalShellType(term.id, term.shell);
       dispatch(activate('onTerminal:' + term.shell));
     }
-    term.reports.begin(term.shell, secret);
+    term.reports.begin(term.shell, secret, variables);
   }
 
   function reportsOf(term) {
@@ -120,7 +120,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
   }
 
   /** A shell that someone opened, or that runs again. */
-  async function adopt({ id: user, name, path, args, cwd, shell, pid, secret, rows, columns }) {
+  async function adopt({ id: user, name, path, args, cwd, shell, pid, secret, env, rows, columns }) {
     let term = shells.get(user);
     if (!term) {
       term = allocate(undefined, name, false, false);
@@ -134,7 +134,7 @@ export function createTerminals({ menus, configuration, ext, send, dispatch, wor
     Object.assign(term, { pid, path, asked: false });
     term.reports?.drop();
     term.reports = reportsOf(term);
-    follow(term, shell, secret ?? undefined);
+    follow(term, shell, secret ?? undefined, env);
     tune(term);
     await api.$acceptTerminalProcessId(term.id, pid ?? undefined);
     if (columns) await api.$acceptTerminalDimensions(term.id, columns, rows);

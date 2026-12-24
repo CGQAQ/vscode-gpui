@@ -18,6 +18,10 @@ exports.activate = () => {
         return new TerminalCompletionList([], { cwd: workspace.workspaceFolders[0].uri,
           showFiles: true, showDirectories: false, globPattern: '**/*.js' });
       }
+      if (commandLine === 'variable') {
+        const { isTrusted, value } = terminal.shellIntegration.env;
+        return [{ label: value.STAGE, detail: String(isTrusted), replacementRange: [0, 8] }];
+      }
       const range = [commandLine.lastIndexOf(' ', cursorIndex - 1) + 1, commandLine.length];
       const help = new TerminalCompletionItem({ label: '--help', description: terminal.name },
         range, TerminalCompletionItemKind.Flag);

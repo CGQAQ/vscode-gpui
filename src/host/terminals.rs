@@ -11,6 +11,17 @@ pub struct TerminalEvent {
     pub action: Action,
 }
 
+/// How a task is doing.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum TaskState {
+    Running,
+    Succeeded,
+    Errors,
+    Warnings,
+    Infos,
+}
+
 // Debug terminal payloads may contain credentials. Do not log arguments
 // or environment while formatting events or diagnosing a failed launch.
 #[derive(Deserialize)]
@@ -90,6 +101,9 @@ pub struct Launch {
     pub args: Vec<String>,
     pub env: BTreeMap<String, Option<String>>,
     pub strict: bool,
+    /// Without what the files of the login shell set.
+    #[serde(skip)]
+    pub bare: bool,
     pub message: Option<String>,
     #[serde(default, rename = "linkProvider")]
     pub link_provider: bool,
@@ -119,6 +133,8 @@ pub struct Completion {
     pub file: bool,
     /// Where the text begins that it replaces, in UTF-16.
     pub start: usize,
+    /// What made it.
+    pub provider: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -197,6 +213,12 @@ pub enum Action {
     HideTasks,
     Title {
         name: String,
+    },
+    /// How a task is doing. Nothing if there is nothing to say.
+    Status {
+        state: Option<TaskState>,
+        #[serde(default)]
+        waits: bool,
     },
     StopTask,
     Close,

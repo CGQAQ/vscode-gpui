@@ -13,6 +13,8 @@ const HELP: &str = "https://aka.ms/vscode-terminal-intellisense";
 
 /// Commands that only mean something while the list is open. VS Code has none
 /// of them in the command palette.
+pub(in crate::workbench) const EXPLAIN: &str = "terminalSuggestToggleExplainMode";
+
 pub(super) fn only_open(name: &str) -> bool {
     matches!(
         name,
@@ -26,6 +28,7 @@ pub(super) fn only_open(name: &str) -> bool {
             | "hideSuggestWidgetAndNavigateHistory"
             | "suggestToggleDetails"
             | "suggestToggleDetailsFocus"
+            | EXPLAIN
             | "changeSelectionModeNever"
             | "changeSelectionModePartial"
             | "changeSelectionModeAlways"
@@ -161,6 +164,7 @@ impl Workbench {
                     "commandLine": command_line, "cursorIndex": cursor_index, "explicit": explicit,
                     "shell": shell.shell().name(), "name": pane.face.label.title,
                     "cwd": shell.current_folder(), "path": shell.path(),
+                    "env": shell.variables(),
                 }),
                 FromTerminal::CancelCompletion { session } => {
                     json!({"type": "terminal", "op": "cancelShell", "session": session})
@@ -220,5 +224,6 @@ mod tests {
         let ids = COMMANDS.iter().map(|row| row.0);
         let names = ids.filter_map(|id| id.strip_prefix("workbench.action.terminal."));
         assert_eq!(names.filter(|name| only_open(name)).count(), 17);
+        assert!(COMMANDS.iter().any(|row| row.0 == EXPLAIN));
     }
 }

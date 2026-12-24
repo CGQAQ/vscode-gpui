@@ -22,7 +22,7 @@ use std::ops::Range;
 #[path = "../smoke/terminal_tabs.rs"]
 pub(in crate::workbench) mod probe;
 
-const ROW: f32 = 22.;
+pub(super) const ROW: f32 = 22.;
 /// Icons alone.
 const NARROW: f32 = 46.;
 /// Up to here a drag ends with icons alone.
@@ -67,23 +67,6 @@ impl List {
             chosen: Default::default(),
             widths: USUAL,
             space: 0.,
-        }
-    }
-}
-
-impl Pane {
-    /// What the row says besides the name.
-    fn sign(&self) -> Option<(&'static str, &'static [u8])> {
-        if self.added.stale.is_some() {
-            return Some(("warning", icons::WARNING));
-        }
-        self.bell.as_ref().map(|_| ("bell", icons::BELL))
-    }
-
-    fn tip(&self, name: String) -> SharedString {
-        match &self.added.stale {
-            Some(why) => format!("{name}\n\n{why}").into(),
-            None => name.into(),
         }
     }
 }
@@ -170,7 +153,7 @@ impl Terminals {
 }
 
 impl Workbench {
-    fn tab_setting(&self, name: &str) -> &Value {
+    pub(super) fn tab_setting(&self, name: &str) -> &Value {
         self.terminal_setting(&format!("tabs.{name}"))
     }
 
@@ -253,7 +236,7 @@ impl Workbench {
             let system = w.text_system();
             let text = system.shape_line(text.into(), px(12.), &[run], None);
             let extra = 48. + if line.is_empty() { 0. } else { 14. };
-            let sign = if pane.sign().is_some() { 20. } else { 0. };
+            let sign = if pane.has_sign() { 20. } else { 0. };
             f32::from(text.width) + extra + sign
         });
         let ideal = widest.fold(WIDE, f32::max).ceil().min(MOST);
@@ -453,7 +436,11 @@ impl Workbench {
     pub(in crate::workbench) fn terminal_view(&self, cx: &mut Context<Self>) -> Div {
         let panes = self.terminal_panes(cx);
         if !self.lists_terminals() {
-            return panes;
+            let hover = self
+                .terminals
+                .hover
+                .and_then(|id| self.terminal_hover(id, cx));
+            return panes.children(hover);
         }
         let list = self.terminal_list(cx);
         let panes = panes.flex_1().min_w_0();
@@ -558,12 +545,6 @@ impl Workbench {
             .child(border)
     }
 
-    fn terminal_sign(&self, pane: &Pane, colors: Palette) -> Option<impl IntoElement + use<>> {
-        let (name, icon) = pane.sign()?;
-        let icon = self.product_icons.get(name, icon);
-        Some(view::icon(icon, 14., colors.text))
-    }
-
     /// "PowerShell, src, bell"
     pub(super) fn terminal_words(&self, id: Id, line: &str) -> String {
         let pane = &self.terminals.panes[&id];
@@ -573,6 +554,7 @@ impl Workbench {
             &*label.detail,
             if line.is_empty() { "" } else { "split" },
             if pane.bell.is_some() { "bell" } else { "" },
+            pane.state_words(),
         ])
     }
 
@@ -592,8 +574,8 @@ impl Workbench {
         let here = focused && self.terminals.list.at == Some(id);
         let marked = active || self.terminals.list.chosen.contains(id);
         let edge = theme::named_color(cx, "terminal.tab.activeBorder", colors.panel);
-        let tip = pane.tip(label.whole(" - "));
-        let sign = self.terminal_sign(pane, colors);
+        let tip = pane.tip(label.whole(" - "), cx);
+        let sign = self.terminal_sign(pane, colors, cx);
         let bar = self.row_buttons("terminal", here.then_some(&self.terminals.list.focus), &id);
         let row = div()
             .id(("terminal-row", pane.terminal.entity_id().as_u64()))
@@ -638,12 +620,15 @@ impl Workbench {
                         .child(line),
                 )
             })
-            .map(
-                |s| match narrow.then(|| self.terminal_sign(pane, colors)).flatten() {
+            .map(|s| {
+                match narrow
+                    .then(|| self.terminal_sign(pane, colors, cx))
+                    .flatten()
+                {
                     Some(sign) => s.child(sign),
                     None => s.child(self.terminal_icon(id, 15., colors.text, cx)),
-                },
-            );
+                }
+            });
         let row = row.when(!narrow, |s| {
             s.child(div().truncate().child(label.title.clone()))
                 .child(
@@ -657,6 +642,7 @@ impl Workbench {
                 )
                 .children(sign)
         });
+        let row = row.children(self.terminal_hover(id, cx));
         let row =
             row.when(width > BUTTONS, |s| {
                 let act = |button: Stateful<Div>, name: &'static str, cx: &mut Context<Self>| {
@@ -762,7 +748,7 @@ impl Workbench {
             .as_str()
             .unwrap_or(label::SEPARATOR);
         let label: SharedString = pane.face.label.whole(separator).into();
-        let tip = pane.tip(label.to_string());
+        let tip = pane.tip(label.to_string(), cx);
         let tab = div()
             .id("terminal-active")
             .named(Role::Button, self.terminal_words(id, ""))
@@ -779,7 +765,7 @@ impl Workbench {
             .hover(|s| s.hovered(colors))
             .child(self.terminal_icon(id, 15., colors.text, cx))
             .child(div().truncate().child(label))
-            .children(self.terminal_sign(pane, colors));
+            .children(self.terminal_sign(pane, colors, cx));
         self.drag_terminals(tab, id, pane.face.label.title.clone().into(), cx)
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
             .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
@@ -831,7 +817,7 @@ impl Workbench {
                 .when(!line.is_empty(), |s| {
                     s.child(div().text_color(rgb(colors.dim)).child(line))
                 })
-                .map(|s| match self.terminal_sign(pane, colors) {
+                .map(|s| match self.terminal_sign(pane, colors, cx) {
                     Some(sign) => s.child(sign),
                     None => s.child(self.terminal_icon(id, 14., colors.text, cx)),
                 })

@@ -343,7 +343,7 @@ pub(super) fn output(screen: &mut Screen, top: Line, command: &Command) -> Optio
 }
 
 /// Undo how shell integration writes characters with a meaning.
-fn unescape(text: &[u8]) -> String {
+pub(super) fn unescape(text: &[u8]) -> String {
     let mut bytes = Vec::with_capacity(text.len());
     let mut rest = text;
     while let Some((&byte, next)) = rest.split_first() {

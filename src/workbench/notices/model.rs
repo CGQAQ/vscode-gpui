@@ -81,6 +81,19 @@ pub enum Act {
     Find(String),
     /// Shows the app in this language.
     Speak(String),
+    /// An answer for a program in a terminal.
+    Program(Reply),
+    /// Opens an address.
+    Page(&'static str),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reply {
+    /// The number that the program gave the button.
+    Button(usize),
+    Dismiss,
+    /// No program can show messages from now on.
+    Never,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -109,6 +122,8 @@ pub enum Owner {
     Report,
     /// The save of an editor failed.
     Save(u64),
+    /// A program in a terminal sent it.
+    Program(u64),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +139,8 @@ pub struct Notice {
     pub progress: Option<Option<f64>>,
     /// Only the list shows it.
     pub silent: bool,
+    /// It comes up even if the user does not want to be disturbed.
+    pub urgent: bool,
     pub sticky: bool,
     pub expanded: bool,
     pub owner: Owner,
@@ -140,6 +157,7 @@ impl Notice {
             more: vec![],
             progress: None,
             silent: false,
+            urgent: false,
             sticky: false,
             expanded: false,
             owner: Owner::Nobody,

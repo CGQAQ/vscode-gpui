@@ -17,7 +17,8 @@ async function next(h, op, run) {
 }
 
 async function pane(h, op) {
-  const { event } = await h.next('terminal');
+  let event;
+  do { event = (await h.next('terminal')).event; } while (event.op === 'status');
   assert.equal(event.op, op);
   return event.id;
 }

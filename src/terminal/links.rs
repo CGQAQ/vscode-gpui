@@ -375,7 +375,7 @@ impl Terminal {
         let hint = || format!("{} ({key}+click)", goal.label(inside));
         Some(Shown {
             cells: in_view(range, buffer.view())?,
-            hint: goal.sure().then(hint),
+            hint: (goal.sure() && self.options.link_hints).then(hint),
             rested: matches!(&self.links.rested, Some((on, true)) if on == range),
         })
     }

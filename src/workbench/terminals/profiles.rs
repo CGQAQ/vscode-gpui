@@ -2,7 +2,7 @@
 //! still goes through its Code OSS activation and registration lifecycle.
 use super::label::Face;
 use super::*;
-use crate::terminal::Past;
+use crate::terminal::{Past, integration};
 use anyhow::{Context as _, Result, ensure};
 use model::Catalog;
 pub(super) use model::Selection;
@@ -359,9 +359,12 @@ impl Workbench {
     }
 
     /// What makes a shell tell about its prompts, unless a setting is off.
-    pub(super) fn shell_scripts(&self) -> Option<PathBuf> {
-        let on = self.terminal_setting("shellIntegration.enabled") != false;
-        on.then(crate::terminal::integration::scripts).flatten()
+    pub(super) fn shell_scripts(&self) -> Option<integration::Scripts> {
+        let get = |name: &str| self.terminal_setting(&format!("shellIntegration.{name}"));
+        let on = get("enabled") != false;
+        let dir = on.then(integration::scripts).flatten()?;
+        let reports = get("environmentReporting") == true;
+        Some(integration::Scripts { dir, reports })
     }
 
     pub(super) fn launch_shell(
@@ -405,7 +408,7 @@ impl Workbench {
         };
         super::start::check(&start)?;
         let scripts = self.shell_scripts();
-        let terminal = Terminal::open(&start, command, scripts.as_deref(), past, window, cx)
+        let terminal = Terminal::open(&start, command, scripts.as_ref(), past, window, cx)
             .context("The shell could not be started.")?;
         Ok(Shell {
             terminal,
@@ -458,6 +461,7 @@ impl Workbench {
                 choice: Some(choice),
                 fixes: None,
                 bell: None,
+                task: None,
                 added,
                 told: Default::default(),
                 hidden: None,
@@ -480,7 +484,7 @@ impl Workbench {
         }
         let added = self.contribute(&root, &mut command);
         let scripts = self.shell_scripts();
-        term.update(cx, |term, cx| term.restart(command, scripts.as_deref(), cx))
+        term.update(cx, |term, cx| term.restart(command, scripts.as_ref(), cx))
             .context("Could not restart shell.")?;
         if let Some(pane) = self.terminals.panes.get_mut(&id) {
             pane.added = added;

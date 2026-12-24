@@ -311,6 +311,7 @@ impl Workbench {
                 terminal,
                 fixes: None,
                 bell: None,
+                task: None,
                 added: Default::default(),
                 told: Default::default(),
                 hidden: None,

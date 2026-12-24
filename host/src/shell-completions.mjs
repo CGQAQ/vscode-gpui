@@ -3,17 +3,18 @@ import { TerminalCompletionList } from 'vs/workbench/api/common/extHostTypeConve
 
 /**
  * Asks a provider for a shell that someone opened. The workbench may know its
- * folder and kind although the shell doesn't tell them.
+ * folder, kind and variables although the shell doesn't tell them.
  */
-export async function shellCompletions(service, provider, context, { name, shell, cwd, path, real }, token) {
+export async function shellCompletions(service, provider, context, { name, shell, cwd, path, env, real }, token) {
   if (!provider) return;
   let terminal = service.getTerminalById(real)?.value;
   if (!terminal?.shellIntegration?.cwd) {
     const usual = terminal ?? { name, processId: Promise.resolve(undefined), creationOptions: Object.freeze({}), exitStatus: undefined };
     const { executeCommand } = terminal?.shellIntegration ?? {};
+    const variables = env ? Object.freeze({ isTrusted: true, value: Object.freeze(env) }) : undefined;
     terminal = Object.create(usual, Object.getOwnPropertyDescriptors({
       state: Object.freeze({ isInteractedWith: true, shell }),
-      shellIntegration: cwd ? Object.freeze({ cwd: URI.file(cwd), env: undefined, executeCommand }) : undefined,
+      shellIntegration: cwd ? Object.freeze({ cwd: URI.file(cwd), env: variables, executeCommand }) : undefined,
     }));
   }
   // The suggestions of VS Code look at the default shell to tell the two kinds

@@ -5,8 +5,9 @@ export const leftOut = [
   ['Names of parts', 'They name an editor, a view, a log, a stored value or a line of a menu that only tells a state, or nothing in VS Code uses them, or their key does nothing. The command that shows a view is its name with `.focus`, and the tables count that.', `
     debug.hoverWidget debug.replAccessibilityAnnouncer editor.action.goToLocation externalCommand notebook.cell.nullAction
     notebook.contrib.editorStatus notebook.diff.cell.switchOutputRenderingStyle notebook.editor.contrib.emptyCellEditorHint
-    notebook.rendering scm.input.lastActionId
+    notebook.rendering scm.input.lastActionId terminal.integrated.shellIntegration.showWelcome terminal.integrated.tabFocusMode
     update.cancelling update.checking update.downloading update.updating
+    workbench.action.terminal.focusInstance workbench.action.terminal.revealCommand
     workbench.debug.disassemblyView workbench.panel.testResults.view workbench.view.remote workbench.view.testCoverage`],
   ['Developer tools of Electron', 'They look into the web page that a window of VS Code is. A window of this app is no web page.', `
     application.experimental.rendererProfiling debug.attachToCurrentCodeRenderer editor.action.debugEditorGpuRenderer
@@ -26,8 +27,9 @@ export const leftOut = [
     editor.dirtyDiff.useDiffPackage diffEditor.experimental.verifyDiffSampleRate editor.editContext
     editor.experimental.asyncTokenization* editor.experimental.editorView* editor.experimental.preferTreeSitter.*
     editor.experimentalGpuAcceleration editor.experimentalWhitespaceRendering editor.minimalEdits.useDiffPackage
-    editor.textMateWebAssembly http.electronFetch issueReporter.wizard.enabled terminal.integrated.gpuAcceleration
-    workbench.enableExperiments`],
+    editor.textMateWebAssembly http.electronFetch issueReporter.wizard.enabled
+    terminal.integrated.fontLigatures.fallbackLigatures terminal.integrated.gpuAcceleration
+    workbench.action.terminal.restartPtyHost workbench.enableExperiments`],
   ['VS Code in a browser', 'They only do something when a browser shows VS Code as a page.', `
     explorer.download explorer.upload issueReporter.experimental.webReporter keyboard.layout
     workbench.action.remote.showWebStartEntryActions workbench.action.resetUserData
@@ -56,6 +58,7 @@ export const leftOut = [
     accessibility.signals.confetti accessibility.signals.dictationDisconnected accessibility.signals.editsKept accessibility.signals.editsUndone
     accessibility.signals.voice* editor.action.inlineSuggest.renameSymbol notebook.experimental.generate scm.editor.triggerSetup search.action.searchWithAI
     search.searchView.keywordSuggestions search.searchView.semanticSearchBehavior settings.action.toggleAiSearch
+    terminal.integrated.initialHint
     workbench.action.askVScode workbench.action.editorDictation.* workbench.action.returnToPrimaryFolderLocation
     workbench.action.switchFolderLocation workbench.action.terminal.startVoice workbench.action.terminal.stopVoice
     workbench.action.toggleModalEditorSidebar workbench.commandPalette.experimental.enableNaturalLanguageSearch
@@ -83,6 +86,10 @@ export const reasons = [
   ['Search reads a closed notebook as a text file, and has no results for its cells.', 'search.experimental.closedNotebookRichContentResults'],
   ['The text editor draws hints between the letters in the font and size of the text.', 'editor.inlayHints.fontFamily editor.inlayHints.fontSize'],
   ['The text editor always leaves the same small space after the longest line.', 'editor.scrollBeyondLastColumn'],
+  ['The window draws all its text in one way, which the system chooses.', 'terminal.integrated.fontRendering'],
+  ['How wide a character of a terminal is comes from the tables of the library that reads its output.', 'terminal.integrated.unicodeVersion'],
+  ['Terminals use the console that is a part of Windows. The app brings no other one.', 'terminal.integrated.windowsUseConptyDll terminal.integrated.windowsReparentConsoleWindow'],
+  ['The library that reads the output of terminals does not tell which text shall blink.', 'terminal.integrated.textBlinking'],
   ['The limits for large files are fixed: colors end at 2 MB or 50,000 lines, pairs of brackets at 5 MB, and files open up to 16 MB.', 'editor.largeFileOptimizations'],
   ['The library that draws the windows cannot put anything on the Touch Bar of a Mac.', 'keyboard.touchbar.enabled keyboard.touchbar.ignored'],
   ['On macOS the window gets a swipe as the back and forward buttons of a mouse, so it cannot tell them apart. `workbench.editor.mouseBackForwardToNavigate` decides about both.', 'workbench.editor.swipeToNavigate'],
@@ -105,6 +112,8 @@ export const buttons = new Map(Object.entries({
     'workbench.action.activityBar.size.compact': 'Compact', 'workbench.action.activityBar.size.default': 'Default',
   },
   'src/workbench/notices.rs': { 'workbench.action.copyNotificationMessage': 'Copy Text' },
+  'src/workbench/terminals/closing.rs': { 'workbench.action.terminal.launchHelp': 'Open Help' },
+  'src/workbench/terminals/signs.rs': { 'workbench.action.terminal.learnMore': 'Learn About Shell Integration' },
   'src/workbench/debug/commands.rs': { 'workbench.debug.action.editBreakpointAction': 'Edit {}…' },
   'src/workbench/view/open_editors_view.rs': { 'workbench.files.action.closeGroup': 'Close Group' },
   'src/workbench/languages.rs': { 'workbench.action.showLanguageExtensions': 'Search Marketplace Extensions for' },

@@ -109,7 +109,6 @@ pub const DASH: &[u8] = include_bytes!("../../assets/codicons/dash.svg");
 pub const ADD: &[u8] = include_bytes!("../../assets/codicons/add.svg");
 pub const ARROW_LEFT: &[u8] = include_bytes!("../../assets/codicons/arrow-left.svg");
 pub const ARROW_RIGHT: &[u8] = include_bytes!("../../assets/codicons/arrow-right.svg");
-pub const BELL: &[u8] = include_bytes!("../../assets/codicons/bell.svg");
 pub const CHEVRON_DOWN: &[u8] = include_bytes!("../../assets/codicons/chevron-down.svg");
 /// Glyphs that only the font has.
 macro_rules! glyphs {

@@ -1,4 +1,5 @@
 import { StringDecoder } from 'node:string_decoder';
+import { running } from './states.mjs';
 
 // The callback id may identify many launches. Only an active execution id
 // selects the exact PTY, including an individual dependency in a task group.
@@ -86,8 +87,9 @@ export function createTaskTerminals({ allocate, api, close, emit, start, input, 
       else ended.resolve(code);
     };
     await api.$acceptTerminalOpened(term.id, undefined, term.name, { name: term.name });
+    const tell = state => { if (term.opened && !term.closed) emit(term, 'status', state); };
     return {
-      id: term.id,
+      id: term.id, tell,
       complete: code => completeCustomTerminal(term, api, code, term.finish),
       async run() {
         if (term.closed || term.finished || term.completing) return ended.promise;
@@ -97,6 +99,8 @@ export function createTaskTerminals({ allocate, api, close, emit, start, input, 
           shell: plan.executable, args: plan.args ?? [], strict: false, env,
         });
         term.opened = true;
+        // Nobody knows when a background task is done if nothing looks at it.
+        if (!task.isBackground || job.matcher.looks) tell(running);
         if (term.showRequested ?? reveal) show();
         if (term.custom) await start(term);
         else for (const text of term.pending.splice(0)) input(term, text);

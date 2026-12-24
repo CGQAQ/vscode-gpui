@@ -75,7 +75,7 @@ pub(super) fn launch(root: &Path) -> Launch {
 }
 
 /// One key for each letter, as a person types.
-pub(super) fn letter(ch: char) -> &'static str {
+pub(in crate::workbench) fn letter(ch: char) -> &'static str {
     match ch {
         ' ' => "space",
         '-' => "-",

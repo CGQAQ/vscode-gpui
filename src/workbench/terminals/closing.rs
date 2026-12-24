@@ -1,8 +1,21 @@
 //! Questions before a program in a terminal is stopped, and what happens
 //! when a shell ends by itself.
 use super::*;
-use crate::{terminal::End, workbench::windows::Next};
+use crate::{
+    terminal::End,
+    workbench::{
+        locale::phrase,
+        notices::{
+            model::{Act, Button, Level, Notice},
+            text::Text,
+        },
+        windows::Next,
+    },
+};
 use gpui::{App, PromptLevel};
+
+/// About shells that do not start.
+const HELP: &str = "https://aka.ms/vscode-troubleshoot-terminal-launch";
 
 impl Workbench {
     /// Whether a shell runs a program now.
@@ -69,7 +82,12 @@ impl Workbench {
     ) {
         if let Some(problem) = &end.problem {
             if end.failed || self.terminal_setting("showExitAlert") != false {
-                self.message("error", problem, cx);
+                let help = Button {
+                    label: phrase("Open Help").into_owned(),
+                    act: Act::Page(HELP),
+                };
+                let text = Text::plain(phrase(problem).into_owned());
+                self.post(Notice::new(Level::Error, text).with_buttons(vec![help]), cx);
             } else {
                 self.log(problem.clone());
             }

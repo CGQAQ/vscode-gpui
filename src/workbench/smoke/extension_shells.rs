@@ -14,7 +14,8 @@ pub(super) fn launch(root: &Path) -> Launch {
     let home = home(root);
     fs::create_dir_all(&home).unwrap();
     integration::SCRIPTS.set(scripts(&home)).unwrap();
-    let env = json!({ "HOME": home, "HISTFILE": home.join("history") });
+    let env =
+        json!({ "HOME": home, "HISTFILE": home.join("history"), "VIRTUAL_ENV": "of-the-shell" });
     #[cfg(windows)]
     let shell = json!({
         "path": PathBuf::from(std::env::var_os("SystemRoot").unwrap())
@@ -27,6 +28,7 @@ pub(super) fn launch(root: &Path) -> Launch {
     let settings = json!({
         (profiles::key("defaultProfile")): "First",
         (profiles::key("profiles")): { "First": shell },
+        "terminal.integrated.shellIntegration.environmentReporting": true,
     });
     let profile = home.parent().unwrap().to_path_buf();
     fs::write(profile.join("settings.json"), settings.to_string()).unwrap();
@@ -93,6 +95,8 @@ pub(super) async fn exercise(
     });
     hears!("First said-typed true");
     hears!("First ended echo 0");
+    act(cx, "variable", json!(["VIRTUAL_ENV"]));
+    hears!("VIRTUAL_ENV of-the-shell true");
     act(cx, "run", json!(["echo said-asked"]));
     hears!("First said-asked true");
     term.update(cx, |term, cx| term.action("selectAll", cx));

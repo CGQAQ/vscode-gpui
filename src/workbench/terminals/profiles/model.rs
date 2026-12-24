@@ -51,7 +51,7 @@ impl Shell {
         }
     }
 
-    fn command(&self) -> CommandBuilder {
+    fn command(&self, bare: bool) -> CommandBuilder {
         let mut command = if let Some(path) = &self.path {
             let mut command = CommandBuilder::new(&path.requested);
             command.args(&self.args);
@@ -59,7 +59,9 @@ impl Shell {
         } else {
             CommandBuilder::new_default_prog()
         };
-        command = crate::terminal::inheriting(command);
+        if !bare {
+            command = crate::terminal::inheriting(command);
+        }
         for (name, value) in &self.env {
             if let Some(value) = value {
                 command.env(name, value);
@@ -290,6 +292,8 @@ pub(super) struct Catalog {
     pub default: Option<String>,
     system: Shell,
     profiles: BTreeMap<String, Shell>,
+    /// Shells get nothing that the files of the login shell set.
+    bare: bool,
     pub skipped: usize,
 }
 
@@ -347,6 +351,7 @@ impl Catalog {
                 face: Face::new(None, icon),
             },
             profiles: BTreeMap::new(),
+            bare: false,
             skipped: 0,
         }
     }
@@ -365,6 +370,7 @@ impl Catalog {
             "Default terminal profile must be a name."
         );
         catalog.default = default.as_str().map(str::to_owned);
+        catalog.bare = user["terminal.integrated.inheritEnv"] == false;
         overlay(&mut catalog.system.env, &user[key("env")])?;
         for (name, program) in builtins() {
             if profiles.get(name).is_none()
@@ -446,7 +452,7 @@ impl Catalog {
 
     pub(super) fn command(&self, selection: &Selection) -> Result<CommandBuilder> {
         self.validate(selection)?;
-        Ok(self.find(selection.name.as_deref())?.command())
+        Ok(self.find(selection.name.as_deref())?.command(self.bare))
     }
 }
 

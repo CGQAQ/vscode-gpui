@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.612.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.613.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.613** · [Messages of programs, signs of tasks and more settings](docs/terminal.md) in terminals.
 - [x] **0.612** · [One step for Undo](docs/notebooks.md) after an edit of cells, texts and files, and notebooks that follow their file.
 - [x] **0.611** · [All default keys of VS Code](docs/shortcuts.md), compared by a program for each system, and keys of views and lists that you can change.
 - [x] **0.610** · [Buttons of extensions in comparisons](docs/extension-ui.md), and their entries in **File > Share** and **Edit > Copy As**.

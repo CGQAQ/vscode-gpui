@@ -36,6 +36,10 @@ exports.activate = context => {
 
   const command = (name, run) => context.subscriptions.push(commands.registerCommand('shells.' + name, run));
   command('run', line => { window.activeTerminal.shellIntegration.executeCommand(line); });
+  command('variable', name => {
+    const { env } = window.activeTerminal.shellIntegration;
+    tell(`${name} ${env?.value[name]} ${env?.isTrusted}`);
+  });
   command('look', async () => {
     const { name, dimensions, selection, processId } = window.activeTerminal;
     tell(`active ${name} ${dimensions.columns}x${dimensions.rows} ${await processId > 0} ${selection?.includes('said-typed')}`);

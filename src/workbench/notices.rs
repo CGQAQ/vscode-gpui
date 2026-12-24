@@ -8,7 +8,7 @@ pub(super) mod model;
 mod stored;
 pub(super) mod text;
 
-use super::source_control::finding::Note;
+use super::{source_control::finding::Note, terminals::notes::Over};
 use model::{Act, Button, Control, Go, Level, List, Notice, Owner, Source};
 use stored::Quiet;
 use text::Text;
@@ -290,7 +290,7 @@ impl Workbench {
 
     /// Whether only the list shows a message.
     fn keeps_quiet(&self, notice: &Notice) -> bool {
-        if notice.owner == Owner::Tools {
+        if notice.owner == Owner::Tools || notice.urgent {
             return false;
         }
         let zen = notice.level != Level::Error && self.zen_option("silentNotifications");
@@ -379,6 +379,7 @@ impl Workbench {
             Owner::Limits => self.close_limit(),
             Owner::Updates => self.gallery.auto.closed = true,
             Owner::Save(editor) => self.forget_failed_save(editor),
+            Owner::Program(key) => self.end_note(key, Over::Chosen(None), cx),
             Owner::Progress(_)
             | Owner::Profile
             | Owner::Version
@@ -454,10 +455,12 @@ impl Workbench {
                 self.search_for_extensions("@restartRequired ", w, cx);
             }
             (Act::Recommend(answer), _) => self.answer_recommendations(answer, w, cx),
+            (Act::Page(url), _) => self.open_page(url, sites::From::Elsewhere, false, w, cx),
             (Act::Speak(locale), _) => self.switch_language(Some(locale), w, cx),
             (Act::Find(id), _) => self.show_extension(&id, w, cx),
             (Act::Save(fix), Owner::Save(editor)) => self.fix_save(editor, fix, w, cx),
-            (Act::Answer(_) | Act::Save(_), _) => {}
+            (Act::Program(reply), Owner::Program(key)) => self.answer_note(key, reply, cx),
+            (Act::Answer(_) | Act::Save(_) | Act::Program(_), _) => {}
         }
         cx.notify();
     }
@@ -832,11 +835,12 @@ impl Workbench {
         let Some(notice) = self.notices.list.get(id) else {
             return vec![];
         };
+        let own = notice.more.iter().enumerate();
+        let own: Vec<_> = own
+            .map(|(ix, own)| (own.label.clone(), NoticeAction::More(id, ix)))
+            .collect();
         let Some(source) = notice.extension() else {
-            let own = notice.more.iter().enumerate();
-            return own
-                .map(|(ix, own)| (own.label.clone(), NoticeAction::More(id, ix)))
-                .collect();
+            return own;
         };
         let (id, label) = (source.id.clone().unwrap(), &source.label);
         let quiet = self.notices.quiet.mutes(source);
@@ -844,10 +848,12 @@ impl Workbench {
             true => format!("Turn On All Notifications from '{label}'"),
             false => format!("Turn Off Info and Warning Notifications from '{label}'"),
         };
-        vec![
-            (title, NoticeAction::Mute(id.clone(), !quiet)),
-            ("Manage Extension".into(), NoticeAction::Manage(id)),
-        ]
+        let mut entries = vec![(title, NoticeAction::Mute(id.clone(), !quiet))];
+        if own.is_empty() {
+            entries.push(("Manage Extension".into(), NoticeAction::Manage(id)));
+        }
+        entries.extend(own);
+        entries
     }
 
     fn more_menu(&self, id: u64) -> NativeMenu {

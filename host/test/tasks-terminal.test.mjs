@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
+import { ended, waiting } from '../src/tasks/states.mjs';
 import { launch, project } from './helpers.mjs';
 
 async function terminal(h, op) {
-  const { event } = await h.next('terminal');
+  let event;
+  do { event = (await h.next('terminal')).event; } while (event.op === 'status' && op !== 'status');
   assert.equal(event.op, op);
   return event;
 }
@@ -20,11 +22,16 @@ function profile(t) {
   return { ...project(t), env: { CODE_GPUI_TASK_TERMINALS: '1' } };
 }
 
-async function approve(h, index = 0) {
+async function choose(h, index = 0) {
   h.send({ type: 'task', op: 'pick' });
   h.result(await h.next('pick'), index);
   const confirm = await h.next('taskConfirm');
   h.result(confirm, true);
+  return confirm;
+}
+
+async function approve(h, index = 0) {
+  const confirm = await choose(h, index);
   await task(h, 'started');
   return confirm;
 }
@@ -121,4 +128,66 @@ test('interactive CustomExecution receives input, reports dimensions and ends wh
   assert.equal(event.op, 'ended');
   assert.equal(event.cancelled, true);
   await h.stop();
+});
+
+test('a task says how it is doing', async t => {
+  const p = profile(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/tasks.json'), JSON.stringify({ tasks: [
+    { label: 'Watch', type: 'process', command: 'tsc', isBackground: true, problemMatcher: '$tsc-watch' },
+    { label: 'Serve', type: 'process', command: 'serve', isBackground: true, problemMatcher: [] },
+    { label: 'Lint', type: 'process', command: 'lint', problemMatcher: '$gcc' },
+  ] }));
+  const h = await launch(t, p);
+  // It is also shown, gets another title and goes away.
+  const next = async op => {
+    let event;
+    do { event = (await h.next('terminal')).event; } while (event.op !== op);
+    return event;
+  };
+  const state = async () => {
+    const { state, waits } = await next('status');
+    return [state, waits];
+  };
+  const print = (id, text) => h.send({ type: 'terminal', id, op: 'shellOutput', data: Buffer.from(text).toString('base64') });
+  const exit = (id, code) => h.send({ type: 'terminal', id, op: 'exit', code });
+
+  await choose(h);
+  const watch = await next('open');
+  assert.deepEqual(await state(), ['running', undefined]);
+  print(watch.id, "a.ts(1,2): error TS1005: ';' expected.\nFound 1 error. Watching for file changes.\n");
+  assert.deepEqual(await state(), ['errors', true]);
+  print(watch.id, 'File change detected. Starting incremental compilation...\n');
+  assert.deepEqual(await state(), ['running', undefined]);
+  print(watch.id, 'Found 0 errors. Watching for file changes.\n');
+  assert.deepEqual(await state(), ['succeeded', true]);
+  exit(watch.id, 0);
+  assert.deepEqual(await state(), [undefined, undefined], 'it is over, and nothing was wrong');
+
+  // Nothing would ever say that this one is done.
+  await choose(h, 1);
+  const serve = await next('open');
+  exit(serve.id, 3);
+  assert.deepEqual(await state(), ['errors', undefined]);
+
+  await choose(h, 2);
+  const lint = await next('open');
+  assert.deepEqual(await state(), ['running', undefined]);
+  print(lint.id, 'a.c:1:1: warning: careful\n');
+  exit(lint.id, 0);
+  assert.deepEqual(await state(), ['warnings', undefined]);
+  await h.stop();
+});
+
+test('the worst problem decides about a task', () => {
+  assert.deepEqual(ended(0, 0, false), { state: 'succeeded' });
+  assert.deepEqual(ended(0, 2, false), { state: 'succeeded' });
+  assert.deepEqual(ended(0, 0, true), {});
+  assert.deepEqual(ended(0, 4, true), { state: 'warnings' });
+  assert.deepEqual(ended(0, 8, false), { state: 'errors' });
+  assert.deepEqual(ended(1, 0, false), { state: 'errors' });
+  assert.deepEqual(ended(undefined, 0, false), {});
+  assert.deepEqual(waiting({ found: 0, worst: 0 }), { state: 'succeeded', waits: true });
+  assert.deepEqual(waiting({ found: 2, worst: 2 }), { state: 'infos', waits: true });
+  assert.deepEqual(waiting({ found: 1, worst: 1 }), {});
 });

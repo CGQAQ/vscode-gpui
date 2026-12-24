@@ -219,12 +219,14 @@ mod tests {
             ("a", Some("a"), "65 97 1 0 1"),
             ("shift-a", Some("A"), "65 65 1 16 1"),
             ("ctrl-a", None, "65 1 1 8 1"),
+            ("ctrl-space", None, "32 32 1 8 1"),
             ("ctrl-shift-a", None, "65 1 1 24 1"),
             ("alt-a", None, "65 97 1 2 1"),
             ("ctrl-alt-q", Some("@"), "81 64 1 9 1"),
             ("ctrl-alt-q", None, "81 0 1 10 1"),
             ("tab", None, "9 9 1 0 1"),
             ("up", None, "38 0 1 256 1"),
+            ("shift-up", None, "38 0 1 272 1"),
             ("ctrl-delete", None, "46 0 1 264 1"),
             ("f12", None, "123 0 1 0 1"),
             ("ctrl-backspace", None, "8 127 1 8 1"),
@@ -235,7 +237,7 @@ mod tests {
         // Two units make one sign.
         let sign = told("a", Some("😀"), true).unwrap();
         assert_eq!(sign, "65 55357 1 0 1, 65 56832 1 0 1");
-        for keys in ["shift-pageup", "ctrl-insert", "shift-insert"] {
+        for keys in ["shift-pageup", "ctrl-insert", "shift-insert", "cmd-a"] {
             assert_eq!(told(keys, None, true), None, "{keys}");
         }
     }

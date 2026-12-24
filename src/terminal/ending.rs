@@ -38,6 +38,11 @@ impl Run {
         self.touched = true;
     }
 
+    /// How long it runs already.
+    pub fn ran(&self) -> Duration {
+        self.began.elapsed()
+    }
+
     pub fn touched(&self) -> bool {
         self.touched
     }

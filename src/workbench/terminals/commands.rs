@@ -14,8 +14,9 @@ pub(super) const COLORS: [&str; 8] = [
 /// How far a key moves the border of a pane or of the panel, in letters.
 const STEP: f32 = 4.;
 
-fn name(id: &str) -> Option<&str> {
+pub(super) fn name(id: &str) -> Option<&str> {
     id.strip_prefix(PREFIX)
+        .or((id == suggest::EXPLAIN).then_some(id))
 }
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
@@ -24,7 +25,8 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 
 /// Commands that take an argument, or that only a key binding needs.
 fn bound_only(name: &str) -> bool {
-    name.starts_with("focusAtIndex") || name == "renameWithArg" || suggest::only_open(name)
+    let own = ["renameWithArg", "pastePwsh"];
+    name.starts_with("focusAtIndex") || own.contains(&name) || suggest::only_open(name)
 }
 
 /// What the terminal gets from an editor.
@@ -47,6 +49,7 @@ pub(super) enum Kind {
     Rows,
     Signal,
     SignalName,
+    Data,
     Session,
 }
 
@@ -96,6 +99,7 @@ impl Menu {
             }
             Kind::Signal => "Select signal to send to terminal process",
             Kind::SignalName => "Enter signal name (e.g., SIGTERM, SIGKILL)",
+            Kind::Data => "Enter data (supports \\n, \\r, \\xAB)",
             Kind::Session => "Select a terminal to attach to",
         }
     }
@@ -301,7 +305,7 @@ impl Workbench {
     /// Whether the command palette offers a command.
     pub(in crate::workbench) fn terminal_command_hidden(&self, id: &str, cx: &App) -> bool {
         let Some(name) = name(id) else {
-            return false;
+            return id == suggest::EXPLAIN;
         };
         match name {
             "copySelection" | "copyAndClearSelection" => !self
@@ -403,6 +407,7 @@ impl Workbench {
                 }
             }
             "focusTabs" => self.focus_terminal_list(w, cx),
+            "focusHover" => self.hover_terminal(w, cx),
             "toggleStickyScroll" => self.toggle_terminal_sticky(cx),
             "openDetectedLink" | "openUrlLink" | "openFileLink" => {
                 if let Some(id) = self.current_terminal_id() {
@@ -483,6 +488,7 @@ impl Workbench {
                 }
             }
             "paste" => term.update(cx, |term, cx| term.paste_clipboard(w, cx)),
+            "pastePwsh" => term.update(cx, |term, cx| term.paste_in_powershell(w, cx)),
             #[cfg(any(target_os = "linux", target_os = "freebsd"))]
             "pasteSelection" => term.update(cx, |term, cx| term.paste_primary(w, cx)),
             "searchWorkspace" => match term.read(cx).selected_text() {

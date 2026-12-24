@@ -57,6 +57,8 @@ These settings start with `terminal.integrated`:
 | `enableFileLinks` | `on` | `off` leaves paths alone, which helps if they are on a slow network drive |
 | `allowedLinkSchemes` | `file`, `http`, `https`, `mailto`, `vscode`, `vscode-insiders` | What an address behind other text can begin with to open without a question |
 
+With `showLinkHover` off, no text appears when the mouse rests on a link.
+
 On Windows, paths of other computers such as `\\server\share` are never links, because looking them up would sign you in there.
 
 ## Select, copy and paste
@@ -74,7 +76,7 @@ On Windows, paths of other computers such as `\\server\share` are never links, b
 | Search Workspace | Ctrl+Shift+F | the same | ⇧⌘F |
 | Clear | | | ⌘K |
 
-On Windows, Ctrl+C copies only while something is selected. Otherwise it interrupts the program. In PowerShell, Ctrl+V goes to the shell, which then pastes by itself.
+On Windows, Ctrl+C copies only while something is selected. Otherwise it interrupts the program. In PowerShell, Ctrl+V goes to the shell, which then pastes by itself. If you copied a file and no text, you get the path of the file.
 
 A selection stays with its text while you scroll. Copied lines have no spaces at their end, and a line that went on in the next row is one line again. **Select to Previous Line** and **Select to Next Line** have no keys.
 
@@ -140,6 +142,8 @@ Press Ctrl+Space at a prompt to see what can follow: commands, their subcommands
 
 Drag an edge to make the list larger. It keeps the size, and **Reset Suggest Widget Size** takes it back. The buttons below the list change the most important settings.
 
+**Suggest Toggle Explain Modes** (`terminalSuggestToggleExplainMode`) shows in the details where a row comes from, its score and what it replaces. Its key is Ctrl+/, which goes to the shell until you add the command to [the list of commands that keep their keys](#keys-for-the-shell-and-keys-for-the-window).
+
 To see suggestions without a key, turn them on for the first word of a line, for the rest, or for both:
 
 ```json
@@ -198,7 +202,20 @@ While the size of a terminal changes, a label shows its columns and rows. `termi
 
 A terminal keeps 1,000 lines above its screen. Change that with `terminal.integrated.scrollback`, to a number from 2 to 100,000. It takes effect in open terminals as well.
 
-With `terminal.integrated.enableVisualBell` a bell appears beside the name of a terminal when a program rings it. It stays for `bellDuration` milliseconds. Code GPUI makes no sound.
+With `terminal.integrated.enableVisualBell` a bell appears beside the name of a terminal when a program rings it. It stays for `bellDuration` milliseconds. `accessibility.signals.terminalBell` decides about the sound. The old setting `enableBell` turns on both.
+
+## Messages of programs
+
+A program can show a message when it is done, also while you do something else. Code GPUI understands the way of Kitty for this (OSC 99) and shows a notification with the title, the text and the buttons that the program gave. Try it in Bash:
+
+```sh
+printf '\e]99;;The build is done\e\\'
+```
+
+- A program can ask that its message only appears while Code GPUI is in the background, or while you don't see its terminal.
+- If the program wants to know, it hears which button you clicked and when the message is gone. A message can also bring you to its terminal.
+- Sounds and pictures are left out.
+- **Disable Terminal Notifications** in the menu of the gear turns all of them off. That is the setting `terminal.integrated.enableNotifications`.
 
 ## Show pictures
 
@@ -233,6 +250,8 @@ On Windows, the lines on the screen become one line again. Lines above the scree
 Extensions can add variables to your shells, such as a folder with their tools to `PATH`. **Terminal: Show Environment Contributions** shows all of them. A shell only gets them when it starts. If they change later, a shell that you haven't used yet starts again by itself. All others get a warning sign in the list of terminals. Rest the mouse on it to see which extension wants what, and choose **Relaunch Terminal** in its menu when you are done there.
 
 On macOS and Linux, programs that start from the desktop don't get the variables that the files of your shell set, such as a longer `PATH`. So Code GPUI asks your shell for them once when it starts. Extensions, Git, tasks and terminals use the answer. Extensions wait for it, 10 seconds at most. Change `application.shellEnvironmentResolutionTimeout` if your shell needs longer. If you start Code GPUI from a terminal, it uses the variables of that terminal. Files of a shell can leave out slow parts while `VSCODE_RESOLVING_ENVIRONMENT` is set.
+
+With `terminal.integrated.inheritEnv` off, your shells get only what Code GPUI itself got when it started. Tasks and debugging still get the variables of your shell. Windows has no such files, so the setting does nothing there. It has to be in your user settings.
 
 Terminals only show UTF-8. If the variable `LANG` doesn't say so, Code GPUI sets it to `en_US.UTF-8`.
 
@@ -345,13 +364,17 @@ Code GPUI keeps the last 100 commands and folders in your user data.
 
 These lists need to know which commands ran. A shell can tell with shell integration, which writes hidden marks around each prompt. Code GPUI loads the script of VS Code for this into new PowerShell, Bash, Zsh and Fish terminals. It changes no file of yours.
 
+A new shell needs a moment for its first prompt. **Run Active File In Active Terminal** and commands of that kind wait for it, up to five seconds if the shell gets the script. `terminal.integrated.shellIntegration.timeout` sets another time in milliseconds.
+
+With `terminal.integrated.shellIntegration.environmentReporting`, new shells also tell some of their variables at each prompt, such as `PATH`. The [suggestions](#suggestions-while-you-type) and extensions then know what you set in the shell. Prompts can take longer. Git Bash doesn't do it.
+
 The script is left out if the profile starts the shell with arguments of its own. Arguments for a login shell, `-NoLogo` and `-NoProfile` are fine. On Windows, PowerShell loads scripts only if its execution policy allows them. You can also add a script to the start file of your shell: the marks of VS Code (`OSC 633`), the older `OSC 133` and the folder in `OSC 9;9` work. Set `terminal.integrated.shellIntegration.enabled` to `false` to start shells without the script. Without the marks, **Run Recent Command** still shows the history file of Bash, Zsh, Fish and PowerShell.
 
 ## What extensions do in terminals
 
 Extensions see all terminals of the window, as in VS Code, not only their own. They know the name, the shell, the size and the folder that you gave the shell, and whether you typed something, but not what. They can type into a terminal, show it and close it.
 
-With [shell integration](#shells-that-tell-about-their-commands), an extension also hears which commands you run, where, what they print and their exit code. It can run commands itself and wait for their end. The Command Prompt of Windows has no shell integration.
+With [shell integration](#shells-that-tell-about-their-commands), an extension also hears which commands you run, where, what they print and their exit code. It can run commands itself and wait for their end. If `environmentReporting` is on, it knows these variables of the shell too: `PATH`, `VIRTUAL_ENV`, `HOME`, `SHELL` and `PWD`. The Command Prompt of Windows has no shell integration.
 
 A terminal of an extension can have an icon of its own, stand beside one of yours, or want a smaller size than there is room for. Some work in the background and appear only when the extension shows them. Extensions also know which program new terminals have, and hear when you choose another default profile. If an extension adds [variables to your shells](#choose-the-shell-and-its-environment), Code GPUI remembers them, so that they are there in the first terminal of the next start.
 
@@ -363,6 +386,10 @@ On macOS and Linux, **Terminal: Send Signal** sends a signal to the shell of the
 
 **Developer: Record Terminal Session** opens a new terminal and records it, for a report about a fault. The recording ends after five seconds in which nothing happens, and is on the clipboard then. It is JSON with the output, the commands of Code GPUI and all that you type, so don't type a password.
 
+## Try out what a program could print
+
+**Developer: Write Data to Terminal** asks for a text and shows it in the active terminal as if a program had printed it. The shell knows nothing of it. Write `\x1b` for Escape.
+
 ## Use the list of terminals
 
 With two or more terminals, a list at their right shows each one with its icon and name. Lines in front join terminals that are beside each other. A single terminal has its name in the header of the panel.
@@ -373,6 +400,10 @@ With two or more terminals, a list at their right shows each one with its icon a
 - Ctrl+click (⌘+click on macOS) more rows to choose them too, or Shift+click for all rows up to there. Stopping, splitting, an icon, a color and the width of the content then go to all of them. **Join Terminals** in their menu puts them beside each other.
 - Double-click the empty part of the list for a new terminal.
 - Drag the border of the list. If it gets too narrow for names, it shows icons alone. Double-click the border to fit the longest name, and again for icons alone. The next start keeps the width. In a panel at the side, the list has a width of its own and starts with icons alone.
+
+Rest the mouse on a row to see the process, the command line and what else there is to know. **Focus Hover** (Ctrl+K Ctrl+I, or ⌘K ⌘I) shows the same without the mouse, and the next key takes it away.
+
+The terminal of a [task](tasks.md) has a sign beside its name: one that turns while the task runs, then a check mark, or a sign for errors, warnings or infos if a problem matcher found some. A task that watches files gets a new sign after each round.
 
 **Focus Terminal Tabs View** goes to the list from a terminal, with Ctrl+Shift+\ or ⇧⌘\. The keys there are:
 
@@ -442,6 +473,7 @@ All of them start with `terminal.integrated.tabs`.
 | `focusMode` | `doubleClick` | With `singleClick`, one click lets you type in the terminal |
 | `showActiveTerminal` | `singleTerminalOrNarrow` | When the header names the active terminal: with one group or a list of icons, only with one group (`singleTerminal`), `always` or `never` |
 | `showActions` | `singleTerminalOrNarrow` | The same for the buttons that split and stop the active terminal. They are never there if `hideCondition` is `never` |
+| `enableAnimation` | `true` | Without it, the sign of a task that runs stands still |
 | `defaultIcon`, `defaultColor` | `terminal`, none | The icon and color of terminals without their own |
 
 ## Names, groups and panes

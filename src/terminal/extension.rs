@@ -43,7 +43,7 @@ impl Terminal {
     pub fn open_extension(
         workspace: &Path,
         config: &Launch,
-        scripts: Option<&Path>,
+        scripts: Option<&integration::Scripts>,
         window: &mut Window,
         cx: &mut App,
     ) -> anyhow::Result<Entity<Self>> {
@@ -83,12 +83,17 @@ impl Terminal {
             });
             kind = Shell::named(Path::new(&shell), cfg!(windows));
             program = program::Program::named(&shell);
+            program.args.clone_from(&config.args);
+            let start = || match config.bare {
+                true => CommandBuilder::new(&shell),
+                false => inheriting(CommandBuilder::new(&shell)),
+            };
             run = (!config.task).then(|| {
-                let mut command = inheriting(CommandBuilder::new(&shell));
+                let mut command = start();
                 command.args(&config.args);
                 ending::Run::new(&command)
             });
-            let mut command = inheriting(CommandBuilder::new(&shell));
+            let mut command = start();
             command.args(&config.args);
             if config.strict {
                 command.env_clear();
@@ -118,7 +123,7 @@ impl Terminal {
         terminal.update(cx, |term, _| {
             (term.shell, term.run) = (kind, run);
             term.program = program;
-            term.secret = config.secret.clone().filter(|_| loaded);
+            term.trust(config.secret.clone().filter(|_| loaded));
             term.links.base = Some(cwd);
         });
         Ok(terminal)
@@ -187,14 +192,19 @@ impl Terminal {
         }
     }
 
+    /// Text as if the program had printed it.
+    pub fn show_data(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.session.parser.lock().unwrap().process(text.as_bytes());
+        self.ring(cx);
+        self.notice(cx);
+        self.refresh_find(false, cx);
+        self.follow_prompt(cx);
+        cx.notify();
+    }
+
     pub fn write_data(&mut self, text: &str, cx: &mut Context<Self>) {
         if self.session.master.is_none() {
-            self.session.parser.lock().unwrap().process(text.as_bytes());
-            self.ring(cx);
-            self.notice(cx);
-            self.refresh_find(false, cx);
-            self.follow_prompt(cx);
-            cx.notify();
+            self.show_data(text, cx);
         }
     }
 

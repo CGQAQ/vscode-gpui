@@ -2,13 +2,31 @@
 //! need a look first.
 use super::options::Warning;
 use super::*;
-use gpui::PromptLevel;
+use gpui::{ClipboardEntry, PromptLevel};
 
 #[derive(Debug, PartialEq)]
 enum Check {
     Send(String),
     /// The question and a few of the lines.
     Ask(String, String),
+}
+
+/// The path of the first file, if there is no text beside it.
+fn copied_file(item: &ClipboardItem) -> Option<String> {
+    let mut entries = item.entries().iter();
+    let mut file = None;
+    let text = entries.any(|entry| match entry {
+        ClipboardEntry::String(text) => !text.text().is_empty(),
+        ClipboardEntry::ExternalPaths(paths) => {
+            let first = paths.paths().first();
+            file = file
+                .take()
+                .or(first.map(|path| path.to_string_lossy().into_owned()));
+            false
+        }
+        ClipboardEntry::Image(_) => false,
+    });
+    file.filter(|_| !text)
 }
 
 fn lines(text: &str) -> Vec<&str> {
@@ -79,8 +97,19 @@ impl Terminal {
         self.paste_item(item, w, cx);
     }
 
+    /// PowerShell takes the text from the clipboard by itself, but it knows
+    /// nothing of copied files.
+    pub fn paste_in_powershell(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let item = clipboard::get(cx);
+        match item.as_ref().and_then(copied_file) {
+            Some(_) => self.paste_item(item, w, cx),
+            None => self.send("\x16".into(), cx),
+        }
+    }
+
     fn paste_item(&mut self, item: Option<ClipboardItem>, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(text) = item.and_then(|item| item.text()).filter(|t| !t.is_empty()) else {
+        let text = item.and_then(|item| copied_file(&item).or_else(|| item.text()));
+        let Some(text) = text.filter(|text| !text.is_empty()) else {
             return;
         };
         let bracketed = self.buffer().screen().bracketed_paste();
@@ -130,6 +159,21 @@ mod tests {
             Check::Send(text) => Some(text),
             Check::Ask(..) => None,
         }
+    }
+
+    #[test]
+    fn a_copied_file_counts_if_there_is_no_text() {
+        let files = |names: &[&str]| {
+            let paths = names.iter().map(std::path::PathBuf::from).collect();
+            ClipboardEntry::ExternalPaths(gpui::ExternalPaths(paths))
+        };
+        let copied = |entries| copied_file(&ClipboardItem { entries });
+        assert_eq!(copied(vec![files(&["one", "two"])]).unwrap(), "one");
+        let text = ClipboardItem::new_string("text".into()).entries;
+        assert_eq!(copied(text.clone()), None);
+        let both = vec![files(&["one"]), text[0].clone()];
+        assert_eq!(copied(both), None);
+        assert_eq!(copied(vec![]), None);
     }
 
     #[test]

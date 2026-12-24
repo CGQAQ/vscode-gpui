@@ -194,7 +194,7 @@ impl Workbench {
 
     /// The next key takes the text away. Escape does nothing else.
     pub(super) fn hide_list_hover(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
-        let shown = self.lists.hover.take().is_some();
+        let shown = self.lists.hover.take().is_some() | self.terminals.hover.take().is_some();
         if shown {
             cx.notify();
         }

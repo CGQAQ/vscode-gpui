@@ -55,6 +55,8 @@ const SKIP: &[&str] = &[
     "workbench.action.terminal.selectToPreviousCommand",
     "workbench.action.terminal.selectToPreviousLine",
     "workbench.action.terminal.splitInActiveWorkspace",
+    "workbench.action.terminal.focusHover",
+    "workbench.action.terminal.pastePwsh",
     "workbench.action.terminal.split",
     "workbench.action.terminal.toggleTerminal",
     "workbench.action.terminal.focusFind",

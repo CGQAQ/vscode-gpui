@@ -74,7 +74,7 @@ impl LanguageStatus {
 }
 
 /// A picture for something that takes a while.
-pub(super) fn turning(picture: gpui::Svg) -> gpui::Svg {
+pub(in crate::workbench) fn turning(picture: gpui::Svg) -> gpui::Svg {
     picture.with_timed_transformation(TimedTransformation::rotation(
         Duration::from_millis(1250),
         Transformation::default(),

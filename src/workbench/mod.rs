@@ -3331,6 +3331,26 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        terminals::suggest::EXPLAIN,
+        "Terminal: Suggest Toggle Explain Modes",
+        "",
+    ),
+    (
+        "workbench.action.terminal.focusHover",
+        "Terminal: Focus Hover",
+        "",
+    ),
+    (
+        "workbench.action.terminal.pastePwsh",
+        "Terminal: Paste into PowerShell",
+        "",
+    ),
+    (
+        "workbench.action.terminal.writeDataToTerminal",
+        "Developer: Write Data to Terminal",
+        "",
+    ),
+    (
         "workbench.action.terminal.resetSuggestWidgetSize",
         "Terminal: Reset Suggest Widget Size",
         "",
@@ -8128,9 +8148,7 @@ impl Workbench {
             terminals::ZOOM_OUT => self.zoom_terminals(Some(-1), cx),
             terminals::ZOOM_RESET => self.zoom_terminals(None, cx),
             id if accessible_view::handles(id) => self.accessible_command(id, window, cx),
-            id if id.starts_with("workbench.action.terminal.") => {
-                self.terminal_command(id, window, cx)
-            }
+            id if terminals::commands::handles(id) => self.terminal_command(id, window, cx),
             "terminalNew" => self.new_shell(window, cx),
             "terminalSplitPanel" => self.split_panel_terminal(window, cx),
             "terminalProfile" => self.choose_shell_profile(false, window, cx),

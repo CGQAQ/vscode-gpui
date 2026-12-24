@@ -24,6 +24,7 @@ mod links;
 mod look;
 mod marks;
 mod mouse;
+pub mod notify;
 mod options;
 mod past;
 mod paste;
@@ -33,6 +34,7 @@ mod plain;
 mod program;
 mod questions;
 mod record;
+mod reported;
 mod resized;
 mod rows;
 mod ruler;
@@ -103,6 +105,8 @@ struct Replies {
     /// The console of Windows wants to know all about keys.
     console: bool,
     facts: questions::Facts,
+    notes: notify::Notes,
+    reported: reported::Reported,
 }
 
 impl vt100::Callbacks for Replies {
@@ -123,6 +127,10 @@ impl vt100::Callbacks for Replies {
         self.marks.osc(screen, params);
         self.anchors.osc(screen, self.marks.top, params);
         screen.set_scrollback(view);
+        self.reported.osc(params);
+        if let Some(answer) = self.notes.osc(params) {
+            let _ = self.input.send(answer);
+        }
         self.told = true;
     }
 
@@ -474,6 +482,8 @@ pub enum Wish {
     Sticky(Point<Pixels>),
     /// Go where a link leads.
     Open(Target),
+    /// Something that a program wants to show, or not any more.
+    Note(notify::Note),
     /// The program ended by itself.
     Ended(End),
 }
@@ -491,8 +501,6 @@ pub struct Terminal {
     held: Vec<String>,
     /// The keys that are held with others, as the console knows them.
     modifiers: gpui::Modifiers,
-    /// What the console gets for the text that is typed next.
-    raw: Option<String>,
     /// What it showed before the shell began.
     past: Option<Past>,
     focus: FocusHandle,
@@ -522,7 +530,7 @@ impl Terminal {
     pub fn open(
         root: &Path,
         command: CommandBuilder,
-        scripts: Option<&Path>,
+        scripts: Option<&integration::Scripts>,
         past: Option<Past>,
         window: &mut Window,
         cx: &mut App,
@@ -541,7 +549,7 @@ impl Terminal {
         terminal.update(cx, |term, _| {
             (term.shell, term.run) = (shell, Some(run));
             (term.program, term.past) = (program, past);
-            term.secret = secret.filter(|_| loaded);
+            term.trust(secret.filter(|_| loaded));
         });
         Ok(terminal)
     }
@@ -549,7 +557,7 @@ impl Terminal {
     pub fn restart(
         &mut self,
         command: CommandBuilder,
-        scripts: Option<&Path>,
+        scripts: Option<&integration::Scripts>,
         cx: &mut Context<Self>,
     ) -> anyhow::Result<()> {
         let Some(root) = &self.restart_dir else {
@@ -569,7 +577,6 @@ impl Terminal {
         };
         let stream = self.session.stream.clone();
         let (session, changed) = Session::spawn_below(&text, root, size, command, stream)?;
-        self.secret = secret.filter(|_| loaded);
         if text.is_empty() {
             self.past = None;
         }
@@ -578,6 +585,7 @@ impl Terminal {
         self.turn += 1;
         (self.shell, self.run) = (shell, Some(run));
         self.program = program;
+        self.trust(secret.filter(|_| loaded));
         self.prepare_buffer();
         self.mouse.forget();
         self.restart_suggestions(cx);
@@ -587,6 +595,12 @@ impl Terminal {
         Self::watch(changed, self.turn, cx);
         cx.notify();
         Ok(())
+    }
+
+    /// What the scripts of the shell sign their reports with.
+    fn trust(&mut self, secret: Option<String>) {
+        self.buffer().reported().secret.clone_from(&secret);
+        self.secret = secret;
     }
 
     /// The graphics card keeps pictures until someone says that they can go.
@@ -643,7 +657,6 @@ impl Terminal {
                 secret: None,
                 held: vec![],
                 modifiers: Default::default(),
-                raw: None,
                 past: None,
                 focus,
                 suggest: Default::default(),
@@ -883,15 +896,18 @@ impl Terminal {
         } else if !self.held.contains(&stroke.key) {
             self.held.push(stroke.key.clone());
         }
-        match (plain, raw) {
-            (Some(text), raw) => {
-                self.raw = raw;
-                self.typed_input(text, cx);
-            }
-            (None, Some(raw)) => self.tell(raw, cx),
+        match (raw, plain) {
+            // The rest of the terminal goes by what the key usually is.
+            (raw, Some(plain)) => self.typed_input(raw.unwrap_or_else(|| plain.clone()), plain, cx),
+            (Some(raw), None) => self.tell(raw, cx),
             (None, None) => return false,
         }
         true
+    }
+
+    /// PowerShell has actions for some keys that only our script can bind.
+    pub fn names_keys(&self) -> bool {
+        self.options.win32 && self.has_prompts()
     }
 
     /// Something that a program asked for. It is no input of a person.
@@ -925,6 +941,7 @@ impl Terminal {
         buffer.set_tab(self.options.tab);
         buffer.answers.set(&self.options.answers);
         buffer.allow(self.options.pictures, self.options.kitty, self.look.cell);
+        buffer.notes().on = self.options.notes;
         buffer.pictures.through_console = cfg!(windows) && self.session.master.is_some();
     }
 
@@ -942,15 +959,19 @@ impl Terminal {
 
     /// Keeps the list of suggestions.
     fn write(&mut self, text: String, cx: &mut Context<Self>) {
+        self.write_as(text.clone(), &text, cx);
+    }
+
+    /// The text can be a sequence that means something shorter.
+    fn write_as(&mut self, text: String, means: &str, cx: &mut Context<Self>) {
         self.walk = Default::default();
         self.signs.leave();
         self.blink.restart();
         self.typed_here();
-        self.buffer().typed(&text);
+        self.buffer().typed(means);
         if let Some(run) = &mut self.run {
-            run.typed(&text);
+            run.typed(means);
         }
-        let text = self.raw.take().unwrap_or(text);
         if self.session.master.is_some() {
             if !self.session.task {
                 // Never forward typed secrets.

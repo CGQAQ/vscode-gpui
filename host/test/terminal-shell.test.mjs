@@ -26,6 +26,9 @@ async function fixture(t, enabledApiProposals = []) {
     commands.registerCommand('integration.status', name => {
       emit({ ready: !!sessions.get(name).shellIntegration });
     });
+    commands.registerCommand('integration.variables', name => {
+      emit(sessions.get(name).shellIntegration?.env ?? null);
+    });
     const events = [], subscriptions = new Map();
     commands.registerCommand('integration.listen', (slot, kind) => {
       const subscribe = kind === 'data' ? window.onDidWriteTerminalData : window.onDidExecuteTerminalCommand;
@@ -292,6 +295,34 @@ test('A shell that loads scripts by itself is heard, but nothing in it is truste
   assert.deepEqual(await h.message(), { ready: 'Own', cwd: root });
   assert.deepEqual(await h.message(), { started: 'Own', line: 'ls', trusted: false, cwd: root, requested: false });
   assert.deepEqual(await h.message(), { ended: 'Own', exitCode: 0, output: 'a', cwd: root, requested: false });
+  await h.stop();
+});
+
+test('Extensions know the variables that a shell reports', async t => {
+  const { h, root, load, write, command, listen, poll } = await fixture(t, proposals);
+  const variables = async name => { command('variables', name); return h.message(); };
+  const { id, nonce } = await load('Bash');
+  await listen(1, 'data');
+  const report = (...entries) => [osc('EnvSingleStart;0;' + nonce + ';'), ...entries.map(entry => osc(entry + ';' + nonce)),
+    osc('EnvSingleEnd;' + nonce + ';')].join('');
+  // They can come before the first folder.
+  write(id, report('EnvSingleEntry;PATH;/a\\x20b\\x3b/c', 'EnvSingleEntry;HOME;/home') + directory(root, nonce));
+  assert.equal((await h.message()).ready, 'Bash');
+  assert.deepEqual(await variables('Bash'), { isTrusted: true, value: { PATH: '/a b;/c', HOME: '/home' } });
+  write(id, report('EnvSingleEntry;PATH;/new', 'EnvSingleDelete;HOME;/home'));
+  assert.deepEqual(await variables('Bash'), { isTrusted: true, value: { PATH: '/new' } });
+  // A program doesn't know the secret.
+  write(id, osc('EnvSingleStart;1;fake') + osc('EnvSingleEntry;PATH;/evil;fake') + osc('EnvSingleEnd;fake;') + osc('EnvJson;{"PATH":"/evil"}'));
+  assert.deepEqual(await variables('Bash'), { isTrusted: true, value: { PATH: '/new' } });
+  assert.equal(JSON.stringify(await poll()).includes(nonce), false);
+  write(id, report('EnvSingleDelete;PATH;/new'));
+  assert.deepEqual(await variables('Bash'), { isTrusted: true, value: {} });
+  const power = await load('Power', 'pwsh');
+  write(power.id, directory(root, power.nonce));
+  assert.equal((await h.message()).ready, 'Power');
+  assert.equal(await variables('Power'), null);
+  write(power.id, osc('EnvJson;{"PATH":"C:\\\\\\\\Tools\\x3bD:","N":1};' + power.nonce));
+  assert.deepEqual(await variables('Power'), { isTrusted: true, value: { PATH: 'C:\\Tools;D:' } });
   await h.stop();
 });
 

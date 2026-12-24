@@ -38,9 +38,11 @@ test('terminal provider registration, suggestions, files and disposal', async t 
   assert.deepEqual(launchEvent.completions, { triggers: ['-'] });
   complete(1, '🐈 -suffix', 4);
   const { items } = await next('completions');
+  const { provider } = items[0];
+  assert.match(provider, /^ext:/);
   assert.deepEqual(items, [
-    { label: '--help', detail: '', note: 'Suggest', kind: 7, documentation: 'Show **help**', markdown: true, start: 3, end: 10 },
-    { label: '--version', detail: '4', documentation: '', start: 3, end: 10 },
+    { label: '--help', detail: '', note: 'Suggest', kind: 7, documentation: 'Show **help**', markdown: true, start: 3, end: 10, provider },
+    { label: '--version', detail: '4', documentation: '', start: 3, end: 10, provider },
   ]);
   complete(2, 'ls t');
   const files = (await next('completions')).items;
@@ -99,6 +101,10 @@ test('a shell of the workbench gets suggestions without being a terminal of exte
   assert.deepEqual([answer.id, answer.session, answer.items[0].label, answer.items[0].note], [77, 1, '--help', 'My shell']);
   ask(2, 'folder');
   assert.equal((await next('completions')).items[0].detail, p.root);
+  ask(20, 'variable', { env: { STAGE: 'test' } });
+  const [variable] = (await next('completions')).items;
+  assert.deepEqual([variable.label, variable.detail, variable.provider], ['test', 'true', answer.items[0].provider]);
+  assert.match(variable.provider, /^ext:/);
   ask(3, 'wait');
   assert.equal((await h.next('message')).text, 'waiting');
   send('cancelShell', { session: 3 });

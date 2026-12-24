@@ -12,7 +12,7 @@ pub(super) struct Program {
     name: String,
     /// The shell itself.
     path: PathBuf,
-    args: Vec<String>,
+    pub args: Vec<String>,
     folder: Option<PathBuf>,
     check: Option<gpui::Task<()>>,
     /// There was output since the last look.
@@ -26,7 +26,7 @@ impl Program {
         let program = program.or_else(|| std::env::var_os(usual));
         let args = command.get_argv().iter().skip(1);
         Self {
-            args: args.map(|arg| arg.to_string_lossy().into()).collect(),
+            args: args.map(|arg| arg.to_string_lossy().into_owned()).collect(),
             ..Self::named(Path::new(&program.unwrap_or_default()))
         }
     }
@@ -49,6 +49,22 @@ pub struct About {
     pub title: String,
     pub command: String,
     pub shell: &'static str,
+}
+
+fn command_line(program: &str, args: &[String]) -> Option<String> {
+    if program.is_empty() {
+        return None;
+    }
+    let long = program.chars().count() > 32;
+    let cut = program.rfind(['/', '\\']).filter(|_| long);
+    let mut line = cut.map_or(program.to_owned(), |at| format!("…{}", &program[at..]));
+    for arg in args {
+        line += &match arg.contains(char::is_whitespace) {
+            true => format!(" '{arg}'"),
+            false => format!(" {arg}"),
+        };
+    }
+    Some(line)
 }
 
 /// Some shells ask for their whole path as the title.
@@ -84,6 +100,11 @@ impl Terminal {
         &self.program.args
     }
 
+    /// What was started. A long path is cut to the name of the program.
+    pub fn command_line(&self) -> Option<String> {
+        command_line(&self.program.path.to_string_lossy(), &self.program.args)
+    }
+
     pub fn about(&self) -> About {
         let buffer = self.buffer();
         let told = buffer.callbacks();
@@ -102,6 +123,7 @@ impl Terminal {
 
     /// After every output.
     pub(super) fn notice(&mut self, cx: &mut Context<Self>) {
+        self.pass_notes(cx);
         let told = self.buffer().told();
         if told {
             cx.emit(Wish::Named);
@@ -171,6 +193,21 @@ impl Terminal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_path_is_cut_to_the_name() {
+        let line = |program, args: &[&str]| {
+            let args: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
+            command_line(program, &args)
+        };
+        assert_eq!(line("", &["-l"]), None);
+        assert_eq!(line("/bin/bash", &["-l"]).unwrap(), "/bin/bash -l");
+        let long = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
+        assert_eq!(
+            line(long, &["-c", "echo one"]).unwrap(),
+            r"…\powershell.exe -c 'echo one'"
+        );
+    }
 
     #[test]
     fn titles_can_be_a_path_or_any_text() {

@@ -15,7 +15,13 @@ const kinds = new Set(['pwsh', 'cmd', 'gitbash', 'wsl', 'bash', 'zsh', 'fish']);
 // Kinds as in `vscode.TerminalCompletionItemKind`.
 const Kind = { File: 0, Folder: 1, Method: 2 };
 
-function itemFor(item, { commandLine, cursorIndex }, shell) {
+/** What the shell told about its variables, or nothing. */
+function variables(env) {
+  if (!env || typeof env !== 'object') return;
+  return Object.fromEntries(Object.entries(env).filter(([, value]) => typeof value === 'string'));
+}
+
+function itemFor(item, { commandLine, cursorIndex }, shell, provider) {
   const label = typeof item?.label === 'string' ? item.label : item?.label?.label;
   const range = item?.replacementRange;
   if (!label || !validText(label) || !Array.isArray(range) || range.length !== 2) return;
@@ -25,7 +31,7 @@ function itemFor(item, { commandLine, cursorIndex }, shell) {
   const markdown = typeof documentation === 'object';
   const kind = Number.isInteger(item.kind) && item.kind >= 0 && item.kind <= 16 ? item.kind : undefined;
   return {
-    label, start, end, kind,
+    label, start, end, kind, provider: 'ext:' + provider,
     detail: prose(item.detail),
     suffix: summary(item.label.detail) || undefined,
     note: summary(item.label.description) || undefined,
@@ -89,7 +95,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
   }
 
   const ask = (term, id, context, token) => term.own
-    ? api.$provideShellCompletions(id, context, { name: term.name, shell: term.shell, cwd: term.cwd, path: term.path, real: real(term.id)?.id }, token)
+    ? api.$provideShellCompletions(id, context, { name: term.name, shell: term.shell, cwd: term.cwd, path: term.path, env: term.env, real: real(term.id)?.id }, token)
     : api.$provideTerminalCompletions(id, context, token);
 
   async function provide(provider, term, context, token) {
@@ -101,7 +107,7 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
       const append = candidates => {
         for (const candidate of candidates ?? []) {
           if (items.length >= limit) break;
-          const item = itemFor(candidate, context, term.shell);
+          const item = itemFor(candidate, context, term.shell, provider.id);
           if (item) items.push(item);
         }
       };
@@ -152,14 +158,14 @@ export function createTerminalCompletions({ api, emit, own, entries, active, rea
       announce();
     },
     async completeShell(event) {
-      const { id, shell: name, name: title, cwd, path } = event;
+      const { id, shell: name, name: title, cwd, path, env } = event;
       if (!Number.isSafeInteger(id) || !kinds.has(name)) return;
       cancel(shell);
       const asked = shell.asked = {};
       await wake(name);
       if (shell.asked !== asked) return;
       Object.assign(shell, { id, shell: name, name: summary(title), path: typeof path === 'string' ? path : undefined,
-        cwd: typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined });
+        cwd: typeof cwd === 'string' && isAbsolute(cwd) ? cwd : undefined, env: variables(env) });
       await complete(shell, event);
     },
     cancelShell({ session }) {

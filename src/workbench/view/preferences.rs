@@ -2490,6 +2490,24 @@ const SETTINGS: &[Setting] = &[
         values: &["1000", "500", "3000"],
     },
     Setting {
+        key: "terminal.integrated.enableBell",
+        title: "Terminal · Enable Bell",
+        help: "An old name for the two settings that decide about the bell now: terminal.integrated.enableVisualBell and accessibility.signals.terminalBell. If this is on, a bell can be seen and heard.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.enableNotifications",
+        title: "Terminal · Enable Notifications",
+        help: "Show messages of programs in terminals (OSC 99) as notifications of the window.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.showLinkHover",
+        title: "Terminal · Show Link Hover",
+        help: "Show how to open a link when the mouse rests on it in a terminal.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "terminal.integrated.defaultLocation",
         title: "Terminal · Default Location",
         help: "Open new terminals in the panel, or as editors.",
@@ -2553,6 +2571,12 @@ const SETTINGS: &[Setting] = &[
         key: "terminal.integrated.tabs.enabled",
         title: "Terminal · Tabs: Enabled",
         help: "Show a list of the terminals beside them. Without it, their names are in the header of the panel.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.tabs.enableAnimation",
+        title: "Terminal · Tabs: Enable Animation",
+        help: "Let the sign of a task that runs turn in the list of terminals.",
         values: &["true", "false"],
     },
     Setting {
@@ -2679,6 +2703,18 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "terminal.integrated.shellIntegration.environmentReporting",
+        title: "Terminal · Shell Integration: Environment Reporting",
+        help: "Let new shells tell their variables, so that suggestions know them. Prompts can take longer with it.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "terminal.integrated.shellIntegration.timeout",
+        title: "Terminal · Shell Integration: Timeout",
+        help: "How many milliseconds a command of the app waits for the first prompt of a new shell, from 500 to 60000. With -1 this depends on whether the shell has shell integration.",
+        values: &["-1", "500", "5000", "20000"],
+    },
+    Setting {
         key: "terminal.integrated.shellIntegration.quickFixEnabled",
         title: "Terminal · Shell Integration: Quick Fix Enabled",
         help: "Show a light bulb after a command that failed or needs another one, for example a wrong name of a Git command.",
@@ -2718,6 +2754,13 @@ const SETTINGS: &[Setting] = &[
         key: "terminal.integrated.useWslProfiles",
         title: "Terminal · Use WSL Profiles",
         help: "Offer a shell for each Linux system of the Windows Subsystem for Linux.",
+        values: &["true", "false"],
+    },
+    #[cfg(not(windows))]
+    Setting {
+        key: "terminal.integrated.inheritEnv",
+        title: "Terminal · Inherit Env",
+        help: "Start shells with the variables that the files of your login shell set. Without it they get what Code GPUI got when it started.",
         values: &["true", "false"],
     },
     Setting {

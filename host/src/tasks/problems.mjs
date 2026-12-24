@@ -5,6 +5,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { firstFolder, namedFolder } from '../workspace.mjs';
 import { taskFolder } from './configuration.mjs';
 import { problemSearch } from './problem-search.mjs';
+import { running, waiting } from './states.mjs';
 
 const typescript = {
   source: 'ts',
@@ -205,17 +206,18 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     }
     return {
       watching: !!monitors.length,
-      start(watch, cancelled, notify) {
+      looks: rules.length + monitors.length > 0,
+      start(watch, cancelled, notify, tell) {
         // Replace earlier completed runs only. Another live instance can
         // still append diagnostics and reset its own watcher independently.
         for (const owner of completed.get(key) ?? []) diagnostics.$clear(owner);
         completed.delete(key);
-        if (rules.length || monitors.length) return collect(key, rules, monitors, watch, cancelled, reportStatus ? notify : undefined);
+        if (rules.length || monitors.length) return collect(key, rules, monitors, watch, cancelled, reportStatus ? notify : undefined, tell);
       },
     };
   };
 
-  function collect(key, rules, monitors, watch, cancelled, notify) {
+  function collect(key, rules, monitors, watch, cancelled, notify, tell) {
     const patterns = rules.flatMap(rule => rule.regexps);
     const monitorStart = patterns.length;
     const multiline = monitorStart > rules.length;
@@ -225,6 +227,8 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
     const owner = Symbol();
     const markers = new Map();
     let count = 0, timer, disabled = false, errors = false;
+    // Of this cycle, also those that are too many to keep.
+    const seen = { found: 0, worst: 0 };
     // A foreground matcher has one processing cycle. For background tasks
     // each transition between idle and active starts a separate cycle.
     if (!monitors.length || monitors.some(m => m.active)) notify?.();
@@ -301,6 +305,8 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         }
         if (idle && monitors.some(m => m.active)) {
           notify?.();
+          tell?.(running);
+          Object.assign(seen, { found: 0, worst: 0 });
           // A fresh build replaces this task's findings only.
           if (markers.size) diagnostics.$clear(owner);
           for (const rule of rules) {
@@ -323,6 +329,8 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
           if (disabled) return;
           if ((applyTo === 'openDocuments' && !isOpen(path)) || (applyTo === 'closedDocuments' && isOpen(path))) continue;
           if (marker.severity === 8) errors = true;
+          seen.found++;
+          seen.worst = Math.max(seen.worst, marker.severity);
           if (count >= 256) continue;
           if (!markers.has(path)) markers.set(path, []);
           markers.get(path).push(marker);
@@ -338,6 +346,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
         }
         if (ended && !monitors.some(m => m.active)) {
           notify?.(errors);
+          tell?.(waiting(seen));
           watch.ready(errors);
         }
       }
@@ -345,6 +354,7 @@ export function createProblemMatchers({ workspace, extensions, diagnostics, isOp
       diagnostics.$changeMany(owner, [...changed].map(path => [URI.file(path), markers.get(path)]));
     }
     return {
+      worst: () => seen.worst,
       append(chunk, stream) {
         if (disabled || (!watch && count >= 256)) return;
         if (endedCR[stream] && chunk.startsWith('\n')) chunk = chunk.slice(1);

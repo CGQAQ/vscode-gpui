@@ -156,6 +156,17 @@ impl Workbench {
         }
     }
 
+    /// `always` is for users who did not choose a sound but want to hear it.
+    pub(super) fn ring_bell(&mut self, always: bool, cx: &mut Context<Self>) {
+        let row = Signal::TerminalBell.row();
+        let chosen = self.settings.merged(None, &row.setting());
+        if always && chosen.get(Way::Sound.key()).is_none() {
+            self.play_signal(row, false);
+        } else {
+            self.signal(Signal::TerminalBell, cx);
+        }
+    }
+
     /// What the extension host has done.
     pub(super) fn host_signal(&mut self, key: &str, asked: bool, cx: &mut Context<Self>) {
         match Signal::named(key) {

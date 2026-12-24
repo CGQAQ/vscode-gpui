@@ -28,6 +28,7 @@ function watcher() {
     [terminal.name, await terminal.processId, terminal.dimensions?.columns, terminal.selection ?? null]))));
   commands.registerCommand('watch.do', (name, action, ...args) => of(name)[action](...args));
   commands.registerCommand('watch.run', (name, line) => { of(name).shellIntegration.executeCommand(line); });
+  commands.registerCommand('watch.variables', name => tell('variables', of(name).shellIntegration?.env ?? null));
   commands.registerCommand('watch.read', () => window.onDidStartTerminalShellExecution(async ({ execution }) => {
     let all = '';
     for await (const part of execution.read()) all += part;
@@ -141,11 +142,17 @@ test('commands in a shell that someone opened are heard, and their output only w
   assert.deepEqual([text, runs], ['echo hi', true]);
   assert.deepEqual(await h.message(), ['state', ['shell7', 'bash', true]]);
   // The shell starts again with another secret, so the old one is no use.
-  open(7, { pid: 71, secret: 'other' });
+  open(7, { pid: 71, secret: 'other', env: { HOME: '/me' } });
   assert.equal((await next('dataEvents')).enabled, false);
   run('ls', 'files');
   act('names');
   assert.deepEqual(await h.message(), ['names', [['shell7', 71, 80, null]]]);
+  // The workbench heard about variables before.
+  write(7, osc('P;Cwd=' + p.dir + ';other'));
+  // The shell tells again, then come its variables and its folder.
+  for (let i = 0; i < 3; i++) assert.deepEqual(await h.message(), ['ready', 'shell7']);
+  act('variables', 'shell7');
+  assert.deepEqual((await h.message()).at(-1), { isTrusted: true, value: { HOME: '/me' } });
   await h.stop();
 });
 
