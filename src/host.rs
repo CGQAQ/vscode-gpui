@@ -2698,6 +2698,10 @@ pub enum Event {
         layout: Value,
         id: String,
     },
+    /// Asks for the results in the sidebar as text.
+    SearchResults {
+        request_id: u64,
+    },
     RenderWhitespace {
         request_id: u64,
         id: String,

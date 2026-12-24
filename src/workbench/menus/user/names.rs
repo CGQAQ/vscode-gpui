@@ -11,6 +11,7 @@ const NAMES: &str = "\
     cursorAtInlineEdit inlineEditIsVisible inlineSuggestionAlternativeActionVisible \
     tabShouldAcceptInlineEdit tabShouldJumpToInlineEdit \
     activeNamedLayout atEndOfWord auxiliaryBarMaximized breakpointItemType browserStorageScope callStackItemType \
+    cancellableOperation \
     cursorAtEndOfQuickInputBox debugState dropWidgetVisible \
     editorColumnSelection editorFocus editorHasMultipleSelections editorHasSelection \
     editorHoverFocused editorHoverVisible editorIsOpen editorLangId \

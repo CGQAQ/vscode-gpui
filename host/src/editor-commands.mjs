@@ -20,6 +20,7 @@ export const editorCommands = new Set([
   'editor.action.selectFromAnchorToCursor', 'editor.action.cancelSelectionAnchor',
   'cursorColumnSelectLeft', 'cursorColumnSelectRight', 'cursorColumnSelectUp',
   'cursorColumnSelectDown', 'cursorColumnSelectPageUp', 'cursorColumnSelectPageDown',
+  'columnSelect', 'createCursor', 'lastCursorWordSelect',
 ]);
 const typing = new Set(['type', 'replacePreviousChar', 'compositionType', 'paste']);
 

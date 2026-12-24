@@ -43,6 +43,28 @@ test('Go to References leaves out the declaration when one use remains', async t
   await h.stop();
 });
 
+test('a request for places can be stopped and then has no answer', async t => {
+  const { h, ask, path } = await fixture(t);
+  h.send({ type: 'language', feature: 'typeDefinition', path, version: 1, position: { line: 0, character: 1 }, ask: 8 });
+  assert.equal(await h.message(), 'looks');
+  h.send({ type: 'cancelPlaces', ask: 7 });
+  h.send({ type: 'cancelPlaces', ask: 8 });
+  assert.equal(await h.message(), 'stopped');
+  assert.equal((await ask('definition', 0, 1, { ask: 9 })).ask, 9);
+  await h.stop();
+});
+
+test('extensions read the results of a search as text', async t => {
+  const { h, ask } = await fixture(t);
+  await ask('definition', 0, 1);
+  for (const [value, told] of [['a.txt\n  1,1: one\n\n', 'a.txt\n  1,1: one\n\n'], [null, 'none']]) {
+    h.command('locations.results');
+    h.result(await h.next('searchResults'), value);
+    assert.equal(await h.message(), told);
+  }
+  await h.stop();
+});
+
 test('extensions show places with the commands of VS Code', async t => {
   const { h, ask, path, places } = await fixture(t);
   await ask('definition', 0, 1);

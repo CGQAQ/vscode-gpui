@@ -899,6 +899,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = own_folds_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_PLACED_CURSORS_PROBE").is_some() {
+        let launch = placed_cursors_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {
         let launch = hovers_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2356,6 +2360,8 @@ mod menu_key_probe;
 mod merge_editor_probe;
 #[path = "smoke/own_folds.rs"]
 mod own_folds_probe;
+#[path = "smoke/placed_cursors.rs"]
+mod placed_cursors_probe;
 #[path = "smoke/sites.rs"]
 mod sites_probe;
 pub(super) use menu_key_probe::{keeps as keeps_menu, opened as opened_menus};
@@ -3798,6 +3804,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_OWN_FOLDS_PROBE").is_some() {
         own_folds_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_PLACED_CURSORS_PROBE").is_some() {
+        placed_cursors_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_HOVERS_PROBE").is_some() {
@@ -9253,6 +9263,15 @@ async fn exercise(
         key(cx, "down");
         view.read_with(cx, |app, _| assert_eq!(app.selected, 0));
         draw(cx, "rename-suggestions");
+        for (id, chosen) in [
+            ("focusNextRenameSuggestion", 1),
+            ("focusPreviousRenameSuggestion", 0),
+        ] {
+            view.downgrade()
+                .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+                .unwrap();
+            view.read_with(cx, |app, _| assert_eq!(app.selected, chosen, "{id}"));
+        }
         key(cx, "up");
         key(cx, "x");
         key(cx, "enter");

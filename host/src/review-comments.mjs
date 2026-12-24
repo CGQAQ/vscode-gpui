@@ -306,7 +306,7 @@ export function createReviewComments({ ext, docs, menus, send, activate, log }) 
     const comment = find(thread, event.comment);
     if (event.comment != null && !comment) return;
     if (op === 'active') return select(thread, comment);
-    if (op === 'reveal') return reveal(thread, comment);
+    if (op === 'reveal') return reveal(thread, comment, { focusReply: event.reply === true });
     if (op === 'collapse' && typeof event.expanded === 'boolean') return expand(thread, event.expanded);
     if (expected !== thread.revision) return;
     if (op === 'command') return command(thread, comment, event);

@@ -203,8 +203,11 @@ pub(super) fn way(name: &str) -> Option<Way> {
         })
 }
 
+/// Stops to look for places.
+pub(super) const STOP: &str = "editor.cancelOperation";
+
 pub(super) fn handles(id: &str) -> bool {
-    matches!(id, NEXT | CANCEL) || way(id).is_some()
+    matches!(id, NEXT | CANCEL | STOP) || way(id).is_some()
 }
 
 /// What to do with several places.
@@ -263,7 +266,40 @@ struct Shown<'a> {
     places: &'a Rc<Places>,
 }
 
+impl Goto {
+    /// Whether an extension still looks for places.
+    pub(super) fn is_asking(&self) -> bool {
+        self.asked
+            .as_ref()
+            .is_some_and(|asked| asked.window.is_none())
+    }
+}
+
 impl Workbench {
+    fn stop_asking(&mut self, cx: &mut Context<Self>) {
+        if let Some(asked) = self.goto.asked.take_if(|asked| asked.window.is_none()) {
+            self.send(json!({"type":"cancelPlaces","ask":asked.id}));
+            cx.notify();
+        }
+    }
+
+    pub(super) fn stop_key(
+        &mut self,
+        key: &gpui::Keystroke,
+        w: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let editor = self.tabs.get(self.active).and_then(Tab::text_editor);
+        let stops = key.key == "escape"
+            && !key.modifiers.modified()
+            && self.goto.is_asking()
+            && editor.is_some_and(|editor| editor.focus_handle(cx).is_focused(w));
+        if stops {
+            self.stop_asking(cx);
+        }
+        stops
+    }
+
     /// Run one of the commands that go somewhere.
     pub(super) fn go_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         match id {

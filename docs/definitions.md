@@ -44,3 +44,5 @@ The view belongs to a file in the main window. In a separate window, a list of t
 Declarations, type definitions, implementations and references have the first two settings as well, such as `editor.gotoLocation.multipleReferences` and `editor.gotoLocation.alternativeReferenceCommand`. All of them can be set for one language.
 
 With `goto`, the status bar says which place you are at. Press F12 for the next one until you move the cursor or press Esc.
+
+If an extension takes long to find a place, Esc stops it. Your own shortcuts can use `editor.cancelOperation` with `cancellableOperation` in `when`.

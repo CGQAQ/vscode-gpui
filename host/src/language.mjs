@@ -253,6 +253,9 @@ export function createLanguage({
   function cancelLookup(id) {
     for (const preview of previews.values()) if (id == null || preview.id === id) preview.source.cancel();
   }
+  // Requests for places, which Escape stops.
+  const asks = new Map();
+  const stopLookup = ({ ask }) => asks.get(ask)?.cancel();
   function invalidateLookup() {
     for (const preview of previews.values()) if (!preview.current()) preview.source.cancel();
   }
@@ -274,8 +277,9 @@ export function createLanguage({
     };
     const reply = { type: 'lookup', id, ask, feature, path, version };
     const lookup = !autoInsert && feature !== 'renameSymbol' && feature !== 'codeAction' && feature !== 'watchExpression';
-    const source = id != null ? new CancellationTokenSource() : undefined;
-    if (source) {
+    const source = id != null || ask != null ? new CancellationTokenSource() : undefined;
+    if (ask != null) asks.set(ask, source);
+    if (id != null) {
       previews.get(feature)?.source.cancel();
       previews.set(feature, { id, source, current });
     }
@@ -348,13 +352,14 @@ export function createLanguage({
       }
     } finally {
       if (source && source === previews.get(feature)?.source) previews.delete(feature);
+      asks.delete(ask);
+      if (lookup && (id != null || current() && !token.isCancellationRequested)) send(reply);
       source?.dispose();
-      if (lookup && (id != null || current())) send(reply);
     }
   }
   const { linkedEditing, cellValues } = editorProviders;
   return {
-    services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, language, cancelLookup, invalidateLookup, api, runApi,
+    services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, language, cancelLookup, stopLookup, invalidateLookup, api, runApi,
     actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts, foundNames,
   };
 }

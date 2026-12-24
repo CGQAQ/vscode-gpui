@@ -1080,7 +1080,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   }
 
   const {
-    language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, api, runApi,
+    language, cancelLookup, stopLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, api, runApi,
     actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts, foundNames,
   } = createLanguage({
     ...context, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read, tokenKinds,
@@ -1133,7 +1133,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     documentColors,
     semanticTokens, inspectTokens, logGrammars: grammars.log,
     folding, codeLenses, syntaxScopes,
-    selectionRanges, inlayHints, documentHighlights, documentLinks, snippetCommands, language, cancelLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
+    selectionRanges, inlayHints, documentHighlights, documentLinks, snippetCommands, language, cancelLookup, stopLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     cancelQueries() {
       cancelLookup();
       saves.shutdown();

@@ -20,6 +20,7 @@ pub(in crate::workbench) const BY_TIME: &str =
 pub(in crate::workbench) const COLLAPSE: &str = "comments.collapse";
 pub(in crate::workbench) const EXPAND: &str = "comments.expand";
 pub(in crate::workbench) const FILTER: &str = "commentsFocusFilter";
+pub(in crate::workbench) const REPLY: &str = "comments.reply";
 const CLEAR: &str = "commentsClearFilterText";
 const FOCUS: &str = "commentsFocusViewFromFilter";
 
@@ -43,6 +44,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
             | FILTER
             | CLEAR
             | FOCUS
+            | REPLY
     )
 }
 
@@ -92,8 +94,8 @@ impl Workbench {
     pub(in crate::workbench) fn comment_command_available(&self, id: &str, cx: &App) -> bool {
         match id {
             COLLAPSE_VISIBLE => self.comment_in_view(cx),
-            // These two are for keys.
-            CLEAR | FOCUS => false,
+            // These are for keys and for a row.
+            CLEAR | FOCUS | REPLY => false,
             _ => !handles(id) || !self.comments.data.controllers.is_empty(),
         }
     }
@@ -265,10 +267,26 @@ impl Workbench {
                 w.focus(&self.comments.query.focus_handle(cx), cx);
             }
             CLEAR => self.set_comment_filter("", w, cx),
+            REPLY => {
+                if let Some(Pick::Thread(key)) = self.comments.list.selected {
+                    self.reply_to(key);
+                }
+            }
             _ => self.focus_comment_list(w, cx),
         }
         self.refresh_comment_list();
         cx.notify();
+    }
+
+    /// Go to a thread and write into it.
+    pub(in crate::workbench) fn reply_to(&mut self, key: Key) {
+        let Some(thread) = self.comments.thread(key).filter(|t| t.can_reply) else {
+            return;
+        };
+        let last = thread.comments.last().map(|comment| comment.id);
+        self.comments.list.selected = Some(Pick::Thread(key));
+        self.send(json!({"type":"reviewComment","op":"reveal","reply":true,
+            "controller":key.0,"handle":key.1,"comment":last}));
     }
 
     pub(in crate::workbench) fn refresh_comment_list(&mut self) {

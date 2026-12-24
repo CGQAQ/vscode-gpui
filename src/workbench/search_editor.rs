@@ -4,11 +4,13 @@ use super::*;
 mod arguments;
 mod format;
 mod opening;
+mod results;
 mod saved;
 use crate::workspace::search::{EditorOptions, Match, Query, SourceLine};
 use search::Search;
 
 pub(super) use opening::{Prior, opens};
+pub(super) use results::{CLEAN, REMOVE};
 
 pub(super) const NEW: &str = "search.action.openNewEditor";
 pub(super) const OPEN: &str = "search.action.openEditor";
@@ -46,6 +48,8 @@ pub(super) fn in_editor(cmd: &str) -> bool {
             | LESS
             | ONLY_OPEN
             | IGNORE
+            | REMOVE
+            | CLEAN
     )
 }
 
@@ -138,6 +142,9 @@ pub(super) struct Editor {
     pub overflow: bool,
     saved: Option<document::FileContents>,
     prior_context: usize,
+    /// Some results were taken away. A search brings them back, so only a
+    /// person starts it.
+    trimmed: bool,
     /// The current search ends in the results.
     to_results: bool,
     window: gpui::AnyWindowHandle,
@@ -170,6 +177,7 @@ impl Editor {
             lines: Vec::new(),
             saved: None,
             prior_context: 1,
+            trimmed: false,
             to_results: false,
             window: w.window_handle(),
             overflow: false,
@@ -283,6 +291,15 @@ impl Workbench {
                         page.focus_input(FOCUS, w, cx);
                     }
                 }
+                REMOVE => {
+                    if page.remove_file() {
+                        self.sync_tabs();
+                    }
+                }
+                CLEAN => {
+                    page.dirty = false;
+                    self.sync_tabs();
+                }
                 CANCEL if page.search.searching => {
                     page.search.cancel();
                     page.cancelled = true;
@@ -392,6 +409,7 @@ impl Workbench {
         };
         page.dirty = page.path().is_some();
         page.snapshot = false;
+        page.trimmed = false;
         page.overflow = false;
         page.lines.clear();
         page.selected = None;
@@ -417,7 +435,9 @@ impl Workbench {
             .tabs
             .iter()
             .filter_map(|tab| match tab {
-                Tab::Search(page) if !page.cancelled && !page.waiting && !page.snapshot => {
+                Tab::Search(page)
+                    if !(page.cancelled || page.waiting || page.snapshot || page.trimmed) =>
+                {
                     Some(page.id())
                 }
                 _ => None,
@@ -477,7 +497,12 @@ impl Workbench {
         let beside = modifiers == gpui::Modifiers::secondary_key(cx);
         let mut toggle = gpui::Modifiers::alt();
         toggle.platform = cfg!(target_os = "macos");
+        let mut removes = gpui::Modifiers::secondary_key(cx);
+        removes.shift = true;
         match key {
+            "backspace" if in_list && modifiers == removes => {
+                self.search_editor_command(REMOVE, w, cx);
+            }
             "l" if modifiers == toggle => self.search_editor_command(CONTEXT, w, cx),
             "=" if modifiers == gpui::Modifiers::alt() => self.search_editor_command(MORE, w, cx),
             "-" if modifiers == gpui::Modifiers::alt() => self.search_editor_command(LESS, w, cx),

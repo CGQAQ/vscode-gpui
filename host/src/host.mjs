@@ -446,6 +446,7 @@ const editorZoom = new Set(['editor.action.fontZoomIn', 'editor.action.fontZoomO
 const setLayoutCommands = new Set(['vscode.setEditorLayout', 'layoutEditorGroups']);
 const moveCopyCommands = new Set(['moveActiveEditor', 'copyActiveEditor']);
 const getLayout = 'vscode.getEditorLayout';
+const searchResults = 'search.action.getSearchResults';
 const layoutCommands = new Set([
   'workbench.action.toggleCenteredLayout', 'workbench.action.toggleZenMode', 'workbench.action.exitZenMode',
   'workbench.action.zenHideEditorTabs', 'workbench.action.zenShowEditorTab', 'workbench.action.zenShowMultipleEditorTabs',
@@ -694,6 +695,7 @@ async function execute(id, args = [], current) {
   if (extensionRequests.has(id)) return extensionRequests.get(id)(...args);
   if (id === '_workbench.configurationSchemas') return schemas.all();
   if (id === 'getContextKeyInfo') return schemas.contextKeys();
+  if (id === searchResults) return (await request({ type: 'searchResults' })).value ?? undefined;
   // ExtHostQuickOpen sends a single [options] tuple as the command argument.
   if (id === '_workbench.pickWorkspaceFolder') return pickWorkspaceFolder(init.workspace, request, args[0]?.[0]);
   if (windowCommands.has(id)) return void send({ type: 'window', ...windowCommands.get(id)(...args) });
@@ -857,7 +859,7 @@ const services = {
   MainThreadCommands: {
     $registerCommand(id) { commands.add(id); typing.registered(id); },
     $unregisterCommand(id) { commands.delete(id); typing.registered(id); },
-    $getCommands: () => [...new Set([...commands, ...declared, ...windowCommands.keys(), '_workbench.downloadResource', 'getContextKeyInfo', 'registerWindowTitleVariable', ...multiDiff.commands.keys(), ...scm.lists.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
+    $getCommands: () => [...new Set([...commands, ...declared, ...windowCommands.keys(), '_workbench.downloadResource', 'getContextKeyInfo', 'registerWindowTitleVariable', searchResults, ...multiDiff.commands.keys(), ...scm.lists.commands.keys(), ...outputCommands.keys(), ...inlineActions.keys(),
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
@@ -1204,6 +1206,7 @@ const events = {
   inlineCompletions(event) { dispatch(docs.inline.complete(event)); },
   acceptInlineCompletion(event) { dispatch(docs.inline.accept(event)); },
   jumpedInlineCompletion: docs.inline.jumped,
+  cancelPlaces: docs.stopLookup,
   shownInlineCompletion: docs.inline.shown,
   dismissInlineCompletions: docs.inline.dismiss,
   snippetTransform(event) { send(transformPlaceholders(event)); },

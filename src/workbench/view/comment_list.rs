@@ -1,13 +1,14 @@
 //! The Comments view: every thread of the workspace, by file.
 use super::*;
 use crate::workbench::list_commands::List;
-use comment_threads::{BY_PLACE, BY_TIME, COLLAPSE, EXPAND, RESOLVED, Row, UNRESOLVED};
+use comment_threads::{BY_PLACE, BY_TIME, COLLAPSE, EXPAND, Pick, RESOLVED, Row, UNRESOLVED};
 use gpui::StyledText;
 use host::review_comments::Thread;
 use std::sync::LazyLock;
 
 static OPEN: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ec0a}').unwrap());
 static DONE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea6b}').unwrap());
+static REPLY: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea7d}').unwrap());
 static INDENT: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ebf9}').unwrap());
 
 fn dim(text: impl Into<SharedString>, colors: theme::Palette) -> Div {
@@ -269,7 +270,22 @@ impl Workbench {
             .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("\n");
+        let pick = thread.key();
+        let reply = thread.can_reply.then(|| {
+            tool_button("reply-to-comment", "Reply", cx)
+                .flex_shrink_0()
+                .when(
+                    self.comments.list.selected != Some(Pick::Thread(pick)),
+                    |s| s.invisible().group_hover("comment-thread", |s| s.visible()),
+                )
+                .child(icon(&REPLY, 16., colors.icon))
+                .on_click(cx.listener(move |app, _, _, cx| {
+                    cx.stop_propagation();
+                    app.reply_to(pick);
+                }))
+        });
         let row = row
+            .group("comment-thread")
             .pl(px(20. + self.indent_of(1)))
             .says(spoken)
             .branch(1, None)
@@ -293,7 +309,8 @@ impl Workbench {
                 dim("·", colors)
             })
             .child(div().flex_1().min_w_0().truncate().child(preview))
-            .children(lines.map(|lines| dim(lines, colors).flex_shrink_0()));
+            .children(lines.map(|lines| dim(lines, colors).flex_shrink_0()))
+            .children(reply);
         self.tip(row, (List::Comments, ix), tip, cx)
     }
 }

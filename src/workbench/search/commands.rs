@@ -540,9 +540,32 @@ impl Workbench {
         if hits.is_empty() {
             return;
         }
+        let text = self.results_text(hits, alone, cx);
+        cx.spawn(async move |this, cx| {
+            let text = text.await;
+            let _ = this.update(cx, |app, cx| app.copy_text(text, cx));
+        })
+        .detach();
+    }
+
+    /// What an extension gets when it asks for the results, if the view is
+    /// open. After them come those of an AI, which are never there.
+    pub(in crate::workbench) fn give_results(&self, request_id: u64, cx: &mut Context<Self>) {
+        if !self.side_visible(Sidebar::Search) {
+            return self.reply(request_id, true, Value::Null);
+        }
+        let text = self.results_text(self.search.matches.clone(), false, cx);
+        cx.spawn(async move |this, cx| {
+            let text = text.await + &LINE_END.repeat(2);
+            let _ = this.update(cx, |app, _| app.reply(request_id, true, json!(text)));
+        })
+        .detach();
+    }
+
+    fn results_text(&self, hits: Vec<Match>, alone: bool, cx: &mut Context<Self>) -> Task<String> {
         let buffers = self.search_buffers(false);
         let settings = self.settings.clone();
-        let text = cx.background_spawn(async move {
+        cx.background_spawn(async move {
             let encoding = |path: &Path| settings.default_encoding(Some(path)).encoding;
             let lines = search::full_lines(&hits, &buffers, encoding);
             if !alone {
@@ -553,12 +576,7 @@ impl Workbench {
                 .map(|(hit, lines)| copied_match(hit, lines, 0))
                 .collect();
             copied.join(LINE_END)
-        });
-        cx.spawn(async move |this, cx| {
-            let text = text.await;
-            let _ = this.update(cx, |app, cx| app.copy_text(text, cx));
         })
-        .detach();
     }
 
     fn copy_result_paths(&mut self, cx: &mut Context<Self>) {

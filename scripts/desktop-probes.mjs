@@ -536,6 +536,8 @@ export const probes = [
     'Verified bracket colors, wrong brackets, pairs at the cursors, guide lines, embedded languages and closing.'],
   ['languages', 'ACTION_LIST', 'smoke/action_list.rs',
     'Verified the list of code actions: keys, groups that close, a filter, disabled actions, pages, the mouse, own shortcuts and a preview.'],
+  ['editor', 'PLACED_CURSORS', 'smoke/placed_cursors.rs',
+    'Verified cursors, words and boxes that extensions place, stopping a search for places, results as text, and taking files out of a Search Editor.'],
   ['languages', 'OWN_FOLDS', 'smoke/own_folds.rs',
     'Verified parts that someone chose to fold: creating, following the text, winning over others, coming back with the file, removing, and going from fold to fold.'],
   ['languages', 'HOVERS', 'smoke/hovers.rs',

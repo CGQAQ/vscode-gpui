@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.591.0
+
+While an extension looks for a definition, references or the like, **Esc** stops it. `editor.cancelOperation` does the same, with `cancellableOperation` in `when`.
+
+Select a result and press **Ctrl+Shift+Backspace** (macOS: **⇧⌘Backspace**) to remove all results of its file. They come back when you search again.
+
+The arrow beside a discussion opens it and goes to the field for your answer.
+
+`createCursor`, `lastCursorWordSelect` and `columnSelect` put cursors where an extension says. `search.action.getSearchResults` gives the results of the Search view as text. `focusNextRenameSuggestion` and `focusPreviousRenameSuggestion` choose a name while you rename.
+
 ## 0.590.0
 
 A program that goes on right after you changed a breakpoint knows about the change. Before, it could still stop at a breakpoint that you had just removed, or run past a new one.

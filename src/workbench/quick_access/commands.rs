@@ -243,6 +243,7 @@ impl Workbench {
             || id.starts_with("workbench.banner.")
             || (self.trust.off && matches!(id, trust::MANAGE | settings::filtered::TRUST))
             || keys::list_only(id)
+            || matches!(id, goto::STOP | search_editor::CLEAN)
             || action_list::handles(id)
             || completions::keys::list_only(id)
             || self.terminal_command_hidden(id, cx)

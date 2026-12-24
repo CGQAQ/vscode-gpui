@@ -195,6 +195,7 @@ pub(in crate::workbench) struct Keys {
     empty_hint: bool,
     snoozed: bool,
     change: Vec<&'static str>,
+    asking: bool,
     wraps: Option<bool>,
     dirty: bool,
     pinned: bool,
@@ -382,6 +383,7 @@ impl Keys {
                 .and_then(Tab::editor)
                 .is_some_and(|editor| wb.has_empty_hint(editor, cx)),
             snoozed: wb.snoozes_inline(),
+            asking: wb.goto.is_asking(),
             change: inline::edits::FLAGS
                 .into_iter()
                 .filter(|flag| wb.change_flag(flag, cx))
@@ -643,6 +645,7 @@ impl Keys {
             "dropWidgetVisible" => self.dropped,
             "emptyEditorHintVisible" => self.empty_hint,
             "inlineCompletions.snoozed" => self.snoozed,
+            "cancellableOperation" => self.asking,
             name if inline::edits::FLAGS.contains(&name) => self.change.contains(&name),
             "editorWordWrap" => self.wraps == Some(true),
             "canToggleWordWrap" => self.diff || self.wraps.is_some(),

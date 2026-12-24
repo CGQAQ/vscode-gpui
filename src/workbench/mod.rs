@@ -1000,6 +1000,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "focusNextRenameSuggestion",
+        "Focus Next Rename Suggestion",
+        "",
+    ),
+    (
+        "focusPreviousRenameSuggestion",
+        "Focus Previous Rename Suggestion",
+        "",
+    ),
+    (goto::STOP, "Cancel Operation", ""),
+    (
         "quickInput.toggleCheckbox",
         "Quick Input: Toggle Check Box",
         "",
@@ -1877,6 +1888,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Search Editor: Toggle Exclude Settings and Ignore Files",
         "",
     ),
+    (
+        search_editor::REMOVE,
+        "Search Editor: Delete File Results",
+        "",
+    ),
+    (search_editor::CLEAN, "Search Editor: Clean State", ""),
     (search_editor::CASE, "Search Editor: Toggle Match Case", ""),
     (
         search_editor::WORD,
@@ -3072,6 +3089,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (comment_threads::EXPAND, "Comments: Expand All Files", ""),
+    (comment_threads::REPLY, "Comments: Reply", ""),
     ("output", "View: Toggle Output", "cmd-shift-u"),
     (
         "workbench.action.showOutputChannels",

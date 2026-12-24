@@ -2,6 +2,7 @@
 //! Shortcuts, the command palette and extensions share this one entry point,
 //! and extensions may read the result as soon as the command returns.
 pub(super) mod edits;
+mod placed;
 mod scroll;
 mod words;
 
@@ -10,6 +11,7 @@ pub(super) use edits::Change;
 use edits::Edit;
 use gpui::EntityInputHandler;
 use gpui_kit::component::input::{self, RopeExt};
+use placed::Placed;
 use scroll::Scroll;
 use std::ops::Range;
 use words::Deletion;
@@ -100,6 +102,7 @@ enum Action {
     ExpandLines,
     Cancel,
     Select((Pos, Pos)),
+    Placed(Placed),
     Nothing,
 }
 
@@ -198,6 +201,9 @@ impl Action {
                 ))
             }
             id if cursor_motion::column_select::handles(id) => Self::Columns,
+            id if placed::handles(id) => {
+                Placed::parse(id, args).map_or(Self::Nothing, Self::Placed)
+            }
             _ => return None,
         })
     }
@@ -397,6 +403,7 @@ impl Workbench {
                 self.select(&editor, vec![(a.min(b)..a.max(b), a > b)], w, cx);
                 return true;
             }
+            Action::Placed(place) => return self.place_cursor(&editor, &text, place, w, cx),
             Action::Key(key) => return self.editor_key(&editor, key, w, cx),
             Action::Type(typed) => {
                 if text.len() + typed.len() > LIMIT {
@@ -545,6 +552,48 @@ impl Workbench {
         });
         w.focus(&editor.focus_handle(cx), cx);
         self.publish_command(false, w, cx);
+    }
+
+    fn place_cursor(
+        &mut self,
+        editor: &Entity<EditorState>,
+        text: &str,
+        place: Placed,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let rope = editor.read(cx).text();
+        let mut ranges = editor.read(cx).selections();
+        let placed = self.tabs[self.active].placed_text();
+        let (path, language) = placed.map_or((None, ""), |(doc, path)| (path, doc.language()));
+        match place {
+            Placed::Columns {
+                at,
+                column,
+                extends,
+            } => {
+                return self.place_columns(at, column, extends, w, cx);
+            }
+            Placed::Create { at, line } => {
+                let count = ranges.len();
+                let most = self.settings.most_cursors(path, language);
+                ranges = placed::toggle(text, ranges, at.byte(rope), line);
+                if ranges.len() > most.max(count) {
+                    self.message("info", selecting::limited(most), cx);
+                    return true;
+                }
+            }
+            Placed::Word(at) => {
+                let separators = self.settings.at(path, "editor.wordSeparators", language);
+                let separators = separators.as_str();
+                let separators = separators.unwrap_or(cursor_motion::words::DEFAULT_SEPARATORS);
+                if let Some(last) = ranges.last_mut() {
+                    *last = placed::select_word(text, last, at.byte(rope), separators);
+                }
+            }
+        }
+        self.select(editor, ranges, w, cx);
+        true
     }
 
     fn marks(&mut self) -> Option<&mut document::Marks> {

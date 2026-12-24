@@ -67,6 +67,8 @@ A [Search Editor](../README.md#open-a-search-editor) shows results in a tab. Its
 | `reusePriorSearchConfiguration` | Start a new Search Editor with the files, options and flags of the last search in one |
 | `defaultNumberOfContextLines` | Lines around each result in a new Search Editor. With `null` it is the number of the last search if the setting above is on, otherwise zero |
 
+Select a result and press Ctrl+Shift+Backspace, on macOS ⇧⌘Backspace, to take all results of its file out of the list. They come back when you search again. The file itself does not change.
+
 Extensions and your own shortcuts can fill in the fields of `search.action.openNewEditor`, `search.action.openNewEditorToSide` and `search.action.openEditor`. This one searches for the selected text next to the open file:
 
 ```json
@@ -78,6 +80,8 @@ Extensions and your own shortcuts can fill in the fields of `search.action.openN
 ```
 
 The fields are `query`, `filesToInclude`, `filesToExclude`, `contextLines`, `isRegexp`, `isCaseSensitive`, `matchWholeWord`, `onlyOpenEditors`, `useExcludeSettingsAndIgnoreFiles`, `showIncludesExcludes`, `triggerSearch` and `focusResults`. Texts can use the variables of VS Code for the open file, its folder, the workspace folder, the selection and the line. If nothing is open that a variable needs, a message says so. The same variables work with `workbench.action.findInFiles`.
+
+Extensions get the results of the Search view as text with `search.action.getSearchResults`, as long as the view is open.
 
 ## Settings
 

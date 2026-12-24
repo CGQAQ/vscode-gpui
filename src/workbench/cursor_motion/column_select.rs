@@ -13,6 +13,12 @@ pub(super) enum Step {
     Stay,
     /// Makes one selection between the corners.
     Join,
+    /// Goes to a place, from another one or from where the box began.
+    Place {
+        at: Pos,
+        column: usize,
+        extends: bool,
+    },
 }
 
 impl Step {
@@ -135,6 +141,23 @@ impl Workbench {
         Step::parse(id).is_some_and(|step| self.step_columns(step, window, cx))
     }
 
+    /// Selects a box up to a visible column in the row of a place.
+    pub(in crate::workbench) fn place_columns(
+        &mut self,
+        at: Pos,
+        column: usize,
+        extends: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let step = Step::Place {
+            at,
+            column,
+            extends,
+        };
+        self.step_columns(step, w, cx)
+    }
+
     /// Selects the same corners as a box, or as text between them.
     pub(in crate::workbench) fn convert_columns(
         &mut self,
@@ -226,6 +249,16 @@ impl Workbench {
                 editor.update(cx, |state, cx| state.set_selections(next, cx));
                 self.publish_command(false, window, cx);
                 return true;
+            }
+            Step::Place {
+                at,
+                column,
+                extends,
+            } => {
+                corners.to = (rows.row(at.byte(state.text()), false), column);
+                if !extends {
+                    corners.from = corners.to;
+                }
             }
             Step::Left => corners.to.1 = corners.to.1.saturating_sub(1),
             Step::Right => {

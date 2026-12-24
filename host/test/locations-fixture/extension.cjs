@@ -30,5 +30,18 @@ exports.activate = context => {
     run('find', 'findReferences', file, at),
     run('remote', 'showReferences', remote.uri, at, places),
     run('wrong', 'showReferences', file, at, 'places'),
+    languages.registerTypeDefinitionProvider('plaintext', {
+      provideTypeDefinition: (_, __, token) => new Promise(done => {
+        window.showInformationMessage(JSON.stringify('looks'));
+        token.onCancellationRequested(() => {
+          window.showInformationMessage(JSON.stringify('stopped'));
+          done(places);
+        });
+      }),
+    }),
+    commands.registerCommand('locations.results', async () => {
+      const text = await commands.executeCommand('search.action.getSearchResults');
+      window.showInformationMessage(JSON.stringify(text ?? 'none'));
+    }),
   );
 };

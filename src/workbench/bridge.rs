@@ -1492,6 +1492,7 @@ impl Workbench {
                     Err(e) => self.reply(request_id, false, json!(format!("{e:#}"))),
                 }
             }
+            Event::SearchResults { request_id } => self.give_results(request_id, cx),
             Event::RenderWhitespace { request_id, id } => match self.set_whitespace(&id, cx) {
                 Ok(()) => self.reply(request_id,true,Value::Null),
                 Err(e) => self.reply(request_id,false,json!(format!("{e:#}"))),

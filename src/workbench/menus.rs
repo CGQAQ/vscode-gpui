@@ -353,6 +353,7 @@ impl Contributions {
                     || wb.notice_key(&event.keystroke, window, cx)
                     || wb.tab_focus_key(&event.keystroke, window, cx)
                     || wb.peek_key(&event.keystroke, window, cx)
+                    || wb.stop_key(&event.keystroke, window, cx)
                     || wb.extension_key(&event.keystroke, window, cx)
                     || wb.recall_key(&event.keystroke, window, cx)
                     || wb.parts_key(&event.keystroke, window, cx)

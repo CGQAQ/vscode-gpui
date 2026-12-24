@@ -131,6 +131,7 @@ Extensions can also send text and scroll. These names have no prefix. The ones t
 - `editor.action.reindentlines` and `editor.action.reindentselectedlines` indent existing lines again.
 - `undo`, `redo`, `cut`, `deleteLeft`, `deleteRight`, `lineBreakInsert` and the `deleteWord…` family edit the text.
 - `cursorUndo`, `cursorRedo`, `cursorColumnSelect…`, `setSelection` and `expandLineSelection` change the selection.
+- `createCursor`, `lastCursorWordSelect` and `columnSelect` do what the mouse does: a click with Alt, a double-click with Alt, and a drag with the middle button. They need the arguments that VS Code gives them, such as `position` with `lineNumber` and `column`, which start at one.
 - `editorScroll`, `revealLine` and the `scroll…` family move the view. As in VS Code, `lineNumber` starts at zero.
 
 ```js

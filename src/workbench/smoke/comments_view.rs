@@ -229,6 +229,24 @@ pub(super) async fn exercise(
     command(cx, threads::EXPAND);
     view.read_with(cx, |app, _| assert_eq!(rows(app), all));
 
+    // Reply writes into the thread that is chosen, which opens.
+    view.update(cx, |app, _| {
+        app.comments.list.selected = Some(Pick::Thread(rename));
+    });
+    draw(cx, "comments-reply-button");
+    command(cx, threads::REPLY);
+    wait_for!(|app: &Workbench, _: &App| {
+        thread(app, rename).expanded && app.comments.focused == Some(rename)
+    });
+    draw(cx, "");
+    let form = view.downgrade().update_in(cx, |app, w, cx| {
+        let input = app.comments.forms.get(&(rename.0, rename.1, None));
+        input.is_some_and(|input| input.focus_handle(cx).is_focused(w))
+    });
+    assert!(form.unwrap());
+    command(cx, threads::COLLAPSE_ALL);
+    wait_for!(|app: &Workbench, _: &App| open(app).is_empty());
+
     // Many threads at once.
     command(cx, threads::EXPAND_ALL);
     wait_for!(|app: &Workbench, _: &App| open(app).len() == 4);

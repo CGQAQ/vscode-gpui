@@ -162,6 +162,12 @@ test('reveal, active thread, hide and collapse synchronize with the extension', 
   assert.deepEqual(selection.anchor, { line: 1, character: 0 });
   assert.deepEqual(selection.activePosition, { line: 1, character: 8 });
   assert.equal((await h.next('revealRange')).path, p.path);
+  // The list of comments goes to a thread to read it, or to write a reply.
+  for (const reply of [undefined, true]) {
+    act(thread, 'reveal', { comment: thread.comments[0].id, reply });
+    const shown = await next(s => s.reveal?.focusReply === !!reply);
+    assert.equal(shown.reveal.handle, thread.handle);
+  }
   act(thread, 'active', { comment: thread.comments[0].id });
   assert.equal((await inspect()).active, true);
   h.send({ type: 'reviewComment', op: 'active' });

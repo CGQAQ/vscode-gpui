@@ -8,7 +8,7 @@ Comments come from extensions, for example for pull requests. The [README](../RE
 
 **View: Show Comments** opens the list in the panel. It groups the discussions by file. Each one shows its author, age, first line and place, and below that the number of replies. A filled dot on the icon means that it is not resolved.
 
-Click a discussion to open it in its file. Click a file to close or open its group.
+Click a discussion to open it in its file. Click a file to close or open its group. **Reply**, the arrow that appears beside a discussion, opens it and goes to the field for your answer.
 
 | Key | Action |
 | --- | --- |
