@@ -25,10 +25,7 @@ impl Workbench {
             (editor::REGEX, "Use Regular Expression", ".*", state.regex),
         ] {
             tools = tools.child(
-                tool_button(command, hint, cx)
-                    .when(active, |s| {
-                        s.chosen(colors).border_1().border_color(rgb(colors.accent))
-                    })
+                option_button(command, hint, active, cx)
                     .child(
                         div()
                             .when(command == editor::WORD, |s| s.underline())
@@ -109,12 +106,9 @@ impl Workbench {
                 ),
             ] {
                 flags = flags.child(
-                    tool_button(id, label, cx)
+                    option_button(id, label, on, cx)
                         .w_auto()
                         .px(px(5.))
-                        .when(on, |s| {
-                            s.chosen(colors).border_1().border_color(rgb(colors.accent))
-                        })
                         .child(label)
                         .on_click(
                             cx.listener(move |app, _, w, cx| app.search_editor_command(id, w, cx)),

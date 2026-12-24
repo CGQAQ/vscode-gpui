@@ -16,7 +16,7 @@ impl Workbench {
             return None;
         }
         let is_closed = self.debug.collapsed[SECTION];
-        let header = section(SECTION, "LOADED SCRIPTS", is_closed, cx)
+        let header = section(SECTION, "LOADED SCRIPTS", is_closed, self.debug_side(), cx)
             .child(spacer())
             .pr(px(5.))
             .child(self.header_button(

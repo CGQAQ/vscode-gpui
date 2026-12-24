@@ -145,7 +145,7 @@ impl Workbench {
         cx: &mut Context<Self>,
         run: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) -> gpui::AnyElement {
-        let colors = theme::palette(cx);
+        let colors = theme::extension_button(cx, true);
         let busy = self.gallery.installing.is_some();
         row()
             .id("row-button")

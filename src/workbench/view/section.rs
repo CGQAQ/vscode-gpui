@@ -2,6 +2,7 @@
 //! closes them, and an edge that sizes them.
 use super::*;
 use crate::workbench::explorer::sections::{Drag, HEADER, ROW, Section};
+use view_locations::Builtin;
 
 /// Views without a height of their own show this many rows at most.
 const ROWS: usize = 8;
@@ -28,7 +29,7 @@ impl Workbench {
         let edge = rows
             .filter(|_| !collapsed)
             .map(|rows| gpui::deferred(self.section_edge(section, rows, cx)));
-        row()
+        header_colors(row(), self.explorer_side(), cx)
             .relative()
             .h(px(HEADER))
             .flex_shrink_0()
@@ -111,17 +112,21 @@ impl Workbench {
         !self.files_open() && first == Some(section)
     }
 
+    /// The bar that Explorer is in.
+    pub(super) fn explorer_side(&self) -> Side {
+        self.view_locations.builtin_side(Builtin::Explorer)
+    }
+
     pub(super) fn files_open(&self) -> bool {
         self.expanded || self.workspace.project.is_empty()
     }
 
     /// The outside of a section below the files.
     pub(super) fn section_box(&self, section: Section, cx: &mut Context<Self>) -> Div {
-        let colors = theme::palette(cx);
         let open = self.sections.open(section);
         col()
             .border_t_1()
-            .border_color(rgb(colors.border))
+            .border_color(header_line(self.explorer_side(), false, cx))
             .min_h(px(if open { HEADER + 2. * ROW } else { HEADER }))
             .when(!open, |s| s.flex_shrink_0())
             .when(self.section_fills(section), |s| s.flex_1())

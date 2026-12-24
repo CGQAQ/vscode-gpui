@@ -78,7 +78,8 @@ fn external_link(label: &'static str, url: String, cx: &gpui::App) -> Stateful<D
         .on_click(move |_, w, cx| sites::follow(&url, sites::From::Elsewhere, w, cx))
 }
 
-fn action(label: &'static str, colors: theme::Palette) -> Stateful<Div> {
+fn action(label: &'static str, cx: &gpui::App) -> Stateful<Div> {
+    let colors = theme::extension_button(cx, matches!(label, "Install" | "Update"));
     row()
         .id(label)
         .named(Role::Button, label)
@@ -129,7 +130,7 @@ impl Workbench {
                     "Disable"
                 };
                 actions = actions.child(
-                    action(label, colors)
+                    action(label, cx)
                         .tooltip(move |w, cx| {
                             Tooltip::new(format!("{label} for {scope}")).build(w, cx)
                         })
@@ -140,7 +141,7 @@ impl Workbench {
                 );
                 if page.local && !listing.version.is_empty() {
                     actions = actions.child(
-                        action("Check for Updates", colors)
+                        action("Check for Updates", cx)
                             .tooltip(|w, cx| {
                                 Tooltip::new("Check this extension ID on Open VSX").build(w, cx)
                             })
@@ -150,13 +151,13 @@ impl Workbench {
                             })),
                     );
                 } else if !page.local && self.can_update(&listing) {
-                    actions = actions.child(action("Update", colors).on_click(cx.listener(
+                    actions = actions.child(action("Update", cx).on_click(cx.listener(
                         move |app, _, w, cx| app.install_listing(listing.clone(), w, cx),
                     )));
                 }
             }
             return actions
-                .child(action("Uninstall", colors).on_click(
+                .child(action("Uninstall", cx).on_click(
                     cx.listener(move |app, _, w, cx| app.uninstall_vsix(path.clone(), w, cx)),
                 ))
                 .into_any_element();
@@ -172,7 +173,7 @@ impl Workbench {
             return row()
                 .gap(px(8.))
                 .child(
-                    action(label, colors).on_click(
+                    action(label, cx).on_click(
                         cx.listener(move |app, _, w, cx| app.request_enablement(&id, w, cx)),
                     ),
                 )
@@ -198,7 +199,7 @@ impl Workbench {
                 .child("Installing…")
                 .into_any_element();
         }
-        action("Install", colors)
+        action("Install", cx)
             .when(self.gallery.installing.is_some(), |s| {
                 s.opacity(0.5).cursor_default()
             })
@@ -240,11 +241,13 @@ impl Workbench {
             );
         }
         if let Some(rating) = metadata.and_then(|m| m.rating) {
+            let star = "extensionIcon.starForeground";
+            let star = theme::color(cx, star, colors.editor, colors.modified);
             summary = summary.child(
                 row()
                     .gap(px(4.))
                     .flex_shrink_0()
-                    .child(div().text_color(rgb(colors.modified)).child("★"))
+                    .child(div().text_color(rgb(star)).child("★"))
                     .child(format!("{rating:.1}")),
             );
         }
@@ -264,7 +267,7 @@ impl Workbench {
         {
             let id = view.view_id.clone();
             controls =
-                controls.child(action("Open in Side Bar", colors).on_click(
+                controls.child(action("Open in Side Bar", cx).on_click(
                     cx.listener(move |app, _, w, cx| app.present_view(&id, false, w, cx)),
                 ));
         }
@@ -275,11 +278,11 @@ impl Workbench {
                 let button = row();
                 #[cfg(feature = "smoke")]
                 let button = measure_button(button, title.into(), cx);
-                controls = controls.child(button.child(action(title, colors).on_click(
-                    cx.listener(move |app, _, w, cx| {
+                controls = controls.child(button.child(action(title, cx).on_click(cx.listener(
+                    move |app, _, w, cx| {
                         app.release_command(command, &id, w, cx);
-                    }),
-                )));
+                    },
+                ))));
             }
         }
         if !self.disable_extensions
@@ -289,7 +292,7 @@ impl Workbench {
             let listing = item.clone();
             let local = page.local;
             controls = controls.child(
-                action("Install Another Version…", colors)
+                action("Install Another Version…", cx)
                     .tooltip(|w, cx| {
                         Tooltip::new(
                             "Look up this extension ID on Open VSX and select a compatible version",
@@ -309,7 +312,7 @@ impl Workbench {
             {
                 let extension = item.id.clone();
                 controls = controls.child(
-                    action("Restore Cached Version…", colors)
+                    action("Restore Cached Version…", cx)
                         .tooltip(|w, cx| Tooltip::new(
                             "Review previously replaced VSIX files in this installation without contacting a registry"
                         ).build(w, cx)).tooltip_show_delay(tip_delay::delay())
@@ -422,6 +425,12 @@ impl Workbench {
             metadata.is_some_and(|metadata| !list(metadata).is_empty())
         };
         let tab = |section, label| Some((section, label));
+        let named = |part: &str, usual| {
+            theme::color(cx, &format!("panelTitle.{part}"), colors.editor, usual)
+        };
+        let on = named("activeForeground", colors.editor_text);
+        let off = named("inactiveForeground", colors.dim);
+        let under = theme::line(cx, "panelTitle.activeBorder");
         for (section, label) in [
             tab(Section::Details, "Details"),
             tab(Section::Info, "Extension Info"),
@@ -444,13 +453,9 @@ impl Workbench {
                     .h_full()
                     .cursor_pointer()
                     .text_size(px(13.))
-                    .text_color(rgb(if active {
-                        colors.editor_text
-                    } else {
-                        colors.dim
-                    }))
-                    .when(active, |s| s.border_b_2().border_color(rgb(colors.accent)))
-                    .hover(|s| s.text_color(rgb(colors.editor_text)))
+                    .text_color(rgb(if active { on } else { off }))
+                    .when(active, |s| s.border_b_1().border_color(under))
+                    .hover(|s| s.text_color(rgb(on)))
                     .child(label)
                     .flex_shrink_0()
                     .on_click(
@@ -481,9 +486,8 @@ impl Workbench {
             .pb(px(12.))
             .text_size(px(14.))
             .line_height(px(22.));
-        let retry = || {
-            action("Retry", colors).on_click(cx.listener(|app, _, w, cx| app.reload_preview(w, cx)))
-        };
+        let retry =
+            || action("Retry", cx).on_click(cx.listener(|app, _, w, cx| app.reload_preview(w, cx)));
         content = match &page.state {
             PageState::Loading { .. } => content
                 .text_color(rgb(colors.dim))
@@ -523,7 +527,7 @@ impl Workbench {
                             .child("No changelog is available for this version."),
                         Changelog::Failed(error) => content.child(
                             col().items_start().gap(px(12.)).child(error.clone()).child(
-                                action("Retry", colors).on_click(cx.listener(|app, _, w, cx| {
+                                action("Retry", cx).on_click(cx.listener(|app, _, w, cx| {
                                     app.extension_section(Section::Changelog, w, cx)
                                 })),
                             ),

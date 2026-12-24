@@ -105,7 +105,7 @@ impl Workbench {
                     .flex_1()
                     .min_w_0()
                     .mr(px(6.))
-                    .child(Input::new(&comments.query).cleanable(true)),
+                    .child(Input::new(&comments.query).field(colors).cleanable(true)),
             )
             .when(list.shown < list.total, |s| {
                 s.child(dim(

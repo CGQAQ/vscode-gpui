@@ -75,12 +75,6 @@ fn moving_line(cx: &gpui::App) -> Div {
         }))
 }
 
-/// The color of a file with a new name.
-pub(super) fn renamed_color(cx: &gpui::App) -> u32 {
-    let key = "gitDecoration.renamedResourceForeground";
-    theme::ink(cx, key, 0x73c991ff, 0x007100ff) >> 8
-}
-
 impl Workbench {
     /// The file from the top of its repository, and what it was before.
     fn change_tip(&self, change: &Change) -> String {
@@ -229,6 +223,7 @@ impl Workbench {
     fn message_box(&self, input: &Entity<TextareaState>, readonly: bool, cx: &gpui::App) -> Div {
         div().flex_shrink_0().key_context("ScmInput").child(
             self.commit_text(Textarea::new(input), cx)
+                .field(theme::palette(cx))
                 .readonly(readonly),
         )
     }
@@ -254,13 +249,11 @@ impl Workbench {
             .map_or_else(String::new, |p| p.to_string_lossy().into_owned());
         let group = self.git.rename_for(change);
         let renamed = group.is_some_and(|rename| rename.both());
-        let status_color = match change.status.as_str() {
-            "A" | "U" => colors.added,
-            "D" => 0xef7777,
-            _ if change.conflict => 0xef7777,
-            "R" | "C" => renamed_color(cx),
-            _ => colors.modified,
+        let status_color = match change.conflict {
+            true => "!",
+            false => &change.status,
         };
+        let status_color = theme::git(cx, status_color, colors.sidebar).unwrap_or(colors.modified);
         let open = change.clone();
         // A click on the row does the other one of these.
         let compares = !self.git_setting_on("openDiffOnClick");

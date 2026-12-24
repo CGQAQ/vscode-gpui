@@ -77,7 +77,7 @@ impl Workbench {
                 .items_start()
                 .gap(px(6.))
                 .text_size(px(12.))
-                .child(severity("warn"))
+                .child(severity("warn", cx))
                 .child(
                     col()
                         .flex_1()

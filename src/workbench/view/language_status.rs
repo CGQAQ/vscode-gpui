@@ -133,7 +133,6 @@ impl Workbench {
             &SYMBOLS[index],
         );
         let tint = self.status_palette(cx).status_text;
-        let hover = theme::status::style(cx, self.status_palette(cx), None, None).hover;
         let busy = state
             .items
             .iter()
@@ -163,7 +162,6 @@ impl Workbench {
         let button = items
             .add_at(100.15, "language-status", button, press, cx)
             .says("Language Status")
-            .hover(move |s| s.bg(rgb(hover)))
             .on_hover(cx.listener(|this, over: &bool, w, cx| this.language_hover(*over, w, cx)));
         right.push((100.15, button.into_any_element()));
 
@@ -201,10 +199,7 @@ impl Workbench {
                 )
                 .says(title.clone())
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
-                .tooltip_show_delay(tip_delay::delay())
-                .when(item.command.is_some(), |s| {
-                    s.hover(move |s| s.bg(rgb(hover)))
-                });
+                .tooltip_show_delay(tip_delay::delay());
             right.push((
                 100.05,
                 self.status_label(label, parts, &state.glyphs, tint)
@@ -236,7 +231,7 @@ impl Workbench {
             .occlude()
             .children(webview_cutout(cx))
             .rounded(px(4.))
-            .shadow_lg()
+            .raised(colors)
             .bg(rgb(colors.picker))
             .border_1()
             .border_color(rgb(colors.input_border))

@@ -188,11 +188,26 @@ impl Workbench {
             .occlude()
             .overflow_y_scroll()
             .border_1()
-            .border_color(rgb(colors.input_border))
+            .border_color(rgb(theme::color(
+                cx,
+                "editorHoverWidget.border",
+                colors.picker,
+                colors.input_border,
+            )))
             .rounded(px(4.))
-            .bg(rgb(colors.picker))
-            .shadow_lg()
-            .text_color(rgb(colors.text))
+            .bg(rgb(theme::color(
+                cx,
+                "editorHoverWidget.background",
+                colors.editor,
+                colors.picker,
+            )))
+            .raised(colors)
+            .text_color(rgb(theme::color(
+                cx,
+                "editorHoverWidget.foreground",
+                colors.picker,
+                colors.text,
+            )))
             .text_size(px(13.))
             .line_height(px(19.))
             .child(header)

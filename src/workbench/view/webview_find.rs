@@ -70,12 +70,17 @@ impl Workbench {
                 .border_1()
                 .border_color(rgb(named("widget.border", colors.input_border)))
                 .rounded_b(px(4.))
-                .shadow_md()
+                .raised(colors)
                 .p(px(4.))
                 .child(
                     row()
                         .gap(px(3.))
-                        .child(div().flex_1().min_w_0().child(Input::new(&find.query)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(Input::new(&find.query).field(colors)),
+                        )
                         .children(buttons),
                 )
                 .children(webview_cutout(cx)),

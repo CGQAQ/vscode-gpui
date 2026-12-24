@@ -54,11 +54,11 @@ impl Render for TabDrag {
             .px(px(12.))
             .py(px(6.))
             .rounded(px(3.))
-            .shadow_md()
+            .raised(colors)
             .bg(rgb(colors.tab))
             .text_color(rgb(colors.tab_text))
             .border_1()
-            .border_color(rgb(colors.accent))
+            .border_color(theme::line(cx, "tab.dragAndDropBorder"))
             .child(self.title.clone())
     }
 }
@@ -123,7 +123,7 @@ impl Workbench {
         if !cx.has_active_drag() || self.open_editors_sorted() {
             return row;
         }
-        let accent = theme::palette(cx).accent;
+        let mark = theme::line(cx, "list.dropBetweenBackground");
         row.children([false, true].map(|after| {
             div()
                 .absolute()
@@ -132,7 +132,7 @@ impl Workbench {
                 .h(relative(0.5))
                 .map(|s| if after { s.bottom_0() } else { s.top_0() })
                 .drag_over::<TabDrag>(move |s, _, _, _| {
-                    let s = s.border_color(rgb(accent));
+                    let s = s.border_color(mark);
                     if after || slot.is_none() {
                         s.border_b_2()
                     } else {
@@ -154,7 +154,7 @@ impl Workbench {
         slot: usize,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let accent = theme::palette(cx).accent;
+        let mark = theme::line(cx, "tab.dragAndDropBorder");
         self.drag_tab_row(row, ix, cx)
             .when(cx.has_active_drag(), |tab| {
                 tab.children([false, true].map(|after| {
@@ -165,7 +165,7 @@ impl Workbench {
                         .w(relative(0.5))
                         .map(|s| if after { s.right_0() } else { s.left_0() })
                         .drag_over::<TabDrag>(move |s, _, _, _| {
-                            let s = s.border_color(rgb(accent));
+                            let s = s.border_color(mark);
                             if after {
                                 s.border_r_2()
                             } else {

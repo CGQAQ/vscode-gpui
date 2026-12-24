@@ -249,7 +249,7 @@ impl Workbench {
                 .follows(state.selection.focus == Some(index), self)
                 .pl(px(12.))
                 .text_size(px(12.))
-                .text_color(rgb(colors.sidebar_text))
+                .text_color(rgb(colors.row_text(selected, colors.sidebar_text)))
                 .when(!clickable, |s| s.cursor_default())
                 .child(icon(glyph, 15., colors.dim))
                 .child(div().min_w_0().flex_1().truncate().child(title.clone()))

@@ -74,7 +74,7 @@ impl Workbench {
                     .flex_shrink_0()
                     .px(px(6.))
                     .rounded(px(8.))
-                    .badged(colors)
+                    .counted(colors)
                     .text_size(px(11.))
                     .child(text)
             }));
@@ -92,9 +92,9 @@ impl Workbench {
                     .w_auto()
                     .px(px(5.))
                     .gap(px(3.))
-                    .when(!panel.filter.hidden[index], |s| s.chosen(colors))
+                    .when(!panel.filter.hidden[index], |s| s.toggled(cx))
                     .when(panel.filter.hidden[index], |s| s.opacity(0.5))
-                    .child(severity(level))
+                    .child(severity(level, cx))
                     .child(panel.rows.counts[index].to_string())
                     .on_click(cx.listener(move |app, _, w, cx| app.problem_command(id, w, cx))),
             );
@@ -117,9 +117,8 @@ impl Workbench {
         ] {
             let glyph = self.product_icons.get(toggle.name, toggle.glyph);
             buttons = buttons.child(
-                tool(toggle.id, glyph, toggle.title, cx).when(toggle.on, |s| {
-                    s.chosen(colors).border_1().border_color(rgb(colors.accent))
-                }),
+                tool(toggle.id, glyph, toggle.title, cx)
+                    .when(toggle.on, |s| s.border_1().switched(colors)),
             );
         }
         if panel.filter.enabled() {
@@ -240,12 +239,12 @@ impl Workbench {
     pub(super) fn problem_row(&self, i: usize, cx: &mut Context<Self>) -> Stateful<Div> {
         let panel = &self.problem_view;
         let generation = panel.generation;
-        let colors = theme::palette(cx);
+        let colors = self.list_colors(&panel.focus, cx);
         let selected = panel.tree.is_chosen(i);
         let cursor = panel.tree.selected == Some(i);
         let line = list_row(i, selected, colors)
             .when(cursor && (!selected || panel.tree.many()), |s| {
-                s.border_1().border_color(rgb(colors.accent))
+                s.border_1().border_color(gpui::rgba(colors.row_line))
             });
         let line = line.follows(cursor, self);
         let line = self.problem_named(line, &panel.tree.rows[i]);
@@ -401,7 +400,7 @@ impl Workbench {
             true => self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
             false => (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT),
         };
-        icon(glyph, 16., colors.text)
+        icon(glyph, 16., colors.icon)
     }
 
     /// The button for quick fixes of the row with the cursor.
@@ -481,7 +480,7 @@ impl Workbench {
             let glyph = self.product_icons.get(name, icons::drawn(glyph));
             tool_button(("problem-lines", i), title, cx)
                 .size(px(18.))
-                .child(icon(glyph, 14., colors.text))
+                .child(icon(glyph, 14., colors.icon))
                 .on_click(cx.listener(move |app, _, _, cx| {
                     cx.stop_propagation();
                     app.toggle_problem(generation, i, true, cx);
@@ -490,7 +489,7 @@ impl Workbench {
         let line = line
             .pl(px(11.))
             .child(twistie)
-            .child(severity(&problem.severity))
+            .child(severity(&problem.severity, cx))
             .child(div().min_w_0().truncate().child(self.marked_text(&text)))
             .child(details)
             .child(dim().child(position(problem.line, problem.character)))
@@ -522,7 +521,7 @@ impl Workbench {
                     false => ("arrow-up", '\u{eaa1}'),
                 };
                 let glyph = self.product_icons.get(name, icons::drawn(glyph));
-                icon(glyph, 12., colors.text)
+                icon(glyph, 12., colors.icon)
             });
             let tip = match column {
                 Column::Severity => "Sort by Severity",
@@ -570,7 +569,7 @@ impl Workbench {
             line = line.child(match column {
                 Column::Severity => match self.problem_fix(i, cx) {
                     Some(fix) => cell.child(fix),
-                    None => cell.child(severity(&problem.severity)),
+                    None => cell.child(severity(&problem.severity, cx)),
                 },
                 Column::Code => match (&problem.source, &problem.code) {
                     (Some(source), Some(code)) if table::coded(problem).is_some() => {

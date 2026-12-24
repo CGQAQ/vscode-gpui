@@ -60,7 +60,7 @@ impl Workbench {
         let mut note = row()
             .gap(px(6.))
             .pt(px(5.))
-            .child(severity(level))
+            .child(severity(level, cx))
             .child(text);
         if dialog.question.is_some() {
             note = note

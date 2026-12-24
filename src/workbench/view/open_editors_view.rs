@@ -31,7 +31,7 @@ impl Workbench {
                         .px(px(6.))
                         .rounded(px(3.))
                         .cursor_pointer()
-                        .badged(colors)
+                        .counted(colors)
                         .tooltip(|w, cx| Tooltip::new("Open Unsaved Editor").build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
                         .on_click(cx.listener(|app, _, w, cx| app.show_unsaved_editor(w, cx))),
@@ -74,8 +74,6 @@ impl Workbench {
         let section = col()
             .flex_shrink_0()
             .max_h(relative(0.6))
-            .border_b_1()
-            .border_color(rgb(colors.border))
             .child(header)
             .when(open, |s| {
                 s.child(
@@ -118,7 +116,7 @@ impl Workbench {
         row: Row,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let colors = theme::palette(cx);
+        let colors = self.list_colors(&self.open_editors.focus, cx);
         // A closed editor can still be in the rows of the last frame.
         if matches!(row, Row::Editor { ix, .. } if ix >= self.tabs.len())
             || matches!(row, Row::Group(group) if group >= self.groups.len())
@@ -141,7 +139,7 @@ impl Workbench {
             .relative()
             .h(px(ROW))
             .pl(px(8.))
-            .text_color(rgb(colors.sidebar_text))
+            .text_color(rgb(colors.row_text(selected, colors.sidebar_text)))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {

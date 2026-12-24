@@ -18,7 +18,7 @@ impl Workbench {
             return body.children(self.noted(format!("alone-{view}")));
         }
         let open = layout.open(stack);
-        let line = rgb(theme::palette(cx).border);
+        let line = header_line(side, across, cx);
         let menu = stack.clone();
         let mut above: Option<&String> = None;
         let mut panes = Vec::new();
@@ -184,7 +184,7 @@ impl Workbench {
         let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
         let focused = self.view_locations.panes.head.as_deref() == Some(view);
         let [click, keys, menu] = [0; 3].map(|_| view.to_owned());
-        row()
+        header_colors(row(), self.view_locations.side(view), cx)
             .relative()
             .h(px(HEADER))
             .flex_shrink_0()
@@ -258,7 +258,7 @@ impl Workbench {
         let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
         let focused = self.view_locations.panes.head.as_deref() == Some(view);
         let [click, keys, menu] = [0; 3].map(|_| view.to_owned());
-        col()
+        header_colors(col(), self.view_locations.side(view), cx)
             .id(SharedString::from(format!("pane-head-{view}")))
             .named(Role::Button, title.clone())
             .aria_expanded(false)
@@ -276,7 +276,7 @@ impl Workbench {
             .on_key_down(cx.listener(move |app, event, w, cx| {
                 app.pane_key(&keys, event, w, cx);
             }))
-            .child(icon(arrow, 16., colors.text))
+            .child(icon(arrow, 16., colors.icon))
             .child(self.view_art(view, cx).draw(16., colors.text, true))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
             .tooltip_show_delay(tip_delay::delay())
@@ -512,7 +512,7 @@ impl Workbench {
                 .child(icon(
                     self.product_icons.get("ellipsis", icons::ELLIPSIS),
                     16.,
-                    colors.text,
+                    colors.icon,
                 ))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     app.stack_menu(&stack, None).show(event.position(), w, cx);

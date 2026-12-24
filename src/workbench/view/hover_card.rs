@@ -40,7 +40,8 @@ impl Look {
             border: named("editorHoverWidget.border", back, colors.input_border),
             text: named("editorHoverWidget.foreground", back, colors.text),
             status: named("editorHoverWidget.statusBarBackground", back, back),
-            link: named("textLink.foreground", back, colors.link),
+            link: theme::named_color(cx, "editorHoverWidget.linkForeground", back)
+                .unwrap_or_else(|| named("textLink.foreground", back, colors.link)),
             code: named("textCodeBlock.background", back, back),
         }
     }
@@ -365,7 +366,7 @@ impl Workbench {
             .text_color(rgb(look.text))
             .text_size(px(metrics.font))
             .line_height(px(metrics.height))
-            .shadow_lg()
+            .raised(theme::palette(cx))
             .child(
                 col()
                     .id(("editor-hover-body", card.editor.entity_id()))

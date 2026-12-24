@@ -259,7 +259,7 @@ impl Workbench {
     fn name_and_icon(&self, chosen: Option<&str>, page: &Page, cx: &mut Context<Self>) -> [Div; 2] {
         let p = theme::palette(cx);
         let name = field("Name", None, p)
-            .child(div().max_w(px(360.)).child(Input::new(&page.name)))
+            .child(div().max_w(px(360.)).child(Input::new(&page.name).field(p)))
             .children(page.problem.clone().map(|problem| {
                 div()
                     .text_size(px(12.))

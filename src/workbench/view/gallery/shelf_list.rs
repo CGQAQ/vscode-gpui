@@ -2,6 +2,7 @@
 //! share the room, but none gets more than its rows need while others follow.
 use super::*;
 use shelves::{HEADER, LEAST, Shelf};
+use view_locations::Builtin;
 
 /// Heights of what can stand around the rows, only to limit short shelves.
 const NOTE: f32 = 34.;
@@ -27,6 +28,8 @@ impl Render for ShelfDrag {
 impl Workbench {
     pub(super) fn extension_shelf_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
+        let side = self.view_locations.builtin_side(Builtin::Extensions);
+        let line = header_line(side, false, cx);
         let state = &self.gallery.shelves;
         state.bounds.borrow_mut().clear();
         let shelves = self.extension_shelves();
@@ -41,8 +44,7 @@ impl Workbench {
             let open = !state.collapsed(shelf);
             let edge = above.filter(|_| open).map(|above| [above, shelf]);
             let pane = self.shelf_pane(shelf, last == Some(shelf), edge, cx);
-            list =
-                list.child(pane.when(at > 0, |s| s.border_t_1().border_color(rgb(colors.border))));
+            list = list.child(pane.when(at > 0, |s| s.border_t_1().border_color(line)));
             if open {
                 above = Some(shelf);
             }
@@ -183,7 +185,8 @@ impl Workbench {
         };
         let more = detail.as_deref().unwrap_or_default();
         let spoken = roles::words([shelf.title(), more, &number]);
-        row()
+        let side = self.view_locations.builtin_side(Builtin::Extensions);
+        header_colors(row(), side, cx)
             .h(px(HEADER))
             .flex_shrink_0()
             .pr(px(6.))
@@ -349,7 +352,7 @@ impl Workbench {
                 if state.loading {
                     vec![note("Searching Open VSX…".to_owned())]
                 } else if let Some(error) = &state.error {
-                    vec![self.registry_error(error)]
+                    vec![self.registry_error(error, cx)]
                 } else if !state.loaded {
                     let link = shelf_link("popular-load", "Show Popular Extensions", cx);
                     let link = link.on_click(cx.listener(|app, _, _, cx| {
@@ -368,7 +371,7 @@ impl Workbench {
                 let limits = gallery.asked.limits().map(String::from);
                 let mut notes: Vec<_> = limits.into_iter().chain(absent).map(note).collect();
                 if let Some(error) = &gallery.error {
-                    notes.push(self.registry_error(error));
+                    notes.push(self.registry_error(error, cx));
                 } else if gallery.searching && count == 0 {
                     notes.push(note("Searching…".to_owned()));
                 } else if count == 0 {
@@ -406,13 +409,13 @@ impl Workbench {
         }
     }
 
-    fn registry_error(&self, error: &str) -> gpui::AnyElement {
+    fn registry_error(&self, error: &str, cx: &gpui::App) -> gpui::AnyElement {
         row()
             .items_start()
             .px(px(12.))
             .py(px(5.))
             .gap(px(6.))
-            .child(severity("error"))
+            .child(severity("error", cx))
             .child(
                 roles::said(error.to_owned())
                     .flex_1()

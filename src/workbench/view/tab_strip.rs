@@ -179,11 +179,19 @@ impl Workbench {
                     s.children(bars.bar(Row::Tabs, group, self.groups.scroll(group), cx))
                 })
             });
+        let back = match single {
+            true => "editorGroupHeader.noTabsBackground",
+            false => "editorGroupHeader.tabsBackground",
+        };
+        let back = theme::color(cx, back, colors.editor, colors.editor);
+        let below = theme::line(cx, "editorGroupHeader.tabsBorder");
         let mut bar = row()
             .flex_shrink_0()
             .items_end()
             .min_h(px(style.height))
             .when(!style.wrap || single, |s| s.h(px(style.height)))
+            // The tabs have the same line, or another one, on top of it.
+            .when(!single, |s| s.relative().child(line_below(below)))
             .child(tabs);
         let mut tools = row()
             .h(px(style.height))
@@ -206,14 +214,14 @@ impl Workbench {
         bar = bar.child(tools);
         col()
             .flex_shrink_0()
-            .bg(rgb(if single { colors.tab } else { colors.chrome }))
+            .bg(rgb(back))
             .when(separate, |s| {
                 s.child(
                     row()
                         .h(px(style.height + 1.))
                         .flex_shrink_0()
                         .border_b_1()
-                        .border_color(rgb(colors.border))
+                        .border_color(below)
                         .child(
                             strip("pinned-tabs", 0..pinned, cx)
                                 .h_full()
@@ -229,7 +237,6 @@ impl Workbench {
                 )
             })
             .child(bar)
-            .when(!focused && single, |s| s.bg(rgb(colors.chrome)))
     }
 
     fn tab_view(&self, place: Place, style: &Style, cx: &mut Context<Self>) -> Stateful<Div> {
@@ -313,11 +320,19 @@ impl Workbench {
                 button => button,
             }
         };
-        let shown = if focused {
-            colors.accent
-        } else {
-            colors.border
-        };
+        let last_pinned = pinned
+            && slot + 1 == self.groups.pinned_count(group)
+            && slot + 1 < self.groups.indices(group).len();
+        let marked = style.highlight && dirty;
+        let look = theme::Tab::new(
+            cx,
+            theme::TabState {
+                active,
+                focused,
+                marked,
+                last_pinned,
+            },
+        );
         row()
             .id(ix)
             .tab(self.editor_words(group, ix), active)
@@ -326,7 +341,7 @@ impl Workbench {
             .relative()
             .h(px(style.height))
             .when(single, |s| s.flex_1().min_w_0().overflow_hidden())
-            .when(!single, |s| s.border_r_1().border_color(rgb(colors.border)))
+            .when(!single, |s| s.border_r_1().border_color(look.side))
             .map(|s| match size {
                 Sizing::Fit => s.when(!single, |s| s.flex_shrink_0()),
                 Sizing::Shrink => s.min_w(px(80.)),
@@ -346,28 +361,23 @@ impl Workbench {
             .gap(px(6.))
             .cursor_pointer()
             .text_size(px(13.))
-            .text_color(rgb(if active && (!single || focused) {
-                colors.tab_text
-            } else {
-                colors.dim
-            }))
-            .bg(rgb(if active {
-                colors.tab
-            } else {
-                colors.inactive_tab
-            }))
-            .when(!active, |s| s.hover(|s| s.bg(rgb(colors.hover))))
-            .when(!single && (active || (style.highlight && dirty)), |s| {
-                let changed = style.highlight && dirty;
-                s.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .right_0()
-                        .h(px(if changed { 2. } else { 1. }))
-                        .bg(rgb(if changed { MODIFIED } else { shown })),
-                )
+            .text_color(rgb(look.text))
+            .when(!single, |s| {
+                s.bg(rgb(look.back))
+                    .hover(|s| s.bg(rgb(look.hover_back)).text_color(rgb(look.hover_text)))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(if marked { 2. } else { 1. }))
+                            .bg(look.top),
+                    )
+                    .child(
+                        line_below(look.bottom)
+                            .group_hover("editor-tab", |s| s.bg(look.hover_bottom)),
+                    )
             })
             .when(!single, |s| {
                 s.children(theme::frame(colors, 4., active, "editor-tab"))
@@ -592,7 +602,7 @@ impl Workbench {
             .child(icon(
                 self.product_icons.get("lock", icons::locked()),
                 16.,
-                theme::palette(cx).text,
+                theme::palette(cx).icon,
             ))
             .on_click(cx.listener(move |app, _, _, cx| {
                 cx.stop_propagation();
@@ -671,7 +681,7 @@ impl Workbench {
                 .child(icon(
                     self.product_icons.get("ellipsis", icons::ELLIPSIS),
                     16.,
-                    colors.text,
+                    colors.icon,
                 ))
                 .on_click(cx.listener(move |app, _, w, cx| {
                     let focus = app.binding_focus(w, cx);
@@ -774,9 +784,6 @@ impl Workbench {
         }
     }
 }
-
-/// `tab.activeModifiedBorder` in VS Code's default themes.
-const MODIFIED: u32 = 0x3399cc;
 
 #[cfg(test)]
 mod tests {

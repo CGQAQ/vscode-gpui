@@ -109,13 +109,11 @@ fn button(id: u64, ix: usize, label: String, cx: &App) -> Stateful<Div> {
         .rounded(px(2.))
         .cursor_pointer()
         .map(|s| match ix {
-            0 => s
-                .bg(rgb(colors.button))
-                .text_color(rgb(colors.button_text))
-                .hover(|s| s.bg(rgb(colors.button_hover))),
+            0 => s.filled(colors).hover(|s| s.bg(rgb(colors.button_hover))),
             _ => s
                 .bg(usual("button.secondaryBackground", colors.hover))
                 .text_color(usual("button.secondaryForeground", colors.text))
+                .lined(theme::ink(cx, "button.secondaryBorder", 0, 0))
                 .hover(move |s| s.bg(hover)),
         })
         .named(Role::Button, label.clone())
@@ -181,8 +179,7 @@ impl Workbench {
 
     fn toasts(&self, width: f32, room: f32, w: &Window, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = Colors::of(cx);
-        let border = theme::named_color(cx, "notificationToast.border", colors.back);
-        let border = border.unwrap_or(theme::palette(cx).input_border);
+        let border = theme::line(cx, "notificationToast.border");
         let toasts: Vec<_> = self.notices.list.toasts().collect();
         let heights = toasts.iter().map(|notice| {
             let high = self.notice_height(notice, width, w, cx);
@@ -195,8 +192,8 @@ impl Workbench {
                 .role(Role::Alert)
                 .rounded(px(4.))
                 .border_1()
-                .border_color(rgb(border))
-                .shadow_lg()
+                .border_color(border)
+                .raised(theme::palette(cx))
                 .occlude()
                 .children(webview_cutout(cx))
                 .on_hover(cx.listener(move |app, over: &bool, _, cx| {
@@ -227,8 +224,7 @@ impl Workbench {
     ) -> Stateful<Div> {
         let colors = Colors::of(cx);
         let items = self.notices.list.items();
-        let border = theme::named_color(cx, "notificationCenter.border", colors.back);
-        let border = border.unwrap_or(theme::palette(cx).input_border);
+        let border = theme::line(cx, "notificationCenter.border");
         let title = match items {
             [] => "NO NEW NOTIFICATIONS",
             _ => "NOTIFICATIONS",
@@ -306,9 +302,9 @@ impl Workbench {
             .overflow_hidden()
             .rounded(px(4.))
             .border_1()
-            .border_color(rgb(border))
+            .border_color(border)
             .bg(rgb(colors.back))
-            .shadow_lg()
+            .raised(theme::palette(cx))
             .occlude()
             .children(webview_cutout(cx))
             .track_focus(&self.notices.focus)

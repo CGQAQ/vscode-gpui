@@ -1,5 +1,25 @@
 # Milestones
 
+## 0.508.0
+
+**Colors of the window** follow the names of VS Code. Themes, extensions and `workbench.colorCustomizations` can now set about 170 more of them: tabs with and without the keyboard, breadcrumbs, side bars, the headers of views in every bar, the panel, the status bar, lists, the Command Palette, messages and their list, options of a search, hints below a field, Settings, Keyboard Shortcuts, Sticky Scroll, underlines of problems and more.
+
+The selected row of a list has a stronger color while the list has the keyboard. The title bar and the status bar can have other colors while the window is in the background.
+
+**Comparisons** use the colors `diffEditor` and `diffEditorGutter`, also in the editor for the changes of several files. Themes of high contrast show changed lines between dashed lines, and changed words with a line below them.
+
+**Breakpoints**, the debug toolbar and the line where a program waits have the colors `debugIcon` of the theme. The line of a call that you selected further out is green instead of yellow. The yellow line fits light themes now.
+
+Letters in Explorer and Source Control have the colors `gitDecoration` of the theme.
+
+Items of the status bar look pressed while you hold the mouse button on them.
+
+In themes of high contrast, results of a search and the places in a peek are marked in the text again. The selected row of the Process Explorer and of the running extensions, and the chosen kind of a report, have a line around them.
+
+All fields to type in have the color `input.background`. Some had a tint of their border instead, such as the filter of the Debug Console and the message of a commit.
+
+The guide to [themes](docs/themes.md) lists the names for each part of the window.
+
 ## 0.507.0
 
 A screen reader now finds names for tabs, side bars, the panel, the menus, the status bar, buttons, links, notifications and terminals. In the views of the side bars and the panel, in views of extensions, settings, keyboard shortcuts, breadcrumbs, peeks and lists of terminals it follows the cursor and reads the row, with its place, its level and whether it is open. In a notebook it reads the chosen cell. Names that extensions give to rows and status bar items are read too.

@@ -20,6 +20,10 @@ impl Workbench {
         let value = self.explorer.input.read(cx).value();
         let note =
             (self.explorer.edit.as_ref()).and_then(|edit| explorer::naming::note(edit, &value));
+        let note_colors = |error: bool| {
+            let kind = if error { "error" } else { "warning" };
+            theme::validation(cx, kind, colors.sidebar)
+        };
         // The icon follows the name while it is typed.
         let glyph = if folder {
             self.file_icons
@@ -56,8 +60,7 @@ impl Workbench {
                     .bg(rgb(colors.editor))
                     .border_1()
                     .border_color(rgb(match note {
-                        Some((true, _)) => 0xbe1100,
-                        Some((false, _)) => 0xb89500,
+                        Some((error, _)) => note_colors(error)[2],
                         None => colors.accent,
                     }))
                     .key_context("ExplorerName")
@@ -71,11 +74,7 @@ impl Workbench {
                     ),
             )
             .children(note.map(|(error, text)| {
-                let (edge, back) = if error {
-                    (0xbe1100, 0x5a1d1d)
-                } else {
-                    (0xb89500, 0x352a05)
-                };
+                let [back, front, edge] = note_colors(error);
                 div()
                     .absolute()
                     .top(px(22.))
@@ -91,7 +90,7 @@ impl Workbench {
                                     .bg(rgb(back))
                                     .border_1()
                                     .border_color(rgb(edge))
-                                    .text_color(rgb(0xffffff))
+                                    .text_color(rgb(front))
                                     .text_size(px(12.))
                                     .child(text),
                             ),
@@ -107,7 +106,7 @@ impl Workbench {
         entry: &workspace::tree::Entry,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let colors = theme::palette(cx);
+        let colors = self.list_colors(&self.explorer.focus, cx);
         let explorer = &self.explorer;
         let project = &self.workspace.project;
         let path = entry.path.clone();
@@ -122,6 +121,7 @@ impl Workbench {
             .clipboard
             .as_ref()
             .is_some_and(|clip| entry.parts().any(|part| clip.cut(part)));
+        let found = theme::color(cx, "list.highlightForeground", colors.sidebar, colors.link);
         let known = self.repositories.around(&path);
         let git = known.map_or(&self.git, |known| self.state_of(known));
         let status = git
@@ -133,10 +133,13 @@ impl Workbench {
             .filter(|_| self.git_setting_on("decorations.enabled"));
         let shows = |key| self.settings.at(Some(&path), key, "") != false;
         let color = match status.filter(|_| shows("explorer.decorations.colors")) {
-            Some("U" | "A") => 0x73c991,
-            Some("R" | "C") => source_control::renamed_color(cx),
-            Some(_) => colors.modified,
-            _ => colors.sidebar_text,
+            // The selection of the list with the keyboard has its own color.
+            _ if selected && self.has_keyboard(&self.explorer.focus) => {
+                colors.row_text(true, colors.sidebar_text)
+            }
+            status => status
+                .and_then(|status| theme::git(cx, status, colors.sidebar))
+                .unwrap_or_else(|| colors.row_text(selected, colors.sidebar_text)),
         };
         let badge = status.filter(|_| shows("explorer.decorations.badges"));
         let folder = if entry.is_dir {
@@ -180,7 +183,7 @@ impl Workbench {
             .when(cut, |s| s.opacity(0.55))
             .when(
                 cursor && (!selected || explorer.selection.multiple()),
-                |s| s.border_1().border_color(rgb(colors.accent)),
+                |s| s.border_1().border_color(gpui::rgba(colors.row_line)),
             )
             .map(|s| file_drop::folder_target(s, folder, cx))
             .when(!root && self.drags_files(), |s| {
@@ -213,7 +216,7 @@ impl Workbench {
                     if hits.is_empty() {
                         s.child(text)
                     } else {
-                        s.child(marked(&text, &hits, colors.link))
+                        s.child(marked(&text, &hits, found))
                     }
                 })
             } else {
@@ -244,6 +247,7 @@ impl Workbench {
     fn joined_folders(&self, entry: &workspace::tree::Entry, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
         let cursor = self.explorer.selection.cursor.as_ref();
+        let found = theme::color(cx, "list.highlightForeground", colors.sidebar, colors.link);
         let parts = entry.parts().enumerate().flat_map(|(index, part)| {
             let path = part.clone();
             let menu = part.clone();
@@ -253,7 +257,7 @@ impl Workbench {
                 .flex_shrink_0()
                 .hover(|s| s.underline())
                 .when(cursor == Some(part), |s| s.underline())
-                .child(marked(&name(part), &self.found_letters(part), colors.link))
+                .child(marked(&name(part), &self.found_letters(part), found))
                 .map(|s| file_drop::folder_target(s, path.clone(), cx))
                 .when(self.drags_files(), |s| {
                     file_drop::source(s, path.clone(), cx)

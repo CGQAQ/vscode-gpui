@@ -408,9 +408,9 @@ pub(super) fn hidden(
         .h(px(LINE))
         .pl(px(6.))
         .gap(px(4.))
-        .bg(rgb(colors.chrome))
+        .bg(gpui::rgba(style.inks.hidden))
         .text_size(px(12.))
-        .text_color(rgb(colors.dim))
+        .text_color(gpui::rgba(style.inks.hidden_text))
         .on_mouse_down(gpui::MouseButton::Left, |_, w, _| w.prevent_default())
         .on_click(move |event, _, cx| {
             if event.click_count() == 2 {

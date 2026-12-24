@@ -787,7 +787,7 @@ impl Workbench {
                     })
             })
             .when(!look.cards, |s| {
-                s.border_b_1().border_color(rgb(colors.border))
+                s.border_b_1().border_color(theme::line(cx, "panel.border"))
             })
             .when(stuck, |s| s.border_b_1())
             .map(|s| match colors.outline {

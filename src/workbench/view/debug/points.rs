@@ -2,6 +2,7 @@
 use super::*;
 use crate::workbench::debug::{glyph, list, list::Row, memory_range, tree};
 use gpui::ClickEvent;
+use view_locations::Builtin;
 
 static PRESENTATION: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eb86}').unwrap());
 static MEMORY: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ebb8}').unwrap());
@@ -81,10 +82,15 @@ fn row_menu(row: &Row, has_modes: bool, has_address: bool) -> NativeMenu {
 }
 
 impl Workbench {
+    /// The bar that Run and Debug is in.
+    pub(super) fn debug_side(&self) -> Side {
+        self.view_locations.builtin_side(Builtin::Debug)
+    }
+
     pub(super) fn points_header(&self, collapsed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let is_off = self.debug.is_inactive;
-        section(2, "BREAKPOINTS", collapsed, cx)
+        section(2, "BREAKPOINTS", collapsed, self.debug_side(), cx)
             .child(spacer())
             .pr(px(5.))
             .child(self.header_button(
@@ -193,10 +199,10 @@ impl Workbench {
             let binding = &point.binding;
             let place = format!("{}, line {}", point.title, binding.line);
             let name = spoken_point(&place, &summary, binding.enabled);
-            let works = binding.enabled && binding.verified != Some(false);
+            let tone = binding.tone(self.debug.is_inactive);
             let inner = self.source_row(
                 &row,
-                (binding.glyph(), works, binding.enabled),
+                (binding.glyph(), tone, binding.enabled),
                 point.title.clone(),
                 badge(
                     self.debug.mode_label(binding.mode.as_deref()),
@@ -222,7 +228,7 @@ impl Workbench {
             let Some(point) = point else {
                 continue;
             };
-            let (marker, works) = point.mark(self.debug.is_inactive);
+            let (marker, tone) = point.mark(self.debug.is_inactive);
             let title = match self.debug.is_tree {
                 true => self.point_text(point, cx),
                 false => name(&point.path),
@@ -260,7 +266,7 @@ impl Workbench {
             let place = badge(mode, place);
             let inner = self.source_row(
                 &row,
-                (glyph(marker), works, point.enabled),
+                (glyph(marker), tone, point.enabled),
                 title,
                 place,
                 summary,
@@ -402,7 +408,7 @@ impl Workbench {
     pub(super) fn source_row(
         &self,
         target: &Row,
-        (glyph, works, enabled): (&'static [u8], bool, bool),
+        (glyph, tone, enabled): (&'static [u8], Tone, bool),
         file: String,
         place: String,
         summary: String,
@@ -410,11 +416,6 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
-        let color = if works && !self.debug.is_inactive {
-            0xf14c4c
-        } else {
-            colors.dim
-        };
         let (switched, removed) = (target.clone(), target.clone());
         row()
             .id("breakpoint")
@@ -429,7 +430,7 @@ impl Workbench {
             .child(
                 tool_button("enable-breakpoint", enable_title(enabled), cx)
                     .size(px(18.))
-                    .child(icon(glyph, 13., color))
+                    .child(icon(glyph, 13., tone.color(cx)))
                     .on_click(cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();
                         app.row_command("debug.toggleBreakpoint", &switched, w, cx);

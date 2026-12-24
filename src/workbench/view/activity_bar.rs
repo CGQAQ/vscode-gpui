@@ -19,7 +19,8 @@ pub(super) enum Art<'a> {
 /// The colors of the icons in a side bar.
 struct Inks {
     active: u32,
-    line: u32,
+    back: gpui::Rgba,
+    line: gpui::Rgba,
     dim: u32,
 }
 
@@ -27,13 +28,13 @@ impl Inks {
     fn new(cx: &App) -> Self {
         let back = theme::palette(cx).sidebar;
         let active = theme::tint(cx, "activityBarTop.foreground", 0xe7e7e7, 0x424242);
-        let line = theme::named_color(cx, "activityBarTop.activeBorder", back);
         let faint = |alpha: u32| active << 8 | alpha;
         let key = "activityBarTop.inactiveForeground";
         let dim = theme::ink(cx, key, faint(0x99), faint(0xbf));
         Self {
             active,
-            line: line.unwrap_or(active),
+            back: theme::line(cx, "activityBarTop.activeBackground"),
+            line: theme::line(cx, "activityBarTop.activeBorder"),
             dim: theme::over(dim, back),
         }
     }
@@ -246,11 +247,8 @@ impl Workbench {
             icon_tab(art.draw(16., tint, active), active, badge, &inks, colors)
         } else {
             let small = self.compact_icons();
-            let line = if active {
-                colors.accent
-            } else {
-                colors.activity
-            };
+            let line = theme::line(cx, "activityBar.activeBorder");
+            let back = theme::line(cx, "activityBar.activeBackground");
             row()
                 .w_full()
                 .h(px(if small { 28. } else { 48. }))
@@ -266,14 +264,15 @@ impl Workbench {
                     true => s.border_r_2().pl(px(2.)),
                     false => s.border_l_2().pr(px(2.)),
                 })
-                .border_color(rgb(line))
+                .border_color(gpui::transparent_black())
+                .when(active, |s| s.border_color(line).bg(back))
                 .justify_center()
                 .text_color(rgb(tint))
                 .child(art.draw(if small { 16. } else { 24. }, tint, active))
                 .when_some(badge, |s, count| {
                     let (right, bottom) = if small { (1., 1.) } else { (5., 6.) };
                     s.child(
-                        count_badge(count, colors)
+                        bar_badge(count, colors)
                             .absolute()
                             .right(px(right))
                             .bottom(px(bottom)),
@@ -416,9 +415,8 @@ impl Workbench {
         let line = [
             "sideBarActivityBarTop.border",
             "sideBarSectionHeader.border",
-        ]
-        .into_iter()
-        .find_map(|key| theme::named_color(cx, key, colors.sidebar));
+        ];
+        let line = theme::first_line(cx, &line);
         row()
             .h(px(35.))
             .flex_shrink_0()
@@ -432,7 +430,7 @@ impl Workbench {
                     s.border_b_1()
                 }
             })
-            .border_color(rgb(line.unwrap_or(colors.border)))
+            .border_color(line)
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, _, w, cx| app.bar_menu(side, None, w, cx)),
@@ -527,10 +525,15 @@ impl Workbench {
                 cx.listener(|app, _, w, cx| app.bar_menu(Side::Primary, None, w, cx)),
             )
             .bg(rgb(colors.activity))
-            .border_color(rgb(colors.border))
+            .border_color(theme::line(cx, "activityBar.border"))
             .map(|rail| self.bar_keys(rail, Side::Primary, cx))
             .children(self.compact_menu(window, cx));
-        let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
+        let ring = theme::color(
+            cx,
+            "activityBar.activeFocusBorder",
+            colors.activity,
+            colors.accent,
+        );
         let containers = self.containers();
         let items = self.parts.activity.draw(ring, 0., window);
         let views: Vec<_> = (containers.into_iter())
@@ -597,8 +600,8 @@ impl Workbench {
                 .rounded(px(3.))
                 .text_size(px(9.))
                 .line_height(px(13.))
-                .bg(rgb(colors.badge))
-                .text_color(rgb(colors.badge_text))
+                .bg(theme::line(cx, "profileBadge.background"))
+                .text_color(theme::line(cx, "profileBadge.foreground"))
                 .child(letters)
         }));
         let manage = add(accounts::MANAGE, manage, self.manage_hint(), cx);
@@ -621,11 +624,11 @@ fn look_words(title: &str, badge: Option<u64>) -> String {
     roles::words([title, count.as_deref().unwrap_or_default()])
 }
 
-/// An icon in a row, with a line below the one that is shown.
 pub(super) fn labels_title(shown: bool) -> &'static str {
     if shown { "Show Icons" } else { "Show Labels" }
 }
 
+/// An icon in a row, with a line below the one that is shown.
 fn icon_tab(
     art: gpui::AnyElement,
     active: bool,
@@ -638,14 +641,10 @@ fn icon_tab(
         .relative()
         .px(px(8.))
         .justify_center()
+        .when(active, |s| s.bg(inks.back))
         .child(art)
         .when_some(badge, |s, count| {
-            s.child(
-                count_badge(count, colors)
-                    .absolute()
-                    .right_0()
-                    .bottom(px(3.)),
-            )
+            s.child(bar_badge(count, colors).absolute().right_0().bottom(px(3.)))
         })
         .when(active, |s| {
             s.child(
@@ -655,7 +654,7 @@ fn icon_tab(
                     .right(px(4.))
                     .bottom_0()
                     .h(px(1.))
-                    .bg(rgb(inks.line)),
+                    .bg(inks.line),
             )
         })
 }

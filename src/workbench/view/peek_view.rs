@@ -467,7 +467,7 @@ impl Workbench {
             .border_1()
             .border_color(gpui::transparent_black())
             .text_color(rgb(if selected { chosen_text } else { text }))
-            .when(selected, |s| s.bg(rgba(chosen)))
+            .when(selected, |s| s.bg(rgba(chosen)).outlined(colors))
             .when(selected && focused, |s| s.border_color(rgb(colors.accent)))
             .when(!selected, |s| s.hover(|s| s.hovered(colors)))
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
@@ -508,12 +508,7 @@ impl Workbench {
                 } else {
                     12.
                 };
-                let found = theme::ink(
-                    cx,
-                    "peekViewResult.matchHighlightBackground",
-                    0xea5c004d,
-                    0xea5c004d,
-                );
+                let found = theme::mark(cx, "peekViewResult.matchHighlightBackground", 0x55);
                 let place = &peek.places.list[ix];
                 let label = match peek.line(ix) {
                     Some((text, marked)) => {

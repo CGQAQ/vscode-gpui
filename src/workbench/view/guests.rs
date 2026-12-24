@@ -64,7 +64,7 @@ impl Workbench {
         self.guests_menu(kind)?;
         let glyph = self.product_icons.get("ellipsis", icons::ELLIPSIS);
         let button = tool_button(("guests", kind as usize), "Views and More Actions…", cx)
-            .child(icon(glyph, 16., theme::palette(cx).text))
+            .child(icon(glyph, 16., theme::palette(cx).icon))
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 if let Some(menu) = app.guests_menu(kind) {
                     menu.show(event.position(), w, cx);

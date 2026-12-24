@@ -211,20 +211,10 @@ pub(in crate::workbench) fn under(
         move |_, _, cx| {
             let style = cursor_layer::style(hide_caret, &lines, cx);
             let shade = theme::ink(cx, "editor.foldBackground", 0, 0);
-            let shade = if shade == 0 {
-                let selection =
-                    theme::ink(cx, "editor.selectionBackground", 0x264f78ff, 0xadd6ffff);
-                let alpha = f64::from(selection & 0xff) * 0.3;
-                selection & !0xff | alpha.round() as u32
-            } else {
-                shade
+            let mark = match theme::ink(cx, "editor.foldPlaceholderForeground", 0, 0) {
+                0 => theme::ink(cx, "editor.foreground", 0xffffffff, 0x000000ff),
+                mark => mark,
             };
-            let mark = theme::ink(
-                cx,
-                "editor.foldPlaceholderForeground",
-                0x808080ff,
-                0x808080ff,
-            );
             editor.update(cx, |state, cx| {
                 state.set_editor_style(style);
                 state.set_fold_background(lines.shade_folds.then(|| rgba(shade).into()), cx);

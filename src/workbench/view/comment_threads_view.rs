@@ -109,7 +109,7 @@ impl Workbench {
                 .flex_shrink_0()
                 .gap(px(4.))
                 .pt(px(4.))
-                .child(Textarea::new(input).h(px(40.)))
+                .child(Textarea::new(input).field(colors).h(px(40.)))
                 .child(
                     row()
                         .gap(px(4.))

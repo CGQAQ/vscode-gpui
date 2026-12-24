@@ -10,7 +10,7 @@ mod links;
 #[cfg(test)]
 mod tests;
 
-pub(super) use bar::{Bar, Items, run};
+pub(super) use bar::{Bar, Items, Lit, run};
 
 /// Keys that work while the status bar has the keyboard.
 pub(super) const STATUS_KEYS: [(&str, &str); 7] = [

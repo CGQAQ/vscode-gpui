@@ -32,7 +32,7 @@ impl Workbench {
             let colors = theme::palette(cx);
             return buttons.child(
                 tool_button("configure-layout", "Configure Layout", cx)
-                    .child(icon(layout, 16., colors.text))
+                    .child(icon(layout, 16., colors.icon))
                     .on_click(cx.listener(|app, _, w, cx| app.layout_menu(w, cx))),
             );
         }
@@ -149,7 +149,7 @@ impl Workbench {
     /// The title of Customize Layout and its two buttons.
     pub(super) fn customize_header(&self, cx: &mut Context<Self>) -> Div {
         let colors = theme::palette(cx);
-        let glyph = |name, drawn| icon(self.product_icons.get(name, drawn), 16., colors.text);
+        let glyph = |name, drawn| icon(self.product_icons.get(name, drawn), 16., colors.icon);
         row()
             .pb(px(6.))
             .gap(px(2.))

@@ -204,7 +204,7 @@ impl Workbench {
             .text_color(rgb(look.text))
             .text_size(px(metrics.font))
             .line_height(px(metrics.height))
-            .shadow_lg()
+            .raised(theme::palette(cx))
             // The editor keeps the focus, so that typing goes on.
             .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
             .child(

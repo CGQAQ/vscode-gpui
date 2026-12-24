@@ -148,7 +148,7 @@ impl Workbench {
         let marked = self.parts.links.bar == Some(Side::Panel)
             && self.parts.tabs.at.as_deref() == Some(BUTTON);
         tool_button(BUTTON, "Additional Views", cx)
-            .child(icon(glyph, 16., theme::palette(cx).text))
+            .child(icon(glyph, 16., theme::palette(cx).icon))
             .when(marked, |s| s.relative().child(self.parts.links.mark()))
             .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                 app.strip_menu().show(event.position(), w, cx);

@@ -942,11 +942,7 @@ impl Pointer {
                 let Some(bounds) = editor.range_to_bounds(&(*to..*to)) else {
                     return;
                 };
-                let color = match cx.global::<theme::Active>().kind.as_str() {
-                    "light" | "hcLight" => 0x000000ff,
-                    "hcDark" => 0xffffffff,
-                    _ => 0xaeafadff,
-                };
+                let color = theme::ink(cx, "editorCursor.foreground", 0xaeafadff, 0x000000ff);
                 let mut top = bounds.top();
                 while top < bounds.bottom() {
                     let dot = Bounds::new(point(bounds.left(), top), size(px(2.), px(2.)));

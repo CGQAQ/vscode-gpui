@@ -8,27 +8,51 @@ pub(super) const CONDITIONAL: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg
 pub(super) const OUTLINE: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path fill-rule="evenodd" d="M8 3a5 5 0 1 1 0 10A5 5 0 0 1 8 3Zm0 1.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8Z"/></svg>"#;
 
 impl Breakpoint {
-    /// Its icon, and whether that is in color.
-    pub(in crate::workbench) fn mark(&self, is_inactive: bool) -> (&'static str, bool) {
-        let works = self.enabled && self.verified != Some(false) && !is_inactive;
-        if works && self.pending {
-            return ("debug/outline.svg", true);
+    pub(in crate::workbench) fn mark(&self, is_inactive: bool) -> (&'static str, Tone) {
+        let tone = Tone::of(self.enabled && !is_inactive, self.verified);
+        if tone == Tone::On && self.pending {
+            return ("debug/outline.svg", tone);
         }
         let marker = match &self.triggered_by {
             Some(_) if self.log_message.is_none() => "debug/conditional.svg",
             _ => self.marker(),
         };
-        (marker, works)
+        (marker, tone)
     }
 
-    pub(super) fn decoration(&self, is_inactive: bool) -> LineDecoration {
-        let (marker, works) = self.mark(is_inactive);
-        LineDecoration::new(self.line.saturating_sub(1)).with_gutter_icon(marker, tint(works))
+    pub(super) fn decoration(&self, is_inactive: bool, cx: &App) -> LineDecoration {
+        let (marker, tone) = self.mark(is_inactive);
+        LineDecoration::new(self.line.saturating_sub(1))
+            .with_gutter_icon(marker, rgb(tone.color(cx)).into())
     }
 }
 
-pub(super) fn tint(works: bool) -> gpui::Hsla {
-    rgb(if works { 0xe51400 } else { 0x858585 }).into()
+/// How the icon of a breakpoint is colored.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::workbench) enum Tone {
+    On,
+    Off,
+    /// The debugger can't stop there.
+    Unverified,
+}
+
+impl Tone {
+    pub(in crate::workbench) fn of(on: bool, verified: Option<bool>) -> Self {
+        match (on, verified) {
+            (false, _) => Self::Off,
+            (true, Some(false)) => Self::Unverified,
+            _ => Self::On,
+        }
+    }
+
+    pub fn color(self, cx: &App) -> u32 {
+        let (name, usual) = match self {
+            Self::On => ("breakpoint", 0xe51400),
+            Self::Off => ("breakpointDisabled", 0x848484),
+            Self::Unverified => ("breakpointUnverified", 0x848484),
+        };
+        theme::tint(cx, &format!("debugIcon.{name}Foreground"), usual, usual)
+    }
 }
 
 pub(in crate::workbench) fn glyph(marker: &str) -> &'static [u8] {
@@ -41,10 +65,12 @@ pub(in crate::workbench) fn glyph(marker: &str) -> &'static [u8] {
 }
 
 impl SourceBinding {
-    pub(super) fn decoration(&self, is_inactive: bool) -> LineDecoration {
-        let works = self.enabled && self.verified != Some(false) && !is_inactive;
-        LineDecoration::new(self.line.saturating_sub(1))
-            .with_gutter_icon(self.marker(), tint(works))
+    pub(in crate::workbench) fn tone(&self, is_inactive: bool) -> Tone {
+        Tone::of(self.enabled && !is_inactive, self.verified)
+    }
+
+    pub(super) fn decoration(&self, tint: gpui::Hsla) -> LineDecoration {
+        LineDecoration::new(self.line.saturating_sub(1)).with_gutter_icon(self.marker(), tint)
     }
 
     pub(super) fn marker(&self) -> &'static str {
@@ -177,7 +203,7 @@ mod tests {
             ..Default::default()
         };
         let point = &state.generated[0];
-        assert_eq!(point.binding.decoration(false).row(), 4);
+        assert_eq!(point.binding.decoration(gpui::black()).row(), 4);
         assert_eq!(point.binding.marker(), "debug/conditional.svg");
         let snapshot = json!(state.points);
         assert_eq!(snapshot.as_array().unwrap().len(), 1);

@@ -141,7 +141,7 @@ impl Workbench {
             .overflow_hidden()
             .px(px(3.))
             .rounded(px(5.))
-            .shadow_md()
+            .raised(colors)
             .border_1()
             .border_color(rgb(colors.input_border))
             .bg(rgb(colors.picker))

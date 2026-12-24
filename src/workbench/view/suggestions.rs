@@ -425,7 +425,7 @@ impl Workbench {
             .text_size(px(metrics.font))
             .line_height(px(metrics.height))
             .font(self.suggestion_font(cx))
-            .shadow_lg()
+            .raised(theme::palette(cx))
             .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
             .on_mouse_down_out(
                 cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {

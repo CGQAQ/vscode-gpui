@@ -34,7 +34,6 @@ fn button(
 }
 
 pub(super) fn keycaps(keys: &[KeybindingKeystroke], cx: &App) -> Div {
-    let p = theme::palette(cx);
     row()
         .gap(px(4.))
         .overflow_hidden()
@@ -44,11 +43,7 @@ pub(super) fn keycaps(keys: &[KeybindingKeystroke], cx: &App) -> Div {
                 .px(px(5.))
                 .py(px(1.))
                 .text_size(px(12.))
-                .bg(rgb(p.input))
-                .text_color(rgb(p.bright))
-                .border_1()
-                .border_b_2()
-                .border_color(rgb(p.input_border))
+                .key_cap(cx)
                 .rounded(px(3.))
                 .child(k.inner().display(cx.platform_info().os).to_string())
         }))
@@ -179,20 +174,23 @@ impl Workbench {
                 headings
                     .h(px(28.))
                     .flex_none()
-                    .bg(rgb(p.line))
+                    .bg(theme::line(cx, "keybindingTable.headerBackground"))
                     .font_weight(FontWeight::SEMIBOLD),
             );
         if count == 0 {
             return area.child("No matching keyboard shortcuts.");
         }
+        let focus = page.focus.clone();
         area.child(
             uniform_list(
                 "shortcut-results",
                 count,
                 cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                    let p = app.list_colors(&focus, cx);
                     let Some(page) = app.shortcut_page() else {
                         return vec![];
                     };
+                    let odd = theme::line(cx, "keybindingTable.rowsBackground");
                     range
                         .filter_map(|i| {
                             let item = &page.rows[*page.filtered.get(i)?];
@@ -208,6 +206,7 @@ impl Workbench {
                                     .when(selected, |s| s.aria_active_descendant())
                                     .h(px(46.))
                                     .cursor_pointer()
+                                    .when(i % 2 == 1, |s| s.bg(odd))
                                     .when(selected, |s| {
                                         s.chosen(p).border_l_2().border_color(rgb(p.accent))
                                     })

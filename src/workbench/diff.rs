@@ -3,6 +3,7 @@
 mod advanced;
 mod colors;
 pub(super) mod commands;
+mod inks;
 mod insets;
 mod legacy;
 mod line;
@@ -34,6 +35,7 @@ use gpui::{
     svg, uniform_list,
 };
 use gpui_kit::component::{ActiveTheme, scroll::ScrollableElement};
+use inks::{Ink, Inks};
 use line::{Paint, Style, Wrapper};
 use lines::Lines;
 use model::{Layout, Model, Side, Source};

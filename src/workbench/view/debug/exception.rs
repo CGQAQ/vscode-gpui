@@ -88,6 +88,7 @@ fn lines(info: &ExceptionInfo) -> Vec<Line> {
 pub(super) fn section_view(
     info: &ExceptionInfo,
     collapsed: bool,
+    side: Side,
     cx: &mut Context<Workbench>,
 ) -> Div {
     let colors = theme::palette(cx);
@@ -101,7 +102,7 @@ pub(super) fn section_view(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let header = section(4, "EXCEPTION", collapsed, cx)
+    let header = section(4, "EXCEPTION", collapsed, side, cx)
         .child(spacer())
         .pr(px(6.))
         .child(

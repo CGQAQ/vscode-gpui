@@ -111,8 +111,8 @@ impl Workbench {
                 .branch(item.depth, item.open)
                 .aria_selected(selected)
                 .cursor_pointer()
-                .when(selected, |s| s.bg(rgb(colors.selected)))
-                .when(!selected, |s| s.hover(move |s| s.bg(rgb(colors.hover))))
+                .when(selected, |s| s.chosen(colors))
+                .when(!selected, |s| s.hover(|s| s.hovered(colors)))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay())
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {

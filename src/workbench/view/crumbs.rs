@@ -6,6 +6,19 @@ use crate::workbench::list_commands::List as Lists;
 
 const ROW: f32 = 22.;
 
+/// `text` is for the part below the pointer, `bright` for the one with the
+/// keyboard.
+fn crumb_colors(cx: &gpui::App) -> theme::Palette {
+    let mut p = theme::palette(cx);
+    let named =
+        |part: &str, usual| theme::color(cx, &format!("breadcrumb.{part}"), p.editor, usual);
+    let dim = named("foreground", p.dim);
+    let text = named("focusForeground", p.text);
+    let bright = named("activeSelectionForeground", p.text);
+    (p.dim, p.text, p.bright) = (dim, text, bright);
+    p
+}
+
 impl Workbench {
     /// `more` comes between the icon and the name of the file.
     pub(super) fn crumbs_view(
@@ -15,7 +28,7 @@ impl Workbench {
         more: Vec<Div>,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let colors = theme::palette(cx);
+        let colors = crumb_colors(cx);
         let line = row()
             .id(("crumbs", group))
             .h(px(23.))
@@ -23,6 +36,9 @@ impl Workbench {
             .pl(px(14.))
             .gap(px(4.))
             .text_size(px(12.))
+            .bg(theme::line(cx, "breadcrumb.background"))
+            .border_b_1()
+            .border_color(theme::line(cx, "editorGroupHeader.border"))
             .text_color(rgb(colors.dim));
         let Some(pane) = self.crumbs.pane(group) else {
             // A new file has no place yet, only a name.
@@ -196,7 +212,7 @@ impl Workbench {
         more: Vec<Div>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let colors = theme::palette(cx);
+        let colors = crumb_colors(cx);
         let here = self.groups.focused() == group;
         let active = here && self.crumbs.at == Some(ix);
         let list = (self.crumbs.list.as_ref()).filter(|list| here && list.part == ix);
@@ -226,7 +242,7 @@ impl Workbench {
             .rounded(px(3.))
             .cursor_pointer()
             .hover(move |s| s.text_color(rgb(colors.text)))
-            .when(active, |s| s.text_color(rgb(colors.text)).chosen(colors))
+            .when(active, |s| s.text_color(rgb(colors.bright)))
             .children(image)
             .children(more)
             .child(text)
@@ -266,11 +282,16 @@ impl Workbench {
                         .w(px(width))
                         .h(px(height))
                         .py(px(1.))
-                        .bg(rgb(colors.picker))
+                        .bg(rgb(theme::color(
+                            cx,
+                            "breadcrumbPicker.background",
+                            colors.editor,
+                            colors.picker,
+                        )))
                         .border_1()
-                        .border_color(rgb(colors.input_border))
+                        .border_color(theme::line(cx, "widget.border"))
                         .rounded(px(3.))
-                        .shadow_lg()
+                        .raised(colors)
                         .text_size(px(13.))
                         .text_color(rgb(colors.sidebar_text))
                         .on_mouse_down(MouseButton::Left, |_, w, _| w.prevent_default())
@@ -282,7 +303,7 @@ impl Workbench {
     }
 
     pub(super) fn crumb_row(&self, index: usize, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let colors = theme::palette(cx);
+        let colors = theme::palette(cx).with_keyboard();
         let list = self.crumbs.list.as_ref()?;
         let line = |depth: usize, open: Option<bool>, cx: &mut Context<Self>| {
             let chevron = open.map(|open| {

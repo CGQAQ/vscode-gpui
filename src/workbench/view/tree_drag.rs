@@ -69,9 +69,9 @@ impl Render for Preview {
             .px(px(10.))
             .py(px(4.))
             .rounded(px(3.))
-            .shadow_md()
+            .raised(colors)
             .chosen(colors)
-            .text_color(rgb(colors.sidebar_text))
+            .text_color(rgb(colors.row_text(true, colors.sidebar_text)))
             .child(self.0.clone())
     }
 }
@@ -148,12 +148,7 @@ pub(super) fn target<T: InteractiveElement>(
     let handle = item.map(|row| row.handle.clone());
     let file_id = id.clone();
     let file_handle = handle.clone();
-    let colors = theme::palette(cx);
-    let background = if item.is_some() {
-        colors.selected
-    } else {
-        colors.hover
-    };
+    let background = theme::line(cx, "list.dropBackground");
     let element = if item.is_none() {
         element.on_drag_move(file_drop::external_move)
     } else {
@@ -167,8 +162,8 @@ pub(super) fn target<T: InteractiveElement>(
                     .downcast_ref::<gpui::ExternalPaths>()
                     .is_some_and(|drag| accepts_files(&types, drag.paths()))
         })
-        .drag_over::<TreeDrag>(move |s, _, _, _| s.bg(rgb(background)))
-        .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.bg(rgb(background)))
+        .drag_over::<TreeDrag>(move |s, _, _, _| s.bg(background))
+        .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.bg(background))
         .on_drop(cx.listener(move |app, drag: &gpui::ExternalPaths, _, cx| {
             if app
                 .visible_tree(&file_id)

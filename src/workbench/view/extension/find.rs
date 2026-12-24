@@ -59,7 +59,12 @@ impl Workbench {
                 .child(
                     row()
                         .gap(px(3.))
-                        .child(div().flex_1().min_w_0().child(Input::new(&find.query)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(Input::new(&find.query).field(colors)),
+                        )
                         .children(buttons),
                 ),
         )

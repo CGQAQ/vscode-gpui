@@ -153,7 +153,7 @@ impl Workbench {
             .bg(rgb(colors.picker))
             .border_1()
             .border_color(rgb(colors.border))
-            .shadow_md()
+            .raised(colors)
             .child(list);
         Some(gpui::deferred(list).with_priority(1))
     }

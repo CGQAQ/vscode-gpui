@@ -169,23 +169,15 @@ fn over(above: u32, below: u32) -> Hsla {
 
 /// The colors of a line and of what has changed in it.
 fn colors(side: Side, cx: &App) -> (u32, u32) {
-    if side == Side::Removed {
-        let red = 0xff000033;
-        (
-            theme::ink(cx, "diffEditor.removedLineBackground", red, red),
-            theme::ink(cx, "diffEditor.removedTextBackground", red, red),
-        )
+    let kind = if side == Side::Removed {
+        "removed"
     } else {
-        let green = 0x9bb95533;
-        (
-            theme::ink(cx, "diffEditor.insertedLineBackground", green, green),
-            theme::ink(
-                cx,
-                "diffEditor.insertedTextBackground",
-                0x9ccc2c33,
-                0x9ccc2c40,
-            ),
-        )
+        "inserted"
+    };
+    let text = theme::mark(cx, &format!("diffEditor.{kind}TextBackground"), 0x33);
+    match theme::ink(cx, &format!("diffEditor.{kind}LineBackground"), 0, 0) {
+        0 => (text, text),
+        line => (line, text),
     }
 }
 

@@ -114,19 +114,14 @@ impl Workbench {
         } else {
             entry.priority
         };
-        let label = items
-            .add_at(order, format!("status-{}", entry.id), label, press, cx)
-            .says(entry.spoken.as_ref().unwrap_or(&entry.text).clone());
+        let lit = lit(&style, cx);
+        let id = format!("status-{}", entry.id);
+        let label = items.add_lit(order, id, label, press, Some(lit), cx);
+        let label = label.says(entry.spoken.as_ref().unwrap_or(&entry.text).clone());
         self.status_label(label, &entry.parts, &item.glyphs, style.foreground)
             .when_some(entry.tooltip.clone(), |s, text| {
                 s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
                     .tooltip_show_delay(tip_delay::delay())
-            })
-            .when(entry.command.is_some(), |s| {
-                s.hover(move |s| {
-                    s.bg(rgb(style.hover))
-                        .text_color(rgb(style.hover_foreground))
-                })
             })
     }
 
@@ -139,8 +134,14 @@ impl Workbench {
                 colors.status_text,
             )
         };
-        let ring = theme::named_color(cx, "statusBar.focusBorder", colors.status);
-        let items = (self.parts.status).draw(ring.unwrap_or(colors.status_text), 4., w);
+        // An item inside the bar may have another ring than the bar itself.
+        let ring = match self.parts.status.selected() {
+            true => "statusBarItem.focusBorder",
+            false => "statusBar.focusBorder",
+        };
+        let ring = theme::color(cx, ring, colors.status, colors.status_text);
+        let items = (self.parts.status).draw(ring, 4., w);
+        let items = items.lit(status_hover(colors, cx));
         let command = |id| run(move |app, w, cx| app.command(&Cmd(id), w, cx));
         let mut status = row()
             .id("status-bar")
@@ -155,21 +156,34 @@ impl Workbench {
             .bg(rgb(colors.status))
             .text_color(rgb(colors.status_text))
             .border_t_1()
-            .border_color(rgb(colors.border))
+            .border_color(self.status_line(cx))
             .track_focus(&self.parts.status.focus)
-            .capture_any_mouse_down(|_, w, _| w.prevent_default())
+            // Later than its items, which show that they are pressed.
+            .on_any_mouse_down(|_, w, _| w.prevent_default())
             .on_key_down(cx.listener(Self::status_key));
+        let named = |name: &str, surface, usual| {
+            theme::color(cx, &format!("statusBarItem.{name}"), surface, usual)
+        };
+        let back = named("remoteBackground", colors.status, colors.badge);
+        let text = named("remoteForeground", back, colors.badge_text);
+        let hover = named("remoteHoverBackground", colors.status, back);
+        let lit = parts::Lit {
+            back: hover,
+            text: named("remoteHoverForeground", hover, text),
+            down: gpui::rgb(hover),
+        };
         let remote = row()
             .w(px(35.))
             .h_full()
-            .bg(rgb(colors.accent))
+            .bg(rgb(back))
             .justify_center()
             .child(icon(
                 self.product_icons.get("remote", icons::REMOTE),
                 15.,
-                colors.button_text,
+                text,
             ));
-        let remote = items.add("quick-access", remote, command("commands"), cx);
+        let press = command("commands");
+        let remote = items.add_lit(f64::INFINITY, "quick-access", remote, press, Some(lit), cx);
         status = status.child(remote.says("Show All Commands"));
         if self.notice_corner() == [false, true] {
             status = status.child(self.status_bell(f64::INFINITY, &items, colors, cx));
@@ -651,8 +665,7 @@ impl Workbench {
                 .add_at(200., "git-blame", bar_item, press, cx)
                 .says(text.clone())
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                .tooltip_show_delay(tip_delay::delay())
-                .when(committed, |s| s.hover(|s| s.bg(gpui::rgba(0x80808030))));
+                .tooltip_show_delay(tip_delay::delay());
             right.push((200., bar_item.into_any_element()));
         }
         if let Some((id, name)) = self.quiet_output() {
@@ -671,10 +684,10 @@ impl Workbench {
             let id = id.clone();
             let press = run(move |app, w, cx| app.choose_output(Some(id.clone()), false, w, cx));
             // The last one before the bell.
+            let lit = lit(&style, cx);
             let label = items
-                .add_at(f64::MIN, "quiet-output", label, press, cx)
+                .add_lit(f64::MIN, "quiet-output", label, press, Some(lit), cx)
                 .says(tip.clone())
-                .hover(move |s| s.bg(rgb(style.hover)))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                 .tooltip_show_delay(tip_delay::delay());
             right.push((f64::MIN, label.into_any_element()));

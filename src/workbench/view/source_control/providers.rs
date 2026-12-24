@@ -33,7 +33,6 @@ impl Workbench {
                 items
                     .add(format!("scm-status-{index}"), label, press, cx)
                     .says(item.text.clone())
-                    .hover(|s| s.hovered(colors))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
                     .tooltip_show_delay(tip_delay::delay()),
             );
@@ -91,7 +90,7 @@ impl Workbench {
                     _ => "info",
                 };
                 controls = controls.child(
-                    row().gap(px(6.)).child(severity(level)).child(
+                    row().gap(px(6.)).child(severity(level, cx)).child(
                         div()
                             .flex_1()
                             .min_w_0()

@@ -68,7 +68,8 @@ impl Workbench {
             .pr(px(8.))
             .gap(px(8.))
             .border_b_1()
-            .border_color(rgb(colors.border))
+            .border_color(theme::line(cx, "sideBarTitle.border"))
+            .bg(theme::line(cx, "sideBarTitle.background"))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|app, _, w, cx| app.bar_menu(Side::Secondary, None, w, cx)),
@@ -186,6 +187,14 @@ impl Workbench {
         let count = badge.map(|count| count.to_string());
         let spoken = roles::words([&*label, count.as_deref().unwrap_or_default()]);
         let open = id.to_owned();
+        let title = theme::color(cx, "sideBarTitle.foreground", colors.sidebar, colors.text);
+        let dim = theme::color(
+            cx,
+            "panelTitle.inactiveForeground",
+            colors.sidebar,
+            colors.dim,
+        );
+        let line = theme::line(cx, "panelTitle.activeBorder");
         row()
             .id(SharedString::from(format!("secondary-{id}")))
             .tab(spoken, selected)
@@ -195,15 +204,9 @@ impl Workbench {
             .flex_shrink_0()
             .cursor_pointer()
             .text_size(px(11.))
-            .text_color(rgb(if selected {
-                colors.sidebar_text
-            } else {
-                colors.dim
-            }))
-            .when(selected && names, |s| {
-                s.border_b_1().border_color(rgb(colors.accent))
-            })
-            .hover(|s| s.text_color(rgb(colors.bright)))
+            .text_color(rgb(if selected { title } else { dim }))
+            .when(selected && names, |s| s.border_b_1().border_color(line))
+            .hover(|s| s.text_color(rgb(title)))
             .child(
                 div()
                     .min_w_0()
@@ -211,7 +214,7 @@ impl Workbench {
                     .truncate()
                     .child(label.to_uppercase()),
             )
-            .when_some(badge, |s, count| s.child(count_badge(count, colors)))
+            .when_some(badge, |s, count| s.child(bar_badge(count, colors)))
             .when_some(description, |s, text| {
                 s.child(
                     div()

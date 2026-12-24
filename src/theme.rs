@@ -2,8 +2,12 @@
 //! editor and webview colors together so each window observes the same switch.
 mod custom;
 mod marks;
+mod parts;
 mod registry;
 pub use marks::{Marks, frame};
+pub use parts::{
+    Tab, TabState, color, extension_button, field, first_line, git, line, mark, validation,
+};
 pub mod status;
 pub mod terminal;
 use crate::webview::WebTheme;
@@ -95,6 +99,7 @@ pub struct Palette {
     pub dim: u32,
     pub bright: u32,
     pub link: u32,
+    pub icon: u32,
     pub accent: u32,
     pub button: u32,
     pub button_text: u32,
@@ -103,6 +108,14 @@ pub struct Palette {
     pub button_line: u32,
     pub hover: u32,
     pub selected: u32,
+    /// Text on rows, in themes that change it there.
+    pub hover_text: Option<u32>,
+    pub selected_text: Option<u32>,
+    /// The selection of the list that has the keyboard.
+    pub picked: u32,
+    pub picked_text: Option<u32>,
+    /// Around the current row of that list, with an alpha.
+    pub row_line: u32,
     pub active: u32,
     pub active_text: u32,
     pub tab: u32,
@@ -120,6 +133,21 @@ pub struct Palette {
     pub command: u32,
     pub modified: u32,
     pub added: u32,
+    /// How many things something has.
+    pub count: u32,
+    pub count_text: u32,
+    /// An option of a box that is on. The line has an alpha.
+    pub option: u32,
+    pub option_text: u32,
+    pub option_line: u32,
+    pub option_hover: u32,
+    /// A button below the pointer, and a pressed one, with an alpha.
+    pub tool: u32,
+    pub tool_down: u32,
+    /// The edge that sizes a part, below the pointer.
+    pub sash: u32,
+    /// Below what floats, with an alpha.
+    pub shadow: u32,
     /// Around a row that is chosen or below the mouse, in high contrast.
     pub outline: u32,
     /// Around badges and other small parts, in high contrast.
@@ -278,6 +306,11 @@ impl Colors<'_> {
             .unwrap_or(picker);
         let border = c("panel.border", chrome);
         let line = |key| self.named.get(key).copied().flatten().unwrap_or(0);
+        let hover = c("list.hoverBackground", chrome);
+        let selected = c("list.inactiveSelectionBackground", chrome);
+        let picked = c("list.activeSelectionBackground", selected);
+        let count = c("badge.background", badge);
+        let option = c("inputOption.activeBackground", selected);
         Palette {
             chrome,
             title,
@@ -302,12 +335,28 @@ impl Colors<'_> {
             border,
             dim: c("descriptionForeground", text),
             link: c("textLink.foreground", text),
+            icon: c("icon.foreground", text),
             button,
             button_text: self.text("button.foreground", text, button),
             button_hover: c("button.hoverBackground", button),
             button_line: line("button.border"),
-            hover: c("list.hoverBackground", chrome),
-            selected: c("list.inactiveSelectionBackground", chrome),
+            hover,
+            selected,
+            hover_text: self.on("list.hoverForeground", hover),
+            selected_text: self.on("list.inactiveSelectionForeground", selected),
+            picked,
+            picked_text: self.on("list.activeSelectionForeground", picked),
+            row_line: line("list.focusOutline"),
+            count,
+            count_text: self.text("badge.foreground", text, count),
+            option,
+            option_text: self.text("inputOption.activeForeground", text, option),
+            option_line: line("inputOption.activeBorder"),
+            option_hover: line("inputOption.hoverBackground"),
+            tool: line("toolbar.hoverBackground"),
+            tool_down: line("toolbar.activeBackground"),
+            sash: c("sash.hoverBorder", text),
+            shadow: line("widget.shadow"),
             active_text: self.text("quickInputList.focusForeground", text, active),
             inactive_tab: on("tab.inactiveBackground", editor),
             tab_text: self.text("tab.activeForeground", text, tab),
@@ -442,7 +491,7 @@ impl ColorTheme {
             colors.input = color(p.input_border);
             colors.caret = color(p.text);
             colors.muted = color(p.chrome);
-            colors.muted_foreground = color(p.dim);
+            colors.muted_foreground = on("input.placeholderForeground", p.input, p.dim);
             colors.link = color(p.link);
             colors.link_hover = on("textLink.activeForeground", p.editor, p.link);
             colors.link_active = colors.link_hover;

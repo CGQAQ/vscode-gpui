@@ -29,6 +29,7 @@ exports.activate = context => context.subscriptions.push(
   commands.registerCommand('pages.new', async () => {
     const [file] = await window.showOpenDialog({ title: 'Choose a Template', openLabel: 'Use' }) ?? [];
     if (file) await window.showTextDocument(await workspace.openTextDocument(file));
+    require('fs').writeFileSync(__dirname + '/done', '');
   }));
 ",
     )
@@ -196,7 +197,9 @@ pub(super) async fn exercise(
     draw(cx, "file-dialog-extension");
     write(cx, "leaf.txt");
     key(cx, "enter");
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_none());
+    // The extension opens the file in two steps. Both come before the next one.
+    let done = root.with_file_name("pages-extension").join("done");
+    wait_for!(|_: &Workbench, _: &App| done.exists());
     run(cx, new_file::LIST);
     write(cx, "idea.md");
     draw(cx, "new-file-name");

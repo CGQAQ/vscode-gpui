@@ -19,6 +19,7 @@ impl Workbench {
         col()
             .id("output-body")
             .size_full()
+            .bg(theme::line(cx, "outputView.background"))
             .child(self.output_bar(cx))
             .child(div().flex_1().min_h_0().w_full().px(px(18.)).children(text))
     }
@@ -36,7 +37,7 @@ impl Workbench {
             .gap(px(4.))
             .text_size(px(12.))
             .child(div().flex_1().min_w_0().mr(px(6.)).child(query));
-        let shown = |name, glyph| icon(self.product_icons.get(name, glyph), 16., colors.text);
+        let shown = |name, glyph| icon(self.product_icons.get(name, glyph), 16., colors.icon);
         let bar = bar.when(self.channels.is_log(), |bar| {
             let hides = self.channels.hidden_levels().contains(&true);
             let (name, glyph) = match hides {
@@ -45,7 +46,7 @@ impl Workbench {
             };
             let button = tool_button("output-levels", "Filter by Level", cx)
                 .child(shown(name, icons::drawn(glyph)))
-                .when(hides, |s| s.chosen(colors));
+                .when(hides, |s| s.toggled(cx));
             bar.child(
                 button.on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
                     app.output_levels(event.position(), w, cx);

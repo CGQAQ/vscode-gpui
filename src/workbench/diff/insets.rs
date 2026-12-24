@@ -217,6 +217,7 @@ mod tests {
         let body = Bounds::new(point(px(10.), px(40.)), size(px(801.), px(200.)));
         let mut style = Style {
             colors: Palette::default(),
+            inks: Default::default(),
             removed: 0,
             layout: Layout::Split,
             gutter: px(36.),

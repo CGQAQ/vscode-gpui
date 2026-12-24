@@ -44,6 +44,7 @@ impl Bar {
             bar: self,
             room,
             ring: self.focus.is_focused(w).then_some(color),
+            lit: None,
         }
     }
 
@@ -89,9 +90,27 @@ pub(in crate::workbench) struct Items<'a> {
     bar: &'a Bar,
     room: f32,
     ring: Option<u32>,
+    lit: Option<Lit>,
+}
+
+/// An item that does something, below the pointer.
+#[derive(Clone, Copy)]
+pub(in crate::workbench) struct Lit {
+    pub back: u32,
+    pub text: u32,
+    /// While it is pressed.
+    pub down: gpui::Rgba,
 }
 
 impl Items<'_> {
+    /// How items look below the pointer.
+    pub fn lit(self, lit: Lit) -> Self {
+        Self {
+            lit: Some(lit),
+            ..self
+        }
+    }
+
     pub fn add(
         &self,
         id: impl Into<SharedString>,
@@ -108,8 +127,21 @@ impl Items<'_> {
         &self,
         order: f64,
         id: impl Into<SharedString>,
+        item: Div,
+        run: Option<Run>,
+        cx: &mut Context<Workbench>,
+    ) -> Stateful<Div> {
+        self.add_lit(order, id, item, run, self.lit, cx)
+    }
+
+    /// An item with a look of its own below the pointer.
+    pub fn add_lit(
+        &self,
+        order: f64,
+        id: impl Into<SharedString>,
         mut item: Div,
         run: Option<Run>,
+        lit: Option<Lit>,
         cx: &mut Context<Workbench>,
     ) -> Stateful<Div> {
         if self.room > 0. && item.style().padding.left.is_none() {
@@ -133,6 +165,10 @@ impl Items<'_> {
             .when_some(run, |item, run| {
                 item.cursor_pointer()
                     .on_click(cx.listener(move |app, _, w, cx| run(app, w, cx)))
+                    .when_some(lit, |item, lit| {
+                        item.hover(|s| s.bg(rgb(lit.back)).text_color(rgb(lit.text)))
+                            .active(|s| s.bg(lit.down))
+                    })
             })
             .when_some(ring, |item, color| item.relative().child(outline(color)))
     }

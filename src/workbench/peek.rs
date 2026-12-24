@@ -476,12 +476,7 @@ impl Workbench {
             state.set_readonly(true, cx);
             state
         });
-        let color = theme::ink(
-            cx,
-            "peekViewEditor.matchHighlightBackground",
-            0xff8f0099,
-            0xf5d802de,
-        );
+        let color = theme::mark(cx, "peekViewEditor.matchHighlightBackground", 0x66);
         let style = HighlightStyle {
             background_color: Some(rgba(color).into()),
             ..Default::default()

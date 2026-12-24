@@ -48,7 +48,7 @@ pub(in crate::workbench) struct Mark {
     /// The breakpoint, or none where one can be set.
     pub point: Option<String>,
     icon: &'static str,
-    works: bool,
+    tone: Tone,
 }
 
 /// Which breakpoints and free places of one line get an icon in the text.
@@ -105,8 +105,9 @@ impl Debugger {
             let places = known.and_then(|lines| lines.columns.get(&line)?.as_deref());
             let row = text.slice_line(line - 1);
             for (column, point) in in_line(&row.to_string(), &points, places.unwrap_or_default()) {
-                let (icon, works) =
-                    point.map_or(("debug/outline.svg", false), |p| p.mark(self.is_inactive));
+                let (icon, tone) = point.map_or(("debug/outline.svg", Tone::Off), |p| {
+                    p.mark(self.is_inactive)
+                });
                 let at = row.utf16_to_byte_idx((column - 1).min(row.byte_to_utf16_idx(row.len())));
                 marks.push(Mark {
                     line,
@@ -114,7 +115,7 @@ impl Debugger {
                     offset: text.line_start_offset(line - 1) + at,
                     point: point.map(|point| point.id.clone()),
                     icon,
-                    works,
+                    tone,
                 });
             }
         }
@@ -185,7 +186,7 @@ impl Workbench {
         for view in self.linked_views() {
             let path = view.path.as_deref();
             let icons = self.settings.has_icon_column(path, &view.language);
-            let points = self.debug.markers(path, icons);
+            let points = self.debug.markers(path, icons, cx);
             view.debug_lines.set_provider(points, cx);
         }
         for tab in &self.tabs {
@@ -196,7 +197,7 @@ impl Workbench {
                 let (path, language) = (doc.path.as_deref(), doc.language());
                 let icons = self.settings.has_icon_column(path, language);
                 doc.debug_lines
-                    .set_provider(self.debug.markers(path, icons), cx);
+                    .set_provider(self.debug.markers(path, icons, cx), cx);
                 let points = self.debug.points.iter();
                 let rows = points
                     .filter(|point| path == Some(point.path.as_path()))
@@ -207,7 +208,7 @@ impl Workbench {
             {
                 let icons = self.settings.has_icon_column(None, &doc.language);
                 doc.debug_lines
-                    .set_provider(self.debug.source_markers(&doc.uri, icons), cx);
+                    .set_provider(self.debug.source_markers(&doc.uri, icons, cx), cx);
                 let points = self.debug.generated.iter();
                 let rows = points
                     .filter(|point| point.uri == doc.uri)
@@ -394,7 +395,7 @@ impl Workbench {
                                 mark.icon.into(),
                                 Some(points::glyph(mark.icon)),
                                 TransformationMatrix::default(),
-                                points::tint(mark.works),
+                                rgb(mark.tone.color(cx)).into(),
                                 cx,
                             );
                         });

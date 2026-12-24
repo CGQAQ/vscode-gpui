@@ -43,7 +43,7 @@ use host::debug::{
 };
 pub(super) use launcher::INSTALL as INSTALL_DEBUGGERS;
 pub(super) use list::step;
-pub(super) use points::glyph;
+pub(super) use points::{Tone, glyph};
 pub(super) use session::session_menu;
 use std::{
     borrow::Cow,
@@ -281,24 +281,64 @@ impl Debugger {
             })
     }
 
-    fn instruction(frame: &Frame) -> LineDecoration {
+    /// The line where the program waits, or where a call of it comes from.
+    fn instruction(&self, frame: &Frame, cx: &App) -> LineDecoration {
+        let top = (self.frames.first()).is_some_and(|first| first.id == frame.id);
+        let (back, icon) = match top {
+            true => (
+                theme::ink(
+                    cx,
+                    "editor.stackFrameHighlightBackground",
+                    0xffff0033,
+                    0xffff6673,
+                ),
+                theme::tint(
+                    cx,
+                    "debugIcon.breakpointCurrentStackframeForeground",
+                    0xffcc00,
+                    0xbe8700,
+                ),
+            ),
+            false => (
+                theme::ink(
+                    cx,
+                    "editor.focusedStackFrameHighlightBackground",
+                    0x7abd7a4d,
+                    0xcee7ce73,
+                ),
+                theme::tint(
+                    cx,
+                    "debugIcon.breakpointStackframeForeground",
+                    0x89d185,
+                    0x89d185,
+                ),
+            ),
+        };
         LineDecoration::new(frame.line.saturating_sub(1))
-            .with_background(rgb(0x4b431d).into())
-            .with_gutter_icon("icons/arrow-right.svg", rgb(0xffcc00).into())
+            .with_background(gpui::rgba(back).into())
+            .with_gutter_icon("icons/arrow-right.svg", rgb(icon).into())
     }
 
-    pub(super) fn source_markers(&self, uri: &str, icons: bool) -> Rc<dyn LineDecorationProvider> {
+    pub(super) fn source_markers(
+        &self,
+        uri: &str,
+        icons: bool,
+        cx: &App,
+    ) -> Rc<dyn LineDecorationProvider> {
         let mut marks = self
             .generated
             .iter()
             .filter(|point| point.uri == uri && self.session_id.as_ref() == Some(&point.session))
-            .map(|point| point.binding.decoration(self.is_inactive))
+            .map(|point| {
+                let tone = point.binding.tone(self.is_inactive);
+                point.binding.decoration(rgb(tone.color(cx)).into())
+            })
             .collect::<Vec<_>>();
         if let Some(frame) = self
             .active_frame()
             .filter(|frame| frame.uri.as_deref() == Some(uri))
         {
-            marks.push(Self::instruction(frame));
+            marks.push(self.instruction(frame, cx));
         }
         Rc::new(Markers(marks, icons))
     }
@@ -307,6 +347,7 @@ impl Debugger {
         &self,
         path: Option<&Path>,
         icons: bool,
+        cx: &App,
     ) -> Rc<dyn LineDecorationProvider> {
         let mut marks = vec![];
         if let Some(path) = path {
@@ -315,13 +356,13 @@ impl Debugger {
                 // One line has one icon, also with several breakpoints.
                 if point.path == path && last != point.line {
                     last = point.line;
-                    marks.push(point.decoration(self.is_inactive));
+                    marks.push(point.decoration(self.is_inactive, cx));
                 }
             }
             if let Some(frame) = self.active_frame()
                 && frame.path.as_deref() == Some(path)
             {
-                marks.push(Self::instruction(frame));
+                marks.push(self.instruction(frame, cx));
             }
         }
         Rc::new(Markers(marks, icons))

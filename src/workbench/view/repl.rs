@@ -179,7 +179,7 @@ impl Workbench {
                 div()
                     .w(px(220.))
                     .min_w(px(60.))
-                    .child(Input::new(&self.repl.find_field).xsmall()),
+                    .child(Input::new(&self.repl.find_field).field(colors).xsmall()),
             )
             .child(
                 div()
@@ -223,10 +223,12 @@ impl Workbench {
                         .child(format!("Showing {shown} of {all}"))
                 }))
                 .child(
-                    div()
-                        .w(px(240.))
-                        .min_w(px(60.))
-                        .child(Input::new(&self.repl.filter_field).cleanable(true).xsmall()),
+                    div().w(px(240.)).min_w(px(60.)).child(
+                        Input::new(&self.repl.filter_field)
+                            .field(colors)
+                            .cleanable(true)
+                            .xsmall(),
+                    ),
                 ),
         )
     }

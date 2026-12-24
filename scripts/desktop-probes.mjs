@@ -321,6 +321,8 @@ export const probes = [
     'Verified theme overrides, native persistence without a host, settings reload and reset.'],
   ['settings', 'COLOR_THEMES', 'smoke/color_themes.rs',
     'Verified bundled color themes and file icons without a host, their lists, previews and settings, and themes that follow the system.'],
+  ['settings', 'WINDOW_COLORS', 'smoke/window_colors.rs',
+    'Verified colors of the window by their names.'],
   ['settings', 'CONTRIBUTED_ICONS', 'smoke.rs',
     'Verified contributed status icon, alias resolution, theme override and reset.'],
   ['settings', 'LANGUAGES', 'smoke/languages.rs',

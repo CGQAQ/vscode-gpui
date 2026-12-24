@@ -14,8 +14,8 @@ impl Workbench {
         let colors = theme::palette(cx);
         let button = |id: &'static str, glyph: &[u8], tip, on: bool, cx: &mut Context<Self>| {
             tool_button((id, place as usize), tip, cx)
-                .when(on, |s| s.chosen(colors))
-                .child(icon(glyph, 16., colors.text))
+                .when(on, |s| s.toggled(cx))
+                .child(icon(glyph, 16., colors.icon))
                 .on_click(cx.listener(move |app, _, w, cx| app.find_in(place, id, w, cx)))
         };
         let icons = &self.product_icons;
@@ -101,8 +101,7 @@ impl Workbench {
                 .flex_shrink_0()
                 .px(px(5.))
                 .rounded_full()
-                .bg(rgb(colors.accent))
-                .text_color(rgb(colors.active_text))
+                .counted(colors)
                 .text_size(px(10.))
                 .child(count.to_string())
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))

@@ -283,8 +283,10 @@ impl Workbench {
             Some(problems) => format!("{title}\n{problems}"),
             None => title,
         };
+        let row_colors = self.list_colors(&state.focus, cx);
+        let hit = theme::color(cx, "list.highlightForeground", colors.sidebar, colors.link);
         Some(
-            list_row(index, state.selected() == Some(index), colors)
+            list_row(index, state.selected() == Some(index), row_colors)
                 .group("outline-row")
                 .relative()
                 .says(spoken)
@@ -309,7 +311,7 @@ impl Workbench {
                         .min_w_0()
                         .truncate()
                         .when(symbol.deprecated, |s| s.line_through())
-                        .child(marked(&symbol.name, &found.hits, colors.link)),
+                        .child(marked(&symbol.name, &found.hits, hit)),
                 )
                 .child(
                     div()

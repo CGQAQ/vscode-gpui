@@ -858,7 +858,7 @@ impl Workbench {
                     .border_1()
                     .border_color(rgb(border.unwrap_or(colors.input_border)))
                     .rounded(px(5.))
-                    .shadow_lg()
+                    .raised(colors)
                     .text_size(px(13.))
                     .text_color(rgb(ink))
                     .children(rows),
@@ -934,7 +934,10 @@ impl Workbench {
             .when(nested, |s| s.aria_expanded(selected))
             .text_color(rgb(color))
             .when(!enabled, |s| s.opacity(0.45))
-            .when(lit, |s| s.bg(rgb(back)).outlined(colors))
+            .when(lit, |s| {
+                s.bg(rgb(back))
+                    .lined(theme::ink(cx, "menu.selectionBorder", 0, 0))
+            })
             .child(
                 row()
                     .w(px(26.))

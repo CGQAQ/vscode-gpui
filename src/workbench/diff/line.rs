@@ -1,6 +1,6 @@
 //! One row of a comparison: line numbers, signs, and text with its changes.
 use super::{
-    LINE, Layout, Model, State,
+    Ink, Inks, LINE, Layout, Model, State,
     colors::{Colored, line_range, merge, within},
     model::{Row, Side, Source},
     row,
@@ -181,14 +181,15 @@ struct Shown {
     look: Look,
     text: String,
     marks: Vec<Range<usize>>,
-    /// The sign and color of a changed line.
-    change: Option<(&'static str, u32)>,
+    /// The sign of a changed line, its color and the ones behind the text.
+    change: Option<(&'static str, u32, Ink)>,
     first: bool,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Style {
     pub colors: Palette,
+    pub inks: Inks,
     pub removed: u32,
     pub layout: Layout,
     pub gutter: Pixels,
@@ -275,8 +276,8 @@ impl Style {
                     marks.retain(|mark| !mark.is_empty());
                 }
                 let change = item.changed.then_some(match side {
-                    Side::Old => ("−", self.removed),
-                    Side::New => ("+", self.colors.added),
+                    Side::Old => ("−", self.removed, self.inks.removed),
+                    Side::New => ("+", self.colors.added, self.inks.added),
                 });
                 let mut look =
                     paint.map_or_else(Look::default, |paint| paint.line(side, i, source));
@@ -320,7 +321,7 @@ impl Style {
                         .w(px(1.))
                         .flex_shrink_0()
                         .h_full()
-                        .bg(rgb(self.colors.border)),
+                        .bg(rgba(self.inks.middle)),
                 )
                 .child(self.pane(old_no(item.new, self.gutter), new, paint))
         } else {
@@ -365,11 +366,7 @@ impl Style {
 
     /// Nothing is on this side.
     fn hatched(&self, pane: Div) -> Div {
-        pane.bg(pattern_slash(
-            rgba(self.colors.line_number << 8 | 0x30),
-            1.,
-            5.,
-        ))
+        pane.bg(pattern_slash(rgba(self.inks.gap), 1., 5.))
     }
 
     fn pane(&self, numbers: Div, shown: Option<Shown>, paint: Option<&Paint>) -> Div {
@@ -378,35 +375,34 @@ impl Style {
             return self.hatched(pane);
         };
         let mut sign = div().flex_shrink_0().w(px(SIGN)).text_center();
-        let mut color = 0;
-        let pane = match shown.change {
-            Some((symbol, change)) => {
-                color = change;
-                if shown.first && self.indicators {
-                    sign = sign.text_color(rgb(color)).child(symbol);
-                }
-                pane.bg(rgba(color << 8 | 0x27))
+        let mut margin = row().h_full().flex_shrink_0();
+        let mut body = row().flex_1().min_w_0().h_full().overflow_hidden();
+        let mut ink = Ink::default();
+        if let Some((symbol, color, behind)) = shown.change {
+            ink = behind;
+            if shown.first && self.indicators {
+                sign = sign.text_color(rgb(color)).child(symbol);
             }
-            None => pane,
-        };
+            margin = margin.bg(rgba(ink.gutter));
+            body = body
+                .bg(rgba(ink.line))
+                .border_y_1()
+                .border_dashed()
+                .border_color(rgba(ink.edge));
+        }
         let caret = paint.and_then(|paint| paint.cursor).unwrap_or_default();
-        let (code, pieces) = code(shown.text, shown.marks, shown.look, color, caret);
-        let pane = pane.child(numbers).child(sign).child(
-            row()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .overflow_hidden()
-                .when(paint.is_some_and(|paint| paint.typed), |text| {
-                    text.cursor_text()
-                })
-                .child(
-                    row()
-                        .relative()
-                        .left(-self.x)
-                        .flex_shrink_0()
-                        .children(code),
-                ),
+        let (code, pieces) = code(shown.text, shown.marks, shown.look, ink, caret);
+        let pane = pane.child(margin.child(numbers).child(sign)).child(
+            body.when(paint.is_some_and(|paint| paint.typed), |text| {
+                text.cursor_text()
+            })
+            .child(
+                row()
+                    .relative()
+                    .left(-self.x)
+                    .flex_shrink_0()
+                    .children(code),
+            ),
         );
         let Some(paint) = paint else { return pane };
         let state = paint.state.clone();
@@ -474,11 +470,16 @@ fn code(
     text: String,
     marks: Vec<Range<usize>>,
     look: Look,
-    color: u32,
+    ink: Ink,
     caret: Hsla,
 ) -> (Vec<AnyElement>, Vec<(usize, TextLayout)>) {
     let strong = HighlightStyle {
-        background_color: Some(rgba(color << 8 | 0x52).into()),
+        background_color: Some(rgba(ink.text).into()),
+        underline: (ink.edge != 0).then(|| UnderlineStyle {
+            thickness: px(1.),
+            color: Some(rgba(ink.edge).into()),
+            wavy: false,
+        }),
         ..Default::default()
     };
     let changed = |mark: &Range<usize>| (!mark.is_empty()).then(|| (mark.clone(), strong));
@@ -487,7 +488,7 @@ fn code(
     let mut ends: Vec<_> = marks
         .iter()
         .filter(|mark| mark.is_empty())
-        .map(|empty| (empty.start, mark(color)))
+        .map(|empty| (empty.start, mark(ink)))
         .chain(look.cursor.map(|at| (at.min(text.len()), cursor(caret))))
         .collect();
     ends.sort_by_key(|(at, _)| *at);
@@ -519,13 +520,13 @@ fn cursor(color: Hsla) -> Div {
         .bg(color)
 }
 
-fn mark(color: u32) -> Div {
+fn mark(ink: Ink) -> Div {
     div()
         .absolute()
         .left(px(-1.))
         .w(px(3.))
         .h_full()
-        .bg(rgba(color << 8 | 0x90))
+        .bg(rgba(if ink.text == 0 { ink.edge } else { ink.text }))
 }
 
 #[cfg(test)]
@@ -551,7 +552,7 @@ mod tests {
                 cursor,
                 ..Default::default()
             };
-            let (elements, pieces) = code(text.into(), marks, look, 0, gpui::black());
+            let (elements, pieces) = code(text.into(), marks, look, Ink::default(), gpui::black());
             let starts: Vec<_> = pieces.into_iter().map(|(start, _)| start).collect();
             (elements.len(), starts)
         };

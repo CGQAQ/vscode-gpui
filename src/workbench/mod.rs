@@ -6202,6 +6202,10 @@ pub struct Workbench {
     status: Vec<StatusItem>,
     language_status: view::language_status::LanguageStatus,
     output: VecDeque<String>,
+    /// What had the keyboard when the window was drawn.
+    focused: Option<FocusHandle>,
+    /// Whether another window is in front.
+    behind: bool,
     channels: output::Channels,
     notices: notices::Notices,
     /// The newest message, for workflows.
@@ -6265,6 +6269,7 @@ impl Workbench {
                 this.refresh_layer(|l| &mut l.tokens, true, cx);
             }
             this.repaint_gutters(cx);
+            this.sync_debug_markers(cx);
             this.coverage.paint(cx);
             this.refresh_highlights(true, cx);
             this.send_color_theme(cx);
@@ -6478,6 +6483,8 @@ impl Workbench {
             status: Default::default(),
             language_status: view::language_status::LanguageStatus::load(),
             output: Default::default(),
+            focused: None,
+            behind: false,
             channels: output::Channels::new(window, cx),
             notices: notices::Notices::new(cx),
             #[cfg(feature = "smoke")]

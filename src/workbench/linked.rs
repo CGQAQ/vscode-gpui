@@ -232,7 +232,7 @@ impl Workbench {
         let position = Position::capture(self.tabs[source].editor().unwrap().read(cx));
         let path = doc.path.as_deref();
         let icons = self.settings.has_icon_column(path, doc.language());
-        let points = self.debug.markers(path, icons);
+        let points = self.debug.markers(path, icons, cx);
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
                 .language(document::highlighter(doc.language()))

@@ -270,7 +270,7 @@ impl Workbench {
             &list::Row::Instruction(point.id.clone()),
             (
                 icons::CIRCLE_FILLED,
-                point.enabled && point.verified != Some(false),
+                Tone::of(point.enabled && !self.debug.is_inactive, point.verified),
                 point.enabled,
             ),
             point.address.clone(),

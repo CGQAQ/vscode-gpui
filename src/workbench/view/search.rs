@@ -181,15 +181,18 @@ impl Workbench {
         };
         let (ranges, links): (Vec<_>, Vec<_>) = message.links.into_iter().unzip();
         let parts = ranges.iter().map(|range| (range.clone(), style));
+        let info = theme::line(cx, "search.resultsInfoForeground");
         let text = StyledText::new(message.text).with_highlights(parts.collect::<Vec<_>>());
         let app = cx.entity().downgrade();
-        div().child(InteractiveText::new(("search-message", ix), text).on_click(
-            ranges,
-            move |link, w, cx| {
-                let link = links[link];
-                let _ = app.update(cx, |app, cx| app.search_link(link, w, cx));
-            },
-        ))
+        div()
+            .text_color(info)
+            .child(InteractiveText::new(("search-message", ix), text).on_click(
+                ranges,
+                move |link, w, cx| {
+                    let link = links[link];
+                    let _ = app.update(cx, |app, cx| app.search_link(link, w, cx));
+                },
+            ))
     }
 
     fn search_toggle(
@@ -203,14 +206,9 @@ impl Workbench {
     ) -> Stateful<Div> {
         let colors = theme::palette(cx);
         let glyph = self.product_icons.get(name, icons::drawn(glyph));
-        tool_button(id, title, cx)
+        option_button(id, title, active, cx)
             .size(px(20.))
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .when(active, |s| {
-                s.chosen(colors).border_color(rgb(colors.accent))
-            })
-            .child(icon(glyph, 16., colors.text))
+            .child(icon(glyph, 16., colors.option_icon(active)))
             .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
                 app.search_command(id, w, cx)
@@ -258,7 +256,7 @@ impl Workbench {
         let replace = tool_button("search-replace", "Toggle Replace", cx)
             .w(px(18.))
             .h_full()
-            .child(icon(chevron, 16., colors.text))
+            .child(icon(chevron, 16., colors.icon))
             .on_click(cx.listener(|app, _, w, cx| {
                 app.search.replacing ^= true;
                 let field = match app.search.replacing {
@@ -289,7 +287,7 @@ impl Workbench {
                 .child(icon(
                     self.product_icons.get("ellipsis", icons::ELLIPSIS),
                     16.,
-                    colors.text,
+                    colors.icon,
                 ))
                 .on_click(cx.listener(|app, _, w, cx| {
                     app.search_command(command::DETAILS, w, cx);
@@ -368,7 +366,7 @@ impl Workbench {
             .child(
                 tool_button("search-all", title, cx)
                     .when(!ready, |s| s.opacity(0.4))
-                    .child(icon(glyph, 16., colors.text))
+                    .child(icon(glyph, 16., colors.icon))
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.command(&Cmd(replacement::REVIEW), w, cx);
                     })),
@@ -431,7 +429,7 @@ impl Workbench {
         wide: bool,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let colors = theme::palette(cx);
+        let colors = self.list_colors(&self.found.focus, cx);
         let results = &self.found.results;
         let found = results.rows().get(ix)?;
         let matches = &self.search.matches;
@@ -464,16 +462,16 @@ impl Workbench {
             .group(group.clone())
             .h(px(ROW))
             .pl(px(8. + 10. * found.depth as f32))
-            .text_color(rgb(colors.sidebar_text))
+            .text_color(rgb(colors.row_text(selected, colors.sidebar_text)))
             .when(cursor && (!selected || results.many()), |s| {
-                s.border_1().border_color(rgb(colors.accent))
+                s.border_1().border_color(gpui::rgba(colors.row_line))
             });
         let badge = |count: usize| {
             div()
                 .flex_shrink_0()
                 .px(px(5.))
                 .rounded(px(8.))
-                .badged(colors)
+                .counted(colors)
                 .text_size(px(10.))
                 .child(count.to_string())
         };

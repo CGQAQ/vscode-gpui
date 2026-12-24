@@ -42,10 +42,21 @@ impl Workbench {
     /// The name, and right behind it what tells it apart from others.
     pub(super) fn choice_texts(&self, choice: &Choice, active: bool, cx: &gpui::App) -> Div {
         let colors = theme::palette(cx);
-        let (marked, dim) = match active {
-            true => (colors.active_text, colors.active_text),
-            false => (colors.link, colors.dim),
+        let (name, surface, usual, dim) = match active {
+            true => (
+                "quickInputList.focusHighlightForeground",
+                colors.active,
+                colors.active_text,
+                colors.active_text,
+            ),
+            false => (
+                "list.highlightForeground",
+                colors.picker,
+                colors.link,
+                colors.dim,
+            ),
         };
+        let marked = theme::color(cx, name, surface, usual);
         row()
             .flex_1()
             .min_w_0()
@@ -152,7 +163,7 @@ impl Workbench {
             let checked = button == Button::Zero && self.quick.stored.zero_offset;
             buttons = buttons.child(
                 tool_button((id, ix), tip, cx)
-                    .when(checked, |s| s.chosen(colors))
+                    .when(checked, |s| s.toggled(cx))
                     .child(icon(glyph, 14., color(colors.text)))
                     .on_click(cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();
@@ -168,7 +179,8 @@ impl Workbench {
                 s.child(small(choice.keys.clone().into(), color(colors.dim)))
             })
             .when_some(choice.group.clone(), |s, group| {
-                s.child(small(translated(group), color(colors.link)))
+                let tint = theme::color(cx, "pickerGroup.foreground", colors.picker, colors.link);
+                s.child(small(translated(group), color(tint)))
             })
     }
 }

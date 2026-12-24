@@ -188,7 +188,7 @@ impl Finder {
         let finder = cx.entity();
         tool_button(id, title, cx)
             .size(px(22.))
-            .child(self.picture(art, colors.text))
+            .child(self.picture(art, colors.icon))
             .on_click(move |_, w, cx| run(&finder, id, w, cx))
     }
 
@@ -223,12 +223,9 @@ impl Finder {
                 title("Find in Selection", "⌥⌘L", "Alt+L"),
             ),
         };
-        tool_button(id, title, cx)
+        option_button(id, title, on, cx)
             .size(px(20.))
-            .border_1()
-            .border_color(gpui::transparent_black())
-            .when(on, |s| s.chosen(colors).border_color(rgb(colors.accent)))
-            .child(self.picture(art, colors.text))
+            .child(self.picture(art, colors.option_icon(on)))
             .on_click(cx.listener(click))
     }
 
@@ -395,9 +392,9 @@ pub(in crate::workbench) fn frame(id: &'static str, cx: &App) -> Stateful<Div> {
         .bg(rgb(back))
         .text_color(rgb(named("editorWidget.foreground", colors.text)))
         .border_1()
-        .border_color(rgb(named("widget.border", colors.input_border)))
+        .border_color(theme::line(cx, "widget.border"))
         .rounded(px(6.))
-        .shadow_md()
+        .raised(colors)
         .on_mouse_down(MouseButton::Left, |_, w, cx| {
             // The keyboard stays where it is.
             w.prevent_default();
@@ -482,7 +479,7 @@ impl Render for Finder {
         let chevron = tool_button("find-replace", "Toggle Replace", cx)
             .w(px(18.))
             .h_full()
-            .child(self.picture(art, colors.text))
+            .child(self.picture(art, colors.icon))
             .on_click(cx.listener(|finder, _, w, cx| {
                 let in_second = finder.focused(w, cx) == Some(Field::Replacement);
                 finder.toggle_replace(cx);

@@ -658,12 +658,7 @@ impl Workbench {
         let Some(editor) = tab.and_then(Tab::text_editor).cloned() else {
             return;
         };
-        let color = theme::ink(
-            cx,
-            "editor.symbolHighlightBackground",
-            0xea5c0055,
-            0xea5c0055,
-        );
+        let color = theme::mark(cx, "editor.symbolHighlightBackground", 0x55);
         let marks = editor.update(cx, |state, cx| {
             let range = place.start.byte(state.text())..place.end.byte(state.text());
             let mark = RangeDecoration::new(range)

@@ -3715,7 +3715,10 @@ fn button(
         .rounded(px(2.))
         .map(|s| match active {
             true => s.filled(p).outlined(p),
-            false => s.bg(rgb(p.input)).text_color(rgb(p.text)).lined(p.edge),
+            false => {
+                let p = theme::field(cx, "settings.dropdown", p);
+                s.field(p).lined(p.edge)
+            }
         })
         .hover(move |s| s.bg(rgb(if active { p.button_hover } else { p.hover })))
         .child(div().truncate().child(title))
@@ -3842,6 +3845,8 @@ fn setting_row(
     } else {
         format!("{}   ·   {}", item.title, item.key)
     };
+    let marked = theme::line(cx, "settings.modifiedItemIndicator");
+    let over = theme::line(cx, "settings.rowHoverBackground");
     col()
         .id(("preference", index))
         .named(
@@ -3858,9 +3863,14 @@ fn setting_row(
         .px(px(12.))
         .py(px(8.))
         .border_l_2()
-        .border_color(rgb(if slot.is_some() { p.accent } else { p.editor }))
-        .when(index == page.selected, |s| s.bg(rgb(p.line)).outlined(p))
-        .hover(move |s| s.hovered(p))
+        .when(slot.is_some(), |s| s.border_color(marked))
+        .when(index == page.selected, |s| {
+            s.bg(theme::line(cx, "settings.focusedRowBackground"))
+                .when(app.has_keyboard(&page.focus), |s| {
+                    s.lined(theme::ink(cx, "settings.focusedRowBorder", 0, 0))
+                })
+        })
+        .hover(move |s| s.bg(over).dashed(p))
         .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
             app.preference_action(
                 if event.click_count() > 1 {
@@ -3876,7 +3886,12 @@ fn setting_row(
             div()
                 .truncate()
                 .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(p.bright))
+                .text_color(rgb(theme::color(
+                    cx,
+                    "settings.headerForeground",
+                    p.editor,
+                    p.bright,
+                )))
                 .child(title),
         )
         .child(div().truncate().text_size(px(12.)).child(item.help.clone()))
@@ -3976,6 +3991,11 @@ impl Workbench {
             } else if draft.reset {
                 content=content.child("Remove this setting from the selected scope? Inherited settings will still apply.");
             } else if item.choices.is_empty() {
+                let kind = match &*item.kind {
+                    "number" | "integer" => "settings.numberInput",
+                    _ => "settings.textInput",
+                };
+                let p = theme::field(cx, kind, p);
                 content = content.child(Input::new(&page.input).field(p).cleanable(true));
             } else {
                 let mut choices = row().gap(px(6.)).flex_wrap();

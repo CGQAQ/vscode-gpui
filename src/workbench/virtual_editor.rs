@@ -333,7 +333,7 @@ impl Workbench {
             tab.writable = writable;
             if let Some(session) = debug_session {
                 let icons = self.settings.has_icon_column(None, &tab.language);
-                let markers = self.debug.source_markers(&tab.uri, icons);
+                let markers = self.debug.source_markers(&tab.uri, icons, cx);
                 tab.debug_lines.set_provider(markers, cx);
                 tab.debug_session = Some(session);
             }

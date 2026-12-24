@@ -558,7 +558,10 @@ impl Workbench {
         self.attach_layers(&editor, cx);
         let icons = self.settings.has_icon_column(path.as_deref(), lang);
         let debug_lines = editor.update(cx, |state, cx| {
-            state.create_line_decorations_collection(self.debug.markers(path.as_deref(), icons), cx)
+            state.create_line_decorations_collection(
+                self.debug.markers(path.as_deref(), icons, cx),
+                cx,
+            )
         });
         // InputEditsEvent contains an ordered edit batch, including every
         // mirrored occurrence, before the ordinary Change event.
@@ -1081,7 +1084,7 @@ impl Workbench {
             doc.address = None;
             let icons = self.settings.has_icon_column(Some(&path), doc.language());
             doc.debug_lines
-                .set_provider(self.debug.markers(Some(&path), icons), cx);
+                .set_provider(self.debug.markers(Some(&path), icons, cx), cx);
             doc.title = name(&path);
             doc.mode = None;
             doc.detect();

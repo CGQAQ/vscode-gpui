@@ -79,7 +79,7 @@ impl Workbench {
         let classes = Class::ALL.map(|class| {
             let chosen = form.class == class;
             link(class.title(), class.title(), cx)
-                .when(chosen, |s| s.bg(rgb(colors.selected)))
+                .when(chosen, |s| s.chosen(colors))
                 .on_click(cx.listener(move |app, _, w, cx| app.set_report_class(class, w, cx)))
         });
         let place = match form.address() {
@@ -142,12 +142,14 @@ impl Workbench {
             ),
             field(
                 "Title",
-                col().child(Input::new(&form.title)).children(error(title)),
+                col()
+                    .child(Input::new(&form.title).field(colors))
+                    .children(error(title)),
             ),
             field(
                 "Description",
                 col()
-                    .child(Textarea::new(&form.words).h(px(130.)))
+                    .child(Textarea::new(&form.words).field(colors).h(px(130.)))
                     .children(error(words)),
             ),
         ];

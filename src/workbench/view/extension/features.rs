@@ -141,11 +141,9 @@ impl Workbench {
                     .items_start()
                     .gap(px(12.))
                     .child(format!("Features unavailable. {error}"))
-                    .child(
-                        action("Retry", colors).on_click(cx.listener(|app, _, w, cx| {
-                            app.extension_section(Section::Features, w, cx);
-                        })),
-                    )
+                    .child(action("Retry", cx).on_click(cx.listener(|app, _, w, cx| {
+                        app.extension_section(Section::Features, w, cx);
+                    })))
                     .into_any_element();
             }
         };

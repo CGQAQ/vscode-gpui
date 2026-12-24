@@ -219,8 +219,8 @@ impl Workbench {
                 .gap(px(12.))
                 .overflow_hidden()
                 .cursor_pointer()
-                .when(selected, |s| s.bg(rgb(colors.selected)))
-                .when(!selected, |s| s.hover(move |s| s.bg(rgb(colors.hover))))
+                .when(selected, |s| s.chosen(colors))
+                .when(!selected, |s| s.hover(|s| s.hovered(colors)))
                 .child(icon(
                     self.product_icons.get("extensions", icons::EXTENSIONS),
                     26.,

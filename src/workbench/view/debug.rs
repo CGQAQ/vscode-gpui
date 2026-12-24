@@ -8,7 +8,7 @@ mod scripts;
 mod values;
 use super::*;
 use crate::workbench::debug::{
-    DataEdit, DataField, FunctionEdit, FunctionField, Toolbar, data_menu,
+    DataEdit, DataField, FunctionEdit, FunctionField, Tone, Toolbar, data_menu,
     disassembly::OPEN as OPEN_DISASSEMBLY, function_menu, list::List, session_menu,
     stack::StackRow, values::Pane,
 };
@@ -42,10 +42,11 @@ fn section(
     index: usize,
     title: &'static str,
     collapsed: bool,
+    side: Side,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
     let colors = theme::palette(cx);
-    row()
+    header_colors(row(), side, cx)
         .id(("debug-section", index))
         .named(Role::Button, title)
         .aria_expanded(!collapsed)
@@ -57,7 +58,7 @@ fn section(
         .pl(px(6.))
         .mt(px(8.))
         .border_t_1()
-        .border_color(rgb(colors.border))
+        .border_color(header_line(side, false, cx))
         .text_size(px(11.))
         .font_weight(FontWeight::SEMIBOLD)
         .child(icon(
@@ -398,38 +399,67 @@ impl Workbench {
         };
         let attached = selected.is_some_and(|s| s.attached);
         let reverse = self.debug.can_reverse() && can_pause;
+        let ink = |name, dark, light| {
+            theme::tint(cx, &format!("debugIcon.{name}Foreground"), dark, light)
+        };
+        let step = |name| ink(name, 0x75beff, 0x007acc);
+        let end = |name| ink(name, 0xf48771, 0xa1260d);
         let toolbar = [
-            (paused, "debug.start", RESUME, "Continue (F5)", 0x89d185),
-            (paused, "debug.next", OVER, "Step Over (F10)", colors.link),
-            (paused, "debug.stepIn", INTO, "Step Into (F11)", colors.link),
-            (paused, "debug.stepOut", OUT, "Step Out (⇧F11)", colors.link),
+            (
+                paused,
+                "debug.start",
+                RESUME,
+                "Continue (F5)",
+                step("continue"),
+            ),
+            (
+                paused,
+                "debug.next",
+                OVER,
+                "Step Over (F10)",
+                step("stepOver"),
+            ),
+            (
+                paused,
+                "debug.stepIn",
+                INTO,
+                "Step Into (F11)",
+                step("stepInto"),
+            ),
+            (
+                paused,
+                "debug.stepOut",
+                OUT,
+                "Step Out (⇧F11)",
+                step("stepOut"),
+            ),
             (
                 reverse,
                 "debug.stepBack",
                 self.product_icons.get("debug-step-back", &STEP_BACK),
                 "Step Back",
-                colors.link,
+                step("stepBack"),
             ),
             (
                 reverse,
                 "debug.reverseContinue",
                 self.product_icons.get("debug-reverse-continue", &REVERSE),
                 "Reverse Continue",
-                colors.link,
+                step("stepBack"),
             ),
             (
                 paused && self.debug.supports_targets,
                 "debug.stepIntoTarget",
                 &TARGET,
                 "Step Into Target…",
-                colors.link,
+                step("stepInto"),
             ),
             (
                 self.debug.status == Status::Running && can_pause,
                 "debug.pause",
                 PAUSE,
                 "Pause (F6)",
-                colors.link,
+                step("pause"),
             ),
             (
                 true,
@@ -440,15 +470,15 @@ impl Workbench {
                 } else {
                     "Restart (Ctrl+Shift+F5)"
                 },
-                0x89d185,
+                ink("restart", 0x89d185, 0x388a34),
             ),
-            (!attached, "debug.stop", STOP, stop_label, 0xf48771),
+            (!attached, "debug.stop", STOP, stop_label, end("stop")),
             (
                 attached,
                 "debug.disconnect",
                 self.product_icons.get("debug-disconnect", &DISCONNECT),
                 "Disconnect (⇧F5)",
-                0xf48771,
+                end("disconnect"),
             ),
             (
                 true,
@@ -756,11 +786,12 @@ impl Workbench {
                 cx,
             )));
         }
+        let side = self.debug_side();
         if let Some(info) = &self.debug.exception_info {
-            body = body.child(exception::section_view(info, exception_closed, cx));
+            body = body.child(exception::section_view(info, exception_closed, side, cx));
         }
         body = body.child(
-            section(0, "VARIABLES", variables_closed, cx)
+            section(0, "VARIABLES", variables_closed, side, cx)
                 .child(spacer())
                 .pr(px(5.))
                 .child(self.header_button(
@@ -773,7 +804,7 @@ impl Workbench {
         if !variables_closed {
             body = body.child(self.value_list(Pane::Variables, cx));
         }
-        let mut header = section(3, "WATCH", watches_closed, cx)
+        let mut header = section(3, "WATCH", watches_closed, side, cx)
             .child(spacer())
             .pr(px(5.));
         for (action, glyph, title) in [
@@ -792,7 +823,7 @@ impl Workbench {
         if !watches_closed {
             body = body.child(self.value_list(Pane::Watch, cx));
         }
-        body = body.child(section(1, "CALL STACK", stack_closed, cx));
+        body = body.child(section(1, "CALL STACK", stack_closed, side, cx));
         let mut body = col()
             .id("debug-body")
             .flex_1()
@@ -934,9 +965,9 @@ impl Workbench {
             LazyLock::new(|| icons::codicon('\u{eb87}').unwrap());
         let colors = theme::palette(cx);
         let (glyph, color) = match (point.enabled && !is_inactive, point.verified) {
-            (false, _) => (&*FUNCTION, colors.dim),
-            (true, Some(false)) => (&*UNVERIFIED, colors.dim),
-            _ => (&*FUNCTION, 0xf14c4c),
+            (false, _) => (&*FUNCTION, Tone::Off.color(cx)),
+            (true, Some(false)) => (&*UNVERIFIED, Tone::Unverified.color(cx)),
+            _ => (&*FUNCTION, Tone::On.color(cx)),
         };
         let summary = point.summary();
         let help = format!("Function: {}\n{summary}", point.function_name)
@@ -1021,9 +1052,9 @@ impl Workbench {
             LazyLock::new(|| icons::codicon('\u{eaa8}').unwrap());
         let colors = theme::palette(cx);
         let (glyph, color) = match (point.enabled && !is_inactive, point.verified) {
-            (false, _) => (&*DATA, colors.dim),
-            (true, Some(false)) => (&*UNVERIFIED, colors.dim),
-            _ => (&*DATA, 0xf14c4c),
+            (false, _) => (&*DATA, Tone::Off.color(cx)),
+            (true, Some(false)) => (&*UNVERIFIED, Tone::Unverified.color(cx)),
+            _ => (&*DATA, Tone::On.color(cx)),
         };
         let summary = point.summary();
         let help = format!(

@@ -60,9 +60,11 @@ impl Render for Preview {
             .px(px(10.))
             .py(px(5.))
             .rounded(px(3.))
-            .shadow_md()
-            .bg(rgb(colors.tab))
-            .text_color(rgb(colors.tab_text))
+            .raised(colors)
+            .bg(theme::line(cx, "editorGroup.dropIntoPromptBackground"))
+            .text_color(theme::line(cx, "editorGroup.dropIntoPromptForeground"))
+            .border_1()
+            .border_color(theme::line(cx, "editorGroup.dropIntoPromptBorder"))
             .text_size(px(12.))
             .child(div().truncate().child(self.label.clone()))
             .child(
@@ -82,11 +84,13 @@ pub(super) fn folder_target(
     folder: PathBuf,
     cx: &Context<Workbench>,
 ) -> Stateful<Div> {
-    let accent = theme::palette(cx).accent;
+    let back = theme::line(cx, "list.dropBackground");
+    let edge = theme::line(cx, "contrastActiveBorder");
+    let mark = move |s: gpui::StyleRefinement| s.bg(back).border_1().border_color(edge);
     let owner = cx.entity_id();
     let target = folder.clone();
-    row.drag_over::<FileDrag>(move |s, _, _, _| s.border_1().border_color(rgb(accent)))
-        .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| s.border_1().border_color(rgb(accent)))
+    row.drag_over::<FileDrag>(move |s, _, _, _| mark(s))
+        .drag_over::<gpui::ExternalPaths>(move |s, _, _, _| mark(s))
         .on_drop(cx.listener(move |app, drag: &FileDrag, window, cx| {
             if drag.owner == owner {
                 app.drop_into(drag.paths(), &folder, window, cx);

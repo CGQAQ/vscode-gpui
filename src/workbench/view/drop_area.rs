@@ -46,15 +46,18 @@ impl Workbench {
         if !cx.has_active_drag() {
             return None;
         }
-        let accent = theme::palette(cx).accent;
+        let back = theme::line(cx, "editorGroup.dropBackground");
+        let edge = theme::line(cx, "contrastActiveBorder");
         let target = self.drop_target.as_ref().filter(|to| to.group == group);
         let mark = target.map(|target| {
             let files = target.side.is_some() || !self.shows_text(group);
             div()
                 .id(("drop-mark", group))
                 .absolute()
-                .bg(rgb(accent))
-                .opacity(0.18)
+                .bg(back)
+                .border_2()
+                .border_dashed()
+                .border_color(edge)
                 .map(|s| match target.side {
                     None => s.inset_0(),
                     Some(Left) => s.top_0().bottom_0().left_0().w(relative(0.5)),

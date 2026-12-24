@@ -221,6 +221,19 @@ impl Workbench {
             .id("panel-bar")
             .named(Role::TabList, "Panel Views")
             .child(self.strip_room());
+        let bright = theme::color(
+            cx,
+            "panelTitle.activeForeground",
+            colors.panel,
+            colors.bright,
+        );
+        let dim = theme::color(
+            cx,
+            "panelTitle.inactiveForeground",
+            colors.panel,
+            colors.dim,
+        );
+        let line = theme::line(cx, "panelTitle.activeBorder");
         let tabs = self.bar_keys(tabs, Side::Panel, cx);
         let ring = theme::tint(cx, "focusBorder", 0x0078d4, 0x005fb8);
         let items = self.parts.tabs.draw(ring, 0., w);
@@ -255,13 +268,14 @@ impl Workbench {
                         .cursor_pointer()
                         .text_size(px(11.))
                         .border_b_1()
-                        .border_color(rgb(colors.accent))
-                        .when(!names, |s| s.child(look.art.draw(16., colors.bright, true)))
+                        .border_color(line)
+                        .text_color(rgb(bright))
+                        .when(!names, |s| s.child(look.art.draw(16., bright, true)))
                         .child(div().min_w_0().truncate().child(title.trim().to_owned()))
                         .child(icon(
                             self.product_icons.get("chevron-down", icons::CHEVRON_DOWN),
                             14.,
-                            colors.text,
+                            colors.icon,
                         ))
                         .tooltip(|w, cx| Tooltip::new("Switch Panel View").build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
@@ -304,20 +318,18 @@ impl Workbench {
                 .gap(px(6.))
                 .text_size(px(11.))
                 .cursor_pointer()
-                .text_color(rgb(if selected { colors.bright } else { colors.dim }))
+                .text_color(rgb(if selected { bright } else { dim }))
+                .hover(|s| s.text_color(rgb(bright)))
                 .border_b_1()
-                .border_color(rgb(if selected {
-                    colors.accent
-                } else {
-                    colors.chrome
-                }))
+                .border_color(gpui::transparent_black())
+                .when(selected, |s| s.border_color(line))
                 .map(|s| {
                     let busy = tab == PanelTab::Own(Bottom::Tasks) && self.tasks.busy();
                     if names {
                         let mark = if busy { " ●" } else { "" };
                         return s.child(name.to_uppercase() + mark);
                     }
-                    let tint = if selected { colors.bright } else { colors.dim };
+                    let tint = if selected { bright } else { dim };
                     s.px(px(4.))
                         .child(art.draw(16., tint, selected))
                         .when(busy, |s| s.child("●"))
@@ -327,7 +339,7 @@ impl Workbench {
                     s.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
                         .tooltip_show_delay(tip_delay::delay())
                 })
-                .when_some(badge, |s, count| s.child(count_badge(count, colors)))
+                .when_some(badge, |s, count| s.child(panel_badge(count, cx)))
                 .on_click(cx.listener(move |app, _, w, cx| app.show_panel_tab(&tab, w, cx)));
             let item = items.known(place.clone(), item, show);
             labels = labels.child(self.bar_item(item, place, Side::Panel, cx));
@@ -380,6 +392,8 @@ impl Workbench {
         col()
             .flex_shrink_0()
             .overflow_hidden()
+            .border_b_1()
+            .border_color(theme::line(cx, "panelTitle.border"))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|app, _, w, cx| app.panel_menu(None, w, cx)),
@@ -390,7 +404,7 @@ impl Workbench {
                         .child(icon(
                             self.product_icons.get("ellipsis", icons::ELLIPSIS),
                             16.,
-                            colors.text,
+                            colors.icon,
                         ))
                         .on_click(cx.listener(|app, _, w, cx| app.panel_menu(None, w, cx))),
                 )
@@ -467,7 +481,7 @@ impl Workbench {
             .flex_shrink_0()
             .relative()
             .bg(rgb(colors.panel))
-            .border_color(rgb(colors.border))
+            .border_color(theme::line(cx, "panel.border"))
             .child(header)
             .child(
                 div()

@@ -67,7 +67,7 @@ impl Workbench {
         let held = self.resizing.is_some() && state.held.as_ref() == Some(&id);
         let lit = held || state.lit && state.over.as_ref() == Some(&id);
         let group = SharedString::from(id.to_string());
-        let accent = rgb(theme::palette(cx).accent);
+        let accent = rgb(theme::palette(cx).sash);
         let (over, pressed) = (id.clone(), id.clone());
         div()
             .id(id)

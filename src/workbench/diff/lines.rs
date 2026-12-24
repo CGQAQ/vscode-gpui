@@ -26,6 +26,7 @@ impl State {
             model.gutter()
         };
         let mut style = Style {
+            inks: Inks::new(cx),
             colors: theme::palette(cx),
             layout,
             x: self.horizontal.get(),

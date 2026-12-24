@@ -164,6 +164,17 @@ impl Workbench {
                     let colors = theme::palette(cx);
                     let focused = pane.focus.is_focused(window);
                     let selected = pane.frame.borrow().selected.min(headers.len() - 1);
+                    let back = theme::color(
+                        cx,
+                        "editorStickyScroll.background",
+                        colors.editor,
+                        colors.editor,
+                    );
+                    let gutter =
+                        theme::color(cx, "editorStickyScrollGutter.background", back, back);
+                    let shadow = theme::line(cx, "editorStickyScroll.shadow");
+                    let hover = theme::line(cx, "editorStickyScrollHover.background");
+                    let edge = theme::line(cx, "editorStickyScroll.border");
                     let mut layer = div()
                         .id(("sticky", target))
                         .named(Role::Group, "Sticky Scroll")
@@ -176,8 +187,23 @@ impl Workbench {
                         .text_size(letters.size)
                         .line_height(height)
                         .text_color(rgb(colors.editor_text))
-                        .bg(rgb(colors.editor))
-                        .shadow_sm();
+                        .bg(rgb(back))
+                        .shadow(vec![gpui::BoxShadow {
+                            color: shadow.into(),
+                            offset: gpui::point(px(0.), px(4.)),
+                            blur_radius: px(2.),
+                            spread_radius: px(-2.),
+                            inset: false,
+                        }])
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .w(offset)
+                                .h_full()
+                                .bg(rgb(gutter)),
+                        );
                     let caret = editor.cursor_position().line as usize + 1;
                     let right = offset - px(GAP) - px(if lines.folding { FOLD_COLUMN } else { 0. });
                     let scroll = if pane.options.horizontal {
@@ -258,7 +284,7 @@ impl Workbench {
                                         .border_1()
                                         .border_color(rgb(colors.link))
                                 })
-                                .hover(move |s| s.hovered(colors))
+                                .hover(move |s| s.bg(hover))
                                 .child(content)
                                 .on_mouse_down(MouseButton::Left, move |event, window, cx| {
                                     window.prevent_default();
@@ -283,7 +309,7 @@ impl Workbench {
                         rows: headers,
                         selected,
                     };
-                    let mut layer = layer.into_any_element();
+                    let mut layer = layer.child(line_below(edge)).into_any_element();
                     layer.prepaint_as_root(
                         area.origin,
                         size(area.size.width, total).map(AvailableSpace::Definite),

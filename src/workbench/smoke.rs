@@ -508,6 +508,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = color_themes_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WINDOW_COLORS_PROBE").is_some() {
+        let launch = window_colors_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_FILE_DIALOGS_PROBE").is_some() {
         let launch = file_dialogs_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2242,6 +2246,8 @@ mod view_keys_probe;
 mod views_welcome_probe;
 #[path = "smoke/whitespace.rs"]
 mod whitespace_probe;
+#[path = "smoke/window_colors.rs"]
+mod window_colors_probe;
 #[path = "smoke/window_options.rs"]
 mod window_options_probe;
 #[path = "smoke/window_parts.rs"]
@@ -2995,6 +3001,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_COLOR_THEMES_PROBE").is_some() {
         color_themes_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WINDOW_COLORS_PROBE").is_some() {
+        window_colors_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_FILE_DIALOGS_PROBE").is_some() {

@@ -181,7 +181,13 @@ pub(super) fn style(hide_caret: bool, lines: &lines::Lines, cx: &App) -> InputEd
     let theme = cx.theme();
     let style = &theme.highlight_theme.style;
     let clear = Hsla::transparent_black();
-    let underline = |color| if lines.underline { color } else { clear };
+    let problem = |kind: &str| {
+        let [text, border] = ["foreground", "border"].map(|part| format!("editor{kind}.{part}"));
+        match lines.underline {
+            true => theme::first_line(cx, &[&text, &border]).into(),
+            false => clear,
+        }
+    };
     let background = style.editor_background.unwrap_or(theme.background);
     InputEditorStyle {
         foreground: theme.foreground,
@@ -203,10 +209,10 @@ pub(super) fn style(hide_caret: bool, lines: &lines::Lines, cx: &App) -> InputEd
             rgba(color(cx)).into()
         },
         diagnostics: DiagnosticColors {
-            error: underline(style.status.error(cx)),
-            warning: underline(style.status.warning(cx)),
-            info: underline(style.status.info(cx)),
-            hint: underline(style.status.hint(cx)),
+            error: problem("Error"),
+            warning: problem("Warning"),
+            info: problem("Info"),
+            hint: problem("Hint"),
         },
         highlight_styles: theme.highlight_theme.clone(),
         editor_invisible: style.editor_invisible,

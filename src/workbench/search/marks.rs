@@ -145,18 +145,8 @@ impl Workbench {
                 ..Default::default()
             }
         };
-        // Without colors of its own, a high contrast theme has borders here.
-        let contrast = cx.global::<theme::Active>().kind.starts_with("hc");
-        let (dark, light) = match contrast {
-            true => (0xf3851899, 0x0f4a8555),
-            false => (0x515c6aff, 0xa8ac94ff),
-        };
-        let strong = theme::ink(cx, "editor.findMatchBackground", dark, light);
-        let (dark, light) = match contrast {
-            true => (0xf3851844, 0x0f4a8522),
-            false => (0xea5c0055, 0xea5c0055),
-        };
-        let weak = theme::ink(cx, "editor.findMatchHighlightBackground", dark, light);
+        let strong = theme::mark(cx, "editor.findMatchBackground", 0x99);
+        let weak = theme::mark(cx, "editor.findMatchHighlightBackground", 0x44);
         let strong = style(strong, "editor.findMatchForeground");
         let weak = style(weak, "editor.findMatchHighlightForeground");
         let key = "editorOverviewRuler.findMatchForeground";
