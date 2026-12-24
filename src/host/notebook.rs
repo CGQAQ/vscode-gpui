@@ -346,6 +346,11 @@ pub enum Action {
     },
     /// Something changed that no cell shows.
     Dirty,
+    /// The notebook has other metadata. The host knows the way back by a
+    /// number.
+    Metadata {
+        step: usize,
+    },
     Saved {
         revision: u64,
         clean: bool,

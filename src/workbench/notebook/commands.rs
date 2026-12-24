@@ -323,7 +323,10 @@ impl Workbench {
             }
             "undo" | "redo" => {
                 let (ix, undo) = (self.active, command == "undo");
-                if !self.replays_linked(ix, undo, w, cx) {
+                if self.shares_steps(ix) {
+                    self.replay_shared(undo, w, cx);
+                    then.reveal = Reveal::No;
+                } else if !self.replays_linked(ix, undo, w, cx) {
                     self.replay_cells(ix, undo, w, cx);
                 }
             }
@@ -968,7 +971,9 @@ impl Workbench {
         {
             return false;
         }
-        let found = (self.book()).is_some_and(|book| book.is_rewritten(editor, undo));
+        let is_cell = |book: &mut Notebook| book.cells.iter().any(|cell| cell.editor == *editor);
+        let found = self.shares_steps(self.active) && self.book().is_some_and(is_cell)
+            || (self.book()).is_some_and(|book| book.is_rewritten(editor, undo));
         if found {
             self.cell_action(if undo { "undo" } else { "redo" }, None, w, cx);
         }

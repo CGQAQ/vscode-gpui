@@ -291,6 +291,12 @@ fn rows() -> Vec<Row> {
             on(),
         ),
         (
+            runs::PER_CELL,
+            "Notebook · Undo Redo Per Cell",
+            "Undo in the text of a cell takes back what was typed there. If this is off, all cells of a notebook have one list of steps, and Undo takes back the last one.",
+            on(),
+        ),
+        (
             cursors::ENABLED,
             "Notebook · Multi Cursor: Enabled",
             "Experimental. Let Add Selection to Next Find Match and Select All Occurrences of Find Match go on in other cells. Typing, deleting and pasting then change all of them.",

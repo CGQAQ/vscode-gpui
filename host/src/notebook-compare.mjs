@@ -79,7 +79,7 @@ async function matchCells(sides, { transientOutputs }) {
     ?? Promise.reject(new Error('Comparing the cells takes too long.'));
 }
 
-export function createComparisons({ api, serializerFor, typesOf, byUri, read, document, show, outputs, applyEdits, clean, send }) {
+export function createComparisons({ api, serializerFor, typesOf, byUri, read, document, show, outputs, applyEdits, changeMetadata, clean, send }) {
   const compared = new Map();
 
   async function side(entry, index) {
@@ -194,14 +194,17 @@ export function createComparisons({ api, serializerFor, typesOf, byUri, read, do
     if (uri?.scheme !== 'file') return;
     const book = byUri(uri) ?? await document(uri.fsPath);
     const { state } = entry;
-    const edit = entry.round === round && state && (part === 'notebook'
-      ? { editType: Edit.DocumentMetadata,
-        metadata: restored(book.metadata, state.sides[0].metadata, book.serializer.options.transientDocumentMetadata) } : replaced(state, book, item, part));
+    const whole = part === 'notebook';
+    const edit = entry.round === round && state && (whole || replaced(state, book, item, part));
     if (!edit) {
       touched(book);
       throw new Error('The notebook changed since it was compared.');
     }
     if (!book.attached) await show(uri, undefined, { background: true });
+    if (whole) {
+      const { transientDocumentMetadata } = book.serializer.options;
+      return changeMetadata(book, restored(book.metadata, state.sides[0].metadata, transientDocumentMetadata));
+    }
     if (!await applyEdits([{ resource: book.uri, cellEdit: edit }])) throw new Error('Could not change the notebook. Try again when no cell runs.');
   }
 

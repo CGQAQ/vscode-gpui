@@ -63,7 +63,7 @@ impl Workbench {
         w.defer(cx, move |w, cx| step(app, id, goals, undo, MOST, w, cx));
     }
 
-    fn end_replay(&mut self, id: &str) {
+    pub(super) fn end_replay(&mut self, id: &str) {
         if let Some(ix) = self.notebook_by_id(id)
             && let Tab::Notebook(book) = &mut self.tabs[ix]
         {

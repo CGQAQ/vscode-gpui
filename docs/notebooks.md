@@ -81,7 +81,7 @@ Extensions can inspect a local notebook with `workspace.openNotebookDocument` wi
 
 The gear above a notebook has a menu for its look: **Line Numbers**, **Breadcrumbs**, and the side of the buttons of a cell. **Customize Notebook Layout** in it lists all settings that change how notebooks look. **Notebook: Customize Notebook Layout** does the same from the command palette.
 
-The command `notebook.setProfile` changes seven of these settings at once. Its argument is a name in `profile`:
+The command `notebook.setProfile` changes eight of these settings at once. Its argument is a name in `profile`:
 
 | Name | Look |
 | --- | --- |
@@ -169,6 +169,8 @@ The other commands are in the command palette under **Notebook**. Among them are
 
 Joining and splitting are one step to undo, from the list or from the text. Undo in the list does not take back typing or a change of the language.
 
+Usually **Undo** in a text takes back what you typed in that cell. Turn off `notebook.undoRedoPerCell` to have one list of steps for the whole notebook. **Undo** then takes back the last change, in the list and in any text, also if it was typing in another cell.
+
 ## Find and replace
 
 Press **Ctrl+F** (⌘F) to search all cells of a notebook. In the text of a cell, the box starts with the selected text or the word at the cursor. **Enter** and **F3** go to the next match, **Shift+Enter** and **Shift+F3** to the one before. **Escape** closes the box. **Up** and **Down** in the box bring back earlier searches.
@@ -249,7 +251,7 @@ A comparison of two versions of a notebook shows their cells side by side, for e
 - Each cell has the sections **Input**, **Metadata** and **Outputs**. The sections that changed are open. Click a heading to open or close one.
 - Cells that did not change are hidden behind a line such as "3 hidden cells". Click its arrow or double-click the line to show them. **Show Unchanged Cells** and **Hide Unchanged Cells** in the toolbar do that for all.
 - **Go To Cell** at the heading of a cell opens the notebook with this cell selected.
-- The button at the heading of a changed section brings back that part from the left side. The notebook is not saved by it. **Undo** in the notebook takes that back, but not for the metadata of the whole notebook.
+- The button at the heading of a changed section brings back that part from the left side. The notebook is not saved by it. **Undo** in the notebook takes that back.
 - **Alt+F3** and **Shift+Alt+F3** go to the next and the previous change. The arrows in the toolbar do the same.
 - **More Actions…** in the toolbar hides changes of metadata or outputs. **Open Text Diff Editor** compares the text of the files, and **Show Cells** goes back.
 
@@ -289,6 +291,7 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.consolidatedOutputButton` | `true` | The **…** button beside an output |
 | `notebook.displayOrder` | `[]` | Which form of an output to show if it has several, such as `["text/plain"]` |
 | `notebook.confirmDeleteRunningCell` | `true` | Ask before a running cell is deleted |
+| `notebook.undoRedoPerCell` | `true` | Each cell has its own steps to undo |
 | `notebook.multiCursor.enabled` | `false` | [Cursors in several cells](#cursors-in-several-cells) |
 | `notebook.cellFailureDiagnostics` | `true` | Mark the place where a cell failed, if its kernel tells it |
 | `notebook.backup.sizeLimit` | `10000` | Interactive windows and REPLs come back after a restart. If their outputs have more than this many kilobytes together, they come back without them. `0` has no limit. |

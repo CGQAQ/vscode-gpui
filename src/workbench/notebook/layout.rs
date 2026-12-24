@@ -37,7 +37,7 @@ fn same_as(id: &str) -> Option<&'static str> {
 }
 
 /// The settings of a layout.
-fn profile(name: &str) -> Option<[(&'static str, Value); 7]> {
+fn profile(name: &str) -> Option<[(&'static str, Value); 8]> {
     let (focus, insert, toolbar, tools, compact, status, run) = match name {
         "default" => ("gutter", "both", true, "right", true, "visible", true),
         "jupyter" => (
@@ -68,6 +68,7 @@ fn profile(name: &str) -> Option<[(&'static str, Value); 7]> {
         ("notebook.compactView", json!(compact)),
         ("notebook.showCellStatusBar", json!(status)),
         ("notebook.consolidatedRunButton", json!(run)),
+        (runs::PER_CELL, json!(name == "jupyter")),
     ])
 }
 

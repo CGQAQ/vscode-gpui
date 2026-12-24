@@ -730,6 +730,8 @@ export const probes = [
     'Verified outputs of notebooks: all selected and copied, empty ones, one in a tab of its own, and the places where cells failed with their fixes.'],
   ['extensions', 'NOTEBOOK_CURSORS', 'smoke/notebook_cursors.rs',
     'Verified cursors in several cells: matches one by one and all at once, typing, deleting, pasting, an input method, the find box, and undo in one step.'],
+  ['extensions', 'NOTEBOOK_UNDO', 'smoke/notebook_undo.rs',
+    'Verified undo in notebooks: steps for each cell, one list for all of them, from a text and from the list of cells, and in formatted text.'],
   ['extensions', 'NOTEBOOK_OUTLINE', 'smoke/notebook_outline.rs',
     'Verified the outline of a notebook, its breadcrumbs, Go to Symbol, headings that stay in view, and commands for sections.'],
   ['extensions', 'NOTEBOOK_SELECTIONS', 'smoke.rs',

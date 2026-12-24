@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.573.0
+
+Turn `notebook.undoRedoPerCell` off to have one list of steps for a whole notebook. **Undo** then takes back the last change, in any cell. It is on by default, so that each cell has its own steps.
+
+**Undo** also takes back the metadata of a whole notebook that you brought back in a comparison.
+
 ## 0.572.0
 
 With `notebook.multiCursor.enabled`, **Ctrl+D** in a notebook goes on in the next cells, and **Ctrl+Shift+L** selects the word in all cells. What you type, delete or paste then changes all of them.

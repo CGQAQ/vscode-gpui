@@ -2,9 +2,10 @@
 //! nothing is left to save.
 use super::*;
 
-/// The cells of the file. Undo gives a deleted cell its old handle again.
+/// The cells of the file, and the changes of its metadata. Undo gives a
+/// deleted cell its old handle again.
 #[derive(Debug, PartialEq)]
-pub(super) struct Kept(Vec<(u64, bool, String, SharedString)>);
+pub(super) struct Kept(Vec<(u64, bool, String, SharedString)>, Vec<usize>);
 
 impl Notebook {
     fn cells_now(&self) -> Kept {
@@ -13,7 +14,7 @@ impl Notebook {
             let (language, text) = (cell.language.clone(), cell.sent.clone());
             (cell.handle, cell.markup, language, text)
         });
-        Kept(cells.collect())
+        Kept(cells.collect(), self.history.metadata.clone())
     }
 
     /// The file has what the cells show.

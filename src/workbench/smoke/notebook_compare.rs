@@ -329,6 +329,11 @@ pub(super) async fn exercise(
     key(cx, "cmd-z");
     draw(cx, "");
     activate(cx, comparison);
+    wait_for!(|app: &Workbench, _: &App| app.compared_sketch()[0].ends_with("notebook true"));
+    activate(cx, book);
+    key(cx, "cmd-z");
+    draw(cx, "");
+    activate(cx, comparison);
     wait_for!(|app: &Workbench, _: &App| app
         .compared_sketch()
         .iter()

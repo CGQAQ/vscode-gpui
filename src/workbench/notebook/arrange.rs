@@ -35,19 +35,50 @@ pub(super) struct Typed {
     pub after: SharedString,
 }
 
-struct Step {
+pub(super) struct Step {
     before: Shape,
     after: Shape,
     texts: Vec<Rewrite>,
     typed: Vec<Typed>,
     /// The change in several files that this is a part of, or 0.
     link: u64,
+    /// The number that the host gave to other metadata of the notebook.
+    metadata: Option<usize>,
+    /// What this step is about if it isn't about the list of cells.
+    pub run: Option<runs::Run>,
+}
+
+impl Step {
+    fn new(before: Shape, after: Shape) -> Self {
+        Self {
+            before,
+            after,
+            texts: vec![],
+            typed: vec![],
+            link: 0,
+            metadata: None,
+            run: None,
+        }
+    }
+
+    pub(super) fn typed(run: runs::Run) -> Self {
+        let shape = Shape {
+            order: vec![],
+            selection: Selection::single(0, 0),
+        };
+        Self {
+            run: Some(run),
+            ..Self::new(shape.clone(), shape)
+        }
+    }
 }
 
 #[derive(Default)]
 pub(super) struct History {
-    done: Vec<Step>,
-    undone: Vec<Step>,
+    pub done: Vec<Step>,
+    pub undone: Vec<Step>,
+    /// The changes of the metadata that are not undone.
+    pub metadata: Vec<usize>,
 }
 
 /// What a new cell takes over.
@@ -114,27 +145,31 @@ impl Notebook {
     /// Remember a change that an extension made.
     pub(super) fn record(&mut self, before: Vec<u64>, selection: Selection) {
         self.history.undone.clear();
-        self.history.done.push(Step {
-            before: Shape {
-                order: before,
-                selection,
-            },
-            after: self.shape(),
-            texts: vec![],
-            typed: vec![],
-            link: 0,
-        });
+        let before = Shape {
+            order: before,
+            selection,
+        };
+        let step = Step::new(before, self.shape());
+        self.history.done.push(step);
     }
 
     /// Make one step of what the user typed in several cells.
     pub(super) fn record_typed(&mut self, typed: Vec<Typed>) {
         self.history.undone.clear();
         self.history.done.push(Step {
-            before: self.shape(),
-            after: self.shape(),
-            texts: vec![],
             typed,
-            link: 0,
+            ..Step::new(self.shape(), self.shape())
+        });
+    }
+
+    /// The notebook got other metadata, which has a number at the host.
+    pub(super) fn record_metadata(&mut self, step: usize) {
+        self.soil(true);
+        self.history.undone.clear();
+        self.history.metadata.push(step);
+        self.history.done.push(Step {
+            metadata: Some(step),
+            ..Step::new(self.shape(), self.shape())
         });
     }
 
@@ -339,11 +374,8 @@ impl Workbench {
         let after = book.shape();
         book.history.undone.clear();
         book.history.done.push(Step {
-            before: before.clone(),
-            after,
             texts: rewrites,
-            typed: vec![],
-            link: 0,
+            ..Step::new(before.clone(), after)
         });
         self.send_arranged(ix, before.order, order, added, texts, cx);
     }
@@ -405,10 +437,23 @@ impl Workbench {
             })
         });
         let (goals, id) = (goals.collect(), book.id.clone());
+        if let Some(number) = step.metadata {
+            book.soil(true);
+            match undo {
+                true => drop(book.history.metadata.pop()),
+                false => book.history.metadata.push(number),
+            }
+        }
+        let metadata = step.metadata;
         if undo {
             book.history.undone.push(step);
         } else {
             book.history.done.push(step);
+        }
+        if let Some(step) = metadata {
+            let event = json!({"type":"notebook", "op":"metadata", "id":id, "step":step,
+                "undo":undo});
+            self.send(event);
         }
         self.send_arranged(ix, old, order, added, texts, cx);
         self.replay_texts(&id, goals, undo, w, cx);

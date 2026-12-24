@@ -31,6 +31,7 @@ mod preview;
 mod renderer;
 mod replays;
 mod repls;
+mod runs;
 pub use repls::handles as is_repl_command;
 mod selection;
 mod spoken;
@@ -130,6 +131,8 @@ pub(super) struct Notebook {
     session: Option<Box<cursors::Session>>,
     /// How many groups of editors undo or redo steps on their own now.
     replaying: usize,
+    /// Whether the last step of all cells was one back.
+    undoing: bool,
     /// Cells that undo can bring back.
     retired: BTreeMap<u64, Cell>,
     last_failed: Option<u64>,
@@ -869,6 +872,7 @@ impl Workbench {
                 find: None,
                 session: None,
                 replaying: 0,
+                undoing: false,
                 retired: BTreeMap::new(),
                 last_failed: None,
                 picked: None,
@@ -1047,6 +1051,7 @@ impl Workbench {
                 return;
             }
             Action::Dirty => book.changed_for_good(),
+            Action::Metadata { step } => book.record_metadata(step),
             Action::Saved { clean, revision } => {
                 if book.saved(revision, clean) {
                     self.remove(ix, window, cx);
@@ -1155,6 +1160,7 @@ mod tests {
             find: None,
             session: None,
             replaying: 0,
+            undoing: false,
             retired: BTreeMap::new(),
             last_failed: None,
             picked: None,

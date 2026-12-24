@@ -104,10 +104,19 @@ test('an open notebook is compared as it is, and its parts come back from the or
   revert(answer, 'metadata', 1);
   await accept();
   assert.equal(answer.items[1].kind, 'unchanged');
-  // No view shows the metadata of the notebook, so none has to agree.
+  // No view shows the metadata of the notebook, but the workbench can take
+  // that back and do it again.
+  const [original, changed] = answer.metadata;
+  assert.notEqual(original, changed);
   revert(answer, 'notebook', 0);
+  assert.deepEqual((await h.next('notebook')).event, { id, op: 'metadata', step: 0 });
   answer = await h.next('notebookCompared');
-  assert.equal(answer.metadata[0], answer.metadata[1]);
+  assert.deepEqual(answer.metadata, [original, original]);
+  for (const undo of [true, false]) {
+    h.send({ type: 'notebook', op: 'metadata', id, step: 0, undo });
+    answer = await h.next('notebookCompared');
+    assert.deepEqual(answer.metadata, [original, undo ? changed : original]);
+  }
 
   // An answer that is not the last one could mean other cells.
   revert(stale, 'input', 1);

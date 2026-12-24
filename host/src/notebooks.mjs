@@ -583,14 +583,28 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   // Undo in the workbench does not bring back outputs, so they are lasting.
-  async function changeModel(book, rawEvents, dirty = true, lasting = false) {
+  async function changeModel(book, rawEvents, dirty = true, lasting = false, metadata) {
     book.dirty ||= dirty;
     interactive.changed(book);
     comparisons.touched(book);
     failures.changed(book);
     book.lasting ||= dirty && lasting;
     await documents.$acceptModelChanged(book.uri,
-      new Envelope({ rawEvents, versionId: ++book.versionId }), book.dirty);
+      new Envelope({ rawEvents, versionId: ++book.versionId }), book.dirty, metadata);
+  }
+
+  function putMetadata(book, metadata) {
+    book.metadata = metadata;
+    return changeModel(book, [{ kind: Change.ChangeDocumentMetadata, metadata }], true, false, metadata);
+  }
+
+  /** Give a notebook other metadata. The workbench takes that back by the
+   * number of the step. */
+  async function changeMetadata(book, metadata) {
+    book.metadataSteps ??= [];
+    const step = book.metadataSteps.push([book.metadata, metadata]) - 1;
+    notify(book, 'metadata', { step });
+    await putMetadata(book, metadata);
   }
 
   async function edit(book, event) {
@@ -808,7 +822,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     }
     menusChanged();
   });
-  const comparisons = createComparisons({ api, serializerFor, typesOf, byUri, read, document, show, outputs, applyEdits, clean, send });
+  const comparisons = createComparisons({ api, serializerFor, typesOf, byUri, read, document, show, outputs, applyEdits, changeMetadata, clean, send });
   const formatting = createNotebookFormatting({ features, configuration, activate, send, texts });
   const symbols = createNotebookSymbols({ symbols: features.symbols, about: formatting.about, notify });
   const indent = createNotebookIndentation({ configuration, request, saveSetting, texts, about: formatting.about });
@@ -940,6 +954,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
         case 'language':
           await cells.language(book, event);
           return syncCells(book);
+        case 'metadata': return putMetadata(book, book.metadataSteps[event.step][event.undo ? 0 : 1]);
         case 'clearOutputs':
           values.clear(book, batch(book, event).map(({ cell }) => cell));
           return cells.clearOutputs(book, event);

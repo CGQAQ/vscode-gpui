@@ -610,7 +610,7 @@ test('notebook settings have the defaults of VS Code', async t => {
     'scrolling.revealNextCellOnExecute': 'fullCell', 'output.textLineLimit': 30, 'output.scrolling': false,
     'output.wordWrap': false, 'output.linkifyFilePaths': true, 'output.minimalErrorRendering': false,
     consolidatedOutputButton: true, displayOrder: [], confirmDeleteRunningCell: true,
-    'multiCursor.enabled': false, cellFailureDiagnostics: true, 'backup.sizeLimit': 10000,
+    undoRedoPerCell: true, 'multiCursor.enabled': false, cellFailureDiagnostics: true, 'backup.sizeLimit': 10000,
     cellToolbarVisibility: 'click', showFoldingControls: 'mouseover', cellFocusIndicator: 'gutter', compactView: true,
     dragAndDropEnabled: true, cellExecutionTimeVerbosity: 'default',
     'diff.enablePreview': true, 'diff.overviewRuler': false,

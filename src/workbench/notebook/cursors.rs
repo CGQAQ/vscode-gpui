@@ -393,6 +393,10 @@ impl Workbench {
         };
         let Some(doc) = book.text() else { return };
         let (editor, new) = (doc.editor.clone(), doc.text.clone());
+        self.note_run(ix, (old, &new), is_replayed);
+        let Some(Tab::Notebook(book)) = self.tabs.get_mut(ix) else {
+            return;
+        };
         let anchor = book.held_by(&editor);
         if !anchor.is_some_and(|(handle, session)| session.is_anchor(handle)) {
             return;
