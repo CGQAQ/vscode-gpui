@@ -52,7 +52,9 @@ pub(in crate::workbench) fn keys(
         OperatingSystem::Windows => &[("suggestWidgetCopy", "ctrl-insert")],
         _ => &[],
     };
-    both.into_iter().chain(own.iter().copied())
+    both.into_iter()
+        .chain(own.iter().copied())
+        .chain(fields::KEYS)
 }
 
 /// More keys that ask for suggestions in the editor.
@@ -88,7 +90,7 @@ pub(in crate::workbench) fn list_only(id: &str) -> bool {
             | "insertNextSuggestion"
             | "insertPrevSuggestion"
             | "insertSnippet"
-    )
+    ) || fields::handles(id)
 }
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
@@ -114,7 +116,7 @@ pub(in crate::workbench) struct Context {
     ends_word: bool,
     others: bool,
     prefix: bool,
-    snippet: bool,
+    snippet: fields::Fields,
 }
 
 impl Context {
@@ -135,6 +137,9 @@ impl Context {
             "atEndOfWord" => self.tab && self.ends_word,
             "hasOtherSuggestions" => self.others,
             "hasSnippetCompletions" => self.prefix,
+            "hasNextTabstop" => self.snippet.next,
+            "hasPrevTabstop" => self.snippet.previous,
+            "inSnippetChoice" => self.snippet.choice,
             _ => return None,
         };
         Some(if yes { "true" } else { "false" })
@@ -142,7 +147,7 @@ impl Context {
 
     /// Whether a command does something now.
     fn allows(&self, id: &str) -> bool {
-        let tab = self.tab && !self.visible && !self.snippet;
+        let tab = self.tab && !self.visible && !self.snippet.on;
         match id {
             "acceptSelectedSuggestion"
             | "acceptSelectedSuggestionOnEnter"
@@ -159,7 +164,7 @@ impl Context {
             "suggestWidgetCopy" => self.details_focused,
             "insertBestCompletion" => tab && self.ends_word && !self.others,
             "insertNextSuggestion" | "insertPrevSuggestion" => tab && self.others,
-            "insertSnippet" => self.prefix && !self.snippet && !self.visible,
+            "insertSnippet" => self.prefix && !self.snippet.on && !self.visible,
             _ => false,
         }
     }
@@ -224,7 +229,7 @@ impl Workbench {
             ends_word: place.ends_word(),
             others: self.has_others(),
             prefix: !self.tab_focus.on && self.has_prefix(doc, cx),
-            snippet: doc.snippet.is_some(),
+            snippet: fields::Fields::of(doc.snippet.as_ref()),
         }
     }
 
@@ -276,6 +281,10 @@ impl Workbench {
         }
         if id == "editor.action.resetSuggestSize" {
             self.store_suggestions(|stored| stored.size = None, cx);
+            return true;
+        }
+        if fields::handles(id) {
+            self.snippet_command(id, window, cx);
             return true;
         }
         if !list_only(id) {
@@ -540,7 +549,11 @@ mod tests {
         assert_eq!(
             command(
                 &Context {
-                    snippet: true,
+                    snippet: fields::Fields {
+                        on: true,
+                        next: true,
+                        ..Default::default()
+                    },
                     ..end.clone()
                 },
                 "tab"

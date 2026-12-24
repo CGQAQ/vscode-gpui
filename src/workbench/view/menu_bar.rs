@@ -610,7 +610,7 @@ impl Workbench {
             }
             sticky::TOGGLE => self.settings.get("editor.stickyScroll.enabled", "") != false,
             control_letters::TOGGLE => self.settings.get(control_letters::KEY, "") != false,
-            frame::FULL_SCREEN => w.is_fullscreen(),
+            frame::FULL_SCREEN => frame::screen::full(w),
             frame::MENU_BAR => matches!(self.menu_bar.mode, Mode::Classic | Mode::Visible),
             frame::bar::TOGGLE => self.frame.top > 0.,
             id if arrangement::handles(id) => self.layout_checked(id),
@@ -658,7 +658,7 @@ impl Workbench {
             | detached::COPY_GROUP => tab.is_some(),
             detached::RESTORE => !self.window_command_hidden(id),
             id if halves::handles(id) => self.offers_halves(id),
-            frame::bar::TOGGLE => self.frame.native || w.is_fullscreen(),
+            frame::bar::TOGGLE => self.frame.native || frame::screen::full(w),
             "reopenClosed" => self.can_reopen(),
             "debug.stop"
             | "debug.pause"
@@ -678,7 +678,7 @@ impl Workbench {
         if !self.menu_bar.compact() {
             self.menu_bar.arrange(fitting(&self.menu_bar.menus, width));
         }
-        if self.menu_bar.compact() || !self.menu_bar.is_in_title(w.is_fullscreen(), false) {
+        if self.menu_bar.compact() || !self.menu_bar.is_in_title(frame::screen::full(w), false) {
             return None;
         }
         let menus = self.menu_bar.shown.clone();
@@ -979,7 +979,7 @@ impl Workbench {
             || (cfg!(target_os = "linux")
                 && matches!(w.window_decorations(), gpui::Decorations::Client { .. }));
         let controls = self.frame.controls;
-        if !drawn || w.is_fullscreen() || self.frame.native || controls == Controls::Hidden {
+        if !drawn || frame::screen::full(w) || self.frame.native || controls == Controls::Hidden {
             return None;
         }
         let colors = theme::palette(cx);

@@ -426,6 +426,28 @@ test('settings for finding in an editor have the defaults of VS Code', async t =
   await h.stop();
 });
 
+test('single settings of several parts have the defaults of VS Code', async t => {
+  const mac = process.platform === 'darwin';
+  const expected = {
+    'editor.inertialScroll': false, 'comments.thread.experimental.style': 'inline',
+    'workbench.commandPalette.experimental.suggestCommands': false, 'search.experimental.useIgnoreFilesInFindFiles': false,
+    ...(mac ? { 'window.nativeFullScreen': true, 'window.clickThroughInactive': true, 'search.globalFindClipboard': false } : {}),
+  };
+  const p = project(t);
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(Object.keys(expected)));
+  const h = await run(t, p, async context => {
+    const config = v.workspace.getConfiguration();
+    const names = require(context.asAbsolutePath('names.json'));
+    const defaults = Object.fromEntries(names.map(name => [name, config.inspect(name).defaultValue]));
+    const all = await v.commands.getCommands();
+    const commands = ['editor.action.startDebugTextMate', 'jumpToPrevSnippetPlaceholder', 'quickInput.toggleHover',
+      'workbench.action.files.newMarkdownDocumentFromNewTabButton', 'workbench.output.action.switchBetweenOutputs'];
+    await v.window.showInformationMessage(JSON.stringify({ defaults, missing: commands.filter(id => !all.includes(id)) }));
+  });
+  assert.deepEqual(await h.message(), { defaults: expected, missing: [] });
+  await h.stop();
+});
+
 test('local history has the settings and commands of VS Code', async t => {
   const expected = { enabled: true, maxFileSize: 256, maxFileEntries: 50, exclude: {}, mergeWindow: 10 };
   const p = project(t);

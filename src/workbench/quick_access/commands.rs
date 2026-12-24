@@ -11,14 +11,35 @@ struct Entry<'a> {
     keys: String,
 }
 
+/// Whether the ones that many people need have a group of their own.
+const SUGGESTS: &str = "workbench.commandPalette.experimental.suggestCommands";
+
 const RECENT: &str = "recently used";
+const COMMON: &str = "commonly used";
 const SIMILAR: &str = "similar commands";
 const OTHER: &str = "other commands";
+
+/// What almost everybody needs, by the names in VS Code.
+const SUGGESTED: [&str; 12] = [
+    "workbench.action.files.openFile",
+    "workbench.action.files.openFolder",
+    "workbench.action.quickOpen",
+    "workbench.action.gotoLine",
+    "editor.action.commentLine",
+    "editor.action.formatDocument",
+    "editor.action.rename",
+    "workbench.view.extensions",
+    "workbench.action.terminal.new",
+    "workbench.action.selectTheme",
+    "workbench.action.openSettings",
+    "workbench.action.openGlobalKeybindings",
+];
 
 /// Which group a command belongs to, and its place there.
 #[derive(Debug, PartialEq, PartialOrd)]
 enum Rank {
     Used(usize),
+    Common(String),
     Name(bool, String),
     Similar(f64),
 }
@@ -27,6 +48,7 @@ impl Rank {
     fn group(&self) -> &'static str {
         match self {
             Self::Used(_) => RECENT,
+            Self::Common(_) => COMMON,
             Self::Name(..) => OTHER,
             Self::Similar(_) => SIMILAR,
         }
@@ -40,6 +62,7 @@ fn arrange(
     entries: &[(&str, &str)],
     english: &[&str],
     used: &[String],
+    common: &[&str],
 ) -> Vec<(usize, Rank, Marks)> {
     let typed = typed.trim();
     let exact = |id: &str| id == typed || menus::user::alias(typed) == Some(id);
@@ -59,6 +82,7 @@ fn arrange(
         };
         let rank = match used.iter().position(|old| old == id) {
             Some(place) => Rank::Used(place),
+            None if common.contains(id) => Rank::Common(title.to_lowercase()),
             None => Rank::Name(plain.starts_with("Developer: "), title.to_lowercase()),
         };
         found.push((ix, rank, marks));
@@ -123,7 +147,14 @@ impl Workbench {
                 (entries.iter()).map(|e| COMMANDS.get(e.index).map_or(e.title, |own| own.1)),
             );
         }
-        let found = arrange(typed, &names, &english, &self.quick.stored.commands);
+        let common = match self.settings.get(SUGGESTS, "") == true {
+            true => SUGGESTED
+                .map(|id| menus::user::alias(id).unwrap_or(id))
+                .to_vec(),
+            false => vec![],
+        };
+        let used = &self.quick.stored.commands;
+        let found = arrange(typed, &names, &english, used, &common);
         let mut titles = std::collections::HashMap::<_, usize>::new();
         for (ix, _, _) in &found {
             *titles.entry(entries[*ix].title).or_default() += 1;
@@ -185,7 +216,7 @@ impl Workbench {
             || (gallery::releases::handles(id)
                 && !(self.current_extension())
                     .is_some_and(|extension| self.release_available(id, &extension)))
-            || id == new_file::CREATE
+            || matches!(id, new_file::CREATE | new_file::MARKDOWN)
             || accounts::handles(id)
             || !updates::offers(id, cx)
             || (id == sites::TOOLS && !cfg!(windows))
@@ -446,7 +477,7 @@ mod tests {
 
     fn found(typed: &str, used: &[&str]) -> Vec<(&'static str, &'static str)> {
         let used: Vec<_> = used.iter().map(|id| (*id).to_owned()).collect();
-        (arrange(typed, &ENTRIES, &[], &used).into_iter())
+        (arrange(typed, &ENTRIES, &[], &used, &[]).into_iter())
             .map(|(ix, rank, _)| (ENTRIES[ix].0, rank.group()))
             .collect()
     }
@@ -465,11 +496,29 @@ mod tests {
     }
 
     #[test]
+    fn common_commands_come_before_the_others() {
+        let used = ["d".to_owned(), "saveAll".to_owned()];
+        let common = ["quick", "saveAll", "c", "gone"];
+        let found = arrange("", &ENTRIES, &[], &used, &common).into_iter();
+        let ids: Vec<_> = found
+            .map(|(ix, rank, _)| (ENTRIES[ix].0, rank.group()))
+            .collect();
+        assert_eq!(ids[..2], [("d", RECENT), ("saveAll", RECENT)]);
+        assert_eq!(ids[2..4], [("quick", COMMON), ("c", COMMON)]);
+        assert!(ids[4..].iter().all(|(_, group)| *group == OTHER));
+        // Each of them is a command of the app.
+        for id in SUGGESTED {
+            let own = menus::user::alias(id).unwrap_or(id);
+            assert!(COMMANDS.iter().any(|(known, ..)| *known == own), "{id}");
+        }
+    }
+
+    #[test]
     fn english_names_find_commands_in_other_languages() {
         let entries = [("save", "Datei: Speichern"), ("b", "Entwickler: Laden")];
         let english = ["File: Save", "Developer: Load"];
         let found = |typed| {
-            let found = arrange(typed, &entries, &english, &[]).into_iter();
+            let found = arrange(typed, &entries, &english, &[], &[]).into_iter();
             found.map(|(ix, ..)| entries[ix].0).collect::<Vec<_>>()
         };
         assert_eq!(found("speich"), ["save"]);

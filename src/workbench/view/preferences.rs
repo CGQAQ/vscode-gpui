@@ -799,6 +799,12 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "search.experimental.useIgnoreFilesInFindFiles",
+        title: "Search · Experimental · Use Ignore Files in Find Files",
+        help: "Leave out files that your ignore files name when an extension looks for files by their name. Without this, extensions find them too.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "search.useParentIgnoreFiles",
         title: "Search · Use Parent Ignore Files",
         help: "Use ignore files in parent directories when Use Ignore Files is enabled.",
@@ -1000,6 +1006,12 @@ const SETTINGS: &[Setting] = &[
         key: "workbench.commandPalette.preserveInput",
         title: "Workbench · Command Palette Preserve Input",
         help: "Start the Command Palette with the text that you used last.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "workbench.commandPalette.experimental.suggestCommands",
+        title: "Workbench · Command Palette · Experimental · Suggest Commands",
+        help: "List commands that many people need after the ones that you ran last.",
         values: &["false", "true"],
     },
     Setting {
@@ -1241,6 +1253,20 @@ const SETTINGS: &[Setting] = &[
         title: "Window · Restore Windows",
         help: "Open these windows again at the next start: all of them, only those with a folder, only the last one, or none. Preserve does so even when the start names a file or folder. User settings only.",
         values: &["all", "folders", "one", "none", "preserve"],
+    },
+    #[cfg(target_os = "macos")]
+    Setting {
+        key: "window.nativeFullScreen",
+        title: "Window · Native Full Screen",
+        help: "Give a window in full screen a space of its own. Turn this off to fill the screen in the space where the window is.",
+        values: &["true", "false"],
+    },
+    #[cfg(target_os = "macos")]
+    Setting {
+        key: "window.clickThroughInactive",
+        title: "Window · Click Through Inactive",
+        help: "Let a click in a window behind others also press what is under the pointer. Turn this off to only bring the window to the front.",
+        values: &["true", "false"],
     },
     Setting {
         key: "window.restoreFullscreen",
@@ -1708,6 +1734,12 @@ const SETTINGS: &[Setting] = &[
         title: "Comments · Max Height",
         help: "Scroll long discussions in the editor. When off, all of their comments are visible.",
         values: &["true", "false"],
+    },
+    Setting {
+        key: "comments.thread.experimental.style",
+        title: "Comments · Thread: Style",
+        help: "Where discussions are in the editor: between the lines, or floating in windows over the text that you can move and resize.",
+        values: &["inline", "floating"],
     },
     Setting {
         key: "comments.thread.confirmOnCollapse",
@@ -2278,6 +2310,12 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "editor.inertialScroll",
+        title: "Editor · Inertial Scroll",
+        help: "Let the text go on for a moment after your fingers leave a trackpad. This helps on Linux. Other systems do it by themselves.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "editor.scrollPredominantAxis",
         title: "Editor · Scroll Predominant Axis",
         help: "Scroll in one direction only when a trackpad moves in two.",
@@ -2687,6 +2725,12 @@ const SETTINGS: &[Setting] = &[
         title: "Terminal · Enable Kitty Keyboard Protocol",
         help: "Tell programs that ask for it more about each key, so that Shift+Enter and Enter can do different things.",
         values: &["true", "false"],
+    },
+    Setting {
+        key: "terminal.integrated.enableWin32InputMode",
+        title: "Terminal · Enable Win32 Input Mode",
+        help: "Tell the console of Windows about every key as it is, so that programs there can use Shift+Enter, Ctrl+Shift with a letter and other keys that are the same without this.",
+        values: &["false", "true"],
     },
     Setting {
         key: "terminal.integrated.rescaleOverlappingGlyphs",
@@ -3636,6 +3680,13 @@ const SETTINGS: &[Setting] = &[
         title: "Editor · Find · Add Extra Space on Top",
         help: "Leave room above the first line while the find box is open, so that it can move out from under it.",
         values: &["true", "false"],
+    },
+    #[cfg(target_os = "macos")]
+    Setting {
+        key: "editor.find.globalFindClipboard",
+        title: "Editor · Find · Global Find Clipboard",
+        help: "Share the text in the find box with other apps through the find clipboard.",
+        values: &["false", "true"],
     },
     Setting {
         key: "editor.find.history",

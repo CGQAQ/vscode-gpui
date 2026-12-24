@@ -98,5 +98,6 @@ The fields are `query`, `filesToInclude`, `filesToExclude`, `contextLines`, `isR
 | `search.seedOnFocus` | Use the selected text whenever the view opens |
 | `search.ripgrep.maxThreads` | Limit the threads that read files. Zero chooses a number |
 | `search.globalFindClipboard` | Share the text with other apps on macOS |
+| `search.experimental.useIgnoreFilesInFindFiles` | Set to `true` to keep files that `.gitignore` names from extensions that look for files by name |
 
 Searching with Copilot is not part of this editor.

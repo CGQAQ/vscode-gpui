@@ -89,7 +89,7 @@ impl Workbench {
 
     pub(super) fn customize_layout(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let menu = Menu {
-            full_screen: w.is_fullscreen(),
+            full_screen: frame::screen::full(w),
         };
         self.pick(Picker::Layout(menu), w, cx);
     }
@@ -97,7 +97,7 @@ impl Workbench {
     /// Call this while drawing.
     pub(in crate::workbench) fn sync_customize(&mut self, w: &Window) {
         if let Some(Picker::Layout(menu)) = &mut self.picker {
-            menu.full_screen = w.is_fullscreen();
+            menu.full_screen = frame::screen::full(w);
         }
     }
 

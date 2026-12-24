@@ -39,6 +39,7 @@ mod signs;
 mod sticky;
 pub mod suggest;
 mod targets;
+mod win32;
 pub use actions::{Shell, sequence};
 pub use ending::End;
 pub use extension::TerminalEvent;
@@ -97,6 +98,8 @@ struct Replies {
     marks: marks::Marks,
     anchors: links::Anchors,
     kitty: kitty::Kitty,
+    /// The console of Windows wants to know all about keys.
+    console: bool,
     facts: questions::Facts,
 }
 
@@ -129,6 +132,10 @@ impl vt100::Callbacks for Replies {
         params: &[&[u16]],
         suffix: char,
     ) {
+        if let Some(wanted) = win32::asked(prefix, params, suffix) {
+            self.console = wanted;
+            return;
+        }
         let answer = match suffix {
             'u' => self.kitty.read(prefix, params, screen.alternate_screen()),
             _ => questions::answer(screen, self.facts, prefix, params, suffix),
@@ -471,6 +478,10 @@ pub struct Terminal {
     run: Option<ending::Run>,
     /// Keys that a program wants to hear about when they come up.
     held: Vec<String>,
+    /// The keys that are held with others, as the console knows them.
+    modifiers: gpui::Modifiers,
+    /// What the console gets for the text that is typed next.
+    raw: Option<String>,
     /// What it showed before the shell began.
     past: Option<Past>,
     focus: FocusHandle,
@@ -615,6 +626,8 @@ impl Terminal {
                 program: Default::default(),
                 run: None,
                 held: vec![],
+                modifiers: Default::default(),
+                raw: None,
                 past: None,
                 focus,
                 suggest: Default::default(),
@@ -789,6 +802,12 @@ impl Terminal {
         };
         self.held.remove(ix);
         let (mode, wishes) = self.key_mode();
+        if self.tells_console(wishes) {
+            if let Some(text) = win32::encode(stroke, false) {
+                self.tell(text, cx);
+            }
+            return;
+        }
         if let Some(text) = kitty::encode(stroke, mode, wishes, kitty::Event::Release) {
             self.tell(text, cx);
         }
@@ -809,6 +828,21 @@ impl Terminal {
         (mode, buffer.key_wishes())
     }
 
+    /// Whether keys go to the console of Windows as they are.
+    fn tells_console(&self, wishes: u8) -> bool {
+        wishes == 0 && self.options.win32 && self.buffer().console()
+    }
+
+    fn modifiers_changed(&mut self, now: gpui::Modifiers, cx: &mut Context<Self>) {
+        let before = std::mem::replace(&mut self.modifiers, now);
+        if self.tells_console(self.key_mode().1) {
+            let text = win32::changed(before, now);
+            if !text.is_empty() {
+                self.tell(text, cx);
+            }
+        }
+    }
+
     fn press_key(
         &mut self,
         stroke: &gpui::Keystroke,
@@ -816,15 +850,23 @@ impl Terminal {
         cx: &mut Context<Self>,
     ) -> bool {
         let (mode, wishes) = self.key_mode();
-        let Some(text) = kitty::encode(stroke, mode, wishes, kind) else {
-            return false;
-        };
-        if wishes == 0 {
+        let plain = kitty::encode(stroke, mode, wishes, kind);
+        let raw = (self.tells_console(wishes))
+            .then(|| win32::encode(stroke, true))
+            .flatten();
+        if wishes == 0 && raw.is_none() {
             self.held.clear();
         } else if !self.held.contains(&stroke.key) {
             self.held.push(stroke.key.clone());
         }
-        self.typed_input(text, cx);
+        match (plain, raw) {
+            (Some(text), raw) => {
+                self.raw = raw;
+                self.typed_input(text, cx);
+            }
+            (None, Some(raw)) => self.tell(raw, cx),
+            (None, None) => return false,
+        }
         true
     }
 
@@ -884,6 +926,7 @@ impl Terminal {
         if let Some(run) = &mut self.run {
             run.typed(&text);
         }
+        let text = self.raw.take().unwrap_or(text);
         if self.session.master.is_some() {
             if self.restart_dir.is_none() && !self.session.task {
                 // Invalidate extension fixes without forwarding typed secrets.
@@ -1001,6 +1044,7 @@ impl Render for Terminal {
             }))
             .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
                 this.arm_links(e.modifiers, cx);
+                this.modifiers_changed(e.modifiers, cx);
             }))
             .on_mouse_up(
                 MouseButton::Left,

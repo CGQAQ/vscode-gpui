@@ -101,6 +101,7 @@ test('live picks preserve original buttons and reject stale handles after replac
   assert.equal(first.items[1].buttons[0].tooltip, 'Remove');
   assert.equal(first.items[1].buttons[0].look.glyph.id, 'trash');
   assert.equal(first.items[2].alwaysShow, true);
+  assert.deepEqual(first.items.map(item => [item.tooltip, item.asks]), [['The first letter', undefined], [undefined, undefined], [undefined, true]]);
   event(h, first, 'button', { handle: -1 });
   assert.equal(await h.message(), 'back');
   event(h, first, 'button', { item: 2, handle: 0 });

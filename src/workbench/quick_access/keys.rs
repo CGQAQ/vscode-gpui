@@ -29,9 +29,13 @@ pub(in crate::workbench) fn keys(
         ("quickInput.acceptInBackground", "right"),
         ("quickInput.hide", "escape"),
         ("quickInput.toggleCheckbox", "space"),
+        (HOVER, "ctrl-space"),
     ]
     .into_iter()
 }
+
+/// Tells more about the chosen row, or stops to.
+pub(in crate::workbench) const HOVER: &str = "quickInput.toggleHover";
 
 const PREVIEW_NAME: &str = "acceptRenameInputWithPreview";
 
@@ -70,6 +74,7 @@ fn command(key: &Keystroke, mac: bool) -> Option<&'static str> {
         "end" if held.control => "quickInput.last",
         "enter" => "quickInput.accept",
         "right" => "quickInput.acceptInBackground",
+        "space" if held.control && !held.alt && !held.platform => HOVER,
         _ => return None,
     })
 }
@@ -264,6 +269,10 @@ impl Workbench {
                 }
             }
             "quickInput.hide" => self.leave_quick(w, cx),
+            HOVER => {
+                self.quick.card = !self.quick.card && !self.choices.is_empty();
+                cx.notify();
+            }
             "quickInput.toggleCheckbox" => {
                 self.toggle_choice(self.selected, w, cx);
             }
@@ -304,6 +313,8 @@ mod tests {
                 "quickInput.pageNext",
             ),
             (OperatingSystem::Windows, "ctrl-home", "quickInput.first"),
+            (OperatingSystem::Windows, "ctrl-space", HOVER),
+            (OperatingSystem::Mac, "ctrl-space", HOVER),
             (OperatingSystem::Windows, "shift-enter", "quickInput.accept"),
             (
                 OperatingSystem::Windows,
@@ -318,7 +329,7 @@ mod tests {
                 "{keys}"
             );
         }
-        for keys in ["home", "shift-down", "shift-right", "a"] {
+        for keys in ["home", "shift-down", "shift-right", "a", "space"] {
             assert_eq!(command(&Keystroke::parse(keys).unwrap(), false), None);
         }
     }

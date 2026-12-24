@@ -49,6 +49,7 @@ impl Buffer {
             marks: Marks::default(),
             anchors: Default::default(),
             kitty: Default::default(),
+            console: false,
             facts: Default::default(),
         };
         Self {
@@ -132,6 +133,11 @@ impl Buffer {
         self.callbacks().kitty.flags(other)
     }
 
+    /// Whether the console of Windows asked for all keys.
+    pub fn console(&self) -> bool {
+        self.callbacks().console
+    }
+
     /// Whether the bell rang since the last call.
     pub fn rang(&mut self) -> bool {
         std::mem::take(&mut self.parser.callbacks_mut().rang)
@@ -211,6 +217,7 @@ impl Buffer {
                 self.parser.callbacks_mut().anchors.clear();
                 self.parser.callbacks_mut().cursor = None;
                 self.parser.callbacks_mut().kitty.reset();
+                self.parser.callbacks_mut().console = false;
                 self.pictures.clear();
                 self.clear_selection();
                 view = 0;

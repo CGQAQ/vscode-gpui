@@ -34,6 +34,12 @@ The list has all comments even if editors hide them. Opening one from there show
 
 **Alt+F9** and **Shift+Alt+F9** go to the next and the previous discussion of a file. In a file with [test coverage](testing.md#see-what-the-tests-ran) they go to lines that no test ran.
 
+## Discussions in windows
+
+Set `comments.thread.experimental.style` to `floating`, and open discussions no longer push the lines apart. Each has a small window beside its line, with a line that leads to the code. Drag its title to move it, and its edges to resize it. The next windows get the same width. Two clicks on the title put it back.
+
+The windows scroll along with the text. In a narrow editor, discussions stay between the lines.
+
 ## Text that you did not send
 
 Collapsing a discussion with an unsent reply, or with a comment that you are changing, asks first. **Discard** drops the text. **Cancel** leaves the discussion open. After **Discard and Don’t Ask Again** nothing asks, and the text is there again when you expand the discussion. A new discussion that you never sent goes away when you collapse it.
@@ -46,6 +52,7 @@ Collapsing a discussion with an unsent reply, or with a comment that you are cha
 | `comments.openView` | When the list opens by itself: with the first file that has comments (`firstFile`, the default), with the first one that has unresolved comments (`firstFileUnresolved`), with every such file (`file`) or `never` |
 | `comments.openPanel` | An older setting that counts if `comments.openView` is not set: `openOnSessionStartWithComments`, which is the default, `openOnSessionStart` or `neverOpen` |
 | `comments.maxHeight` | Scroll long discussions. When off, a discussion is as high as its comments. On by default |
+| `comments.thread.experimental.style` | Where discussions are: between the lines (`inline`, the default), or in windows over the text (`floating`) |
 | `comments.collapseOnResolve` | Collapse a discussion when it is resolved. On by default |
 | `comments.thread.confirmOnCollapse` | Ask before unsent text is lost with `whenHasUnsubmittedComments`, which is the default, or `never` |
 | `comments.useRelativeTime` | Show “2 days ago” instead of the date. On by default |

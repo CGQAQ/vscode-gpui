@@ -87,47 +87,6 @@ impl Workbench {
         });
     }
 
-    pub(in crate::workbench) fn snippet_key(
-        &mut self,
-        key: &gpui::Keystroke,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let mods = key.modifiers;
-        if !matches!(key.key.as_str(), "tab" | "escape")
-            || mods.control
-            || mods.alt
-            || mods.platform
-            || mods.function
-            || self.picker.is_some()
-        {
-            return false;
-        }
-        let Some(doc) = (self.tabs.get_mut(self.active)).and_then(Tab::open_text_mut) else {
-            return false;
-        };
-        let Some(snippet) = &mut doc.snippet else {
-            return false;
-        };
-        let state = doc.editor.read(cx);
-        if !doc.editor.focus_handle(cx).is_focused(window) || state.is_composing() {
-            return false;
-        }
-        if !snippet.contains(&state.selections()) {
-            doc.snippet = None;
-            return false;
-        }
-        if key.key == "escape" {
-            let range = state.selected_range();
-            doc.snippet = None;
-            doc.editor
-                .update(cx, |state, cx| state.set_selected_range(range, cx));
-        } else {
-            self.advance_snippet(mods.shift, window, cx);
-        }
-        true
-    }
-
     pub(super) fn advance_snippet(
         &mut self,
         backwards: bool,
@@ -236,14 +195,17 @@ impl Workbench {
             return;
         }
         let selections = snippet.selections();
-        let show_choices = snippet.choices().is_some();
+        let goes_on = snippet.finishes && !snippet.is_final();
+        let show_choices = !goes_on && snippet.choices().is_some();
         if snippet.is_final() {
             doc.snippet = None;
         }
         let editor = doc.editor.clone();
         editor.update(cx, |state, cx| state.set_selections(selections, cx));
         self.cancel_completion(cx);
-        if show_choices {
+        if goes_on {
+            self.advance_snippet(false, window, cx);
+        } else if show_choices {
             // The selection observer dismisses the previous list.
             cx.defer_here(window, move |app, window, cx| {
                 if app.text_editor_index(&editor) == Some(app.active) {

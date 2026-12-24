@@ -30,6 +30,13 @@ fn thread_words(t: &Thread) -> String {
     roles::words([title, &*count, resolved, outdated])
 }
 
+/// How high all comments of a discussion are, once they were drawn.
+pub(super) fn notes_height(scroll: &gpui::ScrollHandle, count: usize) -> Option<f32> {
+    let first = scroll.bounds_for_item(0)?;
+    let last = scroll.bounds_for_item(count.saturating_sub(1))?;
+    Some(f32::from(last.bottom() - first.top()))
+}
+
 impl Target {
     fn thread(t: &Thread) -> Self {
         Self {
@@ -170,7 +177,13 @@ impl Workbench {
         )
     }
 
-    fn comment_widget(&self, t: &Thread, cx: &mut Context<Self>) -> AnyElement {
+    /// The title of a window over the text also moves it.
+    pub(super) fn comment_widget(
+        &self,
+        t: &Thread,
+        floats: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let colors = theme::palette(cx);
         let target = Target::thread(t);
         let active = self.comments.focused == Some(t.key());
@@ -179,6 +192,9 @@ impl Workbench {
             .flex_shrink_0()
             .h(px(30.))
             .gap(px(4.))
+            .when(floats, |s| {
+                s.relative().child(self.comment_edge(t.key(), [0, 0], cx))
+            })
             .child(
                 div()
                     .flex_1()
@@ -299,6 +315,9 @@ impl Workbench {
         editor: &Entity<EditorState>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if self.comments_float(editor, cx) {
+            return self.comment_windows(editor, cx);
+        }
         let rows = self.review_rows(editor, cx);
         if rows.is_empty() {
             return None;
@@ -324,7 +343,7 @@ impl Workbench {
         };
         let widgets: Vec<_> = rows
             .into_iter()
-            .map(|(line, rows, t)| (line, rows, measured(t), self.comment_widget(t, cx)))
+            .map(|(line, rows, t)| (line, rows, measured(t), self.comment_widget(t, false, cx)))
             .collect();
         let owner = cx.weak_entity();
         Some(
@@ -372,11 +391,7 @@ impl Workbench {
                         );
                         layers.push(layer);
                         let (key, count, scroll) = measured;
-                        if let Some(first) = scroll.bounds_for_item(0)
-                            && let Some(last) = scroll.bounds_for_item(count.saturating_sub(1))
-                        {
-                            heights.push((key, f32::from(last.bottom() - first.top())));
-                        }
+                        heights.extend(notes_height(&scroll, count).map(|height| (key, height)));
                     }
                     if !heights.is_empty() {
                         // The window is being drawn, so the editor makes room after it.

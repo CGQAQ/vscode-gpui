@@ -157,7 +157,7 @@ impl Workbench {
             let on = self.settings.get(key, "") != false;
             return self.write_preference(false, key, json!(!on), cx);
         }
-        match next(id, self.frame.visibility, w.is_fullscreen()) {
+        match next(id, self.frame.visibility, screen::full(w)) {
             Some(value) => self.write_preference(false, VISIBILITY, json!(value), cx),
             None => Ok(()),
         }
@@ -174,7 +174,7 @@ impl Workbench {
         let bar = Bar {
             visibility: self.frame.visibility,
             native: self.frame.native,
-            full_screen: w.is_fullscreen(),
+            full_screen: screen::full(w),
             filled: self.frame.command_center
                 || self.frame.layout
                 || matches!(place, ActivityBar::Top | ActivityBar::Bottom)
@@ -182,7 +182,7 @@ impl Workbench {
                 || actions,
             menus: self
                 .menu_bar
-                .is_in_title(w.is_fullscreen(), place != ActivityBar::Side),
+                .is_in_title(screen::full(w), place != ActivityBar::Side),
             called: self.menu_bar.active(),
         };
         // All menus go into one button beside the views. Full screen has
@@ -220,13 +220,13 @@ impl Workbench {
                     let on = self.settings.get(key, "") != false;
                     menu.menu_with_check(name, on, Box::new(Cmd(id)))
                 });
-        if self.frame.native || w.is_fullscreen() {
+        if self.frame.native || screen::full(w) {
             menu = menu.separator();
         }
         if self.frame.native {
             menu = menu.menu("Hide Custom Title Bar", Box::new(Cmd(MENU_HIDE)));
         }
-        if w.is_fullscreen() {
+        if screen::full(w) {
             let title = "Hide Custom Title Bar In Full Screen";
             menu = menu.menu(title, Box::new(Cmd(MENU_HIDE_FULL)));
         }

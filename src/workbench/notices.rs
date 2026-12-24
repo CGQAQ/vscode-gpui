@@ -133,7 +133,7 @@ pub(super) struct Notices {
     /// When the operations of extensions began.
     began: BTreeMap<u64, Instant>,
     /// What the developer tools asked when the user closed the question.
-    closed: Option<String>,
+    pub closed: Option<String>,
     #[cfg(feature = "smoke")]
     told: Option<u64>,
 }
@@ -1075,7 +1075,7 @@ impl Workbench {
             notice.buttons = buttons;
             return;
         }
-        let level = match self.developer.is_hunting() {
+        let level = match self.developer.is_hunting() || self.developer.logs_grammars() {
             true => Level::Info,
             false => Level::Warning,
         };

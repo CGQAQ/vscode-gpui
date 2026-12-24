@@ -782,6 +782,8 @@ export const probes = [
     'Verified resource label updates and disposal in active and background virtual tabs.'],
   ['extensions', 'COMMENTS_VIEW', 'smoke/comments_view.rs',
     'Verified the Comments view with its filter, order and keys, many threads at once, unsent text, the height of threads and hidden comments.'],
+  ['extensions', 'LEFTOVERS', 'smoke/leftovers.rs',
+    'Verified the fields of a snippet by command, channels by shortcut, commands that many people use, explanations of rows, keys of the console, discussions in windows and the log of a grammar.'],
   ['extensions', 'REVIEW_COMMENTS', 'smoke/review_comments.rs',
     'Verified review gutter, inline replies, editing, reactions, resolution, creation and disposal.'],
   ['extensions', 'SPEECH', 'smoke.rs',

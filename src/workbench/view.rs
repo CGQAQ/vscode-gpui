@@ -9,6 +9,7 @@ mod color_picker;
 pub(super) mod comment_gutter;
 mod comment_list;
 mod comment_threads_view;
+mod comment_windows;
 pub(super) mod control_layer;
 mod coverage_view;
 mod crumbs;
@@ -63,6 +64,7 @@ mod problem_list;
 mod problem_status;
 mod processes;
 mod profile_page;
+mod quick_card;
 mod quick_diff;
 mod quick_rows;
 mod quick_view;
@@ -2530,6 +2532,11 @@ impl Workbench {
                                     )
                                     .child(this.choice_tail(ix, choice, active, cx))
                                     .children(this.choice_mark(choice, active, cx))
+                                    .when(active, |s| {
+                                        s.children(
+                                            this.quick_card(choice, item, live, row_height, cx),
+                                        )
+                                    })
                                     .children(live.zip(item).and_then(|(live, item)| {
                                         this.quick_row_buttons(item, live, active, cx)
                                     }))
@@ -3032,6 +3039,9 @@ impl Workbench {
         let modal = self.seen_from(main, |app| app.modal_view(top, window, cx));
         root.bg(rgb(theme::palette(cx).chrome))
             .child(self.selection_input.end_gestures())
+            .when(!self.frame.ways.clicks_through, |s| {
+                s.child(frame::screen::first_click())
+            })
             .child(self.motion.start(self.settings.list_wheel()))
             .children(title)
             .children(self.window_banner(window, cx))

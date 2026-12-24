@@ -210,6 +210,8 @@ On Windows, the console only lets the form of iTerm through. So use a program th
 
 In most terminals, Shift+Enter is the same as Enter for a program. Programs that know the keyboard protocol of Kitty can ask for the difference, and also when a key comes up. Code GPUI tells them. If one gets confused by this, turn off `terminal.integrated.enableKittyKeyboardProtocol`.
 
+Programs for the console of Windows, such as PowerShell, don't know that protocol. For them, turn on `terminal.integrated.enableWin32InputMode`. They then see each key with all that is held, also when it comes up. For example, you can give Shift+Enter a use of its own in PowerShell.
+
 ## Read lines that are too long
 
 **Terminal: Toggle Size to Content Width** (Alt+Z) makes the terminal as wide as the longest line that you see. Do it again to go back. Move the columns with the bar below them, or with Shift and the wheel. As soon as you type, the cursor comes back into view.

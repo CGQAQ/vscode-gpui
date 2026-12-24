@@ -20,6 +20,7 @@ use template::Template;
 
 pub(super) mod matches;
 mod owner;
+mod shared;
 pub(super) mod template;
 
 pub(crate) const FIND: &str = "actions.find";
@@ -142,6 +143,8 @@ pub(super) struct Rules {
     space: bool,
     loops: bool,
     closes: bool,
+    /// Apps on macOS can search for the same text.
+    shares: bool,
     separators: String,
     /// What is empty above the text anyway.
     top: f32,
@@ -192,6 +195,7 @@ impl Rules {
             space: is_on("addExtraSpaceOnTop"),
             loops: is_on("loop"),
             closes: get("closeOnResult") == true,
+            shares: get("globalFindClipboard") == true,
             separators: (separators.as_str())
                 .unwrap_or(cursor_motion::words::DEFAULT_SEPARATORS)
                 .to_owned(),
@@ -338,6 +342,7 @@ impl Finder {
         });
         let memory = cx.default_global::<Registry>().memory.clone();
         let options = memory.borrow().options;
+        Self::follow_apps(w, cx);
         let finder = Self {
             editor: editor.clone(),
             query,
@@ -547,6 +552,7 @@ impl Finder {
         let text = self.query.read(cx).value().replace('\r', "");
         if self.text != text {
             self.text = text;
+            self.share(cx);
             self.settle(cx);
             self.research(true, cx);
         }
@@ -557,6 +563,7 @@ impl Finder {
         self.query
             .update(cx, |state, cx| state.set_value(value, w, cx));
         self.text = text;
+        self.share(cx);
         self.settle(cx);
     }
 
@@ -866,7 +873,7 @@ impl Finder {
             };
             let start = Start {
                 replaces: false,
-                seed,
+                seed: seed.or_else(|| self.shared(cx)),
                 focus: None,
             };
             self.start(start, w, cx);
@@ -1046,7 +1053,7 @@ impl Finder {
             FIND => {
                 let start = Start {
                     replaces: false,
-                    seed: self.seed_for_find(cx),
+                    seed: self.seed_for_find(cx).or_else(|| self.shared(cx)),
                     focus: Some(Field::Query),
                 };
                 self.start(start, w, cx);
@@ -1062,9 +1069,10 @@ impl Finder {
                     true => Field::Replacement,
                     false => Field::Query,
                 };
+                let shared = || (!in_query).then(|| self.shared(cx)).flatten();
                 let start = Start {
                     replaces: true,
-                    seed,
+                    seed: seed.or_else(shared),
                     focus: Some(field),
                 };
                 self.start(start, w, cx);
@@ -1116,7 +1124,7 @@ impl Finder {
         self.memory.borrow_mut().options = self.options;
         let replacement = text("replaceString");
         let seed = match text("searchString") {
-            None if self.text.is_empty() => self.seed_for_find(cx),
+            None if self.text.is_empty() => self.seed_for_find(cx).or_else(|| self.shared(cx)),
             text => text,
         };
         let start = Start {

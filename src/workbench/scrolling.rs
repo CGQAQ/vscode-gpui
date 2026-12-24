@@ -13,6 +13,7 @@ use std::{
     time::Instant,
 };
 mod bars;
+mod glide;
 mod preferences;
 pub(super) use preferences::preferences;
 
@@ -27,6 +28,8 @@ pub(super) struct Wheel {
     /// Leave out the smaller of two directions.
     one_axis: bool,
     smooth: bool,
+    /// Whether a trackpad goes on after the fingers.
+    glides: bool,
 }
 
 impl Default for Wheel {
@@ -36,6 +39,7 @@ impl Default for Wheel {
             fast: 5.,
             one_axis: false,
             smooth: false,
+            glides: false,
         }
     }
 }
@@ -106,6 +110,7 @@ struct State {
     wheel: Cell<Wheel>,
     replaying: Cell<bool>,
     turn: RefCell<Option<Turn>>,
+    glide: glide::Store,
     reach: RefCell<Option<Reach>>,
     /// The editor in which the mouse button is down.
     pressed: Cell<Option<EntityId>>,
@@ -171,16 +176,20 @@ impl Motion {
 
     fn turn(&self, event: &ScrollEvent, w: &mut Window, cx: &mut App) {
         self.0.reach.take();
+        self.stop_glide();
         let wheel = self.0.wheel.get();
         let scale = wheel.scale(event);
         // A trackpad sends small steps by itself.
         let smooth = matches!(event.delta, ScrollDelta::Lines(_)) && wheel.is_smooth(cx);
+        let mut event = event.clone();
+        event.delta = scaled(event.delta, scale.unwrap_or(point(1., 1.)));
+        if wheel.glides && !cx.reduce_motion() {
+            self.glide(&event, w);
+        }
         if scale.is_none() && !smooth {
             return;
         }
         cx.stop_propagation();
-        let mut event = event.clone();
-        event.delta = scaled(event.delta, scale.unwrap_or(point(1., 1.)));
         let motion = self.clone();
         if !smooth {
             w.defer(cx, move |w, cx| motion.replay(event, w, cx));
@@ -502,6 +511,7 @@ impl settings::Settings {
             fast: if fast <= 0. { usual.fast } else { fast },
             one_axis: group == "editor" && get("scrollPredominantAxis") != false,
             smooth: get("smoothScrolling") == true,
+            glides: group == "editor" && get("inertialScroll") == true,
         }
     }
 

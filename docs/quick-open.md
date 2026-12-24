@@ -38,6 +38,7 @@ Type a whole path, or one that starts with `~/`, to open a file outside the work
 | → at the end of the text | Open it and leave the list on screen |
 | Alt+↓ and Alt+↑ | Go to the next or previous group |
 | Ctrl+Home and Ctrl+End | Go to the first or last row |
+| Ctrl+Space | Show all of a long row, or what an extension says about it |
 | Escape | Close the list |
 
 On macOS **⌘↓** and **⌘↑** move between groups.
@@ -79,6 +80,7 @@ You can give the keys inside the list another shortcut in Keyboard Shortcuts. Se
 | `search.quickOpen.includeSymbols` | List symbols of the workspace below the files |
 | `workbench.editor.enablePreviewFromQuickOpen` | Open files in a preview tab |
 | `workbench.commandPalette.history` | Remember this many commands. Zero turns the history off |
+| `workbench.commandPalette.experimental.suggestCommands` | Set to `true` to list commands that many people need below the ones that you used |
 | `workbench.quickOpen.preserveInput`, `workbench.commandPalette.preserveInput`, `search.quickAccess.preserveInput` | Start with the text that you used last |
 | `workbench.quickOpen.closeOnFocusLost` | Set to `false` to keep the list open when you click elsewhere |
 

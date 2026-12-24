@@ -15,6 +15,10 @@ These commands explain what the editor does. They are in the Command Palette, an
 
 Code GPUI colors most languages with Tree-sitter. The scopes are still there for them, so you can write rules for a theme. A language without any parser only says so.
 
+## Watch a grammar at work
+
+**Developer: Start TextMate Syntax Grammar Logging** opens a log to the side. Change a file of the language that you want to test. For each line, the log then has the patterns that were tried, and where each matched. Press **Stop** in the message when you are done. If you closed the message, run the command again to get it back. The log is a file in the temporary folder of your system. It stops at 15 MB.
+
 ## See what conditions can ask for
 
 **Developer: Inspect Context Keys** waits for a click. A red area shows which part of the window is under the mouse. After the click, the log lists every name that a `when` condition can use there, with its value. That includes the names that extensions set. Press Escape to leave without a choice.

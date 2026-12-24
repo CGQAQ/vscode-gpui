@@ -105,7 +105,7 @@ import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
 import { testingProfileCommands } from './testing-profiles.mjs';
 import { createDebug } from './debug/index.mjs';
-import { outputCommands } from './output.mjs';
+import { outputCommands, showsChannel } from './output.mjs';
 import { createUI } from './ui.mjs';
 import { localProgressId } from './ui-native.mjs';
 import { openWelcomeLink } from './views-welcome.mjs';
@@ -765,7 +765,7 @@ async function execute(id, args = [], current) {
     throw new Error('Invalid arguments');
   }
   // An extension that registers the same name takes its place.
-  if ((nativeCommands.has(id) || resetsContainer(id)) && !commands.has(id)) {
+  if ((nativeCommands.has(id) || resetsContainer(id) || showsChannel(id)) && !commands.has(id)) {
     // A URI computes its file path only when someone asks for it.
     const revive = value => typeof value?.scheme === 'string' && typeof value.path === 'string' ? URI.revive(value) : undefined;
     const plain = value => {
@@ -1170,6 +1170,7 @@ const events = {
   colorPresentations(event) { dispatch(docs.documentColors.present(event)); },
   semanticTokens(event) { dispatch(docs.semanticTokens.request(event)); },
   inspectTokens(event) { dispatch(docs.inspectTokens(event)); },
+  grammarLog({ path }) { docs.logGrammars(path); },
   contextKeys() { send({ type: 'contextKeys', values: menus.contexts() }); },
   storedKeys() { send({ type: 'storedKeys', items: profileStorage.list() }); },
   startupInfo: runtime.startup,

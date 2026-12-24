@@ -1,15 +1,30 @@
 // The parent supplies package paths from the application, never the workspace.
 // Grammars are data files. Parse and match them outside the extension host loop.
 const { workerData, parentPort } = require('node:worker_threads');
-const { readFileSync, realpathSync, statSync } = require('node:fs');
+const { appendFileSync, readFileSync, realpathSync, statSync } = require('node:fs');
 const { relative, resolve, isAbsolute, sep } = require('node:path');
 const tm = require(workerData.textmate);
 const onig = require(workerData.onig);
 const { gunzipSync } = require('node:zlib');
-const onigLib = onig.loadWASM(readFileSync(workerData.wasm)).then(() => ({
-  createOnigScanner: patterns => new onig.OnigScanner(patterns),
-  createOnigString: text => new onig.OnigString(text),
-}));
+// The editor opens files up to 16 MB.
+let notes = [], room = 15 * 1024 * 1024;
+const onigLib = onig.loadWASM({ data: readFileSync(workerData.wasm), print: text => notes.push(text) }).then(() => {
+  onig.setDefaultDebugCall(!!workerData.log);
+  return {
+    createOnigScanner: patterns => new onig.OnigScanner(patterns),
+    createOnigString: text => new onig.OnigString(text),
+  };
+});
+function writeNotes() {
+  if (!workerData.log || !notes.length) return;
+  if (room > 0) {
+    let text = notes.join('\n') + '\n';
+    room -= Buffer.byteLength(text);
+    if (room <= 0) text = '// The log is full.\n';
+    appendFileSync(workerData.log, text);
+  }
+  notes = [];
+}
 const maxGrammar = 8 * 1024 * 1024;
 let remaining = 32 * 1024 * 1024;
 
@@ -208,4 +223,5 @@ parentPort.on('message', async message => {
   const work = message.line !== undefined ? inspect : message.scopes ? scopeRows : tokenize;
   try { parentPort.postMessage(await work(message)); }
   catch { parentPort.postMessage(undefined); }
+  try { writeNotes(); } catch { room = 0; }
 });

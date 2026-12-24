@@ -1,5 +1,25 @@
 # Milestones
 
+## 0.584.0
+
+Discussions of extensions can be in windows over the text instead of between the lines, with `comments.thread.experimental.style`. Drag them by the title and resize them at the edges.
+
+Programs for the console of Windows, such as PowerShell, can see every key with all that is held, for example Shift+Enter. Turn on `terminal.integrated.enableWin32InputMode`.
+
+**Developer: Start TextMate Syntax Grammar Logging** writes down which patterns of a grammar were tried for each line, and where they matched.
+
+The Command Palette can list commands that many people need, with `workbench.commandPalette.experimental.suggestCommands`. In every list, Ctrl+Space shows the whole text of a long row, or what an extension says about it.
+
+The keys for the fields of a snippet are commands now, so you can change them. A shortcut can switch Output to a certain channel.
+
+On macOS, full screen can stay in the same space (`window.nativeFullScreen`), the first click can only bring a window to the front (`window.clickThroughInactive`), and the find box can share its text with other apps (`editor.find.globalFindClipboard`).
+
+The Settings editor has the category **Issue Reporter** under Features, as in VS Code.
+
+On Linux, scrolling can go on for a moment after the trackpad (`editor.inertialScroll`).
+
+Files that `.gitignore` names can stay hidden from extensions that look for files by name (`search.experimental.useIgnoreFilesInFindFiles`).
+
 ## 0.583.0
 
 A right click on the icon of the app in the taskbar or in the Start menu shows **New Window** and up to seven recent folders and workspaces. A folder that you remove there also leaves the recent list.

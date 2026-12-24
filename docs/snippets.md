@@ -33,6 +33,19 @@ Use `include` and `exclude` to offer a snippet only in files with certain names,
 
 Run **Snippets: Insert Snippet** to see all snippets for the file. Your own come first, then those of the folder and of extensions. You can search for the prefix, the name or the description.
 
+### Go through the fields
+
+**Tab** goes to the next field and **Shift+Tab** to the one before. **Escape** leaves the snippet and keeps its text. You can [give these commands other keys](settings.md#add-a-shortcut-in-json):
+
+| Command | What it does | Condition |
+| --- | --- | --- |
+| `jumpToNextSnippetPlaceholder` | Goes to the next field | `hasNextTabstop` |
+| `jumpToPrevSnippetPlaceholder` | Goes to the field before | `hasPrevTabstop` |
+| `leaveSnippet` | Leaves the snippet | `inSnippetMode` |
+| `acceptSnippet` | Goes to the end of the snippet | `inSnippetMode` |
+
+`inSnippetChoice` tells whether a field has a list of values.
+
 ## Surround a selection
 
 Select some text and run **Snippets: Surround with Snippet…**. The list has the snippets that use `$TM_SELECTED_TEXT` or `$SELECTION`. The text you selected moves into the snippet.

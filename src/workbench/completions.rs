@@ -14,6 +14,7 @@ use std::{cell::Cell, collections::HashMap, ops::Range, rc::Rc};
 mod accept;
 mod best;
 mod distance;
+mod fields;
 mod follow;
 mod ghost;
 pub(super) mod keys;

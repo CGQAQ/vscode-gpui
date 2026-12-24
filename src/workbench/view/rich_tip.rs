@@ -12,6 +12,8 @@ pub(in crate::workbench) struct RichTips {
     last: u64,
     waiting: Option<(u64, WeakEntity<RichTip>)>,
     by_key: Option<((List, usize), Entity<RichTip>)>,
+    /// The one in the card of a list, with its question.
+    card: std::cell::RefCell<Option<(Value, Entity<RichTip>)>>,
     #[cfg(feature = "smoke")]
     shown: String,
 }
@@ -130,6 +132,25 @@ impl Workbench {
         (*place == at).then(|| tip.clone())
     }
 
+    /// The tooltip of a row of an extension, for the card beside it.
+    pub(super) fn card_tip(
+        &self,
+        item: &host::PickItem,
+        live: host::LiveInput,
+        cx: &mut Context<Self>,
+    ) -> Entity<RichTip> {
+        let ask = choice_ask(item, live);
+        let mut card = self.tips.card.borrow_mut();
+        if let Some((old, tip)) = &*card
+            && *old == ask
+        {
+            return tip.clone();
+        }
+        let tip = RichTip::open(cx.weak_entity(), ask.clone(), cx);
+        *card = Some((ask, tip.clone()));
+        tip
+    }
+
     /// What the last tooltip said that has come.
     #[cfg(feature = "smoke")]
     pub(in crate::workbench) fn last_tip(&self) -> &str {
@@ -150,6 +171,13 @@ pub(in crate::workbench) fn rich_tip(
     .tooltip_show_delay(tip_delay::delay())
 }
 
+/// Tells the host which row of a list this is.
+fn choice_ask(item: &host::PickItem, live: host::LiveInput) -> Value {
+    json!({
+        "of":"pick","session":live.session,"revision":live.revision,"handle":item.handle,
+    })
+}
+
 /// The tooltip of a row in the list of an extension.
 pub(super) fn choice_tip(
     s: Stateful<Div>,
@@ -160,10 +188,7 @@ pub(super) fn choice_tip(
     if item.asks
         && let Some(live) = live
     {
-        let ask = json!({
-            "of":"pick","session":live.session,"revision":live.revision,"handle":item.handle,
-        });
-        return rich_tip(s, ask, cx);
+        return rich_tip(s, choice_ask(item, live), cx);
     }
     match item.tooltip.clone().filter(|text| !text.is_empty()) {
         Some(text) => s

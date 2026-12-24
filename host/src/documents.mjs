@@ -1131,7 +1131,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     },
     save, open, completions, inline, signatures, documentSymbols, workspaceSymbols,
     documentColors,
-    semanticTokens, inspectTokens,
+    semanticTokens, inspectTokens, logGrammars: grammars.log,
     folding, codeLenses, syntaxScopes,
     selectionRanges, inlayHints, documentHighlights, documentLinks, snippetCommands, language, cancelLookup, hovers, codeActions, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     cancelQueries() {

@@ -1,6 +1,7 @@
 //! Workbench state for extension-owned review threads. The host retains
 //! original comments, extension commands and argument processors.
 mod commands;
+pub(super) mod floating;
 pub(super) mod list;
 use super::*;
 use gpui::{App, Keystroke, ScrollHandle};
@@ -29,6 +30,7 @@ pub(super) struct State {
     pub in_zen: bool,
     /// How high the comments of a thread are, as last drawn.
     heights: BTreeMap<Key, f32>,
+    pub floating: floating::Store,
     pub memory: Memory,
     pub list: list::List,
     pub query: Entity<InputState>,
@@ -75,6 +77,7 @@ impl State {
             shown: None,
             in_zen: false,
             heights: Default::default(),
+            floating: Default::default(),
             memory: Default::default(),
             list: Default::default(),
             query,
@@ -227,11 +230,26 @@ impl Workbench {
         editor: &Entity<EditorState>,
         cx: &App,
     ) -> Vec<(usize, usize, &Thread)> {
-        if !self.showing_reviews(editor) {
+        if self.comments_float(editor, cx) {
             return vec![];
         }
         let state = editor.read(cx);
         let height = state.line_height().map_or(20., f32::from).max(1.);
+        (self.open_reviews(editor, cx).into_iter())
+            .map(|(line, px, thread)| (line, (px / height).ceil().max(3.) as usize, thread))
+            .collect()
+    }
+
+    /// The open discussions of an editor, and how many pixels each takes.
+    pub(super) fn open_reviews(
+        &self,
+        editor: &Entity<EditorState>,
+        cx: &App,
+    ) -> Vec<(usize, f32, &Thread)> {
+        if !self.showing_reviews(editor) {
+            return vec![];
+        }
+        let state = editor.read(cx);
         // Long discussions scroll inside their own widget.
         let scrolls = self.settings.get("comments.maxHeight", "") != false;
         let mut rows = Vec::new();
@@ -249,7 +267,7 @@ impl Workbench {
                     notes = notes.min(LIMIT);
                 }
                 let px = (40 + 74 * usize::from(reply)) as f32 + notes;
-                rows.push((thread.line(), (px / height).ceil().max(3.) as usize, thread));
+                rows.push((thread.line(), px, thread));
             }
         }
         rows.sort_by_key(|r| r.0);
@@ -323,6 +341,8 @@ impl Workbench {
         state
             .heights
             .retain(|key, _| state.data.threads.iter().any(|t| t.key() == *key));
+        let threads = &state.data.threads;
+        (state.floating).keep(|key| threads.iter().any(|t| t.key() == *key));
         let mut forms = BTreeMap::new();
         let mut scroll = BTreeMap::new();
         let mut focus = None;

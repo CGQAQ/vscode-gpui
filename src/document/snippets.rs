@@ -38,6 +38,8 @@ pub(crate) struct Snippet {
     pending: Option<PendingTransform>,
     current: usize,
     len: usize,
+    /// Go through all remaining fields without a stop.
+    pub(crate) finishes: bool,
 }
 
 impl Snippet {
@@ -101,6 +103,7 @@ impl Snippet {
             pending: None,
             current: 0,
             len: text.len(),
+            finishes: false,
         })
     }
 
@@ -130,6 +133,10 @@ impl Snippet {
             .iter()
             .map(|&i| (self.ranges[i].clone(), false))
             .collect()
+    }
+
+    pub(crate) fn is_first(&self) -> bool {
+        self.current == 0
     }
 
     /// Apply these final selections before dropping the session.
@@ -293,6 +300,7 @@ impl Snippet {
     /// resulting selections. False cancels tracking without altering the text.
     pub(crate) fn update(&mut self, edits: &InputEditsEvent) -> bool {
         self.pending = None;
+        self.finishes = false;
         self.apply(edits.edits())
     }
 

@@ -17,10 +17,10 @@ const NAMES: &str = "\
     editorPartMaximizedEditorGroup editorPartMultipleEditorGroups editorReadonly \
     editorTabMovesFocus editorTextFocus emptyEditorHintVisible explorerViewletFocus \
     extensionHostProfileRecorded isExtensionBisectActive isIssueTroubleshootActive \
-    profileSessionState filesExplorerFocus focusedView hasNamedLayouts hasOtherSuggestions hasSnippetCompletions \
+    profileSessionState filesExplorerFocus focusedView hasNamedLayouts hasNextTabstop hasPrevTabstop hasOtherSuggestions hasSnippetCompletions \
     inCommandsPicker inDebugMode inDebugRepl inEditorsPicker inFileSymbolsPicker \
     inFilesPicker inLaunchConfigurationsPicker inQuickInput inQuickOpen inRecentFilesPicker \
-    inSearchEditor inSnippetMode inTasksPicker inTerminalPicker inTerminalsPicker \
+    inSearchEditor inSnippetChoice inSnippetMode inTasksPicker inTerminalPicker inTerminalsPicker \
     inTextSearchPicker inViewsPicker inWorkspaceSymbolsPicker inZenMode \
     inlineCompletions.snoozed inputFocus interactiveInputCursorAtBoundary \
     interactiveWindowOpen isCenteredLayout isCompositeNotebook isInDiffEditor isInDiffLeftEditor \

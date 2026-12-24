@@ -1001,6 +1001,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Quick Input: Toggle Check Box",
         "",
     ),
+    (
+        "quickInput.toggleHover",
+        "Quick Input: Toggle Explanation",
+        "",
+    ),
     ("line", "Go to Line/Column…", "ctrl-g"),
     ("workbench.action.gotoOffset", "Go to Offset…", ""),
     (eol::COMMAND, "Change End of Line Sequence", ""),
@@ -1406,6 +1411,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("showAllSymbols", "Go to Symbol in Workspace…", "cmd-t"),
     ("new", "File: New Untitled Text File", "cmd-n"),
     (new_file::CREATE, "Create File", ""),
+    (new_file::MARKDOWN, "New Markdown Document", ""),
     (
         new_file::LIST,
         "Create: New File...",
@@ -3075,6 +3081,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (output::REMOVE, "Output: Remove Output…", ""),
     (output::THIS_DEFAULT, "Output: Set Log Level As Default", ""),
     (output::CLEAR, "Output: Clear Filter Text", ""),
+    (output::SWITCH, "Output: Switch Output", ""),
     (output::TOGGLES[0], "Output: Toggle Trace", ""),
     (output::TOGGLES[1], "Output: Toggle Debug", ""),
     (output::TOGGLES[2], "Output: Toggle Info", ""),
@@ -5128,6 +5135,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Developer: Inspect Editor Tokens and Scopes",
         "",
     ),
+    (
+        developer::GRAMMARS,
+        "Developer: Start TextMate Syntax Grammar Logging",
+        "",
+    ),
     (developer::KEYS, "Developer: Inspect Context Keys", ""),
     (
         menus::shortcuts::inspect::TEXT,
@@ -5211,6 +5223,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     ("insertSnippet", "Snippets: Expand Name", ""),
+    ("jumpToNextSnippetPlaceholder", "Snippets: Next Field", ""),
+    (
+        "jumpToPrevSnippetPlaceholder",
+        "Snippets: Previous Field",
+        "",
+    ),
+    ("leaveSnippet", "Snippets: Leave Fields", ""),
+    ("acceptSnippet", "Snippets: Finish Fields", ""),
     (
         "editor.action.insertSnippet",
         "Snippets: Insert Snippet",
@@ -7484,6 +7504,10 @@ impl Workbench {
             self.request_rename_suggestions(session, false, cx);
             return;
         }
+        if cmd.0 == "complete" && self.picker.is_some() {
+            self.quick_command(quick_access::keys::HOVER, window, cx);
+            return;
+        }
         if cmd.0 == "complete" && self.gallery.query.focus_handle(cx).is_focused(window) {
             self.suggest_filters(true, cx);
             return;
@@ -7614,6 +7638,7 @@ impl Workbench {
             comparing::UNTITLED => self.compare_new_files(window, cx),
             new_file::LIST => self.show_new_files(window, cx),
             new_file::CREATE => self.create_new_file(&Value::Null, window, cx),
+            new_file::MARKDOWN => self.new_markdown(window, cx),
             "newNotebook" | "openNotebook" | "asNotebook" | "runCell" | "addCode"
             | "addMarkdown" | "deleteCell" | "selectAllCells" => {
                 self.notebook_command(cmd.0, window, cx)

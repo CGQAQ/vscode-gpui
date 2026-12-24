@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -62,6 +62,24 @@ test('the token inspector names the type and the modifiers of a semantic token',
   assert.equal(color, 'string');
   assert.deepEqual(semantic, { start: 6, end: 11, kind: 'string', modifiers: ['readonly'] });
   assert.equal((await at(0, 1)).semantic, undefined);
+  await h.stop();
+});
+
+test('a log says what a grammar looks for until it is stopped', async t => {
+  const p = project(t);
+  const h = await launch(t, p, resolve('test/grammar-fixture'));
+  const fields = open(h, p, 'quartz', text);
+  const path = join(p.dir, 'grammar.log');
+  h.send({ type: 'grammarLog', path });
+  await inspector(h, fields)(0, 1);
+  const written = readFileSync(path, 'utf8');
+  assert.match(written, /^- searchOnigRegExp: \\blet\\b$/m);
+  assert.match(written, /^\|- matched after /m);
+  h.send({ type: 'grammarLog' });
+  const other = await inspector(h, fields)(0, 7);
+  assert.equal(other.grammar.kind, 2);
+  assert.equal(readFileSync(path, 'utf8'), written);
+  assert.ok(!existsSync(join(p.dir, 'undefined')));
   await h.stop();
 });
 

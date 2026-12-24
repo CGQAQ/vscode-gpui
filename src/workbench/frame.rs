@@ -6,6 +6,7 @@ pub(super) mod mark;
 pub(super) mod on_top;
 #[cfg(windows)]
 mod scale;
+pub(super) mod screen;
 pub(super) mod title;
 pub(super) use title::fill;
 
@@ -97,6 +98,7 @@ pub(super) struct Frame {
     fit: Fit,
     pub(super) border: Border,
     pub(super) edge: Edge,
+    pub(super) ways: screen::Ways,
     /// Whether two clicks on the icon close the window.
     pub(super) icon_closes: bool,
     pub(super) navigation: bool,
@@ -126,6 +128,7 @@ impl Default for Frame {
             fit: Fit::default(),
             border: Border::default(),
             edge: Edge::default(),
+            ways: Default::default(),
             icon_closes: false,
             navigation: true,
             command_center: true,
@@ -160,6 +163,7 @@ impl Frame {
         let style = &settings.user[bar::MENUS];
         self.menus = bar::draws_menus(style, self.native, cfg!(target_os = "macos"));
         self.border = Border::read(settings);
+        self.ways = screen::Ways::read(settings);
         self.icon_closes = settings.user["window.doubleClickIconToClose"] == true;
         let level = valid(settings.get(ZOOM, "").as_f64().unwrap_or(0.));
         if self.setting != level {
@@ -199,7 +203,7 @@ impl Workbench {
     pub(super) fn frame_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         let result = match id {
             FULL_SCREEN => {
-                w.toggle_fullscreen();
+                screen::toggle(self.frame.ways.own_space, w);
                 Ok(())
             }
             ABOUT => {

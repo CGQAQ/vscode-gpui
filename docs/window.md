@@ -62,6 +62,7 @@ These settings go in your user settings:
 | `window.confirmSaveUntitledWorkspace` | Set to `false` to forget groups of folders without a question. |
 | `window.openWithoutArgumentsInNewWindow` | Decides what `code-gpui` without arguments does while the app runs. It opens an empty window (`on`) or brings the window you used last to the front (`off`, the default on macOS). |
 | `window.doubleClickIconToClose` | Set to `true` to close the window with two clicks on the icon at the left end of the title bar. You can then no longer drag the window by its icon. Not on macOS. |
+| `window.clickThroughInactive` | Set to `false` so that a click in a window behind others only brings it to the front. Only on macOS. |
 | `files.hotExit` | Keep unsaved text without asking when the app ends (`onExit`) or whenever a window with a folder closes (`onExitAndWindowClose`). With `off`, Code GPUI always asks. |
 
 Each `code-gpui` command that opens a window starts a separate copy of the app. **Switch Window…**, **Exit** and the check for a folder that is already open cover the windows of one copy.
@@ -463,6 +464,8 @@ Zoom works on Windows only. On macOS and Linux, **Increase Editor Font Size** ma
 ## Fill the screen
 
 Press F11, or ⌃⌘F on macOS. While you debug, F11 steps into a function, so use **View: Toggle Full Screen**. The title bar stays visible as long as it has something to show. Run **Hide Custom Title Bar In Full Screen** to hide it.
+
+On macOS, a window in full screen gets a space of its own. Set `window.nativeFullScreen` to `false` to fill the screen in the space where the window is. Such a window is not in full screen at the next start.
 
 ## Color the border
 

@@ -84,6 +84,25 @@ test('findFiles2 applies ignore files, exclude globs and case options', async t 
   await h.stop();
 });
 
+test('findFiles leaves out ignored files only if a setting says so', async t => {
+  const p = project(t);
+  for (const name of ['ignored.js', 'other.js']) writeFileSync(join(p.root, name), '');
+  writeFileSync(join(p.root, '.gitignore'), 'ignored.js\n');
+  const h = await fixture(t, p, async (v, w) => {
+    const files = async exclude => (await w.findFiles('**/*.js', exclude)).map(u => w.asRelativePath(u)).sort();
+    const before = await files();
+    const { promise, resolve } = Promise.withResolvers();
+    w.onDidChangeConfiguration(resolve);
+    await w.getConfiguration('search').update('experimental.useIgnoreFilesInFindFiles', true, v.ConfigurationTarget.Workspace);
+    await promise;
+    return [before, await files(), await files(null)];
+  });
+  h.command('test.run');
+  const all = ['ignored.js', 'other.js', 'test.js'];
+  assert.deepEqual(await h.message(), [all, ['other.js', 'test.js'], all]);
+  await h.stop();
+});
+
 test('findTextInFiles uses dirty buffers, UTF-16 ranges, context and workspace-wide limits', async t => {
   const p = project(t);
   const second = join(p.dir, 'second');

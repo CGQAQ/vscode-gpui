@@ -9,6 +9,8 @@ const TRANSITION_TIMEOUT: Duration = Duration::from_secs(5);
 #[derive(Default)]
 pub(super) struct Controller {
     requested: bool,
+    /// The way without a space of its own, which only macOS has.
+    simple: bool,
     phase: Phase,
 }
 
@@ -31,7 +33,10 @@ enum Action {
 }
 
 impl Controller {
-    pub(super) fn set(&mut self, requested: bool, window: &mut Window) {
+    pub(super) fn set(&mut self, requested: bool, own_space: bool, window: &mut Window) {
+        if matches!(self.phase, Phase::Passive) {
+            self.simple = cfg!(target_os = "macos") && !own_space;
+        }
         self.update(requested, window);
     }
 
@@ -40,21 +45,27 @@ impl Controller {
         self.update(self.requested, window)
     }
 
+    /// Whether the window is in full screen as Zen makes it, and in the other way.
+    fn look(&self, window: &Window) -> (bool, bool) {
+        let ways = (window.is_fullscreen(), window.is_simple_fullscreen());
+        if self.simple { (ways.1, ways.0) } else { ways }
+    }
+
     fn update(&mut self, requested: bool, window: &mut Window) -> bool {
         if requested == self.requested && matches!(self.phase, Phase::Passive) {
             return false;
         }
-        match self.transition(
-            requested,
-            window.is_fullscreen(),
-            window.is_simple_fullscreen(),
-            Instant::now(),
-        ) {
+        let (full, other) = self.look(window);
+        match self.transition(requested, full, other, Instant::now()) {
             Action::Toggle => {
-                window.toggle_fullscreen();
+                if self.simple {
+                    window.toggle_simple_fullscreen();
+                } else {
+                    window.toggle_fullscreen();
+                }
                 // Some platforms switch immediately. AppKit posts the request
                 // and confirms it through a later window bounds notification.
-                if window.is_fullscreen() == requested {
+                if self.look(window).0 == requested {
                     self.settled(requested);
                 }
                 false
@@ -76,13 +87,13 @@ impl Controller {
         &mut self,
         requested: bool,
         fullscreen: bool,
-        simple: bool,
+        other: bool,
         now: Instant,
     ) -> Action {
         let changed = requested != self.requested;
         self.requested = requested;
-        if simple {
-            // macOS borderless fullscreen is independent of native fullscreen.
+        if other {
+            // The two ways of macOS are independent of each other.
             self.phase = Phase::Passive;
             return Action::None;
         }

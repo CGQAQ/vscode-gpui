@@ -16,6 +16,8 @@ For lists and trees, the names start with `workbench.list.`. For terminals, they
 
 A trackpad scrolls editors in one direction at a time. Set `editor.scrollPredominantAxis` to `false` to move diagonally.
 
+On Linux, text stops as soon as your fingers leave the trackpad. Set `editor.inertialScroll` to `true`, and it goes on for a moment. Other systems do this by themselves.
+
 There is no animation if your system asks for reduced motion.
 
 ## Space around the cursor

@@ -218,6 +218,8 @@ pub(super) struct Quick {
     pub(super) preview: preview::State,
     /// Releasing the modifier keys accepts the choice.
     held: bool,
+    /// Whether a card explains the chosen row.
+    pub(super) card: bool,
     /// Also list the prefixes until something is typed.
     help: bool,
     files: files::State,

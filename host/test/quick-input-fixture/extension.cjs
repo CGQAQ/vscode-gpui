@@ -11,9 +11,9 @@ exports.activate = context => {
     const picker = window.createQuickPick();
     const refresh = { iconPath: new vscode.ThemeIcon('refresh'), tooltip: 'Refresh' };
     const remove = { iconPath: new vscode.ThemeIcon('trash'), tooltip: 'Remove' };
-    const alpha = { label: 'Alpha' };
+    const alpha = { label: 'Alpha', tooltip: 'The first letter' };
     const beta = { label: 'Beta', detail: 'Example detail', buttons: [remove] };
-    const fallback = { label: 'Other', alwaysShow: true };
+    const fallback = { label: 'Other', alwaysShow: true, tooltip: new vscode.MarkdownString('Any **other**') };
     const section = { label: 'More', kind: vscode.QuickPickItemKind.Separator };
     const replace = () => {
       const gamma = { label: 'Gamma', detail: 'Extra detail', buttons: [remove] };

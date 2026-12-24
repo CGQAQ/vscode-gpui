@@ -26,6 +26,10 @@ const THIS_LEVEL: &str = "output.level";
 pub(in crate::workbench) const THIS_DEFAULT: &str =
     "workbench.action.output.activeOutputLogLevelDefault";
 pub(in crate::workbench) const DEFAULT: &str = "workbench.action.setDefaultLogLevel";
+/// Shows the channel that its argument names.
+pub(in crate::workbench) const SWITCH: &str = "workbench.output.action.switchBetweenOutputs";
+/// The same with the ID of the channel at the end.
+const CHANNEL: &str = "workbench.action.output.show.";
 pub(in crate::workbench) const CLEAR: &str =
     "workbench.actions.workbench.panel.output.clearFilterText";
 pub(in crate::workbench) const FOCUS: &str = "workbench.panel.output.focus";
@@ -37,7 +41,7 @@ pub(in crate::workbench) const TOGGLES: [&str; 5] = [
     "workbench.actions.workbench.panel.output.toggle.error",
 ];
 
-const ALL: [&str; 18] = [
+const ALL: [&str; 19] = [
     FOCUS,
     EDITOR,
     WINDOW,
@@ -56,6 +60,7 @@ const ALL: [&str; 18] = [
     THIS_DEFAULT,
     DEFAULT,
     CLEAR,
+    SWITCH,
 ];
 
 /// Lists with checkboxes look like the ones of extensions, whose numbers
@@ -76,7 +81,12 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 
 /// Commands for keys and extensions, which the palette leaves out.
 pub(in crate::workbench) fn hidden(id: &str) -> bool {
-    [DEFAULT, CLEAR, THIS_DEFAULT].contains(&id) || TOGGLES.contains(&id)
+    [DEFAULT, CLEAR, THIS_DEFAULT, SWITCH].contains(&id) || TOGGLES.contains(&id)
+}
+
+/// The app has the log of its window without an ID.
+fn named(channel: &str) -> Option<String> {
+    (channel != "window").then(|| channel.to_owned())
 }
 
 /// A list to choose one entry from.
@@ -370,6 +380,21 @@ impl Workbench {
                     return false;
                 }
                 self.open_log(wanted, false, w, cx);
+            }
+            SWITCH => {
+                if let Some(channel) = arg.as_str() {
+                    self.choose_output(named(channel), true, w, cx);
+                }
+            }
+            id if id.starts_with(CHANNEL) => {
+                let channel = named(&id[CHANNEL.len()..]);
+                if channel
+                    .as_ref()
+                    .is_some_and(|id| self.channels.listed(id).is_none())
+                {
+                    return false;
+                }
+                self.choose_output(channel, true, w, cx);
             }
             EXPORT if arg.is_object() => {
                 let mut logs = self.channels.logs();

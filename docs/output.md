@@ -48,12 +48,13 @@ Click the level beside the name of a log, or run **Developer: Set Log Level…**
 
 A level counts until you close the window. To keep it, open the levels of a log again and choose **Set As Default**. For an extension this is the level of all its logs.
 
-## For extensions
+## For extensions and shortcuts
 
-Extensions can run these commands with a value:
+Extensions can run these commands with a value. The first one also takes it from the `args` of a [shortcut](settings.md#add-a-shortcut-in-json), and `workbench.action.output.show.` with the ID behind it does the same:
 
 | Command | Value |
 | --- | --- |
+| `workbench.output.action.switchBetweenOutputs` | The ID of a channel, or `window` for the log of the app. Output opens with it, and the keyboard stays where it is |
 | `workbench.action.openLogFile` | The ID of a log |
 | `workbench.action.exportLogs` | `{ outputPath, outputChannelIds }`, where `["*"]` means all logs and `window` the log of the app |
 | `workbench.action.setDefaultLogLevel` | A `LogLevel`. It counts for all extensions without a default of their own |

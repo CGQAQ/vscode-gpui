@@ -44,6 +44,8 @@ pub struct Options {
     pub(super) pictures: bool,
     /// Programs can ask for more about keys.
     pub(super) kitty: bool,
+    /// So can the console of Windows.
+    pub(super) win32: bool,
     /// Questions of programs, and what to type then.
     pub(super) answers: Vec<(String, String)>,
     /// Alt opens links instead of Ctrl or Cmd.
@@ -93,6 +95,7 @@ impl Options {
             sticky: Sticky::read(&get),
             pictures: on("enableImages"),
             kitty: get("enableKittyKeyboardProtocol") != false,
+            win32: on("enableWin32InputMode"),
             // It was true or false once.
             file_links: !matches!(get("enableFileLinks"), Value::Bool(false))
                 && get("enableFileLinks") != "off",
@@ -155,7 +158,8 @@ mod tests {
         assert!(read(json!({ "enableFileLinks": "notRemote" })).file_links);
         // Nobody gets pictures without asking.
         let usual = read(json!({}));
-        assert!(!usual.pictures && usual.kitty);
+        assert!(!usual.pictures && usual.kitty && !usual.win32);
+        assert!(read(json!({ "enableWin32InputMode": true })).win32);
         assert!(!read(json!({ "enableKittyKeyboardProtocol": false })).kitty);
         assert_eq!(read(json!({ "tabStopWidth": "4" })).tab, 8);
         let rules =

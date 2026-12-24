@@ -47,7 +47,7 @@ export function createGrammars(extensions) {
   // Only keep a compiled grammar cache, never a document snapshot. Limit
   // concurrent regex programs and terminate a stalled match outside V8.
   const jobs = new Limiter(1);
-  let worker;
+  let worker, log;
   const builtins = new Map(TEXTMATE_BUILTINS.languages);
   // Rules that change native colors, and all rules for the other languages.
   let theme = [], complete = [], revision = '[[],[]]';
@@ -59,17 +59,23 @@ export function createGrammars(extensions) {
     complete = all;
     // A rule stack carries its old theme's palette indices. Terminate the
     // isolated worker to discard them and cancel any pending tokenization.
-    if (worker) {
-      void worker.terminate();
-      worker = undefined;
-    }
+    drop();
     return true;
+  }
+  function drop() {
+    void worker?.terminate();
+    worker = undefined;
+  }
+  /** Write down in a file what the grammars look for, or stop with that. */
+  function logTo(path) {
+    log = path;
+    drop();
   }
   function start() {
     const w = new Worker(TEXTMATE_WORKER, {
       eval: true, resourceLimits: { maxOldGenerationSizeMb: 128 },
       workerData: {
-        entries, builtins: TEXTMATE_BUILTINS.entries, roles: Array.from(roles), theme, complete,
+        entries, builtins: TEXTMATE_BUILTINS.entries, roles: Array.from(roles), theme, complete, log,
         textmate: localRequire.resolve('vscode-textmate'),
         onig: localRequire.resolve('vscode-oniguruma'),
         wasm: localRequire.resolve('vscode-oniguruma/release/onig.wasm'),
@@ -115,7 +121,8 @@ export function createGrammars(extensions) {
             void w.terminate();
             resolve();
           };
-          timer = setTimeout(stop, 1500);
+          // To write everything down takes longer.
+          timer = setTimeout(stop, log ? 30_000 : 1500);
           cancellation = token.onCancellationRequested(stop);
           listener = reply => resolve(active === theme ? reply : undefined);
           w.once('message', listener);
@@ -132,7 +139,7 @@ export function createGrammars(extensions) {
       }
     }).catch(() => undefined);
   }
-  return { get enabled() { return !!(languages.size || theme.length); }, setTheme, tokenize, inspect };
+  return { get enabled() { return !!(languages.size || theme.length); }, setTheme, tokenize, inspect, log: logTo };
 }
 
 // Higher-priority semantic tokens win. Keep both uncovered ends of any

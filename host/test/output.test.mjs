@@ -61,7 +61,8 @@ test('registered loggers retain offsets and history across visibility changes an
 test('output channel offsets cover raw UTF-8 fragments, replace, clear, reveal and hide', async t => {
   const { h, invoke, event, append, build, tools } = await setup(t);
   assert.equal(build.language, 'javascript');
-  assert.notEqual(build.id, tools.id);
+  assert.equal(build.id, 'extension-output-test.output-#1-Build');
+  assert.equal(tools.id, 'extension-output-test.output-#2-Tools');
   invoke(0, ['append', '中🙂'], ['appendLine', 'suffix'], ['show', true]);
   assert.deepEqual(await append(), { type:'channelAppend', id: build.id, offset:0, text:'中🙂' });
   assert.deepEqual(await append(), { type:'channelAppend', id: build.id, offset:7, text:'suffix\n' });

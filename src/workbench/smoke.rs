@@ -792,6 +792,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = lookalikes_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LEFTOVERS_PROBE").is_some() {
+        let launch = leftovers_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_TERMINAL_KEYS_PROBE").is_some() {
         let launch = terminal_keys_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2351,6 +2355,8 @@ mod inner_views_probe;
 mod interactive_probe;
 #[path = "smoke/key_commands.rs"]
 mod key_commands_probe;
+#[path = "smoke/leftovers.rs"]
+mod leftovers_probe;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
 #[path = "smoke/modal_editor.rs"]
@@ -3655,6 +3661,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
         lookalikes_probe::exercise(&view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LEFTOVERS_PROBE").is_some() {
+        leftovers_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_TERMINAL_KEYS_PROBE").is_some() {

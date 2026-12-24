@@ -293,6 +293,7 @@ impl Workbench {
         } else if !self.query.focus_handle(cx).is_focused(window) {
             self.parts.previous = window.focused(cx).map(|focus| focus.downgrade());
         }
+        self.quick.card = false;
         // A host prompt can interrupt review. Never leave a hidden approval live.
         if self.search.review.is_some() {
             self.search.cancel();

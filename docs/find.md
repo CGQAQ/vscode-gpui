@@ -51,6 +51,7 @@ Search for **Find** in Settings. You can also choose all of these for one langua
 | `editor.find.loop` | `true` | Goes on from the other end after the last match |
 | `editor.find.closeOnResult` | `false` | Closes the box when you go to a match from it |
 | `editor.find.addExtraSpaceOnTop` | `true` | Lets you scroll the first lines out from under the box |
+| `editor.find.globalFindClipboard` | `false` | On macOS, shares the text in the box with other apps. Go to Next Match then finds what you searched for there. |
 | `editor.find.history` | `workspace` | Keeps your searches for the next session. `never` forgets them. |
 | `editor.find.replaceHistory` | `workspace` | Does the same for replacements |
 

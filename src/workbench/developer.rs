@@ -5,6 +5,7 @@ use gpui::{App, KeystrokeEvent, Subscription};
 mod areas;
 mod bisect;
 mod context_keys;
+mod grammar_log;
 pub(super) mod hunt;
 mod key_log;
 mod overlay;
@@ -25,11 +26,12 @@ pub(super) const SCREENCAST: &str = "workbench.action.toggleScreencastMode";
 pub(super) const STORAGE: &str = "workbench.action.logStorage";
 pub(super) const COPIES: &str = "workbench.action.logWorkingCopies";
 pub(super) const STARTUP: &str = "perfview.show";
+pub(super) use grammar_log::START as GRAMMARS;
 
 pub(super) fn handles(id: &str) -> bool {
     matches!(
         id,
-        TOKENS | KEYS | KEY_LOG | SCREENCAST | STORAGE | COPIES | STARTUP
+        TOKENS | GRAMMARS | KEYS | KEY_LOG | SCREENCAST | STORAGE | COPIES | STARTUP
     ) || id == processes::OPEN
         || report::handles(id)
         || id == report::TAKE
@@ -55,6 +57,8 @@ pub(super) struct Developer {
     pub processes: processes::State,
     pub report: Option<Box<report::Form>>,
     hunt: Option<hunt::Hunt>,
+    /// The file with what the grammars do.
+    grammar_log: Option<PathBuf>,
 }
 
 impl Developer {
@@ -69,6 +73,7 @@ impl Workbench {
     pub(super) fn developer_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
         match id {
             TOKENS => self.toggle_token_inspector(cx),
+            GRAMMARS => self.start_grammar_log(w, cx),
             KEYS => self.pick_context(cx),
             KEY_LOG => self.toggle_key_log(w, cx),
             SCREENCAST => self.toggle_screencast(cx),
@@ -86,6 +91,7 @@ impl Workbench {
     /// A new extension host knows nothing about the one before it.
     pub(super) fn tools_lose_host(&mut self) {
         self.running_host_gone();
+        self.developer.grammar_log = None;
     }
 
     pub(super) fn tools_get_host(&mut self) {

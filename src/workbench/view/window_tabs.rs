@@ -255,6 +255,9 @@ impl Render for Shell {
             .on_action(cx.listener(Self::command))
             .bg(rgb(colors.editor))
             .text_color(rgb(colors.text))
+            .when(!self.ways.clicks_through, |s| {
+                s.child(frame::screen::first_click())
+            })
             .children(rest)
             .children(bar)
             .child(body)

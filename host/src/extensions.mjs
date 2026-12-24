@@ -446,6 +446,7 @@ export async function setup(workspace, roots, report, mode) {
     'doubleClickIconToClose': false, 'border': 'default',
     'titleBarStyle': 'custom', 'menuStyle': mac ? 'native' : 'inherit', 'dialogStyle': 'native',
     ...!mac && { 'controlsStyle': 'native' },
+    ...(mac ? { 'nativeFullScreen': true, 'clickThroughInactive': true } : {}),
   };
   for (const [key, value] of Object.entries(frame)) defaults['window.' + key] = value;
   const themes = {
@@ -480,7 +481,7 @@ export async function setup(workspace, roots, report, mode) {
     'quickOpen.history.filterSortOrder': 'default', 'quickAccess.preserveInput': false,
     'searchEditor.doubleClickBehaviour': 'goToLocation', 'searchEditor.focusResultsOnSearch': false,
     'searchEditor.reusePriorSearchConfiguration': false, 'searchEditor.defaultNumberOfContextLines': 1,
-    'ripgrep.maxThreads': 0, ...(mac ? { 'globalFindClipboard': false } : {}),
+    'ripgrep.maxThreads': 0, 'experimental.useIgnoreFilesInFindFiles': false, ...(mac ? { 'globalFindClipboard': false } : {}),
   };
   for (const [key, value] of Object.entries(search)) defaults['search.' + key] = value;
   if (process.platform !== 'win32') defaults['application.shellEnvironmentResolutionTimeout'] = 10;
@@ -490,6 +491,7 @@ export async function setup(workspace, roots, report, mode) {
   defaults['workbench.settings.applyToAllProfiles'] = [];
   defaults['workbench.commandPalette.history'] = 50;
   defaults['workbench.commandPalette.preserveInput'] = false;
+  defaults['workbench.commandPalette.experimental.suggestCommands'] = false;
   // VS Code checks by default. Here IDs only leave the computer when someone asks for it.
   defaults['extensions.autoCheckUpdates'] = false;
   defaults['extensions.autoUpdate'] = 'off';
@@ -608,7 +610,7 @@ export async function setup(workspace, roots, report, mode) {
   };
   for (const [key, value] of Object.entries(fonts)) defaults['editor.' + key] = value;
   const scrolling = {
-    scrollBeyondLastLine: true, smoothScrolling: false, scrollPredominantAxis: true,
+    scrollBeyondLastLine: true, smoothScrolling: false, inertialScroll: false, scrollPredominantAxis: true,
     mouseWheelScrollSensitivity: 1, fastScrollSensitivity: 5,
     cursorSurroundingLines: 0, cursorSurroundingLinesStyle: 'default', 'padding.top': 0, 'padding.bottom': 0,
     'scrollbar.vertical': 'auto', 'scrollbar.horizontal': 'auto',
@@ -709,6 +711,7 @@ export async function setup(workspace, roots, report, mode) {
     'terminal.integrated.focusAfterRun': 'none', 'terminal.integrated.tabStopWidth': 8,
     'terminal.integrated.customGlyphs': true, 'terminal.integrated.rescaleOverlappingGlyphs': true,
     'terminal.integrated.enableImages': false, 'terminal.integrated.enableKittyKeyboardProtocol': true,
+    'terminal.integrated.enableWin32InputMode': false,
     'terminal.integrated.enableFileLinks': 'on',
     'terminal.integrated.enablePersistentSessions': true, 'terminal.integrated.persistentSessionReviveProcess': 'onExit',
     'terminal.integrated.persistentSessionScrollback': 100,
@@ -911,6 +914,7 @@ export async function setup(workspace, roots, report, mode) {
   const comments = {
     openPanel: 'openOnSessionStartWithComments', openView: 'firstFile', useRelativeTime: true, visible: true,
     maxHeight: true, collapseOnResolve: true, 'thread.confirmOnCollapse': 'whenHasUnsubmittedComments',
+    'thread.experimental.style': 'inline',
   };
   for (const [key, value] of Object.entries(comments)) defaults['comments.' + key] = value;
   defaults['testing.showCoverageInExplorer'] = true;

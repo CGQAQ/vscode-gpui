@@ -29,14 +29,14 @@ export const leftOut = [
     editor.textMateWebAssembly http.electronFetch issueReporter.wizard.enabled terminal.integrated.gpuAcceleration
     workbench.enableExperiments`],
   ['VS Code in a browser', 'They only do something when a browser shows VS Code as a page.', `
-    explorer.download explorer.upload issueReporter.experimental.webReporter
+    explorer.download explorer.upload issueReporter.experimental.webReporter keyboard.layout
     workbench.action.remote.showWebStartEntryActions workbench.action.resetUserData
     workbench.experimental.requestHidDevice workbench.experimental.requestSerialPort workbench.experimental.requestUsbDevice
     workbench.extensions.action.openInstalledWebExtensionsResource`],
   ['Remote machines', 'This app opens folders of this computer. A window for another machine needs a server that only VS Code has.', `
     http.useLocalProxyConfiguration notebook.experimental.remoteSave remote.autoForwardPorts* remote.defaultExtensionsIfInstalledLocally
     remote.downloadExtensionsLocally remote.extensionKind remote.localPortHost remote.restoreForwardedPorts
-    remoteExplorer.toggleForwardedPortsView terminal.integrated.localEcho* workbench.action.files.openLocalFile
+    remoteExplorer.toggleForwardedPortsView security.promptForRemoteFileProtocolHandling terminal.integrated.localEcho* workbench.action.files.openLocalFile
     workbench.action.files.openLocalFileFolder workbench.action.files.openLocalFolder workbench.action.files.saveLocalFile
     workbench.action.openRemoteSettings workbench.action.openRemoteSettingsFile workbench.action.remote.close
     workbench.action.remote.extensions workbench.action.remote.showMenu workbench.action.terminal.newLocal
@@ -44,7 +44,7 @@ export const leftOut = [
     workbench.extensions.installLocalExtensions workbench.remote.action.closeUnusedPorts
     workbench.remoteIndicator.showExtensionRecommendations workbench.remoteTunnel.*`],
   ['Services of Microsoft', 'They belong to an account at Microsoft and its sync of settings, to the rules that a company sets for it, or to pages about VS Code.', `
-    extensions.gallery.authProvider workbench.accounts.showAvatar workbench.action.openNewsletterSignupUrl
+    extensions.experimental.marketplaceDeprecation extensions.gallery.authProvider workbench.accounts.showAvatar workbench.action.openNewsletterSignupUrl
     workbench.action.openPrivacyStatementUrl workbench.action.openYouTubeUrl workbench.action.showPolicyDiagnostics
     workbench.action.syncAccountPolicy workbench.actions.accounts.signIn workbench.extensions.action.installAndDonotSync
     workbench.extensions.action.installPrereleaseAndDonotSync
@@ -53,8 +53,8 @@ export const leftOut = [
   ['Updates from Microsoft', 'They choose how the server of Microsoft hands out VS Code, show a video about it, or restart the app without a click. This app takes its versions from its releases on GitHub, and only restarts when somebody says so.', `
     update.channel update.enableEarlyStaging update.restartWhenIdle update.showReleaseHighlightsVideo`],
   ['Help of an AI', 'They need the chat of VS Code, its agents or its extension for speech.', `
-    accessibility.signals.dictationDisconnected accessibility.signals.editsKept accessibility.signals.editsUndone
-    accessibility.signals.voice* notebook.experimental.generate scm.editor.triggerSetup search.action.searchWithAI
+    accessibility.signals.confetti accessibility.signals.dictationDisconnected accessibility.signals.editsKept accessibility.signals.editsUndone
+    accessibility.signals.voice* editor.action.inlineSuggest.renameSymbol notebook.experimental.generate scm.editor.triggerSetup search.action.searchWithAI
     search.searchView.keywordSuggestions search.searchView.semanticSearchBehavior settings.action.toggleAiSearch
     workbench.action.askVScode workbench.action.editorDictation.* workbench.action.terminal.startVoice
     workbench.action.terminal.stopVoice workbench.commandPalette.experimental.enableNaturalLanguageSearch
@@ -63,12 +63,21 @@ export const leftOut = [
     workbench.views.mcp.installed.focus workbench.views.mcp.marketplace.focus`],
   ['The window of agent sessions', 'They move the parts of the grid that this window shows. The other windows of VS Code leave them out of the list of commands, and a shortcut for them only tells a screen reader that nothing can move there.', `
     workbench.action.moveEditorIntoNewPart* workbench.action.moveEditorToPart workbench.action.movePart*`],
-  ['Always so in this app', 'They ask for something that this app does anyway: a program that you debug gets a new terminal, and no part of a window looks like frosted glass.', `
-    debug.terminal.clearBeforeReusing workbench.reduceTransparency`],
+  ['Always so in this app', 'They ask for something that this app does anyway: a program that you debug gets a new terminal, no part of a window looks like frosted glass, nothing on the welcome page moves by itself, the system looks for ligatures in the font, and on Wayland the keys come from the compositor.', `
+    debug.terminal.clearBeforeReusing keyboard.waylandKeymap terminal.integrated.fontLigatures.fallbackLigatures
+    workbench.reduceTransparency workbench.welcomePage.preferReducedMotion`],
 ].map(([title, why, names]) => ({ title, why, names: names.trim().split(/\s+/) }));
 
 /** Why some names stay in the tables of missing ones. */
 export const reasons = [
+  ['The text editor gives all lines the same height, and all letters the same font and size.', 'editor.allowVariableLineHeights editor.allowVariableFonts editor.allowVariableFontsInAccessibilityMode'],
+  ['The font says how wide a letter is, also one that takes the place of two.', 'editor.fullwidthCharacterWidth'],
+  ['The text editor always joins cursors that meet.', 'editor.multiCursorMergeOverlapping'],
+  ['It needs the console of Windows Terminal, which the app does not bring. It uses the one of Windows.', 'terminal.integrated.windowsReparentConsoleWindow'],
+  ['A new file without a name has no other editor here, so the list would only have the language, which the line already offers.', 'workbench.editor.experimental.emptyEditorHintActions workbench.editor.experimental.emptyEditorHintOpenInMarkdownEditor'],
+  ['Extensions fill the menu of this button (`scm/inputBox`) with a proposal of the API, and mostly for Git. The view for Git has no menus of extensions yet.', 'scm.showInputActionButton'],
+  ['The app draws the title bar of its windows itself, and the library below it then hides the tabs of macOS.', 'window.nativeTabs workbench.action.mergeAllWindowTabs workbench.action.moveWindowTabToNewWindow workbench.action.newWindowTab workbench.action.showNextWindowTab workbench.action.showPreviousWindowTab workbench.action.toggleWindowTabsBar'],
+  ['Search reads a closed notebook as a text file, and has no results for its cells.', 'search.experimental.closedNotebookRichContentResults'],
   ['The text editor draws hints between the letters in the font and size of the text.', 'editor.inlayHints.fontFamily editor.inlayHints.fontSize'],
   ['The text editor always leaves the same small space after the longest line.', 'editor.scrollBeyondLastColumn'],
   ['The limits for large files are fixed: colors end at 2 MB or 50,000 lines, pairs of brackets at 5 MB, and files open up to 16 MB.', 'editor.largeFileOptimizations'],

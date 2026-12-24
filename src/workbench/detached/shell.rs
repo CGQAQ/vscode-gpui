@@ -20,6 +20,7 @@ pub(in crate::workbench) struct Shell {
     pub zoom: f64,
     pub fit: frame::Fit,
     pub border: frame::border::Border,
+    pub ways: frame::screen::Ways,
     pub edge: frame::border::Edge,
     /// Whether the app draws the menus.
     pub menus: bool,
@@ -138,6 +139,7 @@ impl Shell {
             zoom: 0.,
             fit: Default::default(),
             border: Default::default(),
+            ways: Default::default(),
             edge: Default::default(),
             menus: false,
             told: None,
@@ -189,11 +191,13 @@ impl Shell {
         let (border, menus) = (app.frame.border, app.frame.menus);
         if (self.shown, self.compact, self.zoom) != (shown, compact, zoom)
             || (self.border, self.menus) != (border, menus)
+            || self.ways != app.frame.ways
             || self.tabs != tabs
             || self.files != files
         {
             (self.shown, self.compact, self.zoom) = (shown, compact, zoom);
             (self.border, self.menus) = (border, menus);
+            self.ways = app.frame.ways;
             self.tabs = tabs;
             self.files = files;
             w.refresh();
@@ -282,7 +286,7 @@ impl Shell {
                     w.remove_window();
                 }
             }
-            frame::FULL_SCREEN => w.toggle_fullscreen(),
+            frame::FULL_SCREEN => frame::screen::toggle(self.ways.own_space, w),
             id if frame::on_top::handles(id) => {
                 let done = follow(self.owner.clone(), self.id);
                 if let Err(error) = frame::on_top::command(id, w, cx, done) {

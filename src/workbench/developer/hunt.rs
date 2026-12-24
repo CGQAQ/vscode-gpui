@@ -168,6 +168,9 @@ impl Developer {
             ];
             return Some((hunt.question(), answers));
         }
+        if let Some(text) = self.grammar_card() {
+            return Some((text, vec![(grammar_log::STOP, "Stop")]));
+        }
         let name = self.running.slow.as_ref()?;
         let text = format!(
             "The extension '{name}' took a very long time for its last operation. Other extensions could not run meanwhile."
@@ -202,6 +205,7 @@ impl Workbench {
         match id {
             GOOD | BAD => self.answer_hunt(id == BAD, w, cx),
             END => self.stop_hunt(w, cx),
+            grammar_log::STOP => self.stop_grammar_log(),
             _ => {
                 self.developer.running.slow = None;
                 if id == SLOW {

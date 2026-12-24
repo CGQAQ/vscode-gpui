@@ -8,6 +8,9 @@ export const outputCommands = new Map([
   ['workbench.output.action.clearOutput', 'clearActive'],
 ]);
 
+/** Each channel has a command that shows it. */
+export const showsChannel = id => id.startsWith('workbench.action.output.show.');
+
 // The time as VS Code writes it into its logs.
 function now() {
   const date = new Date();
@@ -22,7 +25,8 @@ function now() {
 export function createOutput({ ext, send, flushOutput, log, base = LogLevel.Info }) {
   const byResource = new Map();
   const byId = new Map();
-  let next = 0;
+  // How many channels each extension made.
+  const made = new Map();
   const notify = (op, fields) => send({ type: 'outputChannel', op, ...fields });
   const key = resource => URI.revive(resource).toString();
   const find = resource => byResource.get(key(resource));
@@ -55,7 +59,9 @@ export function createOutput({ ext, send, flushOutput, log, base = LogLevel.Info
     let id = logger?.id;
     if (id && byId.has(id)) throw new Error('Duplicate log channel ID ' + id);
     if (!id) {
-      do { id = 'output:' + ++next; } while (byId.has(id));
+      const count = (made.get(extension) ?? 0) + 1;
+      made.set(extension, count);
+      id = `extension-output-${extension}-#${count}-${label}`;
     }
     const level = logger && (logger.logLevel === 'always' ? LogLevel.Trace : logger.logLevel ?? base);
     const own = logger?.logLevel !== undefined;

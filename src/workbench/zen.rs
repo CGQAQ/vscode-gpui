@@ -147,7 +147,7 @@ impl Workbench {
             self.clear_zen_overlays();
         }
         self.zen.requested = self.zen_option("fullScreen");
-        self.zen.fullscreen.set(self.zen.requested, w);
+        (self.zen.fullscreen).set(self.zen.requested, self.frame.ways.own_space, w);
         self.sync_panels();
         self.sync_terminal_selection();
         self.focus_editor(w, cx);
@@ -177,7 +177,7 @@ impl Workbench {
             cx.spawn(async move |this, cx| {
                 let _ = this.update_here(cx, |wb, w, _| {
                     wb.zen.requested = wb.zen_option("fullScreen");
-                    wb.zen.fullscreen.set(wb.zen.requested, w);
+                    (wb.zen.fullscreen).set(wb.zen.requested, wb.frame.ways.own_space, w);
                 });
             })
             .detach();

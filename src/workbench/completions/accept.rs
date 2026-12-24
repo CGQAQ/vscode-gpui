@@ -329,8 +329,14 @@ impl Workbench {
                     && let Some(doc) = app.tabs[ix].text_mut()
                     && snippet.contains(&editor.read(cx).selections())
                 {
+                    let finishes = snippet.finishes;
                     doc.snippet = Some(snippet);
-                    if ix == app.active {
+                    if ix != app.active {
+                        return;
+                    }
+                    if finishes {
+                        app.advance_snippet(false, window, cx);
+                    } else {
                         app.show_snippet_choices(window, cx);
                     }
                 }
