@@ -62,6 +62,29 @@ impl Workbench {
         Some(body)
     }
 
+    /// What gets the keyboard first in an empty view.
+    pub(in crate::workbench) fn first_link(
+        &self,
+        view: &str,
+        own: &[Item],
+        cx: &gpui::App,
+    ) -> Option<FocusHandle> {
+        let list = self.empty_views.list(view, own).into_iter();
+        let lines = list.flat_map(|item| item.lines.iter().map(|line| (line, item.enabled)));
+        let id = lines.enumerate().find_map(|(index, (line, enabled))| {
+            let opens = |node: &Node| {
+                let href = node.href.as_deref();
+                href.is_some_and(|href| enabled || !href.starts_with("command:"))
+            };
+            let at = line.nodes.iter().position(opens)?;
+            Some(match line.button {
+                true => format!("empty-view-{view}-{index}"),
+                false => format!("empty-view-{view}-{index}-{at}"),
+            })
+        })?;
+        Some(self.parts.links.focus(id.into(), cx))
+    }
+
     fn empty_view_button(
         &self,
         view: &str,

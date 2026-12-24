@@ -2307,9 +2307,6 @@ impl Workbench {
         if matches!(picker, Picker::Layout(_)) {
             picker_view = picker_view.child(self.customize_header(cx));
         }
-        if let Picker::Breakpoint(edit) = picker {
-            picker_view = picker_view.child(div().pb(px(6.)).child(edit.title()));
-        }
         if let Picker::LocalHistory(menu) = picker
             && let Some(title) = menu.title()
         {
@@ -2599,7 +2596,6 @@ impl Workbench {
         } else if !matches!(
             picker,
             Picker::NewExtensionProfile(_)
-                | Picker::Breakpoint(_)
                 | Picker::Debug(_)
                 | Picker::Extension { items: None, .. }
         ) && !matches!(picker, Picker::TaskConfig(menu) if menu.is_input())
@@ -2698,6 +2694,7 @@ impl Render for Workbench {
         self.sync_output(window, cx);
         self.sync_gutters(cx);
         self.sync_quick_diff(window, cx);
+        self.sync_point_widget(window, cx);
         self.sync_commit_box(window, cx);
         self.sync_folding(window, cx);
         self.sync_compared_texts(window, cx);
@@ -2838,6 +2835,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::terminal_tab_action))
             .on_action(cx.listener(Self::sign_action))
             .on_action(cx.listener(Self::edit_point))
+            .on_action(cx.listener(Self::choose_in_widget))
             .on_action(cx.listener(Self::point_action))
             .on_action(cx.listener(Self::choose_editor_type))
             .on_action(cx.listener(Self::edit_function))

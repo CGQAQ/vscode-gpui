@@ -60,26 +60,49 @@ pub(super) struct Contents {
 impl Item {
     /// A part of the workbench itself: texts, and buttons with their command.
     pub fn own(group: &str, order: f64, lines: &[(&str, &str)]) -> Self {
-        let lines = lines.iter().map(|(text, command)| {
-            let button = !command.is_empty();
-            let parts = vec![StatusPart::Text {
-                text: (*text).to_owned(),
-            }];
-            Line {
-                button,
-                nodes: vec![Node {
-                    parts,
-                    href: button.then(|| format!("command:{command}")),
-                    ..Default::default()
-                }],
-            }
+        let lines = lines.iter().map(|(text, command)| Line {
+            button: !command.is_empty(),
+            nodes: vec![Node::own(text, command)],
         });
+        Self::with(group, order, lines.collect())
+    }
+
+    /// One text of the workbench itself, with links for the parts that have
+    /// a command.
+    pub fn sentence(group: &str, order: f64, parts: &[(&str, &str)]) -> Self {
+        let nodes = parts.iter().map(|(text, command)| Node::own(text, command));
+        let line = Line {
+            button: false,
+            nodes: nodes.collect(),
+        };
+        Self::with(group, order, vec![line])
+    }
+
+    fn with(group: &str, order: f64, lines: Vec<Line>) -> Self {
         Self {
             view: String::new(),
             group: Some(group.to_owned()).filter(|group| !group.is_empty()),
             order: Some(order),
-            lines: lines.collect(),
+            lines,
             enabled: true,
+        }
+    }
+
+    /// Where it is among the others.
+    pub fn place(&self) -> (&str, f64) {
+        let group = self.group.as_deref().unwrap_or(GROUP);
+        (group, self.order.unwrap_or(ORDER))
+    }
+}
+
+impl Node {
+    fn own(text: &str, command: &str) -> Self {
+        Self {
+            parts: vec![StatusPart::Text {
+                text: text.to_owned(),
+            }],
+            href: (!command.is_empty()).then(|| format!("command:{command}")),
+            ..Default::default()
         }
     }
 }
@@ -102,8 +125,7 @@ impl Contents {
         let others = self.items.iter().filter(|item| item.view == view);
         let mut list = own.iter().chain(others).collect::<Vec<_>>();
         list.sort_by(|a, b| {
-            let [first, second] = [a, b].map(|item| item.group.as_deref().unwrap_or(GROUP));
-            let [before, after] = [a, b].map(|item| item.order.unwrap_or(ORDER));
+            let [(first, before), (second, after)] = [a.place(), b.place()];
             first.cmp(second).then(before.total_cmp(&after))
         });
         list

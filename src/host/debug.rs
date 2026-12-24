@@ -470,6 +470,8 @@ pub enum Update {
     /// The languages whose files can have breakpoints.
     Languages {
         languages: Vec<String>,
+        /// The languages that a debugger can run, if one is on.
+        debuggers: Option<Vec<String>>,
     },
     /// The columns of a line where the debugger can stop.
     Locations {

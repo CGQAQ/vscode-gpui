@@ -421,6 +421,7 @@ impl Workbench {
             None => None,
         };
         let own = Builtin::with_content(view).and_then(Builtin::heading);
+        let own = own.or_else(|| Inner::of_view(view).map(Inner::title));
         (loaded.filter(|title| !title.is_empty()))
             .or_else(|| Some(&self.view_locations.contribution(view)?.title))
             .cloned()
@@ -571,6 +572,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(inner) = Inner::of_view(id).filter(|inner| inner.fixed()) {
+            return self.show_at_home(inner, preserve, w, cx);
+        }
         let known = self.view_locations.record(id).is_some() || self.loaded_view(id).is_some();
         if !known || !self.view_locations.available(id) || !self.may_show(id, cx) {
             return;
@@ -790,7 +794,7 @@ impl Workbench {
     /// The last view of a stack stays, unless it is below built-in content.
     pub(in crate::workbench) fn can_hide(&self, id: &str) -> bool {
         let layout = &self.view_locations;
-        layout.within(id).is_some()
+        (layout.within(id).is_some() || layout.at_home(id).is_some())
             || layout.hidden(id)
             || layout.shown(&self.stack_of(id)).len() > 1
     }

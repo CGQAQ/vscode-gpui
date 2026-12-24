@@ -33,7 +33,8 @@ async function setup(t) {
 
 test('the languages with a debugger come after the start', async t => {
   const { h, until } = await setup(t);
-  assert.deepEqual((await until('languages')).languages, ['counter']);
+  const { languages, debuggers } = await until('languages');
+  assert.deepEqual([languages, debuggers], [['counter'], ['counter']]);
   await h.stop();
 });
 

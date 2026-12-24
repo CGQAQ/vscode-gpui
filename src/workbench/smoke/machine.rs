@@ -1,7 +1,10 @@
 //! A program of a small machine that traps: the box below the line, the
 //! filters for exceptions, modes, breakpoints as a tree, and breakpoints for
 //! values and memory.
-use super::{debug::list::Row, *};
+use super::{
+    debug::{edit::Part, list::Row},
+    *,
+};
 use gpui::{
     AnyWindowHandle, AsyncApp, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput,
 };
@@ -290,7 +293,6 @@ pub(super) async fn exercise(
     key(cx, remove);
     assert_eq!(view.read_with(cx, |app, _| app.debug.points.len()), 2);
 
-    // The input for a breakpoint can change its mode and keeps what was typed.
     let write = |cx: &mut AsyncApp, text: &'static str| {
         view.downgrade()
             .update_in(cx, |app, w, cx| {
@@ -299,6 +301,8 @@ pub(super) async fn exercise(
             .unwrap();
         draw(cx, "");
     };
+
+    // The widget for a breakpoint has its mode too, and keeps what was typed.
     command(cx, "workbench.debug.viewlet.action.removeAllBreakpoints");
     view.downgrade()
         .update_in(cx, |app, w, cx| {
@@ -312,14 +316,29 @@ pub(super) async fn exercise(
         .unwrap();
     draw(cx, "");
     command(cx, "debug.condition");
-    wait_for!(|app: &Workbench, _: &App| app.picker.is_some());
-    write(cx, "a == 0");
+    let modes = Part::Modes;
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let widget = app.debug.widget.as_ref().unwrap();
+            let (input, focus) = (widget.input.clone(), widget.focus[modes as usize].clone());
+            input.update(cx, |input, cx| input.set_value("a == 0", w, cx));
+            w.focus(&focus, cx);
+        })
+        .unwrap();
+    draw(cx, "");
+    let mode = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, cx| {
+            let (entries, at) = app.widget_entries(modes, cx);
+            entries[at.unwrap()].label.clone()
+        })
+    };
+    key(cx, "home");
+    if mode(cx) != "Hardware" {
+        key(cx, "down");
+    }
+    assert_eq!(mode(cx), "Hardware");
     draw(cx, "breakpoint-input-mode");
-    key(cx, "up");
-    key(cx, "enter");
-    wait_for!(choice("Hardware"));
-    key(cx, "down");
-    key(cx, "enter");
+    command(cx, "breakpointWidget.action.acceptInput");
     wait_for!(|app: &Workbench, _: &App| {
         app.debug.points.first().is_some_and(|point| {
             point.condition.as_deref() == Some("a == 0")

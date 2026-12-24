@@ -131,6 +131,20 @@ test('a test is shown in its file and selected in the tree', async t => {
   await h.stop(/Error: Cannot open[^]*/);
 });
 
+test('a frame in the results of a test opens at its place', async t => {
+  const { p, h } = await setup(t);
+  const range = { startLineNumber: 1, startColumn: 2, endLineNumber: 1, endColumn: 4 };
+  const uri = { scheme: 'file', path: decodeURIComponent(new URL(fileUri(p.path)).pathname) };
+  h.send({ type: 'command', id: 'callStackWidget.goToFile', args: [{ uri, range }] });
+  const open = await h.next('open');
+  assert.equal(open.path, p.path);
+  h.send({ type: 'document', path: p.path, version: 1, languageId: 'javascript', text: 'let a;', active: true, dirty: false });
+  h.result(open);
+  assert.deepEqual(await h.next('selection'), { type: 'selection', path: p.path,
+    anchor: { line: 0, character: 1 }, activePosition: { line: 0, character: 3 } });
+  await h.stop();
+});
+
 test('the window tells whether a test has an error to show', async t => {
   const { h, call, until } = await setup(t);
   call('vscode.runTestsById', Run, id('results', 'math'));

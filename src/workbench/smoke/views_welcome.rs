@@ -67,8 +67,13 @@ pub(super) async fn exercise(
     assert_eq!(links(cx, "welcome-explorer"), "folder recent add git.clone");
     run(cx, "scm");
     assert_eq!(links(cx, "welcome-changes"), "folder git.cloneRecursive");
+    // None of the extensions here has a debugger.
+    wait_for!(|app: &Workbench, _: &App| app.debug.languages.is_some());
     run(cx, "debug.view");
-    assert_eq!(links(cx, "welcome-debug"), "debug.start add");
+    assert_eq!(
+        links(cx, "welcome-debug"),
+        "add debug.installAdditionalDebuggers"
+    );
     run(cx, "workbench.view.testing");
     assert_eq!(links(cx, "welcome-testing"), "add extensions");
     follow(cx, "command:extensions");

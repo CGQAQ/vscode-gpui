@@ -4,14 +4,20 @@ mod exception_box;
 mod launcher;
 mod memory;
 mod notebook_variables;
+mod point_widget;
 mod points;
 mod scripts;
 mod values;
 use super::*;
 use crate::workbench::debug::{
     DataEdit, DataField, FunctionEdit, FunctionField, Tone, Toolbar, data_menu,
-    disassembly::OPEN as OPEN_DISASSEMBLY, function_menu, list::List, session_menu,
-    stack::StackRow, values::Pane,
+    disassembly::OPEN as OPEN_DISASSEMBLY,
+    function_menu,
+    list::List,
+    session_menu,
+    stack::{COLLAPSE as COLLAPSE_STACK, StackRow},
+    values::Pane,
+    welcome,
 };
 use crate::workbench::locale::NativeMenu;
 use gpui::{ScrollHandle, canvas};
@@ -207,15 +213,25 @@ impl Workbench {
                 let session = session.clone();
                 s.cursor_pointer()
                     .when(!selected, |s| s.hover(|s| s.hovered(colors)))
-                    .child(icon(
-                        if selected {
-                            icons::CHEVRON_DOWN
-                        } else {
-                            icons::CHEVRON_RIGHT
-                        },
-                        13.,
-                        colors.sidebar_text,
-                    ))
+                    .child(
+                        div()
+                            .id("arrow")
+                            .child(icon(
+                                match self.debug.shows_frames(id) {
+                                    true => icons::CHEVRON_DOWN,
+                                    false => icons::CHEVRON_RIGHT,
+                                },
+                                13.,
+                                colors.sidebar_text,
+                            ))
+                            .when(selected, |s| {
+                                s.on_click(cx.listener(move |app, _, w, cx| {
+                                    cx.stop_propagation();
+                                    app.choose_stack_row(StackRow::Thread(id), w, cx);
+                                    app.toggle_thread(id, w, cx);
+                                }))
+                            }),
+                    )
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.choose_stack_row(StackRow::Thread(id), w, cx);
                         if app.debug.session_id == session {
@@ -636,32 +652,23 @@ impl Workbench {
         })
     }
 
+    pub(super) fn run_view(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
+        self.empty_view(welcome::VIEW, &self.debug_welcome(cx), cx)
+    }
+
     pub(super) fn debug_view(&self, cx: &mut Context<Self>) -> Div {
         if !self.trust.trusted {
             return self.restricted_panel("Debugging", cx);
         }
         let colors = theme::palette(cx);
         let mut list = col().flex_1().min_h_0();
-        if self.debug.status == Status::Idle {
-            // Like in VS Code, a known configuration leaves it to the header.
-            let known = self.debug.has_launcher(false);
-            let button = if self.host.is_none() {
-                ("Load Debugger Extension…", "load")
-            } else {
-                ("Run and Debug", "debug.start")
-            };
-            let text =
-                "Choose a trusted launch configuration with F5. Toggle a breakpoint with F9.";
-            // Extensions can put more buttons right after this one.
-            let own = [
-                Item::own("4_debug", 1., &[button]),
-                Item::own("4_debug", 5., &[(text, "")]),
-            ];
-            if !known {
-                let header = self.empty_view("workbench.debug.welcome", &own, cx);
-                list = list.children(header.map(|s| s.flex_none()));
-            }
-        } else {
+        if self.inner_shown(Inner::Run) {
+            let closed = self.debug.collapsed[welcome::SECTION];
+            list = list.child(self.debug_header(Inner::Run, closed, cx));
+            let content = (!closed).then(|| self.run_view(cx)).flatten();
+            list = list.children(content.map(|s| s.flex_none()));
+        }
+        if self.debug.status != Status::Idle {
             let paused = self.debug.status == Status::Paused;
             let state = if paused {
                 self.debug.reason.as_deref().unwrap_or("Paused")
@@ -700,7 +707,7 @@ impl Workbench {
             points_closed,
             watches_closed,
             exception_closed,
-            _,
+            ..,
         ] = self.debug.collapsed;
         let here = |inner| self.inner_shown(inner);
         let mut body = col().id("debug-summary").flex_shrink_0();
@@ -880,7 +887,7 @@ impl Workbench {
         for (index, thread) in self.debug.threads.iter().enumerate() {
             let selected = self.debug.thread_id == Some(thread.id);
             stack = stack.child(self.thread_row(index, thread, selected, cx));
-            if selected {
+            if self.debug.shows_frames(thread.id) {
                 stack = self.frame_rows(stack, 33., cx);
             }
         }
@@ -912,6 +919,10 @@ impl Workbench {
                 ("watch.collapse", icons::COLLAPSE, "Collapse All"),
             ],
             Inner::Breakpoints => return self.point_tools(cx),
+            // One thread has no row of its own.
+            Inner::CallStack if self.debug.threads.len() > 1 => {
+                &[(COLLAPSE_STACK, icons::COLLAPSE, "Collapse All")]
+            }
             _ => &[],
         };
         let mut tools = vec![];

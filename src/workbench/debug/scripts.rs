@@ -5,7 +5,7 @@ use host::debug::{Script, ScriptSession};
 use std::collections::BTreeMap;
 
 pub(in crate::workbench) const FOCUS: &str = "workbench.debug.loadedScriptsView.focus";
-pub(in crate::workbench) const COLLAPSE: &str = "scripts.collapse";
+pub(in crate::workbench) const COLLAPSE: &str = "loadedScripts.collapse";
 /// The section of Run and Debug.
 pub(in crate::workbench) const SECTION: usize = 5;
 /// More rows than this are too slow to draw.

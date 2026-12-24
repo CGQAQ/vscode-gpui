@@ -133,6 +133,9 @@ export function testCommands({ api, nodes, profiles, execute, request, send, cho
       return [...nodes.values()].filter(({ item }) => item.uri && extUri.isEqual(URI.revive(item.uri), URI.revive(uri)))
         .map(({ item }) => TestId.split(item.extId));
     }],
+    // The button of a frame in the results of tests.
+    ['callStackWidget.goToFile', async ({ uri, range }) =>
+      void await execute('vscode.open', [URI.revive(uri), [undefined, { selection: range }]])],
     ['vscode.pickMultipleTestProfiles', options => pick(options, true)],
     ['vscode.pickTestProfile', async options => (await pick(options, false))?.[0]],
   ]);

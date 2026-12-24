@@ -89,11 +89,11 @@ pub(super) async fn exercise(
         view.downgrade()
             .update_in(cx, |app, w, cx| {
                 app.command(&Cmd(command), w, cx);
-                assert!(matches!(&app.picker, Some(Picker::Breakpoint(_))));
+                let input = app.debug.widget.as_ref().unwrap().input.clone();
                 if value.is_empty() {
-                    assert_eq!(app.query.read(cx).value().as_ref(), "Count {count}");
+                    assert_eq!(input.read(cx).value().as_ref(), "Count {count}");
                 }
-                app.query.update(cx, |q, cx| q.set_value(value, w, cx));
+                input.update(cx, |q, cx| q.set_value(value, w, cx));
             })
             .unwrap();
         key(cx, "enter");

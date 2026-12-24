@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.556.0
+
+**A small editor for breakpoints.** **Debug: Edit Breakpoint** and the menus of a breakpoint now open it below its line. The list beside the input switches between expression, hit count, log message and **Wait for breakpoint**, and each kind keeps what you typed. Enter keeps the breakpoint, Escape leaves it as it was, and Shift+Enter starts a new line. If the debugger can stop in more than one way, another list has them.
+
+**Run and Debug helps you start.** Without a launch configuration, the view **Run** at the top has the button **Run and Debug**, links to open a file or to create a `launch.json` file, and the buttons of extensions. Hide it with a right-click on a title.
+
+**Call Stack** with more than one thread: click the arrow of a thread, or press Left and Right, to hide and show its frames. **Collapse All** in the title hides them.
+
+`callStack.collapse`, `loadedScripts.collapse`, `breakpointWidget.action.acceptInput`, `closeBreakpointWidget` and `workbench.debug.viewlet.action.toggleBreakpoint` can have shortcuts of their own. `inBreakpointWidget` and `breakpointWidgetVisible` tell where a shortcut works.
+
+Extensions can open a frame of a failed test in its file with `callStackWidget.goToFile`.
+
 ## 0.555.0
 
 **Workspaces: Manage Workspace Trust** opens a page that shows what works in this window and what doesn't, with buttons to trust the folder, the folder around it, or not. Ctrl+Enter does the same.

@@ -442,6 +442,8 @@ export const nativeCommands = new Set([
   'debug.action.openDisassemblyView', 'debug.action.toggleDisassemblyViewSourceCode', 'editor.debug.action.copyAddress',
   'workbench.debug.viewlet.action.viewMemory',
   'debug.toggleExceptionBreakpoints', 'debug.editBreakpointMode', 'editor.debug.action.closeExceptionWidget',
+  'breakpointWidget.action.acceptInput', 'closeBreakpointWidget', 'workbench.debug.viewlet.action.toggleBreakpoint',
+  'callStack.collapse', 'loadedScripts.collapse',
   'workbench.debug.viewlet.action.toggleBreakpointsPresentation',
   'debug.breakWhenValueIsRead', 'debug.breakWhenValueChanges', 'debug.breakWhenValueIsAccessed',
   'workbench.debug.viewlet.action.addDataBreakpointOnAddress', 'workbench.debug.viewlet.action.editDataBreakpointOnAddress',

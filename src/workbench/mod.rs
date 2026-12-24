@@ -6077,6 +6077,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Close Exception Widget",
         "",
     ),
+    (debug::edit::ACCEPT, "Accept Breakpoint", ""),
+    (debug::edit::CLOSE, "Close Breakpoint Widget", ""),
     ("debug.editBreakpointMode", "Breakpoints: Edit Mode…", ""),
     (
         "workbench.debug.viewlet.action.reapplyBreakpointsAction",
@@ -6202,7 +6204,8 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Run and Debug: Focus on Loaded Scripts View",
         "",
     ),
-    ("scripts.collapse", "Loaded Scripts: Collapse All", ""),
+    ("loadedScripts.collapse", "Loaded Scripts: Collapse All", ""),
+    ("callStack.collapse", "Call Stack: Collapse All", ""),
     (
         "workbench.debug.viewlet.action.copyValue",
         "Variables: Copy Value",

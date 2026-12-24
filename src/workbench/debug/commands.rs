@@ -34,6 +34,8 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
             | PRESENTATION
             | memory_range::ADD
             | exception_box::CLOSE
+            | edit::ACCEPT
+            | edit::CLOSE
     ) || list::handles(id)
         || value_commands::handles(id)
         || selection::handles(id)
@@ -46,7 +48,12 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
 pub(in crate::workbench) fn hidden(id: &str) -> bool {
     matches!(
         id,
-        SWITCH_LINE | exception_box::CLOSE | scripts::COLLAPSE | "debug.chooseLaunch"
+        SWITCH_LINE
+            | exception_box::CLOSE
+            | edit::ACCEPT
+            | edit::CLOSE
+            | scripts::COLLAPSE
+            | "debug.chooseLaunch"
     ) || disassembly::needs_row(id)
         || list::handles(id)
         || value_commands::handles(id)
@@ -340,6 +347,7 @@ impl Workbench {
             PRESENTATION => self.switch_presentation(cx),
             memory_range::ADD => self.ask_memory(None, window, cx),
             exception_box::CLOSE => self.close_exception(window, cx),
+            edit::ACCEPT | edit::CLOSE => self.widget_command(id, window, cx),
             scripts::COLLAPSE => self.collapse_scripts(cx),
             NEXT | PREVIOUS => self.go_to_point(id == NEXT, window, cx),
             EDIT | INLINE | SWITCH_LINE => self.cursor_point(id, window, cx),

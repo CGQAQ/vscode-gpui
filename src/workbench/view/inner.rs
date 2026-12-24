@@ -58,6 +58,7 @@ impl Workbench {
             Inner::Watch => self.value_list(Pane::Watch, cx),
             Inner::CallStack => self.stack_list(cx),
             Inner::Breakpoints => self.point_list(cx),
+            Inner::Run => return body.children(self.run_view(cx)),
         };
         body.child(
             div()
@@ -104,6 +105,7 @@ impl Workbench {
         let has = |inner: &Inner| match inner {
             Inner::Repositories => !self.listed_repositories().is_empty(),
             Inner::Graph => self.shows_graph(),
+            Inner::Run => self.debug.shows_welcome(),
             _ => true,
         };
         self.view_locations.inside(kind).filter(has).collect()
@@ -120,7 +122,7 @@ impl Workbench {
             MouseButton::Right,
             cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                 cx.stop_propagation();
-                if let Some(kind) = app.view_locations.within(view) {
+                if let Some(kind) = app.view_locations.at_home(view).map(Inner::home) {
                     let stack = app.view_locations.guests(kind);
                     app.stack_menu(&stack, Some(view))
                         .show(event.position, w, cx);

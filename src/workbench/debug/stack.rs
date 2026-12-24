@@ -4,6 +4,7 @@ use gpui::KeyDownEvent;
 use list::step;
 
 const COPY: &str = "debug.copyStackTrace";
+pub(crate) const COLLAPSE: &str = "callStack.collapse";
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum StackRow {
@@ -31,7 +32,7 @@ const PARTS: [(&str, Inner); 4] = [
 ];
 
 pub(super) fn handles(id: &str) -> bool {
-    id == COPY || is_part(id)
+    matches!(id, COPY | COLLAPSE) || is_part(id)
 }
 
 pub(super) fn is_part(id: &str) -> bool {
@@ -39,7 +40,7 @@ pub(super) fn is_part(id: &str) -> bool {
 }
 
 impl Debugger {
-    pub(super) fn stack_rows(&self) -> Vec<StackRow> {
+    pub(in crate::workbench) fn stack_rows(&self) -> Vec<StackRow> {
         let frames = || {
             let frames = self.frames.iter().map(|frame| StackRow::Frame(frame.id));
             frames.chain(self.more_frames.then_some(StackRow::More))
@@ -50,11 +51,30 @@ impl Debugger {
         let mut rows = vec![];
         for thread in &self.threads {
             rows.push(StackRow::Thread(thread.id));
-            if self.thread_id == Some(thread.id) {
+            if self.shows_frames(thread.id) {
                 rows.extend(frames());
             }
         }
         rows
+    }
+
+    /// Whether the frames of a thread are below it.
+    pub(in crate::workbench) fn shows_frames(&self, thread: i64) -> bool {
+        self.thread_id == Some(thread) && self.closed_thread != Some(thread)
+    }
+
+    /// Close or open the thread that has the frames. False if it was so.
+    fn close_thread(&mut self, close: bool) -> bool {
+        let closed = self.thread_id.filter(|_| close && self.threads.len() > 1);
+        let changed = closed != self.closed_thread;
+        self.closed_thread = closed;
+        // The chosen row went into the thread.
+        if let Some(id) = closed
+            && matches!(self.stack.chosen, Some(StackRow::Frame(_) | StackRow::More))
+        {
+            self.stack.chosen = Some(StackRow::Thread(id));
+        }
+        changed
     }
 
     /// One line for each frame, like Code - OSS writes them.
@@ -148,6 +168,22 @@ impl Workbench {
         }
     }
 
+    /// The arrow of a thread. The frames are known for one thread only, so
+    /// another one becomes that.
+    pub(in crate::workbench) fn toggle_thread(
+        &mut self,
+        id: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.debug.thread_id == Some(id) {
+            self.debug.close_thread(self.debug.shows_frames(id));
+            cx.notify();
+        } else {
+            self.open_stack_row(&StackRow::Thread(id), window, cx);
+        }
+    }
+
     pub(in crate::workbench) fn stack_key(
         &mut self,
         event: &KeyDownEvent,
@@ -161,9 +197,30 @@ impl Workbench {
         let chosen = self.debug.stack.chosen.as_ref();
         let at = rows.iter().position(|row| Some(row) == chosen);
         let key = event.keystroke.key.as_str();
-        if matches!(key, "enter" | "space") {
+        let is_open = |id: &i64| self.debug.shows_frames(*id);
+        if let Some(StackRow::Thread(id)) = self.debug.stack.chosen
+            && (key == "space"
+                || (key == "right" && !is_open(&id))
+                || (key == "left" && is_open(&id)))
+        {
+            self.toggle_thread(id, window, cx);
+        } else if matches!(key, "enter" | "space") {
             if let Some(at) = at {
                 self.open_stack_row(&rows[at], window, cx);
+            }
+        } else if matches!(key, "left" | "right") {
+            let next = match (key, at) {
+                ("right", Some(at)) if matches!(rows[at], StackRow::Thread(_)) => at + 1,
+                ("left", Some(at)) => {
+                    let is_thread = |row: &StackRow| matches!(row, StackRow::Thread(_));
+                    rows[..at].iter().rposition(is_thread).unwrap_or(at)
+                }
+                _ => return,
+            };
+            if let Some(row) = rows.get(next) {
+                self.debug.stack.chosen = Some(row.clone());
+                self.debug.stack.reveal.set(true);
+                cx.notify();
             }
         } else if let Some(next) = step(rows.len(), at, key) {
             self.debug.stack.chosen = Some(rows[next].clone());
@@ -180,6 +237,9 @@ impl Workbench {
             self.present_view(inner.view(), false, window, cx);
         } else if id == scripts::FOCUS {
             self.focus_scripts(window, cx);
+        } else if id == COLLAPSE {
+            self.debug.close_thread(true);
+            cx.notify();
         } else if !self.debug.frames.is_empty() {
             self.copy_text(self.debug.stack_text(), cx);
         }
@@ -234,6 +294,7 @@ impl Workbench {
                 list.chosen = if is_known { chosen } else { first };
                 list.reveal.set(true);
             }
+            welcome::SECTION => {}
             _ => {
                 let rows = self.debug.rows();
                 let list = &mut self.debug.list;
@@ -311,5 +372,27 @@ mod tests {
                 StackRow::Thread(9)
             ]
         );
+    }
+
+    #[test]
+    fn a_thread_closes_until_its_program_stops_again() {
+        let mut debug = Debugger {
+            frames: vec![frame(1, "add", None, None)],
+            threads: vec![thread(7), thread(8)],
+            thread_id: Some(8),
+            ..Default::default()
+        };
+        debug.stack.chosen = Some(StackRow::Frame(1));
+        assert!(debug.shows_frames(8) && !debug.shows_frames(7));
+        assert!(debug.close_thread(true) && !debug.close_thread(true));
+        assert_eq!(debug.stack_rows(), [7, 8].map(StackRow::Thread));
+        assert_eq!(debug.stack.chosen, Some(StackRow::Thread(8)));
+        // The frames of another thread are not closed.
+        debug.thread_id = Some(7);
+        assert!(debug.shows_frames(7));
+        assert!(debug.close_thread(false));
+        // One thread has no row to close.
+        debug.threads.truncate(1);
+        assert!(!debug.close_thread(true) && debug.shows_frames(7));
     }
 }

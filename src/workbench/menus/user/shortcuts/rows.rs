@@ -127,6 +127,7 @@ pub(super) fn list_keys(os: OperatingSystem) -> impl Iterator<Item = (&'static s
         .chain(crate::workbench::paste_choices::keys(os))
         .chain(quick_diff::KEYS)
         .chain(crate::workbench::debug::exception_box::KEYS)
+        .chain(crate::workbench::debug::edit::KEYS)
         .chain(crate::workbench::notebook::listed(os))
         .chain(crate::workbench::debug::keys(os).map(|(id, key, _)| (id, key)))
         .chain(crate::workbench::terminals::keys::keys(os))

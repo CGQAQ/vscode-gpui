@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.555.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.556.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1679/1851 (90.7%) | 172 |
-| Settings | 892/1009 (88.4%) | 117 |
+| Commands | 1687/1851 (91.1%) | 164 |
+| Settings | 899/1007 (89.3%) | 108 |
 <!-- parity:end -->
 
 Known means that this editor has the command, or a row for the setting or reads it. The behavior can still differ. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.556** · [A small editor for breakpoints](docs/debugging.md) below their line, and a view that helps to start a program.
 - [x] **0.555** · [A page about trust](docs/trust.md) shows what works in a window, and lists the folders that you trust.
 - [x] **0.554** · [Extensions from the command line](docs/command-line.md): install, update, list and remove them without a window.
 - [x] **0.553** · [Pictures of the window in an issue report](docs/developer-tools.md), a short form and more repositories.

@@ -28,7 +28,6 @@ pub(super) enum Picker {
     GraphRepository(Vec<source_control::repositories::Repo>),
     /// Branches and tags for the graph.
     GraphNames(source_control::graph::names::Menu),
-    Breakpoint(debug::BreakpointEdit),
     Debug(debug::DebugInput),
     Coverage(coverage::Menu),
     CoverageOrder,
@@ -143,7 +142,6 @@ impl Picker {
 
     pub(super) fn prompt(&self) -> &str {
         match self {
-            Self::Breakpoint(edit) => edit.prompt(),
             Self::Debug(input) => input.prompt(),
             Self::Coverage(_) => "Filter Coverage by Test",
             Self::CoverageOrder => "Sort the Test Coverage view...",
@@ -407,12 +405,6 @@ impl Workbench {
             }
             // The input owns Enter until the user navigates to a suggestion.
             self.selected = self.choices.len();
-            cx.notify();
-            return;
-        }
-        if let Picker::Breakpoint(edit) = picker {
-            (self.choices, self.selected) = edit.rows(&self.query.read(cx).value());
-            self.choice_scroll.scroll_to_item(0, ScrollStrategy::Top);
             cx.notify();
             return;
         }
@@ -1133,7 +1125,6 @@ impl Workbench {
                     menu.submit(item, self, cx);
                 }
             }
-            Picker::Breakpoint(edit) => self.submit_point(edit, item, &query, window, cx),
             Picker::Debug(input) => self.submit_debug_input(input, &query, cx),
             Picker::Modes(menu) => menu.submit(item, self, window, cx),
             Picker::Commands => {

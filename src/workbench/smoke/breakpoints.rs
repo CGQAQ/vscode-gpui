@@ -1,6 +1,12 @@
 //! Breakpoints that are set beside the text, inside of a line, by commands
 //! and in their list, and a program that stops at them.
-use super::{debug::list::Row, *};
+use super::{
+    debug::{
+        edit::{Entry, Part},
+        list::Row,
+    },
+    *,
+};
 use gpui::{
     AnyWindowHandle, AsyncApp, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels,
     PlatformInput, Point, point,
@@ -133,24 +139,24 @@ pub(super) async fn exercise(
         });
         press(cx, position, button, Modifiers::default());
     };
-    let asks = |cx: &mut AsyncApp, title: &str| {
+    let asks = |cx: &mut AsyncApp, kind: &str, line: usize| {
         view.read_with(cx, |app, _| {
-            let Some(Picker::Breakpoint(edit)) = &app.picker else {
-                panic!("Expected {title}");
-            };
-            assert!(edit.title().starts_with(title), "{}", edit.title());
+            let widget = app.debug.widget.as_ref();
+            let widget = widget.unwrap_or_else(|| panic!("Expected {kind}"));
+            assert_eq!((widget.field.label(), widget.line), (kind, line));
         });
     };
     let write = |cx: &mut AsyncApp, text: &'static str| {
         view.downgrade()
             .update_in(cx, |app, w, cx| {
-                app.query
-                    .update(cx, |query, cx| query.set_value(text, w, cx));
+                let input = app.debug.widget.as_ref().unwrap().input.clone();
+                input.update(cx, |input, cx| input.set_value(text, w, cx));
             })
             .unwrap();
         key(cx, "enter");
         draw(cx, "");
     };
+    let is_closed = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.debug.widget.is_none());
     let point_lines = |cx: &mut AsyncApp| view.read_with(cx, |app, _| lines(app));
     let (left, middle) = (MouseButton::Left, MouseButton::Middle);
     let plain = Modifiers::default();
@@ -184,22 +190,23 @@ pub(super) async fn exercise(
     });
     beside(cx, 2, left, plain);
     beside(cx, 3, middle, plain);
-    asks(cx, "Log Message · demo.counter:3");
+    asks(cx, "Log Message", 3);
     write(cx, "Count {count}");
-    for (value, title) in [
-        ("conditionalBreakpoint", "Breakpoint Condition"),
+    for (value, kind) in [
+        ("conditionalBreakpoint", "Expression"),
         ("triggeredBreakpoint", "Wait for Breakpoint"),
     ] {
         set(cx, "debug.gutterMiddleClickAction", json!(value));
         beside(cx, 4, middle, plain);
-        asks(cx, title);
+        asks(cx, kind, 4);
         key(cx, "escape");
+        assert!(is_closed(cx));
     }
     set(cx, "debug.gutterMiddleClickAction", json!("none"));
     beside(cx, 4, middle, plain);
-    assert!(view.read_with(cx, |app, _| app.picker.is_none()));
+    assert!(is_closed(cx));
     beside(cx, 4, left, Modifiers::alt());
-    asks(cx, "Breakpoint Condition · demo.counter:4");
+    asks(cx, "Expression", 4);
     write(cx, "count == 7");
     assert_eq!(point_lines(cx), [(2, None), (3, None), (4, None)]);
     view.read_with(cx, |app, _| {
@@ -216,21 +223,22 @@ pub(super) async fn exercise(
     // One breakpoint waits for another one.
     open(cx, "demo.counter", 4, 0);
     command(cx, "editor.debug.action.triggerByBreakpoint");
-    asks(cx, "Wait for Breakpoint · demo.counter:5");
-    let rows = view.read_with(cx, |app, _| {
-        let rows = app.choices.iter();
-        rows.map(|row| format!("{} {}", row.title, row.detail))
-            .collect::<Vec<_>>()
+    asks(cx, "Wait for Breakpoint", 5);
+    let (rows, chosen) = view.read_with(cx, |app, cx| {
+        let (rows, chosen) = app.widget_entries(Part::Triggers, cx);
+        let text = |row: &Entry| format!("{} {}", row.label, row.detail);
+        (rows.iter().map(text).collect::<Vec<_>>(), chosen)
     });
     // A log point never stops, so nothing can wait for it.
     let wanted = ["None ", "demo.counter: 2 add 5", "demo.counter: 4 sub 3"];
     for (row, wanted) in rows.iter().zip(wanted) {
         assert!(row.starts_with(wanted), "{rows:?}");
     }
+    // The first one is the choice already. The list has the keyboard.
+    assert_eq!((rows.len(), chosen), (3, Some(1)));
     draw(cx, "breakpoint-trigger");
-    key(cx, "down");
-    key(cx, "enter");
-    draw(cx, "");
+    command(cx, "breakpointWidget.action.acceptInput");
+    assert!(is_closed(cx));
     view.read_with(cx, |app, _| {
         let trigger = at(app, 5, None).triggered_by.as_ref();
         assert_eq!(trigger, Some(&at(app, 2, None).id));
@@ -239,11 +247,15 @@ pub(super) async fn exercise(
     // Commands for the line of the cursor.
     open(cx, "demo.counter", 2, 0);
     command(cx, "editor.debug.action.editBreakpoint");
-    asks(cx, "Log Message · demo.counter:3");
-    let text = view.read_with(cx, |app, cx| app.query.read(cx).value().to_string());
+    asks(cx, "Log Message", 3);
+    let text = view.read_with(cx, |app, cx| {
+        let input = &app.debug.widget.as_ref().unwrap().input;
+        input.read(cx).value().to_string()
+    });
     assert_eq!(text, "Count {count}");
     draw(cx, "breakpoint-edit");
     key(cx, "escape");
+    assert!(is_closed(cx));
     for (id, line) in [
         ("editor.debug.action.goToNextBreakpoint", 4),
         ("editor.debug.action.goToNextBreakpoint", 5),

@@ -228,6 +228,7 @@ impl Workbench {
                 for inner in kind
                     .iter()
                     .flat_map(|kind| self.view_locations.inside(*kind))
+                    .filter(|inner| !inner.fixed())
                 {
                     items.push(Entry {
                         value: Subject::View(inner.view().into()),

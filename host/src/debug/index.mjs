@@ -53,7 +53,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   const modes = breakpointModes(publish);
   const scripts = loadedScripts(sessions, publish);
   const files = windowPoints({
-    contributions: extensions.flatMap(item => item.contributes?.breakpoints || []), menus, breakpoints,
+    contributions: extensions.flatMap(item => item.contributes?.breakpoints || []), debuggers: contributions, menus, breakpoints,
     active: () => active, change, sync, group: bp => pointGroup(bp), resend, notify: notifyPoints, publish,
   });
   const reviews = launchReviews({ pick, saveEditors, runDebugTask, dispatch, report, sessions });

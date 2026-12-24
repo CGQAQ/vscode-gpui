@@ -193,7 +193,7 @@ pub(super) async fn exercise(
             .await;
     }
     assert!(!in_list(cx));
-    command(cx, "scripts.collapse");
+    command(cx, "loadedScripts.collapse");
     view.read_with(cx, |app, _| {
         assert!(rows(app).iter().all(|row| !row.contains("- ")));
     });

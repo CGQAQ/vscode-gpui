@@ -33,7 +33,7 @@ Breakpoints need a language that has a debugger. Set `debug.allowBreakpointsEver
 
 ### Stop only when it matters
 
-**Debug: Edit Breakpoint** opens an input for the breakpoint at the cursor. The list below the input switches between four kinds.
+**Debug: Edit Breakpoint** opens a small editor below the line for the breakpoint at the cursor. The list beside its input switches between four kinds. Each kind keeps what you typed.
 
 | Kind | What it does | Command |
 | --- | --- | --- |
@@ -41,6 +41,8 @@ Breakpoints need a language that has a debugger. Set `debug.allowBreakpointsEver
 | Hit count | Stop only after so many visits. The debugger decides what you can write | Add or Edit Hit Count |
 | Log message | Write a text to the Debug Console and do not stop. Put expressions in braces, as in `Count {count}` | Add Logpoint |
 | Wait for breakpoint | Stop only after another breakpoint was hit | Add Triggered Breakpoint |
+
+Press Enter to keep the breakpoint, or Escape to leave it as it was. Shift+Enter starts a new line. For **Wait for breakpoint**, choose the other breakpoint in the second list and click **OK**.
 
 You can combine an expression, a hit count and a message. A breakpoint that waits for another one has none of them. If you turn off a breakpoint, the ones that wait for it are turned off too.
 
@@ -64,7 +66,7 @@ If your debugger can watch any part of the memory, **Breakpoints** has the butto
 
 ### Choose how the debugger stops
 
-Some debuggers can stop in more than one way, such as in hardware. Then **Edit Mode…** in the menu of a breakpoint or an exception lets you choose, and so does the row **Mode…** below the input for a breakpoint. The list shows the name of the mode.
+Some debuggers can stop in more than one way, such as in hardware. Then **Edit Mode…** in the menu of a breakpoint or an exception lets you choose, and so does a list in the small editor for a breakpoint. The list shows the name of the mode.
 
 ### Work with all breakpoints
 
@@ -118,6 +120,10 @@ Select an expression while the program is paused and right-click it.
 
 - **Evaluate in Debug Console** writes its value to the console. Without a selection it takes the whole line.
 - **Add to Watch** adds it to Watch. Without a selection it takes the expression at the cursor if the language has one.
+
+### Threads in the call stack
+
+If a program has more than one thread, **Call Stack** shows them all, with the frames below the selected one. Left and Right hide and show the frames, and so does the arrow of the thread. **Collapse All** in the title hides them until the program stops again.
 
 ### Copy the call stack
 
@@ -177,6 +183,8 @@ The title of Run and Debug shows this configuration too. Click the green arrow t
 The title is hidden while the debug toolbar is docked in the view and a program runs. Set `debug.hideLauncherWhileDebugging` to `true` to hide it whenever a program runs.
 
 ### Write a configuration
+
+Without a configuration, Run and Debug has the view **Run** at the top. Its button lists what your debuggers suggest and starts what you choose. Its links open a file or create a `launch.json` file. Extensions can add buttons of their own there. The view goes away as soon as there is a configuration.
 
 **Debug: Open 'launch.json'** opens the file with your configurations at the one that ran last. If the folder has none, it writes one with the suggestions of a debugger. The gear in the title of Run and Debug does the same.
 

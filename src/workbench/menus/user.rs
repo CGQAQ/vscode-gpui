@@ -359,6 +359,7 @@ impl Keys {
                 .chain(wb.comparison_context())
                 .chain(wb.quick_diff_context())
                 .chain(wb.exception_context())
+                .chain(wb.point_widget_context(window, cx))
                 .chain(wb.disassembly_context())
                 .chain(wb.peek_context(window, cx))
                 .chain(wb.point_context(window))
@@ -1011,7 +1012,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.view.scm" | "workbench.scm.focus" => "scm",
         "workbench.view.extension.test" => "workbench.view.testing",
         "workbench.view.extensions" => "extensions",
-        "workbench.view.debug" | "debug.openView" | "workbench.debug.welcome.focus" => "debug.view",
+        "workbench.view.debug" | "debug.openView" => "debug.view",
         "workbench.debug.variablesView.focus" => "workbench.debug.action.focusVariablesView",
         "workbench.debug.watchExpressionsView.focus" => "workbench.debug.action.focusWatchView",
         "workbench.debug.callStackView.focus" => "workbench.debug.action.focusCallStackView",
@@ -1075,6 +1076,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.action.debug.callStackDown" => "debug.callStackDown",
         "editor.debug.action.toggleBreakpoint" => "debug.toggle",
         "editor.debug.action.conditionalBreakpoint" => "debug.condition",
+        "workbench.debug.viewlet.action.toggleBreakpoint" => "debug.enableOrDisableBreakpoint",
         "editor.debug.action.addLogPoint" => "debug.logMessage",
         "workbench.debug.viewlet.action.removeBreakpoint" => "debug.removeBreakpoint",
         "workbench.debug.viewlet.action.addFunctionBreakpointAction" => "debug.functionAdd",

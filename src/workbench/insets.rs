@@ -307,6 +307,7 @@ impl Workbench {
             self.quick_diff_rows(editor),
             self.peek_rows(editor, cx),
             self.exception_rows(editor),
+            self.point_widget_rows(editor, cx),
         ];
         for (line, rows) in below.into_iter().flatten() {
             match gaps.binary_search_by_key(&line, |gap| gap.0) {
@@ -318,7 +319,8 @@ impl Workbench {
     }
 
     /// The rows of comments and of extensions below a line. The comparison of
-    /// changed lines, the peek view and an exception come after them.
+    /// changed lines, the peek view, an exception and the widget for a breakpoint
+    /// come after them.
     pub(super) fn rows_below(&self, editor: &Entity<EditorState>, line: usize, cx: &App) -> usize {
         self.insets
             .layout(editor.entity_id(), self.comment_blocks(editor, cx))

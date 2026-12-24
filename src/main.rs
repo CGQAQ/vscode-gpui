@@ -402,6 +402,14 @@ fn main() -> Result<()> {
                 bind(key, id, Some("Exception > Input"), cx);
                 bind(key, id, Some("ExceptionBox"), cx);
             }
+            for (id, key) in workbench::debug::edit::KEYS {
+                use workbench::debug::edit::{ACCEPT, AROUND, CONTEXT};
+                bind(key, id, Some(&format!("{CONTEXT} > Input")), cx);
+                if id != ACCEPT {
+                    bind(key, id, Some(CONTEXT), cx);
+                    bind(key, id, Some(&format!("{AROUND} > Input")), cx);
+                }
+            }
             for (keys, id) in [
                 ("-shift-=", workbench::frame::ZOOM_IN),
                 ("-shift--", workbench::frame::ZOOM_OUT),

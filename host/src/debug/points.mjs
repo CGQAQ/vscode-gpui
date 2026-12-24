@@ -20,10 +20,10 @@ export function sourcePoint({ id, path, line, column, enabled = true, condition,
   };
 }
 
-export function windowPoints({ breakpoints, contributions, menus, active, change, sync, group, resend, notify, publish }) {
+export function windowPoints({ breakpoints, contributions, debuggers = [], menus, active, change, sync, group, resend, notify, publish }) {
   // The waiting breakpoints of each session that it can stop at by now.
   const reached = new WeakMap();
-  let activated = true, languages;
+  let activated = true, known;
 
   const waits = (session, bp) => !!bp.triggeredBy && !reached.get(session)?.has(bp.id);
 
@@ -98,14 +98,20 @@ export function windowPoints({ breakpoints, contributions, menus, active, change
     }));
   }
 
-  /** The languages whose files can have breakpoints. A condition can change with the context. */
+  /**
+   * The languages whose files can have breakpoints, and those that a debugger can run. There are none of the
+   * second kind without a debugger that is on. A condition can change with the context.
+   */
   function refreshLanguages() {
-    const next = [...new Set(contributions
+    const languages = [...new Set(contributions
       .filter(entry => typeof entry?.language === 'string' && menus.taskEnabled(entry.when))
       .map(entry => entry.language))];
-    if (JSON.stringify(next) === JSON.stringify(languages)) return;
-    languages = next;
-    publish({ kind: 'languages', languages });
+    const on = debuggers.filter(entry => typeof entry?.type === 'string' && entry.type !== '*' && menus.taskEnabled(entry.when));
+    const runs = [...new Set(on.flatMap(entry => entry.languages ?? []))].filter(language => typeof language === 'string');
+    const next = { kind: 'languages', languages, debuggers: on.length ? runs : undefined };
+    if (JSON.stringify(next) === JSON.stringify(known)) return;
+    known = next;
+    publish(next);
   }
 
   return {

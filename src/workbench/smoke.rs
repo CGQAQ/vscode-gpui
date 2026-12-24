@@ -858,6 +858,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = debug_session_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_DEBUG_PARTS_PROBE").is_some() {
+        let launch = debug_parts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DEBUG_LINES_PROBE").is_some() {
         let launch = debug_lines_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2068,6 +2072,8 @@ mod crumbs_probe;
 mod custom_navigation_probe;
 #[path = "smoke/debug_lines.rs"]
 mod debug_lines_probe;
+#[path = "smoke/debug_parts.rs"]
+mod debug_parts_probe;
 #[path = "smoke/debug_session.rs"]
 mod debug_session_probe;
 #[path = "smoke/debug_terminal.rs"]
@@ -3558,6 +3564,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DEBUG_SESSION_PROBE").is_some() {
         debug_session_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_DEBUG_PARTS_PROBE").is_some() {
+        debug_parts_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DEBUG_LINES_PROBE").is_some() {
@@ -8054,6 +8064,7 @@ async fn exercise(
         view.downgrade()
             .update_in(cx, |app, w, cx| app.command(&Cmd("debug.condition"), w, cx))
             .unwrap();
+        draw(cx, "");
         key(cx, "x");
         key(cx, "enter");
         wait_for!(|app: &Workbench, _: &App| bound(app, 2)

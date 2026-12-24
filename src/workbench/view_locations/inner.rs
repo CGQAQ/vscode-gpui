@@ -16,14 +16,17 @@ pub(in crate::workbench) enum Inner {
     Breakpoints,
     Repositories,
     Graph,
+    /// What Run and Debug says before there is a configuration.
+    Run,
 }
 use Inner::*;
 
 impl Inner {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         OpenEditors,
         Outline,
         Timeline,
+        Run,
         Variables,
         Watch,
         CallStack,
@@ -43,6 +46,7 @@ impl Inner {
             Breakpoints => "workbench.debug.breakPointsView",
             Repositories => "workbench.scm.repositories",
             Graph => "workbench.scm.history",
+            Run => debug::welcome::VIEW,
         }
     }
 
@@ -57,13 +61,14 @@ impl Inner {
             Breakpoints => "Breakpoints",
             Repositories => "Repositories",
             Graph => "Graph",
+            Run => "Run",
         }
     }
 
     pub fn home(self) -> Builtin {
         match self {
             OpenEditors | Outline | Timeline => Builtin::Explorer,
-            Variables | Watch | CallStack | Breakpoints => Builtin::Debug,
+            Run | Variables | Watch | CallStack | Breakpoints => Builtin::Debug,
             Repositories | Graph => Builtin::Git,
         }
     }
@@ -75,8 +80,14 @@ impl Inner {
             CallStack => Some(1),
             Breakpoints => Some(2),
             Watch => Some(3),
+            Run => Some(debug::welcome::SECTION),
             _ => None,
         }
+    }
+
+    /// It stays in its container, as in VS Code.
+    pub fn fixed(self) -> bool {
+        self == Run
     }
 
     pub fn section(self) -> Option<Section> {
@@ -111,13 +122,14 @@ impl From<Section> for Inner {
 
 impl Locations {
     pub(super) fn add_inner(&mut self) {
-        self.available.extend(Inner::ALL.map(Inner::record));
+        let all = Inner::ALL.into_iter().filter(|inner| !inner.fixed());
+        self.available.extend(all.map(Inner::record));
     }
 
     /// One of these views, if its own container draws it.
     pub fn at_home(&self, view: &str) -> Option<Inner> {
         let inner = Inner::of_view(view)?;
-        (self.within(view) == Some(inner.home())).then_some(inner)
+        (inner.fixed() || self.within(view) == Some(inner.home())).then_some(inner)
     }
 
     pub fn away(&self, inner: Inner) -> bool {
@@ -142,7 +154,9 @@ impl Workbench {
 
     /// Whether the container of a view draws it now, open or closed.
     pub(in crate::workbench) fn inner_shown(&self, inner: Inner) -> bool {
-        self.view_locations.at_home(inner.view()).is_some() && !self.view_hidden(inner.view())
+        self.view_locations.at_home(inner.view()).is_some()
+            && !self.view_hidden(inner.view())
+            && (inner != Run || self.debug.shows_welcome())
     }
 
     /// Whether the rows of a view are on the screen, wherever it is.
@@ -266,6 +280,8 @@ impl Workbench {
             Breakpoints => debug.list.focus.clone(),
             Repositories => Some(self.repositories.focus.clone()),
             Graph => Some(self.graph.focus.clone()),
+            // Its first link or button has the keyboard instead.
+            Run => None,
         }
     }
 
@@ -284,6 +300,13 @@ impl Workbench {
     pub(super) fn focus_inner(&mut self, inner: Inner, w: &mut Window, cx: &mut Context<Self>) {
         if inner.home() != Builtin::Explorer && !self.trust.trusted {
             return;
+        }
+        if inner == Run {
+            let first = self.first_link(Run.view(), &self.debug_welcome(cx), cx);
+            if let Some(first) = first.filter(|_| self.inner_shown(Run)) {
+                w.focus(&first, cx);
+            }
+            return cx.notify();
         }
         if let Some(list) = inner.list() {
             self.enter_debug_list(list);
@@ -317,7 +340,7 @@ mod tests {
         let [explorer, debug] = [Builtin::Explorer, Builtin::Debug];
         let inside = |layout: &Locations, kind| layout.inside(kind).collect::<Vec<_>>();
         assert_eq!(inside(&layout, explorer), [OpenEditors, Outline, Timeline]);
-        let lists = [Variables, Watch, CallStack, Breakpoints];
+        let lists = [Run, Variables, Watch, CallStack, Breakpoints];
         assert_eq!(inside(&layout, debug), lists);
         // Its container has them besides the views of extensions.
         assert!(layout.guests(explorer).views.is_empty());
@@ -338,6 +361,8 @@ mod tests {
 
         layout.places.move_view(outline, home, home);
         assert_eq!(layout.at_home(outline), Some(Outline));
+        // One view of Run and Debug can't go anywhere.
+        assert!(layout.record(Run.view()).is_none() && !layout.away(Run));
         // The container takes it along.
         (layout.places).move_container(home, Side::Secondary, Side::Primary);
         assert!(!layout.away(Outline) && layout.side(outline) == Side::Secondary);
@@ -369,7 +394,10 @@ mod tests {
             assert_eq!(Inner::from(section).section(), Some(section));
         }
         let lists = Inner::ALL.into_iter().filter_map(Inner::list);
-        assert_eq!(lists.collect::<BTreeSet<_>>(), BTreeSet::from([0, 1, 2, 3]));
+        assert_eq!(
+            lists.collect::<BTreeSet<_>>(),
+            BTreeSet::from([0, 1, 2, 3, 6])
+        );
         assert_eq!(Inner::of_view(""), None);
     }
 }

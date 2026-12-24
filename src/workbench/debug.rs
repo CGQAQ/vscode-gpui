@@ -3,7 +3,7 @@ mod commands;
 mod cursor;
 mod data;
 pub(crate) mod disassembly;
-mod edit;
+pub(crate) mod edit;
 pub(crate) mod exception_box;
 mod exceptions;
 mod functions;
@@ -25,6 +25,7 @@ pub(crate) mod tree;
 mod value_commands;
 pub(crate) mod values;
 mod watch;
+pub(super) mod welcome;
 use super::*;
 use change::Change;
 pub(super) use commands::{handles, hidden};
@@ -88,15 +89,18 @@ pub(super) struct Debugger {
     pub session_id: Option<String>,
     pub threads: Vec<host::debug::Thread>,
     pub thread_id: Option<i64>,
+    /// The thread whose frames the user has hidden.
+    pub closed_thread: Option<i64>,
     pub thread_revision: u64,
     pub single_thread: bool,
     pub supports_step_back: bool,
-    pub collapsed: [bool; 6],
+    pub collapsed: [bool; 7],
     exception_stop: Option<u64>,
     pub exception_info: Option<host::debug::ExceptionInfo>,
     /// The debugger still looks for the details.
     exception_pending: bool,
     pub exception_box: Option<exception_box::ExceptionBox>,
+    pub widget: Option<edit::Widget>,
     pub watches: Vec<Variable>,
     pub context: Option<String>,
     pub name: String,
@@ -106,6 +110,8 @@ pub(super) struct Debugger {
     pub is_inactive: bool,
     /// Languages with a debugger, once the extensions are there.
     pub languages: Option<Vec<String>>,
+    /// The languages that debuggers can run. None is on without any.
+    pub debuggers: Option<Vec<String>>,
     pub places: inline::Places,
     pub list: list::List<list::Row>,
     /// Breakpoints have a row for their file above them.
@@ -390,6 +396,7 @@ impl Debugger {
     fn clear_threads(&mut self) {
         self.threads.clear();
         self.thread_id = None;
+        self.closed_thread = None;
         self.thread_revision = 0;
         self.single_thread = false;
         self.supports_step_back = false;
@@ -584,8 +591,12 @@ impl Workbench {
                 self.debug.scripts.receive(sessions);
                 return;
             }
-            Update::Languages { languages } => {
+            Update::Languages {
+                languages,
+                debuggers,
+            } => {
                 self.debug.languages = Some(languages);
+                self.debug.debuggers = debuggers;
                 return;
             }
             Update::Locations {
@@ -746,6 +757,7 @@ impl Workbench {
                     self.open_file_as(path, Some(pos), false, placement, window, cx);
                 }
                 self.debug.stack.chosen = Some(stack::StackRow::Frame(selected));
+                self.debug.closed_thread = None;
                 if reveal {
                     self.unfold(Inner::CallStack);
                     self.debug.stack.reveal.set(true);

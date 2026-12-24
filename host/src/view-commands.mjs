@@ -1,6 +1,6 @@
 // Commands that VS Code has for each of its own views and containers.
 const views = [
-  'workbench.explorer.openEditorsView', 'outline', 'timeline', 'workbench.debug.variablesView',
+  'workbench.explorer.openEditorsView', 'outline', 'timeline', 'workbench.debug.welcome', 'workbench.debug.variablesView',
   'workbench.debug.watchExpressionsView', 'workbench.debug.callStackView', 'workbench.debug.breakPointsView',
   'workbench.scm.repositories', 'workbench.scm.history', 'workbench.panel.markers.view', 'workbench.panel.output',
   'workbench.panel.repl.view', 'terminal', 'workbench.panel.comments', 'workbench.panel.tasks',

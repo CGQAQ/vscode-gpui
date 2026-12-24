@@ -20,6 +20,10 @@ impl Debugger {
         modes.filter(move |mode| mode.applies_to.iter().any(|other| other == target))
     }
 
+    pub(super) fn source_modes(&self) -> impl Iterator<Item = &Mode> {
+        self.modes_for("source")
+    }
+
     /// Whether there is something to choose from.
     pub(in crate::workbench) fn has_modes(&self, row: &Row) -> bool {
         target(row).is_some_and(|target| self.modes_for(target).count() > 1)
