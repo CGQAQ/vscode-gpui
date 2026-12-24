@@ -48,11 +48,13 @@ Use `files.associations` for names that the editor doesn't know:
 }
 ```
 
-The words on the right are the ones in parentheses in the list of languages. A change works right away in open editors.
+The words on the right are the ones in parentheses in the list of languages. A change works right away in open editors. You can also edit this list as a table in the settings.
 
 ## New files
 
 A file without a name gets [its language from the text](language-detection.md) that you paste or type.
+
+Set `files.defaultLanguage` to start all new files with one language, such as `markdown`. With `${activeEditorLanguage}` they take the language of the editor in front.
 
 ## Fold code
 

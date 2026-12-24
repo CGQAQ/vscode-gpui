@@ -374,7 +374,7 @@ The check times out after five seconds. Cancel from progress or stop the forward
 
 ## Extension networking
 
-Use **Preferences: Open User Settings (JSON)** to set `http.proxy` or an `http.noProxy` list for Node extensions. By default the host checks proxy environment variables and uses system certificates. Folder and workspace proxy settings cannot redirect this traffic. Local extension web links using `0.0.0.0` or `[::]` resolve to loopback. Resolving a link leaves it closed. Opening an external site still requires approval.
+Search for `@id:http.*` in the settings to set `http.proxy` or an `http.noProxy` list for Node extensions. By default the host checks proxy environment variables and uses system certificates. Folder and workspace proxy settings cannot redirect this traffic. Local extension web links using `0.0.0.0` or `[::]` resolve to loopback. Resolving a link leaves it closed. Opening an external site still requires approval.
 
 ## Review proxy sign-in
 
@@ -461,7 +461,7 @@ Use **Preferences: Open Keyboard Shortcuts (JSON)** for custom conditions or arg
 ]
 ```
 
-Move by word with **⌥← / ⌥→** on macOS or **Ctrl+← / Ctrl+→** on Windows. Hold **Shift** to select. On macOS, **⌃⌥← / ⌃⌥→** move between parts of identifiers such as `HTTPServer` and `snake_case`. Set `editor.wordSeparators` in Settings JSON to customize word boundaries for a folder or language.
+Move by word with **⌥← / ⌥→** on macOS or **Ctrl+← / Ctrl+→** on Windows. Hold **Shift** to select. On macOS, **⌃⌥← / ⌃⌥→** move between parts of identifiers such as `HTTPServer` and `snake_case`. Set `editor.wordSeparators` in Settings to customize word boundaries for a folder or language.
 
 Use `cursorMove` to navigate by logical lines, wrapped rows, visible lines across folds, blank lines or viewport positions. For example, this entry extends the selection down three wrapped rows in the focused editor.
 

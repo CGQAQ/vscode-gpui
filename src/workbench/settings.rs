@@ -154,12 +154,14 @@ pub(super) mod keys;
 mod language;
 mod others;
 pub(super) mod preferred;
+mod rest;
 mod schemas;
 mod storage;
 pub(super) mod toc;
 use contents::Contents;
 pub(super) use editor::{Action, Page, text};
 pub(super) use others::preferences as other_preferences;
+pub(super) use rest::preferences as more_preferences;
 pub(super) use storage::Scope;
 #[cfg(feature = "smoke")]
 pub(super) mod probe;

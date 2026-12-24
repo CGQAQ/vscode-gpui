@@ -477,7 +477,18 @@ impl Workbench {
         (self.add_linked_view(ix, window, cx), true)
     }
 
+    /// The language that the settings give to new files.
+    fn new_file_language(&self) -> Option<String> {
+        let id = match self.settings.get("files.defaultLanguage", "").as_str()? {
+            "${activeEditorLanguage}" => self.tabs.get(self.active)?.text()?.language().to_owned(),
+            id => id.into(),
+        };
+        let mut known = document::languages::list().into_iter();
+        known.any(|language| language.id == id).then_some(id)
+    }
+
     pub(super) fn new_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let language = self.new_file_language();
         self.untitled += 1;
         let format = self.settings.default_encoding(None);
         let saved = document::FileContents::from_disk(
@@ -490,6 +501,9 @@ impl Workbench {
             None,
         );
         let ix = self.add_doc(None, saved, window, cx);
+        if let Some(language) = language {
+            self.set_mode(ix, language, false, cx);
+        }
         self.place_tab(ix, Default::default(), window, cx);
     }
     pub(super) fn add_doc(

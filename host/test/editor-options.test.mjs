@@ -224,6 +224,25 @@ test('names in the minimap, unusual line ends, wrapping and the hint in new file
   await h.stop();
 });
 
+test('settings that once had no row have the defaults of VS Code', async t => {
+  const keys = ['editor.folding', 'editor.foldingStrategy', 'editor.foldingMaximumRegions', 'editor.indentSize',
+    'editor.semanticHighlighting.enabled', 'files.associations', 'files.defaultLanguage', 'files.autoGuessEncoding',
+    'files.candidateGuessEncodings', 'http.proxy', 'http.noProxy', 'http.proxySupport', 'http.proxyAuthorization',
+    'http.proxyKerberosServicePrincipal', 'notebook.showCellStatusBar', 'search.followSymlinks',
+    'terminal.integrated.drawBoldTextInBrightColors', 'workbench.externalUriOpeners'];
+  const file = join(import.meta.dirname, '..', 'dist', 'schemas', 'all-settings.json');
+  const known = JSON.parse(readFileSync(file, 'utf8'));
+  const p = project(t);
+  writeFileSync(join(p.dir, 'names.json'), JSON.stringify(keys));
+  const h = await run(t, p, async context => {
+    const names = require(context.asAbsolutePath('names.json'));
+    const config = v.workspace.getConfiguration();
+    await v.window.showInformationMessage(JSON.stringify(names.map(name => [name, config.inspect(name).defaultValue])));
+  });
+  assert.deepEqual(await h.message(), keys.map(key => [key, known[key].default]));
+  await h.stop();
+});
+
 test('typing settings have the defaults of VS Code', async t => {
   const expected = {
     autoIndent: 'full', autoClosingBrackets: 'languageDefined', autoClosingQuotes: 'languageDefined',

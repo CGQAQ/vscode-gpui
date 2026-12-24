@@ -379,6 +379,8 @@ export const probes = [
     'Verified new, copied and temporary profiles, their settings in windows and extensions, folders that remember them, a new name, deletion after a question, and a profile named at the start.'],
   ['settings', 'SETTINGS_PAGE', 'smoke/settings_page.rs',
     'Verified the Settings page without a mouse: search, filters from a list, earlier searches, categories, the menu of a setting, copies, reset, scopes and the JSON file.'],
+  ['settings', 'SETTINGS_ROWS', 'smoke/settings_rows.rs',
+    'Verified settings that only the file had: tables for languages and names of tabs, a list, the language of new files, and choices with their explanations.'],
   ['settings', 'SHORTCUTS_PAGE', 'smoke/shortcuts_page.rs',
     'Verified the commands of Keyboard Shortcuts: another key, conditions with names, recorded searches, precedence, sources, copies, the menu of a row and earlier searches.'],
   ['settings', 'SHORTCUTS', 'menus/user/shortcuts/probe.rs',

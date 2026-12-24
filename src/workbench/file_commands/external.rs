@@ -1,7 +1,7 @@
 //! A terminal program outside of this one.
 use std::{path::Path, process::Command};
 
-pub(super) struct Shell {
+pub(in crate::workbench) struct Shell {
     pub program: String,
 }
 

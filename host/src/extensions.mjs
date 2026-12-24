@@ -580,6 +580,14 @@ export async function setup(workspace, roots, report, mode) {
   defaults['zenMode.hideLineNumbers'] = true;
   defaults['zenMode.restore'] = true;
   defaults['zenMode.silentNotifications'] = true;
+  Object.assign(defaults, {
+    'editor.folding': true, 'editor.foldingStrategy': 'auto', 'editor.foldingMaximumRegions': 5000,
+    'editor.indentSize': 'tabSize', 'editor.semanticHighlighting.enabled': 'configuredByTheme',
+    'files.associations': {}, 'files.defaultLanguage': '', 'files.autoGuessEncoding': false,
+    'files.candidateGuessEncodings': [], 'http.proxyAuthorization': null, 'http.proxyKerberosServicePrincipal': '',
+    'notebook.showCellStatusBar': 'visible', 'search.followSymlinks': true,
+    'terminal.integrated.drawBoldTextInBrightColors': true,
+  });
   defaults['editor.comments.insertSpace'] = true;
   defaults['editor.comments.ignoreEmptyLines'] = true;
   defaults['editor.detectIndentation'] = true;

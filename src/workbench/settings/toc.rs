@@ -188,6 +188,12 @@ const GROUPS: &[Group] = &[
                 &["mergeeditor.*"],
                 &[],
             ),
+            group(
+                "features/issueReporter",
+                "Issue Reporter",
+                &["issuereporter.*"],
+                &[],
+            ),
         ],
     ),
     group(

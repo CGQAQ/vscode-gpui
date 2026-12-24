@@ -57,6 +57,12 @@ The keys belong to commands such as `settings.action.focusTOC`, so you can [chan
 
 Settings for experts are not in the list. Search for `@tag:advanced` or for the whole name of one to see it. Set `workbench.settings.alwaysShowAdvancedSettings` to `true` to see them all the time.
 
+## Lists and tables
+
+Settings with several entries, such as `files.associations` or `workbench.editor.customLabels.patterns`, open as a table when you edit them. The arrow keys select an entry. Press A to add one, Enter to change it and Delete to remove it. Ctrl+Enter, or ⌘Enter on macOS, saves the table, and Escape leaves everything as it was.
+
+These settings can only be changed in the file, and Enter opens it: `editor.language.brackets`, `editor.language.colorizedBracketPairs`, `http.proxyAuthorization` and `remote.portsAttributes`.
+
 ## Open settings by command
 
 | Command | What it opens |

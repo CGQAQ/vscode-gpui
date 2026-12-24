@@ -149,7 +149,15 @@ fn safe_key(item: &Preference, key: &str) -> bool {
         return false;
     }
     // Absolute paths and any pattern are fine here.
-    if item.owner.is_empty() && item.key == "files.watcherExclude" {
+    if item.owner.is_empty()
+        && matches!(
+            item.key.as_str(),
+            "files.associations"
+                | "files.watcherExclude"
+                | "workbench.editor.customLabels.patterns"
+                | "workbench.externalUriOpeners"
+        )
+    {
         return true;
     }
     // Built-in exclusion values are booleans. A path can legitimately

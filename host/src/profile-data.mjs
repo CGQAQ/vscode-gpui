@@ -28,6 +28,8 @@ const toggles = new Set([
   'accessibility.debugWatchVariableAnnouncements',
   'terminal.integrated.accessibleViewFocusOnCommandExecution', 'editor.screenReaderAnnounceInlineSuggestion',
   'editor.stickyTabStops', 'editor.tabFocusMode', 'editor.trimAutoWhitespace', 'editor.trimWhitespaceOnDelete',
+  'editor.folding', 'files.autoGuessEncoding', 'search.followSymlinks', 'timeline.pageOnScroll',
+  'terminal.integrated.drawBoldTextInBrightColors', 'workbench.experimental.share.enabled',
   'editor.linkedEditing', 'editor.renameOnType',
   'editor.renderControlCharacters', 'editor.wordWrapIndicator', 'editor.unicodeHighlight.ambiguousCharacters', 'editor.unicodeHighlight.invisibleCharacters',
   'editor.renderLineHighlightOnlyWhenFocus', 'editor.glyphMargin', 'editor.foldingHighlight', 'editor.foldingImportsByDefault',
@@ -201,7 +203,7 @@ const ranges = new Map([
   ['notebook.output.fontSize', [0, 100]], ['notebook.output.lineHeight', [0, 100]],
   ['notebook.markup.fontSize', [0, 100]], ['notebook.markdown.lineHeight', [0, 100]],
   ['notebook.output.textLineLimit', [1, 10000]], ['notebook.backup.sizeLimit', [0, Number.MAX_SAFE_INTEGER]],
-  ['editor.tabSize', [1, 64]], ['editor.lineHeight', [0, 150]],
+  ['editor.tabSize', [1, 64]], ['editor.foldingMaximumRegions', [10, 65000]], ['timeline.pageSize', [1, 2000]], ['editor.lineHeight', [0, 150]],
   ['workbench.editor.tabSizingFixedMinWidth', [38, 2000]], ['workbench.editor.tabSizingFixedMaxWidth', [38, 2000]],
   ['workbench.editor.limit.value', [1, 1000]], ['workbench.sash.size', [1, 20]], ['workbench.sash.hoverDelay', [0, 2000]],
   ['workbench.sash.autoHideGrippersDelay', [0, 2147483647]],
@@ -234,6 +236,9 @@ const goingCommands = ['', ...['referenceSearch.trigger', 'goToReferences', 'pee
 const themes = Object.keys(colorThemes);
 const variants = new Map([
   ['editor.accessibilitySupport', ['auto', 'on', 'off']],
+  ['editor.foldingStrategy', ['auto', 'indentation']],
+  ['editor.semanticHighlighting.enabled', [true, false, 'configuredByTheme']],
+  ['notebook.showCellStatusBar', ['visible', 'hidden', 'visibleAfterExecute']],
   ...['colorTheme', 'preferredDarkColorTheme', 'preferredLightColorTheme', 'preferredHighContrastColorTheme',
     'preferredHighContrastLightColorTheme'].map(name => ['workbench.' + name, themes]),
   ['workbench.iconTheme', ['vs-seti', 'vs-minimal', 'vscode-modern-icons', 'vscode-modern-color-icons', null]],

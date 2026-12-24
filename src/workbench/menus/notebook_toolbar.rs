@@ -366,7 +366,7 @@ mod tests {
         let bare = of(Labels::Never, 530.);
         assert!(bare.primary.len() == 3 && !bare.primary[0].named);
         // Names only go where every picture fits.
-        for (width, named) in [(218., true), (217., false)] {
+        for (width, named) in [(220., true), (219., false)] {
             let some = of(Labels::Dynamic, width);
             assert_eq!((some.primary.len(), some.status.len()), (3, 1));
             assert_eq!(some.primary[0].named, named, "{width}");

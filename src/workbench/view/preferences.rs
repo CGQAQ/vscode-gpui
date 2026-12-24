@@ -3806,6 +3806,7 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(crate::workbench::source_control::git_preferences())
         .chain(local_history::preferences())
         .chain(settings::other_preferences())
+        .chain(settings::more_preferences())
         .chain(settings::files::preferences())
         .chain(crate::workbench::source_control::merge::options::preferences())
         .chain(crate::workbench::repl::preferences())
@@ -4317,7 +4318,8 @@ impl Workbench {
         let keys = keys.map(|(key, what)| format!("    ·    {key} {what}"));
         let alt = with_keys("⌥", "Alt+");
         let hint = format!(
-            "{count} settings    ·    ↑ ↓ select{}    ·    {alt}← → change scope    ·    Delete reset",
+            "{count} {}    ·    ↑ ↓ select{}    ·    {alt}← → change scope    ·    Delete reset",
+            if count == 1 { "setting" } else { "settings" },
             keys.collect::<String>()
         );
         let app = cx.weak_entity();

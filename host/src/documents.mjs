@@ -274,7 +274,8 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const disk = createFileService({ ext, activate, request, trusted });
   const virtual = createVirtualDocuments({ ext, activate, change, modelChanges, send, request, disk, labels, encodingOf,
     joinSave: event => saves.join(event),
-    configuration, languages, activateLanguage, saveAsPrompt, compared: diffDocuments, invalidate() {
+    configuration, languages, activateLanguage, saveAsPrompt, compared: diffDocuments,
+    activeLanguage: () => texts.get(editorKey(active))?.languageId, invalidate() {
       diffDocuments.refresh();
       apiQueries.invalidate();
     } });

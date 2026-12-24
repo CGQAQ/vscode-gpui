@@ -515,7 +515,8 @@ mod tests {
                     own.contains(&id)
                         || editor.contains(&id)
                         || commands::handles(id)
-                        || find::handles(id),
+                        || find::handles(id)
+                        || whole_output::handles(id),
                     "{id}"
                 );
             }

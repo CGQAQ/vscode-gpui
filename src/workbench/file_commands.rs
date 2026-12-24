@@ -2,7 +2,7 @@
 //! and about the file in the active editor otherwise. An extension can name
 //! another file.
 use super::*;
-use external::Shell;
+pub(super) use external::Shell;
 mod external;
 
 pub(super) const COPY_PATH: &str = "copyFilePath";

@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.576.0
+
+**About 40 more settings are on the Settings page**, which you had to write into `settings.json` before. Among them are `files.associations`, `http.proxy`, `editor.folding`, `editor.occurrencesHighlight` and `workbench.editor.customLabels.patterns`.
+
+Lists and objects such as `files.associations`, `http.noProxy`, `workbench.editor.autoLockGroups` and `workbench.externalUriOpeners` open as a table. Each choice says what it does.
+
+`files.defaultLanguage` gives new files a language, also `${activeEditorLanguage}`, the one of the editor in front. Files that extensions create follow it too.
+
+Extensions now get the defaults of these settings when they ask for them.
+
 ## 0.575.0
 
 **Suggested changes elsewhere in the file.** An extension can suggest a change in another place, for example the other uses of a name that you just changed. **Tab** goes there, **Tab** again accepts it, and the next one comes by itself. **Esc** rejects it. A sign at the left edge tells where the change is, also when that is outside of the screen. Old words have a color, and the new text is in the line, below it or beside it.

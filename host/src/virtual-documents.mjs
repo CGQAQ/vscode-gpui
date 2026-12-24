@@ -19,7 +19,7 @@ function validate(text) {
 }
 
 export function createVirtualDocuments({ ext, activate, change, modelChanges, send, request, disk, invalidate, labels, encodingOf, joinSave,
-  configuration, languages, activateLanguage, saveAsPrompt, compared }) {
+  configuration, languages, activateLanguage, activeLanguage, saveAsPrompt, compared }) {
   const providers = new Map();
   const fileSystems = new Map();
   const documents = new Map();
@@ -93,8 +93,9 @@ export function createVirtualDocuments({ ext, activate, change, modelChanges, se
     }
     const content = validate(options.content ?? '');
     const settings = configuration.defaults.merge(configuration.userLocal, configuration.workspace);
-    const mode = options.language || detectMode(uri.path, content)
-      || (associated ? undefined : settings.getValue('files.defaultLanguage'));
+    const usual = settings.getValue('files.defaultLanguage');
+    const mode = options.language || detectMode(uri.path, content) || (associated ? undefined
+      : usual === '${activeEditorLanguage}' ? activeLanguage() : usual);
     const languageId = languages.has(mode) ? mode : 'plaintext';
     const scoped = settings.override(languageId);
     const encoding = openEncoding(options.encoding) ?? openEncoding(scoped.getValue('files.encoding')) ?? 'utf8';

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { launch, project } from './helpers.mjs';
 
@@ -50,6 +50,20 @@ test('workspace.openTextDocument creates separate background drafts without chan
   assert.equal(blank.active, false);
   for (const type of ['virtualDocument', 'workspaceEdit', 'open']) assert.ok(!h.pendingTypes().includes(type));
   await h.stop();
+});
+
+test('a new document has the language of the settings, which can be that of the editor in front', async t => {
+  for (const [usual, expected] of [['markdown', 'markdown'], ['nothing', 'plaintext'], ['${activeEditorLanguage}', 'javascript']]) {
+    const p = project(t);
+    mkdirSync(join(p.root, '.vscode'), { recursive: true });
+    writeFileSync(join(p.root, '.vscode', 'settings.json'), JSON.stringify({ 'files.defaultLanguage': usual }));
+    const h = await launch(t, p, fixture);
+    h.send({ type: 'document', path: p.path, version: 1, text: 'source', languageId: 'javascript', active: true });
+    tabs(h, textTab('file', p.path, 'test.js'));
+    assert.equal((await run(h, 'create')).language, expected);
+    assert.equal((await run(h, 'create', { language: 'css' })).language, 'css');
+    await h.stop();
+  }
 });
 
 test('showTextDocument uses the edited model, supports a language change, then retires it on discard', async t => {
