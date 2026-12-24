@@ -59,6 +59,12 @@ impl Page {
         sight.collect()
     }
 
+    /// What a file that was read becomes.
+    pub fn after(&self, name: &str) -> Option<&str> {
+        let ix = (0..self.list.files.len()).find(|ix| self.name(*ix) == name)?;
+        Some(self.list.files[ix].text()?.new_text())
+    }
+
     /// Whether something in sight is still read.
     pub fn busy(&self) -> bool {
         let shown = self.list.track.shown();

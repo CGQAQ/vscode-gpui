@@ -11,7 +11,7 @@ Put the cursor on a name and press **F2** to rename it everywhere. **Ctrl+Shift+
 
 **Refactor Preview** opens in the panel with a list of all files and changes. No file changes yet. The preview also opens on its own when an extension wants you to confirm a change.
 
-Take the check off a file or a change to leave it out. A change that an extension wants you to confirm starts without a check. Click a row to compare the file before and after. The comparison contains only what is checked.
+Take the check off a file or a change to leave it out. A change that an extension wants you to confirm starts without a check. Click a row to compare the files before and after. [One tab](comparisons.md) shows all of them and starts at the row. It contains only what is checked.
 
 | Key in the list | Action |
 | --- | --- |
@@ -21,7 +21,7 @@ Take the check off a file or a change to leave it out. A change that an extensio
 | Ctrl+Enter | Apply the checked changes |
 | Escape | Back to the editor |
 
-**Apply** makes the checked changes. **Discard** changes nothing. Both close the comparisons and bring the panel back to how it was.
+**Apply** makes the checked changes. **Discard** changes nothing. Both close the comparison and bring the panel back to how it was.
 
 Some extensions sort their changes into groups. The button in the title of the panel, or **Group Changes By Type** in the menu of a row, then switches between a list by file and a list by group. A window remembers what you choose.
 

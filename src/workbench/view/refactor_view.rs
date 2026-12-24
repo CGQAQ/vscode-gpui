@@ -215,11 +215,11 @@ impl Workbench {
         let count = usize::from(checked);
         replace_review::check(count, 1, theme::palette(cx))
             .id(("refactor-check", i))
-            .on_click(cx.listener(move |app, _, w, cx| {
+            .on_click(cx.listener(move |app, _, _, cx| {
                 cx.stop_propagation();
                 let live = app.refactor.live.as_ref();
                 if live.is_some_and(|live| live.generation == generation) {
-                    app.check_refactoring(row, w, cx);
+                    app.check_refactoring(row, cx);
                 }
             }))
     }

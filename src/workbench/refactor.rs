@@ -4,8 +4,10 @@ mod model;
 mod review;
 
 use super::*;
+use crate::host::refactor::Kind;
 use gpui::{App, FocusHandle, Keystroke, WeakFocusHandle};
 pub(super) use model::{Model, Row, Snippet};
+pub(super) use review::is_preview;
 use search::list::Opening;
 use std::collections::HashSet;
 use type_ahead::TypeAhead;
@@ -47,13 +49,9 @@ pub(super) struct Live {
     by_type: bool,
     /// Clicks on rows that are gone do nothing.
     pub generation: u64,
-    /// Changes when a comparison shows something else.
-    revision: u64,
     panel: (Bottom, bool),
     focus: Option<WeakFocusHandle>,
     opening: Option<Task<()>>,
-    /// The comparison that the next row can take the place of.
-    passing: Option<String>,
 }
 
 impl Refactor {
@@ -256,11 +254,9 @@ impl Workbench {
             cursors: [None; 2],
             by_type,
             generation: 0,
-            revision: 0,
             panel: (self.bottom, self.bottom_visible),
             focus: w.focused(cx).map(|focus| focus.downgrade()),
             opening: None,
-            passing: None,
         };
         live.open_first();
         live.arrange();
@@ -285,7 +281,7 @@ impl Workbench {
         }
         // What was there before may have moved in the meantime.
         self.rearrange_views(w, cx);
-        self.close_refactor_comparisons(w, cx);
+        self.close_refactor_comparison(w, cx);
         if focused {
             match live.focus.and_then(|focus| focus.upgrade()) {
                 Some(focus) if self.focus_is_shown(&focus, cx) => w.focus(&focus, cx),
@@ -323,7 +319,7 @@ impl Workbench {
             DISCARD => self.finish_refactoring(false, w, cx),
             TOGGLE => {
                 if let Some(row) = live.cursor() {
-                    self.check_refactoring(row, w, cx);
+                    self.check_refactoring(row, cx);
                 }
             }
             BY_FILE | BY_TYPE if live.by_type == (id == BY_TYPE) => {}
@@ -339,11 +335,10 @@ impl Workbench {
         }
     }
 
-    pub(super) fn check_refactoring(&mut self, row: Row, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn check_refactoring(&mut self, row: Row, cx: &mut Context<Self>) {
         if let Some(live) = &mut self.refactor.live {
             live.model.toggle(row);
-            live.revision += 1;
-            self.refresh_refactor_comparisons(w, cx);
+            self.refresh_refactor_comparison();
             cx.notify();
         }
     }

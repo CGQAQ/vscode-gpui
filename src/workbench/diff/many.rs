@@ -75,6 +75,14 @@ enum Kind {
 }
 
 impl Entry {
+    pub fn new(original: Option<String>, modified: Option<String>) -> Self {
+        Self {
+            original,
+            modified,
+            open: None,
+        }
+    }
+
     /// The address that names the file.
     pub fn uri(&self) -> &str {
         let side = self.modified.as_ref().or(self.original.as_ref());

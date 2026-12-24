@@ -76,7 +76,7 @@ Set `diffEditor.renderGutterMenu` to `false` to have the button only in two colu
 
 ## See the changes of several files in one tab
 
-One tab can show the changes of many files, one below the other: [a group in Source Control](changes.md), [a commit](graph.md), [a stash](branches.md) or a list of an extension. Each file has a header with its icon, name and folder, the number of added and removed lines, and a letter: **A** for a new file, **D** for a deleted one and **R** for a renamed one, which also shows its old name. The header of the file at the top stays in sight while you scroll.
+One tab can show the changes of many files, one below the other: [a group in Source Control](changes.md), [a commit](graph.md), [a stash](branches.md), [a refactoring](refactoring.md) or a list of an extension. Each file has a header with its icon, name and folder, the number of added and removed lines, and a letter: **A** for a new file, **D** for a deleted one and **R** for a renamed one, which also shows its old name. The header of the file at the top stays in sight while you scroll.
 
 Files are read when they come into sight, so a list can have thousands of them. Unchanged lines are hidden, and the bars in their place work as described above. The other settings for comparisons count here too.
 

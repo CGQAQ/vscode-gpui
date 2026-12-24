@@ -672,6 +672,9 @@ impl Workbench {
                             });
                         }
                         if let Tab::Changes(page) = tab {
+                            if refactor::is_preview(page) {
+                                return None;
+                            }
                             slots[ix] = Some(next);
                             next += 1;
                             return Some(Entry {

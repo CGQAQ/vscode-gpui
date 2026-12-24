@@ -53,6 +53,7 @@ enum Part {
     Work(LocalSource, PathBuf),
     /// A version of a file in a folder of the workspace.
     Git(Version, PathBuf, PathBuf, Encoding),
+    Known(String),
 }
 
 impl Part {
@@ -64,6 +65,7 @@ impl Part {
                 check_file(&path).map_err(failed)?;
                 (source, path)
             }
+            Self::Known(text) => return Ok((text, Default::default())),
             Self::Git(version, root, path, fallback) => {
                 return match version.read(&root, &path, fallback).map_err(failed)? {
                     Content::Text(text, encoding) => Ok((text, encoding)),
@@ -169,9 +171,11 @@ impl Workbench {
         }
         let ticket = number();
         let entry = &file.entry;
+        let refactored = self.refactored_texts(page, entry);
         let picture = super::super::commands::place(entry.uri());
         let picture = picture.is_some_and(|path| self.compares_images(&path));
-        if page.git.is_none() && !entry.local() && !picture {
+        let picture = picture && refactored.is_none();
+        if page.git.is_none() && !entry.local() && !picture && refactored.is_none() {
             // It comes back in `multi_diff_text`.
             let Some(host) = &self.host else { return };
             host.send(serde_json::json!({"type":"multiDiffText", "id":ticket,
@@ -183,7 +187,10 @@ impl Workbench {
         file.seen.set(seen);
         let paths = entry.paths();
         let side = |uri: &Option<String>| self.part(page.git.as_ref(), uri.as_deref()?);
-        let sides = [&entry.original, &entry.modified].map(side);
+        let sides = match refactored {
+            Some(texts) => texts.map(|text| Some(Part::Known(text))),
+            None => [&entry.original, &entry.modified].map(side),
+        };
         let rules = self.diff_options(entry.uri()).rules;
         let last = file.last();
         let page = page.id;

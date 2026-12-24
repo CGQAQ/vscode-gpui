@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.494.0
+
+**Refactor Preview** compares all files of a refactoring in one tab, as VS Code does. A row of the list goes to its file and line.
+
+New and deleted files have a letter in their header. What you check or leave out shows at once in the tab.
+
 ## 0.493.0
 
 Extensions can show a group of their source control in one tab, and the list follows the group (proposed API `scmMultiDiffEditor`).

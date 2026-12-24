@@ -1,11 +1,14 @@
-//! The comparisons that rows of the preview open. They show the checked
-//! changes, and close when the refactoring has its answer.
+//! The comparison that rows of the preview open: all files in one tab, with
+//! the checked changes. It closes when the refactoring has its answer.
 use super::*;
+use diff::many::{self, Entry, Page};
 
+/// The address of the tab, and the scheme of what the files become.
 const PREVIEW: &str = "vscode-bulkeditpreview-editor:";
 
-fn is_preview(tab: &Tab) -> bool {
-    matches!(tab, Tab::Diff(diff, _) if diff.modified.starts_with(PREVIEW))
+/// Nobody can come back to this tab later.
+pub(in crate::workbench) fn is_preview(page: &Page) -> bool {
+    page.address == PREVIEW
 }
 
 impl model::File {
@@ -20,22 +23,25 @@ impl model::File {
         let (_, path) = self.place.uri.split_once(':').unwrap_or_default();
         format!("{PREVIEW}{path}")
     }
+}
 
-    fn comparison(&self, prepared: diff::Prepared) -> diff::DiffEditor {
-        diff::DiffEditor::new(
-            format!("{} (Refactor Preview)", self.name()),
-            self.place.uri.clone(),
-            self.preview_uri(),
-            prepared,
-        )
+impl Model {
+    fn compared(&self, file: usize) -> Entry {
+        let (place, preview) = (&self.files[file].place, self.files[file].preview_uri());
+        let uri = || Some(place.uri.clone());
+        let (original, modified) = match self.operation(None, file) {
+            Some(Kind::Create) => return Entry::new(None, Some(preview)),
+            Some(Kind::Delete) => (Some(preview), None),
+            _ => (uri(), Some(preview)),
+        };
+        Entry {
+            open: uri(),
+            ..Entry::new(original, modified)
+        }
     }
 }
 
 impl Workbench {
-    fn rules_of_refactored(&self, file: &model::File) -> diff::Rules {
-        self.diff_rules(file.place.path.as_deref().unwrap_or(Path::new("")))
-    }
-
     /// Compare the file of the row with the cursor.
     pub(super) fn open_refactored(&mut self, how: Opening, w: &mut Window, cx: &mut Context<Self>) {
         let Some(live) = &self.refactor.live else {
@@ -48,62 +54,37 @@ impl Workbench {
             Some(Row::Text(_, file, edit)) => (file, Some(edit)),
             _ => return,
         };
-        let line = edit.map_or(0, |edit| live.model.line_after(file, edit));
-        let (before, after) = live.model.texts(file);
-        let rules = self.rules_of_refactored(&live.model.files[file]);
-        let state = (live.request, live.revision);
-        let prepared =
-            cx.background_spawn(async move { diff::Prepared::with(before, after, rules) });
-        let opening = cx.spawn_in(w, async move |this, cx| {
-            let prepared = prepared.await;
-            let _ = this.update_in(cx, |app, w, cx| {
-                let Some(live) = &app.refactor.live else {
-                    return;
-                };
-                if (live.request, live.revision) != state {
-                    return;
-                }
-                let placement = host::Placement {
-                    preview: Some(!how.keep),
-                    preserve_focus: !how.focus,
-                    column: how.side.then_some(-2),
-                    ..Default::default()
-                };
-                let editor = live.model.files[file].comparison(prepared);
-                app.reuse_comparison(&editor, how, cx);
-                let ix = app.show_diff(editor, placement, w, cx);
-                if let Some(Tab::Diff(diff, _)) = app.tabs.get(ix) {
-                    let pos = Pos { line, character: 0 };
-                    diff.reveal(pos, pos, 1);
-                }
-            });
-        });
-        if let Some(live) = &mut self.refactor.live {
-            live.opening = Some(opening);
-        }
+        let line = edit.map(|edit| live.model.line_after(file, edit));
+        let order = live.model.sorted();
+        let at = order.iter().position(|ix| *ix == file).unwrap_or_default();
+        let opening = many::Opening {
+            label: "Refactor Preview".into(),
+            address: Some(PREVIEW.into()),
+            files: order.iter().map(|ix| live.model.compared(*ix)).collect(),
+            reveal: Some((at, line)),
+            git: None,
+        };
+        let mut tabs = self.tabs.iter();
+        let is_open = tabs.any(|tab| matches!(tab, Tab::Changes(page) if is_preview(page)));
+        let placement = host::Placement {
+            preview: Some(!how.keep),
+            preserve_focus: !how.focus,
+            column: (how.side && !is_open).then_some(-2),
+            ..Default::default()
+        };
+        self.show_multi_diff(opening, placement, w, cx);
     }
 
-    /// Going through the rows needs only one tab, until somebody keeps it.
-    fn reuse_comparison(&mut self, next: &diff::DiffEditor, how: Opening, cx: &mut Context<Self>) {
-        let Some(live) = &mut self.refactor.live else {
-            return;
-        };
-        let shows =
-            |tab: &Tab, uri: &str| matches!(tab, Tab::Diff(diff, _) if diff.modified == uri);
-        let is_open = self.tabs.iter().any(|tab| shows(tab, &next.modified));
-        if how.keep || how.side {
-            live.passing.take_if(|uri| *uri == next.modified);
-        } else if !is_open {
-            let last = live.passing.replace(next.modified.clone());
-            let mut tabs = self.tabs.iter_mut();
-            if let Some(uri) = last
-                && let Some(Tab::Diff(diff, _)) = tabs.find(|tab| shows(tab, &uri))
-            {
-                diff.original = next.original.clone();
-                diff.modified = next.modified.clone();
-                cx.notify();
-            }
-        }
+    /// A file before and after the checked changes.
+    pub(in crate::workbench) fn refactored_texts(
+        &self,
+        page: &Page,
+        entry: &Entry,
+    ) -> Option<[String; 2]> {
+        let live = self.refactor.live.as_ref().filter(|_| is_preview(page))?;
+        let mut files = 0..live.model.files.len();
+        let file = files.find(|file| live.model.files[*file].preview_uri() == entry.uri())?;
+        Some(live.model.texts(file).into())
     }
 
     /// Holding an arrow key passes over many changes.
@@ -123,66 +104,22 @@ impl Workbench {
         }
     }
 
-    /// Open comparisons follow what is checked.
-    pub(super) fn refresh_refactor_comparisons(&mut self, w: &Window, cx: &mut Context<Self>) {
-        let Some(live) = &self.refactor.live else {
-            return;
-        };
-        let state = (live.request, live.revision);
-        let shown: Vec<_> = (0..live.model.files.len())
-            .filter(|file| {
-                let uri = live.model.files[*file].preview_uri();
-                let mut tabs = self.tabs.iter();
-                tabs.any(|tab| matches!(tab, Tab::Diff(diff, _) if diff.modified == uri))
-            })
-            .map(|file| {
-                let rules = self.rules_of_refactored(&live.model.files[file]);
-                (file, live.model.texts(file), rules)
-            })
-            .collect();
-        if shown.is_empty() {
-            return;
+    /// The comparison follows what is checked.
+    pub(super) fn refresh_refactor_comparison(&self) {
+        for tab in &self.tabs {
+            if let Tab::Changes(page) = tab
+                && is_preview(page)
+            {
+                page.list.files.iter().for_each(many::File::ask);
+            }
         }
-        cx.spawn_in(w, async move |this, cx| {
-            let ready = cx.background_spawn(async move {
-                let prepared = shown.into_iter().map(|(file, (before, after), rules)| {
-                    (file, diff::Prepared::with(before, after, rules))
-                });
-                prepared.collect::<Vec<_>>()
-            });
-            let ready = ready.await;
-            let _ = this.update(cx, |app, cx| {
-                let Some(live) = &app.refactor.live else {
-                    return;
-                };
-                if (live.request, live.revision) != state {
-                    return;
-                }
-                for (file, prepared) in ready {
-                    let mut next = live.model.files[file].comparison(prepared);
-                    let mut tabs = app.tabs.iter_mut();
-                    if let Some(Tab::Diff(diff, _)) = tabs.find(
-                        |tab| matches!(tab, Tab::Diff(diff, _) if diff.modified == next.modified),
-                    ) {
-                        app.version += 1;
-                        next.version = app.version;
-                        next.stay_at(diff);
-                        **diff = next;
-                    }
-                }
-                app.sync_tabs();
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
-    pub(super) fn close_refactor_comparisons(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        let tabs: Vec<_> = (0..self.tabs.len())
-            .filter(|ix| is_preview(&self.tabs[*ix]))
-            .collect();
-        if !tabs.is_empty() {
-            self.remove_tabs(tabs, &[], true, w, cx);
+    pub(super) fn close_refactor_comparison(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        let mut tabs = self.tabs.iter();
+        let found = tabs.position(|tab| matches!(tab, Tab::Changes(page) if is_preview(page)));
+        if let Some(ix) = found {
+            self.remove_tabs(vec![ix], &[], true, w, cx);
         }
     }
 
@@ -204,5 +141,34 @@ impl Workbench {
         }
         self.sync_tabs();
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sides_say_what_happens_to_a_file() {
+        let edit = |kind: &str, name: &str| {
+            serde_json::from_value(json!({
+                "index": 0, "kind": kind, "uri": format!("file:///{name}"), "path": name,
+                "confirm": false, "target": {"uri": "file:///next", "path": "next"},
+            }))
+            .unwrap()
+        };
+        let kinds = ["create", "delete", "rename"];
+        let model = Model::new(kinds.map(|kind| edit(kind, kind)).into(), vec![]);
+        let file = |name: &str| Some(format!("file:///{name}"));
+        let preview = |name: &str| Some(format!("{PREVIEW}///{name}"));
+        let found = |name: &str| {
+            let ix = model.files.iter().position(|file| file.name() == name);
+            let entry = model.compared(ix.unwrap());
+            (entry.original, entry.modified, entry.open)
+        };
+        assert_eq!(found("create"), (None, preview("create"), None));
+        assert_eq!(found("delete"), (preview("delete"), None, file("delete")));
+        let rename = (file("rename"), preview("rename"), file("rename"));
+        assert_eq!(found("rename"), rename);
     }
 }

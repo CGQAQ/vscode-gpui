@@ -255,7 +255,7 @@ impl Workbench {
                 kind: page.kind,
                 view: page.view(),
             },
-            Tab::Changes(page) => Editor::Changes(page.saved()),
+            Tab::Changes(page) if !refactor::is_preview(page) => Editor::Changes(page.saved()),
             Tab::Extension(page) => Editor::Extension {
                 id: page.listing.id.clone(),
                 name: page.listing.display_name.clone(),

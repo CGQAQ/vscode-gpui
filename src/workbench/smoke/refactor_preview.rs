@@ -95,13 +95,14 @@ pub(super) async fn exercise(
     let read = |path: &Path| fs::read_to_string(path).unwrap();
     let previewing = |app: &Workbench, _: &App| app.refactoring();
     let idle = |app: &Workbench, _: &App| !app.refactoring();
+    // The file that the comparison shows, with its text afterwards.
     let compared = |app: &Workbench| {
-        let tabs = app.tabs.iter().filter_map(|tab| match tab {
-            Tab::Diff(diff, _) => Some(diff.new_text().to_owned()),
-            _ => None,
-        });
-        tabs.collect::<Vec<_>>()
+        let page = app.active_multi_diff()?;
+        let (name, _) = page.cursor()?;
+        let text = page.after(&name)?.to_owned();
+        Some((name, text))
     };
+    let is = |name: &str, text: &str| Some((name.to_owned(), text.to_owned()));
     let checks = |app: &Workbench| {
         let live = app.refactor.live.as_ref().unwrap();
         let rows = live.rows.iter();
@@ -178,16 +179,21 @@ pub(super) async fn exercise(
     // The arrow keys compare. Space takes a change out of the comparison.
     key(cx, "down");
     key(cx, "down");
-    wait_for!(|app: &Workbench, _: &App| compared(app) == ["print(term);\n"]);
+    wait_for!(|app: &Workbench, _: &App| compared(app) == is("other.txt", "print(term);\n"));
     draw(cx, "refactor-compare");
     key(cx, "end");
-    wait_for!(|app: &Workbench, _: &App| compared(app) == ["let term = one;\nuse(term);\n"]);
+    let both = "let term = one;\nuse(term);\n";
+    wait_for!(|app: &Workbench, _: &App| compared(app) == is("main.txt", both));
     key(cx, "space");
-    wait_for!(|app: &Workbench, _: &App| compared(app) == ["let term = one;\nuse(word);\n"]);
+    let first = "let term = one;\nuse(word);\n";
+    wait_for!(|app: &Workbench, _: &App| compared(app) == is("main.txt", first));
     draw(cx, "refactor-unchecked");
     view.read_with(cx, |app, _| {
         assert_eq!(checks(app), [true, true, true, true, false]);
         assert!(app.active_path().is_none());
+        // Both files are in one tab, which has no place in the next session.
+        let titles: Vec<_> = app.tabs.iter().map(|tab| tab.title().to_owned()).collect();
+        assert_eq!(titles, ["main.txt", "Refactor Preview (2 files)"]);
     });
     // Left goes to the file and closes it.
     key(cx, "left");
@@ -262,7 +268,7 @@ pub(super) async fn exercise(
     let row = named(cx, "old.txt");
     let (x, y) = place(cx, Some(row));
     click(cx, x + 200., y, 1, plain);
-    wait_for!(|app: &Workbench, _: &App| compared(app) == ["very old\n"]);
+    wait_for!(|app: &Workbench, _: &App| compared(app) == is("old.txt", "very old\n"));
     draw(cx, "refactor-files");
 
     // A second refactoring has to wait, or takes the place of the first.
@@ -303,7 +309,7 @@ pub(super) async fn exercise(
     draw(cx, "refactor-discarded");
     view.read_with(cx, |app, _| {
         assert!(!app.refactoring() && !app.bottom_visible);
-        assert!(app.tabs.iter().all(|tab| !matches!(tab, Tab::Diff(..))));
+        assert!(app.tabs.iter().all(|tab| !matches!(tab, Tab::Changes(_))));
     });
     assert_eq!(read(&main), "let term = one;\nuse(word);\n");
 
