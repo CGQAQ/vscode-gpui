@@ -65,6 +65,7 @@ On Windows, paths of other computers such as `\\server\share` are never links, b
 | --- | --- | --- | --- |
 | Copy Selection | Ctrl+Shift+C | the same | ⌘C |
 | Copy and Clear Selection | Ctrl+C | | |
+| Copy Selection as HTML | | | |
 | Paste into Active Terminal | Ctrl+V, Ctrl+Shift+V | Ctrl+Shift+V | ⌘V |
 | Paste Selection into Active Terminal | | Shift+Insert | |
 | Select All | | | ⌘A |
@@ -76,6 +77,8 @@ On Windows, paths of other computers such as `\\server\share` are never links, b
 On Windows, Ctrl+C copies only while something is selected. Otherwise it interrupts the program. In PowerShell, Ctrl+V goes to the shell, which then pastes by itself.
 
 A selection stays with its text while you scroll. Copied lines have no spaces at their end, and a line that went on in the next row is one line again. **Select to Previous Line** and **Select to Next Line** have no keys.
+
+**Copy Selection as HTML** keeps the colors, for a program that can show them, such as a mail or a text document. Other programs get the plain text. The menu of the [mark beside a command](#see-how-commands-ended) has **Copy Output as HTML**. On macOS and Linux, both copy the source of the page instead.
 
 **Clear** removes everything but the prompt. On Windows, the prompt stays in its row.
 
@@ -197,6 +200,14 @@ A terminal keeps 1,000 lines above its screen. Change that with `terminal.integr
 
 With `terminal.integrated.enableVisualBell` a bell appears beside the name of a terminal when a program rings it. It stays for `bellDuration` milliseconds. Code GPUI makes no sound.
 
+## Read lines that are too long
+
+**Terminal: Toggle Size to Content Width** (Alt+Z) makes the terminal as wide as the longest line that you see. Do it again to go back. Move the columns with the bar below them, or with Shift and the wheel. As soon as you type, the cursor comes back into view.
+
+On Windows, the lines on the screen become one line again. Lines above the screen stay as they are. On macOS and Linux, only new output is wider.
+
+**Terminal: Set Fixed Dimensions** asks for a number of columns and rows, for a program that needs a certain size. Leave a number empty to take as much as there is room for.
+
 ## Choose the shell and its environment
 
 **Terminal: Select Default Profile** chooses the shell for new terminals, and **New Terminal With Profile...** opens one with another shell. On Windows, each Linux system of WSL has a profile too. Your own profiles belong into your user settings, never into those of a folder:
@@ -281,6 +292,14 @@ These lists need to know which commands ran. A shell can tell with shell integra
 
 The script is left out if the profile starts the shell with arguments of its own. Arguments for a login shell, `-NoLogo` and `-NoProfile` are fine. On Windows, PowerShell loads scripts only if its execution policy allows them. You can also add a script to the start file of your shell: the marks of VS Code (`OSC 633`), the older `OSC 133` and the folder in `OSC 9;9` work. Set `terminal.integrated.shellIntegration.enabled` to `false` to start shells without the script. Without the marks, **Run Recent Command** still shows the history file of Bash, Zsh, Fish and PowerShell.
 
+## Send a signal
+
+On macOS and Linux, **Terminal: Send Signal** sends a signal to the shell of the active terminal. Windows has no signals. For a key of your own, use `workbench.action.terminal.sendSignal` with `"args": { "signal": "SIGTERM" }`.
+
+## Record a terminal
+
+**Developer: Record Terminal Session** opens a new terminal and records it, for a report about a fault. The recording ends after five seconds in which nothing happens, and is on the clipboard then. It is JSON with the output, the commands of Code GPUI and all that you type, so don't type a password.
+
 ## Use the list of terminals
 
 With two or more terminals, a list at their right shows each one with its icon and name. Lines in front join terminals that are beside each other. A single terminal has its name in the header of the panel.
@@ -288,6 +307,7 @@ With two or more terminals, a list at their right shows each one with its icon a
 - Click a row to look at its terminal, and double-click to type there.
 - Alt+click splits a terminal, and a middle click stops it. Two buttons at the end of a row do the same.
 - Right-click a row to rename the terminal, change its icon or color, move it into the editor area, or take it out of a split.
+- Ctrl+click (⌘+click on macOS) more rows to choose them too, or Shift+click for all rows up to there. Stopping, splitting, an icon, a color and the width of the content then go to all of them. **Join Terminals** in their menu puts them beside each other.
 - Double-click the empty part of the list for a new terminal.
 - Drag the border of the list. If it gets too narrow for names, it shows icons alone. Double-click the border to fit the longest name, and again for icons alone. The next start keeps the width. In a panel at the side, the list has a width of its own and starts with icons alone.
 
@@ -297,6 +317,7 @@ With two or more terminals, a list at their right shows each one with its icon a
 | --- | --- |
 | Up, Down, Home, End, PageUp, PageDown | Go to another row |
 | Letters | Go to a name |
+| Shift+Up, Shift+Down, Ctrl+A or ⌘A | Choose several rows, Escape goes back to one |
 | Space | Show the terminal and stay in the list |
 | Enter, or ⌘↓ on macOS | Type in the terminal |
 | F2, or Enter on macOS | Rename |

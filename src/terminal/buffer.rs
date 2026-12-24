@@ -2,7 +2,7 @@
 //! of the screen, and those change whenever output scrolls. A line keeps its
 //! number until it falls out of the history, so a selection and the places of
 //! commands stay where they are.
-use super::{Replies, answers::Answers, marks::Marks};
+use super::{Replies, answers::Answers, marks::Marks, record::Recording};
 use std::{ops::Range, sync::mpsc, time::Instant};
 use vt100::{Parser, Screen};
 
@@ -24,6 +24,7 @@ pub(super) struct Buffer {
     /// Cells from one tab stop to the next.
     tab: u16,
     pub answers: Answers,
+    pub record: Option<Recording>,
 }
 
 impl Buffer {
@@ -47,6 +48,7 @@ impl Buffer {
             lines,
             tab: TAB,
             answers: Answers::default(),
+            record: None,
         }
     }
 
@@ -56,6 +58,9 @@ impl Buffer {
 
     pub fn resize(&mut self, rows: u16, cols: u16) {
         self.answers.resized();
+        if let Some(record) = &self.record {
+            record.lock().unwrap().resized(rows, cols);
+        }
         let screen = self.parser.screen_mut();
         let view = screen.scrollback();
         if cols < screen.size().1 {
@@ -111,6 +116,9 @@ impl Buffer {
     pub fn process(&mut self, mut bytes: &[u8]) {
         for answer in self.answers.read(bytes, Instant::now()) {
             let _ = self.callbacks().input.send(answer);
+        }
+        if let Some(record) = &self.record {
+            record.lock().unwrap().output(bytes);
         }
         let mut view = self.screen().scrollback();
         // A piece must not scroll by as many lines as there can be.
@@ -276,6 +284,53 @@ impl Buffer {
         Some(rows.collect::<Vec<_>>().join(BREAK))
     }
 
+    /// The rows of the selection, each with its columns.
+    pub fn selected_cells(&self) -> Vec<(Line, Range<u16>)> {
+        let Range { start, end } = self.selection.clone();
+        if start == end {
+            return vec![];
+        }
+        let cols = self.screen().size().1;
+        let rows = (start.0..=end.0).map(|line| {
+            let from = if self.block || line == start.0 {
+                start.1
+            } else {
+                0
+            };
+            let to = if self.block || line == end.0 {
+                end.1
+            } else {
+                cols
+            };
+            (line, from..to)
+        });
+        rows.collect()
+    }
+
+    /// How many cells the longest line in view has, over all of its rows.
+    pub fn longest(&mut self) -> usize {
+        let view = self.view();
+        let (rows, cols) = self.screen().size();
+        let (mut most, mut line) = (0, view);
+        while line < view + Line::from(rows) {
+            let (first, last) = self.rows_of(line);
+            let end = self.row(last, |screen, row| {
+                let used = |col: &u16| {
+                    screen
+                        .cell(row, *col)
+                        .is_some_and(vt100::Cell::has_contents)
+                };
+                (0..cols)
+                    .rev()
+                    .find(used)
+                    .map_or(0, |col| usize::from(col) + 1)
+            });
+            most = most.max((last - first) as usize * usize::from(cols) + end);
+            line = last + 1;
+        }
+        most
+    }
+
     /// Read a row that can be out of view.
     pub fn row<T>(&mut self, line: Line, read: impl FnOnce(&Screen, u16) -> T) -> T {
         let back = self.top().saturating_sub(line);
@@ -353,6 +408,9 @@ impl Buffer {
     /// Input goes to the newest rows, and nothing is selected any more.
     pub fn typed(&mut self, text: &str) {
         self.answers.typed();
+        if let Some(record) = &self.record {
+            record.lock().unwrap().typed(text);
+        }
         self.screen_mut().set_scrollback(0);
         self.clear_selection();
         if text == "\r" && !self.screen().alternate_screen() {

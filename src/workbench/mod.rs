@@ -3195,6 +3195,71 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (
+        "workbench.action.terminal.setDimensions",
+        "Terminal: Set Fixed Dimensions",
+        "",
+    ),
+    (
+        "workbench.action.terminal.sizeToContentWidth",
+        "Terminal: Toggle Size to Content Width",
+        "",
+    ),
+    (
+        "workbench.action.terminal.copySelectionAsHtml",
+        "Terminal: Copy Selection as HTML",
+        "",
+    ),
+    (
+        "workbench.action.terminal.sendSignal",
+        "Terminal: Send Signal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.recordSession",
+        "Developer: Record Terminal Session",
+        "",
+    ),
+    (
+        "workbench.action.terminal.switchTerminal",
+        "Terminal: Switch Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.splitActiveTab",
+        "Terminal: Split Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.killActiveTab",
+        "Terminal: Kill Terminal",
+        "",
+    ),
+    (
+        "workbench.action.terminal.joinActiveTab",
+        "Terminal: Join Terminals",
+        "",
+    ),
+    (
+        "workbench.action.terminal.renameActiveTab",
+        "Terminal: Rename...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.changeIconActiveTab",
+        "Terminal: Change Icon...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.changeColorActiveTab",
+        "Terminal: Change Color...",
+        "",
+    ),
+    (
+        "workbench.action.terminal.sizeToContentWidthActiveTab",
+        "Terminal: Toggle Size to Content Width",
+        "",
+    ),
+    (
         "workbench.action.terminal.runSelectedText",
         "Terminal: Run Selected Text In Active Terminal",
         "",
@@ -6871,6 +6936,7 @@ impl Workbench {
     }
 
     fn command(&mut self, cmd: &Cmd, window: &mut Window, cx: &mut Context<Self>) {
+        self.terminals.note_command(cmd.0);
         if self.search.review.is_some() {
             if cmd.0 == "close" {
                 self.replacement_action(replacement::Action::Cancel, window, cx);

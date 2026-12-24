@@ -11,8 +11,10 @@ mod debug;
 mod ending;
 mod extension;
 mod find;
+mod fixed;
 mod fixes;
 mod glyphs;
+mod html;
 pub mod integration;
 mod keys;
 mod links;
@@ -24,9 +26,11 @@ mod paste;
 mod paths;
 mod plain;
 mod program;
+mod record;
 mod resized;
 mod rows;
 mod ruler;
+mod signal;
 mod signs;
 mod sticky;
 pub mod suggest;
@@ -34,6 +38,7 @@ mod targets;
 pub use actions::{Shell, sequence};
 pub use ending::End;
 pub use extension::TerminalEvent;
+pub use fixed::count as fixed_count;
 pub use fixes::Fix;
 pub use links::Listed;
 pub use look::Look;
@@ -42,6 +47,8 @@ pub use options::Options;
 pub use paths::Place;
 pub use plain::Plain;
 pub use program::About;
+pub use record::Recording;
+pub use signal::SIGNALS;
 pub use sticky::IGNORED;
 pub use targets::{SCHEMES, Target};
 
@@ -54,7 +61,7 @@ use gpui::{
 };
 use gpui_kit::component::{ActiveTheme, input};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     io::{ErrorKind, Read, Write},
     ops::Range,
@@ -439,7 +446,10 @@ pub struct Terminal {
     /// Counts the shells that ran here. The end of an earlier one can be
     /// noticed after the next one began.
     turn: usize,
+    /// Where the rows are. They can be larger than their place.
     bounds: Bounds<Pixels>,
+    place: Bounds<Pixels>,
+    fixed: fixed::Fixed,
     look: Look,
     scroll_remainder: f32,
     mouse: mouse::Mouse,
@@ -552,6 +562,8 @@ impl Terminal {
                 session,
                 turn: 0,
                 bounds: Bounds::default(),
+                place: Bounds::default(),
+                fixed: Default::default(),
                 look,
                 scroll_remainder: 0.,
                 mouse: Default::default(),
@@ -577,6 +589,7 @@ impl Terminal {
                         }
                         this.refresh_find(false, cx);
                         this.follow_prompt(cx);
+                        this.record_prompt();
                         this.find_fixes(cx);
                         this.ring(cx);
                         this.notice(cx);
@@ -647,17 +660,9 @@ impl Terminal {
         .detach();
     }
 
-    fn size(&self) -> PtySize {
-        PtySize {
-            rows: ((self.bounds.size.height / self.look.cell.height) as u16).max(2),
-            cols: ((self.bounds.size.width / self.look.cell.width) as u16).max(2),
-            pixel_width: f32::from(self.look.cell.width).round() as u16,
-            pixel_height: f32::from(self.look.cell.height) as u16,
-        }
-    }
-
-    fn resize(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        self.bounds = bounds;
+    fn resize(&mut self, place: Bounds<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        self.place = place;
+        self.bounds = self.lay_out();
         let size = self.size();
         let mut parser = self.session.parser.lock().unwrap();
         if parser.screen().size() == (size.rows, size.cols) {
@@ -773,6 +778,7 @@ impl Terminal {
         self.walk = Default::default();
         self.signs.leave();
         self.blink.restart();
+        self.typed_here();
         self.buffer().typed(&text);
         if let Some(run) = &mut self.run {
             run.typed(&text);
@@ -791,7 +797,8 @@ impl Terminal {
 
     fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let line = self.look.cell.height;
-        self.scroll_remainder += event.delta.pixel_delta(line).y / line;
+        let delta = self.slide(event.delta.pixel_delta(line));
+        self.scroll_remainder += delta.y / line;
         let delta = self.scroll_remainder.trunc() as isize;
         self.scroll_remainder -= delta as f32;
         if delta != 0 {
@@ -815,6 +822,9 @@ impl Focusable for Terminal {
 impl Render for Terminal {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let closed = self.restart_dir.is_some() && self.session.child.is_none();
+        self.follow_cursor();
+        self.bounds = self.lay_out();
+        let hidden = self.place.origin - self.bounds.origin;
         let cursor = self.cursor(window, cx).filter(|_| !closed);
         let colors = cx.global::<crate::theme::Active>().terminal;
         let mut parser = self.session.parser.lock().unwrap();
@@ -845,7 +855,8 @@ impl Render for Terminal {
             .overflow_hidden()
             .relative()
             .px(px(16.))
-            .py(px(5.))
+            .pt(px(5.))
+            .pb(px(self.room_below()))
             .bg(rgb(colors.bg))
             .text_color(rgb(colors.fg))
             .font(self.look.font.clone())
@@ -897,7 +908,7 @@ impl Render for Terminal {
                 div().size_full().overflow_hidden().child(
                     canvas(
                         |_, _, _| (),
-                        move |bounds, _, w, cx| rows.paint(bounds.origin, w, cx),
+                        move |bounds, _, w, cx| rows.paint(bounds.origin - hidden, w, cx),
                     )
                     .size_full(),
                 ),
@@ -924,6 +935,7 @@ impl Render for Terminal {
             .child(surface)
             .children(sticky)
             .children(ruler)
+            .children(self.sideways_bar(cx))
             .children(hint)
             .children(self.size_label(cx))
             .children(self.find_widget(screen, cx))

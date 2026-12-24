@@ -33,6 +33,12 @@ impl Command {
         self.output.is_some() && self.output < self.end
     }
 
+    /// The rows with what it printed.
+    pub(super) fn output_rows(&self) -> Option<Range<Line>> {
+        let rows = self.output?..self.end?;
+        (!rows.is_empty()).then_some(rows)
+    }
+
     pub(super) fn runs(&self) -> bool {
         self.output.is_some() && self.end.is_none()
     }

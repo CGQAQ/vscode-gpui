@@ -383,10 +383,17 @@ fn main() -> Result<()> {
                 cx,
             );
             let list = Some("TerminalTabs");
-            bind("ctrl-shift-5", "workbench.action.terminal.split", list, cx);
+            let id = "workbench.action.terminal.splitActiveTab";
+            bind("ctrl-shift-5", id, list, cx);
+            let id = "workbench.action.terminal.killActiveTab";
+            bind("delete", id, list, cx);
+            #[cfg(target_os = "macos")]
+            bind("cmd-backspace", id, list, cx);
             // Enter does it on macOS.
             #[cfg(not(target_os = "macos"))]
-            bind("f2", "workbench.action.terminal.rename", list, cx);
+            bind("f2", "workbench.action.terminal.renameActiveTab", list, cx);
+            let id = "workbench.action.terminal.sizeToContentWidth";
+            bind("alt-z", id, Some("Terminal"), cx);
             #[cfg(target_os = "macos")]
             cx.bind_keys([KeyBinding::new(
                 "cmd-\\",
@@ -396,7 +403,7 @@ fn main() -> Result<()> {
             #[cfg(target_os = "macos")]
             cx.bind_keys([KeyBinding::new(
                 "cmd-\\",
-                Cmd("workbench.action.terminal.split"),
+                Cmd("workbench.action.terminal.splitActiveTab"),
                 Some("TerminalTabs"),
             )]);
             for (mac, other, id) in [

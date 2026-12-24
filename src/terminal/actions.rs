@@ -287,7 +287,7 @@ impl Terminal {
             div()
                 .absolute()
                 .left_0()
-                .top(px(5.) + self.look.cell.height * f32::from(row))
+                .top(self.top_of(row))
                 .h(self.look.cell.height)
                 .w(px(5.))
                 .bg(rgb(crate::theme::palette(cx).accent))
@@ -339,6 +339,7 @@ impl Terminal {
         if run && !text.ends_with('\r') {
             text.push('\r');
         }
+        self.sends();
         self.send(text, cx);
     }
 

@@ -155,6 +155,18 @@ impl Line {
         &self.text[..self.ghost.unwrap_or(self.text.len())]
     }
 
+    /// For recordings, with a bar where the cursor is and the suggestion of
+    /// the shell in brackets.
+    pub fn with_cursor(&self) -> String {
+        let typed = self.typed();
+        let at = self.cursor.min(typed.len());
+        let mut text = format!("{}|{}", &typed[..at], &typed[at..]);
+        if let Some(ghost) = self.ghost.filter(|ghost| *ghost < self.text.len()) {
+            text += &format!("[{}]", &self.text[ghost..]);
+        }
+        text
+    }
+
     /// VS Code counts the letters of a command in UTF-16.
     pub fn place(&self, units: usize) -> Option<usize> {
         let mut seen = 0;

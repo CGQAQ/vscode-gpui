@@ -151,6 +151,7 @@ impl Terminal {
             rows, count, line, ..
         } = shown;
         let cell = self.look.cell.height;
+        let aside = self.place.origin.x - self.bounds.origin.x;
         let colors = cx.global::<theme::Active>().terminal;
         let ink = |key: &str, dark, light| rgba(theme::ink(cx, key, dark, light));
         let solid = (colors.bg << 8) | 255;
@@ -202,11 +203,15 @@ impl Terminal {
                 w.focus(&this.focus, cx);
             }))
             .child(
-                canvas(
-                    |_, _, _| (),
-                    move |bounds, _, w, cx| rows.paint(bounds.origin, w, cx),
-                )
-                .size_full(),
+                div().size_full().overflow_hidden().child(
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, _, w, cx| {
+                            rows.paint(bounds.origin - point(aside, px(0.)), w, cx);
+                        },
+                    )
+                    .size_full(),
+                ),
             )
     }
 

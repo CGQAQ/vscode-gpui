@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.521.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.522.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.522** · [Terminals as wide as their text](docs/terminal.md), copies with colors, recordings, and commands for several terminals.
 - [x] **0.521** · [Always apply the changes of extensions](docs/saving.md) when you move files, and small commands for windows and settings.
 - [x] **0.520** · [An editor playground](docs/welcome.md) with pieces of code to practice on.
 - [x] **0.519** · [Lines in trees](docs/lists.md) show what belongs together, and columns of the table of problems get wider with the keyboard.

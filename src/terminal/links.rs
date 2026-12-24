@@ -426,7 +426,7 @@ impl Terminal {
     }
 
     pub(super) fn link_position(&self, point: Point<Pixels>) -> Option<Position> {
-        if !self.bounds.contains(&point) {
+        if !self.place.contains(&point) {
             return None;
         }
         let local = point - self.bounds.origin;

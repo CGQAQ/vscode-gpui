@@ -153,8 +153,8 @@ impl Terminal {
             return;
         }
         self.mouse.at = point;
-        let top = point.y - self.bounds.origin.y;
-        self.mouse.pull = pull(f32::from(top), f32::from(self.bounds.size.height));
+        let top = point.y - self.place.origin.y;
+        self.mouse.pull = pull(f32::from(top), f32::from(self.place.size.height));
         self.extend(point, cx);
         if self.mouse.pull == 0 {
             self.mouse.pulling = None;
@@ -303,7 +303,8 @@ impl Terminal {
         self.mouse.held.then(|| {
             let paint = move |_, (), window: &mut Window, _: &mut App| {
                 window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                    if phase.capture() {
+                    // A move without the button is no part of it.
+                    if phase.capture() && event.pressed_button == Some(MouseButton::Left) {
                         let _ = this.update(cx, |this, cx| this.drag(event.position, cx));
                     }
                 });

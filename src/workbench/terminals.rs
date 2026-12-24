@@ -7,6 +7,7 @@ use crate::{
 };
 use base64::prelude::*;
 use gpui::{Div, MouseButton, MouseDownEvent, div, px, relative, rgb};
+mod chosen;
 mod closing;
 pub(super) mod commands;
 mod debug;
@@ -26,6 +27,7 @@ pub(super) mod skip;
 mod start;
 mod suggest;
 mod symbols;
+mod tools;
 
 mod variables;
 pub(super) use layout::Id;
@@ -66,6 +68,8 @@ pub(super) struct Terminals {
     width: f32,
     /// The answer to a question was that the window can go.
     may_end: bool,
+    /// Records a terminal now.
+    tape: Option<tools::Tape>,
 }
 
 impl Terminals {
@@ -81,6 +85,7 @@ impl Terminals {
             moving_to_panel: false,
             width: 0.,
             may_end: false,
+            tape: None,
         }
     }
 

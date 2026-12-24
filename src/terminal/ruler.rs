@@ -81,7 +81,7 @@ impl Terminal {
         let handle = Lines {
             parser: self.session.parser.clone(),
             // The bar covers the space around the rows as well.
-            bounds: self.bounds.extend(gpui::Edges {
+            bounds: self.place.extend(gpui::Edges {
                 top: px(5.),
                 right: px(16.),
                 bottom: px(5.),
@@ -118,30 +118,29 @@ impl Terminal {
                 .absolute()
                 .size_full(),
             );
-        Some(ruler.children(scrolls.then(|| slider(&handle, cx))))
+        let bar = || Scrollbar::vertical(&handle).id("terminal-scroll");
+        Some(ruler.children(scrolls.then(|| styled(bar(), px(WIDTH), cx))))
     }
 }
 
-fn slider(handle: &Lines, cx: &App) -> Scrollbar {
+pub(super) fn styled(bar: Scrollbar, width: Pixels, cx: &App) -> Scrollbar {
     let color = |key, dark, light| rgba(theme::ink(cx, key, dark, light));
     let rest = color("scrollbarSlider.background", 0x79797966, 0x64646466);
     let hover = color("scrollbarSlider.hoverBackground", 0x646464b3, 0x646464b3);
     let active = color("scrollbarSlider.activeBackground", 0xbfbfbf66, 0x00000099);
     let clear = gpui::transparent_black();
-    Scrollbar::vertical(handle)
-        .id("terminal-scroll")
-        .styles(|styles| {
-            styles
-                .track(|track| track.width(px(WIDTH)).bg(clear))
-                .track_hover(|track| track.bg(clear))
-                .track_active(|track| track.bg(clear).border_color(clear))
-                .thumb(|thumb| {
-                    let thumb = thumb.bg(rest).width(px(WIDTH)).inset(px(0.));
-                    thumb.radius(px(0.)).min_length(px(LEAST))
-                })
-                .thumb_hover(|thumb| thumb.bg(hover).width(px(WIDTH)).inset(px(0.)))
-                .thumb_active(|thumb| thumb.bg(active).width(px(WIDTH)).inset(px(0.)))
-        })
+    bar.styles(|styles| {
+        styles
+            .track(|track| track.width(width).bg(clear))
+            .track_hover(|track| track.bg(clear))
+            .track_active(|track| track.bg(clear).border_color(clear))
+            .thumb(|thumb| {
+                let thumb = thumb.bg(rest).width(width).inset(px(0.));
+                thumb.radius(px(0.)).min_length(px(LEAST))
+            })
+            .thumb_hover(|thumb| thumb.bg(hover).width(width).inset(px(0.)))
+            .thumb_active(|thumb| thumb.bg(active).width(width).inset(px(0.)))
+    })
 }
 
 #[cfg(test)]

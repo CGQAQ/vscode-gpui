@@ -196,8 +196,13 @@ impl Terminal {
     /// Something in the space at the left of a row.
     fn beside(&self, row: u16) -> Div {
         let cell = self.look.cell.height;
-        let top = px(5.) + cell * f32::from(row);
-        div().absolute().top(top).h(cell)
+        div().absolute().top(self.top_of(row)).h(cell)
+    }
+
+    /// From the top of the terminal to a row.
+    pub(super) fn top_of(&self, row: u16) -> Pixels {
+        let hidden = self.place.origin.y - self.bounds.origin.y;
+        px(5.) - hidden + self.look.cell.height * f32::from(row)
     }
 
     fn icon(&self, row: u16, ch: char, color: gpui::Rgba) -> Div {
@@ -310,7 +315,8 @@ impl Terminal {
     pub fn lamp_place(&self) -> Point<Pixels> {
         let row = self.lamp_row(&self.buffer()).unwrap_or(0);
         let down = self.look.cell.height * f32::from(row + 1);
-        self.bounds.origin + gpui::point(px(-GUTTER), down)
+        let (left, top) = (self.place.origin.x, self.bounds.origin.y);
+        gpui::point(left - px(GUTTER), top + down)
     }
 }
 
@@ -333,6 +339,11 @@ impl Terminal {
         let mut buffer = self.buffer();
         let command = buffer.marks().around(self.signs.over?)?;
         Some(command.text().to_owned())
+    }
+
+    pub fn choose_last_command(&mut self) {
+        let command = self.buffer().marks().commands().last().map(Command::row);
+        self.signs.chosen = command;
     }
 
     /// Choose the command in a row, as a click on its sign does.

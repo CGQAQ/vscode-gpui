@@ -9,6 +9,9 @@ use gpui_kit::component::input::{Copy, Cut, Paste};
 use std::ops::Range;
 use view::pointer::Pointer;
 
+mod html;
+pub(crate) use html::put_html;
+
 const MARK: &str = "code-gpui-copy:";
 
 #[derive(Clone, Copy, Debug, PartialEq)]

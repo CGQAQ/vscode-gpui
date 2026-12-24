@@ -1,6 +1,6 @@
 //! The list of terminals beside them, and the active terminal in the header
 //! of the panel while there is no list or no room for names in it.
-use super::*;
+use super::{chosen::Chosen, *};
 use crate::{
     theme::{self, Palette},
     workbench::{
@@ -51,6 +51,7 @@ pub(super) struct List {
     typed: TypeAhead,
     /// The row that keys mean. The terminal beside it can be another one.
     pub at: Option<Id>,
+    pub chosen: Chosen,
     widths: Widths,
     /// The width of the terminals and the list together.
     space: f32,
@@ -63,6 +64,7 @@ impl List {
             scroll: UniformListScrollHandle::new(),
             typed: Default::default(),
             at: None,
+            chosen: Default::default(),
             widths: USUAL,
             space: 0.,
         }
@@ -271,6 +273,14 @@ impl Workbench {
         if !self.terminals.layout.contains(id) {
             return;
         }
+        let ids = self.terminals_with(id);
+        if ids.len() > 1 && matches!(name, "split" | "editor" | "unsplit" | "sizeToContentWidth") {
+            self.terminals.list.chosen.only(id);
+            for id in ids {
+                self.terminal_tab_action(&ListAction(id, name), w, cx);
+            }
+            return;
+        }
         match name {
             "open" | "unsplit" => {
                 self.terminals.layout.selected = Some(id);
@@ -284,19 +294,29 @@ impl Workbench {
                 self.terminals.layout.selected = Some(id);
                 self.terminal_to_editor(w, cx);
             }
-            "kill" => self.kill_terminals(vec![id], w, cx),
+            "kill" => self.kill_terminals(ids, w, cx),
+            "join" => self.gather_terminals(&ids, w, cx),
+            "sizeToContentWidth" => {
+                let term = self.terminals.panes[&id].terminal.clone();
+                term.update(cx, |term, cx| term.toggle_content_width(cx));
+            }
             "relaunch" => {
                 if let Some(pane) = self.terminals.panes.get(&id) {
                     let term = pane.terminal.clone();
                     term.update(cx, |term, cx| term.relaunch(cx));
                 }
             }
-            name => self.ask_about_terminal(id, name, w, cx),
+            name => {
+                self.ask_about_terminal(id, name, w, cx);
+                if let Some(Picker::Terminal(menu)) = &mut self.picker {
+                    menu.others = ids;
+                }
+            }
         }
     }
 
     /// The menu of a terminal in the list or in the header.
-    pub(super) fn terminal_tab_menu(&self, id: Id) -> NativeMenu {
+    pub(super) fn terminal_tab_menu(&self, id: Id, cx: &gpui::App) -> NativeMenu {
         let run = |name| Box::new(ListAction(id, name));
         let alone = self.terminals.layout.alone().any(|other| other == id);
         let fixed = self
@@ -306,14 +326,21 @@ impl Workbench {
             .is_none_or(|pane| pane.panel_only);
         let pane = self.terminals.panes.get(&id);
         let stale = pane.is_some_and(|pane| pane.added.stale.is_some());
+        let several = self.terminals_with(id).len() > 1;
         let menu = NativeMenu::new()
             .menu("Split Terminal", run("split"))
             .menu_with_disabled("Move Terminal into Editor Area", fixed, run("editor"))
             .separator()
-            .menu("Rename...", run("rename"))
+            .menu_with_disabled("Rename...", several, run("rename"))
             .menu("Change Icon...", run("changeIcon"))
             .menu("Change Color...", run("changeColor"))
+            .menu_with_check(
+                "Toggle Size to Content Width",
+                self.fits_content(id, cx),
+                run("sizeToContentWidth"),
+            )
             .separator()
+            .menu_with_disabled("Join Terminals", !several, run("join"))
             .menu_with_disabled("Unsplit Terminal", alone, run("unsplit"))
             .separator();
         let menu = match stale {
@@ -326,6 +353,7 @@ impl Workbench {
     /// Show another terminal while the list keeps the keyboard.
     fn choose_terminal(&mut self, id: Id, w: &mut Window, cx: &mut Context<Self>) {
         self.terminals.list.at = Some(id);
+        self.terminals.list.chosen.only(id);
         self.terminals.layout.selected = Some(id);
         self.terminals.panel_focused = true;
         self.sync_terminal_selection();
@@ -352,6 +380,9 @@ impl Workbench {
         if self.picker.is_some() || !self.terminals.list.focus.is_focused(w) {
             return false;
         }
+        if self.choose_terminals_by_key(event, cx) {
+            return true;
+        }
         const PAGE: usize = 9;
         let ids: Vec<Id> = self.terminals.layout.ids().collect();
         let list = &mut self.terminals.list;
@@ -363,11 +394,9 @@ impl Workbench {
         let only_command = mods.platform && !mods.shift && !mods.alt && !mods.control;
         let action = match event.keystroke.key.as_str() {
             "down" if mac && only_command => "open",
-            "backspace" if mac && only_command => "kill",
             _ if mods.modified() => return false,
             "enter" if mac => "rename",
             "enter" => "open",
-            "delete" => "kill",
             "space" if !list.typed.started() => {
                 if let Some(id) = ids.get(row) {
                     self.choose_terminal(*id, w, cx);
@@ -403,6 +432,9 @@ impl Workbench {
             }
         };
         self.terminals.list.at = ids.get(next).copied();
+        if let Some(id) = ids.get(next) {
+            self.terminals.list.chosen.only(*id);
+        }
         let scroll = &self.terminals.list.scroll;
         scroll.scroll_to_item(next, ScrollStrategy::Nearest);
         cx.notify();
@@ -549,6 +581,7 @@ impl Workbench {
         let narrow = width < WIDE;
         let active = self.terminals.layout.selected == Some(id);
         let here = focused && self.terminals.list.at == Some(id);
+        let marked = active || self.terminals.list.chosen.contains(id);
         let edge = theme::named_color(cx, "terminal.tab.activeBorder", colors.panel);
         let tip = pane.tip(label.whole(" - "));
         let sign = self.terminal_sign(pane, colors);
@@ -569,8 +602,8 @@ impl Workbench {
             .border_1()
             .border_color(gpui::transparent_black())
             .when(here, |s| s.border_color(rgb(colors.accent)))
-            .when(active, |s| s.chosen(colors))
-            .when(!active, |s| s.hover(|s| s.hovered(colors)))
+            .when(marked, |s| s.chosen(colors))
+            .when(!marked, |s| s.hover(|s| s.hovered(colors)))
             .map(|s| match narrow {
                 true => s.justify_center(),
                 false => s.pl(px(9.)).pr(px(4.)),
@@ -619,6 +652,7 @@ impl Workbench {
                 let act = |button: Stateful<Div>, name: &'static str, cx: &mut Context<Self>| {
                     button.on_click(cx.listener(move |app, _, w, cx| {
                         cx.stop_propagation();
+                        app.terminals.list.chosen.only(id);
                         app.terminal_tab_action(&ListAction(id, name), w, cx);
                     }))
                 };
@@ -631,7 +665,7 @@ impl Workbench {
                         .h_full()
                         .flex()
                         .items_center()
-                        .bg(rgb(if active {
+                        .bg(rgb(if marked {
                             colors.selected
                         } else {
                             colors.hover
@@ -658,6 +692,9 @@ impl Workbench {
                 cx.stop_propagation();
                 let single = app.tab_setting("focusMode") == "singleClick";
                 let name = match event {
+                    event if app.choose_more_terminals(id, event, cx) => {
+                        return w.focus(&app.terminals.list.focus, cx);
+                    }
                     event if event.modifiers().alt => "split",
                     _ if single || event.click_count() == 2 => "open",
                     _ => return app.choose_terminal(id, w, cx),
@@ -668,6 +705,7 @@ impl Workbench {
                 MouseButton::Middle,
                 cx.listener(move |app, _, w, cx| {
                     cx.stop_propagation();
+                    app.terminals.list.chosen.only(id);
                     app.terminal_tab_action(&ListAction(id, "kill"), w, cx);
                 }),
             )
@@ -676,9 +714,12 @@ impl Workbench {
                 cx.listener(move |app, event: &MouseDownEvent, w, cx| {
                     cx.stop_propagation();
                     app.terminals.list.at = Some(id);
+                    if !app.terminals.list.chosen.contains(id) {
+                        app.terminals.list.chosen.only(id);
+                    }
                     w.focus(&app.terminals.list.focus, cx);
                     cx.notify();
-                    let menu = app.terminal_tab_menu(id);
+                    let menu = app.terminal_tab_menu(id, cx);
                     menu_key::show("terminal-tab", menu, event.position, w, cx);
                 }),
             )
@@ -744,7 +785,7 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(move |app, event: &MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    app.terminal_tab_menu(id).show(event.position, w, cx);
+                    app.terminal_tab_menu(id, cx).show(event.position, w, cx);
                 }),
             )
     }
@@ -786,7 +827,7 @@ impl Workbench {
                     MouseButton::Right,
                     cx.listener(move |app, event: &MouseDownEvent, w, cx| {
                         cx.stop_propagation();
-                        app.terminal_tab_menu(id).show(event.position, w, cx);
+                        app.terminal_tab_menu(id, cx).show(event.position, w, cx);
                     }),
                 )
         });
@@ -799,6 +840,23 @@ impl Workbench {
                 .overflow_x_scroll()
                 .children(rows),
         )
+    }
+}
+
+#[cfg(feature = "smoke")]
+impl Workbench {
+    pub(in crate::workbench) fn terminal_ids(&self) -> Vec<Id> {
+        self.terminals.layout.ids().collect()
+    }
+
+    pub(in crate::workbench) fn terminal_list_area(&self) -> gpui::Bounds<gpui::Pixels> {
+        self.terminals.list.scroll.0.borrow().base_handle.bounds()
+    }
+
+    pub(in crate::workbench) fn terminal_colors(&self) -> Vec<Option<String>> {
+        let ids = self.terminals.layout.ids();
+        ids.map(|id| self.terminals.panes[&id].face.color.clone())
+            .collect()
     }
 }
 

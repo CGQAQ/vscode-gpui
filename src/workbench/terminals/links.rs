@@ -346,6 +346,7 @@ impl Workbench {
         let view = Some(term.place());
         let menu = Menu {
             id,
+            others: vec![],
             kind: Kind::Link,
             rows,
             links,

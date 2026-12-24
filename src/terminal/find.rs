@@ -250,7 +250,7 @@ impl Terminal {
                     .min_w_0()
                     .child(Input::new(&find.query).field(colors)),
             );
-        let narrow = self.bounds.size.width < px(340.);
+        let narrow = self.place.size.width < px(340.);
         let mut second = div().flex().items_center().gap(px(3.)).text_size(px(11.));
         let status = find.status(cx);
         for (action, title, icon, active) in [
@@ -305,7 +305,7 @@ impl Terminal {
                 .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
                 .on_click(cx.listener(move |this, _, w, cx| this.find_command(action, w, cx)));
             if narrow && action.starts_with("toggle") {
-                if self.bounds.size.width > px(165.) {
+                if self.place.size.width > px(165.) {
                     second = second.child(button);
                 }
             } else {

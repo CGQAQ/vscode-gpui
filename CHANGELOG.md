@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.522.0
+
+**Terminal: Toggle Size to Content Width** (<kbd>Alt+Z</kbd>) makes a terminal as wide as its longest line, so that long lines don't wrap. A bar below the rows, or <kbd>Shift</kbd> and the wheel, move the columns.
+
+**Terminal: Set Fixed Dimensions** gives a terminal a number of columns and rows that doesn't follow the window.
+
+**Terminal: Copy Selection as HTML** and **Copy Output as HTML** in the menu of a command keep the colors for other programs.
+
+Choose several terminals in the list with <kbd>Ctrl+click</kbd> or <kbd>Shift+click</kbd>, or with <kbd>Shift</kbd> and the arrow keys. Stopping, splitting, icons and colors then go to all of them, and **Join Terminals** puts them beside each other.
+
+**Developer: Record Terminal Session** records a new terminal as JSON, for reports about faults.
+
+**Terminal: Send Signal** sends a signal to the shell on macOS and Linux.
+
+A selection in a terminal no longer changes when the mouse moves without its button after the pointer left the terminal.
+
 ## 0.521.0
 
 **Small commands for files, windows and settings.** The text of a workspace file has a button **Open Workspace** in its lower right corner, unless this workspace is open already. **View: Focus Window** brings the window you work in to the front, **File: Confirm Before Close** turns the question before a window closes on and off, and **Developer: Force Retokenize** colors the text again. **View: Configure Editors**, **View: Configure Tabs** and **Workspaces: Configure Workspace Trust Settings** open the settings with only those. The first two are also in the **…** menu and in the menu of the tab bar.

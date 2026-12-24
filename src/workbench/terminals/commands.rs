@@ -43,6 +43,10 @@ pub(super) enum Kind {
     Icon,
     Color,
     Link,
+    Columns,
+    Rows,
+    Signal,
+    SignalName,
 }
 
 pub(super) struct Row {
@@ -57,6 +61,8 @@ pub(super) struct Row {
 /// A list or a question about one terminal.
 pub(in crate::workbench) struct Menu {
     pub(super) id: Id,
+    /// They get the same icon or color.
+    pub(super) others: Vec<Id>,
     pub(super) kind: Kind,
     pub(super) rows: Vec<Row>,
     /// One for each row, if they are links.
@@ -81,6 +87,14 @@ impl Menu {
             Kind::Icon => "Select an icon for the terminal",
             Kind::Color => "Select a color for the terminal",
             Kind::Link => "Select the link to open, type to filter all links",
+            Kind::Columns => {
+                "Set Fixed Dimensions: Enter a number of columns or leave empty for automatic width"
+            }
+            Kind::Rows => {
+                "Set Fixed Dimensions: Enter a number of rows or leave empty for automatic height"
+            }
+            Kind::Signal => "Select signal to send to terminal process",
+            Kind::SignalName => "Enter signal name (e.g., SIGTERM, SIGKILL)",
         }
     }
 
@@ -149,13 +163,15 @@ impl Menu {
                 app.show_bottom(Bottom::Terminal, w, cx);
             }
             (Kind::Icon | Kind::Color, Some(row)) => {
-                let Some(pane) = app.terminals.panes.get_mut(&self.id) else {
-                    return;
-                };
                 let choice = Some(row.text).filter(|text| !text.is_empty());
-                match self.kind {
-                    Kind::Icon => pane.face.icon = choice,
-                    _ => pane.face.color = choice,
+                for id in [self.id].iter().chain(&self.others) {
+                    let Some(pane) = app.terminals.panes.get_mut(id) else {
+                        continue;
+                    };
+                    match self.kind {
+                        Kind::Icon => pane.face.icon = choice.clone(),
+                        _ => pane.face.color = choice.clone(),
+                    }
                 }
                 cx.notify();
             }
@@ -169,7 +185,9 @@ impl Menu {
                     w.focus(&term.focus_handle(cx), cx);
                 }
             }
-            _ => {}
+            (kind, row) => {
+                app.answer_tool(self.id, kind, row.map(|row| row.text), typed, w, cx);
+            }
         }
     }
 }
@@ -282,7 +300,7 @@ impl Workbench {
                 .current_terminal()
                 .is_some_and(|term| term.read(cx).has_selection()),
             "pasteSelection" => !cfg!(any(target_os = "linux", target_os = "freebsd")),
-            name => bound_only(name),
+            name => bound_only(name) || self.terminal_tool_hidden(name, cx),
         }
     }
 
@@ -424,7 +442,9 @@ impl Workbench {
                     self.message("error", format!("{error:#}"), cx);
                 }
             }
-            _ => return self.run_in_current(name, w, cx),
+            _ => {
+                return self.terminal_tool(name, arg, w, cx) || self.run_in_current(name, w, cx);
+            }
         }
         true
     }
@@ -515,7 +535,7 @@ impl Workbench {
         self.ask_terminal(id, kind, rows, text, w, cx);
     }
 
-    fn ask_terminal(
+    pub(super) fn ask_terminal(
         &mut self,
         id: Id,
         kind: Kind,
@@ -526,6 +546,7 @@ impl Workbench {
     ) {
         let menu = Box::new(Menu {
             id,
+            others: vec![],
             kind,
             rows,
             links: vec![],
@@ -552,7 +573,7 @@ impl Workbench {
     }
 
     /// The folder of the active file, for terminals that start in it.
-    fn active_shell_folder(&self) -> usize {
+    pub(super) fn active_shell_folder(&self) -> usize {
         let folders = shell_folders(&self.workspace.project, self.active_path());
         folders.first().copied().unwrap_or(0)
     }
@@ -835,6 +856,11 @@ impl Workbench {
             ("terminalSplitPaneActive", layout.visible().len() > 1),
             ("terminalViewShowing", shown),
             ("terminalTabsFocus", self.terminals.list.focus.is_focused(w)),
+            ("terminalTabsSingularSelection", !self.chose_terminals()),
+            (
+                "terminalHasFixedWidth",
+                term.is_some_and(|term| term.fixed_size().0.is_some()),
+            ),
             ("isTerminalTabsNarrow", self.narrow_terminal_list()),
             (
                 "terminalSuggestWidgetVisible",

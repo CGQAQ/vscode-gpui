@@ -46,6 +46,8 @@ const SKIP: &[&str] = &[
     "workbench.action.terminal.scrollUp",
     "workbench.action.terminal.scrollUpPage",
     "workbench.action.terminal.sendSequence",
+    "workbench.action.terminal.sizeToContentWidth",
+    "workbench.action.terminal.copySelectionAsHtml",
     "workbench.action.terminal.selectAll",
     "workbench.action.terminal.selectToNextCommand",
     "workbench.action.terminal.selectToNextLine",

@@ -284,6 +284,31 @@ impl Workbench {
         Ok((selected, face, command))
     }
 
+    /// A new shell by the name of its profile.
+    pub(super) fn create_shell_named(
+        &mut self,
+        name: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let own = self.trust.trusted || self.own_shells_anyway();
+        let catalog = match own {
+            true => Catalog::load(self),
+            false => Ok(Catalog::restricted()),
+        };
+        let started = catalog.and_then(|catalog| {
+            let mut choices = catalog.choices();
+            let choice = choices.find(|choice| choice.name.as_deref() == Some(name));
+            let choice =
+                choice.with_context(|| format!("There is no profile with the name {name}."))?;
+            let (folder, place) = (self.active_shell_folder(), self.usual_place());
+            self.launch_shell(folder, place, Some(choice), None, w, cx)
+        });
+        if let Err(error) = started {
+            self.message("error", format!("Could not start terminal. {error}"), cx);
+        }
+    }
+
     /// The profiles of the person also count in Restricted Mode, where the
     /// settings of the folder don't.
     fn own_shells_anyway(&self) -> bool {

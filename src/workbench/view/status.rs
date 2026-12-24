@@ -266,6 +266,11 @@ impl Workbench {
                 }));
             }
         }
+        if self.terminals.records() {
+            let spinner = self.status_spinner(colors.status_text);
+            let item = row().gap(px(4.)).child(spinner);
+            status = status.child(item.child("Recording terminal session..."));
+        }
         status = self.scm_status_bar(status, &items, cx);
         status = self.problem_status(status, &items, cx);
         status = self.profile_status(status, &items, cx);

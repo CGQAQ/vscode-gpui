@@ -15,6 +15,7 @@ pub(in crate::workbench) enum Choice {
     CopyCommand,
     CopyBoth,
     CopyOutput,
+    CopyHtml,
     Fix(usize),
     /// Signs beside the text.
     Gutter,
@@ -76,7 +77,8 @@ impl Workbench {
         if command.printed() {
             menu = menu
                 .menu("Copy Command and Output", run(Choice::CopyBoth))
-                .menu("Copy Output", run(Choice::CopyOutput));
+                .menu("Copy Output", run(Choice::CopyOutput))
+                .menu("Copy Output as HTML", run(Choice::CopyHtml));
         }
         let command = |id| Box::new(Cmd(id));
         menu.separator()
@@ -170,6 +172,10 @@ impl Workbench {
             }
             (Choice::CopyCommand, Some(command)) => copy(Some(command.text().to_owned()), cx),
             (Choice::CopyOutput, Some(command)) => copy(output(&command, cx), cx),
+            (Choice::CopyHtml, Some(command)) => {
+                let html = term.read(cx).output_html(&command, cx);
+                self.copy_html(html, output(&command, cx), cx);
+            }
             (Choice::CopyBoth, Some(command)) => {
                 let both = output(&command, cx).map(|output| match command.text() {
                     "" => output,
