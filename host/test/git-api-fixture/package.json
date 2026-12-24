@@ -1,0 +1,8 @@
+{
+  "publisher": "fixture",
+  "name": "git-api",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "activationEvents": ["onCommand:fixture.git.run"],
+  "main": "./extension.cjs"
+}

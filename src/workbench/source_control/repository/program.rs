@@ -31,6 +31,18 @@ pub(super) fn git() -> Command {
     Command::new(chosen.clone().unwrap_or_else(|| "git".into()))
 }
 
+/// Where it is. The system looks for its name in the same folders.
+pub(super) fn path() -> Option<PathBuf> {
+    let chosen = CHOSEN.read().unwrap_or_else(|lock| lock.into_inner());
+    if chosen.is_some() {
+        return chosen.clone();
+    }
+    let name = format!("git{}", std::env::consts::EXE_SUFFIX);
+    let folders = std::env::var_os("PATH")?;
+    let mut all = std::env::split_paths(&folders).map(|folder| folder.join(&name));
+    all.find(|path| path.is_file())
+}
+
 #[test]
 fn the_first_program_that_exists_counts() {
     use serde_json::json;

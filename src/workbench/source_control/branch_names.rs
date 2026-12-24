@@ -125,13 +125,16 @@ impl Rules {
 
     /// The name that somebody finds in the field.
     pub fn proposal(&self, taken: &[String]) -> String {
+        self.free_name(taken).unwrap_or_else(|| self.prefix.clone())
+    }
+
+    /// A random name that no branch has yet.
+    pub fn free_name(&self, taken: &[String]) -> Option<String> {
         // Each state has other keys, which come from the system.
         let any = || RandomState::new().build_hasher().finish();
         let name = |_| Some(format!("{}{}", self.prefix, self.random(any)?));
         let mut names = (0..5).filter_map(name);
-        names
-            .find(|name| !taken.contains(name))
-            .unwrap_or_else(|| self.prefix.clone())
+        names.find(|name| !taken.contains(name))
     }
 }
 

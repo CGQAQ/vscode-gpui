@@ -183,14 +183,14 @@ impl Workbench {
                         .tooltip_show_delay(tip_delay::delay())
                         .child(icon(icons::CHEVRON_DOWN, 14., colors.button_text))
                         .when(enabled, |s| {
-                            s.on_click(cx.listener(|_, _, w, cx| {
-                                NativeMenu::new()
+                            s.on_click(cx.listener(|app, _, w, cx| {
+                                let menu = NativeMenu::new()
                                     .menu("Commit", Box::new(Cmd(commits::ONLY)))
                                     .menu("Commit (Amend)", Box::new(Cmd("git.commitAmend")))
                                     .separator()
                                     .menu("Commit & Push", Box::new(Cmd(commits::AND_PUSH)))
-                                    .menu("Commit & Sync", Box::new(Cmd(commits::AND_SYNC)))
-                                    .show(w.mouse_position(), w, cx);
+                                    .menu("Commit & Sync", Box::new(Cmd(commits::AND_SYNC)));
+                                app.more_after_commit(menu).show(w.mouse_position(), w, cx);
                             }))
                         }),
                 )

@@ -123,7 +123,7 @@ test('unrelated directories, changed scripts and redirected outputs are refused'
   assert.equal(readFileSync(join(output, 'keep'), 'utf8'), 'example');
   const other = join(dir, 'build');
   const built = publish(other, assemble);
-  put(join(built, 'Resources/host/builtin/git/extension.cjs'), 'changed');
+  put(join(built, 'Resources/host/dist/git/extension.cjs'), 'changed');
   assert.throws(() => verify(built), /modified/);
   const alias = join(dir, 'redirected');
   symlinkSync(other, alias, process.platform === 'win32' ? 'junction' : 'dir');

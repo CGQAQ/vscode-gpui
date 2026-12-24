@@ -116,7 +116,10 @@ impl Flow {
     async fn answer_question(&mut self, question: &Question) -> Step<String> {
         match question {
             Question::Edit { .. } => Err(Stop::Quiet),
-            Question::Login { prompt } => self.ask_field(login_field(prompt)).await,
+            Question::Login { prompt } => match self.login(prompt).await? {
+                Some(known) => Ok(known),
+                None => self.ask_field(login_field(prompt)).await,
+            },
             Question::Ssh { prompt } => match ssh_question(prompt) {
                 Ssh::Field(field) => self.ask_field(field).await,
                 Ssh::Trust { host, fingerprint } => {

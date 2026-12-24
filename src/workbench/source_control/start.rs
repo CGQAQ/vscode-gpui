@@ -176,6 +176,10 @@ impl Flow {
         recursive: bool,
     ) -> Step {
         let url = match url {
+            Some(url) => Some(url),
+            None => self.source_from_extensions().await?,
+        };
+        let url = match url {
             Some(url) => url,
             None => {
                 let prompt = "Clone from URL";

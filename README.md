@@ -941,7 +941,7 @@ Use **Increase Current View Size** or **Decrease Current View Size** to resize t
 
 ## Review changes in Git
 
-When an extension needs Git information, Code GPUI can supply a read-only subset of the Git API for repositories opened at their worktree root. Extensions can inspect the current branch and commit, staged and unstaged changes, untracked files and conflicts. A supplied `vscode.git` extension takes precedence. Set `git.enabled` to `false` to turn off Git in the window. Reload it to disable the built-in provider too.
+Extensions can work with Git as in VS Code. They see your repositories, and can stage, commit, switch branches, fetch, pull and push. The guide says [what they can add](docs/git.md#extensions-that-use-git). A supplied `vscode.git` extension takes precedence. Set `git.enabled` to `false` to turn off Git in the window. Reload it to turn it off for extensions too.
 
 To start, open a folder and click **Initialize Repository** in Source Control, or run **Git: Clone**. The [guide to Git](docs/git.md) covers both, worktrees, and the commands for the file in the editor.
 

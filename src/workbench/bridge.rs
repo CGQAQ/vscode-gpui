@@ -87,7 +87,8 @@ impl Workbench {
                 && self.settings.get(setting, "") != false
         };
         host::BuiltinLanguages {
-            git: enabled("git.enabled", "CODE_GPUI_GIT_PROBE"),
+            git: enabled("git.enabled", "CODE_GPUI_GIT_PROBE")
+                || enabled("git.enabled", "CODE_GPUI_GIT_API_PROBE"),
             typescript: enabled("codeGPUI.typescript.enabled", "CODE_GPUI_TYPESCRIPT_PROBE")
                 || enabled(
                     "codeGPUI.typescript.enabled",
@@ -365,6 +366,7 @@ impl Workbench {
         self.proxy_tunnel.take();
         self.host = None;
         self.accounts.now = Default::default();
+        self.git_api = Default::default();
         self.extension_paste = Default::default();
         self.testing = Default::default();
         self.clear_results(window, cx);
@@ -635,6 +637,7 @@ impl Workbench {
                 }
             }
             Event::Scm { handle, provider } => self.update_provider(handle, provider, window, cx),
+            Event::Git { request_id, call } => self.git_api_call(request_id, call, window, cx),
             Event::GitRepositories { request_id } => self.git_repositories(request_id, cx),
             Event::GitRepositoryChanged { root } => {
                 if self.git_root() == root.as_path() && self.git_task.is_none() {

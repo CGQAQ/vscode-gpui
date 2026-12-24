@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.487.0
+
+Extensions can work with Git as in VS Code. They see your repositories with branches, remotes, worktrees and changes, and can stage, commit, switch branches, fetch, pull, push, stash, clone and more.
+
+What they do shows in Source Control at once, and they can write the message of a commit there.
+
+Extensions can add logins for servers, places to clone from and to publish to, commands after a commit, protected branches, and help after a failed push.
+
+The [guide to Git](docs/git.md#extensions-that-use-git) says what they can add.
+
 ## 0.486.0
 
 **PDF files** now open in the viewer of the system, with its bar for the zoom, the pages, the outline and the rotation. It asks for the password of a protected file. When another program has written the file anew, the viewer shows the new one.

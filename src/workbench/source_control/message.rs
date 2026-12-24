@@ -39,6 +39,7 @@ impl CommitBox {
                 if input == app.git_commit.input {
                     let text = input.read(cx).value();
                     app.note_message(app.git_place(), &text);
+                    app.tell_message(app.git_root(), &text);
                 }
                 cx.notify();
             }
@@ -89,6 +90,7 @@ impl Workbench {
         let before = input.read(cx).value();
         input.update(cx, |input, cx| input.set_value(text.clone(), w, cx));
         self.message_replaced(self.git_place(), &before, &text);
+        self.tell_message(self.git_root(), &text);
         cx.notify();
     }
 }

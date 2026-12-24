@@ -72,6 +72,21 @@ And these are for all files:
 | **Refresh** | Looks for changes now |
 | **Show Git Output** | Opens the output, where failed commands leave their messages |
 
+## Extensions that use Git
+
+Extensions work with Git here as they do in VS Code, if you trust the folder. They see the repositories of Source Control with their branches, remotes and changes. They can stage, commit, switch branches, fetch, pull and push, and they can write into the field for the message. What they do shows in the window right away.
+
+An extension can also add something to the window:
+
+- **A login.** If an extension knows the name and the password for a server, the window does not ask for them.
+- **Places to clone from.** **Git: Clone** then has a list where you choose one or type an address.
+- **A place to publish.** If your repository has no remote, **Publish Branch** lets the extension make one.
+- **Commands after a commit.** They are at the end of the menu beside the **Commit** button.
+- **Protected branches.** They have a lock and ask before a commit, like those in `git.branchProtection`.
+- **Help with a failed push**, for example a fork of a repository that you can't write to.
+
+If you install another extension with the ID `vscode.git`, extensions use that one.
+
 ## Settings
 
 | Setting | Default | What it does |

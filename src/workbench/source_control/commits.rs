@@ -340,7 +340,8 @@ impl Flow {
             .await
     }
 
-    async fn commit(&mut self, mut wish: Wish) -> Step {
+    /// `then` is a command of an extension that follows.
+    async fn commit(&mut self, mut wish: Wish, then: Option<String>) -> Step {
         if wish.empty {
             let text = "Are you sure you want to create an empty commit?";
             let buttons = ["Yes", "Yes, Don't Show Again"];
@@ -422,6 +423,7 @@ impl Flow {
             cx.notify();
         })?;
         let text = message.clone();
+        self.did = (!state.rebasing).then_some("commit");
         self.git(move |git| {
             if wish.all {
                 git.add_all(tracked)?;
@@ -458,6 +460,9 @@ impl Flow {
         if state.rebasing {
             return Ok(());
         }
+        if let Some(command) = then {
+            return self.run_after(&command).await;
+        }
         match self.app(|app, _, _| app.after_commit(wish.after))? {
             After::Nothing => Ok(()),
             After::Push => self.push().await,
@@ -492,9 +497,23 @@ impl Workbench {
                 let template = self.git.progress.template.clone();
                 self.fill_commit_message(template, w, cx);
             }
-            (_, Some(wish)) => self.git_flow(w, cx, async move |flow| flow.commit(wish).await),
+            (_, Some(wish)) => {
+                self.git_flow(w, cx, async move |flow| flow.commit(wish, None).await)
+            }
             _ => {}
         }
+    }
+
+    pub(in crate::workbench) fn commit_then(
+        &mut self,
+        then: &api::AfterCommit,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let then = Some(then.command.clone());
+        self.git_flow(w, cx, async move |flow| {
+            flow.commit(Wish::default(), then).await
+        });
     }
 
     /// What the button of the message does besides the commit.

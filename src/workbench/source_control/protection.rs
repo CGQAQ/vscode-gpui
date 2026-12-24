@@ -11,7 +11,7 @@ pub(in crate::workbench) enum Guard {
     NewBranch,
 }
 
-fn fits(pattern: &str, name: &str) -> bool {
+pub(super) fn fits(pattern: &str, name: &str) -> bool {
     let (wanted, pattern) = match pattern.strip_prefix('!') {
         Some(rest) => (false, rest),
         None => (true, pattern),
@@ -52,11 +52,16 @@ impl Flow {
 
 impl Workbench {
     pub(in crate::workbench) fn protects_branch(&self, name: &str) -> bool {
-        self.protects_branch_in(self.git_root(), name)
+        let own = (self.git.own_branch() == Some(name)).then(|| self.git.tracking.upstream());
+        let remote = own.flatten().map(|(remote, _)| remote);
+        self.protects_branch_in(self.git_root(), name, remote)
     }
 
-    pub(super) fn protects_branch_in(&self, root: &Path, name: &str) -> bool {
+    /// The settings can protect a branch, and extensions one that follows a
+    /// remote.
+    pub(super) fn protects_branch_in(&self, root: &Path, name: &str, remote: Option<&str>) -> bool {
         protects(self.git_setting_in(root, "branchProtection"), name)
+            || self.git_api.protects(root, name, remote)
     }
 
     pub(in crate::workbench) fn branch_guard(&self) -> Guard {

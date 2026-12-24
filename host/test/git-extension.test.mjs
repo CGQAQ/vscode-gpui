@@ -3,64 +3,43 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { gitWindow } from './git-window.mjs';
 import { launch, project } from './helpers.mjs';
 
 const consumer = 'test/git-fixture';
 const builtin = { CODE_GPUI_BUILTIN_GIT: '1' };
 const inspect = h => { h.command('fixture.git.inspect'); return h.message(); };
-const snapshot = (root, changes = []) => ({ root, branch: 'main', changes });
+async function until(h, fits) {
+  for (let tries = 0; ; tries++) {
+    const state = await inspect(h);
+    if (fits(state)) return state;
+    assert.ok(tries < 100, JSON.stringify(state));
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
+const refresh = h => { h.command('fixture.git.refresh'); return h.message(); };
 const changed = async (h, root) => assert.deepEqual(await h.next('gitRepositoryChanged'), {
   type: 'gitRepositoryChanged', root,
 });
 
-test('native Git state reaches an extension consumer and the pinned Git RPC listener', async t => {
-  const p = project(t);
-  const h = await launch(t, { ...p, env: builtin }, consumer);
-  h.result(await h.next('gitRepositories'), [snapshot(p.root), snapshot(p.dir)]);
+test('Git state reaches an extension consumer and the pinned Git RPC listener', async t => {
+  const w = await gitWindow(t, { files: [consumer] });
+  const { h } = w;
+  await w.commit();
+  assert.equal(await refresh(h), 'Nothing is open');
   const initial = await inspect(h);
   assert.deepEqual(initial, {
-    name: 'Code GPUI Git (read-only)', readOnly: true, branch: 'main', roots: [p.root],
-    changes: 0, opened: 0, closed: 0, same: true, lookup: true,
-    staged: [], work: [], untracked: [], merge: [],
+    name: 'Code GPUI Git', branch: 'main', commit: w.git('rev-parse', 'HEAD'), roots: [w.root],
+    changes: 0, opened: 0, closed: 0, same: true, lookup: true, staged: [], work: [], merge: [],
   });
-  const row = snapshot(p.root, [
-    { path: 'test.js', staged: true, status: 'A' }, { path: 'test.js', staged: false, status: 'M' },
-    { path: 'other', status: 'U' }, { path: 'conflict', status: 'UU' },
-    { path: '../outside', status: 'U' }, { path: '.git/config', status: 'U' },
-  ]);
-  h.send({ type: 'gitUpdated' });
-  h.result(await h.next('gitRepositories'), [row]);
-  await changed(h, p.root);
-  assert.deepEqual(await inspect(h), {
-    ...initial, changes: 1, staged: [[p.path, 1]], work: [[p.path, 5]],
-    untracked: [[join(p.root, 'other'), 7]], merge: [[join(p.root, 'conflict'), 18]],
-  });
-  h.command('fixture.git.refresh');
-  h.result(await h.next('gitRepositories'), [row]);
-  assert.equal(await h.message(), 'refreshed');
+  w.write('test.js', 'changed');
+  assert.equal(await refresh(h), 'refreshed');
+  await changed(h, w.root);
+  const next = await inspect(h);
+  assert.ok(next.changes >= 1);
+  assert.deepEqual(next, { ...initial, changes: next.changes, work: [[w.path, 5]] });
   h.command('fixture.git.dispose');
-  assert.equal(await h.message(), 1);
-  assert(!h.pendingTypes().includes('gitRepositoryChanged'));
-  h.command('fixture.git.refresh');
-  h.result(await h.next('gitRepositories'), [{ ...row, revision: 'changed' }]);
-  await changed(h, p.root);
-  assert.equal(await h.message(), 'refreshed');
-  assert.equal((await inspect(h)).changes, 1);
-  await h.stop();
-});
-
-test('extensions see the remotes and how far a branch is from its own', async t => {
-  const p = project(t);
-  const h = await launch(t, { ...p, env: builtin }, consumer);
-  const upstream = { remote: 'origin', name: 'main' };
-  const row = {
-    ...snapshot(p.root), upstream, ahead: 2, behind: 1,
-    remotes: [{ name: 'origin', fetchUrl: '/a', pushUrl: '/a' }, { name: 'two', fetchUrl: '/b', pushUrl: 'no_push' }],
-  };
-  h.result(await h.next('gitRepositories'), [row]);
-  const state = await inspect(h);
-  assert.deepEqual([state.upstream, state.apart], [upstream, [1, 2]]);
-  assert.deepEqual(state.remotes, [{ ...row.remotes[0], isReadOnly: false }, { ...row.remotes[1], isReadOnly: true }]);
+  assert.equal(await h.message(), next.changes);
   await h.stop();
 });
 
@@ -102,49 +81,42 @@ test('disabling Git also disables the local fallback', async t => {
   await h.stop();
 });
 
-test('live folder edits retain listeners on unchanged roots and close removed repositories', async t => {
-  const p = project(t);
-  const extra = join(p.dir, 'extra');
+test('live folder edits close removed repositories and keep the others', async t => {
+  const w = await gitWindow(t, { files: [consumer] });
+  const { h } = w;
+  await w.commit();
+  const extra = join(w.dir, 'extra');
   mkdirSync(extra);
-  const h = await launch(t, { ...p, env: builtin }, consumer);
-  h.result(await h.next('gitRepositories'), [snapshot(p.root)]);
+  w.gitIn(extra, 'init', '--template=', '-b', 'other');
   const initial = await inspect(h);
-  const first = { path: p.root, name: 'Main' };
-  const second = { path: extra, name: 'Other' };
+  const [first, second] = [w.root, extra].map(path => ({ path, name: path }));
+  w.seen.roots = [w.root, extra];
   h.send({ type: 'workspaceChanged', revision: 1, folders: [first, second] });
-  const row = { ...snapshot(p.root), branch: 'topic' };
-  h.result(await h.next('gitRepositories'), [row, snapshot(extra)]);
-  await changed(h, p.root);
-  assert.deepEqual(await inspect(h), {
-    ...initial, roots: [p.root, extra], branch: 'topic', changes: 1, opened: 1,
-  });
+  const both = await until(h, state => state.roots.length === 2);
+  assert.deepEqual(both, { ...initial, roots: [w.root, extra], changes: both.changes, opened: 1 });
+
+  // What the window still says about a folder that has gone does not count.
+  w.seen.roots = [extra];
   h.send({ type: 'workspaceChanged', revision: 2, folders: [second] });
-  h.result(await h.next('gitRepositories'), [snapshot(p.root), { ...snapshot(extra), branch: 'other' }]);
-  await changed(h, extra);
-  h.command('fixture.git.refresh');
-  assert.equal(await h.message(), 'Repository is closed');
-  assert.deepEqual(await inspect(h), {
-    ...initial, roots: [extra], same: false, branch: 'other', changes: 1, opened: 1, closed: 1,
-  });
-  assert(!h.pendingTypes().includes('gitRepositoryChanged'));
+  const left = await until(h, state => state.roots.length === 1);
+  assert.deepEqual([left.roots, left.branch, left.same, left.opened, left.closed], [[extra], 'other', false, 1, 1]);
+  assert.equal(await refresh(h), 'Repository not initialized');
   await h.stop();
 });
 
 test('replacing a trusted root while a status request runs discards the result', async t => {
-  const p = project(t);
-  const h = await launch(t, { ...p, env: builtin }, consumer);
-  h.result(await h.next('gitRepositories'), [snapshot(p.root)]);
-  await inspect(h);
-  h.command('fixture.git.refresh');
-  const pending = await h.next('gitRepositories');
-  renameSync(p.root, join(p.dir, 'previous'));
-  mkdirSync(p.root);
-  h.result(pending, [{ ...snapshot(p.root), branch: 'untrusted' }]);
-  await h.message();
-  const after = await inspect(h);
-  assert.deepEqual(after.roots, []);
-  assert.equal(after.closed, 1);
-  assert.equal(after.changes, 0);
-  assert(!h.pendingTypes().includes('gitRepositoryChanged'));
+  const w = await gitWindow(t, { files: [consumer] });
+  const { h } = w;
+  await w.commit();
+  assert.deepEqual((await inspect(h)).roots, [w.root]);
+  const old = join(w.dir, 'previous');
+  renameSync(w.root, old);
+  mkdirSync(w.root);
+  w.seen.roots = [];
+  w.updated();
+  await refresh(h);
+  const after = await until(h, state => !state.roots.length);
+  assert.deepEqual([after.closed, after.branch, after.changes], [1, undefined, 0]);
+  assert.equal(await refresh(h), 'Repository not initialized');
   await h.stop();
 });

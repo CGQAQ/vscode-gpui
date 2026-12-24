@@ -31,6 +31,10 @@ pub(super) struct Flow {
     pub root: PathBuf,
     /// Git has written files in the open folder.
     pub wrote_files: bool,
+    /// Other commands wait for this one.
+    pub exclusive: bool,
+    /// What extensions want to know about it.
+    pub did: Option<&'static str>,
 }
 
 /// A question starts with what it asks. The rest explains it.
@@ -46,6 +50,8 @@ impl Flow {
             cx,
             root: PathBuf::new(),
             wrote_files: false,
+            exclusive: false,
+            did: None,
         }
     }
 
@@ -253,10 +259,11 @@ impl Flow {
     async fn finish(mut self, done: Step) {
         let _ = self.reload().await;
         let wrote_files = self.wrote_files;
+        let event = json!({"type": "gitUpdated", "root": self.root, "did": self.did});
         let _ = self.app(|app, _, cx| {
             app.git_update = None;
             app.git_commit.running = false;
-            app.send(json!({"type":"gitUpdated"}));
+            app.send(event);
             app.refresh_git_gutters(cx);
             app.sync_blame(true, cx);
             app.look_at_graph(cx);
@@ -306,6 +313,8 @@ impl Workbench {
                 cx: cx.clone(),
                 root,
                 wrote_files: false,
+                exclusive: false,
+                did: None,
             };
             let done = run(&mut flow).await;
             let _ = flow.app(|app, _, cx| app.report(done, cx));
@@ -338,6 +347,8 @@ impl Workbench {
                 cx: cx.clone(),
                 root,
                 wrote_files: false,
+                exclusive: true,
+                did: None,
             };
             let mut done = flow.reload().await;
             if done.is_ok() {

@@ -85,7 +85,8 @@ export function testStates(h) {
   };
 }
 
-export async function launch(t, { dir, root, hosts, env, preload }, ...extensions) {
+// `handle` takes events before a test sees them, if it returns something.
+export async function launch(t, { dir, root, hosts, env, preload, handle }, ...extensions) {
   const observe = process.env.CODE_GPUI_PROTOCOL_TRACE ? ['--import', './protocol/observe.mjs'] : [];
   if (preload) observe.push('--import', preload);
   const child = spawn(process.execPath, [...observe, '--experimental-vm-modules', 'dist/host.mjs', root, ...extensions], {
@@ -113,6 +114,7 @@ export async function launch(t, { dir, root, hosts, env, preload }, ...extension
         const { value, done } = await lines.next();
         if (done) assert.fail(`Expected ${type}. Queued ${JSON.stringify(queue)}. Log ${log}`);
         const event = JSON.parse(value);
+        if (handle?.(event)) continue;
         // A modal error is an interactive request awaiting an answer.
         if (event.type === 'message' && event.level === 'error') {
           if (type !== 'error') assert.fail(event.text + '\n' + log);

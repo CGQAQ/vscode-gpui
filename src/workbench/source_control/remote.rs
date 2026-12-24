@@ -245,7 +245,22 @@ impl Flow {
     }
 
     async fn run_push(&mut self, how: Push) -> Step {
-        self.git(move |git| git.push(&how)).await?;
+        let place = how.remote.clone().zip(how.target.clone());
+        match self.git(move |git| git.push(&how)).await {
+            Err(Stop::Failed(error)) => {
+                // An extension can offer another way, such as a fork.
+                let helped = match &place {
+                    Some((remote, target)) => self.push_failed(remote, target, &error).await?,
+                    None => false,
+                };
+                return if helped {
+                    Ok(())
+                } else {
+                    Err(Stop::Failed(error))
+                };
+            }
+            done => done?,
+        }
         if self.is_on("showPushSuccessNotification")? {
             self.app(|app, _, cx| app.message("info", "Successfully pushed.", cx))?;
         }
@@ -332,9 +347,14 @@ impl Flow {
 
     /// Create the branch on a remote, and follow it from now on.
     async fn publish(&mut self) -> Step {
-        let none = "Your repository has no remotes configured to publish to.";
-        let mut remotes = self.remotes(none).await?;
+        let mut remotes = self.git(|git| git.remotes()).await?;
         let branch = self.branch()?;
+        if remotes.is_empty() {
+            if self.publish_somewhere(&branch).await? {
+                return Ok(());
+            }
+            return Stop::warn("Your repository has no remotes configured to publish to.");
+        }
         let remote = if remotes.len() == 1 {
             remotes.swap_remove(0).name
         } else {
@@ -343,10 +363,12 @@ impl Flow {
         self.run_push(Push {
             follow: true,
             remote: Some(remote),
-            target: Some(branch),
+            target: Some(branch.clone()),
             ..Default::default()
         })
-        .await
+        .await?;
+        let event = json!({"type": "gitUpdated", "root": self.root, "published": branch});
+        self.app(|app, _, _| app.send(event))
     }
 
     /// Pull, and push if there is something that the remote does not have.

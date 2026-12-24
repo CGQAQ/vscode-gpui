@@ -293,7 +293,7 @@ impl Workbench {
     }
 
     /// The roots of all repositories of Git.
-    pub(super) fn known_roots(&self) -> Vec<PathBuf> {
+    pub(in crate::workbench) fn known_roots(&self) -> Vec<PathBuf> {
         let all = self.repositories.all.iter();
         all.map(|known| known.place.root.clone()).collect()
     }

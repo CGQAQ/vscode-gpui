@@ -138,7 +138,18 @@ impl Flow {
         let (look, refs) = (self.look()?, self.refs().await?);
         let kinds = self.app(|app, _, _| checkout_kinds(app.git_setting("checkoutType")))?;
         let locked: BTreeSet<_> = self.app(|app, _, _| {
-            let locked = |item: &Ref| item.kind == Kind::Branch && app.protects_branch(&item.name);
+            let locked = |item: &Ref| {
+                let known = app.git.tracking.remotes.iter();
+                let mut known = known.map(|remote| remote.name.as_str());
+                let full = item.upstream.strip_prefix("refs/remotes/");
+                let is_its = |name: &&str| {
+                    let rest = full.and_then(|full| full.strip_prefix(name));
+                    rest.is_some_and(|rest| rest.starts_with('/'))
+                };
+                let remote = known.find(is_its);
+                item.kind == Kind::Branch
+                    && app.protects_branch_in(app.git_root(), &item.name, remote)
+            };
             let all = refs.iter().enumerate();
             all.filter(|(_, item)| locked(item))
                 .map(|(ix, _)| ix)
@@ -211,6 +222,7 @@ impl Flow {
     }
 
     async fn switch(&mut self, target: String, how: &[&'static str]) -> Step {
+        self.did = Some("checkout");
         let how = how.to_vec();
         self.git(move |git| git.checkout(&target, &how)).await
     }
@@ -486,8 +498,14 @@ impl Workbench {
     }
 
     pub(super) fn branch_rules(&self) -> Rules {
-        let text = |key| self.git_setting(key).as_str().map(str::to_owned);
-        let words = self.git_setting("branchRandomName.dictionary").as_array();
+        self.branch_rules_in(self.git_root())
+    }
+
+    pub(super) fn branch_rules_in(&self, root: &Path) -> Rules {
+        let text = |key| self.git_setting_in(root, key).as_str().map(str::to_owned);
+        let words = self
+            .git_setting_in(root, "branchRandomName.dictionary")
+            .as_array();
         let words = words.filter(|_| self.git_setting_on("branchRandomName.enable"));
         Rules {
             prefix: text("branchPrefix").unwrap_or_default(),

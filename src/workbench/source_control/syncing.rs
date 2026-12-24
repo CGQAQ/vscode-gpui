@@ -99,9 +99,10 @@ impl Workbench {
         if git.progress.rebasing.is_some() {
             label += " (Rebasing)";
         }
+        let remote = git.tracking.upstream().map(|(remote, _)| remote);
         let sign = match own {
             None => COMMIT,
-            Some(branch) if self.protects_branch_in(root, branch) => LOCK,
+            Some(branch) if self.protects_branch_in(root, branch, remote) => LOCK,
             _ if waits => CONFLICTS,
             _ if state.staged => STAGED,
             _ if state.changed => CHANGED,

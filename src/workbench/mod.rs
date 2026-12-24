@@ -130,6 +130,7 @@ pub(crate) use diff::many::commands::key_context as multi_diff_key_context;
 pub use notebook::bind as bind_notebook_keys;
 pub use readonly::Reason as ReadonlyReason;
 pub use saving::tidy::Step as TidyStep;
+pub(crate) use source_control::api::Call as GitCall;
 pub(crate) use source_control::key_context as git_key_context;
 pub(crate) use source_control::merge::key_context as merge_key_context;
 pub(crate) use texts::in_every_text;
@@ -5855,6 +5856,7 @@ pub struct Workbench {
     working_sets: session::WorkingSets,
     scm: source_control::Providers,
     git_commit: source_control::CommitBox,
+    git_api: source_control::api::Api,
     git_helpers: source_control::helper::Helpers,
     git_update: Option<PathBuf>,
     changes: source_control::changes::Changes,
@@ -6126,6 +6128,7 @@ impl Workbench {
             working_sets: Default::default(),
             scm: Default::default(),
             git_commit: source_control::CommitBox::new(window, cx),
+            git_api: Default::default(),
             git_helpers: Default::default(),
             git_update: None,
             changes: source_control::changes::Changes::new(cx),

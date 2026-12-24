@@ -288,9 +288,9 @@ export async function setup(workspace, roots, report) {
   for (const id of useless) delete activationEvents[id];
   candidates.splice(0, candidates.length, ...candidates.filter(item => !useless.includes(item.info.id)));
   // Code OSS's Git bridge only looks up vscode.git. Never shadow a supplied
-  // extension (including disabled copies) with our read-only compatibility API.
+  // extension (including disabled copies) with our own API.
   if (process.env.CODE_GPUI_BUILTIN_GIT === '1' && !activationEvents['vscode.git'] && !disabled.includes('vscode.git')) {
-    const local = await loadExtension(resolve(import.meta.dirname, '../builtin/git'), appLanguage);
+    const local = await loadExtension(resolve(import.meta.dirname, 'git'), appLanguage);
     local.description.isBuiltin = true;
     local.rootIndex = -1;
     activationEvents['vscode.git'] = local.events;

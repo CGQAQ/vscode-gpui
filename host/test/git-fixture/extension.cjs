@@ -29,16 +29,16 @@ exports.activate = async context => {
     const state = repo?.state;
     const paths = key => state?.[key].map(item => [item.uri.fsPath, item.status]);
     return {
-      name: ext.packageJSON.displayName, readOnly: api.codeGPUIReadOnly, changes, opened, closed,
+      name: ext.packageJSON.displayName, changes, opened, closed,
       branch: state?.HEAD?.name, commit: state?.HEAD?.commit,
       roots: api.repositories.map(r => r.rootUri.fsPath),
       same: repo === original, lookup: api.getRepository(vscode.Uri.joinPath(uri, 'test.js')) === repo,
-      staged: paths('indexChanges'), work: paths('workingTreeChanges'), untracked: paths('untrackedChanges'),
-      merge: paths('mergeChanges'), upstream: state?.HEAD?.upstream, apart: state?.HEAD?.upstream && [state.HEAD.behind, state.HEAD.ahead],
-      remotes: state?.remotes?.length ? state.remotes : undefined,
+      staged: paths('indexChanges'), work: paths('workingTreeChanges'),
+      merge: paths('mergeChanges'),
     };
   });
   command('refresh', async () => {
+    if (!original) return 'Nothing is open';
     try { await original.status(); return 'refreshed'; }
     catch (error) { return error.message; }
   });

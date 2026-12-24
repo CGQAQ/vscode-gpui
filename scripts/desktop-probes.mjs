@@ -215,6 +215,8 @@ export const probes = [
     "Verified repositories below, around and beside the folder, their branches and messages, somebody else's folder, and closed ones that open again."],
   ['git', 'GIT_ASKING', 'smoke/git_asking.rs',
     'Verified commit messages in an editor, also for a terminal, names and passwords that Git asks for, and the trust in a server.'],
+  ['git', 'GIT_API', 'smoke/git_api.rs',
+    'Verified an extension that stages, commits and makes repositories, and adds logins, rules, commands and ways to publish.'],
   ['git', 'GIT_START', 'smoke/git_start.rs',
     'Verified a new repository in the open folder, commands that compare, ignore, rename and delete its files, worktrees, clones, and Git turned off and on.'],
   ['git', 'GIT_SYNC', 'smoke/git_sync.rs',

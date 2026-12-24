@@ -29,7 +29,7 @@ impl Tracking {
     }
 
     /// The remote and its branch. A name of a remote can have a slash too.
-    pub(super) fn upstream(&self) -> Option<(&str, &str)> {
+    pub fn upstream(&self) -> Option<(&str, &str)> {
         let full = self.upstream.as_deref()?;
         let known = self.remotes.iter().find_map(|remote| {
             let rest = full.strip_prefix(&remote.name)?;

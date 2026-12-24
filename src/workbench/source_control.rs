@@ -1,5 +1,6 @@
 //! Git status, comparisons, and the commands that change files, the index and
 //! commits.
+pub(crate) mod api;
 mod branch_names;
 mod branch_settings;
 mod branches;
@@ -79,7 +80,8 @@ impl Workbench {
             self.reply(request_id, false, Value::Null);
             return;
         }
-        if !self.repositories.finding.looked {
+        // What an extension has just opened should be there too.
+        if !self.repositories.finding.looked || self.repositories.finding.task.is_some() {
             // There may be some.
             self.find_repositories(cx);
             cx.spawn(async move |this, cx| {
@@ -103,11 +105,16 @@ impl Workbench {
             (project, snapshots)
         });
         cx.spawn(async move |this, cx| {
-            let (project, snapshots) = load.await;
+            let (project, mut snapshots) = load.await;
             let _ = this.update(cx, |app, cx| {
                 let ok = app.workspace.project == project
                     && app.builtin_languages().git
                     && app.require_trust(cx);
+                for row in &mut snapshots {
+                    let root = row["root"].as_str().map(PathBuf::from).unwrap_or_default();
+                    row["selected"] = (app.repositories.shown_root() == Some(&root)).into();
+                    row["message"] = app.message_of(&root, cx).into();
+                }
                 let value = if ok {
                     Value::Array(snapshots)
                 } else {

@@ -212,7 +212,7 @@ impl Tool {
     }
 
     /// For what needs no repository yet.
-    pub(super) fn outside(folder: &Path) -> Self {
+    pub fn outside(folder: &Path) -> Self {
         Self {
             top: folder.to_owned(),
             scope: PathBuf::new(),

@@ -2679,6 +2679,7 @@ impl Render for Workbench {
             .on_action(cx.listener(Self::run_group_command))
             .on_action(cx.listener(Self::run_notebook_toolbar))
             .on_action(cx.listener(Self::run_scm_menu))
+            .on_action(cx.listener(Self::commit_then))
             .on_action(cx.listener(Self::run_tree_menu))
             .on_action(
                 cx.listener(|app, tab: &panel::Activate, w, cx| app.show_panel_tab(&tab.0, w, cx)),

@@ -6,6 +6,7 @@ pub(in crate::workbench) mod discovery;
 pub(in crate::workbench) mod fixture;
 pub(in crate::workbench) mod graph;
 pub(super) mod partial;
+mod process;
 pub(super) mod program;
 pub(super) mod progress;
 pub(super) mod refs;
@@ -248,6 +249,12 @@ impl Repository {
         });
         let remotes = remotes.collect::<Vec<_>>();
         let mut stamp = DefaultHasher::new();
+        // Extensions also see worktrees, and the commit where a rebase waits.
+        let own = Self::blame_directory(root)?;
+        for name in ["config", "worktrees", "rebase-merge", "rebase-apply"] {
+            let time = fs::metadata(own.join(name)).and_then(|meta| meta.modified());
+            time.ok().hash(&mut stamp);
+        }
         let changes = repo
             .changes
             .iter()

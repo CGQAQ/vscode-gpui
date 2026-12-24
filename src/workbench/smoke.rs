@@ -394,6 +394,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = git_asking_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_GIT_API_PROBE").is_some() {
+        let launch = git_api_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_GIT_START_PROBE").is_some() {
         let launch = git_start_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1902,6 +1906,8 @@ mod fonts_probe;
 mod frame_probe;
 #[path = "smoke/git_actions.rs"]
 mod git_actions_probe;
+#[path = "smoke/git_api.rs"]
+mod git_api_probe;
 #[path = "smoke/git_asking.rs"]
 mod git_asking_probe;
 #[path = "smoke/git_commits.rs"]
@@ -2271,12 +2277,8 @@ async fn exercise(
                 serde_json::from_str::<Value>(&line[start..]).ok()
             })
         };
-        wait_for!(
-            |app: &Workbench, _: &App| snapshot(app).is_some_and(|v| v["readOnly"] == true
-                && v["lookup"] == true
-                && v["commit"].is_string()
-                && v["changes"] == 0)
-        );
+        wait_for!(|app: &Workbench, _: &App| snapshot(app)
+            .is_some_and(|v| v["lookup"] == true && v["commit"].is_string() && v["changes"] == 0));
         let path = root.join("git-event.txt");
         fs::write(&path, "new file").unwrap();
         view.read_with(cx, |app, _| app.execute("fixture.git.refresh"));
@@ -2287,8 +2289,8 @@ async fn exercise(
         view.read_with(cx, |app, _| app.execute("fixture.git.inspect"));
         wait_for!(
             |app: &Workbench, _: &App| snapshot(app).is_some_and(|v| v["same"] == true
-                && v["changes"] == 1
-                && v["untracked"]
+                && v["changes"].as_u64() >= Some(1)
+                && v["work"]
                     .as_array()
                     .is_some_and(|items| items.contains(&json!([path, 7]))))
         );
@@ -2738,6 +2740,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_GIT_FINDING_PROBE").is_some() {
         git_finding_probe::exercise(handle, &view, cx, &root, draw, key, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_GIT_API_PROBE").is_some() {
+        git_api_probe::exercise(handle, &view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_GIT_ASKING_PROBE").is_some() {

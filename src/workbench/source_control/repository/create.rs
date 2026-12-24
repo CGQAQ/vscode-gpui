@@ -53,7 +53,7 @@ fn percent(line: &str) -> Option<u32> {
 }
 
 /// End a program with all that it has started.
-fn end(child: &mut Child) {
+pub(super) fn end(child: &mut Child) {
     #[cfg(windows)]
     if let Some(root) = std::env::var_os("SystemRoot") {
         use std::os::windows::process::CommandExt;

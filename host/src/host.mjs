@@ -128,7 +128,7 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate'];
+    const interactive = ['saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git'];
     const browserPrompt = message.type === 'browserTab' && ['open', 'attach'].includes(message.op);
     const timer = interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
@@ -887,8 +887,11 @@ const events = {
     if (event.focused === false) docs.focusLost();
   },
   languageStatusAction: languageStatus.click,
-  gitUpdated() { gitExtension.refresh(); },
   accountAction(event) { dispatch(accounts.act(event)); },
+  gitUpdated(event) { dispatch(gitExtension.updated(event)); },
+  gitOutput: gitExtension.output,
+  gitMessage: gitExtension.message,
+  gitAsk(event) { dispatch(gitExtension.ask(event)); },
   timeline: timeline.handle,
   reviewComment(event) { dispatch(reviews.handle(event)); },
   multiDiffText(event) { dispatch(multiDiff.events.multiDiffText(event)); },

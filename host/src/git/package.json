@@ -1,0 +1,10 @@
+{
+  "name": "git",
+  "publisher": "vscode",
+  "version": "1.0.0",
+  "displayName": "Code GPUI Git",
+  "description": "The API of the Git extension of VS Code. The window itself runs Git and shows the repositories.",
+  "author": "Code GPUI",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs"
+}

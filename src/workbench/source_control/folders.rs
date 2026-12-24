@@ -1,6 +1,7 @@
 //! The repository on screen, and a field for the message of each one.
 use super::*;
 use gpui_kit::component::input::TextareaState;
+use std::collections::btree_map::Entry;
 
 pub(in crate::workbench) struct GitFolders {
     /// The repository that has the field on screen.
@@ -66,6 +67,46 @@ impl Workbench {
         let old_box = std::mem::replace(&mut self.git_commit, next);
         self.git_folders.drafts.insert(old, old_box);
         self.fill_message(w, cx);
+    }
+
+    /// What somebody has written for the next commit of a repository.
+    pub(super) fn message_of(&self, root: &Path, cx: &gpui::App) -> String {
+        let commit = match &self.git_folders.field_of {
+            Some(shown) if shown != root => self.git_folders.drafts.get(root),
+            _ => (self.git_root() == root).then_some(&self.git_commit),
+        };
+        commit.map_or_else(String::new, |commit| {
+            commit.input.read(cx).value().to_string()
+        })
+    }
+
+    /// An extension writes the message. Without a text the field starts again.
+    pub(super) fn set_message(
+        &mut self,
+        root: &Path,
+        text: Option<String>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.known_roots().iter().any(|known| known == root) {
+            return;
+        }
+        if self.git_root() == root {
+            self.sync_message_field(w, cx);
+            let text = text.unwrap_or_else(|| self.git.progress.template.clone());
+            return self.fill_commit_message(text, w, cx);
+        }
+        let drafts = &mut self.git_folders.drafts;
+        let commit = match drafts.entry(root.to_owned()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => entry.insert(CommitBox::new(w, cx)),
+        };
+        let text = text.unwrap_or_else(|| commit.template.clone());
+        let before = commit.input.read(cx).value();
+        let shown = text.clone();
+        (commit.input).update(cx, |input, cx| input.set_value(shown, w, cx));
+        self.message_replaced(("Git".into(), root.to_owned()), &before, &text);
+        self.tell_message(root, &text);
     }
 
     /// The message fields of all repositories.

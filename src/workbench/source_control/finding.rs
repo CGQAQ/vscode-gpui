@@ -86,7 +86,7 @@ pub(in crate::workbench) struct Finding {
     refused: BTreeSet<PathBuf>,
     asking: bool,
     wait_until: Option<Instant>,
-    task: Option<Task<()>>,
+    pub task: Option<Task<()>>,
     last_id: usize,
 }
 

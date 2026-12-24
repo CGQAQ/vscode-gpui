@@ -1624,6 +1624,11 @@ pub enum Event {
         handle: usize,
         provider: Option<Box<scm::Provider>>,
     },
+    /// What extensions do with the API of Git.
+    Git {
+        request_id: Option<u64>,
+        call: crate::workbench::GitCall,
+    },
     GitRepositories {
         request_id: u64,
     },
