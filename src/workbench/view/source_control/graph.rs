@@ -288,15 +288,12 @@ impl Workbench {
         } else {
             (self.product_icons).get("chevron-right", icons::CHEVRON_RIGHT)
         };
-        let edge = div()
-            .id("graph-edge")
+        let edge = self
+            .sash("graph-edge", false, cx)
             .absolute()
-            .top(px(-2.))
+            .top(px(-self.sash_size() / 2.))
             .left_0()
             .right_0()
-            .h(px(5.))
-            .cursor_row_resize()
-            .hover(|s| s.bg(rgb(colors.accent)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|app, event: &gpui::MouseDownEvent, _, cx| {
@@ -329,6 +326,7 @@ impl Workbench {
                         .bg(rgba(theme::ink(cx, "badge.background", DARK, LIGHT)))
                         .text_color(rgb(colors.text))
                         .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .child("Outdated"),
                 )
             })
@@ -358,6 +356,7 @@ impl Workbench {
                         .cursor_pointer()
                         .hover(|s| s.hovered(colors))
                         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .child(icon(
                             self.product_icons.get("git-branch", icons::GIT_BRANCH),
                             14.,
@@ -556,6 +555,7 @@ impl Workbench {
         line.pl(px(START + node.width()))
             .child(Drawing::commit(node, found.open == Some(true), behind, cx).element())
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(
                 div()
                     .min_w_0()
@@ -602,6 +602,7 @@ impl Workbench {
             .children(self.file_icons.folder(path, false, open, cx))
             .child(div().min_w_0().truncate().child(row.names.clone()))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
     }
 
     fn graph_file(&self, line: Stateful<Div>, file: &Changed, cx: &gpui::App) -> Stateful<Div> {
@@ -624,6 +625,7 @@ impl Workbench {
             _ => colors.modified,
         };
         line.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(self.file_icons.file(path, document::language(path), cx))
             .child(div().min_w_0().truncate().child(name(path)))
             .child(

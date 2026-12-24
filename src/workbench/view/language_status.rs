@@ -193,6 +193,7 @@ impl Workbench {
                     cx,
                 )
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .when(item.command.is_some(), |s| {
                     s.hover(move |s| s.bg(rgb(hover)))
                 });
@@ -347,6 +348,7 @@ impl Workbench {
                                     s.tooltip(move |w, cx| {
                                         Tooltip::new(tooltip.clone()).build(w, cx)
                                     })
+                                    .tooltip_show_delay(tip_delay::delay())
                                 })
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.language_action(&id, revision, cx)

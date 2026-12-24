@@ -105,7 +105,8 @@ impl Workbench {
                 .text_color(rgb(colors.active_text))
                 .text_size(px(10.))
                 .child(count.to_string())
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay()),
         )
     }
 }

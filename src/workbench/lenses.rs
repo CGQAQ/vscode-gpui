@@ -405,6 +405,7 @@ fn lens_action(
         .child(item.title.clone())
         .when_some(item.tooltip.clone(), |s, t| {
             s.tooltip(move |w, cx| Tooltip::new(t.clone()).build(w, cx))
+                .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
         })
         .on_mouse_down(MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();

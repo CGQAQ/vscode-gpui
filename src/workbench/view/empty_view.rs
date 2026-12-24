@@ -163,6 +163,7 @@ impl Workbench {
         element
             .when_some(node.title.clone(), |s, title| {
                 s.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
             })
             .when_some(href, |s, href| {
                 s.cursor_pointer()

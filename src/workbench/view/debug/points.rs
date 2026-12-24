@@ -271,6 +271,7 @@ impl Workbench {
             .cursor_pointer()
             .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(relative.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(icon(glyph, 13., colors.sidebar_text))
             .child(
                 div()
@@ -380,6 +381,7 @@ impl Workbench {
             .cursor_pointer()
             .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(
                 tool_button("enable-breakpoint", enable_title(enabled), cx)
                     .size(px(18.))

@@ -104,6 +104,7 @@ impl Workbench {
                 .when(selected, |s| s.bg(rgb(colors.selected)))
                 .when(!selected, |s| s.hover(move |s| s.bg(rgb(colors.hover))))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     app.select_tool_row(Kind::Processes, &id.to_string(), w, cx);
                     if folds && event.click_count() == 2 {

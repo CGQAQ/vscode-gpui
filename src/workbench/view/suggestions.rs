@@ -299,6 +299,7 @@ impl Workbench {
                         .invisible()
                         .group_hover("suggestion", |s| s.visible())
                         .tooltip(|w, cx| Tooltip::new("Read More").build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .when_some(icons::codicon('\u{eab6}'), |s, svg| {
                             s.child(icon(&svg, 16., text))
                         })

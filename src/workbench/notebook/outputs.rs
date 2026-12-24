@@ -272,6 +272,7 @@ fn printed(
         let more = has_more.then(|| {
             let line = opens(link(place.id("late"), "...", cx), place, cx);
             line.tooltip(|w, cx| Tooltip::new("Open full output in text editor").build(w, cx))
+                .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
         });
         let area = div()
             .id(place.id("scrolled"))

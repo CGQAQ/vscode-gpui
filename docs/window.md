@@ -259,6 +259,25 @@ With `top` and `bottom`, the [Accounts](accounts.md) button and the gear move to
 | `workbench.statusBar.visible` | Set to `false` to hide the status bar. **View: Toggle Status Bar Visibility** changes it too. |
 | `workbench.layoutControl.type` | Choose the buttons in the title bar: one for each part (`toggles`), one with a menu (`menu`), or one for each part and one for **Customize Layout…** (`both`). |
 
+### Large secondary side bar
+
+**View: Maximize Secondary Side Bar**, or the button at the top of the bar, gives the secondary side bar the room of the editors, the panel and the primary side bar. **View: Restore Secondary Side Bar** brings them back. So does Ctrl+W (⌘W on macOS), opening a file, and opening the panel or the primary side bar. The workspace remembers it.
+
+| Setting | What it does |
+| --- | --- |
+| `workbench.secondarySideBar.defaultVisibility` | How the bar starts in a folder that you open for the first time, if an extension has a view for it: open (`visibleInWorkspace`), large (`maximizedInWorkspace`) or closed (`hidden`). `visible` and `maximized` also count for windows without a folder. |
+| `workbench.secondarySideBar.forceMaximized` | Set to `true` to make the bar large when a window starts and when you close the last editor. |
+
+### Edges and tooltips
+
+Point at the edge between two parts until it lights up, then drag it.
+
+| Setting | What it does |
+| --- | --- |
+| `workbench.sash.size` | How many pixels wide the area is in which you can grab an edge, from 4 to 20. |
+| `workbench.sash.hoverDelay` | How many milliseconds pass before an edge lights up. |
+| `workbench.hover.delay` | How many milliseconds pass before the name of a button, a tab or another item shows. |
+
 ### Panel
 
 A panel above or below the editors is as wide as they are. **View: Set Panel Alignment to Justify** gives it the full width below both side bars. With **Left** or **Right** it goes along the side bar on that side only. The choice applies to every workspace.
@@ -417,7 +436,7 @@ Turn off `workbench.navigationControl.enabled` or `workbench.layoutControl.enabl
 
 - Zoom on macOS and Linux.
 - `window.titleBarStyle` and `window.controlsStyle`.
-- Hiding the editors without a panel in their place, and a maximized secondary side bar.
+- Hiding the editors without a panel or the secondary side bar in their place.
 - One list of windows for several running copies.
 - Windows that stay on top and `window.border` on macOS and Linux.
 - Windows in one macOS window as tabs.

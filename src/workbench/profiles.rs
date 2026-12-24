@@ -569,7 +569,7 @@ impl Workbench {
                 let result = self.edit_profiles(reset, w, cx);
                 self.profile_failed(result, cx);
             }
-            HELP => cx.open_url("https://aka.ms/vscode-profiles-help"),
+            HELP => external::open("https://aka.ms/vscode-profiles-help", cx),
             _ => {}
         }
     }

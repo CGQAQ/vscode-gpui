@@ -205,6 +205,7 @@ impl Workbench {
             .hover(|s| s.hovered(colors))
             .cursor_pointer()
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .on_click(cx.listener(move |app, _, window, cx| {
                 if toggle {
                     app.test_action("toggle", Some(&id), cx);
@@ -289,6 +290,7 @@ impl Workbench {
                         .rounded(px(3.))
                         .hover(|s| s.chosen(colors))
                         .tooltip(|w, cx| Tooltip::new("Run Test").build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .child(icon(RUN, 15., colors.added))
                         .on_click(cx.listener(move |app, _, _, cx| {
                             cx.stop_propagation();

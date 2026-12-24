@@ -220,9 +220,10 @@ impl Workbench {
             .underline()
             .text_color(rgb(theme::palette(cx).link))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .on_click(move |_, _, cx| {
                 cx.stop_propagation();
-                cx.open_url(&url);
+                external::open(&url, cx);
             })
             .child(text)
             .into_any_element()
@@ -287,6 +288,7 @@ impl Workbench {
                 }
             };
         line.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
@@ -494,6 +496,7 @@ impl Workbench {
                 .children((!column.title().is_empty()).then(|| column.title()))
                 .children(arrow)
                 .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .on_click(cx.listener(move |app, _, _, cx| app.sort_problems(column, cx)))
         });
         row()

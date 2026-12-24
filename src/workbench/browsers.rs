@@ -318,7 +318,7 @@ impl Workbench {
             // A desktop check must not start a real browser.
             self.message("info", format!("Open link: {url}"), cx);
         } else {
-            cx.open_url(url);
+            external::open(url, cx);
         }
     }
 

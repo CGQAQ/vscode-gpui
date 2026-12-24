@@ -129,7 +129,8 @@ impl Workbench {
                         .id(("change-mark", ix))
                         .group("change-mark")
                         .w(px(WIDE))
-                        .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx));
+                        .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay());
                     if look.opens {
                         hit = hit
                             .cursor_pointer()

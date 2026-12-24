@@ -57,7 +57,8 @@ impl Workbench {
         bar = bar.child(
             items
                 .add("problem-count", label, press, cx)
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay()),
         );
         if self.settings.get("problems.visibility", "") == false {
             let label = row().child(glyph("whole-word", icons::drawn('\u{eb7e}')));
@@ -68,7 +69,8 @@ impl Workbench {
                     .tooltip(|w, cx| {
                         let text = "Problems are turned off. Click to open settings.";
                         Tooltip::new(text).build(w, cx)
-                    }),
+                    })
+                    .tooltip_show_delay(tip_delay::delay()),
             );
         }
         if self.settings.get("problems.showCurrentInStatus", "") != true {
@@ -98,7 +100,8 @@ impl Workbench {
         bar.child(
             items
                 .add("current-problem", label, None, cx)
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay()),
         )
     }
 }

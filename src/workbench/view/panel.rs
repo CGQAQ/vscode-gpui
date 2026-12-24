@@ -246,6 +246,7 @@ impl Workbench {
                             colors.text,
                         ))
                         .tooltip(|w, cx| Tooltip::new("Switch Panel View").build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .on_mouse_down(
                             MouseButton::Right,
                             cx.listener(|app, _, w, cx| {
@@ -305,6 +306,7 @@ impl Workbench {
                 // A name says enough, unless there is a badge to explain.
                 .when(!names || views, |s| {
                     s.tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                 })
                 .when_some(badge, |s, count| s.child(count_badge(count, colors)))
                 .on_click(cx.listener(move |app, _, w, cx| app.show_panel_tab(&tab, w, cx)));
@@ -401,15 +403,12 @@ impl Workbench {
     ) -> Div {
         let colors = theme::palette(cx);
         let vertical = layout.position.vertical();
-        let edge = div()
-            .id("panel-edge")
+        let edge = self
+            .sash("panel-edge", vertical, cx)
             .absolute()
-            .map(|s| {
-                if vertical {
-                    s.top_0().bottom_0().w(px(4.)).cursor_col_resize()
-                } else {
-                    s.left_0().right_0().h(px(4.)).cursor_row_resize()
-                }
+            .map(|s| match vertical {
+                true => s.top_0().bottom_0(),
+                false => s.left_0().right_0(),
             })
             .map(|s| match layout.position {
                 Position::Left => s.right_0(),
@@ -419,7 +418,6 @@ impl Workbench {
             })
             .occlude()
             .children(webview_cutout(cx))
-            .hover(|s| s.bg(rgb(colors.accent)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |app, e: &gpui::MouseDownEvent, _, cx| {

@@ -69,6 +69,7 @@ impl Target {
             })
             .child(div().truncate().child(title.clone()))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
     }
 
     fn titles(self, actions: &[Command], cx: &mut Context<Workbench>) -> Vec<Stateful<Div>> {

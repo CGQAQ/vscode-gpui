@@ -112,6 +112,7 @@ impl Workbench {
                     .gap(px(5.))
                     .rounded(px(2.))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
                     .child(icon(icons::drawn(glyph), 14., colors.button_text))
                     .child(div().truncate().child(title))
                     .when(enabled, |s| {
@@ -159,6 +160,7 @@ impl Workbench {
                     .rounded_l(px(2.))
                     .when(goes_on, |s| s.rounded_r(px(2.)))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
                     .map(|s| match guard {
                         Guard::Ask if !goes_on => s.child(sign(icons::drawn(LOCK))),
                         Guard::NewBranch if !goes_on => s.child(sign(icons::GIT_BRANCH)),
@@ -178,6 +180,7 @@ impl Workbench {
                         .flex_shrink_0()
                         .rounded_r(px(2.))
                         .tooltip(|w, cx| Tooltip::new("More Actions…").build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .child(icon(icons::CHEVRON_DOWN, 14., colors.button_text))
                         .when(enabled, |s| {
                             s.on_click(cx.listener(|_, _, w, cx| {

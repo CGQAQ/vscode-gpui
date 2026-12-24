@@ -229,6 +229,7 @@ fn insert(handle: Option<u64>, cx: &mut Context<Workbench>) -> Div {
             .text_color(rgb(colors.text))
             .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
             .tooltip(move |w, cx| Tooltip::new(title(command)).build(w, cx))
+            .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
             .child(label);
         runs(button, command, handle, cx)
     };
@@ -271,7 +272,7 @@ pub(super) fn markdown(cell: &Cell, find: Option<&find::Find>, cx: &mut Context<
         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
         .on_link_click(|url, _, _, cx| {
             if let Some(url) = https_link(url) {
-                cx.open_url(&url);
+                external::open(&url, cx);
             }
         });
     let seek = find.map(|find| find.seek.clone());
@@ -317,6 +318,7 @@ fn placeholder(
         .text_color(rgb(colors.dim))
         .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
         .tooltip(move |w, cx| Tooltip::new(title(command)).build(w, cx))
+        .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
         .child(div().min_w_0().truncate().child(text))
         .child("…");
     runs(line, command, Some(handle), cx)

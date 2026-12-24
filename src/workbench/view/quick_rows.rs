@@ -66,6 +66,7 @@ impl Workbench {
                         .truncate()
                         .text_color(rgb(dim))
                         .tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .child(highlighted(&choice.detail, &choice.detail_marks, marked)),
                 )
             })

@@ -8,7 +8,7 @@ const NAMES: &str = "\
     activeEditorGroupLast activeEditorGroupLocked activeEditorIsDirty \
     activeEditorIsFirstInGroup activeEditorIsLastInGroup activeEditorIsNotPreview \
     activeEditorIsPinned activeEditorIsReadonly activeEditorIsUntitled activeLogOutput.level \
-    activeNamedLayout \
+    activeNamedLayout auxiliaryBarMaximized \
     atEndOfWord breakpointItemType callStackItemType cursorAtEndOfQuickInputBox debugState \
     editorColumnSelection editorFocus editorHasMultipleSelections editorHasSelection \
     editorHoverFocused editorHoverVisible editorIsOpen editorLangId \

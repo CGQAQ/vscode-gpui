@@ -198,7 +198,8 @@ impl Workbench {
                 .id(("layout-mark", choice.index))
                 .flex_shrink_0()
                 .child(icon(glyph, 16., tint))
-                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx)),
+                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay()),
         )
     }
 }

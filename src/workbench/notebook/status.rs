@@ -79,6 +79,7 @@ impl Bar {
             app.status_label(label, &entry.parts, &self.glyphs, colors.dim)
                 .when_some(entry.tooltip.clone(), |s, tooltip| {
                     s.tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx))
+                        .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
                 })
                 .when_some(entry.action, |s, action| {
                     let target = self.target.clone();

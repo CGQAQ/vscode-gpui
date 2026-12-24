@@ -90,6 +90,7 @@ impl Workbench {
                                     s.bg(rgb(if thread { colors.hover } else { colors.button }))
                                 })
                                 .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                                .tooltip_show_delay(tip_delay::delay())
                                 .child(
                                     div()
                                         .when(!thread, |s| {

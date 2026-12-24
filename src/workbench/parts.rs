@@ -257,7 +257,7 @@ impl Container {
 impl Workbench {
     pub(super) fn part_visible(&self, part: Part) -> bool {
         match part {
-            Part::Editor => !self.panel_maximized(),
+            Part::Editor => !self.editors_covered(),
             Part::Panel => self.bottom_visible,
             Part::Secondary => self.secondary.visible,
             Part::Status => self.status_height() > 0.,
@@ -387,7 +387,7 @@ impl Workbench {
             Action::Cycle { back } => {
                 let after = |part: Part| part.after(back, |part| self.part_visible(part));
                 let mut next = self.focused_part(w, cx).map_or(Part::Editor, after);
-                if next == Part::Editor && self.panel_maximized() {
+                if next == Part::Editor && self.editors_covered() {
                     next = after(next);
                 }
                 self.focus_part(next, w, cx);

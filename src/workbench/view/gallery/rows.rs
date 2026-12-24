@@ -180,6 +180,7 @@ impl Workbench {
             .when(chosen, |s| s.chosen(colors))
             .hover(|s| s.hovered(colors))
             .tooltip(Self::show_card(self.extension_card(shelf, id)))
+            .tooltip_show_delay(tip_delay::delay())
             .on_click(cx.listener(move |app, _, w, cx| app.open_shelf_row(shelf, &open, w, cx)))
             .on_mouse_down(
                 MouseButton::Right,

@@ -197,6 +197,7 @@ impl Workbench {
             .child(spacer())
             .child(dim(thread.owner.clone(), colors))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
     }
 
     fn comment_thread(
@@ -260,5 +261,6 @@ impl Workbench {
             .child(div().flex_1().min_w_0().truncate().child(preview))
             .children(lines.map(|lines| dim(lines, colors).flex_shrink_0()))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
     }
 }

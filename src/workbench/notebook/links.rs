@@ -230,7 +230,7 @@ pub(super) fn ask_for_page(
     let answer = w.prompt(gpui::PromptLevel::Info, question, Some(&url), &answers, cx);
     Some(cx.spawn(async move |_, cx| {
         if matches!(answer.await, Ok(1)) {
-            cx.update(|cx| cx.open_url(&url));
+            cx.update(|cx| external::open(&url, cx));
         }
     }))
 }

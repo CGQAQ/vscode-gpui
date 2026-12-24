@@ -536,6 +536,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = modal_editor_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_WINDOW_PARTS_PROBE").is_some() {
+        let launch = window_parts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {
         let launch = control_letters_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1676,7 +1680,14 @@ fn open_probe(
             super::source_control::exercise_selection(w, cx);
         }
         cx.set_global(recent::SmokeProfile(history));
-        cx.new(|cx| Workbench::new(launch, w, cx))
+        cx.new(|cx| {
+            let mut app = Workbench::new(launch, w, cx);
+            // Only one workflow expects a bar that opens by itself.
+            if std::env::var_os("CODE_GPUI_WINDOW_PARTS_PROBE").is_none() {
+                app.secondary.first = None;
+            }
+            app
+        })
     });
     cx.spawn(async move |cx| {
         let (handle, view) = opened.await?;
@@ -2068,6 +2079,8 @@ mod views_welcome_probe;
 mod whitespace_probe;
 #[path = "smoke/window_options.rs"]
 mod window_options_probe;
+#[path = "smoke/window_parts.rs"]
+mod window_parts_probe;
 #[path = "smoke/word_wrap.rs"]
 mod word_wrap_probe;
 #[path = "smoke/working_sets.rs"]
@@ -2846,6 +2859,10 @@ async fn exercise(
             drag(cx, from[0], from[1], to[0], to[1]);
         };
         modal_editor_probe::exercise(&view, cx, &root, draw, key, click_count, drag).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_WINDOW_PARTS_PROBE").is_some() {
+        window_parts_probe::exercise(&view, cx, &root, draw, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {

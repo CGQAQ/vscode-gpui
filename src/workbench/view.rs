@@ -56,6 +56,7 @@ mod replace_review;
 mod report;
 mod row_files;
 mod running;
+pub(super) mod sash;
 mod search;
 mod search_results_editor;
 mod secondary;
@@ -75,6 +76,7 @@ mod test_results;
 mod testing;
 mod timeline_actions;
 mod timeline_view;
+pub(super) mod tip_delay;
 mod title_scroll;
 mod tree_actions;
 mod tree_drag;
@@ -264,6 +266,7 @@ pub(super) fn tool_button(
         .text_color(rgb(colors.text))
         .hover(|s| s.hovered(colors).text_color(rgb(colors.bright)))
         .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+        .tooltip_show_delay(tip_delay::delay())
 }
 fn tool(
     id: &'static str,
@@ -715,16 +718,12 @@ impl Workbench {
             .child(body)
             .children(below)
             .child(
-                div()
+                self.sash("sidebar-edge", true, cx)
                     .absolute()
                     .map(|s| if right { s.left_0() } else { s.right_0() })
                     .top_0()
                     .bottom_0()
-                    .w(px(4.))
-                    .id("sidebar-edge")
-                    .cursor_col_resize()
                     .children(webview_cutout(cx))
-                    .hover(|s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, _, _, _| this.resizing = Some(Resize::Primary)),
@@ -782,7 +781,9 @@ impl Workbench {
                             .children(this.tree_picture(item, cx))
                             .child(div().truncate().child(tree_row::name(item, cx)))
                             .when_some(item.description.clone(), |s,d| s.child(tree_row::beside(d, cx)))
-                            .when_some(item.tooltip.clone(), |s,t| s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)))
+                            .when_some(item.tooltip.clone(), |s,t| {
+                                s.tooltip(move |w,cx| Tooltip::new(t.clone()).build(w,cx)).tooltip_show_delay(tip_delay::delay())
+                            })
                             .map(|s| this.tree_row_actions(s, tree, row, cx))
                             .map(|s| tree_drag::source(s, tree, item, selected_resource, cx))
                             .map(|s| tree_drag::target(s, tree, Some(item), cx))
@@ -833,7 +834,9 @@ impl Workbench {
             );
         }
         if let Some(text) = item.tooltip.clone() {
-            row = row.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx));
+            row = row
+                .tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay());
         }
         row
     }
@@ -1176,16 +1179,13 @@ impl Workbench {
             (centered::Side::Right, widths.left + widths.editor),
         ] {
             area = area.child(
-                div()
+                self.sash(("center-edge", side as usize), true, cx)
                     .absolute()
                     .top_0()
                     .bottom_0()
-                    .left(px(x - 2.))
-                    .w(px(5.))
-                    .cursor_col_resize()
+                    .left(px(x - self.sash_size() / 2.))
                     .occlude()
                     .children(webview_cutout(cx))
-                    .hover(|s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
@@ -1278,7 +1278,8 @@ impl Workbench {
             .flex_1()
             .border_color(rgb(colors.border))
             .overflow_hidden();
-        let divider = div().id(("editor-divider", gap)).absolute();
+        let divider = self.sash(("editor-divider", gap), !stacked, cx).absolute();
+        let middle = px(-self.sash_size() / 2.);
         let (container, first, second, divider) = if stacked {
             (
                 col(),
@@ -1288,9 +1289,7 @@ impl Workbench {
                     .left_0()
                     .right_0()
                     .top(relative(fraction))
-                    .mt(px(-2.))
-                    .h(px(5.))
-                    .cursor_row_resize(),
+                    .mt(middle),
             )
         } else {
             (
@@ -1301,9 +1300,7 @@ impl Workbench {
                     .top_0()
                     .bottom_0()
                     .left(relative(fraction))
-                    .ml(px(-2.))
-                    .w(px(5.))
-                    .cursor_col_resize(),
+                    .ml(middle),
             )
         };
         container
@@ -1319,7 +1316,6 @@ impl Workbench {
                 divider
                     .occlude()
                     .children(webview_cutout(cx))
-                    .hover(|s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &gpui::MouseDownEvent, _, cx| {
@@ -1456,6 +1452,7 @@ impl Workbench {
                     .hover(move |s| s.text_color(rgb(colors.text)))
                     .child(name(&editor.path))
                     .tooltip(|w, cx| Tooltip::new("Go to Symbol in Editor").build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
                     .on_click(cx.listener(move |app, _, w, cx| {
                         if let Some(ix) = app.panel_index(&panel) {
                             if app.active != ix {
@@ -1751,6 +1748,7 @@ impl Workbench {
                         .text_color(rgb(colors.link))
                         .hover(|s| s.underline())
                         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .child(div().truncate().max_w(px(156.)).child(entry.label()))
                         .child(
                             div()
@@ -1971,6 +1969,7 @@ impl Workbench {
                                 .cursor_pointer()
                                 .child(*level)
                                 .tooltip(|w, cx| Tooltip::new("Set Log Level").build(w, cx))
+                                .tooltip_show_delay(tip_delay::delay())
                                 .on_click(cx.listener(|app, _, w, cx| {
                                     app.command(&Cmd("output.level"), w, cx)
                                 })),
@@ -2049,6 +2048,7 @@ impl Workbench {
                                 .id("kill")
                                 .cursor_pointer()
                                 .tooltip(|w, cx| Tooltip::new("Kill Terminal").build(w, cx))
+                                .tooltip_show_delay(tip_delay::delay())
                                 .child(icon(
                                     self.product_icons.get("trash", icons::TRASH),
                                     15.,
@@ -2272,6 +2272,7 @@ impl Workbench {
                         })
                         .build(w, cx)
                     })
+                    .tooltip_show_delay(tip_delay::delay())
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.request_rename_suggestions(session, busy, cx);
                         w.focus(&app.query.focus_handle(cx), cx);
@@ -2639,12 +2640,14 @@ impl Render for Workbench {
         self.sync_file_decorations(f32::from(size.height));
         self.clamp_parts(window);
         self.sync_customize(window);
+        self.sync_secondary(window, cx);
         self.sync_panel(window, cx);
         self.sync_panel_views();
         self.sync_strip(window, cx);
         self.sync_bars(window);
         self.sync_links(window, cx);
         self.sync_group_titles(cx);
+        self.follow_scrolling(cx);
         let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();
@@ -2774,6 +2777,7 @@ impl Render for Workbench {
                 app.readonly_key(event, window, cx);
                 app.capture(event, window, cx);
             }))
+            .capture_key_up(cx.listener(|app, _, _, cx| app.release_scrolling(None, cx)))
             .on_modifiers_changed(
                 cx.listener(|app, event: &gpui::ModifiersChangedEvent, w, cx| {
                     app.menu_modifiers(event.modifiers, w, cx);
@@ -2782,6 +2786,7 @@ impl Render for Workbench {
                         app.finish_editor_switch(w, cx);
                     }
                     app.finish_held(event.modifiers, w, cx);
+                    app.release_scrolling(Some(event.modifiers), cx);
                 }),
             )
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
@@ -2890,6 +2895,7 @@ impl Render for Workbench {
                 let primary = icons.map(|icons| self.sidebar(icons, cx));
                 let secondary =
                     (self.secondary.visible).then(|| self.secondary_sidebar(window, cx));
+                let full = self.secondary_maximized();
                 let mut bars = match self.side_right() {
                     true => [secondary, primary],
                     false => [primary, secondary],
@@ -2904,7 +2910,7 @@ impl Render for Workbench {
                     .overflow_hidden()
                     .when(columns.rail[0] > 0., |s| s.children(rail.take()))
                     .children(left)
-                    .child(
+                    .children((!full).then(|| {
                         col()
                             .map(|s| match panel.position {
                                 panel_position::Position::Left => s.flex_row_reverse(),
@@ -2927,8 +2933,8 @@ impl Render for Workbench {
                             ))
                             .when(self.bottom_visible, |s| {
                                 s.child(self.bottom_view(panel, window, cx))
-                            }),
-                    )
+                            })
+                    }))
                     .children(right)
                     .children(rail)
             })

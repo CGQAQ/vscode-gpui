@@ -183,6 +183,7 @@ impl Workbench {
             .children(self.file_icons.folder(path, false, open, cx))
             .child(div().min_w_0().truncate().child(row.names.clone()))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
     }
 
     fn resource_line(
@@ -198,6 +199,7 @@ impl Workbench {
         let tree = self.changes.is_tree();
         line.when(resource.faded, |s| s.opacity(0.65))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(self.file_icons.file(path, document::language(path), cx))
             .child(
                 div()

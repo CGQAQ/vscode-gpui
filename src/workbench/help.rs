@@ -53,7 +53,9 @@ impl Workbench {
                     self.message("error", format!("{error:#}"), cx);
                 }
             }
-            _ => page(id).into_iter().for_each(|url| cx.open_url(url)),
+            _ => page(id)
+                .into_iter()
+                .for_each(|url| crate::external::open(url, cx)),
         }
     }
 

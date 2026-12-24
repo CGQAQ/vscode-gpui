@@ -33,7 +33,8 @@ impl Workbench {
                 items
                     .add(format!("scm-status-{index}"), label, press, cx)
                     .hover(|s| s.hovered(colors))
-                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay()),
             );
         }
         bar

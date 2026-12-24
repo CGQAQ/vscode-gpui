@@ -217,6 +217,7 @@ impl Workbench {
             .tooltip(|w, cx| {
                 Tooltip::new("Send the IDs of installed extensions to Open VSX").build(w, cx)
             })
+            .tooltip_show_delay(tip_delay::delay())
             .on_click(cx.listener(|app, _, w, cx| app.command(&Cmd(updates::CHECK), w, cx)));
         col()
             .when(!updates.checked, |s| {

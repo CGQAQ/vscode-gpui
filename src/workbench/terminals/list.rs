@@ -124,6 +124,7 @@ fn button(name: &'static str, tip: &'static str, id: Id, colors: Palette) -> Sta
         .rounded(px(3.))
         .hover(|s| s.hovered(colors))
         .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+        .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
 }
 
 impl Workbench {
@@ -391,16 +392,13 @@ impl Workbench {
         let left = self.tab_setting("location") == "left";
         let width = self.list_width();
         let count = self.terminals.layout.ids().count();
-        let border = div()
-            .id("terminal-list-edge")
+        let border = self
+            .sash("terminal-list-edge", true, cx)
             .absolute()
             .top_0()
             .bottom_0()
-            .w(px(4.))
             .map(|s| if left { s.right_0() } else { s.left_0() })
             .occlude()
-            .cursor_col_resize()
-            .hover(|s| s.bg(rgb(colors.accent)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |app, event: &MouseDownEvent, w, cx| {
@@ -581,6 +579,7 @@ impl Workbench {
                 )
             });
         row.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
                 cx.stop_propagation();
                 let single = app.tab_setting("focusMode") == "singleClick";
@@ -653,6 +652,7 @@ impl Workbench {
                 s.child(view::icon(bell, 14., colors.text))
             })
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {
                 let name = if event.modifiers().alt {
                     "split"

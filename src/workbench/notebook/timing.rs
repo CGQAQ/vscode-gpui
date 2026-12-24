@@ -92,11 +92,15 @@ pub(super) fn view(cell: &Cell, options: &Options, cx: &App) -> Option<impl Into
         let time = div().id(("run-time", cell.handle)).child(text);
         match more.is_empty() {
             true => time,
-            false => time.tooltip(move |w, cx| Tooltip::new(more.clone()).build(w, cx)),
+            false => time
+                .tooltip(move |w, cx| Tooltip::new(more.clone()).build(w, cx))
+                .tooltip_show_delay(crate::workbench::view::tip_delay::delay()),
         }
     });
     let mark = div().id(("run-mark", cell.handle)).child(icon);
-    let mark = mark.tooltip(move |w, cx| Tooltip::new(title).build(w, cx));
+    let mark = mark
+        .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+        .tooltip_show_delay(crate::workbench::view::tip_delay::delay());
     let line: Div = parts::row().gap(px(4.)).flex_shrink_0();
     Some(line.child(mark).children(time))
 }

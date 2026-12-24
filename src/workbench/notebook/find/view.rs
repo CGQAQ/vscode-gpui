@@ -88,6 +88,7 @@ impl Workbench {
                 .flex_shrink_0()
                 .justify_center()
                 .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+                .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
                 .child(self.find_picture(name, glyph, colors.dim).opacity(0.5));
         }
         let button = tool_button(id, title, cx)

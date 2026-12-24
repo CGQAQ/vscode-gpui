@@ -54,7 +54,7 @@ fn package_document(
             if let Some(section)=Section::from_link(url){
                 let _ = owner.update(cx,|app,cx|app.extension_section(section,w,cx));
             } else if let Some(url) = https_link(url) {
-                cx.open_url(&url);
+                external::open(&url, cx);
             }
         })
 }
@@ -69,7 +69,8 @@ fn external_link(label: &'static str, url: String, colors: theme::Palette) -> St
         .hover(|s| s.underline())
         .child(label)
         .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
-        .on_click(move |_, _, cx| cx.open_url(&url))
+        .tooltip_show_delay(tip_delay::delay())
+        .on_click(move |_, _, cx| external::open(&url, cx))
 }
 
 fn action(label: &'static str, colors: theme::Palette) -> Stateful<Div> {
@@ -126,6 +127,7 @@ impl Workbench {
                         .tooltip(move |w, cx| {
                             Tooltip::new(format!("{label} for {scope}")).build(w, cx)
                         })
+                        .tooltip_show_delay(tip_delay::delay())
                         .on_click(
                             cx.listener(move |app, _, w, cx| app.request_enablement(&id, w, cx)),
                         ),
@@ -136,6 +138,7 @@ impl Workbench {
                             .tooltip(|w, cx| {
                                 Tooltip::new("Check this extension ID on Open VSX").build(w, cx)
                             })
+                            .tooltip_show_delay(tip_delay::delay())
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 app.check_update(listing.id.clone(), listing.version.clone(), w, cx)
                             })),
@@ -274,6 +277,7 @@ impl Workbench {
                         )
                         .build(w, cx)
                     })
+                    .tooltip_show_delay(tip_delay::delay())
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.extension_versions(listing.clone(), local, w, cx);
                     })),
@@ -289,7 +293,7 @@ impl Workbench {
                     action("Restore Cached Version…", colors)
                         .tooltip(|w, cx| Tooltip::new(
                             "Review previously replaced VSIX files in this installation without contacting a registry"
-                        ).build(w, cx))
+                        ).build(w, cx)).tooltip_show_delay(tip_delay::delay())
                         .on_click(cx.listener(move |app, _, w, cx| {
                             app.rollback_extension(&extension, local, w, cx);
                         })),
@@ -305,6 +309,7 @@ impl Workbench {
                 .hover(|s| s.underline())
                 .child("Copy ID")
                 .tooltip(move |w, cx| Tooltip::new(id.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .on_click(cx.listener({
                     let id = item.id.clone();
                     move |app, _, _, cx| {

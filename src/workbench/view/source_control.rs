@@ -231,6 +231,7 @@ impl Workbench {
                     .overflow_hidden()
                     .id(("git-path", ix))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
                     .child(div().min_w_0().truncate().child(title))
                     .child(
                         div()

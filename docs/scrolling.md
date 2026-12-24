@@ -46,6 +46,14 @@ Themes choose the colors with `scrollbarSlider.background`, `scrollbarSlider.hov
 
 All `editor` settings can differ by language.
 
+## Scroll editors together
+
+**View: Toggle Locked Scrolling Across Editors** ties the editors that you see. Scroll one of them, and the others move by the same distance. This helps to compare two files, or two places in one file. An editor that reaches its end waits there until you come back.
+
+The status bar shows **Scrolling Locked** in the meantime. Click it to turn this off.
+
+To scroll together only for a moment, [choose a shortcut](../README.md#record-a-keyboard-shortcut) for **View: Hold Locked Scrolling Across Editors**. The command isn't in the Command Palette, because it lasts as long as you hold its keys.
+
 ## Limits
 
 - Moving the cursor out of view scrolls at once, also with `editor.smoothScrolling`.

@@ -106,12 +106,13 @@ impl Workbench {
 
     fn arranged(&self) -> State {
         let before = self.zen.before;
+        let usual = self.usual_parts();
         let mut state = State::new();
         let mut put = |key: String, value: Value| state.insert(key, value);
         let open = [
-            before.map_or(self.sidebar_visible, |old| old.sidebar),
+            before.map_or(usual.sidebar, |old| old.sidebar),
             before.map_or(self.secondary.visible, |old| old.secondary),
-            before.map_or(self.bottom_visible, |old| old.bottom),
+            before.map_or(usual.bottom, |old| old.bottom),
         ];
         for (side, open) in Side::ALL.into_iter().zip(open) {
             put(format!("{}.visible", part(side)), json!(open));
@@ -138,6 +139,7 @@ impl Workbench {
         if news.is_empty() {
             return;
         }
+        self.uncover_parts();
         self.resizing = None;
         if let Some(width) = size(&news, "sideBar.width", 120., 1200.) {
             self.sidebar_width = width;

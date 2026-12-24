@@ -111,7 +111,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> bool {
         match name {
-            "suggestLearnMore" => cx.open_url(HELP),
+            "suggestLearnMore" => crate::external::open(HELP, cx),
             "configureSuggestSettings" => self.show_settings(Some(SECTION), w, cx),
             "resetSuggestWidgetSize" => self.suggest_wish(Ask::Size(None), w, cx),
             _ if !changes(name).is_empty() => {

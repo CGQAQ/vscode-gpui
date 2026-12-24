@@ -116,6 +116,7 @@ Links to web pages open in your browser. The editor can show pages in a tab inst
 | --- | --- |
 | `workbench.browser.openLocalhostLinks` | Turn on to open pages of servers on this computer in a tab, such as `http://localhost:3000` |
 | `workbench.externalUriOpeners` | Choose who opens an address. This is for links in files and from extensions. |
+| `workbench.externalBrowser` | The browser for all other pages: `edge`, `chrome`, `firefox` or the whole path of a program. Without it, your default browser opens them. Only your user settings count. |
 
 ```json
 "workbench.externalUriOpeners": {

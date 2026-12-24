@@ -310,6 +310,7 @@ impl Workbench {
                 .children(badge)
                 .children(tools)
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     let side = event.modifiers().secondary(cx) || event.modifiers().alt;
                     let whole = event.click_count() == 2;

@@ -232,6 +232,9 @@ impl Workbench {
             || (notebook::handles(id)
                 && id != notebook::STICKY
                 && !matches!(tab, Some(Tab::Notebook(_))))
+            || (id == maximized::MAXIMIZE && self.secondary_maximized())
+            || (id == maximized::RESTORE && !self.secondary_maximized())
+            || id == scroll_lock::HOLD
             || notebook::is_local(id)
             || notebook::is_listed_elsewhere(id)
             || self.hides_settings_command(id)

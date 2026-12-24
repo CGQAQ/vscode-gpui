@@ -139,7 +139,7 @@ impl Workbench {
                 let url = url.clone();
                 cx.spawn(async move |_, cx| {
                     if matches!(answer.await, Ok(1)) {
-                        cx.update(|cx| cx.open_url(&url));
+                        cx.update(|cx| crate::external::open(&url, cx));
                     }
                 })
                 .detach();

@@ -145,7 +145,7 @@ impl Workbench {
         };
         let output = |command: &Command, cx: &gpui::App| term.read(cx).output(command);
         match (choice, command) {
-            (Choice::Learn, _) => cx.open_url(HELP),
+            (Choice::Learn, _) => crate::external::open(HELP, cx),
             (Choice::Gutter | Choice::Ruler, _) => {
                 let next = places(self.settings.get(PLACES, ""), choice);
                 self.set_preference(false, PLACES, json!(next), cx);
@@ -156,7 +156,7 @@ impl Workbench {
                     Some(Fix::Run(command)) => {
                         term.update(cx, |term, cx| term.run_command(command, true, cx));
                     }
-                    Some(Fix::Open(link)) => cx.open_url(&link),
+                    Some(Fix::Open(link)) => crate::external::open(&link, cx),
                     None => return,
                 }
                 w.focus(&term.focus_handle(cx), cx);

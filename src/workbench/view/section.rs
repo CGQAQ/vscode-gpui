@@ -83,16 +83,11 @@ impl Workbench {
     }
 
     fn section_edge(&self, section: Section, rows: f32, cx: &mut Context<Self>) -> Stateful<Div> {
-        let colors = theme::palette(cx);
-        div()
-            .id(("section-edge", section as usize))
+        self.sash(("section-edge", section as usize), false, cx)
             .absolute()
-            .top(px(-2.))
+            .top(px(-self.sash_size() / 2.))
             .left_0()
             .right_0()
-            .h(px(5.))
-            .cursor_row_resize()
-            .hover(|s| s.bg(rgb(colors.accent)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, _, cx| {

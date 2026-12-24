@@ -240,6 +240,7 @@ impl Workbench {
                 )
                 .child(times)
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                     app.select_tool_row(Kind::Running, &click, w, cx);
                     if event.click_count() > 1 {
@@ -267,7 +268,8 @@ impl Workbench {
         bar.child(
             items
                 .add("host-profile", row().child(text), press, cx)
-                .tooltip(|w, cx| Tooltip::new("Click to stop the profile").build(w, cx)),
+                .tooltip(|w, cx| Tooltip::new("Click to stop the profile").build(w, cx))
+                .tooltip_show_delay(tip_delay::delay()),
         )
     }
 }

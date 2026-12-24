@@ -181,6 +181,7 @@ impl Finder {
                 .flex_shrink_0()
                 .justify_center()
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .child(self.picture(art, colors.dim).opacity(0.5));
         }
         let finder = cx.entity();

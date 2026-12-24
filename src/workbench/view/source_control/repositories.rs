@@ -94,6 +94,7 @@ impl Workbench {
             .border_color(gpui::transparent_black())
             .when(at, |s| s.border_color(rgb(colors.accent)))
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(icon(glyph, 14., colors.sidebar_text))
             .child(div().min_w_0().truncate().child(repo.name.clone()))
             .child(
@@ -175,6 +176,7 @@ impl Workbench {
         content(button)
             .when(!tip.is_empty(), |s| {
                 s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
             })
             .when_some(command, |s, command| {
                 s.cursor_pointer()

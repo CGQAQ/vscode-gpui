@@ -37,6 +37,7 @@ pub(super) fn button(
         .rounded(px(3.))
         .hover(move |s| s.hovered(colors))
         .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+        .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
         .child(
             svg()
                 .data(&icons::codicon(glyph).unwrap_or_default())
@@ -272,6 +273,7 @@ impl DiffEditor {
         let action = |id: &'static str, label, tip: &'static str| {
             link((id, key), label, colors)
                 .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
                 .on_click(cx.listener(move |app, _, w, cx| {
                     app.settle_conflict(id, Some(version), w, cx);
                 }))

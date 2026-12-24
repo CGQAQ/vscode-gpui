@@ -34,7 +34,9 @@ fn choice(
 }
 
 fn hinted(button: Stateful<Div>, hint: String) -> Stateful<Div> {
-    button.tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
+    button
+        .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
+        .tooltip_show_delay(tip_delay::delay())
 }
 
 fn choices() -> Div {

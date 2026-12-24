@@ -263,6 +263,8 @@ struct Snapshot {
     #[serde(default, skip_serializing_if = "arrangement::named::Memory::is_empty")]
     named_layout: arrangement::named::Memory,
     secondary_width: f32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    secondary_maximized: bool,
     /// The widths of the list of terminals, if they are not the usual ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     terminal_list: Option<terminals::list::Widths>,
@@ -772,7 +774,8 @@ impl Workbench {
             view_states: self.stored_views(),
             graph: self.graph.memory.clone(),
             working_sets: self.working_sets.clone(),
-            sidebar: self.zen.before.map_or(self.sidebar_visible, |s| s.sidebar),
+            sidebar: (self.zen.before).map_or(self.usual_parts().sidebar, |s| s.sidebar),
+            secondary_maximized: self.secondary.before.is_some(),
             primary_width: self.sidebar_width,
             centered: centered::Mode {
                 enabled: self
@@ -792,7 +795,7 @@ impl Workbench {
             visible_panel: self
                 .zen
                 .before
-                .map_or(self.bottom_visible, |before| before.bottom)
+                .map_or(self.usual_parts().bottom, |before| before.bottom)
                 .then_some(self.bottom)
                 .and_then(|panel| match panel {
                     // Runs aren't kept, so that it would be empty.
@@ -911,6 +914,9 @@ impl Workbench {
         self.frame.restore_zoom(state.zoom);
         self.sidebar_width = state.primary_width.clamp(120., 1200.);
         self.secondary.width = state.secondary_width.clamp(160., 1200.);
+        self.secondary.first = (state.secondary_maximized)
+            .then_some(maximized::First::MAXIMIZED)
+            .or(self.secondary.first.take());
         self.restore_terminal_list(state.terminal_list);
         self.restore_views(state.view_locations);
         self.bottom_height = state.panel_height.clamp(panel_position::MIN_HEIGHT, 8192.);
@@ -1170,6 +1176,7 @@ impl Workbench {
                 return;
             }
         };
+        self.start_secondary(previous.is_some());
         if let Some(previous) = previous {
             let zen = previous.zen && self.settings.get("zenMode.restore", "") != false;
             self.restore_session(previous, w, cx);
@@ -2091,6 +2098,7 @@ mod tests {
             zen: false,
             zoom: None,
             secondary_width: 390.,
+            secondary_maximized: false,
             terminal_list: Some([200., 46.]),
             view_locations: Default::default(),
             view_states: Default::default(),

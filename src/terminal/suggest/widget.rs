@@ -487,7 +487,7 @@ impl Terminal {
                     .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
                     .on_link_click(|url, _, _, cx| {
                         if let Some(url) = https_link(url) {
-                            cx.open_url(&url);
+                            crate::external::open(&url, cx);
                         }
                     }),
             )

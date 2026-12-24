@@ -87,6 +87,23 @@ test('extensions read the settings of tabs and groups', async t => {
   await h.stop();
 });
 
+test('extensions read the settings of the parts of the window', async t => {
+  const h = await run(t, project(t), async () => {
+    const names = ['sash.size', 'sash.hoverDelay', 'secondarySideBar.defaultVisibility',
+      'secondarySideBar.forceMaximized', 'externalBrowser', 'hover.delay'];
+    const settings = v.workspace.getConfiguration('workbench');
+    const commands = (await v.commands.getCommands(true)).filter(id => /MaximizedAux|maximizeAux|restoreAux|LockedScrolling/.test(id));
+    await v.window.showInformationMessage(JSON.stringify({ values: names.map(name => settings.get(name)), commands: commands.sort() }));
+  });
+  assert.deepEqual(await h.message(), {
+    values: [4, 300, 'visibleInWorkspace', false, '', process.platform === 'darwin' ? 1500 : 500],
+    commands: ['workbench.action.holdLockedScrolling', 'workbench.action.maximizeAuxiliaryBar',
+      'workbench.action.restoreAuxiliaryBar', 'workbench.action.toggleLockedScrolling',
+      'workbench.action.toggleMaximizedAuxiliaryBar'],
+  });
+  await h.stop();
+});
+
 test('extensions read Zen Mode settings and await its layout and tab commands', async t => {
   const h = await run(t, project(t), async () => {
     const settings = () => v.workspace.getConfiguration('zenMode');

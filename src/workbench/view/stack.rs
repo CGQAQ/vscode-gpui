@@ -225,6 +225,7 @@ impl Workbench {
                         )
                     })
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
                     .on_click(cx.listener(move |app, event, w, cx| {
                         app.pane_click(&click, event, w, cx);
                     }))
@@ -274,6 +275,7 @@ impl Workbench {
             .child(icon(arrow, 16., colors.text))
             .child(self.view_art(view, cx).draw(16., colors.text, true))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .on_click(cx.listener(move |app, event, w, cx| {
                 app.pane_click(&click, event, w, cx);
             }))
@@ -296,19 +298,15 @@ impl Workbench {
         across: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let colors = theme::palette(cx);
         let views = [above, below].map(str::to_owned);
-        div()
-            .id(SharedString::from(format!("pane-edge-{below}")))
+        let middle = px(-self.sash_size() / 2.);
+        self.sash(SharedString::from(format!("pane-edge-{below}")), across, cx)
             .absolute()
-            .top(px(if across { 0. } else { -2. }))
-            .left(px(if across { -2. } else { 0. }))
             .map(|s| match across {
                 // Pages cover what they are next to.
-                true => (s.bottom_0().w(px(5.)).cursor_col_resize()).children(webview_cutout(cx)),
-                false => s.right_0().h(px(5.)).cursor_row_resize(),
+                true => (s.top_0().bottom_0().left(middle)).children(webview_cutout(cx)),
+                false => s.left_0().right_0().top(middle),
             })
-            .hover(|s| s.bg(rgb(colors.accent)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, _, cx| {

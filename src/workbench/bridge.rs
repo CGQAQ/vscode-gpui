@@ -445,9 +445,11 @@ impl Workbench {
         }
         self.views.clear();
         self.insets = Default::default();
-        let width = self.secondary.width;
-        self.secondary = Default::default();
-        self.secondary.width = width;
+        let bar = std::mem::take(&mut self.secondary);
+        self.secondary.width = bar.width;
+        self.secondary.first = (bar.first).or(bar.before.map(|_| maximized::First::MAXIMIZED));
+        self.sidebar_visible |= bar.before.is_some_and(|before| before.sidebar);
+        self.bottom_visible |= bar.before.is_some_and(|before| before.bottom);
         self.restore_views(saved_views);
         self.trees.clear();
         self.status.clear();
@@ -747,7 +749,7 @@ impl Workbench {
                 cx.spawn_in(window, async move |_, cx| {
                     let allowed = matches!(prompt.await, Ok(1));
                     if allowed {
-                        let _ = cx.update(|_, cx| cx.open_url(&url));
+                        let _ = cx.update(|_, cx| external::open(&url, cx));
                     }
                     let _ = sender.send(
                         json!({"type":"result","requestId":request_id,"ok":allowed,"value":allowed}),

@@ -406,20 +406,16 @@ impl Workbench {
             let half = (start + pair[1].width) / 2.;
             offset += start;
             body = body.child(
-                div()
-                    .id(("terminal-split", i))
+                self.sash(("terminal-split", i), true, cx)
                     .absolute()
                     .top_0()
                     .bottom_0()
                     .left(relative(offset))
-                    .ml(px(-2.))
-                    .w(px(5.))
+                    .ml(px(-self.sash_size() / 2.))
                     .occlude()
-                    .cursor_col_resize()
                     .flex()
                     .justify_center()
                     .child(div().w(px(1.)).h_full().bg(rgb(colors.border)))
-                    .hover(|s| s.bg(rgb(colors.accent)))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, _, cx| {

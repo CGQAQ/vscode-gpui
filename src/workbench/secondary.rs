@@ -3,6 +3,8 @@ use super::*;
 use std::collections::HashMap;
 use view_locations::Side;
 
+pub(super) mod maximized;
+
 pub(super) struct Secondary {
     pub visible: bool,
     pub width: f32,
@@ -11,6 +13,12 @@ pub(super) struct Secondary {
     pub icons: HashMap<char, Vec<u8>>,
     /// The view of its shown container that was used last.
     pub selected: Option<String>,
+    /// While it is maximized: what was open around it.
+    pub before: Option<maximized::Before>,
+    /// How to open it in a new window, as soon as it has a view.
+    pub first: Option<maximized::First>,
+    /// Whether it is maximized because there are no editors.
+    pub forced: bool,
 }
 
 impl Default for Secondary {
@@ -22,6 +30,9 @@ impl Default for Secondary {
             views: Vec::new(),
             icons: HashMap::new(),
             selected: None,
+            before: None,
+            first: None,
+            forced: false,
         }
     }
 }

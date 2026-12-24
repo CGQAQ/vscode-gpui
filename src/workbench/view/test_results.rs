@@ -142,15 +142,12 @@ impl Workbench {
             .h_full()
             .overflow_hidden()
             .child(self.results_tree(spot, cx));
-        let edge = div()
-            .id(("results-edge", spot as usize))
-            .w(px(4.))
+        let edge = self
+            .sash(("results-edge", spot as usize), true, cx)
             .h_full()
             .flex_shrink_0()
-            .cursor_col_resize()
             .border_l_1()
             .border_color(rgb(colors.border))
-            .hover(|s| s.bg(rgb(colors.accent)))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|app, _, _, cx| {
@@ -355,6 +352,7 @@ impl Workbench {
             }))
             .when_some(tip, |s, tip| {
                 s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
             })
             .when(known, |s| {
                 s.child(
@@ -522,6 +520,7 @@ impl Workbench {
                 .group("result-row")
                 .pl(px(6. + 12. * row.depth as f32))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .child(
                     div()
                         .w(px(14.))

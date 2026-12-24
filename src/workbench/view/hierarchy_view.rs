@@ -150,6 +150,7 @@ impl Workbench {
                     .gap(px(6.))
                     .cursor_pointer()
                     .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
                     .on_click(cx.listener(move |app, _, w, cx| {
                         app.hierarchy_row_action(index, false, w, cx)
                     }))

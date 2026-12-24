@@ -194,6 +194,7 @@ impl Workbench {
         line.when(live.model.is_disabled(row), |s| s.opacity(0.5))
             .when(!tooltip.is_empty(), |s| {
                 s.tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
             })
             .on_mouse_down(
                 MouseButton::Right,

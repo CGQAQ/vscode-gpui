@@ -114,7 +114,7 @@ impl Workbench {
                         .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
                         .on_link_click(|url, _, _, cx| {
                             if let Some(url) = https_link(url) {
-                                cx.open_url(&url);
+                                external::open(&url, cx);
                             }
                         }),
                 )
@@ -159,6 +159,7 @@ impl Workbench {
             .justify_center()
             .cursor_pointer()
             .tooltip(|w, cx| Tooltip::new("Close").build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(icon(icons::CLOSE, 14., look.text))
             .on_mouse_down(
                 MouseButton::Left,

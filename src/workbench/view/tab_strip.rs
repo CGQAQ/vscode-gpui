@@ -370,6 +370,7 @@ impl Workbench {
             })
             .when_some(tooltip, |s, label| {
                 s.tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
             })
             .map(|s| {
                 if compact {
@@ -508,6 +509,7 @@ impl Workbench {
                 })
                 .when(pinned, |s| {
                     s.tooltip(|w, cx| Tooltip::new("Unpin Editor").build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                 })
                 .hover(|s| s.hovered(colors))
                 .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {

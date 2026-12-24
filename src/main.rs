@@ -1,6 +1,7 @@
 mod cli;
 mod document;
 mod elevated;
+mod external;
 mod host;
 mod installed;
 mod jsonc;

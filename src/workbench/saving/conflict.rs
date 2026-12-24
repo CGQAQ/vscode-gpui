@@ -247,7 +247,7 @@ impl Workbench {
     ) {
         match fix {
             Fix::Configure => return self.show_settings(Some(SETTING), w, cx),
-            Fix::LearnMore => return cx.open_url(HELP_PAGE),
+            Fix::LearnMore => return crate::external::open(HELP_PAGE, cx),
             Fix::HideHelp => {
                 self.drop_owned(Owner::Save(editor), cx);
                 return self.hide_for_good(HELP_ID, cx);

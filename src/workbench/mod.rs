@@ -145,6 +145,7 @@ mod review;
 mod routing;
 mod saving;
 mod scm_gutter;
+mod scroll_lock;
 mod scrolling;
 mod search;
 mod search_editor;
@@ -200,6 +201,7 @@ mod word_wrap;
 use crate::{
     Launch,
     document::{self, Document, Pos, name},
+    external,
     host::{self, Host},
     terminal::Terminal,
     theme::{self, Marks as _},
@@ -216,6 +218,7 @@ use quick_access::fuzzy;
 use reload::REVERT_CLOSE;
 use search::commands as find_view;
 pub(crate) use search::commands::keys as search_keys;
+use secondary::maximized;
 use serde_json::{Value, json};
 pub(crate) use source_control::changes::in_message;
 use source_control::{changes, graph, repositories};
@@ -2050,6 +2053,23 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-b",
     ),
     ("secondary", "View: Toggle Secondary Side Bar", "cmd-alt-b"),
+    (maximized::MAXIMIZE, "View: Maximize Secondary Side Bar", ""),
+    (maximized::RESTORE, "View: Restore Secondary Side Bar", ""),
+    (
+        maximized::TOGGLE,
+        "View: Toggle Maximized Secondary Side Bar",
+        "",
+    ),
+    (
+        scroll_lock::TOGGLE,
+        "View: Toggle Locked Scrolling Across Editors",
+        "",
+    ),
+    (
+        scroll_lock::HOLD,
+        "View: Hold Locked Scrolling Across Editors",
+        "",
+    ),
     (detached::MOVE, "View: Move Editor into New Window", ""),
     (
         detached::COPY,
@@ -5758,6 +5778,8 @@ pub struct Workbench {
     modal: modal::Modal,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
+    scroll_lock: scroll_lock::ScrollLock,
+    sashes: view::sash::Sashes,
     signals: signals::Signals,
     accessible: accessible_view::State,
     finders: finder::Finders,
@@ -6013,6 +6035,8 @@ impl Workbench {
             drop_target: None,
             tab_outside: None,
             group_titles: None,
+            scroll_lock: Default::default(),
+            sashes: Default::default(),
             wrap: false,
             editor_zoom: 0,
             closed_editors: Default::default(),
@@ -6535,6 +6559,10 @@ impl Workbench {
             }
             saving::commands::RAW => self.save_raw(window, cx),
             "reopenClosed" => self.reopen_closed(window, cx),
+            // The editor behind the bar must not close unseen.
+            "close" if self.secondary_maximized() => {
+                self.maximize_command(maximized::RESTORE, window, cx);
+            }
             "close" => {
                 if self.groups.split() && self.groups.selected(self.groups.focused()).is_none() {
                     self.close_empty_group(self.groups.focused(), window, cx);
@@ -6563,6 +6591,10 @@ impl Workbench {
             id if arrangement::handles(id) => self.layout_command(id, window, cx),
             id if arrangement::named::handles(id) => self.named_layout_command(id, window, cx),
             id if notices::handles(id) => self.notice_command(id, window, cx),
+            maximized::MAXIMIZE | maximized::RESTORE | maximized::TOGGLE => {
+                self.maximize_command(cmd.0, window, cx);
+            }
+            scroll_lock::TOGGLE | scroll_lock::HOLD => self.lock_scrolling(cmd.0, window, cx),
             id if shell_command::handles(id) => self.shell_command(id, window, cx),
             id if file_commands::handles(id) => self.file_command(id, None, window, cx),
             id if outline::handles(id) => self.outline_command(id, window, cx),

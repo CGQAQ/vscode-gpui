@@ -116,6 +116,7 @@ impl Workbench {
         self.status_label(label, &entry.parts, &item.glyphs, style.foreground)
             .when_some(entry.tooltip.clone(), |s, text| {
                 s.tooltip(move |w, cx| Tooltip::new(text.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
             })
             .when(entry.command.is_some(), |s| {
                 s.hover(move |s| {
@@ -173,7 +174,8 @@ impl Workbench {
                     .add("zoom-status", item, command(frame::ZOOM_RESET), cx)
                     .tooltip(move |w, cx| {
                         Tooltip::new(format!("Zoom: {label}. Click to reset.")).build(w, cx)
-                    }),
+                    })
+                    .tooltip_show_delay(tip_delay::delay()),
             );
         }
         if !self.trust.trusted {
@@ -185,7 +187,8 @@ impl Workbench {
             status = status.child(
                 items
                     .add("trust-status", item, press, cx)
-                    .tooltip(|w, cx| Tooltip::new("Manage Workspace Trust").build(w, cx)),
+                    .tooltip(|w, cx| Tooltip::new("Manage Workspace Trust").build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay()),
             );
         }
         if !self.git.branch.is_empty() && self.scm.active.is_none() {
@@ -204,7 +207,8 @@ impl Workbench {
             status = status.child(
                 items
                     .add("branch", item, press, cx)
-                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx)),
+                    .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay()),
             );
             if let Some(sync) = self.sync_item() {
                 let item = row()
@@ -221,6 +225,7 @@ impl Workbench {
                 let item = items.add("git-sync", item, press, cx);
                 status = status.child(item.when(!tip.is_empty(), |s| {
                     s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                 }));
             }
         }
@@ -240,7 +245,8 @@ impl Workbench {
                     .add("debug-status", item, command("debug.selectAndStart"), cx)
                     .tooltip(|w, cx| {
                         Tooltip::new("Select and Start Debug Configuration").build(w, cx)
-                    }),
+                    })
+                    .tooltip_show_delay(tip_delay::delay()),
             );
         }
         for progress in self.progress.values().rev() {
@@ -266,7 +272,8 @@ impl Workbench {
                         .min_w_0()
                         .truncate()
                         .child(label.clone())
-                        .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx)),
+                        .tooltip(move |w, cx| Tooltip::new(label.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay()),
                 )
                 // Also beside a text that is too long.
                 .children(percent.map(|percent| div().flex_shrink_0().child(percent)))
@@ -307,6 +314,7 @@ impl Workbench {
         let press = run(|app, w, cx| app.notice_command(notices::TOGGLE, w, cx));
         let item = items.add_at(order, "notifications", item, press, cx);
         item.tooltip(move |w, cx| Tooltip::new(bell.tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
     }
 
     /// The zoom, the dimensions and the file size of the active picture.
@@ -322,7 +330,8 @@ impl Workbench {
         let mut shown = vec![];
         if size.is_some() {
             let zoom = (items.add_at(102., "image-zoom", div().child(scale), press, cx))
-                .tooltip(|w, cx| Tooltip::new("Select Zoom Level").build(w, cx));
+                .tooltip(|w, cx| Tooltip::new("Select Zoom Level").build(w, cx))
+                .tooltip_show_delay(tip_delay::delay());
             shown.push((102., zoom.into_any_element()));
         }
         let texts = [
@@ -356,9 +365,20 @@ impl Workbench {
         let mut push = |order, id, item, tip, command, cx: &mut Context<Self>| {
             let press = run(move |app, w, cx| app.command(&Cmd(command), w, cx));
             let item = (items.add_at(order, id, item, press, cx))
-                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx));
+                .tooltip(move |w, cx| Tooltip::new(tip).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay());
             right.push((order, item.into_any_element()));
         };
+        if self.scroll_lock.on() {
+            push(
+                102.,
+                "scroll-lock",
+                div().child("Scrolling Locked"),
+                "Lock Scrolling Enabled",
+                scroll_lock::TOGGLE,
+                cx,
+            );
+        }
         if self.tab_focus.on {
             push(
                 100.7,
@@ -540,6 +560,7 @@ impl Workbench {
             let bar_item = items
                 .add_at(200., "git-blame", bar_item, press, cx)
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .when(committed, |s| s.hover(|s| s.bg(gpui::rgba(0x80808030))));
             right.push((200., bar_item.into_any_element()));
         }
@@ -562,7 +583,8 @@ impl Workbench {
             let label = items
                 .add_at(f64::MIN, "quiet-output", label, press, cx)
                 .hover(move |s| s.bg(rgb(style.hover)))
-                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx));
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay());
             right.push((f64::MIN, label.into_any_element()));
         }
         self.language_status_items(&mut right, items, cx);

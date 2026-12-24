@@ -91,6 +91,7 @@ impl Workbench {
             .occlude()
             .cursor_pointer()
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(icon(&svg, WIDTH, color))
             .on_mouse_down(
                 MouseButton::Left,

@@ -338,6 +338,7 @@ impl Workbench {
         if self.panel_maximized() {
             self.panel_placement.maximized = false;
         }
+        self.uncover_parts();
     }
 
     /// Give the keyboard to the panel in place of the editors behind it.
@@ -406,6 +407,7 @@ impl Workbench {
         if self.panel_position().vertical() {
             self.position_panel(panel_position::BOTTOM, cx);
         }
+        self.uncover_parts();
         if alignment != Alignment::Center {
             self.panel_placement.maximized = false;
         }

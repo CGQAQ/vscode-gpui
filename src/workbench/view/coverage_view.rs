@@ -105,6 +105,7 @@ impl Workbench {
                 .text_size(px(11.))
                 .text_color(rgb(theme::palette(cx).sidebar_text))
                 .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .child(percent(value, 0))
                 .child(fill_bar(value, self.grade_color(value, cx))),
         )
@@ -245,6 +246,7 @@ impl Workbench {
                         .text_color(rgb(colors.link))
                         .cursor_pointer()
                         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .child(title)
                         .on_click(
                             cx.listener(|app, _, w, cx| app.command(&Cmd(coverage::FILTER), w, cx)),
@@ -367,7 +369,8 @@ impl Workbench {
                     .child(percent(self.shown_coverage(sums), 2))
                     .child(self.kinds_of_coverage(sums, cx))
             }))
-            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx));
+            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay());
         Some(row.on_click(cx.listener(move |app, _, w, cx| {
             if let Some(focus) = app.coverage.focus.clone() {
                 w.focus(&focus, cx);
@@ -477,6 +480,7 @@ impl Workbench {
                     div()
                         .id("coverage-of-file")
                         .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .child(self.kinds_of_coverage(&sums, cx)),
                 )
                 .child(step(

@@ -491,6 +491,12 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.panel.showLabels'] = true;
   defaults['workbench.secondarySideBar.showLabels'] = true;
   defaults['workbench.namedLayouts.enabled'] = false;
+  defaults['workbench.secondarySideBar.defaultVisibility'] = 'visibleInWorkspace';
+  defaults['workbench.secondarySideBar.forceMaximized'] = false;
+  defaults['workbench.sash.size'] = 4;
+  defaults['workbench.sash.hoverDelay'] = 300;
+  defaults['workbench.hover.delay'] = mac ? 1500 : 500;
+  defaults['workbench.externalBrowser'] = '';
   defaults['workbench.notifications.position'] = 'bottom-right';
   defaults['workbench.notifications.showInTitleBar'] = true;
   defaults['workbench.startupEditor'] = 'welcomePage';

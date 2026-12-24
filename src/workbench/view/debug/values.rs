@@ -97,6 +97,7 @@ impl Workbench {
             .group("debug-value")
             .relative()
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .pl(px(11. + 12. * (trail.len() - 1) as f32))
             .pr(px(5.))
             .gap(px(4.))

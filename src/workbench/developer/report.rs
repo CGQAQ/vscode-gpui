@@ -712,7 +712,7 @@ impl Workbench {
             }
             return;
         }
-        cx.open_url(&address);
+        external::open(&address, cx);
     }
 }
 

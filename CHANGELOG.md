@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.481.0
+
+The **secondary side bar can take the whole window**: use the new button at its top, or **View: Maximize Secondary Side Bar**. Ctrl+W, a file that opens, the panel and the primary side bar bring the editors back. `workbench.secondarySideBar.defaultVisibility` says how it starts in a new folder, and `forceMaximized` keeps it large while no editor is open.
+
+**Scroll editors together** with **View: Toggle Locked Scrolling Across Editors**. All visible editors move by the same distance.
+
+**Edges between parts** light up when you point at them. `workbench.sash.size` makes them easier to grab, and `workbench.sash.hoverDelay` changes how long this takes.
+
+`workbench.hover.delay` says how long the name of a button takes to show. `workbench.externalBrowser` chooses the browser for web pages.
+
 ## 0.480.0
 
 **Open Changes**, **Open Staged Changes** and **Open Untracked Changes** show all files of a Git group in one tab. They are the first button of the group, in its menu and in the Command Palette. A click with the middle mouse button on a file opens its group at that file.

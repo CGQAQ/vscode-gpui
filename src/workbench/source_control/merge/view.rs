@@ -52,6 +52,7 @@ fn tool(
         .rounded(px(3.))
         .hover(move |s| s.hovered(colors))
         .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+        .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
         .child(
             svg()
                 .data(&icons::codicon(glyph).unwrap_or_default())
@@ -214,6 +215,7 @@ impl MergeEditor {
             .text_color(rgb(colors.dim))
             .when(!hint.is_empty(), |s| {
                 s.tooltip(move |w, cx| Tooltip::new(hint).build(w, cx))
+                    .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
             })
             .when(open > 0, |s| {
                 s.cursor_pointer()

@@ -127,6 +127,7 @@ fn control(
         .text_color(rgb(colors.link))
         .child(content)
         .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+        .tooltip_show_delay(tip_delay::delay())
         .on_click(cx.listener(move |this, _, w, cx| this.command(&Cmd(id), w, cx)))
 }
 
@@ -157,6 +158,7 @@ impl Workbench {
             .gap(px(5.))
             .flex_shrink_0()
             .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .when(selected, |s| s.chosen(colors))
             .when(thread.paused, |s| {
                 let session = session.clone();
@@ -501,6 +503,7 @@ impl Workbench {
                         .tooltip(|w, cx| {
                             Tooltip::new("Drag to move · Double-click to reset").build(w, cx)
                         })
+                        .tooltip_show_delay(tip_delay::delay())
                         .on_mouse_down(
                             MouseButton::Left,
                             cx.listener(move |this, e: &gpui::MouseDownEvent, _, cx| {
@@ -669,6 +672,7 @@ impl Workbench {
                             })
                             .hover(|s| s.underline())
                             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                            .tooltip_show_delay(tip_delay::delay())
                             .on_click(cx.listener(move |app, _, _, cx| {
                                 cx.stop_propagation();
                                 app.focus_debug_session(&target);
@@ -862,6 +866,7 @@ impl Workbench {
             .cursor_pointer()
             .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(
                 div()
                     .w(px(18.))
@@ -936,6 +941,7 @@ impl Workbench {
             .cursor_pointer()
             .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
                 if event.click_count() > 1 {
                     app.edit_function(&edit, w, cx);
@@ -1022,6 +1028,7 @@ impl Workbench {
             .gap(px(4.))
             .hover(|s| s.hovered(colors))
             .tooltip(move |w, cx| Tooltip::new(help.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .child(
                 tool_button(
                     ("enable-data", index),

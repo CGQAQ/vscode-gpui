@@ -59,6 +59,7 @@ impl Workbench {
             (None, Some(stack)) => self.stack_actions(stack, Side::Secondary, cx),
             (None, None) => row(),
         };
+        let full = self.secondary_maximized();
         let header = row()
             .id("secondary-view-header")
             .h(px(35.))
@@ -77,8 +78,14 @@ impl Workbench {
             } else {
                 tabs
             })
-            .child(
-                actions.child(
+            .child({
+                let (role, glyph, title) = match full {
+                    true => ("screen-normal", '', "Restore Secondary Side Bar"),
+                    false => ("screen-full", '', "Maximize Secondary Side Bar"),
+                };
+                let glyph = self.product_icons.get(role, icons::drawn(glyph));
+                let maximize = tool(maximized::TOGGLE, glyph, title, cx);
+                actions.child(maximize).child(
                     tool_button("close-secondary", "Hide Secondary Side Bar", cx)
                         .child(icon(
                             self.product_icons.get("close", icons::CLOSE),
@@ -86,8 +93,8 @@ impl Workbench {
                             colors.text,
                         ))
                         .on_click(cx.listener(|app, _, w, cx| app.set_secondary(false, w, cx))),
-                ),
-            );
+                )
+            });
         let mut body = div().flex_1().min_h_0().min_w_0().overflow_hidden();
         if let Some(side) = native {
             body = body.flex().flex_col().child(self.side_body(side, cx).1);
@@ -110,20 +117,13 @@ impl Workbench {
             .child(header)
             .child(body)
             .children(below);
-        let edge = div()
-            .id("secondary-edge")
-            .w(px(4.))
-            .flex_shrink_0()
-            .map(|s| {
-                if at_left {
-                    s.border_r_1()
-                } else {
-                    s.border_l_1()
-                }
-            })
-            .border_color(rgb(colors.border))
-            .cursor_col_resize()
-            .hover(|s| s.bg(rgb(colors.accent)))
+        let edge = self
+            .sash("secondary-edge", true, cx)
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .map(|s| if at_left { s.right_0() } else { s.left_0() })
+            .children(webview_cutout(cx))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|app, _, _, _| app.resizing = Some(Resize::Secondary)),
@@ -134,15 +134,18 @@ impl Workbench {
             .capture_any_mouse_down(cx.listener(|app, _, _, _| {
                 app.note_view_focus(Side::Secondary);
             }))
-            .w(px(bar.width))
-            .flex_shrink_0()
+            .map(|s| match (full, at_left) {
+                (true, _) => s.flex_1().min_w_0(),
+                (false, true) => s.w(px(bar.width)).flex_shrink_0().border_r_1(),
+                (false, false) => s.w(px(bar.width)).flex_shrink_0().border_l_1(),
+            })
+            .border_color(rgb(colors.border))
+            .relative()
             .min_h_0()
             .bg(rgb(colors.sidebar))
             .text_color(rgb(colors.sidebar_text))
-            .map(|s| match at_left {
-                true => s.child(content).child(edge),
-                false => s.child(edge).child(content),
-            })
+            .child(content)
+            .when(!full, |s| s.child(edge))
     }
 
     fn secondary_name(
@@ -214,6 +217,7 @@ impl Workbench {
                 )
             })
             .tooltip(move |w, cx| Tooltip::new(tooltip.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .on_click(cx.listener(move |app, _, w, cx| app.show_stack(&open, w, cx)))
     }
 

@@ -135,7 +135,7 @@ impl Workbench {
                     s.cursor_pointer()
                         .text_color(rgb(look.link))
                         .hover(|s| s.underline())
-                        .on_click(move |_, _, cx| cx.open_url(&link))
+                        .on_click(move |_, _, cx| external::open(&link, cx))
                 })
                 .child(note)
         });
@@ -319,6 +319,7 @@ impl Workbench {
                                     .size(px(16.))
                                     .when(!on, |s| s.opacity(0.4))
                                     .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+                                    .tooltip_show_delay(tip_delay::delay())
                                     .children(
                                         icons::codicon(glyph).map(|svg| icon(&svg, 16., look.text)),
                                     )

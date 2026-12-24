@@ -276,6 +276,7 @@ impl Workbench {
             .add(id, item, press, cx)
             .hover(|s| s.text_color(rgb(colors.activity_text)))
             .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+            .tooltip_show_delay(tip_delay::delay())
             .when_some(views, |s, id| tree_drag::rail(s, id, cx));
         match place {
             Some(id) => self.bar_item(item, id, Side::Primary, cx),
@@ -365,6 +366,7 @@ impl Workbench {
                 .cursor_pointer()
                 .flex_shrink_0()
                 .tooltip(move |w, cx| Tooltip::new(title.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .on_click(cx.listener(move |app, _, w, cx| app.show_container(&view, w, cx)));
             icons.push(match place {
                 Some(id) => {
@@ -545,6 +547,7 @@ impl Workbench {
             (items.add(id, item, press, cx))
                 .hover(|s| s.text_color(rgb(colors.activity_text)))
                 .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
                 .on_mouse_down(
                     MouseButton::Right,
                     cx.listener(move |app, _, w, cx| {

@@ -810,6 +810,7 @@ impl Workbench {
                     .when(opens, |s| {
                         s.hover(|s| s.underline())
                             .tooltip(|w, cx| Tooltip::new("Open File").build(w, cx))
+                            .tooltip_show_delay(crate::workbench::view::tip_delay::delay())
                             .on_click(cx.listener(move |app, _, w, cx| {
                                 cx.stop_propagation();
                                 app.open_listed_file(page_id, id, w, cx);

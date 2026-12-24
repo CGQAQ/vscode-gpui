@@ -384,7 +384,8 @@ impl Pane {
                 )))
                 .flex_shrink_0()
                 .child(action.text)
-                .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx));
+                .tooltip(move |w, cx| Tooltip::new(hint.clone()).build(w, cx))
+                .tooltip_show_delay(crate::workbench::view::tip_delay::delay());
             let Some(act) = action.act else {
                 row = row.child(item);
                 continue;

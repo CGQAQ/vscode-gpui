@@ -9,9 +9,6 @@ use gpui_kit::component::input::{EditorMode, InputModeKind};
 use peek::{Drag, Peek, Row};
 
 const ROW: f32 = 23.;
-/// How close to an edge the mouse holds it.
-const GRIP: f32 = 4.;
-
 /// The heights of the parts of a view, from the height of a line.
 struct Heights {
     /// It points at the name above.
@@ -221,14 +218,11 @@ impl Workbench {
                     )
                     .when(!peek.places.list.is_empty(), |s| {
                         s.child(
-                            div()
-                                .id("peek-split")
+                            self.sash("peek-split", true, cx)
                                 .absolute()
                                 .top(px(heights.title + 1.))
                                 .bottom_0()
-                                .left(px(split - GRIP / 2.))
-                                .w(px(GRIP))
-                                .cursor_col_resize()
+                                .left(px(split - self.sash_size() / 2.))
                                 .on_mouse_down(
                                     MouseButton::Left,
                                     cx.listener(move |app, _, _, cx| {
@@ -242,14 +236,11 @@ impl Workbench {
                         )
                     })
                     .child(
-                        div()
-                            .id("peek-edge")
+                        self.sash("peek-edge", false, cx)
                             .absolute()
                             .bottom_0()
                             .left_0()
                             .w_full()
-                            .h(px(GRIP))
-                            .cursor_row_resize()
                             .on_mouse_down(
                                 MouseButton::Left,
                                 cx.listener(move |app, event: &gpui::MouseDownEvent, _, cx| {
@@ -475,6 +466,7 @@ impl Workbench {
                     )
                     .child(count_badge(file.len() as u64, colors))
                     .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
             }
             Row::Place(ix) => {
                 let indent = if peek.places.files().len() > 1 {

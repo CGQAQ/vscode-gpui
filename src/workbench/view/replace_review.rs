@@ -198,7 +198,8 @@ impl Workbench {
                                         )
                                         .tooltip(move |w, cx| {
                                             Tooltip::new(relative.clone()).build(w, cx)
-                                        });
+                                        })
+                                        .tooltip_show_delay(tip_delay::delay());
                                 } else {
                                     line = line
                                         .child(div().text_color(rgb(colors.dim)).child(format!(

@@ -1382,6 +1382,24 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: "workbench.secondarySideBar.defaultVisibility",
+        title: "Workbench · Secondary Side Bar: Default Visibility",
+        help: "Whether the secondary side bar is open in windows that you use for the first time, if an extension has a view for it. The bar can also take the room of the editors.",
+        values: &[
+            "visibleInWorkspace",
+            "visible",
+            "maximizedInWorkspace",
+            "maximized",
+            "hidden",
+        ],
+    },
+    Setting {
+        key: "workbench.secondarySideBar.forceMaximized",
+        title: "Workbench · Secondary Side Bar: Force Maximized",
+        help: "Give the secondary side bar the room of the editors when a window starts and when no editor is open.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "workbench.notifications.position",
         title: "Workbench · Notifications: Position",
         help: "The corner of the window that messages appear in.",
@@ -3427,6 +3445,8 @@ pub(in crate::workbench) fn native() -> impl Iterator<Item = Preference> {
         .chain(terminals::profiles::preferences())
         .chain(terminals::preferences::preferences())
         .chain(fonts::preferences())
+        .chain(sash::preferences())
+        .chain(tip_delay::preferences())
         .chain(scrolling::preferences())
         .chain(developer::screencast::preferences())
         .chain(lines::preferences())

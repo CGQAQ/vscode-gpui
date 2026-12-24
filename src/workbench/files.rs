@@ -37,6 +37,9 @@ impl Workbench {
         if self.panel_maximized() && !self.groups.above_focused() {
             return self.focus_maximized(window, cx);
         }
+        if self.secondary_maximized() {
+            return window.focus(&self.parts.secondary, cx);
+        }
         if self.detached_tab(self.active) {
             window.focus(&self.focus, cx);
             return;

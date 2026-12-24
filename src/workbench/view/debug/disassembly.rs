@@ -222,6 +222,7 @@ impl Workbench {
                     .flex_shrink_0()
                     .cursor_pointer()
                     .tooltip(move |w, cx| Tooltip::new(title).build(w, cx))
+                    .tooltip_show_delay(tip_delay::delay())
                     .when_some(mark, |s, (sign, color)| s.child(glyph(sign, color)))
                     .when(mark.is_none() && arrow.is_none(), |s| {
                         s.child(

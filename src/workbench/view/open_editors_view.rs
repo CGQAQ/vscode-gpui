@@ -28,6 +28,7 @@ impl Workbench {
                         .cursor_pointer()
                         .badged(colors)
                         .tooltip(|w, cx| Tooltip::new("Open Unsaved Editor").build(w, cx))
+                        .tooltip_show_delay(tip_delay::delay())
                         .on_click(cx.listener(|app, _, w, cx| app.show_unsaved_editor(w, cx))),
                 )
             })
@@ -228,6 +229,7 @@ impl Workbench {
                     })
                     .when_some(tip, |s, tip| {
                         s.tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                            .tooltip_show_delay(tip_delay::delay())
                     })
                     .on_mouse_up(
                         MouseButton::Middle,
@@ -305,6 +307,7 @@ impl Workbench {
                 };
                 Tooltip::new(text).build(w, cx)
             })
+            .tooltip_show_delay(tip_delay::delay())
             .on_click(cx.listener(move |app, _, w, cx| {
                 cx.stop_propagation();
                 if pinned {
