@@ -156,6 +156,60 @@ test('extensions commit, branch, stash, compare and undo with the usual errors',
   await w.h.stop();
 });
 
+test('extensions read files of a commit and of the index', async t => {
+  const w = await gitWindow(t);
+  await w.commit();
+  const first = w.git('rev-parse', 'HEAD');
+  w.write('test.js', 'staged');
+  const module = join(w.dir, 'module');
+  mkdirSync(module);
+  w.gitIn(module, 'init', '-q');
+  w.gitIn(module, 'commit', '-q', '--allow-empty', '-m', 'inside');
+  w.git('submodule', 'add', '-q', module.replaceAll('\\', '/'), 'lib');
+  w.git('commit', '-q', '-m', 'module');
+  await w.run(({ api, uri, args }) => api.openRepository(uri(args)), w.root);
+  const read = (name, ...refs) => w.run(async ({ api, uri, vscode, args: [path, refs] }) => {
+    const texts = [];
+    for (const ref of refs) {
+      const address = api.toGitUri(uri(path), ref);
+      texts.push(await vscode.workspace.fs.readFile(address).then(bytes => new TextDecoder().decode(bytes), error => error.code));
+    }
+    return texts;
+  }, [join(w.root, name), refs]);
+  const empty = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+  // Without a change in the index, "~" is the last commit.
+  assert.deepEqual(await read('test.js', 'HEAD', first, '', '~', empty, 'nothing'), ['source', 'source', 'source', 'source', '', 'FileNotFound']);
+  assert.deepEqual(await read('lib', 'HEAD', first), [`Subproject commit ${w.gitIn(module, 'rev-parse', 'HEAD')}\n`, 'FileNotFound']);
+
+  const shown = await w.run(async ({ api, kept, uri, vscode, args }) => {
+    const address = api.toGitUri(uri(args), '~');
+    const { type, size } = await vscode.workspace.fs.stat(address);
+    const doc = kept.doc = await vscode.workspace.openTextDocument(address);
+    const written = await vscode.workspace.fs.writeFile(address, new Uint8Array()).catch(error => error.code);
+    return [type, size, doc.getText(), doc.languageId, written];
+  }, join(w.root, 'test.js'));
+  assert.deepEqual(shown, [1, 6, 'source', 'javascript', 'NoPermissions']);
+  const staged = await w.run(async ({ api, kept, vscode, args }) => {
+    const changed = new Promise(resolve => vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
+      if (document === kept.doc && contentChanges.length) resolve();
+    }));
+    await api.repositories[0].add([args]);
+    await changed;
+    return kept.doc.getText();
+  }, join(w.root, 'test.js'));
+  assert.equal(staged, 'staged');
+  assert.deepEqual(await read('test.js', 'HEAD', '', '~'), ['source', 'staged', 'staged']);
+  const opened = w.run(async ({ api, uri, vscode, args }) => {
+    await vscode.commands.executeCommand('vscode.diff', api.toGitUri(uri(args), 'HEAD'), uri(args), 'Changes');
+    return 'open';
+  }, join(w.root, 'test.js'));
+  const diff = await w.h.next('diff');
+  assert.deepEqual([diff.before, diff.after, diff.title], ['source', 'staged', 'Changes']);
+  w.h.result(diff, true);
+  assert.equal(await opened, 'open');
+  await w.h.stop();
+});
+
 test('fetch, pull and push reach a remote, and worktrees get a free folder', async t => {
   const w = await gitWindow(t);
   await w.commit();

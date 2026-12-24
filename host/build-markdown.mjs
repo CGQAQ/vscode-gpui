@@ -12,7 +12,7 @@ const name = '/extensions/markdown-language-features';
 const output = 'dist/markdown';
 const own = file => resolve('markdown', file);
 
-const alias = {
+export const alias = {
   vs: resolve(source, 'src/vs'),
   'highlight.js': own('highlight.mjs'),
   'lodash.throttle': own('throttle.cjs'),
@@ -26,6 +26,9 @@ const alias = {
 const editor = 'vscode.markdown.editor';
 const editorSettings = /^markdown\.(?:editor\.(?:highlightActiveBlock|zoom|initialMode|renderWhitespace|quickSuggestions)|experimental\.)/;
 const editorCommand = id => id.startsWith('markdown.editor.') && !/\.insert(?:Link|Image)FromWorkspace$/.test(id);
+
+/** Only the Markdown editor shows other editors for code blocks. */
+export const protocol = 'export const codeBlockEditorPresentation = { safeParse: () => ({ success: false }) };';
 
 // Without a language server there is no trace of one.
 const missing = /^markdown\.(?:trace\.server|server\.log)/;
@@ -87,11 +90,8 @@ export async function buildMarkdown(license) {
     plugins: [{
       name: 'native-markdown',
       setup(context) {
-        // Only the Markdown editor shows other editors for code blocks.
         context.onResolve({ filter: /\/markdownEditorProtocol$/ }, () => ({ path: 'protocol', namespace: 'quiet' }));
-        context.onLoad({ filter: /./, namespace: 'quiet' }, () => ({
-          contents: 'export const codeBlockEditorPresentation = { safeParse: () => ({ success: false }) };', loader: 'js',
-        }));
+        context.onLoad({ filter: /./, namespace: 'quiet' }, () => ({ contents: protocol, loader: 'js' }));
       },
     }],
   });

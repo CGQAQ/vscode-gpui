@@ -77,7 +77,7 @@ codesign --verify --deep --strict "$app"
 "$macos/node" --check "$host/dist/emmet/extension.cjs"
 "$macos/node" --check "$host/dist/markdown/extension.cjs"
 "$macos/node" --check "$host/dist/notebooks/ipynb/dist/ipynbMain.node.js"
-for source in "$host"/builtin/{language.cjs,worker.mjs,*/*.cjs,*/*.mjs}; do
+for source in "$host"/builtin/{*.cjs,*.mjs,*/*.cjs,*/*.mjs}; do
     "$macos/node" --check "$source"
 done
 

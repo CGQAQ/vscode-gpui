@@ -24,6 +24,16 @@ pub(super) fn place(id: &str) -> Option<Place> {
     }
 }
 
+/// The same command without a row in the list of repositories.
+pub(super) fn of_row(id: &str) -> Option<&'static str> {
+    match id {
+        "git.repositories.openWorktree" => Some("git.openWorktree"),
+        "git.repositories.openWorktreeInNewWindow" => Some("git.openWorktreeInNewWindow"),
+        "git.repositories.deleteWorktree" => Some("git.deleteWorktree"),
+        _ => None,
+    }
+}
+
 /// A folder is named after its branch, without what all branches start with.
 fn folder_name(name: &str, prefix: &str) -> String {
     name.strip_prefix(prefix).unwrap_or(name).replace('/', "-")
@@ -208,7 +218,7 @@ impl Flow {
         Ok(trees.swap_remove(row))
     }
 
-    async fn delete_worktree(&mut self, path: Option<PathBuf>) -> Step {
+    async fn delete_worktree(&mut self, path: Option<PathBuf>) -> Step<PathBuf> {
         let tree = match path {
             Some(path) => path,
             None => {
@@ -220,14 +230,17 @@ impl Flow {
         let done = self.git(move |git| git.remove_worktree(&path, false)).await;
         match done {
             Err(Stop::Failed(error)) if error.reason == Reason::HasChanges => {}
-            done => return done,
+            done => return done.map(|_| tree),
         }
         let text = format!(
             "The worktree contains modified or untracked files. Do you want to force delete?\n\nWorktree: {}",
             tree.display()
         );
         self.ask(&text, &["Force Delete"]).await?;
-        self.git(move |git| git.remove_worktree(&tree, true)).await
+        let path = tree.clone();
+        self.git(move |git| git.remove_worktree(&path, true))
+            .await?;
+        Ok(tree)
     }
 
     async fn worktree_command(&mut self, id: &str, path: Option<PathBuf>) -> Step {
@@ -244,8 +257,11 @@ impl Flow {
             }
             None if id == "git.createWorktree" => self.create_worktree().await,
             None => {
-                self.delete_worktree(path).await?;
-                self.app(|app, _, cx| app.look_again(cx))
+                let gone = self.delete_worktree(path).await?;
+                self.app(|app, _, cx| {
+                    app.leave_repositories(&[gone]);
+                    app.look_again(cx);
+                })
             }
         }
     }

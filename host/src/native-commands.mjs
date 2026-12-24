@@ -371,7 +371,7 @@ export const nativeCommands = new Set([
   'search.action.focusFilesToInclude', 'search.action.focusFilesToExclude', 'toggleSearchEditorCaseSensitive',
   'toggleSearchEditorWholeWord', 'toggleSearchEditorRegex', 'toggleSearchEditorContextLines',
   'increaseSearchEditorContextLines', 'decreaseSearchEditorContextLines',
-  'workbench.view.explorer', 'workbench.view.search', 'workbench.view.extensions', 'workbench.view.debug', 'workbench.view.testing',
+  'workbench.view.explorer', 'workbench.view.search', 'workbench.view.scm', 'workbench.scm.focus', 'workbench.view.extensions', 'workbench.view.debug', 'workbench.view.testing',
   'workbench.view.extension.test',
   'workbench.actions.view.problems', 'workbench.action.editor.changeLanguageMode',
   'workbench.panel.markers', 'workbench.panel.markers.view', 'workbench.panel.markers.view.focus',

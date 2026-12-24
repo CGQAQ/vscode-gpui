@@ -93,6 +93,8 @@ pub(in crate::workbench) struct Finding {
     /// Read also those that take long.
     every: bool,
     pub task: Option<Task<()>>,
+    /// Commands of extensions that end with the search.
+    callers: Vec<async_channel::Sender<()>>,
     last_id: usize,
 }
 
@@ -102,6 +104,13 @@ impl Finding {
         self.wait_until = None;
         self.every = true;
         self.task = None;
+    }
+
+    /// Nothing is left to look for or to ask.
+    fn answer_callers(&mut self) {
+        if self.task.is_none() && self.unsure.is_empty() && !self.asking {
+            self.callers.clear();
+        }
     }
 }
 
@@ -282,6 +291,7 @@ impl Workbench {
                 let finding = &mut app.repositories.finding;
                 finding.task = None;
                 finding.wait_until = Some(Instant::now() + pause.max(start.elapsed() * SHARE));
+                finding.answer_callers();
                 if news {
                     app.send(json!({"type":"gitUpdated"}));
                 }
@@ -360,6 +370,10 @@ impl Workbench {
 
         let finding = &mut self.repositories.finding;
         unsure.retain(|place| !finding.refused.contains(&place.root));
+        if !unsure.is_empty() {
+            // The next frame asks.
+            cx.notify();
+        }
         finding.unsure = unsure;
         news |= finding.around != found.around
             || finding.foreign != found.foreign
@@ -527,6 +541,7 @@ impl Workbench {
     fn open_places(&mut self, roots: impl IntoIterator<Item = PathBuf>, cx: &mut Context<Self>) {
         let project = &self.workspace.project;
         let finding = &mut self.repositories.finding;
+        finding.callers.extend(self.git_folders.caller.take());
         for root in roots {
             finding.memory.closed.remove(&root);
             finding.refused.remove(&root);
@@ -536,6 +551,7 @@ impl Workbench {
             }
         }
         self.look_again(cx);
+        self.repositories.finding.answer_callers();
     }
 
     /// Forget these for now.
@@ -599,6 +615,7 @@ impl Workbench {
                     let finding = &mut app.repositories.finding;
                     finding.memory.opened.remove(&around);
                     finding.refused.insert(around);
+                    finding.answer_callers();
                     cx.notify();
                 })
             });

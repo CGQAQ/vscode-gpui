@@ -11,6 +11,7 @@ import { GitErrorCodes, RefType, Status } from 'vs-git/api/git.constants.ts';
 import { isDescendant } from 'vs-git/util.ts';
 import { fromGitUri, isGitUri, toGitUri } from 'vs-git/uri.ts';
 import bridge from './bridge.cjs';
+import { Contents } from './contents.mjs';
 import { Providers } from './providers.mjs';
 import { Repository } from './repository.mjs';
 
@@ -209,7 +210,7 @@ export async function activate(context) {
   let enabled = isOn();
   const api = createApi(model);
   const need = () => { if (!enabled) throw new Error('Git model not found'); };
-  context.subscriptions.push(model, enablement, registerCommands(model, api), workspace.onDidChangeConfiguration(event => {
+  context.subscriptions.push(model, new Contents(model), enablement, registerCommands(model, api), workspace.onDidChangeConfiguration(event => {
     if (event.affectsConfiguration('git.enabled') && enabled !== isOn()) enablement.fire(enabled = !enabled);
   }));
   // It keeps the places to clone from.

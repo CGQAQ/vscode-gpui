@@ -255,7 +255,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const { folders } = workspace;
   const docs = new Map();
   const quiet = createQuietDocuments({
-    known: path => docs.has(path) || !!diffDocuments.get(path), add: addDocument, update: updateDocument, language: activateLanguage, encodingAt: path => encodingAt(path),
+    known: path => docs.has(path) || !!diffDocuments.get(path), add: addDocument, update: updateDocument, language: activateLanguage, encodingAt: path => encodingAt(path), usualCrlf: (path, languageId) => usualCrlf(path, languageId),
     announce: delta => ext.ExtHostDocumentsAndEditors.$acceptDocumentsAndEditorsDelta(delta),
     inWorkspace: path => !!containingFolder(folders, path), log: error => console.error(error),
   });
@@ -668,7 +668,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     event.lineNumbers = lineNumberStyle(event.lineNumbers, prev?.lineNumbers);
     event.cursorStyle = cursorStyle(event.cursorStyle, prev?.cursorStyle);
     const languageId = event.explicitLanguage ? event.languageId
-      : prev?.languageId ?? contributedMode(path, text) ?? event.languageId;
+      : prev?.languageId ?? quiet.get(path)?.chosenLanguage ?? contributedMode(path, text) ?? event.languageId;
     if (languageId !== event.languageId) {
       event.languageId = languageId;
       send({ type: 'mode', path, languageId, version });
@@ -814,12 +814,17 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       id = activeEditor;
     }
     if (!id) return;
-    const range = opts?.selection;
-    if (range) send({
-      type: 'selection', ...fileTarget(id),
-      anchor: { line: range.startLineNumber - 1, character: range.startColumn - 1 },
-      activePosition: { line: range.endLineNumber - 1, character: range.endColumn - 1 },
-    });
+    const range = opts?.selection, doc = docs.get(path);
+    if (range && doc) {
+      const target = fileTarget(id), positions = new EditPositions(doc.text);
+      const [anchor, activePosition] = positions.span(range).map(at => {
+        const { lineNumber, column } = positions.getPosition(at);
+        return { line: lineNumber - 1, character: column - 1 };
+      });
+      send({ type: 'selection', ...target, anchor, activePosition });
+      // The caller sees it at once, and the window says the same in a moment.
+      await acceptSelection({ path, tabId: target.tabId, anchor, activePosition });
+    }
     return id;
   }
 
@@ -900,6 +905,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   async function setLanguage(path, languageId) {
     const doc = docs.get(path);
     if (!doc && virtual.get(path)) return virtual.setLanguage(resourceOf(path), languageId);
+    if (!doc && quiet.get(path) && languages.has(languageId)) return quiet.setLanguage(path, languageId);
     if (!doc || !languages.has(languageId)) throw new Error('Unknown document or language');
     if (doc.languageId === languageId) return;
     if (isCell(path)) await setCellLanguage(resourceOf(path), languageId);
@@ -939,6 +945,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   const versionsOfDocuments = texts.versions;
   const encodingAt = path => fileEncodings(configuration, containingFolder(folders, path))(path);
+  function usualCrlf(path, languageId) {
+    const eol = documentSettings(configuration, { path, languageId }).getValue('files.eol');
+    return eol === '\r\n' || eol !== '\n' && process.platform === 'win32';
+  }
   // Zero turns the listeners off. The editor cancels an operation that takes
   // longer than fifteen seconds, so leave time for the edits themselves.
   function participantTimeout() {

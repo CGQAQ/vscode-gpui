@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { SymbolKind } from 'vscode-html-languageservice';
-import { join, dirname } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { project } from './regions.mjs';
 
 // An in-memory compiler host for one HTML page at a time. The only disk files
@@ -8,12 +8,15 @@ import { project } from './regions.mjs';
 // real workspace path, tsconfig, imports, type roots, plugins or a local SDK.
 const lib = dirname(ts.getDefaultLibFilePath({}));
 const defaultLib = ts.getDefaultLibFileName({ target: ts.ScriptTarget.ES2022 });
-const allowedLibs = new Set([defaultLib, ...ts.libMap.values()]);
+const jquery = 'jquery.d.ts';
+const allowedLibs = new Set([defaultLib, jquery, ...ts.libMap.values()]);
 const libraries = new Map();
 let files = new Map(), revision = 0;
 function library(file) {
   if (!file.startsWith('/lib/') || !allowedLibs.has(file.slice(5))) return;
-  if (!libraries.has(file)) libraries.set(file, ts.sys.readFile(join(lib, file.slice(5))));
+  // Many pages use jQuery without a word about it, so VS Code knows it too.
+  const folder = file === '/lib/' + jquery ? resolve(import.meta.dirname, '../../dist/typescript') : lib;
+  if (!libraries.has(file)) libraries.set(file, ts.sys.readFile(join(folder, file.slice(5))));
   return libraries.get(file);
 }
 const options = {
@@ -27,7 +30,7 @@ const service = ts.createLanguageService({
   getProjectVersion: () => String(revision),
   getCurrentDirectory: () => '/html',
   getDefaultLibFileName: () => '/lib/' + defaultLib,
-  getScriptFileNames: () => [...files.keys()],
+  getScriptFileNames: () => [...files.keys(), '/lib/' + jquery].filter(file => readFile(file) !== undefined),
   getScriptVersion: file => files.has(file) ? String(revision) : '0',
   getScriptSnapshot(file) {
     const text = readFile(file);
@@ -83,6 +86,68 @@ function validate() {
     }
   }
   return issues;
+}
+
+const tag = ({ name, text }) => {
+  const words = display(text);
+  // The name of a parameter comes first.
+  const [, param, rest] = /^(?:param|template|augments|extends)$/.test(name) && /^(\S+)\s*-?\s*(.*)$/s.exec(words) || [];
+  const about = param ? rest : words;
+  return `*@${name}*` + (param ? ` \`${param}\`` : '') + (about && (/\n/.test(about) ? '  \n' : ' — ') + about);
+};
+
+/** The colors that only TypeScript knows, in the order of the page. */
+function tokens() {
+  const items = [];
+  for (const [file, { text }] of files) {
+    const { spans } = service.getEncodedSemanticClassifications(file, { start: 0, length: text.length }, '2020');
+    for (let i = 0; i < spans.length; i += 3) {
+      const type = (spans[i + 2] >> 8) - 1;
+      const target = type >= 0 && range(file, { start: spans[i], length: spans[i + 1] });
+      if (target) items.push({ ...target.start, length: spans[i + 1], type, modifiers: spans[i + 2] & 255 });
+    }
+  }
+  items.sort((a, b) => a.line - b.line || a.character - b.character);
+  let line = 0, character = 0;
+  return items.flatMap(item => {
+    const row = [item.line - line, item.line === line ? item.character - character : item.character,
+      item.length, item.type, item.modifiers];
+    ({ line, character } = item);
+    return row;
+  });
+}
+
+/** From the smallest part of the script around a place to the largest. */
+function selection(file, index) {
+  const result = [];
+  for (let at = service.getSmartSelectionRange(file, index); at; at = at.parent) result.push(range(file, at.textSpan));
+  return result.filter(Boolean);
+}
+
+/**
+ * Formats a part of one script of a page. `text` is the page with spaces in
+ * place of everything else, so its places stay the same.
+ */
+export function format(text, start, end, indent, { tabSize, insertSpaces, scripts }, mode) {
+  const file = '/html/format' + (mode === 'typescript' ? '.ts' : '.js');
+  files = new Map([[file, { text }]]);
+  revision++;
+  const usual = key => scripts[key] !== false, asked = key => scripts[key] === true;
+  return service.getFormattingEditsForRange(file, start, end, {
+    convertTabsToSpaces: insertSpaces, tabSize, indentSize: tabSize, indentStyle: ts.IndentStyle.Smart,
+    newLineCharacter: '\n', baseIndentSize: tabSize * indent,
+    ...Object.fromEntries(['insertSpaceAfterCommaDelimiter', 'insertSpaceAfterSemicolonInForStatements',
+      'insertSpaceBeforeAndAfterBinaryOperators', 'insertSpaceAfterKeywordsInControlFlowStatements',
+      'insertSpaceAfterFunctionKeywordForAnonymousFunctions', 'insertSpaceAfterOpeningAndBeforeClosingEmptyBraces',
+    ].map(key => [key, usual(key)])),
+    ...Object.fromEntries(['insertSpaceAfterConstructor', 'insertSpaceBeforeFunctionParenthesis',
+      'insertSpaceAfterOpeningAndBeforeClosingNonemptyParenthesis', 'insertSpaceAfterOpeningAndBeforeClosingNonemptyBrackets',
+      'insertSpaceAfterOpeningAndBeforeClosingNonemptyBraces', 'insertSpaceAfterOpeningAndBeforeClosingTemplateStringBraces',
+      'insertSpaceAfterOpeningAndBeforeClosingJsxExpressionBraces', 'insertSpaceAfterTypeAssertion',
+      'placeOpenBraceOnNewLineForFunctions', 'placeOpenBraceOnNewLineForControlBlocks',
+    ].map(key => [key, asked(key)])),
+    semicolons: scripts.semicolons,
+  }).filter(({ span }) => span.start >= start && span.start + span.length <= end);
 }
 
 function complete(file, index) {
@@ -144,8 +209,12 @@ function outline(method) {
     }
     for (const { textSpan, kind } of service.getOutliningSpans(file)) {
       const target = range(file, textSpan);
-      if (!target || target.end.line <= target.start.line + 1) continue;
-      items.push({ startLine: target.start.line, endLine: target.end.line - 1, kind });
+      if (!target) continue;
+      // A line with a closing bracket stays in sight, the end of a region or a comment does not.
+      const last = files.get(file).text[textSpan.start + textSpan.length - 1];
+      const endLine = target.end.line - Number('}])`>'.includes(last));
+      if (endLine <= target.start.line) continue;
+      items.push({ startLine: target.start.line, endLine, kind });
       if (items.length === 5000) return items;
     }
   }
@@ -155,18 +224,21 @@ function outline(method) {
 export function script(doc, parts, current, { method, params }) {
   update(doc, parts);
   if (method === 'validate') return validate();
+  if (method === 'tokens') return tokens();
   if (method === 'symbols' || method === 'fold') return outline(method);
   const file = current.file;
   const index = files.get(file)?.offset(params.position);
   if (index === undefined) return;
   switch (method) {
     case 'complete': return complete(file, index);
+    case 'selection': return selection(file, index);
     case 'hover': {
       const info = service.getQuickInfoAtPosition(file, index);
       const target = info && range(file, info.textSpan);
       if (!target) return;
-      const contents = [{ language: current.mode, value: display(info.displayParts) }];
+      const contents = [{ language: 'typescript', value: display(info.displayParts) }];
       if (info.documentation?.length) contents.push(display(info.documentation));
+      if (info.tags?.length) contents.push(info.tags.map(tag).join('  \n\n'));
       return { range: target, contents };
     }
     case 'signature': {
@@ -198,6 +270,8 @@ export function script(doc, parts, current, { method, params }) {
     }
     case 'rename': {
       if (!ts.isIdentifierText(params.newName, options.target)) return;
+      // It would also change the text of a string.
+      if (!service.getRenameInfo(file, index, { allowRenameOfImportPath: false }).canRename) return;
       const refs = service.findRenameLocations(file, index, false, false, { providePrefixAndSuffixTextForRename: true });
       const edits = refs?.map(r => ({
         range: range(r.fileName, r.textSpan), newText: (r.prefixText ?? '') + params.newName + (r.suffixText ?? ''),

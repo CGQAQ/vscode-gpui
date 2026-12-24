@@ -8,6 +8,7 @@ export const hostFiles = [
   'package.json', 'package-lock.json', 'dist/host.mjs', 'dist/proxy-agent.cjs', 'dist/product.json',
   ...['emmet', 'typescript', 'markdown'].flatMap(name =>
     ['extension.cjs', 'package.json', 'package.nls.json'].map(file => 'dist/' + name + '/' + file)),
+  'dist/typescript/jquery.d.ts',
   ...['extension.cjs', 'bridge.cjs', 'package.json'].map(file => 'dist/git/' + file),
   ...['index.js', 'pre.js', 'markdown.css', 'highlight.css', 'preview-dark.svg', 'preview-light.svg'].map(file =>
     'dist/markdown/media/' + file),
@@ -16,12 +17,12 @@ export const hostFiles = [
   'dist/notebooks/ipynb/dist/ipynbMain.node.js', 'dist/notebooks/ipynb/dist/notebookSerializerWorker.js',
   'dist/notebooks/notebook-renderers/renderer-out/index.js',
   'src/text-encoding.mjs',
-  'builtin/language.cjs', 'builtin/worker.mjs', 'builtin/custom-data.cjs',
+  'builtin/language.cjs', 'builtin/paths.mjs', 'builtin/worker.mjs', 'builtin/custom-data.cjs',
   ...['json', 'css', 'html'].flatMap(name =>
     ['extension.cjs', 'package.json'].map(file => 'builtin/' + name + '/' + file)),
   ...['json', 'css', 'html', 'markdown'].map(name => 'builtin/' + name + '/service.mjs'),
-  'builtin/css/settings.cjs', 'builtin/css/worker.mjs', 'builtin/css/files.mjs',
-  'builtin/html/embedded.mjs', 'builtin/html/javascript.mjs', 'builtin/html/regions.mjs',
+  'builtin/css/settings.cjs', 'builtin/css/worker.mjs',
+  ...['embedded.mjs', 'format.mjs', 'javascript.mjs', 'legend.cjs', 'regions.mjs'].map(file => 'builtin/html/' + file),
   ...['associations', 'cache', 'downloads', 'status', 'trusted'].map(name => 'builtin/json/' + name + '.cjs'),
 ];
 

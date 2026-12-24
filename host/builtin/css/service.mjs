@@ -2,8 +2,8 @@ import {
   CompletionItemKind, DocumentHighlightKind, getCSSLanguageService, getLESSLanguageService, getSCSSLanguageService,
   newCSSDataProvider,
 } from 'vscode-css-languageservice';
+import { files, nearby, opens } from '../paths.mjs';
 import { addData, completions, hover } from '../worker.mjs';
-import { contextOf, files } from './files.mjs';
 
 const factories = { css: getCSSLanguageService, scss: getSCSSLanguageService, less: getLESSLanguageService };
 const services = new Map();
@@ -11,17 +11,16 @@ const kinds = Object.fromEntries(Object.entries(CompletionItemKind).map(([key, v
 
 // Only use the package's bundled data, the current buffer and the names of
 // files. There is no compiler here, and nothing loads an @import.
-function serviceFor(language, host) {
-  const key = language + ' ' + host;
-  if (!services.has(key)) {
-    services.set(key, factories[language]({ fileSystemProvider: files(host), clientCapabilities: {
+function serviceFor(language) {
+  if (!services.has(language)) {
+    services.set(language, factories[language]({ fileSystemProvider: files, clientCapabilities: {
       textDocument: {
         hover: { contentFormat: ['markdown'] },
         completion: { completionItem: { documentationFormat: ['plaintext'], snippetSupport: true } },
       },
     } }));
   }
-  return services.get(key);
+  return services.get(language);
 }
 
 function actions(service, doc, parsed, range, settings) {
@@ -40,8 +39,8 @@ function actions(service, doc, parsed, range, settings) {
 const provider = ({ version = 1, properties = [], atDirectives = [], pseudoClasses = [], pseudoElements = [] }) =>
   newCSSDataProvider({ version, properties, atDirectives, pseudoClasses, pseudoElements });
 
-export async function stylesheet(doc, { method, params, settings, customData, folders = [] }) {
-  const service = serviceFor(doc.languageId, URL.parse(doc.uri)?.host ?? '');
+export async function stylesheet(doc, { method, params, settings, customData, root }) {
+  const service = serviceFor(doc.languageId);
   addData(service, customData, provider);
   if (method === 'format') return service.format(doc, params.range, params.options);
   if (method === 'fold') return service.getFoldingRanges(doc, { rangeLimit: 5000 });
@@ -50,10 +49,13 @@ export async function stylesheet(doc, { method, params, settings, customData, fo
   switch (method) {
     case 'validate': return service.doValidation(doc, parsed, settings).slice(0, 500);
     case 'complete': {
-      const list = await service.doComplete2(doc, pos, parsed, contextOf(doc.uri, folders), settings.completion);
+      const list = await service.doComplete2(doc, pos, parsed, nearby(doc, root), settings.completion);
       return completions(list, doc, pos, kinds);
     }
-    case 'links': return service.findDocumentLinks2(doc, parsed, contextOf(doc.uri, folders));
+    case 'links': {
+      const links = await service.findDocumentLinks2(doc, parsed, nearby(doc, root));
+      return links.filter(item => opens(item.target)).slice(0, 5000);
+    }
     case 'hover': return hover(service.doHover(doc, pos, parsed, settings.hover));
     case 'selection': return service.getSelectionRanges(doc, params.positions, parsed);
     case 'symbols': return service.findDocumentSymbols2(doc, parsed).slice(0, 5000);

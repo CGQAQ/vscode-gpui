@@ -81,6 +81,7 @@ import { hideNavigator } from './navigator.mjs';
 import { resetsContainer } from './view-commands.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
+import { placeOf } from './document-links.mjs';
 import { createDocumentTexts } from './document-texts.mjs';
 import { createDocuments, filePath } from './documents.mjs';
 import { createResourceLabels } from './resource-labels.mjs';
@@ -767,7 +768,7 @@ async function execute(id, args = [], current) {
       if (await notebooks.fits(args[0])) return notebooks.openAt(args[0], undefined, args[1]);
       return docs.show(args[0], args[1], args[2]);
     }
-    return custom.open({ path: keyOf(URI.revive(args[0])), options: args[1] });
+    return custom.open({ path: keyOf(URI.revive(args[0])), options: args[1] ?? placeOf(args[0]) });
   }
   if (id === 'setContext' || id === '_setContext') {
     dataChannels.setContext(...args);
@@ -799,12 +800,14 @@ async function execute(id, args = [], current) {
     const field = value => ['outputPath', 'resourceUri', 'rootUri'].find(name => revive(value?.[name]));
     const inside = value => field(value) ? { ...value, [field(value)]: plain(value[field(value)]) } : plain(value);
     const arg = args.length > 1 && id === 'workbench.action.openWalkthrough' ? { walkthrough: args[0], options: args[1] }
+      : id.startsWith('git.repositories.') && args.length > 1 ? args.slice(0, 2).map(inside)
       : Array.isArray(args[0]) ? args[0].map(inside) : inside(args[0]);
     // Commands of Git take a repository first, and then a branch or a commit.
     const text = id.startsWith('git.') ? args.slice(1).find(value => typeof value === 'string') : undefined;
     // A command for lists may follow the one that opens a list.
     await ui.listsReady();
     const { ok } = await notebooks.withRuns(() => request({ type: 'nativeCommand', id, arg, text }));
+    if (id.startsWith('git.')) await gitExtension.follow();
     const uris = [args[0]].flat().map(revive).filter(Boolean);
     if (!ok && resetsContainer(id)) throw new Error('View container is unavailable: ' + id.slice(0, id.lastIndexOf('.')));
     if (!ok && uris.length) throw new Error('Cannot run ' + id + ' for ' + uris.map(uri => uri.toString(true)).join(', '));

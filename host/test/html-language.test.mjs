@@ -166,20 +166,87 @@ test('HTML links resolve same-document anchors and relative references without l
   await h.stop();
 });
 
-test('HTML document and range formatting honor indentation, preserve CRLFs and leave script content untouched', async t => {
+test('HTML document and range formatting honor indentation, preserve CRLFs and format scripts too', async t => {
   const { h, send, edit } = await editor(t, { '[html]': { 'editor.tabSize': 2 } });
   const first = '<div><section>Hi</section></div>';
   const last = '<main><script>var x=1;</script></main>';
   const doc = edit('page.html', first + '\r\n' + last, pos(1, last.length), pos(1, 0));
   send('format', doc, { part: true });
   const selected = await h.next('edit');
-  assert.equal(selected.text, first + '\r\n<main>\r\n  <script>var x=1;</script>\r\n</main>');
+  assert.equal(selected.text, first + '\r\n<main>\r\n  <script>var x = 1;</script>\r\n</main>');
   h.result(selected);
   send('format', doc, { part: false });
   const whole = await h.next('edit');
   assert.equal(whole.version, doc.version);
   assert.match(whole.text, /^<div>\r\n  <section>Hi<\/section>\r\n<\/div>/);
   h.result(whole);
+  await h.stop();
+});
+
+test('scripts in a page are formatted like files of their own, with the same settings', async t => {
+  const { h, send, edit } = await editor(t, {
+    '[html]': { 'editor.tabSize': 2 }, 'javascript.format.semicolons': 'insert',
+    'javascript.format.insertSpaceAfterFunctionKeywordForAnonymousFunctions': false,
+  });
+  const text = '<body>\n<script type="module">\nif(a){\nlet b=1\n}\n</script>\n<script>\nf(function () {});\n</script>\n'
+    + '<script type="text/x-data">\n a=1\n</script>\n<script lang="ts">let c:number=1;</script>\n</body>';
+  send('format', edit('page.html', text), { part: false });
+  const whole = await h.next('edit');
+  assert.equal(whole.text, '<body>\n  <script type="module">\n    if (a) {\n      let b = 1;\n    }\n  </script>\n  <script>\n    f(function() { });\n  </script>\n'
+    + '  <script type="text/x-data">\n a=1\n</script>\n  <script lang="ts">let c: number = 1;</script>\n</body>');
+  h.result(whole);
+  await h.stop();
+});
+
+test('scripts in a page stay as they are if the settings leave them out', async t => {
+  const { h, send, edit } = await editor(t, { '[html]': { 'editor.tabSize': 2 }, 'html.format.unformatted': 'script' });
+  send('format', edit('page.html', '<body>\n<script>\nlet  a=1\n</script></body>'), { part: false });
+  const whole = await h.next('edit');
+  assert.match(whole.text, /\nlet  a=1\n/);
+  h.result(whole);
+  await h.stop();
+});
+
+test('the names of files complete paths in tags and styles of a page', async t => {
+  const { h, root, edit, suggest, accept } = await editor(t);
+  mkdirSync(join(root, 'media'));
+  writeFileSync(join(root, 'media/cat.png'), '');
+  writeFileSync(join(root, 'media/main.js'), '');
+  const at = async (text, mark = '|') => {
+    const doc = edit('page.html', text.replace(mark, ''), pos(0, text.indexOf(mark)));
+    return (await suggest(doc)).map(item => item.label);
+  };
+  assert.deepEqual(await at('<img src="|">'), ['test.js', 'media/']);
+  assert.deepEqual(await at('<img src="media/|">'), ['cat.png', 'main.js']);
+  assert.deepEqual(await at('<img src="/media/|">'), ['cat.png', 'main.js']);
+  const cat = await accept('cat.png');
+  assert.equal(cat.text, '<img src="/media/cat.png">');
+  h.result(cat);
+  assert.deepEqual(await at('<style>a { background: url(media/|) }</style>'), ['cat.png', 'main.js']);
+  // Nobody is asked for the files of another computer.
+  for (const path of ['//localhost/c$/', 'file://localhost/c$/', 'https://localhost/']) {
+    assert.deepEqual(await at(`<img src="${path}|">`), []);
+  }
+  await h.stop();
+});
+
+test('TypeScript tells the colors and the parts of a script in a page', async t => {
+  const { h, edit, send, ask } = await editor(t);
+  const line = '<script>class A { b(c) { return c + $("a").length; } }</script>';
+  const doc = edit('page.html', '<p></p>\n' + line, pos(1, line.indexOf('c +')));
+  send('semanticTokens', doc, { start: pos(0, 0), end: pos(1, line.length) });
+  const { legend, data } = await h.next('semanticTokens');
+  const looks = { '#4EC9B0': 'class', '#D2A8FF': 'function', '#FFA657': 'parameter', '#C9D1D9': 'property' };
+  let character = 0;
+  const found = [];
+  for (let i = 0; i < data.length; i += 5) {
+    character = data[i] ? data[i + 1] : character + data[i + 1];
+    found.push(line.slice(character, character + data[i + 2]) + ' ' + looks[legend[data[i + 3]].split('/')[2]]);
+  }
+  assert.deepEqual(found, ['A class', 'b function', 'c parameter', 'c parameter', '$ function', 'length property']);
+  const ranges = (await ask('selectionRanges', doc)).map(({ start, end }) => (start.line ? line : '<p></p>\n').slice(start.character, end.line === start.line ? end.character : undefined));
+  assert.deepEqual(ranges.slice(0, 4), ['c', 'c + $("a").length', 'return c + $("a").length;', 'b(c) { return c + $("a").length; }']);
+  assert.ok(ranges.includes(line));
   await h.stop();
 });
 

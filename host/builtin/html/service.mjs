@@ -1,9 +1,11 @@
 import { CompletionItemKind, getLanguageService, newHTMLDataProvider } from 'vscode-html-languageservice';
-import { embedded, markup } from './embedded.mjs';
+import { files, nearby, opens, resolve } from '../paths.mjs';
+import { embedded, markup, selection } from './embedded.mjs';
+import { format } from './format.mjs';
 import { addData, completions, hover, serve } from '../worker.mjs';
 
 const kinds = Object.fromEntries(Object.entries(CompletionItemKind).map(([key, value]) => [value, key]));
-const service = getLanguageService({ clientCapabilities: {
+const service = getLanguageService({ fileSystemProvider: files, clientCapabilities: {
   textDocument: {
     hover: { contentFormat: ['markdown'] },
     completion: { completionItem: { documentationFormat: ['plaintext'], snippetSupport: true } },
@@ -14,15 +16,8 @@ const service = getLanguageService({ clientCapabilities: {
 // resource loading. Opening a link uses the workbench's normal checks.
 function links(doc, root) {
   return service.findDocumentLinks(doc, {
-    resolveReference(value, base) {
-      try {
-        if (root && value.startsWith('/') && base.startsWith('file:')) {
-          return new URL(value.slice(1), root.endsWith('/') ? root : root + '/').href;
-        }
-        return new URL(value, base).href;
-      } catch { return undefined; }
-    },
-  }).filter(item => /^(https|file):/.test(item.target) || item.target.startsWith(doc.uri + '#')).slice(0, 5000);
+    resolveReference: (value, base) => resolve(value, base, root),
+  }).filter(item => opens(item.target) || item.target.startsWith(doc.uri + '#')).slice(0, 5000);
 }
 
 function definition(doc, parsed, pos, root) {
@@ -84,8 +79,8 @@ const provider = ({ version = 1, tags = [], globalAttributes = [], valueSets = [
 serve(async (doc, job) => {
   const { method, params, settings } = job;
   addData(service, job.customData, provider);
-  if (method === 'format') return service.format(doc, params.range, params.options);
-  if (method === 'selection') return service.getSelectionRanges(doc, params.positions);
+  if (method === 'format') return format(service, doc, params.range, params.options);
+  if (method === 'selection') return Promise.all(params.positions.map(position => selection(service, doc, position, settings)));
   if (method === 'fold') {
     const tags = service.getFoldingRanges(doc, { rangeLimit: 5000 });
     const inner = await embedded(service, doc, job);
@@ -101,7 +96,8 @@ serve(async (doc, job) => {
   const pos = params.position;
   switch (method) {
     case 'autoInsert': return autoInsert(doc, parsed, pos, params.character, settings.completion);
-    case 'complete': return completions(service.doComplete(doc, pos, parsed, settings.completion), doc, pos, kinds);
+    case 'complete':
+      return completions(await service.doComplete2(doc, pos, parsed, nearby(doc, settings.root), settings.completion), doc, pos, kinds);
     case 'hover': return hover(service.doHover(doc, pos, parsed, settings.hover));
     case 'linked': return service.findLinkedEditingRanges(doc, pos, parsed);
     case 'highlights': return service.findDocumentHighlights(doc, pos, parsed);

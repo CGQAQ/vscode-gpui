@@ -143,7 +143,8 @@ test('extension lists, variables, snippets and the symbols of launch files work 
   const { p, h, edit, labels } = await editor(t);
   const list = join(p.root, '.vscode', 'extensions.json');
   assert.ok((await labels(edit(list, '{\n  "|"\n}'))).includes('recommendations'));
-  assert.ok((await labels(edit(list, '{\n  "recommendations": [\n    "|"\n  ]\n}'))).some(name => name.includes('gpui.sample')));
+  // The language services that the app has itself can't be installed.
+  assert.deepEqual(await labels(edit(list, '{\n  "recommendations": [\n    "|"\n  ]\n}')), ['gpui.sample']);
   const tasks = join(p.root, '.vscode', 'tasks.json');
   assert.ok((await labels(edit(tasks, '{\n  "tasks": [{ "label": "a", "type": "shell", "command": "${|" }]\n}'))).some(name => name.includes('workspaceFolder')));
   for (const path of [join(p.dir, 'state', 'snippets', 'rust.json'), join(p.root, '.vscode', 'own.code-snippets')]) {

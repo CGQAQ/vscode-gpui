@@ -162,6 +162,8 @@ export function createGitExtension({ workspace, extensions, ext, trust, request,
       if (did) repository.did(did);
       if (published) model.providers.published(repository, published);
     },
+    /** After a command, so that an extension sees what it has changed. */
+    async follow() { if (bridge && awake) await refresh(); },
     output({ id, text }) { runs.get(id)?.(text); },
     message({ root, text }) { bridge?.extension?.message(root, text); },
     async ask({ id, what, root, ...rest }) {

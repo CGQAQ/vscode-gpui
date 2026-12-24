@@ -88,9 +88,11 @@ impl Workbench {
             && std::env::args_os()
                 .nth(1)
                 .is_some_and(|arg| arg == "--smoke-test");
+        // Those of Microsoft need the extensions that they test.
+        let tests = smoke && std::env::var_os("CODE_GPUI_EXTENSION_TESTS").is_some();
         let enabled = |setting: &str, probe: &str| {
             !self.disable_extensions
-                && (!smoke || std::env::var_os(probe).is_some())
+                && (!smoke || tests || std::env::var_os(probe).is_some())
                 && self.settings.get(setting, "") != false
         };
         let practice = |setting| enabled(setting, "CODE_GPUI_PLAYGROUND_PROBE");

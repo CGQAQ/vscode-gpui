@@ -16,7 +16,8 @@ async function styles(doc, parts, { method, params = {}, settings }) {
   const request = { ...params };
   if (params.position) request.position = position(params.position);
   if (params.range) request.range = { start: position(params.range.start), end: position(params.range.end) };
-  const result = await stylesheet(embedded, { method, params: request, settings: settings.css });
+  if (method === 'selection') request.positions = [request.position];
+  const result = await stylesheet(embedded, { method, params: request, settings: settings.css, root: settings.root });
   if (!result) return;
   switch (method) {
     case 'fold': return result.flatMap(item => {
@@ -38,6 +39,11 @@ async function styles(doc, parts, { method, params = {}, settings }) {
     case 'validate': return mapped(result, toPage).map(d => ({ ...d, embeddedLanguage: 'css' }));
     case 'highlights': case 'references': case 'colors': return mapped(result, toPage);
     case 'definition': case 'prepareRename': return toPage(result);
+    case 'selection': {
+      const ranges = [];
+      for (let at = result[0]; at; at = at.parent) ranges.push(toPage(at.range));
+      return ranges.filter(Boolean);
+    }
     case 'hover': {
       const target = result.range && toPage(result.range);
       if (target) return { ...result, range: target };
@@ -60,6 +66,26 @@ async function styles(doc, parts, { method, params = {}, settings }) {
   }
 }
 
+const isScript = part => part.mode === 'javascript' || part.mode === 'typescript';
+
+/** The parts of a script or a stylesheet around a place, then those of the page. */
+export async function selection(service, doc, position, settings) {
+  let [outer] = service.getSelectionRanges(doc, [position]);
+  const cursor = doc.offsetAt(position), parts = regions(service, doc);
+  const current = parts.find(part => part.start <= cursor && cursor <= part.end);
+  const job = { method: 'selection', params: { position }, settings };
+  let ranges = [];
+  if (current?.mode === 'css') ranges = await styles(doc, parts, job);
+  else if (current && isScript(current) && settings.scripts) {
+    ranges = (await import('./javascript.mjs')).script(doc, parts, current, job) ?? [];
+  }
+  if (!ranges.length) return outer;
+  const size = range => doc.offsetAt(range.end) - doc.offsetAt(range.start);
+  const all = [...ranges, { start: doc.positionAt(current.start), end: doc.positionAt(current.end) }];
+  while (outer && (size(outer.range) <= current.end - current.start)) outer = outer.parent;
+  return all.filter((range, i) => !i || size(range) > size(all[i - 1])).reduceRight((parent, range) => ({ range, parent }), outer);
+}
+
 export const markup = Symbol('markup');
 
 // Keep HTML handling for markup, tag closing and whole-page formatting.
@@ -68,14 +94,18 @@ export async function embedded(service, doc, job) {
   const { method, params = {}, settings } = job;
   const pos = params.position ?? params.range?.start;
   const all = ['validate', 'symbols', 'fold'].includes(method);
-  if (!pos && !all && method !== 'colors') return markup;
+  if (!pos && !all && method !== 'colors' && method !== 'tokens') return markup;
   const parts = regions(service, doc);
   if (method === 'colors') return styles(doc, parts, job);
+  if (method === 'tokens') {
+    if (settings.scripts && parts.some(isScript)) return (await import('./javascript.mjs')).script(doc, parts, undefined, job);
+    return;
+  }
   if (all) {
     const results = [];
     if (settings.css && (method !== 'validate' || settings.css.validate)) results.push(...await styles(doc, parts, job));
     if (settings.scripts && (method !== 'validate' || settings.validateScripts) &&
-        parts.some(p => p.end > p.start && (p.mode === 'javascript' || p.mode === 'typescript'))) {
+        parts.some(p => p.end > p.start && isScript(p))) {
       const { script } = await import('./javascript.mjs');
       results.push(...script(doc, parts, undefined, job));
     }
@@ -88,7 +118,7 @@ export async function embedded(service, doc, job) {
   if (current.mode === 'css' && settings.css && method !== 'signature') {
     return attributeEdits(doc, parts, method, await styles(doc, parts, job));
   }
-  if ((current.mode === 'javascript' || current.mode === 'typescript') && settings.scripts &&
+  if (isScript(current) && settings.scripts &&
       method !== 'actions' && method !== 'presentations') {
     const { script } = await import('./javascript.mjs');
     return attributeEdits(doc, parts, method, script(doc, parts, current, job));

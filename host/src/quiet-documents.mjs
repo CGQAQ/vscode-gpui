@@ -8,7 +8,7 @@ import { decodeText, mostText } from './text-encoding.mjs';
 // them, and like in Code - OSS they are let go after a while.
 const life = 3 * 60_000, most = 50;
 
-export function createQuietDocuments({ known, add, update, announce, language, encodingAt, inWorkspace, log }) {
+export function createQuietDocuments({ known, add, update, announce, language, encodingAt, usualCrlf, inWorkspace, log }) {
   const held = new Map(), opening = new Map();
   const uriOf = path => URI.file(path);
 
@@ -28,7 +28,9 @@ export function createQuietDocuments({ known, add, update, announce, language, e
       // Bytes that don't fit are shown as signs, and can't be written back.
       text = new TextDecoder().decode(bytes);
     }
-    return { path, text, dirty: false, crlf: text.includes('\r\n'), encoding: encoding ?? 'utf8' };
+    // The same as in the window, so that an editor shows the same document.
+    const crlf = text.includes('\n') ? !/(?:^|[^\r])\n/.test(text) : usualCrlf(path, languageOf(path, text));
+    return { path, text: crlf ? text : text.replaceAll('\r\n', '\n'), dirty: false, crlf, encoding: encoding ?? 'utf8' };
   }
 
   function take(path) {
@@ -84,8 +86,16 @@ export function createQuietDocuments({ known, add, update, announce, language, e
     await update(uriOf(path), prev, entry.doc);
   }
 
+  /** An editor that shows the document later has this language, too. */
+  async function setLanguage(path, languageId) {
+    const entry = held.get(path), prev = entry.doc;
+    entry.doc = { ...prev, languageId, chosenLanguage: languageId };
+    await update(uriOf(path), prev, entry.doc);
+    language(languageId);
+  }
+
   return {
-    open, take, refresh, get: path => held.get(path)?.doc,
+    open, take, refresh, setLanguage, get: path => held.get(path)?.doc,
     changed: paths => Promise.all(paths.filter(path => held.has(path)).map(refresh)),
   };
 }

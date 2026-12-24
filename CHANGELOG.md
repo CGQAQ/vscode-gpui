@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.633.0
+
+Pages, stylesheets and extensions now do what 937 tests ask for that VS Code has for its built-in extensions. 25 more fail, each with a known reason.
+
+**Pages.** Control+Space lists files and folders in paths, for example in `<img src="">`. Scripts have the colors of functions, variables and types, and know the names of jQuery. **Format Document** also formats styles and scripts, with the settings of `javascript.format`. `html.format.contentUnformatted` and `html.format.unformatted` leave them alone. **Expand Selection** goes through the parts of a script or a style before it takes the tag.
+
+**Git for extensions.** Extensions can read and open files of a commit or of the index by their Git address (`toGitUri`), open repositories outside of the open folder, and see the result of their own Git commands at once.
+
+**Documents for extensions.** A document that an extension has opened stays open for it while editors show and close it. Extensions can change the language of a document that no editor shows, and go to the line in a link such as `file.ts#L12`.
+
 ## 0.632.0
 
 - On macOS, files that you open from Finder or the Dock get a new window, as in VS Code. Several at once share one. `window.openFilesInNewWindow` changes that.

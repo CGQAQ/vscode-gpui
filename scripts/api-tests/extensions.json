@@ -1,0 +1,87 @@
+[
+  {
+    "why": "A document without a file has no place, so the app follows no paths from it.",
+    "tests": [
+      "css-language-features/links.test.ts > Links > url links - untitled",
+      "html-language-features/documentContext.test.ts > HTML Document Context > Only resolves relative references against hierarchical bases"
+    ]
+  },
+  {
+    "why": "Tests how VS Code stores the scripts and styles of a page, not what it does with them.",
+    "tests": [
+      "html-language-features/embedded.test.ts > HTML Embedded Support > Style content",
+      "html-language-features/embedded.test.ts > HTML Embedded Support > Script content",
+      "html-language-features/embedded.test.ts > HTML Embedded Support > Script content - module validation documents",
+      "html-language-features/embedded.test.ts > HTML Embedded Support > Script content - HTML escape characters"
+    ]
+  },
+  {
+    "why": "The line with a closing bracket stays in sight, as in a file with only JavaScript.",
+    "tests": [
+      "html-language-features/folding.test.ts > HTML Folding > Embedded JavaScript",
+      "html-language-features/folding.test.ts > HTML Folding > Embedded JavaScript - multiple areas"
+    ]
+  },
+  {
+    "why": "The window itself counts the regions (editor.foldingMaximumRegions).",
+    "tests": [
+      "html-language-features/folding.test.ts > HTML Folding > Test limit"
+    ]
+  },
+  {
+    "why": "The app always asks for the colors of the whole page.",
+    "tests": [
+      "html-language-features/semanticTokens.test.ts > HTML Semantic Tokens > Ranges"
+    ]
+  },
+  {
+    "why": "Microsoft's JavaScript debugger is a part of VS Code. The app has a debugger of its own and doesn't suggest that one.",
+    "tests": [
+      "configuration-editing/completion.test.ts > Completions in extensions.json > change recommendation",
+      "configuration-editing/completion.test.ts > Completions in extensions.json > add recommendation"
+    ]
+  },
+  {
+    "why": "The preview shows no formulas yet.",
+    "tests": [
+      "markdown-language-features/pasteUrl.test.ts > createEditAddingLinksForUriList > shouldInsertMarkdownLinkByDefault > Smart should be disabled in math blocks"
+    ]
+  },
+  {
+    "why": "A file that opens again counts its versions from another number than in VS Code. What TypeScript answers is the same.",
+    "tests": [
+      "typescript-language-features/smoke/documentSymbol.test.ts > TypeScript Document Symbols > should refresh symbols when a document is reopened after an external edit",
+      "typescript-language-features/unit/cachedResponse.test.ts > CachedResponse > should invalidate cache when a document is reopened"
+    ]
+  },
+  {
+    "why": "The new text reaches extensions a moment before the new cursor. The test looks at once.",
+    "tests": [
+      "typescript-language-features/smoke/jsDocCompletions.test.ts > JSDoc Completions > Should complete jsdoc inside single line comment"
+    ]
+  },
+  {
+    "why": "The window runs Git and takes only a few variables from an extension, not one that names another index.",
+    "tests": [
+      "git/git.test.ts > git > Git process input > ignores an inherited GIT_INDEX_FILE but honors explicitly provided ones"
+    ]
+  },
+  {
+    "why": "Tests the classes inside of VS Code's Git extension. In the app the window keeps the list of repositories.",
+    "tests": [
+      "git/smoke.test.ts > git smoke test > a closed repository runs the operations of an extension that still holds it",
+      "git/smoke.test.ts > git smoke test > closing a parent repository closes its worktree",
+      "git/smoke.test.ts > git smoke test > the source control shows the status, commit messages and visibility of its repository",
+      "git/smoke.test.ts > git smoke test > a detached repository keeps its status and commit message, and once attached again shows them at once and then the changes made meanwhile",
+      "git/smoke.test.ts > git smoke test > a repository that a switch detached is not in the git API until an open attaches it and returns it",
+      "git/smoke.test.ts > git smoke test > a repository object of an extension uses the source control that is shown, also after a detach and attach, and while detached",
+      "git/smoke.test.ts > git smoke test > a worktree attached as the repository of a workspace folder location is not shown under its main repository"
+    ]
+  },
+  {
+    "why": "The window shows this message itself. The test only sees messages of extensions.",
+    "tests": [
+      "git/deleteWorktree.test.ts > git.repositories.deleteWorktree > does not delete the worktree of the repository it is run on when the main repository is not open"
+    ]
+  }
+]

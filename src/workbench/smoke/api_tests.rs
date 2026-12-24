@@ -1,4 +1,4 @@
-//! Runs the tests that VS Code has for its extension API. The script
+//! Runs the tests that VS Code has for its extension API and extensions. The script
 //! `scripts/api-tests.mjs` makes the folder with them, starts this workflow
 //! and compares what passed with its list.
 use super::*;
@@ -49,10 +49,7 @@ pub(super) fn launch(cx: &mut App) -> Launch {
         cx.defer(move |cx| view.update(cx, |_, cx| cx.emit(PromptResponse(index))));
         prompt
     });
-    let workspace = home().join(match options()["several"] == true {
-        true => "testworkspace.code-workspace",
-        false => "testWorkspace",
-    });
+    let workspace = home().join(options()["workspace"].as_str().unwrap());
     Launch {
         project: workspace::Project::open(vec![workspace]).unwrap(),
         disable_extensions: false,

@@ -1,16 +1,18 @@
 // Bundle VS Code's own JavaScript and TypeScript extension from the archive
 // of the extension host. It runs the tsserver of the shipped compiler.
 import { build } from 'esbuild';
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { root as top, sha256, source } from './code-oss.mjs';
 import { unpack } from './unpack.mjs';
 
 const name = '/extensions/typescript-language-features';
 const output = 'dist/typescript';
+// VS Code offers it in the scripts of pages, and so does the app's own HTML extension.
+const jquery = '/extensions/html-language-features/server/lib/jquery.d.ts';
 
 // Nothing is reported, and there are no experiments to ask a server about.
-const quiet = {
+export const quiet = {
   '@vscode/extension-telemetry': `export default class {
     sendTelemetryEvent() {}
     sendTelemetryErrorEvent() {}
@@ -95,6 +97,17 @@ const languages = [
   { id: 'typescriptreact', extensions: ['.tsx'] },
 ];
 
+/** The text of a file of the extension, with what differs here. */
+export function read(path) {
+  const file = path.replaceAll('\\', '/').split('/typescript-language-features/src/')[1];
+  let contents = readFileSync(path, 'utf8').replace(/l10n\.t\(.*/g, named);
+  for (const [before, after] of changes[file] ?? []) {
+    if (contents.split(before).length !== 2) throw new Error('Review the upstream TypeScript adapter for ' + before);
+    contents = contents.replace(before, () => after);
+  }
+  return { file, contents };
+}
+
 export async function buildTypeScript(license) {
   const root = source + name;
   const marker = root + '/.extracted-' + sha256;
@@ -102,6 +115,7 @@ export async function buildTypeScript(license) {
     unpack([top + name]);
     writeFileSync(marker, '');
   }
+  if (!existsSync(source + jquery)) unpack([top + jquery]);
   const { scripts, dependencies, devDependencies, browser, repository, bugs, aiKey, ...manifest } =
     JSON.parse(readFileSync(root + '/package.json', 'utf8'));
   const { contributes } = manifest;
@@ -120,6 +134,7 @@ export async function buildTypeScript(license) {
   }
   mkdirSync(output, { recursive: true });
   cpSync(root + '/schemas', output + '/schemas', { recursive: true });
+  copyFileSync(source + jquery, output + '/jquery.d.ts');
   writeFileSync(output + '/package.json', JSON.stringify({ ...manifest, main: './extension.cjs' }));
   writeFileSync(output + '/package.nls.json', named(readFileSync(root + '/package.nls.json', 'utf8')));
   const applied = new Set();
@@ -137,12 +152,7 @@ export async function buildTypeScript(license) {
         context.onResolve({ filter: packages }, ({ path }) => ({ path, namespace: 'quiet' }));
         context.onLoad({ filter: /./, namespace: 'quiet' }, ({ path }) => ({ contents: quiet[path], loader: 'js' }));
         context.onLoad({ filter: /[\\/]typescript-language-features[\\/]src[\\/].*\.ts$/ }, ({ path }) => {
-          const file = path.replaceAll('\\', '/').split('/typescript-language-features/src/')[1];
-          let contents = readFileSync(path, 'utf8').replace(/l10n\.t\(.*/g, named);
-          for (const [before, after] of changes[file] ?? []) {
-            if (contents.split(before).length !== 2) throw new Error('Review the upstream TypeScript adapter for ' + before);
-            contents = contents.replace(before, () => after);
-          }
+          const { file, contents } = read(path);
           applied.add(file);
           return { contents, loader: 'ts' };
         });

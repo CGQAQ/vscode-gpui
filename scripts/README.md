@@ -84,6 +84,16 @@ node scripts/api-tests.mjs --several
 
 `--several` runs those for a workspace with several folders. The results and the questions that the app asked are in `target/api-tests`. [failing.json](api-tests/failing.json) lists the tests that fail, with the reason. The script ends with an error if any other test fails, and also if one of these passes: take it out of the list then. Deleted files go to a temporary folder in place of the Recycle Bin, and the clipboard is left alone.
 
+The built-in extensions of VS Code have tests of their own. `--extensions` runs those of the extensions whose name matches:
+
+```sh
+node scripts/api-tests.mjs --extensions .
+node scripts/api-tests.mjs --extensions "^(css|html)"
+node scripts/api-tests.mjs --extensions "^git$" "smoke.test"
+```
+
+Tests that need an editor run in the app. The others run in Node or in a page of the app. For CSS and HTML, they ask the app's own services in `host/builtin`. [extensions.mjs](api-tests/extensions.mjs) says for each extension how its tests run and which ones are left out, and [extensions.json](api-tests/extensions.json) lists those that fail, with the reason. The results are in `target/extension-tests`. Tests for accounts, chat and Settings Sync are left out, because the app has none of them, and so are those that need the internet.
+
 ## Syntax colors
 
 VS Code has 109 samples of the languages that it colors and, for each word in them, its scopes and its color in ten themes. `scripts/colorize-tests.mjs` opens these samples in the app and compares what you would see. Samples and results come from the archive, nothing is downloaded. Build the host and the app with the `smoke` feature first.

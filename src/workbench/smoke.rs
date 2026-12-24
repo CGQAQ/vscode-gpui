@@ -11370,7 +11370,7 @@ async fn exercise(
             .unwrap();
         wait_for!(|a: &Workbench, cx: &App| a
             .palette_entries(cx)
-            .any(|(c, key)| c.id == "editor.emmet.action.expandAbbreviation" && key.is_some()));
+            .any(|(c, _)| c.id == "editor.emmet.action.expandAbbreviation"));
         view.read_with(cx, |a, _| a.execute("workbench.action.showEmmetCommands"));
         wait_for!(
             |a: &Workbench, _: &App| matches!(a.picker, Some(Picker::Commands))
@@ -11381,6 +11381,10 @@ async fn exercise(
                     .iter()
                     .any(|c| c.title.contains("Wrap with Abbreviation"))
         );
+        // The palette knows the keys once it is open.
+        wait_for!(|a: &Workbench, cx: &App| a
+            .palette_entries(cx)
+            .any(|(c, key)| c.id == "editor.emmet.action.expandAbbreviation" && key.is_some()));
         draw(cx, "emmet-commands");
         key(cx, "escape");
         key(cx, "tab");

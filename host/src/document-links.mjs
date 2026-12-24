@@ -54,6 +54,15 @@ function selection(fragment) {
   }
 }
 
+/** The options for a file with a place, as in `file.js#L12`. */
+export function placeOf({ fragment }) {
+  const { anchor, activePosition } = selection(fragment ?? '') ?? {};
+  return anchor && [undefined, { selection: {
+    startLineNumber: anchor.line + 1, startColumn: anchor.character + 1,
+    endLineNumber: activePosition.line + 1, endColumn: activePosition.character + 1,
+  } }];
+}
+
 export function createDocumentLinks({ ext, docs, activate, providers, configuration, send, execute, virtual, openLink }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map();

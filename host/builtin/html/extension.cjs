@@ -3,6 +3,7 @@ const { join } = require('node:path');
 const createCustomData = require('../custom-data.cjs');
 const registerLanguage = require('../language.cjs');
 const stylesheetSettings = require('../css/settings.cjs');
+const legend = require('./legend.cjs');
 
 const config = doc => v.workspace.getConfiguration('html', doc);
 function snapshot(doc) {
@@ -25,15 +26,24 @@ function snapshot(doc) {
     hover: { documentation: cfg.get('hover.documentation', true), references: cfg.get('hover.references', true) },
   } };
 }
+// How scripts are formatted, or nothing to leave them alone.
+function scriptFormat(doc) {
+  const unformatted = config(doc).get('format.unformatted');
+  const enabled = v.workspace.getConfiguration('codeGPUI', doc).get('typescript.enabled', true) !== false;
+  if (!enabled || /\bscript\b/.test(unformatted)) return;
+  return { ...v.workspace.getConfiguration('javascript', doc).get('format') };
+}
 function format(doc) {
   const cfg = config(doc);
   if (!cfg.get('format.enable', true)) return;
-  const result = { templating: false };
+  const insertFinalNewline = v.workspace.getConfiguration('files', doc).get('insertFinalNewline') === true;
+  const result = { templating: false, insertFinalNewline, scripts: scriptFormat(doc) };
   for (const key of ['unformatted', 'contentUnformatted', 'extraLiners']) {
     const tags = cfg.get('format.' + key);
     if (typeof tags === 'string' && tags.length <= 4096) result[key] = tags;
   }
-  result.contentUnformatted = (result.contentUnformatted ?? 'pre,code,textarea') + ',script,style';
+  // The beautifier knows no scripts of today. TypeScript formats them.
+  result.contentUnformatted = (result.contentUnformatted ?? 'pre,code,textarea') + ',script';
   const indent = cfg.get('format.wrapAttributesIndentSize');
   if (Number.isInteger(indent) && indent >= 0 && indent <= 32) result.wrapAttributesIndentSize = indent;
   for (const key of ['indentInnerHtml', 'indentEmptyLines', 'preserveNewLines', 'endWithNewline']) {
@@ -56,7 +66,7 @@ exports.activate = context => {
   const { selector, query, range, position } = registerLanguage(v, context, {
     languages: ['html'], triggers: ['<', '=', ' ', '/', '"', "'", ':', '.', '-'],
     workerPath: join(__dirname, 'service.mjs'), snapshot, format,
-    localFeatures: true, validate: () => true, validationSettings: ['html', 'css', 'codeGPUI'],
+    localFeatures: true, links: true, validate: () => true, validationSettings: ['html', 'css', 'codeGPUI'],
     prepare: async () => ({ customData: await customData.all() }), onDidChange: customData.onDidChange,
   });
   context.subscriptions.push(
@@ -90,11 +100,11 @@ exports.activate = context => {
         return result;
       },
     }, '(', ','),
-    v.languages.registerDocumentLinkProvider(selector, {
-      async provideDocumentLinks(doc, token) {
-        const items = await query(doc, 'links', {}, token);
-        return items?.map(item => new v.DocumentLink(range(item.range), v.Uri.parse(item.target)));
+    v.languages.registerDocumentSemanticTokensProvider(selector, {
+      async provideDocumentSemanticTokens(doc, token) {
+        const data = await query(doc, 'tokens', {}, token);
+        return data && new v.SemanticTokens(new Uint32Array(data));
       },
-    }),
+    }, new v.SemanticTokensLegend(legend.types, legend.modifiers)),
   );
 };

@@ -11,10 +11,14 @@ const output = 'dist/extensions';
 
 /**
  * The entry point of each extension, and the files that its manifest names.
- * `packages` are stand-ins that only this extension gets.
+ * `packages` are stand-ins that only this extension gets, and `changes`
+ * are texts to replace, by the end of the path of a file.
  */
-const extensions = {
-  'configuration-editing': { main: 'src/configurationEditingMain.ts', files: ['images/icon.png', 'schemas'] },
+export const extensions = {
+  'configuration-editing': { main: 'src/configurationEditingMain.ts', files: ['images/icon.png', 'schemas'], changes: {
+    // Those of the app are no recommendations either.
+    'extensionsProposals.ts': [["e.id.startsWith('vscode.')", "e.id.startsWith('vscode.') || e.packageJSON.isBuiltin"]],
+  } },
   'debug-auto-launch': { main: 'src/extension.ts', files: ['media/icon.png'] },
   'debug-server-ready': { main: 'src/extension.ts', files: ['media/icon.png'] },
   'extension-editing': { main: 'src/extensionEditingMain.ts', files: ['images/icon.png'] },
@@ -30,7 +34,7 @@ const extensions = {
   'simple-browser': { main: 'src/extension.ts', files: ['media/icon.png'] },
   // Only the commands that VS Code describes itself, not those from Fig.
   'terminal-suggest': { main: 'src/terminalSuggestMain.ts', files: ['media/icon.png', 'ThirdPartyNotices.txt'],
-    plugins: [leaveOut(/^\.\/upstreamSpecs$/), change({
+    plugins: [leaveOut(/^\.\/upstreamSpecs$/)], changes: {
       // Git for Windows doesn't put Bash on the path. The extension waits
       // forever for the aliases of a shell that it can't start.
       'shell/common.ts': [['const child = spawn(command, args, options);\n\t\tlet stdout',
@@ -56,11 +60,11 @@ function gitBash(): string {
 
 async function fetchAndCacheShellGlobals(`],
       ],
-    })] },
+    } },
 };
 
 // Packages that are not in node_modules. Each file has what the extensions use.
-const standIns = {
+export const standIns = {
   '@vscode/extension-telemetry': 'telemetry.mjs',
   '@vscode/internal-github': 'internal-github.mjs',
   'find-up': 'find-up.mjs',
@@ -79,19 +83,20 @@ function leaveOut(filter) {
   } };
 }
 
-/** Texts of files to replace, by the end of their paths. */
-function change(files) {
+/** The text of a file of an extension, with what differs here. */
+export function read(path, changes = {}) {
+  let contents = readFileSync(path, 'utf8');
+  const name = Object.keys(changes).find(name => path.replaceAll('\\', '/').endsWith('/src/' + name));
+  for (const [old, text] of changes[name] ?? []) {
+    if (contents.split(old).length !== 2) throw new Error(`Review ${name}, which changed: ${old}`);
+    contents = contents.replace(old, () => text);
+  }
+  return contents;
+}
+
+function change(changes) {
   return { name: 'change', setup(context) {
-    context.onLoad({ filter: /\.ts$/ }, ({ path }) => {
-      const name = Object.keys(files).find(name => path.replaceAll('\\', '/').endsWith('/src/' + name));
-      if (!name) return;
-      let contents = readFileSync(path, 'utf8');
-      for (const [old, text] of files[name]) {
-        if (contents.split(old).length !== 2) throw new Error(`Review ${name}, which changed: ${old}`);
-        contents = contents.replace(old, () => text);
-      }
-      return { loader: 'ts', contents };
-    });
+    context.onLoad({ filter: /\.ts$/ }, ({ path }) => ({ loader: 'ts', contents: read(path, changes) }));
   } };
 }
 
@@ -114,7 +119,7 @@ export async function buildExtensions(license) {
   for (const name of readdirSync(output)) {
     if (!Object.hasOwn(extensions, name)) rmSync(join(output, name), { recursive: true });
   }
-  await Promise.all(Object.entries(extensions).map(async ([name, { main, files, packages, plugins }]) => {
+  await Promise.all(Object.entries(extensions).map(async ([name, { main, files, packages, plugins = [], changes }]) => {
     const dir = join(source, 'extensions', name), target = join(output, name);
     const description = manifest(dir);
     if (description.publisher !== 'vscode' || description.name !== name) throw new Error('Review the manifest of ' + name);
@@ -128,7 +133,7 @@ export async function buildExtensions(license) {
       // jsonc-parser's UMD entry resolves AMD modules dynamically.
       mainFields: ['module', 'main'], logLevel: 'warning',
       banner: { js: `/* Code - OSS ${name}\n${license}\n*/` },
-      plugins,
+      plugins: changes ? [...plugins, change(changes)] : plugins,
       alias: Object.fromEntries(Object.entries({ ...standIns, ...packages }).map(([id, file]) => [id, resolve('stand-ins', file)])),
     });
   }));

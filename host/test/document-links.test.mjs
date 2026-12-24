@@ -55,6 +55,24 @@ test('document links merge extension and automatic ranges, preserve lazy objects
   await h.stop();
 });
 
+test('vscode.open goes to the place that its link names', async t => {
+  const { h, target, doc } = await setup(t);
+  // A place after the end is the end.
+  for (const [place, anchor, activePosition] of [
+    ['L2,3', pos(2, 1), pos(2, 1)], ['1,2-L2,9', pos(1), pos(5, 1)], ['L70', pos(0, 2), pos(0, 2)],
+  ]) {
+    h.send({ ...doc, version: ++doc.version });
+    h.send({ type: 'command', id: 'test.openPlace', args: [place] });
+    const open = await h.next('open');
+    assert.equal(open.path, target);
+    h.send({ ...doc, path: target, text: 'file\n12345\n', dirty: false });
+    h.result(open);
+    assert.deepEqual(await h.next('selection'), { type: 'selection', path: target, anchor, activePosition });
+    assert.deepEqual(await h.message(), [anchor.line, anchor.character, activePosition.line, activePosition.character]);
+  }
+  await h.stop();
+});
+
 test('only current sessions can request HTTPS approval and command targets never execute', async t => {
   const { h, doc, links, run } = await setup(t);
   await links(1);

@@ -222,6 +222,21 @@ test('paths in stylesheets are links to files, and have suggestions', async t =>
   await h.stop();
 });
 
+test('paths in a stylesheet lead to files, and their names complete them', async t => {
+  const { h, root, edit, ask, suggest, accept } = await editor(t);
+  mkdirSync(join(root, 'media/more'), { recursive: true });
+  writeFileSync(join(root, 'media/cat.png'), '');
+  const text = '@import "http://example.invalid/a.css";\n.a { background: url("media/") }';
+  const doc = edit('page.css', text, pos(1, 28));
+  assert.deepEqual((await suggest(doc)).map(item => item.label), ['cat.png', 'more/']);
+  const cat = await accept('cat.png');
+  assert.equal(cat.text, text.replace('media/', 'media/cat.png'));
+  h.result(cat);
+  const links = await ask('documentLinks', edit('page.css', cat.text));
+  assert.deepEqual(links.map(link => link.start), [pos(0, 8), pos(1, 21)]);
+  await h.stop();
+});
+
 test('JSON and CSS diagnostics are isolated across corrections, rapid edits and closing a document', async t => {
   const p = project(t);
   p.env = { CODE_GPUI_BUILTIN_JSON: '1', CODE_GPUI_BUILTIN_CSS: '1' };

@@ -43,6 +43,12 @@ exports.activate = context => {
     commands.registerCommand('test.pauseLinks', () => { pause = true; return report('armed'); }),
     commands.registerCommand('test.removeLinks', () => provider.dispose()),
     commands.registerCommand('test.openLink', () => commands.executeCommand('editor.action.openLink')),
+    commands.registerCommand('test.openPlace', async place => {
+      const uri = Uri.joinPath(window.activeTextEditor.document.uri, '../target.txt').with({ fragment: place });
+      await commands.executeCommand('vscode.open', uri);
+      const { start, end } = window.activeTextEditor.selection;
+      report([start.line, start.character, end.line, end.character]);
+    }),
     commands.registerCommand('test.linksApi', async count => {
       const items = await commands.executeCommand('vscode.executeLinkProvider', window.activeTextEditor.document.uri, count);
       return report(items.map(link => [link instanceof DocumentLink, link.range.start.character, link.target?.scheme, link.tooltip]));

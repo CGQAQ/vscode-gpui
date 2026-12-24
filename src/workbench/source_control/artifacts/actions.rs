@@ -163,12 +163,7 @@ impl Workbench {
             return;
         }
         if let What::Tree(tree) = item.what {
-            let id = format!("git.{name}");
-            // A worktree can't delete the folder that it is in.
-            return match self.repositories.shown_root() == Some(&*tree.path) {
-                true => self.worktree_row(&id, tree.path, w, cx),
-                false => self.worktree_command(&id, Some(tree.path), w, cx),
-            };
+            return self.act_on_worktree(&format!("git.{name}"), tree.path, w, cx);
         }
         if let ("compareRef", What::Ref(item)) = (name.as_str(), &item.what) {
             let end = ref_changes::End {
@@ -178,5 +173,20 @@ impl Workbench {
             return self.free_flow(w, cx, async |flow| flow.compare_with_chosen(end).await);
         }
         self.git_flow(w, cx, async move |flow| flow.act_on(&name, item).await);
+    }
+
+    /// A worktree of the repository on screen.
+    pub(in crate::workbench::source_control) fn act_on_worktree(
+        &mut self,
+        id: &str,
+        path: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // A worktree can't delete the folder that it is in.
+        match self.repositories.shown_root() == Some(&*path) {
+            true => self.worktree_row(id, path, w, cx),
+            false => self.worktree_command(id, Some(path), w, cx),
+        }
     }
 }

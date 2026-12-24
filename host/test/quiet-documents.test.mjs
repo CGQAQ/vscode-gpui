@@ -8,7 +8,7 @@ async function start(t) {
   const p = project(t);
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
     publisher: 'local', name: 'reader', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: 'reader.cjs',
-    contributes: { commands: ['read', 'state', 'symbols', 'save', 'edit'].map(id => ({ command: 'reader.' + id, title: id })) },
+    contributes: { commands: ['read', 'state', 'symbols', 'save', 'edit', 'language'].map(id => ({ command: 'reader.' + id, title: id })) },
   }));
   writeFileSync(join(p.dir, 'reader.cjs'), `
     const v = require('vscode');
@@ -37,6 +37,8 @@ async function start(t) {
       });
       v.commands.registerCommand('reader.symbols', async file =>
         report((await v.commands.executeCommand('vscode.executeDocumentSymbolProvider', uri(file))).map(s => s.name)));
+      v.commands.registerCommand('reader.language', async file =>
+        report((await v.languages.setTextDocumentLanguage(docs.get(file), 'python')).languageId));
       v.commands.registerCommand('reader.save', file => docs.get(file).save().then(report));
       v.commands.registerCommand('reader.edit', async file => {
         const edit = new v.WorkspaceEdit();
@@ -95,5 +97,36 @@ test('an edit opens the file, and it stays the same document', async t => {
   h.send({ type: 'close', path: file });
   run('state', 'one.js');
   assert.deepEqual((await h.message()).slice(1), [true, false, false, 'close one.js']);
+  await h.stop();
+});
+
+test('a document without a tab gets another language and keeps it in an editor', async t => {
+  const { h, run, file } = await start(t);
+  writeFileSync(file, 'one\n');
+  run('read', 'one.js');
+  await h.message();
+  run('state', 'one.js');
+  await h.message();
+  run('language', 'one.js');
+  assert.equal(await h.message(), 'python');
+  h.send({ type: 'document', path: file, text: 'one\n', languageId: 'javascript', active: true, dirty: false, version: 1 });
+  assert.equal((await h.next('mode')).languageId, 'python');
+  run('state', 'one.js');
+  assert.deepEqual(await h.message(), ['one\n', false, false, true, 'close one.js', 'open one.js']);
+  await h.stop();
+});
+
+test('an editor shows the same document, whatever ends its lines', async t => {
+  const { p, h, run } = await start(t);
+  const windows = process.platform === 'win32';
+  for (const [name, disk, crlf] of [['single.js', 'one', windows], ['mixed.js', 'one\r\ntwo\n', false], ['crlf.js', 'one\r\ntwo\r\n', true]]) {
+    const path = join(p.root, name), text = crlf ? disk : disk.replaceAll('\r\n', '\n');
+    writeFileSync(path, disk);
+    run('read', name);
+    assert.equal((await h.message())[0], text);
+    h.send({ type: 'document', path, text, crlf, languageId: 'javascript', active: true, dirty: false, version: 1 });
+    run('state', name);
+    assert.deepEqual(await h.message(), [text, false, false, true, 'open ' + name], name);
+  }
   await h.stop();
 });

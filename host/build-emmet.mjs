@@ -7,6 +7,27 @@ import { basename } from 'node:path';
 const expand = 'editor.emmet.action.expandAbbreviation';
 const output = 'dist/emmet';
 
+/** The text of a file of the extension, with what differs here. */
+export function read(path) {
+  let contents = readFileSync(path, 'utf8');
+  const replace = (before, after) => {
+    if (contents.split(before).length !== 2) throw new Error('Review upstream Emmet adapter for ' + before);
+    contents = contents.replace(before, after);
+  };
+  // Read legacy string paths without rewriting user or workspace settings on activation.
+  if (basename(path) === 'util.ts') {
+    replace('if (!extensionsPath) {', "if (typeof extensionsPath === 'string' && extensionsPath) extensionsPath = [extensionsPath];\n\tif (!extensionsPath) {");
+  } else if (basename(path) === 'emmetCommon.ts') {
+    replace('migrateEmmetExtensionsPath();',
+      "context.subscriptions.push(vscode.commands.registerCommand('" + expand + "', expandEmmetAbbreviation));");
+    // Let callers wait for the edit and snippet session to be installed.
+    for (const call of ['expandEmmetAbbreviation(args);', 'wrapWithAbbreviation(args);']) {
+      replace(call, 'return ' + call);
+    }
+  }
+  return contents;
+}
+
 export async function buildEmmet(root, license) {
   const { name, displayName, description, version, publisher, engines, capabilities, activationEvents, contributes } =
     JSON.parse(readFileSync(root + '/package.json', 'utf8'));
@@ -32,25 +53,8 @@ export async function buildEmmet(root, license) {
     plugins: [{
       name: 'native-emmet-commands',
       setup(context) {
-        context.onLoad({ filter: /[\\/]emmet[\\/]src[\\/](emmetCommon|util)\.ts$/ }, ({ path }) => {
-          let contents = readFileSync(path, 'utf8');
-          const replace = (before, after) => {
-            if (contents.split(before).length !== 2) throw new Error('Review upstream Emmet adapter for ' + before);
-            contents = contents.replace(before, after);
-          };
-          // Read legacy string paths without rewriting user or workspace settings on activation.
-          if (basename(path) === 'util.ts') {
-            replace('if (!extensionsPath) {', "if (typeof extensionsPath === 'string' && extensionsPath) extensionsPath = [extensionsPath];\n\tif (!extensionsPath) {");
-          } else {
-            replace('migrateEmmetExtensionsPath();',
-              "context.subscriptions.push(vscode.commands.registerCommand('" + expand + "', expandEmmetAbbreviation));");
-            // Let callers wait for the edit and snippet session to be installed.
-            for (const call of ['expandEmmetAbbreviation(args);', 'wrapWithAbbreviation(args);']) {
-              replace(call, 'return ' + call);
-            }
-          }
-          return { contents, loader: 'ts' };
-        });
+        context.onLoad({ filter: /[\\/]emmet[\\/]src[\\/](emmetCommon|util)\.ts$/ },
+          ({ path }) => ({ contents: read(path), loader: 'ts' }));
       },
     }],
   });

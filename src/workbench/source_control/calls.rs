@@ -11,6 +11,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
         || staging::handles(id)
         || start::handles(id)
         || worktrees::handles(id)
+        || worktrees::of_row(id).is_some()
 }
 
 /// The file or folder that a call names.
@@ -22,6 +23,11 @@ fn place(arg: &Value) -> Option<PathBuf> {
     let named = [arg, &arg["resourceUri"], &arg["rootUri"]];
     let path = named.iter().find_map(|uri| uri["fsPath"].as_str())?;
     Some(path.into())
+}
+
+/// The worktree below a repository that a call names.
+fn row(arg: &Value) -> Option<PathBuf> {
+    Some(arg.get(1)?["id"].as_str()?.into())
 }
 
 impl Workbench {
@@ -37,6 +43,7 @@ impl Workbench {
         let is_new = start::handles(&id);
         // What comes from somewhere else is no place here.
         let path = place(arg).filter(|_| !is_new);
+        let row = row(arg);
         let arg = if is_new { arg.clone() } else { Value::Null };
         cx.spawn_in(w, async move |this, cx| {
             let started = loop {
@@ -49,7 +56,7 @@ impl Workbench {
                     let ok = if is_new {
                         app.start_git(&id, &arg, text.clone(), w, cx)
                     } else {
-                        app.run_git_call(&id, path.as_deref(), text.clone(), w, cx)
+                        app.run_git_call(&id, path.as_deref(), row.clone(), text.clone(), w, cx)
                     };
                     app.git_folders.caller = None;
                     Some((ok, receiver))
@@ -75,6 +82,7 @@ impl Workbench {
         &mut self,
         id: &str,
         path: Option<&Path>,
+        row: Option<PathBuf>,
         text: Option<String>,
         w: &mut Window,
         cx: &mut Context<Self>,
@@ -104,9 +112,17 @@ impl Workbench {
             if self.scm.active.is_some() {
                 self.select_provider(None, cx);
             }
+            if let (Some(id), Some(row)) = (worktrees::of_row(id), row) {
+                self.act_on_worktree(id, row, w, cx);
+                return true;
+            }
             if self.stage_named(id, path, w, cx) || self.file_named(id, path, w, cx) {
                 return true;
             }
+        }
+        if worktrees::of_row(id).is_some() {
+            self.artifact_command(id, w, cx);
+            return true;
         }
         match text {
             Some(text) if branches::handles(id) => self.branch_command(id, Some(text), w, cx),
@@ -132,4 +148,11 @@ fn calls_name_a_file_or_a_repository() {
     assert_eq!(place(&json!("/a")), Some("/a".into()));
     assert_eq!(place(&Value::Null), None);
     assert_eq!(place(&json!({"command": "x"})), None);
+    let tree = json!([uri, {"id": "/b"}]);
+    assert_eq!(
+        (place(&tree), row(&tree)),
+        (Some("/a".into()), Some("/b".into()))
+    );
+    assert_eq!(row(&json!([uri])), None);
+    assert_eq!(row(&json!("/a")), None);
 }
