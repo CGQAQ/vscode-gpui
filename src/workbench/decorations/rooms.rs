@@ -144,6 +144,8 @@ pub(in crate::workbench) struct Rooms {
     letters: Option<Letters>,
     /// Pictures whose size nobody knows yet.
     pub waiting: Vec<SharedString>,
+    /// Where the contents were last drawn.
+    pub places: Vec<(usize, Bounds<Pixels>)>,
     /// The letters and the height of the lines when all this was last drawn.
     seen: Option<(Letters, Pixels)>,
 }

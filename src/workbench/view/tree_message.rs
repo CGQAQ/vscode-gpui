@@ -1,21 +1,19 @@
 //! The message above the rows of an extension's tree: a text, or lines of
 //! Markdown with buttons between them.
 use super::{empty_view::Press, hover_card::Look, *};
-use crate::workbench::{empty_view::Line, markdown_icons::with_icons};
+use crate::workbench::empty_view::Line;
 use gpui_kit::component::text::TextViewState;
-use host::{Commands, TreeSay};
+use host::{HoverText, TreeSay};
 
 /// What is drawn for a part.
 enum Part {
     Plain(String),
     Button(Line, BTreeMap<char, Vec<u8>>),
-    Text(Entity<TextViewState>, Commands),
+    Text(Entity<TextViewState>, HoverText),
 }
 
 pub(in crate::workbench) struct Message {
     says: Vec<TreeSay>,
-    /// The icons have this color.
-    color: u32,
     parts: Vec<Part>,
 }
 
@@ -31,9 +29,7 @@ impl Workbench {
             self.tree_messages.remove(id);
             return;
         }
-        let color = theme::palette(cx).sidebar_text;
-        let same = |old: &Message| old.says == says && old.color == color;
-        if self.tree_messages.get(id).is_some_and(same) {
+        if (self.tree_messages.get(id)).is_some_and(|old| old.says == says) {
             return;
         }
         let mut parts = vec![];
@@ -45,24 +41,13 @@ impl Workbench {
                     Part::Button(line.clone(), glyphs)
                 }
                 TreeSay::Text(text) => {
-                    let value = with_icons(text, &self.product_icons, color);
-                    let state = cx.new(|cx| TextViewState::markdown(&value, cx));
-                    Part::Text(state, text.commands.clone())
+                    let state = cx.new(|cx| TextViewState::markdown(&text.value, cx));
+                    Part::Text(state, text.clone())
                 }
             });
         }
-        let message = Message { says, color, parts };
+        let message = Message { says, parts };
         self.tree_messages.insert(id.to_owned(), message);
-    }
-
-    pub(in crate::workbench) fn redraw_tree_messages(&mut self, cx: &mut Context<Self>) {
-        let all = self.tree_messages.iter();
-        let all: Vec<_> = all
-            .map(|(id, old)| (id.clone(), old.says.clone()))
-            .collect();
-        for (id, says) in all {
-            self.take_tree_message(&id, says, cx);
-        }
     }
 
     #[cfg(feature = "smoke")]
@@ -101,9 +86,10 @@ impl Workbench {
                     self.empty_view_button(&view, index, &line.nodes[0], glyphs, press, cx)
                         .into_any_element()
                 }
-                Part::Text(state, commands) => {
+                Part::Text(state, said) => {
+                    let icons = hover_card::icons_in(said, &self.product_icons, look, 12.);
                     let owner = cx.weak_entity();
-                    hover_card::rich_text(state, commands, look, 12., owner).into_any_element()
+                    hover_card::rich_text(state, said, icons, look, 12., owner).into_any_element()
                 }
             });
         }

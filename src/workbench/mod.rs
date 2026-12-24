@@ -100,7 +100,6 @@ mod local_history;
 mod locations;
 mod lookalikes;
 pub(crate) mod main_menu;
-mod markdown_icons;
 mod media;
 pub(crate) mod menu_key;
 mod menus;
@@ -7100,7 +7099,6 @@ impl Workbench {
             this.sync_debug_markers(cx);
             this.coverage.paint(cx);
             this.refresh_highlights(true, cx);
-            this.redraw_tree_messages(cx);
             this.send_color_theme(cx);
             cx.notify();
         })

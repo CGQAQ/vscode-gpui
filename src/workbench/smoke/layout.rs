@@ -1001,6 +1001,8 @@ pub(super) async fn split_editor(
                     ranges: vec![range],
                     own: vec![],
                     looks: vec![],
+                    hovers: vec![],
+                    said: vec![],
                 },
                 cx,
             );

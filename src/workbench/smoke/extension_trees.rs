@@ -93,7 +93,9 @@ pub(super) async fn exercise(
     // The mouse stays on a row.
     let (x, y) = row_at(cx, 4, 60.);
     hover(cx, x, y);
-    wait_for!(|app: &Workbench, _: &App| app.last_tip().starts_with("$(info) A **note**"));
+    wait_for!(|app: &Workbench, _: &App| app
+        .last_tip()
+        .starts_with("![](icon:info/ea74) A **note**"));
     draw(cx, "extension-tree-tooltip");
     // The same for the keyboard, with an extension that looks something up.
     hover(cx, 600., 300.);
@@ -104,7 +106,7 @@ pub(super) async fn exercise(
     click(cx, x, y - ROW, 1, Modifiers::none());
     wait_for!(|app: &Workbench, _: &App| labels(app).len() == 9);
     run(cx, "list.showHover");
-    wait_for!(|app: &Workbench, _: &App| app.last_tip() == "Found $(check) late");
+    wait_for!(|app: &Workbench, _: &App| app.last_tip() == "Found ![](icon:check/eab2) late");
     draw(cx, "extension-tree-hover");
     key(cx, "escape");
     draw(cx, "");
@@ -119,7 +121,8 @@ pub(super) async fn exercise(
 
     act(cx, "message");
     wait_for!(|app: &Workbench, _: &App| {
-        app.tree_message_text(LIST) == "All **trees**\nAsk\nSee $(book) [more](https://example.com)"
+        app.tree_message_text(LIST)
+            == "All **trees**\nAsk\nSee ![](icon:book/eaa4) [more](https://example.com)"
     });
     draw(cx, "extension-tree-message");
     act(cx, "plain");

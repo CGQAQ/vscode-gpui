@@ -134,6 +134,8 @@ Themes can choose the colors `editorUnicodeHighlight.border` and `editorUnicodeH
 
 Extensions can color words and lines, draw boxes around them, and show short texts or pictures next to them. Some use this to say who changed a line. All of this follows your text while you type, but it is no part of the file: you can't select it, and copies leave it out.
 
+Rest the mouse on a word or a text that an extension has marked to read what it says about it. Links in this card can open files or run commands of the extension.
+
 Pictures beside the line numbers are in the column for breakpoints, so `editor.glyphMargin` hides them too. If a line has both, the pictures get a column of their own.
 
 Extensions can't hide text of the file, move its letters closer together or show it in another font or size. Pictures from the internet are not loaded.

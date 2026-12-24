@@ -44,7 +44,8 @@ test('styles are registered once and only what can be drawn crosses the bridge',
   const rich = await next();
   const after = text => ({ after: { margin: [0, 0, 0, '2em'], text } });
   assert.deepEqual(rich, { ...base, key: emphasis.key, ranges: [[0, 2, 0, 4]],
-    looks: [{ dark: after('two'), light: after('light') }], own: [[0, 0]] });
+    looks: [{ dark: after('two'), light: after('light') }], own: [[0, 0]],
+    hovers: [[{ value: 'who changed it', commands: false }]], said: [[0, 0]] });
   assert.doesNotMatch(JSON.stringify([line, emphasis, rich]), /invalid\.example|unsupported/);
   run('replace');
   assert.deepEqual(await next(), { ...base, key: emphasis.key, ranges: [[2, 0, 2, 1]] });
@@ -137,5 +138,21 @@ test('every option of a decoration is read as CSS, for both kinds of themes', as
     { color: '#79c0ffff', text: ' first' }, { color: '#ffa657ff', text: ' second' },
   ]);
   assert.equal((await look('closed')).behavior, 1);
+  await h.stop();
+});
+
+test('hovers over ranges carry icons, sizes of pictures and the folder of their links', async t => {
+  const { h, next } = await fixture(t, 'decoration-looks-fixture', 'some words');
+  h.send({ type: 'command', id: 'looks.say' });
+  await next();
+  const { hovers, said } = await next();
+  assert.deepEqual(said, [[0, 0], [1, 1], [2, 0]]);
+  const [plain, [rich, second]] = hovers;
+  assert.deepEqual(plain, [{ value: 'plain $(edit)', commands: false }]);
+  assert.equal(rich.value, '![](icon:edit/ea73) [![](icon:edit/ea73/link) all](command:looks.show) '
+    + '<img src="a.png" alt="face" width="32" height="16"> `$(edit)` |&nbsp;$\\(edit\\)');
+  assert.deepEqual(rich.commands, ['looks.show']);
+  assert.match(rich.base, /^file:\/\/\/.*decoration-looks-fixture\/?$/);
+  assert.deepEqual(second, { value: '*two*', commands: false });
   await h.stop();
 });

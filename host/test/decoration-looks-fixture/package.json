@@ -6,6 +6,9 @@
   "engines": { "vscode": "^1.100.0" },
   "activationEvents": ["*"],
   "contributes": {
-    "commands": [{ "command": "looks.show", "title": "Show decorations" }]
+    "commands": [
+      { "command": "looks.show", "title": "Show decorations" },
+      { "command": "looks.say", "title": "Show hovers" }
+    ]
   }
 }

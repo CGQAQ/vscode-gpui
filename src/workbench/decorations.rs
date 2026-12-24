@@ -2,6 +2,7 @@
 //! letters and the marks in the overview ruler. `view::decoration_layer` draws
 //! everything else.
 use super::*;
+use crate::host::HoverText;
 use gpui::{
     App, Bounds, Edges, EntityId, Hsla, Pixels, Point, Size, Subscription, WeakEntity, point, px,
     rgba, size,
@@ -60,6 +61,12 @@ pub(crate) enum Update {
         own: Vec<(usize, usize)>,
         #[serde(default)]
         looks: Vec<OwnLook>,
+        /// What hovers over some of them say, as numbers of a range and of a
+        /// hover.
+        #[serde(default)]
+        said: Vec<(usize, usize)>,
+        #[serde(default)]
+        hovers: Vec<Vec<HoverText>>,
     },
     Dispose {
         key: String,
@@ -330,6 +337,43 @@ impl Decorations {
             }
         }
         found
+    }
+
+    /// What hovers over a place say, with the part of its line that each one
+    /// is about.
+    pub(super) fn said(
+        &self,
+        editor: EntityId,
+        text: &Rope,
+        anchor: &Range<usize>,
+    ) -> Vec<(Range<usize>, Rc<[HoverText]>)> {
+        let line = lines_of(&(anchor.start..anchor.start), text);
+        let layers = self.of(editor).into_iter().flat_map(|owner| &owner.layers);
+        let mut found = vec![];
+        for (key, layer) in layers {
+            let kind = &self.kinds[key];
+            for span in layer.spans.within(line.clone()) {
+                let Some(says) = &span.says else {
+                    continue;
+                };
+                let part = span.range.start.max(line.start)..span.range.end.min(line.end);
+                if kind.whole || part.start <= anchor.start && anchor.end <= part.end {
+                    found.push((span.range.start, kind.order, part, says.clone()));
+                }
+            }
+        }
+        found.sort_by_key(|(start, order, ..)| (*start, *order));
+        found
+            .into_iter()
+            .map(|(_, _, part, says)| (part, says))
+            .collect()
+    }
+
+    /// The place in the text of what stands between the letters there.
+    pub(super) fn content_at(&self, editor: EntityId, mouse: Point<Pixels>) -> Option<usize> {
+        let rooms = self.of(editor)?.rooms.borrow();
+        let mut places = rooms.places.iter().filter(|_| rooms.has_contents());
+        places.find_map(|(at, bounds)| bounds.contains(&mouse).then_some(*at))
     }
 
     /// What to draw in an editor, or none if there is nothing.
@@ -778,6 +822,8 @@ impl Workbench {
                 ranges,
                 own,
                 looks,
+                said,
+                hovers,
             } => {
                 // Clearing has no coordinates. A late clear after typing must still
                 // remove this editor's old layer, even if the version has advanced.
@@ -831,10 +877,13 @@ impl Workbench {
                     None => editor.read(cx).text().clone(),
                 };
                 let own: HashMap<_, _> = own.into_iter().collect();
+                let said: HashMap<_, _> = said.into_iter().collect();
+                let hovers: Vec<Rc<[HoverText]>> = hovers.into_iter().map(Rc::from).collect();
                 let spans = ranges.into_iter().enumerate().filter_map(|(index, range)| {
                     Some(Span {
                         range: bytes(range, &text)?,
                         own: own.get(&index).copied(),
+                        says: said.get(&index).and_then(|at| hovers.get(*at).cloned()),
                     })
                 });
                 let mut spans = Spans::new(spans.collect());
@@ -949,6 +998,7 @@ mod tests {
             Spans::new(vec![Span {
                 range: 6..8,
                 own: None,
+                says: None,
             }])
         };
         let late = |version| owner.late(spans(), version, 1.into()).ranges();

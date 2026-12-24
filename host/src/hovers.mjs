@@ -1,6 +1,6 @@
-import { codicon } from './extensions.mjs';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { Range } from 'vs/editor/common/core/range.js';
+import { markdownText } from './markdown-text.mjs';
 
 const none = CancellationToken.None;
 // The longest definition that a hover shows completely.
@@ -11,24 +11,9 @@ const asRange = r => ({
   end: { line: r.endLineNumber - 1, character: r.endColumn - 1 },
 });
 
-// Links that start commands work only in text that its extension trusts.
-function trusted(value) {
-  if (typeof value === 'boolean') return value;
-  const ids = value?.enabledCommands;
-  return Array.isArray(ids) ? ids.filter(id => typeof id === 'string') : false;
-}
-
-/** The letters of the icons in a text that may have some. */
-function iconsIn({ value, supportThemeIcons }) {
-  const names = supportThemeIcons ? value.match(/\$\([a-z\d-]+(?:~[a-z]+)?\)/gi) ?? [] : [];
-  const icons = names.map(name => codicon(name)).filter(Boolean).map(({ iconId, icon }) => [iconId, icon]);
-  return icons.length ? { icons: Object.fromEntries(icons) } : undefined;
-}
-
 /** One entry of a hover, whatever it comes from. */
 export function hoverPart(contents, range, more) {
-  contents = contents.filter(text => text?.value?.trim())
-    .map(text => ({ value: text.value, commands: trusted(text.isTrusted), ...iconsIn(text) }));
+  contents = contents.filter(text => text?.value?.trim()).map(markdownText);
   return contents.length ? { contents, range: range && asRange(range), ...more } : undefined;
 }
 

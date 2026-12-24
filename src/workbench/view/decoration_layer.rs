@@ -134,13 +134,13 @@ fn contents(
     drawn: &Drawn,
     letters: &Letters,
     w: &Window,
-) -> Vec<(Arc<Content>, gpui::Point<Pixels>)> {
+) -> Vec<(usize, Arc<Content>, gpui::Point<Pixels>)> {
     let mut rooms = drawn.rooms.borrow_mut();
     let rooms = rooms.within(shown, letters, w).into_iter();
     rooms
         .filter_map(|(at, x, content)| {
             let caret = editor.range_to_bounds(&(at..at))?;
-            Some((content, point(caret.left() + x, caret.top())))
+            Some((at, content, point(caret.left() + x, caret.top())))
         })
         .collect()
 }
@@ -154,12 +154,12 @@ struct Fitter<'a> {
 impl Fitter<'_> {
     fn fit(
         &self,
-        list: Vec<(Arc<Content>, gpui::Point<Pixels>)>,
+        list: Vec<(usize, Arc<Content>, gpui::Point<Pixels>)>,
         w: &mut Window,
         cx: &mut App,
     ) -> Vec<(Fitted, Bounds<Pixels>)> {
         let ruler = Ruler::new(self.letters, self.height, w);
-        let list = list.into_iter().map(|(content, at)| {
+        let list = list.into_iter().map(|(_, content, at)| {
             let icon = content.icon.as_ref();
             let picture = icon.and_then(|icon| w.use_asset::<Loader>(icon, cx).flatten());
             let inks = Inks::new(cx);
@@ -386,7 +386,12 @@ pub(in crate::workbench) fn over(
                 letters: &letters,
                 height,
             };
+            let places: Vec<_> = list.iter().map(|(at, ..)| *at).collect();
             let contents = fitter.fit(list, w, cx);
+            // The mouse can hover over them.
+            let places = places.into_iter().zip(&contents);
+            let places = places.map(|(at, (_, bounds))| (at, bounds.intersect(&layout.clip)));
+            drawn.rooms.borrow_mut().places = places.collect();
             let clip = layout.clip;
             let cursors = cursors
                 .into_iter()
@@ -447,6 +452,7 @@ mod tests {
         let span = |range: &Range<usize>| Span {
             range: range.clone(),
             own: None,
+            says: None,
         };
         Drawing {
             whole: false,

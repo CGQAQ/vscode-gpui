@@ -1,6 +1,7 @@
 //! The ranges that an extension has decorated, and how they follow the text.
 use super::*;
 use document::Tracked;
+use host::HoverText;
 
 /// What a range does with text that is typed at its edges, as
 /// `DecorationRangeBehavior` numbers it.
@@ -25,6 +26,8 @@ pub(in crate::workbench) struct Span {
     pub range: Range<usize>,
     /// Which of the looks is its own.
     pub own: Option<usize>,
+    /// What a hover over it says.
+    pub says: Option<Rc<[HoverText]>>,
 }
 
 /// Ranges in the order in which they begin.
@@ -100,6 +103,7 @@ mod tests {
         let span = |range: &Range<usize>| Span {
             range: range.clone(),
             own: None,
+            says: None,
         };
         Spans::new(ranges.iter().map(span).collect())
     }

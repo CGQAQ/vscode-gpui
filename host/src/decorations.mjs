@@ -1,4 +1,5 @@
 import { contentStyle, rangeStyle } from './decoration-styles.mjs';
+import { hoverPart } from './hovers.mjs';
 
 // The texts and pictures beside a range. The cascade of VS Code: what a range
 // says itself wins, except over what its type has for this kind of theme.
@@ -6,6 +7,22 @@ function beside(type, own, theme) {
   const [before, after] = ['before', 'after'].map(side =>
     contentStyle([type[side], own?.[side], type[theme]?.[side], own?.[theme]?.[side]]));
   return { ...before && { before }, ...after && { after } };
+}
+
+/** What hovers over the ranges say. Many of them often say the same. */
+function collectHovers() {
+  const known = new Map(), hovers = [], said = [];
+  return {
+    add(range, message) {
+      const key = JSON.stringify(message);
+      if (!known.has(key)) {
+        const contents = hoverPart([message].flat())?.contents;
+        known.set(key, contents && hovers.push(contents) - 1);
+      }
+      if (known.get(key) !== undefined) said.push([range, known.get(key)]);
+    },
+    result: () => said.length ? { hovers, said } : {},
+  };
 }
 
 // Encode only paint values. No HTML, scripts or addresses in the network reach
@@ -36,7 +53,7 @@ export function createDecorations({ docs, fileTarget, send }) {
     const target = fileTarget(id);
     if (!target || !types.has(key)) return;
     const doc = docs.get(target.path);
-    const spans = [], contents = collect(types.get(key));
+    const spans = [], contents = collect(types.get(key)), hovers = collectHovers();
     // Both upstream entry points use one-based UTF-16 positions. Bound each
     // publication even for an extension painting one decoration per character.
     for (let i = 0; i < ranges.length && spans.length < 100_000; i += fast ? 4 : 1) {
@@ -46,14 +63,17 @@ export function createDecorations({ docs, fileTarget, send }) {
         : [range.startLineNumber, range.startColumn, range.endLineNumber, range.endColumn];
       if (!span.every(n => Number.isSafeInteger(n) && n > 0)) continue;
       spans.push(span.map(n => n - 1));
-      if (!fast && ranges[i].renderOptions) contents.add(spans.length - 1, ranges[i].renderOptions);
+      if (fast) continue;
+      const { renderOptions, hoverMessage } = ranges[i];
+      if (renderOptions) contents.add(spans.length - 1, renderOptions);
+      if (hoverMessage) hovers.add(spans.length - 1, hoverMessage);
     }
     const keys = painted.get(id)?.keys ?? new Set();
     if (spans.length) keys.add(key);
     else keys.delete(key);
     if (keys.size) painted.set(id, { target, keys });
     else painted.delete(id);
-    publish({ kind: 'set', ...target, key, version: doc.version, ranges: spans, ...contents.result() });
+    publish({ kind: 'set', ...target, key, version: doc.version, ranges: spans, ...contents.result(), ...hovers.result() });
   }
 
   return {

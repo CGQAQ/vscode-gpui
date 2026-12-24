@@ -187,9 +187,9 @@ pub struct Hover {
 pub struct HoverText {
     pub value: String,
     pub commands: Commands,
-    /// The letters of the icons that the text names, as in `$(check)`.
+    /// The folder where its links and pictures start.
     #[serde(default)]
-    pub icons: BTreeMap<String, char>,
+    pub base: Option<String>,
 }
 
 /// The commands that links in a text can start.

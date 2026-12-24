@@ -2,7 +2,6 @@
 //! what they say. The view draws the one that is visible.
 use super::*;
 use completions::layout::Frame;
-use file_icons::ProductIcons;
 use gpui::{App, Modifiers, MouseMoveEvent, Pixels, Point, ScrollHandle};
 use gpui_kit::component::{
     input::{InputHitArea, Rope, RopeExt},
@@ -11,6 +10,7 @@ use gpui_kit::component::{
 use host::{Commands, Hover, HoverText, Problem};
 use std::{cell::Cell, ops::Range, rc::Rc};
 
+pub(super) mod art;
 pub(super) mod keys;
 pub(super) mod plain;
 pub(super) mod rules;
@@ -148,7 +148,7 @@ pub(super) enum Says {
     Color(Entity<colors::Picker>),
     Texts {
         hover: Hover,
-        texts: Vec<(Entity<TextViewState>, Commands)>,
+        texts: Vec<(Entity<TextViewState>, HoverText)>,
     },
     Loading,
 }
@@ -351,12 +351,10 @@ fn bytes(range: &lsp_types::Range, text: &Rope) -> Range<usize> {
     start..end.max(start)
 }
 
-fn texts_of(hover: Hover, icons: &ProductIcons, cx: &mut App) -> Says {
-    let color = view::hover_card::Look::new(cx).text;
+fn texts_of(hover: Hover, cx: &mut App) -> Says {
     let view = |text: &HoverText, cx: &mut App| {
-        let value = markdown_icons::with_icons(text, icons, color);
-        let state = cx.new(|cx| TextViewState::markdown(&value, cx));
-        (state, text.commands.clone())
+        let state = cx.new(|cx| TextViewState::markdown(&text.value, cx));
+        (state, text.clone())
     };
     let texts = hover.contents.iter().map(|text| view(text, cx)).collect();
     Says::Texts { hover, texts }
@@ -502,10 +500,15 @@ impl Workbench {
         let anchor = match (self.hovers.covers(mouse.at), swatch) {
             (true, _) => None,
             (false, Some(start)) => Some(start..start),
-            (false, None) => match self.pane_of(&mouse.editor) {
-                Some(pane) => pane.letter(mouse.editor.read(cx).text(), mouse.at),
-                None => letter_at(mouse.editor.read(cx), mouse.at),
-            },
+            (false, None) => {
+                let editor = mouse.editor.entity_id();
+                let content = self.decorations.content_at(editor, mouse.at);
+                match (content, self.pane_of(&mouse.editor)) {
+                    (Some(at), _) => Some(at..at),
+                    (None, Some(pane)) => pane.letter(mouse.editor.read(cx).text(), mouse.at),
+                    (None, None) => letter_at(mouse.editor.read(cx), mouse.at),
+                }
+            }
         };
         let want = Want::mouse(mouse.at, false);
         let Some(card) = &mut self.hovers.card else {
@@ -782,24 +785,35 @@ impl Workbench {
                 says: Says::Color(picker),
             });
         }
-        if let Some(hover) = self.long_line(doc, &text, &anchor) {
-            parts.push(Part {
-                range: anchor.clone(),
-                says: texts_of(hover, &self.product_icons, cx),
-            });
-        }
         for hover in hovers {
             let range = hover.range.as_ref().map(|range| bytes(range, &text));
             parts.push(Part {
                 range: range.unwrap_or_else(|| anchor.clone()),
-                says: texts_of(hover, &self.product_icons, cx),
+                says: texts_of(hover, cx),
+            });
+        }
+        if let Some(hover) = self.long_line(doc, &text, &anchor) {
+            parts.push(Part {
+                range: anchor.clone(),
+                says: texts_of(hover, cx),
+            });
+        }
+        for (range, says) in self.decorations.said(editor.entity_id(), &text, &anchor) {
+            let contents = says.to_vec();
+            let says = Hover {
+                contents,
+                ..Default::default()
+            };
+            parts.push(Part {
+                range,
+                says: texts_of(says, cx),
             });
         }
         for note in self.letter_notes(editor.entity_id(), &anchor, cx) {
             let text = HoverText {
                 value: format!("{} {}", note.text, note.link),
                 commands: Commands::Some(vec![lookalikes::CHOOSE.into()]),
-                icons: Default::default(),
+                base: None,
             };
             let contents = vec![text];
             let says = Hover {
@@ -808,7 +822,7 @@ impl Workbench {
             };
             parts.push(Part {
                 range: note.range,
-                says: texts_of(says, &self.product_icons, cx),
+                says: texts_of(says, cx),
             });
         }
         if slow && !done {
@@ -907,7 +921,7 @@ impl Workbench {
                     keys::NO_WARNING
                 ),
                 commands: Commands::Some(vec![keys::NO_WARNING.into()]),
-                icons: Default::default(),
+                base: None,
             }],
             ..Default::default()
         })
@@ -1039,7 +1053,7 @@ impl Workbench {
             if let Some(range) = &hover.range {
                 part.range = bytes(range, card.editor.read(cx).text());
             }
-            part.says = texts_of(hover, &self.product_icons, cx);
+            part.says = texts_of(hover, cx);
             cx.notify();
         }
     }

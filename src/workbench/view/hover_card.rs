@@ -1,5 +1,6 @@
 //! Draws the visible hover over or under its line.
 use super::*;
+use file_icons::ProductIcons;
 use gpui::{
     AnyElement, App, AvailableSpace, StyleRefinement, WeakEntity, canvas, deferred, point, rems,
     size,
@@ -12,8 +13,9 @@ use gpui_kit::{
         text::{TextView, TextViewState, TextViewStyle},
     },
 };
-use host::{Commands, Problem};
-use hovers::{Card, Fixes, Says, rules};
+use host::{HoverText, Problem};
+use hovers::{Card, Fixes, Says, art, rules};
+use std::sync::Arc;
 
 const ERROR: char = '\u{ea87}';
 const WARNING: char = '\u{ea6c}';
@@ -67,15 +69,29 @@ fn style(font: f32) -> TextViewStyle {
         )
 }
 
-/// Markdown whose links work.
+/// The icons of a text, in the color of the words around them.
+pub(super) type Icons = BTreeMap<String, Arc<gpui::Image>>;
+
+pub(super) fn icons_in(said: &HoverText, themed: &ProductIcons, look: Look, font: f32) -> Icons {
+    let icons = art::icons(&said.value).filter_map(|icon| {
+        let svg = themed.glyph(Some(icon.id), Some(icon.glyph))?;
+        let color = if icon.in_link { look.link } else { look.text };
+        Some((icon.address.to_owned(), art::inked(&svg, color, font)?))
+    });
+    icons.collect()
+}
+
+/// A text of an extension whose links, icons and pictures work.
 pub(super) fn rich_text(
     state: &Entity<TextViewState>,
-    allowed: &Commands,
+    said: &HoverText,
+    icons: Icons,
     look: Look,
     font: f32,
     owner: WeakEntity<Workbench>,
 ) -> Div {
-    let (commands, allowed) = (allowed.clone(), allowed.clone());
+    let (commands, allowed) = (said.commands.clone(), said.commands.clone());
+    let (base, start) = (said.base.clone(), said.base.clone());
     div().w_full().child(
         TextView::new(state)
             .style(style(font))
@@ -83,11 +99,16 @@ pub(super) fn rich_text(
             .inline_code_style(StyleRefinement::default().bg(rgb(look.code)))
             .text_color(rgb(look.text))
             .code_block_actions(|_, _, _| gpui::Empty)
+            .image_source(move |url| match icons.get(url.as_ref()) {
+                Some(icon) => icon.clone().into(),
+                None => art::picture(&art::address(url, start.as_deref())),
+            })
             .link(move |link, _| {
-                let works = rules::command(&link.url, &commands).is_some()
-                    || rules::page(&link.url).is_some()
-                    || document_links::local_target(&link.url).is_some();
-                works.then(|| link.clone())
+                let url = art::address(&link.url, base.as_deref());
+                let works = rules::command(&url, &commands).is_some()
+                    || rules::page(&url).is_some()
+                    || document_links::local_target(&url).is_some();
+                works.then(|| link.clone().url(url))
             })
             .link_tooltip(|url, w, cx| Tooltip::new(url.clone()).build(w, cx))
             .on_link_click(move |url, _, w, cx| {
@@ -307,10 +328,12 @@ impl Workbench {
                     line(div().px(px(8.)).py(px(4.)).child("Loading...")).into_any_element()
                 }
                 Says::Texts { hover, texts } => {
-                    let texts = texts.iter().map(|(state, allowed)| {
+                    let texts = texts.iter().map(|(state, said)| {
+                        let icons = icons_in(said, &self.product_icons, look, metrics.font);
                         div().px(px(8.)).py(px(4.)).child(rich_text(
                             state,
-                            allowed,
+                            said,
+                            icons,
                             look,
                             metrics.font,
                             cx.weak_entity(),

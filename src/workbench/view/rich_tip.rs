@@ -1,10 +1,13 @@
 //! Tooltips of extensions with links, commands and icons. They stay while the
 //! mouse is on them. Their text comes from the extension when it is needed.
-use super::{hover_card::Look, *};
-use crate::workbench::{list_commands::List, markdown_icons::with_icons};
+use super::{
+    hover_card::{Icons, Look},
+    *,
+};
+use crate::workbench::list_commands::List;
 use gpui::{AnyView, App, WeakEntity};
 use gpui_kit::component::{scroll::ScrollableElement, text::TextViewState};
-use host::{Commands, HoverText};
+use host::HoverText;
 
 /// The tooltip that waits for its text, and the one that a key brought up.
 #[derive(Default)]
@@ -21,7 +24,7 @@ pub(in crate::workbench) struct RichTips {
 enum Says {
     Nothing,
     Loading,
-    Text(Entity<TextViewState>, Commands),
+    Text(Entity<TextViewState>, HoverText, Icons),
 }
 
 pub(in crate::workbench) struct RichTip {
@@ -63,11 +66,11 @@ impl Render for RichTip {
         match &self.says {
             Says::Nothing => gpui::Empty.into_any_element(),
             Says::Loading => frame.child(say("Loading...")).into_any_element(),
-            Says::Text(state, commands) => {
-                let owner = self.owner.clone();
+            Says::Text(state, said, icons) => {
+                let (icons, owner) = (icons.clone(), self.owner.clone());
                 frame
                     .overflow_y_scrollbar()
-                    .child(hover_card::rich_text(state, commands, look, 13., owner))
+                    .child(hover_card::rich_text(state, said, icons, look, 13., owner))
                     .into_any_element()
             }
         }
@@ -98,11 +101,11 @@ impl Workbench {
         text.as_ref()
             .map_or("", |text| &text.value)
             .clone_into(&mut self.tips.shown);
-        let color = Look::new(cx).text;
+        let look = Look::new(cx);
         let says = text.map_or(Says::Nothing, |text| {
-            let value = with_icons(&text, &self.product_icons, color);
-            let state = cx.new(|cx| TextViewState::markdown(&value, cx));
-            Says::Text(state, text.commands)
+            let icons = hover_card::icons_in(&text, &self.product_icons, look, 13.);
+            let state = cx.new(|cx| TextViewState::markdown(&text.value, cx));
+            Says::Text(state, text, icons)
         });
         let _ = tip.update(cx, |tip, cx| {
             tip.says = says;

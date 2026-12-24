@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.592.0
+
+Point at something that an extension has marked to read what it says about it. The card can have headings, links, icons and pictures, and links can start commands of the extension.
+
+The texts and pictures of extensions next to your words have hovers too.
+
+The hover card has the order of VS Code: problems first, then colors, languages, and what extensions say about their marks.
+
 ## 0.591.0
 
 While an extension looks for a definition, references or the like, **Esc** stops it. `editor.cancelOperation` does the same, with `cancellableOperation` in `when`.

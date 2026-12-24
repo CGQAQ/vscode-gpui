@@ -1,4 +1,4 @@
-const { commands, DecorationRangeBehavior, OverviewRulerLane, Range, ThemeColor, Uri, window } = require('vscode');
+const { commands, DecorationRangeBehavior, MarkdownString, OverviewRulerLane, Range, ThemeColor, Uri, window } = require('vscode');
 
 exports.activate = context => {
   const file = name => Uri.joinPath(context.extensionUri, name);
@@ -49,6 +49,14 @@ exports.activate = context => {
         { range: range(editor.document, 'other'), renderOptions: { after: { contentText: ' second', color: '#ffa657' } } },
       ] : [place]);
     }
+  }), commands.registerCommand('looks.say', () => {
+    const editor = window.activeTextEditor;
+    const rich = Object.assign(new MarkdownString('', true), { isTrusted: { enabledCommands: ['looks.show'] }, baseUri: file('') });
+    rich.appendMarkdown('$(edit) [$(edit~spin) all](command:looks.show) ![face](a.png|width=32,height=16 "Ann") `$(edit)` $(no-such-icon)|');
+    rich.appendText(' $(edit)');
+    const says = ['plain $(edit)', [rich, ' ', '*two*'], 'plain $(edit)', ' '];
+    const type = window.createTextEditorDecorationType({});
+    editor.setDecorations(type, says.map((hoverMessage, at) => ({ range: new Range(0, at, 0, at + 1), hoverMessage })));
   }), commands.registerCommand('looks.hide', (...names) => {
     for (const name of names) {
       known.get(name)?.dispose();

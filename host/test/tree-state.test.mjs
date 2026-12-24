@@ -97,10 +97,9 @@ test('texts beside, above and below the rows', async t => {
   assert.deepEqual([pine.asks, note.asks, file.asks, quiet.asks], [true, true, true, undefined]);
   assert.deepEqual([pine.tooltip, quiet.tooltip, file.description], [undefined, '', 'src']);
   const at = row => ({ of: 'tree', id: 'grove.list', handle: row.handle });
-  const { icons, ...text } = await tipOf(h, at(note));
-  assert.deepEqual(text, { value: '$(info) A **note** with a [command](command:grove.asked)', commands: true });
-  assert.deepEqual(Object.keys(icons), ['info']);
-  assert.equal((await tipOf(h, at(pine))).value, 'Found $(check) late');
+  const text = await tipOf(h, at(note));
+  assert.deepEqual(text, { value: '![](icon:info/ea74) A **note** with a [command](command:grove.asked)', commands: true });
+  assert.equal((await tipOf(h, at(pine))).value, 'Found ![](icon:check/eab2) late');
   await tipOf(h, at(pine));
   // An item is only looked up once, and a file without a tooltip has its path.
   assert.match((await tipOf(h, at(file))).value, /src.*tree\.js$/);
@@ -112,7 +111,7 @@ test('texts beside, above and below the rows', async t => {
   const parts = await message('message');
   assert.deepEqual(parts.map(part => Object.keys(part)[0]), ['text', 'button', 'text']);
   assert.equal(parts[1].button.nodes[0].href, 'command:grove.asked');
-  assert.equal(parts[2].text.value, 'See $(book) [more](https://example.com)');
+  assert.equal(parts[2].text.value, 'See ![](icon:book/eaa4) [more](https://example.com)');
   assert.deepEqual(await message('plain'), [{ plain: 'Only *text*' }]);
   assert.equal(await message('quiet'), undefined);
   await h.stop();
