@@ -251,6 +251,8 @@ pub(super) const OPTIONS: &[Opt] = &[
     opt("skip-add-to-recently-opened", "", Nothing),
     opt("disable-workspace-trust", "", Nothing),
     opt("open-url", "", Nothing),
+    // "New Window" in the Jump List of Windows.
+    opt(crate::workbench::launcher::OPTION, "", Text),
     idle(
         "skip-release-notes",
         Nothing,

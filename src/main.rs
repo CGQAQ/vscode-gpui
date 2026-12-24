@@ -582,6 +582,7 @@ fn main() -> Result<()> {
                 windows::open(launch, ask, reply, startup, cx);
             } else {
                 windows::start(launch, ask, bare, startup, cx);
+                workbench::launcher::begin(cx);
                 workbench::app_links::listen(links, urls, cx);
             }
         });

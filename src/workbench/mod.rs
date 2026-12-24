@@ -29,6 +29,7 @@ mod custom_navigation;
 pub(crate) mod debug;
 #[cfg(feature = "smoke")]
 mod debug_smoke;
+pub(crate) mod launcher;
 mod zen;
 pub(crate) use debug::EditorAssets;
 mod blame;

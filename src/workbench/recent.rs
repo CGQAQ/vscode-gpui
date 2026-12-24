@@ -95,22 +95,39 @@ fn load(dir: &Path) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
-fn update(dir: &Path, entry: Option<&Entry>) -> Result<Vec<Entry>> {
+fn lock(dir: &Path) -> Result<crate::profile_lock::ProfileLock> {
     fs::create_dir_all(dir)?;
-    let _lock =
-        crate::profile_lock::ProfileLock::acquire(dir.join("recent.lock"), "Recent list is busy")?;
-    // Re-read under the lock so a stale window cannot overwrite newer entries.
-    let mut entries = Vec::new();
-    if let Some(entry) = entry {
-        ensure!(entry.valid(), "Expected an absolute Unicode path");
-        entries = load(dir)?;
-        if entries.first() == Some(entry) {
-            return Ok(entries);
-        }
+    let path = dir.join("recent.lock");
+    crate::profile_lock::ProfileLock::acquire(path, "Recent list is busy")
+}
+
+/// Nothing to add means that all entries go.
+fn update(dir: &Path, entry: Option<&Entry>) -> Result<Vec<Entry>> {
+    let Some(entry) = entry else {
+        let _lock = lock(dir)?;
+        return write(dir, vec![]);
+    };
+    ensure!(entry.valid(), "Expected an absolute Unicode path");
+    change(dir, |entries| {
         entries.retain(|old| old != entry);
         entries.insert(0, entry.clone());
         entries.truncate(MAX_ENTRIES);
+    })
+}
+
+fn change(dir: &Path, change: impl FnOnce(&mut Vec<Entry>)) -> Result<Vec<Entry>> {
+    let _lock = lock(dir)?;
+    // Re-read under the lock so a stale window cannot overwrite newer entries.
+    let old = load(dir)?;
+    let mut entries = old.clone();
+    change(&mut entries);
+    if entries == old {
+        return Ok(entries);
     }
+    write(dir, entries)
+}
+
+fn write(dir: &Path, entries: Vec<Entry>) -> Result<Vec<Entry>> {
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     serde_json::to_writer(file.as_file_mut(), &entries)?;
     ensure!(
@@ -119,6 +136,23 @@ fn update(dir: &Path, entry: Option<&Entry>) -> Result<Vec<Entry>> {
     );
     crate::document::replace(file, &dir.join("recent.json"))?;
     Ok(entries)
+}
+
+/// The list as it is now.
+pub(super) fn read(cx: &gpui::App) -> Result<Vec<Entry>> {
+    load(&profile(cx)?)
+}
+
+/// Take out what has exactly these paths, and return the rest.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+pub(super) fn forget(gone: &[Vec<PathBuf>], cx: &gpui::App) -> Result<Vec<Entry>> {
+    without(&profile(cx)?, gone)
+}
+
+fn without(dir: &Path, gone: &[Vec<PathBuf>]) -> Result<Vec<Entry>> {
+    change(dir, |entries| {
+        entries.retain(|entry| gone.iter().all(|paths| entry.paths() != paths));
+    })
 }
 
 #[derive(Default)]
@@ -280,7 +314,11 @@ mod tests {
         update(root, Some(&folder))?;
         update(root, Some(&doc))?;
         update(root, Some(&folder))?;
-        assert_eq!(load(root)?, [folder, doc]);
+        assert_eq!(load(root)?, [folder.clone(), doc.clone()]);
+        without(root, &[vec![root.into(), file.clone()]])?;
+        assert_eq!(load(root)?, [folder, doc.clone()]);
+        assert_eq!(without(root, &[vec![root.into()]])?, [doc]);
+        assert_eq!(load(root)?.len(), 1);
         update(root, None)?;
         assert!(load(root)?.is_empty());
         assert_eq!(fs::read_to_string(file)?, "keep");

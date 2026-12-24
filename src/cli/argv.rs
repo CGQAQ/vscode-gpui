@@ -83,6 +83,12 @@ impl Args {
         }
         this.paths.extend(paths.iter().cloned());
         this.paths.retain(|path| !path.is_empty());
+        if this.has(crate::workbench::launcher::OPTION) {
+            this.found
+                .entry("new-window")
+                .or_default()
+                .push(OsString::new());
+        }
         this.check();
         this
     }

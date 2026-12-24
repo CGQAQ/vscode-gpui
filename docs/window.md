@@ -109,6 +109,8 @@ The first two are off until you choose them. To change something later, run the 
 
 On both, [links](extensions.md#links-to-files) that start with `code-gpui:` open the app from a browser or another program. Code GPUI asks before it opens a file or an extension.
 
+**The icon of the app** has more with a right click: **New Window** and up to seven folders and workspaces of the recent list. On Windows this is the Jump List in the taskbar and in the Start menu, for the installed app. If you remove a folder there, it also leaves **Open Recent…**. On macOS it is the menu of the icon in the Dock.
+
 ## Keep a window on top
 
 On Windows, **View: Toggle Window Always on Top** keeps a window above those of other apps. A pin in the title bar shows that this is on. Click it to turn it off. The window is on top again at the next start, but new windows are not.

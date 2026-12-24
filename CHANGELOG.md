@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.583.0
+
+A right click on the icon of the app in the taskbar or in the Start menu shows **New Window** and up to seven recent folders and workspaces. A folder that you remove there also leaves the recent list.
+
+On macOS the icon in the Dock has **New Window** and the recent folders.
+
 ## 0.582.0
 
 The setup program for Windows can put the command `code-gpui` on PATH, add "Open with Code GPUI" to the menus of files, folders and drives in Explorer, and offer the app in "Open with" for about 140 file types. It never changes what opens a file now, and the uninstaller removes all of it.
