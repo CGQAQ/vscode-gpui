@@ -94,6 +94,7 @@ mod media;
 pub(crate) mod menu_key;
 mod menus;
 mod minimap;
+pub(crate) mod modal;
 mod multi_cursor;
 mod native_commands;
 mod navigation;
@@ -3795,6 +3796,24 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "cmd-k cmd-shift-w",
     ),
     (closing::PINNED, "View: Close Pinned Editor", ""),
+    (modal::CLOSE, "View: Close Modal Editor", ""),
+    (modal::TO_MAIN, "View: Open Modal Editor in Main Window", ""),
+    (
+        modal::TO_WINDOW,
+        "View: Open Modal Editor in New Window",
+        "",
+    ),
+    (modal::MAXIMIZE, "View: Maximize Modal Editor", ""),
+    (
+        modal::NEXT,
+        "View: Navigate to Next Item in Modal Editor",
+        "",
+    ),
+    (
+        modal::PREVIOUS,
+        "View: Navigate to Previous Item in Modal Editor",
+        "",
+    ),
     ("group.move", "View: Move Editor into Other Group", ""),
     ("group.join", "View: Join All Editor Groups", ""),
     (
@@ -5724,6 +5743,7 @@ pub struct Workbench {
     linked_undo: undo_all::Linked,
     unopened: unopened::State,
     media: media::State,
+    modal: modal::Modal,
     navigation: navigation::Navigation,
     tab_focus: tab_focus::TabFocus,
     signals: signals::Signals,
@@ -5990,6 +6010,7 @@ impl Workbench {
             linked_undo: Default::default(),
             unopened: Default::default(),
             media: Default::default(),
+            modal: modal::Modal::new(cx),
             navigation: Default::default(),
             tab_focus: Default::default(),
             signals: Default::default(),
@@ -6355,7 +6376,7 @@ impl Workbench {
             cx.propagate();
             return;
         }
-        if self.chosen_command(cmd.0, window, cx) {
+        if self.chosen_command(cmd.0, window, cx) || self.modal_refuses(cmd.0) {
             return;
         }
         self.signal_command(cmd.0, cx);
@@ -6512,6 +6533,7 @@ impl Workbench {
                 }
             }
             id if closing::handles(id) => self.close_editors(id, None, window, cx),
+            id if modal::handles(id) => self.modal_command(id, window, cx),
             id if group_merge::handles(id) => self.group_merge_command(id, window, cx),
             id if editor_walk::handles(id) => {
                 self.walk_editors(id, &Value::Null, window, cx);

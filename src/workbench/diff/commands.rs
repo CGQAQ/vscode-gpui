@@ -119,7 +119,7 @@ impl Workbench {
     pub(in crate::workbench) fn visible_comparison(&self) -> Option<&DiffEditor> {
         self.active_comparison().or_else(|| {
             (0..self.groups.len())
-                .filter(|&group| !self.groups.maximized() || group == self.groups.focused())
+                .filter(|&group| !self.groups.hides(group))
                 .filter_map(|group| self.tabs.get(self.groups.selected(group)?))
                 .find_map(|tab| match tab {
                     Tab::Diff(diff, _) => Some(&**diff),

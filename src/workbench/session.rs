@@ -617,13 +617,18 @@ impl Workbench {
     fn snapshot_session(&self, discard: bool) -> Snapshot {
         let mut slots = vec![None; self.tabs.len()];
         let mut models = vec![None; self.tabs.len()];
-        let (panes, recent_editors) = (0..self.groups.len())
+        // Unsaved files above the others come back beside them.
+        let above = self.groups.above().map(|group| self.groups.indices(group));
+        let unsaved = (above.into_iter().flatten())
+            .filter(|&&ix| self.tabs[ix].dirty() && self.tabs[ix].doc().is_some())
+            .collect::<Vec<_>>();
+        let (panes, recent_editors) = (0..self.groups.grid_len())
             .map(|group| {
                 let mut next = 0;
-                let pane = self
-                    .groups
-                    .indices(group)
-                    .iter()
+                let own = self.groups.indices(group).iter();
+                let unsaved = unsaved.iter().filter(|_| group == self.groups.main());
+                let pane = own
+                    .chain(unsaved.copied())
                     .enumerate()
                     .filter_map(|(slot, &ix)| {
                         let tab = self.tabs.get(ix)?;
@@ -736,7 +741,7 @@ impl Workbench {
             locked_groups: self.groups.locked_groups(),
             maximized: self.groups.maximized(),
             layout: Some(self.groups.layout.clone()),
-            focused: self.groups.focused(),
+            focused: self.groups.main(),
             split: self.groups.layout.root().1,
             stacked: self.groups.root_stacked(),
             closed_editors: self.closed_editors.snapshot(),
@@ -1133,7 +1138,7 @@ impl Workbench {
             self.groups.restore_recent_groups(&recent_groups);
         }
         self.groups
-            .set_maximized(state.maximized && self.groups.len() == count);
+            .set_maximized(state.maximized && self.groups.grid_len() == count);
         if !self.detached.restoring.is_empty() {
             self.restore_detached(w, cx);
         }

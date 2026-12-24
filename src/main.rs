@@ -294,6 +294,9 @@ fn main() -> Result<()> {
                 Some("SelectionAnchor > Input"),
                 cx,
             );
+            for (id, key) in workbench::modal::KEYS.into_iter().skip(1) {
+                bind(key, id, Some("ModalNavigation"), cx);
+            }
             bind(
                 workbench::menu_key::KEY,
                 workbench::menu_key::SHOW,

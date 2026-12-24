@@ -114,6 +114,15 @@ impl Workbench {
         }
     }
 
+    /// The group above the others has a menu of its own.
+    fn title_entries(&self) -> &[MenuEntry] {
+        match self.contributions.state.as_ref() {
+            Some(state) if self.groups.above_focused() => &state.modal,
+            Some(state) => &state.title,
+            None => &[],
+        }
+    }
+
     fn title_sections(&self, width: f32, mask: u32) -> Sections<'_> {
         if mask == 0
             || (self.active_path().is_none()
@@ -122,11 +131,8 @@ impl Workbench {
         {
             return Sections::default();
         }
-        let Some(state) = self.contributions.state.as_ref() else {
-            return Sections::default();
-        };
         sections(
-            &state.title,
+            self.title_entries(),
             mask,
             slots(
                 width - if self.groups.maximized() { 26. } else { 0. },
@@ -179,6 +185,31 @@ impl Workbench {
         })
     }
 
+    /// Everything that the header of the box above the editors has.
+    pub(in crate::workbench) fn modal_menu(&self, focus: u16, cx: &App) -> NativeMenu {
+        let mask = self.menu_mask(focus, cx);
+        let shown = self.title_sections(0., mask).overflow;
+        let mut menu = self.title_menu(shown, mask);
+        if let Some((id, title)) = self.modal_switch() {
+            menu = menu.menu(title, Box::new(Cmd(id)));
+        }
+        let size = match self.modal_maximized() {
+            true => "Restore Modal Editor",
+            false => "Maximize Modal Editor",
+        };
+        for (id, title) in [
+            (modal::TO_MAIN, "Open Modal Editor in Main Window"),
+            (modal::TO_WINDOW, "Open Modal Editor in New Window"),
+            (modal::MAXIMIZE, size),
+            (modal::CLOSE, "Close Modal Editor"),
+        ] {
+            if self.offers_modal(id) {
+                menu = menu.menu(title, Box::new(Cmd(id)));
+            }
+        }
+        menu
+    }
+
     pub(super) fn title_overflow(&self, width: f32, mask: u32) -> NativeMenu {
         self.title_menu(self.title_sections(width, mask).overflow, mask)
     }
@@ -207,12 +238,7 @@ impl Workbench {
                 }));
             }
             Action::Submenu(index, title) => {
-                let item = self
-                    .contributions
-                    .state
-                    .as_ref()
-                    .and_then(|state| state.title.get(*index));
-                if let Some(item) = item
+                if let Some(item) = self.title_entries().get(*index)
                     && item.title == *title
                     && enabled(item, mask)
                 {

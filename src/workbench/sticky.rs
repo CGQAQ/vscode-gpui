@@ -154,7 +154,7 @@ impl Workbench {
     pub(super) fn sync_sticky(&mut self, cx: &mut Context<Self>) {
         let mut old = std::mem::take(&mut self.sticky.panes);
         for group in 0..self.groups.len() {
-            if self.groups.maximized() && self.groups.focused() != group {
+            if self.groups.hides(group) {
                 continue;
             }
             let Some(ix) = self.groups.selected(group) else {

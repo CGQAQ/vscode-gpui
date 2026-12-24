@@ -45,6 +45,8 @@ A file opens in the active group. If another group already shows it, you get a s
 
 **Go to Definition** keeps the tab you come from open, even if it was a preview. Set `workbench.editor.enablePreviewFromCodeNavigation` to `true` to let the next file replace it.
 
+Settings, Keyboard Shortcuts and similar pages open [above the other editors](modal-editor.md).
+
 ### Lock a group
 
 **Toggle Editor Group Lock** keeps other files out of a group, for example one that shows a terminal or a preview. Files then open in the unlocked group you used last, or in a new one. You can still drag a tab into a locked group. A padlock beside its tabs unlocks it.

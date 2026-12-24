@@ -208,6 +208,8 @@ impl Workbench {
             || peek::view_only(id)
             || debug::hidden(id)
             || id == empty_hint::HIDE
+            || matches!(id, modal::NEXT | modal::PREVIOUS)
+            || (modal::handles(id) && !self.offers_modal(id))
             || (id == inline::snooze::RESUME && !self.snoozes_inline())
             || !self.debug.offers(id)
             || (repl::handles(id) && !self.console_offers(id))

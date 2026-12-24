@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.479.0
+
+Settings, Keyboard Shortcuts, their JSON files, Profiles and Running Extensions now open in a **box above the editors**. Your files stay as they are behind it. Escape or a click beside the box closes it, and the keyboard goes back to where it was.
+
+Drag the header to move the box and an edge or a corner to resize it. Double-click the header to go back to the usual size, and once more to fill the window. The buttons in the header move the page into a tab or a text file into another window.
+
+`workbench.editor.useModal` decides what opens there: `some` pages, `all` editors, or none with `off`. With `extensions.allowOpenInModalEditor`, the page of an extension opens there too, and Alt+Up and Alt+Down go through the list that it came from.
+
+The **images of a folder** also open above the editors. The player of a video has its button for the full screen again. It shows the video in the box, without interrupting it.
+
+If a file in the box has unsaved changes, Code GPUI asks before it closes.
+
+Extensions see the box as one more tab group. They can add buttons to its header with the menu `modalEditor/editorTitle`.
+
+Fixed: the keyboard did not reach Running Extensions and the Process Explorer.
+
 ## 0.478.0
 
 The heading of a cell says how its last run went and how long it took. While it runs, the time goes on.

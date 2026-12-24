@@ -34,8 +34,8 @@ impl Workbench {
             .get("workbench.editor.centeredLayoutAutoResize", "")
             != false
             && ((!self.groups.maximized() && self.groups.layout.has_columns())
-                || (0..self.groups.len())
-                    .filter(|&g| !self.groups.maximized() || g == self.groups.focused())
+                || (0..self.groups.grid_len())
+                    .filter(|&g| !self.groups.hides(g))
                     .any(|group| {
                         matches!(
                             self.groups.selected(group).and_then(|ix| self.tabs.get(ix)),

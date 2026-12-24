@@ -34,6 +34,7 @@ pub(super) mod letter_banner;
 mod lightbulb;
 pub(super) mod lines;
 pub(super) mod menu_bar;
+mod modal_view;
 mod notice_view;
 mod open_editors_view;
 mod outline_view;
@@ -1142,7 +1143,7 @@ impl Workbench {
         let extent = layout.editor;
         let content = |x, width, cx: &mut Context<Self>| {
             if self.groups.maximized() || !self.groups.split() {
-                self.group_view(self.groups.focused(), width, focus, cx)
+                self.group_view(self.groups.main(), width, focus, cx)
             } else {
                 self.layout_view(
                     &self.groups.layout,
@@ -1432,6 +1433,7 @@ impl Workbench {
             Tab::Tool(page) => area.child(self.tool_view(page, cx)),
             Tab::Extension(page) => area.child(self.extension_view(page, cx)),
             Tab::Unopened(page) => area.child(self.unopened_view(page, cx)),
+            Tab::Image(_) if self.is_large_video(tab) => area,
             Tab::Image(page) => area.child(page.element()),
             Tab::Images(pair) => area.child(pair.sides.clone()),
             Tab::Carousel(page) => area.child(page.carousel.clone()),
@@ -2645,6 +2647,8 @@ impl Render for Workbench {
         let panel = self.panel_layout(window);
         let activity_width = self.activity_width();
         let status_height = self.status_height();
+        let title = self.titlebar(window, cx);
+        let top = if title.is_some() { 35. } else { 0. };
         col()
             .id("workbench")
             .size_full()
@@ -2672,6 +2676,9 @@ impl Render for Workbench {
                 }
                 if matches!(self.tabs.get(self.active), Some(Tab::Extension(_))) {
                     context.add("ExtensionEditor");
+                }
+                if self.modal_trail().is_some() {
+                    context.add("ModalNavigation");
                 }
                 context
             })
@@ -2873,7 +2880,7 @@ impl Render for Workbench {
                     _ => {}
                 }),
             )
-            .children(self.titlebar(window, cx))
+            .children(title)
             .child({
                 let columns = self.columns();
                 let mut rail = (activity_width > 0.).then(|| self.activities(window, cx));
@@ -2924,6 +2931,7 @@ impl Render for Workbench {
                     .children(rail)
             })
             .when(status_height > 0., |s| s.child(self.status_bar(window, cx)))
+            .children(self.modal_view(top, window, cx))
             .when(self.debug_toolbar_location() == Toolbar::Floating, |s| {
                 s.child(self.debug_toolbar(
                     Toolbar::Floating,

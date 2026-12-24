@@ -61,7 +61,7 @@ impl Workbench {
     fn highlight_peers(&self) -> Vec<Peer> {
         (0..self.groups.len())
             .filter_map(|group| {
-                if self.groups.maximized() && group != self.groups.focused() {
+                if self.groups.hides(group) {
                     return None;
                 }
                 let ix = self.groups.selected(group)?;

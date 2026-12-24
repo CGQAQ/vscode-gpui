@@ -205,7 +205,7 @@ impl Workbench {
         self.prune_insets(cx);
         let mut previous = std::mem::take(&mut self.lenses.spacers);
         for group in 0..self.groups.len() {
-            if self.groups.maximized() && group != self.groups.focused() {
+            if self.groups.hides(group) {
                 continue;
             }
             let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {

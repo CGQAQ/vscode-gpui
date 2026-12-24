@@ -26,6 +26,8 @@ pub enum Event {
     OpenAsText,
     /// Open the file with the program that the system has for it.
     OpenOutside,
+    /// Show the video large, or in its tab again.
+    Large,
     /// Someone clicked or typed in the page.
     Active,
     /// The page got the focus.
@@ -39,6 +41,8 @@ pub struct Options {
     pub repeats: bool,
     /// The video takes all of the room.
     pub whole: bool,
+    /// The video has a button that shows it large.
+    pub grows: bool,
 }
 
 /// What the system may open. It chooses the program by the ending of a file,
@@ -137,6 +141,14 @@ impl Player {
     pub fn exclude_overlay(&self, bounds: gpui::Bounds<gpui::Pixels>) {
         if let Some(panel) = &self.panel {
             panel.exclude_overlay(bounds);
+        }
+    }
+
+    /// Tell the page whether it is above the editors, where Escape leaves it.
+    #[cfg(any(target_os = "macos", windows))]
+    pub fn tell_size(&self, large: bool) {
+        if let Some(panel) = self.panel.as_ref().filter(|_| self.options.grows) {
+            let _ = panel.post_message(&json!({"large": large}));
         }
     }
 
@@ -262,6 +274,7 @@ impl Player {
         match message.as_str() {
             Some("text") => cx.emit(Event::OpenAsText),
             Some("outside") => cx.emit(Event::OpenOutside),
+            Some("large") => cx.emit(Event::Large),
             Some("codecs") => {
                 let (path, version) = (self.path.clone(), self.version);
                 let look = async move { codecs::read(File::open(path).ok()?) };
@@ -334,10 +347,10 @@ fn page(path: &Path, options: Options, version: u64, list: bool) -> Option<Strin
     };
     let when = |on: bool, text: &'static str| if on { text } else { "" };
     let media = if options.video {
-        // There is no page above the editors for the whole screen. Save As
-        // makes copies.
+        // Save As makes copies.
         format!(
-            r#"<video src="{source}" controls controlslist="nofullscreen nodownload" playsinline{}{}></video>"#,
+            r#"<video src="{source}" controls controlslist="{}nodownload" playsinline{}{}></video>"#,
+            when(!options.grows, "nofullscreen "),
             when(options.starts, " autoplay muted"),
             when(options.repeats, " loop"),
         )
@@ -407,6 +420,13 @@ mod tests {
         );
         assert!(html.contains(" autoplay muted></video>") && !html.contains(" loop"));
         assert!(html.contains("loading the video file.") && html.contains("<body>"));
+        assert!(html.contains(r#"controlslist="nofullscreen nodownload""#));
+        let grows = Options {
+            grows: true,
+            ..options
+        };
+        let html = page(Path::new(path), grows, 3, false).unwrap();
+        assert!(html.contains(r#"controlslist="nodownload""#));
         for left in ["NONCE", "ORIGIN", "MEDIA", "FAILURE"] {
             assert!(!html.contains(left), "{left}");
         }

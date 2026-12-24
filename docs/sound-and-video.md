@@ -34,5 +34,5 @@ The player can't use the network or read other files. It does not open playlists
 
 ## Differences from VS Code
 
-- Videos can't fill the whole screen.
+- Videos can't fill the whole screen. The button for it shows them [above the editors](modal-editor.md#videos).
 - Two versions of a sound or video are not compared.

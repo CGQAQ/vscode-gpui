@@ -196,7 +196,7 @@ impl Workbench {
             .when(self.groups.locked(group), |s| {
                 s.child(self.unlock_button(group, cx))
             });
-        if self.editor_actions() == Actions::Tabs {
+        if self.editor_actions() == Actions::Tabs && !self.groups.is_above(group) {
             tools = if focused {
                 self.editor_tools(tools, width, focus, cx)
             } else {

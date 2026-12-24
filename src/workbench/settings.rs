@@ -370,7 +370,12 @@ impl Workbench {
                 true,
             )?;
         }
-        self.open_text(path, Default::default(), w, cx);
+        let above = !path.ends_with("tasks.json");
+        let place = host::Placement {
+            column: above.then_some(modal::GROUP),
+            ..Default::default()
+        };
+        self.open_text(path, place, w, cx);
         Ok(())
     }
 

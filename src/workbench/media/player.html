@@ -69,7 +69,24 @@ MEDIA
         document.getElementById("warning").replaceChildren(text, actions);
         document.body.classList.toggle("unsupported", codecs === (video ? pictures : sound));
     }
-    addEventListener("message", event => check(event.data));
+    let large = false;
+    addEventListener("message", event => {
+        if ("large" in event.data) large = event.data.large;
+        else check(event.data);
+    });
+    // The button of the video asks for the whole screen. The page takes the
+    // place above the editors instead, and the same button brings it back.
+    document.addEventListener("fullscreenchange", async () => {
+        if (document.fullscreenElement !== media) return;
+        await document.exitFullscreen();
+        postMessage("large");
+    });
+    addEventListener("keydown", event => {
+        if (event.key !== "Escape" || !large) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        postMessage("large");
+    }, true);
     addEventListener("contextmenu", event => event.preventDefault());
     media.addEventListener("error", () => document.body.classList.add("error"));
     document.querySelector("#failure a").addEventListener("click", event => {

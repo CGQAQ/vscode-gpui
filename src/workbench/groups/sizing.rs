@@ -18,7 +18,7 @@ impl Groups {
     pub(in crate::workbench) fn expand(&mut self) {
         self.maximized = false;
         self.expanded = self.split();
-        self.layout.expand_at(self.focused);
+        self.layout.expand_at(self.main());
     }
 
     pub(in crate::workbench) fn cancel_expansion(&mut self) {
@@ -39,7 +39,11 @@ impl Groups {
         if self.focused == group {
             return;
         }
+        let main = self.main();
         self.focused = group;
+        if group == main || self.is_above(group) {
+            return;
+        }
         self.maximized = false;
         if self.expanded {
             self.layout.expand_at(group);

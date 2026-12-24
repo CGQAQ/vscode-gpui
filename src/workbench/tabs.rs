@@ -347,6 +347,7 @@ impl Workbench {
             self.keep_passing(ix);
         }
         if self.groups.group_of(ix).is_none() && !placement.background {
+            self.choose_part(ix, &mut placement.column, w, cx);
             // A locked group only takes editors that ask for it.
             if matches!(placement.column, None | Some(-1)) && self.groups.locked_focus() {
                 placement.column = Some(self.open_group() as i32);
@@ -357,6 +358,11 @@ impl Workbench {
         // pane. The caller resolves an existing view in that pane first.
         let mut previous = self.active;
         let origin = self.groups.focused();
+        let origin = match self.groups.selected(origin) {
+            // The group above was made for this editor.
+            None if self.groups.is_above(origin) => self.groups.main(),
+            _ => origin,
+        };
         let mut had_editor = self.groups.selected(origin).is_some();
         let empty_focus = !had_editor && previous == NO_EDITOR;
         if !placement.background {
@@ -522,7 +528,7 @@ impl Workbench {
             return;
         }
         let focused = self.groups.focused();
-        let count = self.groups.len();
+        let count = self.groups.grid_len();
         let target = match command {
             "group.first" => Some(0),
             "group.second" => Some(1),

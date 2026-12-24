@@ -151,7 +151,7 @@ impl Workbench {
     // source can renumber both panes, but never changes the global tab index.
     fn move_destination(&mut self, to: &str, value: i32, w: &Window) -> Option<usize> {
         let source = self.groups.focused();
-        let count = self.groups.len();
+        let count = self.groups.grid_len();
         let dir = match to {
             "first" => return Some(0),
             "last" => return Some(count - 1),

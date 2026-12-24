@@ -115,3 +115,51 @@ test('lazy command activation can hide a pending editor action', async t => {
   assert.equal(await h.message(), 'done');
   await h.stop();
 });
+
+test('the header above the editors has a menu of its own, with its conditions', async t => {
+  const p = project(t);
+  const command = (name, icon) => ({ command: 'above.' + name, title: name, icon });
+  const item = (name, when) => ({ command: 'above.' + name, group: 'navigation', when });
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    publisher: 'gpui', name: 'above', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: 'above.cjs',
+    contributes: {
+      commands: [command('here', '$(play)'), command('both', '$(book)'), command('never', '$(book)')],
+      menus: {
+        'editor/title': [item('both', '!editorPartModal'), item('never', 'editorPartModal')],
+        'modalEditor/editorTitle': [
+          item('here', 'editorPartModal && resourceExtname == .js'), item('never', '!editorPartModalVisible'),
+        ],
+      },
+    },
+  }));
+  writeFileSync(join(p.dir, 'above.cjs'), `
+    const v = require('vscode');
+    exports.activate = () => {
+      const settings = v.workspace.getConfiguration();
+      v.commands.registerCommand('above.here', (uri, context) => v.window.showInformationMessage(JSON.stringify([
+        v.workspace.asRelativePath(uri), context.groupId, settings.get('workbench.editor.useModal'),
+        settings.get('extensions.allowOpenInModalEditor'),
+      ])));
+      v.commands.registerCommand('above.commands', async () => {
+        const all = await v.commands.getCommands(true);
+        v.window.showInformationMessage(JSON.stringify(all.filter(id => /ModalEditor/.test(id)).sort()));
+      });
+    };`);
+  const h = await launch(t, p, p.dir);
+  await h.next('menus');
+  h.send({ type: 'document', path: p.path, active: true, version: 1, languageId: 'javascript', text: 'sample' });
+  const { title, modal } = await h.next('menus');
+  assert.deepEqual([title, modal].map(items => items.map(item => item.id)), [['above.both'], ['above.here']]);
+  const click = name => h.send({
+    type: 'editorTitleCommand', command: 'above.' + name, groupId: 2, mask: 1, resource: p.path,
+  });
+  click('never');
+  click('here');
+  assert.deepEqual(await h.message(), ['test.js', 2, 'some', false]);
+  h.command('above.commands');
+  assert.deepEqual(await h.message(), [
+    'closeModalEditor', 'moveModalEditorToMain', 'moveModalEditorToWindow', 'navigateModalEditorNext',
+    'navigateModalEditorPrevious', 'toggleModalEditorMaximized',
+  ].map(name => 'workbench.action.' + name));
+  await h.stop();
+});

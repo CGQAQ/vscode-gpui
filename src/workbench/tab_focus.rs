@@ -33,10 +33,22 @@ fn pressed(key: &Keystroke) -> Option<bool> {
 }
 
 fn leave(back: bool, w: &mut Window, cx: &mut App) {
-    if back {
-        w.focus_prev(cx);
-    } else {
-        w.focus_next(cx);
+    let trap = active_focus_trap(w, cx);
+    let mut seen = vec![];
+    loop {
+        if back {
+            w.focus_prev(cx);
+        } else {
+            w.focus_next(cx);
+        }
+        let Some(trap) = trap.as_ref().filter(|trap| !trap.contains_focused(w, cx)) else {
+            return;
+        };
+        let at = w.focused(cx);
+        if seen.contains(&at) {
+            return trap.focus(w, cx);
+        }
+        seen.push(at);
     }
 }
 

@@ -22,14 +22,14 @@ impl Groups {
     }
 
     pub(in crate::workbench) fn recent_groups(&self) -> Vec<usize> {
-        let mut order: Vec<_> = (0..self.len()).collect();
+        let mut order: Vec<_> = (0..self.grid_len()).collect();
         // A stable sort leaves never-focused groups in grid order.
         order.sort_by_key(|&group| Reverse(self.panes[group].last_focus));
         order
     }
 
     pub(in crate::workbench) fn focus_empty(&mut self, group: usize) -> bool {
-        if group >= self.len() || !self.indices(group).is_empty() {
+        if group >= self.grid_len() || !self.indices(group).is_empty() {
             return false;
         }
         self.panes[group].reserved = true;
@@ -49,7 +49,7 @@ impl Groups {
     }
 
     pub(in crate::workbench) fn add_empty(&mut self, group: usize, direction: Direction) -> bool {
-        if group >= self.len() || self.len() >= 64 {
+        if group >= self.grid_len() || self.len() >= 64 {
             return false;
         }
         self.reset_sizing();
@@ -77,7 +77,7 @@ impl Groups {
         direction: Direction,
     ) -> bool {
         let source = self.focused;
-        if target >= self.len() || target == source {
+        if target >= self.grid_len() || source >= self.grid_len() || target == source {
             return false;
         }
         let old_axis = self.layout.root().0;

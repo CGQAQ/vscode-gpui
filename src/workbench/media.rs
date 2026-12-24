@@ -261,6 +261,7 @@ impl Workbench {
             starts: on("mediaPreview.video.autoPlay"),
             repeats: on("mediaPreview.video.loop"),
             whole: false,
+            grows: self.modal_mode() != modal::Mode::Off,
         };
         let player = cx.new(|cx| Player::new(path.clone(), options, cx));
         let follow = [
@@ -293,6 +294,7 @@ impl Workbench {
         match event {
             player::Event::Active => self.note_activity(cx),
             player::Event::OpenAsText => self.image_as_text(ix, w, cx),
+            player::Event::Large => self.toggle_video(ix, w, cx),
             player::Event::OpenOutside => {
                 let player = self.tabs[ix].player(cx);
                 let path = player.map(|player| player.read(cx).path().to_owned());

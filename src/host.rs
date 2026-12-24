@@ -610,6 +610,9 @@ pub struct Menus {
     pub palette: std::collections::BTreeMap<String, u32>,
     pub editor: Vec<MenuEntry>,
     pub title: Vec<MenuEntry>,
+    /// The header of the box above the editors.
+    #[serde(default)]
+    pub modal: Vec<MenuEntry>,
     /// What extensions add to "New File…".
     #[serde(default)]
     pub create: Vec<MenuEntry>,

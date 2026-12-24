@@ -34,7 +34,7 @@ impl Workbench {
         }
     }
     pub(super) fn focus_editor(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.panel_maximized() {
+        if self.panel_maximized() && !self.groups.above_focused() {
             return self.focus_maximized(window, cx);
         }
         if self.detached_tab(self.active) {
@@ -96,13 +96,17 @@ impl Workbench {
             window.focus(&editor.focus_handle(cx), cx)
         } else if let Some(Tab::Notebook(book)) = self.tabs.get(self.active) {
             book.focus(&self.focus, window, cx)
+        } else if self.groups.above_focused() {
+            window.focus(&self.modal.focus, cx)
         } else {
             window.focus(&self.focus, cx)
         }
     }
     pub(super) fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         self.walk = None;
-        self.reveal_editors();
+        if !self.stays_above(ix) {
+            self.reveal_editors();
+        }
         self.dismiss_symbols(window, cx);
         self.reset_smart_select();
         self.cancel_inline(false, cx);
@@ -118,6 +122,7 @@ impl Workbench {
         if let Some(doc) = self.tabs.get_mut(self.active).and_then(Tab::doc_mut) {
             doc.preloaded = false;
         }
+        self.choose_part(self.active, &mut None, window, cx);
         self.groups.position_new(self.active, self.tabs.len());
         self.groups.sync(self.tabs.len(), self.active);
         self.active = self.coalesce_views(self.active, window, cx);
@@ -172,6 +177,7 @@ impl Workbench {
         self.sync_coverage(cx);
         self.quick_visit();
         self.note_place_later(cx);
+        self.settle_modal(window, cx);
         cx.notify()
     }
 
@@ -407,6 +413,15 @@ impl Workbench {
             let mut tabs = app.groups.indices(group).iter().copied();
             tabs.find(|&slot| app.model_index(slot) == Some(ix))
         };
+        if self.asks_for_modal(placement) {
+            let above = self.groups.above().and_then(|group| shown(self, group));
+            placement.column = Some(modal::GROUP);
+            return match above {
+                Some(found) => (found, false),
+                None if self.detached_tab(ix) => (ix, false),
+                None => (self.add_linked_view(ix, window, cx), true),
+            };
+        }
         let chosen = placement.column.filter(|&col| col >= 0 || col == -2);
         let target = if let Some(column) = chosen {
             let down = self
@@ -1300,9 +1315,12 @@ impl Workbench {
         if self.sibling_view(ix).is_none() {
             self.remember_closed(ix, cx);
         }
+        let above = self.groups.group_of(ix) == self.groups.above();
         let next = self.discard_tab(ix, window, cx);
-        self.activate(next, window, cx);
-        self.close_when_empty(window, cx);
+        self.activate_next(next, window, cx);
+        if !above {
+            self.close_when_empty(window, cx);
+        }
     }
 
     pub(super) fn discard_tab(

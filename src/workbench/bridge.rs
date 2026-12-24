@@ -527,7 +527,7 @@ impl Workbench {
             Event::DiffReveal { tab_id, modified, version, start, end, kind } => {
                 if start <= end && kind <= 3 {
                     for group in 0..self.groups.len() {
-                        if self.groups.maximized() && group != self.groups.focused() {
+                        if self.groups.hides(group) {
                             continue;
                         }
                         if let Some(tab @ Tab::Diff(editor, _)) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix))

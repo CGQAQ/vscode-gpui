@@ -203,6 +203,7 @@ impl Contributions {
                 if wb.shortcuts_key(recorded, window, cx)
                     || wb.tool_key(&event.keystroke, window, cx)
                     || wb.preferences_key(&event.keystroke, window, cx)
+                    || wb.modal_key(&event.keystroke, window, cx)
                 {
                     wb.contributions.pending = None;
                     window.prevent_default();

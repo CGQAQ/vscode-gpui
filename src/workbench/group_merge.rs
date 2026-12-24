@@ -56,7 +56,10 @@ impl Workbench {
     /// The group for an editor that opens without a chosen one. The focused
     /// group takes it unless it is locked.
     pub(super) fn open_group(&mut self) -> usize {
-        let focused = self.groups.focused();
+        let focused = match self.modal_mode() {
+            modal::Mode::All => self.groups.focused(),
+            _ => self.groups.main(),
+        };
         if !self.groups.locked(focused) {
             return focused;
         }
@@ -71,7 +74,7 @@ impl Workbench {
         self.groups.add_placeholder(focused, down)
     }
 
-    fn merge_group(
+    pub(super) fn merge_group(
         &mut self,
         source: usize,
         target: usize,

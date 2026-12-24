@@ -898,6 +898,18 @@ const SETTINGS: &[Setting] = &[
         values: &["false", "true"],
     },
     Setting {
+        key: modal::EXTENSIONS,
+        title: "Extensions · Allow Open In Modal Editor",
+        help: "Show the page of an extension above the editors.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: modal::SETTING,
+        title: "Workbench · Use Modal",
+        help: "Open settings, keyboard shortcuts and similar pages above the other editors, or all editors. Off opens them only beside the others.",
+        values: &["some", "off", "all"],
+    },
+    Setting {
         key: settings::toc::BEHAVIOR,
         title: "Settings · Table of Contents While Searching",
         help: "Filter keeps the categories that have matching settings, and one of them can limit the results. Hide leaves only the list.",

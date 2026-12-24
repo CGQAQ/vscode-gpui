@@ -254,6 +254,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !refresh {
+            self.keep_trail(&listing.id, local);
+        }
         let index = self
             .tabs
             .iter()

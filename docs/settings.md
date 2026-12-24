@@ -2,6 +2,8 @@
 
 Press Ctrl+, on Windows and Linux or ⌘, on macOS to open Settings. The [readme](../README.md#preferences-and-keyboard-shortcuts) explains how to edit values, lists and language groups.
 
+Settings opens [above the editors](modal-editor.md). Press Escape to close it, or set `workbench.editor.useModal` to `off` to open it in a tab.
+
 ## Find a setting
 
 The categories are to the left of the list. Settings opens with **Commonly Used**. Choose a category to see only its settings. Click the arrow to see the categories inside it. Each extension with settings has its own category under **Extensions**.

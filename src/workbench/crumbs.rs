@@ -340,7 +340,7 @@ impl Crumbs {
 
 impl Workbench {
     fn crumb_target(&self, group: usize) -> Option<(usize, Subject)> {
-        if self.groups.maximized() && self.groups.focused() != group {
+        if self.groups.hides(group) {
             return None;
         }
         let ix = self.groups.selected(group)?;

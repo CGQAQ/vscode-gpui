@@ -31,7 +31,7 @@ impl Slot {
         if let Some(layout) = self.layout {
             groups.restore_split(ix, self.group, layout);
         }
-        let group = self.group.min(groups.len() - 1);
+        let group = self.group.min(groups.grid_len() - 1);
         groups.set_pinned(ix, self.pinned);
         // insert_at takes a gap before removing the source tab.
         let strip = groups.indices(group);

@@ -30,18 +30,18 @@ The status bar shows the zoom level, the width and height, and the size of the f
 
 ## All images of a folder
 
-Right-click an image in the Explorer and choose **Open in Images Preview**. A tab shows that image large, and all images of its folder as a row of small ones below. This also works for:
+Right-click an image in the Explorer and choose **Open in Images Preview**. A page [above the editors](modal-editor.md) shows that image large, and all images of its folder as a row of small ones below. This also works for:
 
 - a folder, but without the images in its subfolders
 - several selected images and folders, which show only those
 
-Press <kbd>←</kbd> and <kbd>→</kbd> for the image before and the next one. Or click a small image, or the arrows that show at the sides while the mouse is over the tab. Scroll the row sideways with <kbd>Shift</kbd> and the mouse wheel.
+Press <kbd>←</kbd> and <kbd>→</kbd> for the image before and the next one. Or click a small image, or the arrows that show at the sides while the mouse is over the page. Scroll the row sideways with <kbd>Shift</kbd> and the mouse wheel.
 
 Clicks, the wheel and copying work like in the tab of one image. The next image is shown whole again. The button **Download** saves a copy of the file. A file that is no image has a warning sign.
 
 MP4, WebM and MOV videos of the folder are shown too, with a play sign in the row. After a click on a video, the arrow keys go to other places in it.
 
-There is one such tab. It shows other images when you open more, and it is not opened again after a restart. To remove the menu entry, turn off `imageCarousel.explorerContextMenu.enabled`.
+There is one such page. It shows other images when you open more, and it is not opened again after a restart. To remove the menu entry, turn off `imageCarousel.explorerContextMenu.enabled`.
 
 The command is `workbench.action.openImagesInCarousel`. It is not in the Command Palette, but can have a key.
 

@@ -319,7 +319,7 @@ impl Keys {
             change_list: wb.change_list_context(),
             repositories: wb.repository_context(),
             graph: wb.graph_facts(),
-            last_group: wb.groups.focused() + 1 == wb.groups.len(),
+            last_group: wb.groups.focused() + 1 == wb.groups.grid_len(),
             navigation: (wb.find_context(window, cx))
                 .chain(wb.navigation_context())
                 .chain(wb.part_context(window, cx))
@@ -345,6 +345,7 @@ impl Keys {
                 .chain(wb.color_context(window, cx))
                 .chain(wb.accessible_context(cx))
                 .chain(wb.notice_context(window))
+                .chain(wb.modal_context(window, cx))
                 .collect(),
             merge_layout: wb.merge_layout(),
             read: wb.accessible_provider(),
@@ -798,6 +799,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
             || arrangement::handles(id)
             || arrangement::named::handles(id)
             || detached::handles(id)
+            || modal::handles(id)
             || notebook::handles(id) =>
         {
             return COMMANDS

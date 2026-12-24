@@ -89,7 +89,7 @@ impl Workbench {
             let Some(tab) = self.groups.selected(group).and_then(|ix| self.tabs.get(ix)) else {
                 continue;
             };
-            let hidden = self.groups.maximized() && self.groups.focused() != group;
+            let hidden = self.groups.hides(group);
             let (editor, version, model, key) = match tab {
                 Tab::Diff(diff, _) => {
                     let id = tab.tab_id();

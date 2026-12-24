@@ -382,6 +382,8 @@ export const probes = [
     'Verified Tab that moves the focus out of editors, cells, separate windows and terminals, its setting, and Tab in a shell.'],
   ['editor', 'TAB_OPTIONS', 'smoke/tab_options.rs',
     'Verified places of files that open again and shared ones, sizes of split groups, buttons of groups without the keyboard, narrow tabs, scroll bars below tabs, tabs dropped outside the window, and a start without editors.'],
+  ['editor', 'MODAL_EDITOR', 'smoke/modal_editor.rs',
+    'Verified editors above the others: settings, shortcuts, extensions and all files, their size and place, keys, unsaved changes, a restart and a large video.'],
   ['editor', 'TEXTS', 'smoke/texts.rs',
     'Verified language features in new files and in files of a provided file system, with links, places, changes and problems across them.'],
   ['editor', 'ACCESSIBLE_VIEW', 'smoke/accessible_view.rs',

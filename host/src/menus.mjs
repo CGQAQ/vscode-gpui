@@ -60,6 +60,9 @@ function enabledCommand(items, id, mask = 0xffffffff) {
     ? enabledCommand(item.children, id, mask) : item.id === id && (item.enabled & mask)));
 }
 
+/** Conditions in the header of the editor above the others. */
+const inModal = { editorPartModal: true, editorPartModalVisible: true };
+
 function setting(configuration, key, language, folder) {
   for (const layer of [folder, configuration.workspace, configuration.userLocal, configuration.defaults]) {
     if (!layer) continue;
@@ -108,7 +111,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     return expressions.get(raw);
   }
   const cellKeys = cellDependencies(menus, enablement, expression);
-  let last, publishedViews, publishedWelcome = '[]', currentTitle = [], notebook, generation = 0, names = [];
+  let last, publishedViews, publishedWelcome = '[]', currentTitle = [], currentModal = [], notebook, generation = 0, names = [];
   const visibleViews = new Set();
   const notebookKey = book => book && JSON.stringify([book.id, book.keys, cellKeys && book.cellRevision]);
   const active = (book = activeNotebook()) => {
@@ -198,28 +201,30 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
         },
       };
     });
-    function mask(raw, viewId) {
+    function mask(raw, viewId, own) {
       if (raw == null || raw === '') return 0xffffffff;
       if (typeof raw !== 'string') return 0;
-      if (!viewId && masks.has(raw)) return masks.get(raw);
+      const shared = !viewId && !own;
+      if (shared && masks.has(raw)) return masks.get(raw);
       const expr = expression(raw);
       let result = 0;
       if (expr) {
         for (const [i, context] of contexts.entries()) {
-          const scoped = viewId ? { getValue: key => key === 'view' ? viewId : context.getValue(key) } : context;
+          const scoped = shared ? context
+            : { getValue: key => key === 'view' && viewId ? viewId : own?.[key] ?? context.getValue(key) };
           if (expr.evaluate(scoped)) result |= 1 << i;
         }
       }
       // JS bitwise operators produce signed integers. The upper 16 bits
       // describe the same focus states when secondary cursors exist.
       result >>>= 0;
-      if (!viewId) masks.set(raw, result);
+      if (shared) masks.set(raw, result);
       return result;
     }
     const enabled = id => id === 'workbench.action.share' && setting(configuration, 'workbench.experimental.share.enabled') === false
       ? 0 : mask(enablement.get(id));
     function build(name, parents = [], evaluate = mask) {
-      const title = ['editor/title', 'notebook/toolbar', cellTitle, 'file/newFile'].includes(parents[0] ?? name);
+      const title = ['editor/title', 'modalEditor/editorTitle', 'notebook/toolbar', cellTitle, 'file/newFile'].includes(parents[0] ?? name);
       if (parents.includes(name) || parents.length >= 8) return [];
       const items = [];
       for (const entry of menus.get(name) ?? []) {
@@ -296,6 +301,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       ({ view, group, order, lines, enabled: !!mask(enablement, view) }));
     if (publishedWelcome !== (publishedWelcome = JSON.stringify(contents))) send({ type: 'viewsWelcome', items: contents });
     currentTitle = build('editor/title');
+    currentModal = build('modalEditor/editorTitle', [], raw => mask(raw, undefined, inModal));
     if (book) {
       const items = build('notebook/toolbar');
       // Reuse the active notebook context. Running refresh for each cell
@@ -313,7 +319,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     groups = groupTabs.map(tab => ({ tab: tab.id, items: refresh(undefined, undefined, tab, 'editor/title') }));
     send({
       type: 'menus', notebook, groups, panel: state.panel, tab: menus.has('editor/title/context'), openEditors: menus.has('openEditors/context'), explorer: menus.has('explorer/context'), path: provider || state.custom ? undefined : path, virtualUri,
-      diffUri, palette, editor: build('editor/context'), title: currentTitle, create: build('file/newFile'),
+      diffUri, palette, editor: build('editor/context'), title: currentTitle, modal: currentModal, create: build('file/newFile'),
       bindings: bindings.map(({ id, key, args, when, owner }) => ({
         id, key, args, owner, when: typeof when === 'string' ? when : undefined,
         enabled: (mask(when) & enabled(id)) >>> 0,
@@ -384,13 +390,13 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
       const state = active();
       if (changed(state) || state.panel !== (panel ?? undefined)) return;
       if (state.panel) {
-        if (resource || resourceUri || !enabledCommand(currentTitle, command, mask)) return;
+        if (resource || resourceUri || !enabledCommand([...currentTitle, ...currentModal], command, mask)) return;
         return [state.custom && URI.file(state.custom), { groupId }];
       }
       const { file, diffUri, virtualUri } = state;
       const uri = diffUri ?? virtualUri;
       if (uri ? uri !== resourceUri : !file || file !== resource) return;
-      if (!enabledCommand(currentTitle, command, mask)) return;
+      if (!enabledCommand([...currentTitle, ...currentModal], command, mask)) return;
       return [uri ? URI.parse(uri, true) : URI.file(file), { groupId }];
     },
     tabArguments({ tab, command, list }) {

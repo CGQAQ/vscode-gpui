@@ -353,6 +353,7 @@ export async function setup(workspace, roots, report) {
   defaults['workbench.editor.closeEmptyGroups'] = true;
   defaults['workbench.editor.focusRecentEditorAfterClose'] = true;
   defaults['workbench.editor.openSideBySideDirection'] = 'right';
+  defaults['workbench.editor.useModal'] = 'some';
   const tabs = {
     'enablePreviewFromCodeNavigation': false, 'revealIfOpen': false, 'closeOnFileDelete': false,
     'showTabs': 'multiple', 'editorActionsLocation': 'default', 'tabSizing': 'fit', 'tabSizingFixedMinWidth': 50,
@@ -468,6 +469,7 @@ export async function setup(workspace, roots, report) {
   defaults['extensions.autoUpdateDelay'] = 12;
   defaults['extensions.confirmedUriHandlerExtensionIds'] = [];
   defaults['extensions.closeExtensionDetailsOnViewChange'] = false;
+  defaults['extensions.allowOpenInModalEditor'] = false;
   defaults['extensions.ignoreRecommendations'] = false;
   defaults['extensions.showRecommendationsOnlyOnDemand'] = false;
   defaults['workbench.list.defaultFindMode'] = 'highlight';

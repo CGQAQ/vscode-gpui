@@ -527,6 +527,11 @@ pub(crate) fn run(cx: &mut App) {
         let launch = tab_options_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_MODAL_EDITOR_PROBE").is_some() {
+        answers::install(cx);
+        let launch = modal_editor_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {
         let launch = control_letters_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1901,6 +1906,8 @@ mod merge_editor_probe;
 pub(super) use menu_key_probe::keeps as keeps_menu;
 #[path = "smoke/minimap.rs"]
 mod minimap_probe;
+#[path = "smoke/modal_editor.rs"]
+mod modal_editor_probe;
 #[path = "smoke/move_containers.rs"]
 mod move_containers_probe;
 #[path = "smoke/multi_diff.rs"]
@@ -2821,6 +2828,13 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_TAB_OPTIONS_PROBE").is_some() {
         tab_options_probe::exercise(&view, cx, &root, draw, click, drag_with).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_MODAL_EDITOR_PROBE").is_some() {
+        let drag = |cx: &mut gpui::AsyncApp, from: [f32; 2], to: [f32; 2]| {
+            drag(cx, from[0], from[1], to[0], to[1]);
+        };
+        modal_editor_probe::exercise(&view, cx, &root, draw, key, click_count, drag).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_CONTROL_LETTERS_PROBE").is_some() {
