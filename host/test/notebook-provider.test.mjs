@@ -41,6 +41,36 @@ test('a notebook opens from the file system of an extension and is saved there',
   await h.stop();
 });
 
+test('an open notebook goes along with its file there, and closes with it', async t => {
+  const { ask, h, run, shown } = await setup(t);
+  ask('show');
+  const { id } = await shown();
+  await h.message();
+  ask('insert');
+  h.result(await h.next('notebookEdits'), [[{ start: 0, end: 1 }]]);
+  assert.equal(await h.message(), true);
+  // The next part of the edit finds the notebook under its new name.
+  ask('rename');
+  h.result(await h.next('notebookEdits'), [[{ start: 0, end: 1 }]]);
+  assert.equal(await h.message(), true);
+  let event;
+  do { ({ event } = await h.next('notebook')); } while (event.op !== 'moved');
+  const to = 'shelf://birds/new/twig.gpnb';
+  assert.deepEqual([event.id, event.uri, event.title], [id, to, 'twig.gpnb']);
+  assert.ok(event.address.before.includes('/new/twig.gpnb'));
+  const { uri, dirty, active } = await run('state');
+  assert.deepEqual([uri, dirty, active], [to, true, true]);
+  assert.equal(await run('save'), true);
+  assert.deepEqual(await run('all'), [['/new/twig.gpnb', ['yew', 'oak', 'elm']]]);
+  ask('remove');
+  h.result(await h.next('pick'), 1);
+  const close = await h.next('closeTabs');
+  assert.deepEqual(close.ids, ['notebook:' + id]);
+  h.result(close);
+  assert.equal(await h.message(), true);
+  await h.stop();
+});
+
 test('saving there does not overwrite what somebody else wrote, or a file that is read-only', async t => {
   const { ask, h, run, shown } = await setup(t);
   ask('with');

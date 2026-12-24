@@ -270,6 +270,7 @@ const notebooks = createNotebooks({
   problems: ui.services.MainThreadDiagnostics,
   ext, activate, send, request, report, dispatch, extensions: starters, configuration,
   saveSetting: (...args) => settings.service.$updateConfigurationOption(...args), files: () => docs.files,
+  closeTab: id => tabs.service.$closeTab([id], true),
   kernelFile: join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'notebook-kernels.json'),
   setContext: (key, value) => menus.setContext(key, value),
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,

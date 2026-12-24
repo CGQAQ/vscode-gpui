@@ -1103,7 +1103,21 @@ impl Workbench {
             Action::Drafted { file, count, error } => {
                 return self.drafted(ix, &file, count, error);
             }
-            Action::Moved { address } => return self.notebook_moved(ix, address, cx),
+            Action::Moved {
+                address,
+                uri,
+                title,
+            } => {
+                if let Tab::Notebook(book) = &mut self.tabs[ix]
+                    && let Some((uri, title)) = uri.zip(title)
+                {
+                    book.untitled_uri = Some(uri);
+                    book.title = title;
+                    // The file with what is not saved tells where it belongs.
+                    book.draft.changed();
+                }
+                return self.notebook_moved(ix, address, cx);
+            }
             Action::Reverted { revision } => {
                 if book.revision == revision {
                     book.keep();

@@ -207,6 +207,29 @@ test('a CustomExecution gets the values of the variables in its definition', asy
   await h.stop();
 });
 
+test('a CustomExecution gets the answers to the inputs in its definition', async t => {
+  const p = profile(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode', 'tasks.json'), JSON.stringify({
+    version: '2.0.0', inputs: [{ id: 'word', type: 'promptString', description: 'Word' }],
+    tasks: [{ type: 'sample-pty', label: 'Asks', asks: ['${input:word}'] }],
+  }));
+  const h = await launch(t, p, resolve('test/terminal-fixture'));
+  h.send({ type: 'task', op: 'pick' });
+  const pick = await h.next('pick');
+  h.result(pick, pick.items.find(item => item.label === 'Asks').handle);
+  const question = await h.next('pick');
+  assert.equal(question.title, 'Task input · Word');
+  h.result(question, 'answer');
+  h.result(await h.next('taskConfirm'), true);
+  await task(h, 'started');
+  await terminal(h, 'open');
+  await terminal(h, 'show');
+  const { text } = await terminal(h, 'data');
+  assert.deepEqual(JSON.parse(text.split('\r\n')[0]), { type: 'sample-pty', asks: ['answer'] });
+  await h.stop();
+});
+
 test('interactive CustomExecution receives input, reports dimensions and ends when its pane closes', async t => {
   const h = await launch(t, profile(t), resolve('test/terminal-fixture'));
   h.command('fixture.watch');

@@ -2,6 +2,8 @@
 // address and bytes, but no path.
 import { basename } from 'node:path/posix';
 import { VSBuffer } from 'vs/base/common/buffer.js';
+import { extUri, extUriIgnorePathCase } from 'vs/base/common/resources.js';
+import { FileOperation, FileSystemProviderCapabilities as Caps } from 'vs/platform/files/common/files.js';
 
 export function notebookProviders({ files, limit }) {
   async function read(uri) {
@@ -27,5 +29,18 @@ export function notebookProviders({ files, limit }) {
       book.base = undefined;
     },
     title: uri => basename(uri.path) || uri.toString(),
+    /** Open notebooks go along when their files get other names. */
+    follow(books, { moved, gone }) {
+      files().onDidRunOperation(({ operation, resource, target }) => {
+        if (![FileOperation.MOVE, FileOperation.DELETE].includes(operation) || resource.scheme === 'file') return;
+        const paths = files().hasProvider(resource) && files().hasCapability(resource, Caps.PathCaseSensitive) ? extUri : extUriIgnorePathCase;
+        for (const book of [...books.values()]) {
+          if (!book.provided || !paths.isEqualOrParent(book.uri, resource)) continue;
+          const rest = paths.relativePath(resource, book.uri);
+          if (operation === FileOperation.MOVE) moved(book, rest ? paths.joinPath(target.resource, rest) : target.resource);
+          else gone(book);
+        }
+      });
+    },
   };
 }

@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fsPath, launch, project } from './helpers.mjs';
-import { isMixed, partsOf } from '../src/mixed-edits.mjs';
+import { createMixedEdits, isMixed, partsOf } from '../src/mixed-edits.mjs';
+import { asOneStep, wholeEdit } from '../src/whole-edits.mjs';
 
 /* global v, args */
 
@@ -133,6 +134,19 @@ test('cells, texts and files of one edit come in their order and belong together
   assert.equal(await run(edit), false);
   assert.deepEqual(seen, ['open', 'close']);
   await h.stop();
+});
+
+test('files before and after the cells of an edit are one step', async () => {
+  const [cell, file] = [{ cellEdit: {} }, { newResource: {} }], seen = [];
+  const apply = createMixedEdits({
+    questions: async () => [], trusted: async () => true, send: ({ open }) => seen.push(open), applyCells: async () => true,
+    applyOthers: () => asOneStep(async () => seen.push(wholeEdit())),
+  });
+  assert.equal(await apply([file, cell, file]), true);
+  assert.equal(await apply([cell, file]), true);
+  const first = seen[1];
+  assert.deepEqual(seen, [true, first, first, false, true, first + 1, false]);
+  assert.equal(wholeEdit(), undefined);
 });
 
 test('neighbors of the same sort are one part of an edit', () => {

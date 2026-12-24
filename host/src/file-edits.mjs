@@ -5,8 +5,8 @@ import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { extUriBiasedIgnorePathCase as paths } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
-import { asOneStep, whole } from './file-service.mjs';
 import { FileOperation, FileSystemProviderCapabilities as Caps } from 'vs/platform/files/common/files.js';
+import { apart, asOneStep, keepInExplorer, wholeEdit } from './whole-edits.mjs';
 
 const kindOf = edit => edit.cellEdit ? 'cells' : edit.textEdit ? 'edit' : !edit.newResource ? 'delete'
   : !edit.oldResource ? 'create' : edit.copy || edit.options?.copy ? 'copy' : 'move';
@@ -104,12 +104,12 @@ export function createFileEdits({ ext, disk, documents, applyText, participate, 
         await run();
         await disk.settled();
         const isNew = target.scheme === 'file' && ['create', 'copy'].includes(kind);
-        if (isNew) send({ type: 'madeFile', path: target.fsPath, copied: kind === 'copy', group: whole.getStore() });
+        if (isNew) send({ type: 'madeFile', path: target.fsPath, copied: kind === 'copy', group: wholeEdit() });
       } finally {
         if (keep) keep();
       }
     }
-    await ext.ExtHostFileSystemEventService.$onDidRunFileOperation(operations[kind], pairs);
+    await apart(() => ext.ExtHostFileSystemEventService.$onDidRunFileOperation(operations[kind], pairs));
     return true;
   }
 
@@ -121,6 +121,7 @@ export function createFileEdits({ ext, disk, documents, applyText, participate, 
     const agreed = [], questions = await losses(edits, agreed);
     if (!asked && questions.length && !await confirm(questions)) return false;
     return asOneStep(async () => {
+      keepInExplorer();
       for (const { kind, edits: group } of inGroups(edits)) {
         const done = kind === 'edit' || kind === 'cells' ? await applyText(group.map(({ metadata, ...edit }) => edit)) : await operate(kind, group, { listeners, agreed });
         if (!done) return false;

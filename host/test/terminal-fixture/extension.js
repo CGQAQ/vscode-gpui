@@ -22,8 +22,12 @@ exports.activate = context => {
   const task = new vscode.Task({ type: 'sample-pty', text: 'Task output' },
     vscode.TaskScope.Workspace, 'Custom', 'Sample',
     new vscode.CustomExecution(async definition => virtual(definition.text, true)));
+  const asking = new vscode.CustomExecution(async definition => virtual(JSON.stringify(definition), true));
   context.subscriptions.push(
-    vscode.tasks.registerTaskProvider('sample-pty', { provideTasks: () => [task] }),
+    vscode.tasks.registerTaskProvider('sample-pty', {
+      provideTasks: () => [task],
+      resolveTask: ({ definition, scope }) => definition.asks && new vscode.Task(definition, scope, 'Asks', 'Sample', asking),
+    }),
     command('fixture.watch', async () => {
       const execution = new vscode.CustomExecution(async () => virtual('Watching'));
       await vscode.tasks.executeTask(new vscode.Task({ type: 'sample-pty' },

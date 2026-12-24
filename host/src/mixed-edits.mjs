@@ -1,5 +1,6 @@
 // Cells, texts and files that one edit changes. As in VS Code, one part comes
 // after the other, and all of them are one step for Undo.
+import { asOneStep } from './whole-edits.mjs';
 
 const isCells = edit => !!edit.cellEdit;
 const isCellText = edit => !!edit.textEdit && ['vscode-notebook-cell', 'vscode-interactive-input'].includes(edit.resource?.scheme);
@@ -29,10 +30,12 @@ export function createMixedEdits({ questions, confirm, trusted, applyCells, appl
     if (labels.length && !await confirm(labels)) return false;
     if (!open++) send({ type: 'editGroup', open: true });
     try {
-      for (const part of partsOf(edits.map(({ metadata, ...edit }) => edit))) {
-        if (!await (isCells(part[0]) ? applyCells(part) : applyOthers(part))) return false;
-      }
-      return true;
+      return await asOneStep(async () => {
+        for (const part of partsOf(edits.map(({ metadata, ...edit }) => edit))) {
+          if (!await (isCells(part[0]) ? applyCells(part) : applyOthers(part))) return false;
+        }
+        return true;
+      });
     } finally { if (!--open) send({ type: 'editGroup', open: false }); }
   };
 }

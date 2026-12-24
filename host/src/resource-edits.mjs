@@ -7,6 +7,7 @@ import { fileGroups, fileParticipants } from './watchers.mjs';
 import { basename, dirname, sep } from 'node:path';
 import { containingFolder } from './workspace.mjs';
 import { decodeText, mostText } from './text-encoding.mjs';
+import { asOneStep, isInExplorer } from './whole-edits.mjs';
 
 // Not a simple change of files in the workspace. file-edits.mjs does it.
 class Elsewhere extends Error {}
@@ -287,6 +288,7 @@ export async function joinOperation(kind, pairs, context) {
 
 export async function applyResources(edits, context) {
   const { request } = context;
+  if (isInExplorer()) return context.applyInOrder(edits, { asked: context.asked });
   let plan;
   try {
     plan = await planResources(edits, context);
@@ -302,7 +304,7 @@ export async function applyResources(edits, context) {
     if (merged === false) return false;
     if (merged?.apart) {
       // The first changes can be the reason that the rest has to wait.
-      return await context.applyEdits(merged.apart) && context.applyInOrder(edits, { listeners: false });
+      return asOneStep(async () => await context.applyEdits(merged.apart) && context.applyInOrder(edits, { listeners: false }));
     }
     if (merged) {
       // No listener or external writer can change the resources approved above.

@@ -115,7 +115,7 @@ function toModel(book, cell) {
 }
 
 export function createNotebooks({ ext, features, execute, activate, send, request, saveAsPrompt, report, dispatch, extensions, configuration, saveSetting, menusChanged,
-  putCell, syncCells, kernelFile, files, setContext, storage, variableMenu, isDebugging, problems }) {
+  putCell, syncCells, kernelFile, files, closeTab, setContext, storage, variableMenu, isDebugging, problems }) {
   const serializers = new Map();
   const kernels = new Map();
   const executions = new Map();
@@ -849,11 +849,11 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   }
 
   /** The file has another name. The cells stay, with all that Undo can take back. */
-  async function move(book, path) {
+  async function move(book, uri) {
     const { id, viewType, kernel } = book, old = book.uri, was = { active, visible };
     values.clear(book);
-    const uri = book.uri = URI.file(path);
-    book.path = uri.fsPath;
+    book.uri = uri;
+    if (book.path) book.path = uri.fsPath;
     forgetKeys(book);
     const others = new Set(visible);
     others.delete(id);
@@ -872,8 +872,19 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     status.sync(book, true);
     comparisons.touched(book);
     menusChanged();
-    notify(book, 'moved', { address: cellAddress(book) });
+    notify(book, 'moved', { address: cellAddress(book), ...(book.provided && { uri: uri.toString(), title: providers.title(uri) }) });
   }
+
+  function startMove(book, uri) {
+    const moving = Promise.resolve(book.moving).then(() => move(book, uri)).catch(report);
+    book.moving = moving.then(() => { if (book.moving === moving) book.moving = undefined; });
+    return moving;
+  }
+  providers.follow(books, {
+    moved: startMove,
+    // What is not saved stays, and saving makes the file again.
+    gone: book => { if (book.attached && !book.dirty) closeTab('notebook:' + book.id).catch(report); },
+  });
 
   function saveTarget(book) {
     if (!book?.attached) return;
@@ -1091,11 +1102,7 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       const book = books.get(event.id);
       if (event.op === 'focus') return focus(book);
       if (!book) return;
-      if (event.op === 'move') {
-        const moving = Promise.resolve(book.moving).then(() => move(book, event.path)).catch(report);
-        book.moving = moving.then(() => { if (book.moving === moving) book.moving = undefined; });
-        return moving;
-      }
+      if (event.op === 'move') return startMove(book, URI.file(event.path));
       if (book.moving) await book.moving;
       switch (event.op) {
         case 'rendererReady': case 'rendererFailed': case 'rendererMessage': case 'rendererDisabled': case 'kernelMessage':

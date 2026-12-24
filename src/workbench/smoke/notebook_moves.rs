@@ -40,7 +40,17 @@ exports.activate = context => {
     change(edit);
     report(id + ' ' + await v.workspace.applyEdit(edit));
   });
+  const far = v.Uri.parse('mem:/far.cells'), files = new Map([[far.path, Buffer.from('far')]]);
+  const file = uri => files.get(uri.path) ?? (() => { throw v.FileSystemError.FileNotFound(uri); })();
   context.subscriptions.push(
+    v.workspace.registerFileSystemProvider('mem', {
+      onDidChangeFile: () => new v.Disposable(() => {}), watch: () => new v.Disposable(() => {}),
+      stat: uri => ({ type: 1, ctime: 0, mtime: 0, size: file(uri).length }), readFile: file,
+      writeFile: (uri, bytes) => { files.set(uri.path, bytes); }, readDirectory: () => [], createDirectory() {}, delete() {},
+      rename(from, to) { files.set(to.path, file(from)); files.delete(from.path); },
+    }),
+    v.commands.registerCommand('fixture.far', () => v.commands.executeCommand('vscode.open', far)),
+    command('near', edit => edit.renameFile(far, v.Uri.parse('mem:/near.cells'))),
     v.workspace.registerNotebookSerializer('cells', {
       deserializeNotebook: bytes => new v.NotebookData(Buffer.from(bytes).toString().split('\n').map(cell)),
       serializeNotebook: data => Buffer.from(data.cells.map(cell => cell.value).join('\n')),
@@ -61,12 +71,19 @@ exports.activate = context => {
     }),
     command('fill', edit => edit.createFile(at('other.cells'), { overwrite: true, contents: Buffer.from('filled\nagain') })),
     command('delete', edit => edit.deleteFile(at('other.cells'))),
+    command('folder', edit => {
+      edit.createFile(at('box'), { folder: true });
+      edit.set(at('renamed.cells'), [insertCells(0, [cell('boxed')])]);
+      edit.renameFile(at('user.txt'), at('box/user.txt'));
+    }),
   );
   report('ready');
 };
 ",
     )
     .unwrap();
+    let trash = root.with_file_name("notebook-moves-trash");
+    workspace::operations::KEEP.set(trash).unwrap();
     Launch {
         project: workspace::Project::open(vec![base.clone()]).unwrap(),
         disable_extensions: false,
@@ -241,7 +258,7 @@ pub(super) async fn exercise(
 
     // A file that is replaced shows what it has now.
     show(cx, "other.cells");
-    key(cx, "cmd-s");
+    // Undo has taken back all that the file doesn't have.
     wait_for!(|app: &Workbench, _: &App| !app.tabs[app.active].dirty());
     run(cx, "fill");
     confirm!();
@@ -255,6 +272,66 @@ pub(super) async fn exercise(
     let other = path("other.cells");
     wait_for!(|app: &Workbench, _: &App| !other.exists() && app.notebook_index(&other).is_none());
     settle(cx).await;
+
+    // Explorer has the steps of whole folders, and of all files that change
+    // along with them. The cells go back in their notebook.
+    view.update(cx, |app, cx| {
+        app.write_preference(false, "files.enableTrash", json!(true), cx)
+            .unwrap();
+    });
+    let steps = |undo: &'static [&'static str]| {
+        move |app: &Workbench, _: &App| {
+            !app.explorer.busy() && app.explorer.steps()[0] == undo.to_vec()
+        }
+    };
+    let made = steps(&[
+        "Rename plan.cells to renamed.cells",
+        "Create box",
+        "Move user.txt",
+    ]);
+    let boxed = path("box/user.txt");
+    let plain = ["renamed.cells", "user.txt"];
+    run(cx, "folder");
+    wait_for!(said("folder true", 1));
+    wait_for!(has("renamed.cells", &["boxed", "one", "two", "three"]));
+    wait_for!(made);
+    assert!(boxed.exists() && names() == ["box", "renamed.cells"]);
+    view.downgrade()
+        .update_in(cx, |app, w, cx| w.focus(&app.explorer.focus, cx))
+        .unwrap();
+    draw(cx, "notebook-moves-folder");
+    expect(cx, "Would you like to undo “Workspace Edit”?", "Yes");
+    key(cx, "cmd-z");
+    wait_for!(steps(&["Rename plan.cells to renamed.cells"]));
+    assert_eq!(names(), plain);
+    settle(cx).await;
+    key(cx, "cmd-shift-z");
+    wait_for!(made);
+    assert!(boxed.exists());
+    show(cx, "renamed.cells");
+    key(cx, "cmd-z");
+    wait_for!(has("renamed.cells", &["one", "two", "three"]));
+    settle(cx).await;
+    assert!(boxed.exists());
+
+    // A notebook in the file system of an extension goes along with its file.
+    let provided = |uri: &'static str, title: &'static str, dirty: bool| {
+        move |app: &Workbench, _: &App| match &app.tabs[app.active] {
+            Tab::Notebook(book) => {
+                book.untitled_uri.as_deref() == Some(uri)
+                    && book.title == title
+                    && book.dirty == dirty
+            }
+            _ => false,
+        }
+    };
+    run(cx, "far");
+    wait_for!(provided("mem:/far.cells", "far.cells", false));
+    draw(cx, "");
+    run(cx, "near");
+    wait_for!(said("near true", 1));
+    wait_for!(provided("mem:/near.cells", "near.cells", false));
+    draw(cx, "notebook-moves-near");
     view.read_with(cx, |app, _| {
         let wrong = app.output.iter().find(|line| line.contains("Error: "));
         assert!(wrong.is_none(), "{wrong:?}");

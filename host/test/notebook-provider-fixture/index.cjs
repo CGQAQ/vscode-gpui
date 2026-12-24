@@ -13,8 +13,10 @@ exports.activate = context => {
     onDidChangeFile: events.event, watch: () => new v.Disposable(() => {}),
     stat: at => ({ type: 1, ctime: 0, mtime: writes.length, size: file(at).length, permissions: readonly ? v.FilePermission.Readonly : undefined }),
     readFile: file, writeFile(at, data) { writes.push(at.path); files.set(at.path, data); },
-    readDirectory: () => [], createDirectory() {}, delete() {}, rename() {},
+    readDirectory: () => [], createDirectory() {}, delete(at) { file(at); files.delete(at.path); },
+    rename(from, to) { files.set(to.path, file(from)); files.delete(from.path); },
   }));
+  const moved = v.Uri.parse('shelf://birds/new/twig.gpnb');
   const steps = {
     async open() { return (await v.workspace.openNotebookDocument(uri)).cellAt(0).document.getText(); },
     async show() { await v.commands.executeCommand('vscode.open', uri, { viewColumn: 1 }); },
@@ -38,6 +40,18 @@ exports.activate = context => {
     stored: () => JSON.parse(new TextDecoder().decode(files.get(uri.path))).cells.map(cell => cell.text),
     other() { files.set(uri.path, text(['ash'])); },
     lock() { readonly = true; },
+    async rename() {
+      const edit = new v.WorkspaceEdit();
+      edit.renameFile(uri, moved);
+      edit.set(moved, [v.NotebookEdit.insertCells(0, [new v.NotebookCellData(2, 'yew', 'plaintext')])]);
+      return v.workspace.applyEdit(edit);
+    },
+    all: () => [...files].map(([path, data]) => [path, JSON.parse(new TextDecoder().decode(data)).cells.map(cell => cell.text)]),
+    async remove() {
+      const edit = new v.WorkspaceEdit();
+      edit.deleteFile(moved);
+      return v.workspace.applyEdit(edit);
+    },
     unknown: () => v.workspace.openNotebookDocument(v.Uri.parse('shelf://birds/list.txt')),
     async named() {
       const book = await v.workspace.openNotebookDocument(v.Uri.parse('untitled:Twigs.gpnb'));

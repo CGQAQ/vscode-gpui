@@ -376,7 +376,10 @@ pub enum Action {
         revision: u64,
     },
     /// Its cells have other addresses, because the file has another name.
+    /// One in the file system of an extension gets its new address as well.
     Moved {
         address: Address,
+        uri: Option<String>,
+        title: Option<String>,
     },
 }

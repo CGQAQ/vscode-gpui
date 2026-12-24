@@ -96,9 +96,9 @@ test('imports are written with the wanted quotes, paths and endings', async t =>
       'js/ts.preferences.preferTypeOnlyAutoImports': true }, "import { add } from '../lib/math.js';"],
   ]) {
     const { h, open, problems } = await start(t, settings, setup);
-    const fix = async (text, label) => {
+    const fix = async (text, name, label) => {
       const doc = open('src/app/main.ts', text);
-      await problems(items => items.some(item => item.message.startsWith('Cannot find name')));
+      await problems(items => items.some(item => item.message.startsWith(`Cannot find name '${name}'`)));
       h.send({ type: 'language', feature: 'codeAction', path: doc.path, position: doc.activePosition, version: doc.version });
       const pick = await h.next('codeActionList');
       const index = pick.items.findIndex(item => item.label.startsWith(label));
@@ -108,9 +108,9 @@ test('imports are written with the wanted quotes, paths and endings', async t =>
       h.result(change);
       return change.text.split(/\r?\n/)[0];
     };
-    assert.equal(await fix('ad|d(1);\nexport {};', 'Add import'), expected);
+    assert.equal(await fix('ad|d(1);\nexport {};', 'add', 'Add import'), expected);
     if (settings['typescript.preferences.quoteStyle']) {
-      assert.equal(await fix('export const point: Poi|nt = { x: 1 };', 'Add import'), "import type { Point } from '../lib/math.js';");
+      assert.equal(await fix('export const point: Poi|nt = { x: 1 };', 'Point', 'Add import'), "import type { Point } from '../lib/math.js';");
     }
     await h.stop();
   }

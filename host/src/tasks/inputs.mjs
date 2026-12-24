@@ -3,8 +3,12 @@ import { collectInputs } from '../configuration-inputs.mjs';
 // Keep configuration-only inputs out of task DTOs sent to extensions.
 export const inputDefinitions = Symbol('taskInputs');
 
-function inputFields(execution) {
-  if (!execution || execution.customExecution) return [];
+const texts = value => typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(texts) : [];
+
+function inputFields({ definition, execution }) {
+  if (!execution) return [];
+  // The callback gets the definition with values.
+  if (execution.customExecution) return texts(definition);
   const { options = {} } = execution;
   const fields = [options.cwd, ...Object.values(options.env ?? {})];
   if (execution.process != null) fields.push(execution.process, ...(execution.args ?? []));
@@ -36,8 +40,6 @@ export function hostTokens(fields) {
   return [...tokens];
 }
 
-const texts = value => typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(texts) : [];
-
 // Snapshot editor and scoped configuration variables before an input
 // command can change focus. Never expand variables inside a user's answer.
 export async function taskInputs(jobs, review, resolveVariables) {
@@ -51,11 +53,11 @@ export async function taskInputs(jobs, review, resolveVariables) {
       secrets.set(definitions, new Set());
     }
     const values = answers.get(definitions);
-    const fields = inputFields(task.execution);
+    const fields = inputFields(task);
     collectInputs(fields, {
       definitions, values, prompts, kind: 'task', review: () => review(task), secrets: secrets.get(definitions),
     });
-    const tokens = hostTokens(task.execution?.customExecution ? texts(task.definition) : fields);
+    const tokens = hostTokens(fields);
     if (tokens.length) variables.set(task, await resolveVariables(task, tokens));
   }
   function values(task) {

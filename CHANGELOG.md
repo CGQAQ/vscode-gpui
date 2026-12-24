@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.637.0
+
+An edit of an extension that changes cells between operations with whole folders is one step for **Undo** in Explorer. What another extension does during such an edit is a step of its own.
+
+Tasks of extensions that run in a custom terminal ask for `${input:…}` and `${command:…}` in their definition.
+
+An open notebook in the file system of an extension goes along when an edit renames its file, and closes when the edit deletes the file and nothing is unsaved.
+
 ## 0.636.0
 
 The commands for lines, words, comments, brackets and several cursors do the same as in VS Code in more than 2,100 steps from its own unit tests. A new check compares them.

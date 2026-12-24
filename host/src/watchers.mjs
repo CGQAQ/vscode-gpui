@@ -8,6 +8,7 @@ import { FileChangeType, FileOperation, FileSystemProviderCapabilities } from 'v
 import { parseWatcherPatterns } from 'vs/platform/files/common/watcher.js';
 import { containingFolder } from './workspace.mjs';
 import { matcher, watchedPaths } from './watched-paths.mjs';
+import { apart } from './whole-edits.mjs';
 
 // Only successful workbench actions produce workspace.onDid*Files. Raw
 // filesystem notifications below independently feed createFileSystemWatcher.
@@ -55,8 +56,8 @@ export async function fileParticipants(ext, groups, timeout = 5000) {
   const names = new Set(), edits = [];
   try {
     for (const { kind, pairs } of groups) {
-      const result = await raceCancellation(ext.ExtHostFileSystemEventService
-        .$onWillRunFileOperation(kind, pairs, timeout, source.token), source.token);
+      const result = await raceCancellation(apart(() => ext.ExtHostFileSystemEventService
+        .$onWillRunFileOperation(kind, pairs, timeout, source.token)), source.token);
       // Late replies cannot add edits to an operation that has already continued.
       if (source.token.isCancellationRequested) return;
       if (!result?.edit?.edits?.length) continue;

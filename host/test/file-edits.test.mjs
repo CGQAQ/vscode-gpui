@@ -80,6 +80,30 @@ test('the window hears which steps belong to one edit', async t => {
   await h.stop();
 });
 
+test('what a listener does is no part of the edit', async t => {
+  const { h, p, run, steps } = await fixture(t);
+  const dir = join(p.dir, 'steps');
+  mkdirSync(dir);
+  for (const name of ['a', 'b', 'c']) writeFileSync(join(dir, name), name);
+  const { value } = await run(async () => {
+    const [dir] = args, at = name => v.Uri.file(dir + '/' + name), move = name => v.workspace.fs.rename(at(name), at(name + '1'));
+    const later = Promise.withResolvers();
+    const listeners = [
+      v.workspace.onWillCreateFiles(e => e.waitUntil(move('a'))),
+      v.workspace.onDidCreateFiles(() => { move('b').then(() => setTimeout(() => move('c').then(later.resolve), 50)); }),
+    ];
+    const edit = new v.WorkspaceEdit();
+    edit.createFile(at('folder'), { folder: true });
+    const done = await v.workspace.applyEdit(edit);
+    await later.promise;
+    for (const listener of listeners) listener.dispose();
+    return done;
+  }, dir);
+  assert.equal(value, true);
+  assert.deepEqual(steps.map(([kind, group]) => [kind, group > 0]), [['moved', false], ['made', true], ['moved', false], ['moved', false]]);
+  await h.stop();
+});
+
 test('without an answer a workspace edit leaves a file system alone', async t => {
   const { h, run, asked, answers } = await fixture(t);
   answers.confirm = 0;
