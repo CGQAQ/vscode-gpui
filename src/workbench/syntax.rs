@@ -23,7 +23,9 @@ fn textmate_attributes(
     } else if value.is_empty() {
         None
     } else {
-        resolve(value)?.color.map(|c| u32::from(c.to_rgb()))
+        // Text without a color of its own only has a font.
+        let style = resolve(value).or_else(|| (value == "text").then(HighlightStyle::default));
+        style?.color.map(|c| u32::from(c.to_rgb()))
     };
     Some((color, flags))
 }
@@ -205,6 +207,8 @@ mod tests {
                 (2, "@tm/f/#22AA66".into()),
                 (3, "@tm/0/#22AA66".into()),
                 (1, "@tm/1/string".into()),
+                (1, "@tm/2/text".into()),
+                (1, "@tm/0/text".into()),
             ],
             |name| {
                 (name == "string").then(|| HighlightStyle {
@@ -219,7 +223,9 @@ mod tests {
             json!([
                 {"length":2,"foreground":1,"fontStyle":15},
                 {"length":3,"foreground":1,"fontStyle":0},
-                {"length":1,"foreground":2,"fontStyle":1}
+                {"length":1,"foreground":2,"fontStyle":1},
+                {"length":1,"foreground":0,"fontStyle":2},
+                {"length":1,"foreground":0,"fontStyle":0}
             ])
         );
         for invalid in ["@tm/10/#fff", "@tm/z/string", "@tm/1/#aabbzz", "keyword"] {

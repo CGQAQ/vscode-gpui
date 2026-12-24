@@ -1,0 +1,12 @@
+; Parameters, which TypeScript has in a node of their own.
+(formal_parameters (identifier) @variable.parameter)
+(formal_parameters (rest_pattern (identifier) @variable.parameter))
+(formal_parameters (assignment_pattern left: (identifier) @variable.parameter))
+(formal_parameters (array_pattern (identifier) @variable.parameter))
+(formal_parameters (object_pattern (shorthand_property_identifier_pattern) @variable.parameter))
+(formal_parameters (object_pattern (object_assignment_pattern left: (shorthand_property_identifier_pattern) @variable.parameter)))
+(formal_parameters (object_pattern (pair_pattern value: (identifier) @variable.parameter)))
+(field_definition property: (property_identifier) @function value: (arrow_function))
+(class_heritage (identifier) @type)
+(class_heritage (member_expression property: (property_identifier) @type))
+(field_definition property: [(property_identifier) (private_property_identifier)] @variable)

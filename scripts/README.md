@@ -84,6 +84,17 @@ node scripts/api-tests.mjs --several
 
 `--several` runs those for a workspace with several folders. The results and the questions that the app asked are in `target/api-tests`. [failing.json](api-tests/failing.json) lists the tests that fail, with the reason. The script ends with an error if any other test fails, and also if one of these passes: take it out of the list then. Deleted files go to a temporary folder in place of the Recycle Bin, and the clipboard is left alone.
 
+## Syntax colors
+
+VS Code has 109 samples of the languages that it colors and, for each word in them, its scopes and its color in ten themes. `scripts/colorize-tests.mjs` opens these samples in the app and compares what you would see. Samples and results come from the archive, nothing is downloaded. Build the host and the app with the `smoke` feature first.
+
+```sh
+node scripts/colorize-tests.mjs
+node scripts/colorize-tests.mjs "\.(ts|js)$" --differences
+```
+
+`--differences` lists what has another color, with the scopes in VS Code and the name of the color in the app. The scopes must be the same everywhere. The colors must be the same in languages that the grammars of VS Code color. In those that the window colors itself, [expected.json](colorize-tests/expected.json) has the part that is the same in percent, and the reasons for the rest. The script ends with an error if a number changes in any direction. Write better numbers with `--save`.
+
 ## Speed
 
 `scripts/speed.mjs` measures how long the app takes to start, how much the window works for a typed letter and a scrolled frame in files of 500, 10,000, 200,000 and 1,000,000 lines, how long a folder with 100,000 files takes in Explorer, Quick Open and Search, and how much memory stays after closing 200 files.

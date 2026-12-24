@@ -1,32 +1,75 @@
-//! The queries of the bundled grammars give some parts of a text names that
-//! no theme has a color for. Use the closest roles of Code - OSS instead.
-use gpui_kit::component::highlighter::LanguageRegistry;
+//! Our own queries for the bundled grammars. Those of the grammars give many
+//! parts of a text no color, or another one than Code - OSS.
+use crate::theme::roles;
+use gpui_kit::component::highlighter::{GrammarConfig, LanguageRegistry};
 use std::sync::Once;
 
-const RUST: [(&str, &str); 2] = [
-    (
-        "(integer_literal) @constant.builtin",
-        "(integer_literal) @number",
-    ),
-    (
-        "(float_literal) @constant.builtin",
-        "(float_literal) @number",
-    ),
-];
-const ALL: [(&str, &str); 3] = [
-    // `true` and `null` look like keywords, not like constants.
-    ("@constant.builtin", "@boolean"),
-    ("@escape", "@string.escape"),
-    ("(char_literal) @number", "(char_literal) @string"),
-];
+/// Colors one paragraph of Markdown.
+pub const PARAGRAPH: &str = "markdown-inline";
 
-fn adapted(name: &str, highlights: &str) -> String {
-    let own: &[_] = if name == "rust" { &RUST } else { &[] };
-    own.iter()
-        .chain(&ALL)
-        .fold(highlights.to_owned(), |text, (old, new)| {
-            text.replace(old, new)
-        })
+/// The query for a grammar. Where two patterns name the same node, the first
+/// one counts, so the parts that know a grammar better come first.
+macro_rules! query {
+    ($($file:literal),+) => { concat!($(include_str!(concat!("queries/", $file, ".scm"))),+) };
+}
+
+fn query(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "bash" => query!("bash"),
+        "c" => query!("c"),
+        "cpp" => query!("cpp", "c"),
+        "css" => query!("css"),
+        "go" => query!("go"),
+        "html" => query!("html"),
+        "javascript" => query!("jsx", "javascript", "ecma"),
+        "json" => query!("json"),
+        "markdown" => query!("markdown"),
+        PARAGRAPH => query!("markdown-inline"),
+        "python" => query!("python"),
+        "rust" => query!("rust"),
+        "toml" => query!("toml"),
+        "tsx" => query!("jsx", "typescript", "ecma"),
+        "typescript" => query!("typescript", "ecma"),
+        "yaml" => query!("yaml"),
+        _ => return None,
+    })
+}
+
+/// Languages inside of others, where the component does not know all of them.
+fn injections(name: &str) -> Option<&'static str> {
+    Some(match name {
+        // What a macro stands for is plain text for the grammar.
+        "c" => r#"((preproc_arg) @injection.content (#set! injection.language "c"))"#,
+        "cpp" => r#"((preproc_arg) @injection.content (#set! injection.language "cpp"))"#,
+        "html" => query!("html.injections"),
+        "markdown" => query!("markdown.injections"),
+        _ => return None,
+    })
+}
+
+/// Gives the names after each `@` the ones that the component knows.
+fn with_slots(query: &str) -> String {
+    let mut parts = query.split('@');
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let end = part.find(|c: char| !matches!(c, 'a'..='z' | '.' | '_'));
+        let (name, rest) = part.split_at(end.unwrap_or(part.len()));
+        text.push('@');
+        text.push_str(roles::slot(name).unwrap_or(name));
+        text.push_str(rest);
+    }
+    text
+}
+
+fn adapted(name: &str, mut config: GrammarConfig) -> Option<GrammarConfig> {
+    config.highlights = with_slots(query(name)?).into();
+    // Its marks for local names have no color. The component takes them for
+    // the color of each name in JavaScript.
+    config.locals = "".into();
+    if let Some(own) = injections(name) {
+        config.injections = own.into();
+    }
+    Some(config)
 }
 
 /// Change the queries once, before the first editor uses them.
@@ -34,13 +77,16 @@ pub fn adapt() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         let registry = LanguageRegistry::singleton();
+        // The component joins the paragraphs of a language with its own name
+        // and takes the text between them for a part of them. A star there
+        // starts an emphasis, so use another name.
+        if let Some(mut paragraph) = registry.language("markdown_inline") {
+            paragraph.name = PARAGRAPH.into();
+            registry.register(PARAGRAPH, &paragraph);
+        }
         for name in registry.languages() {
-            let Some(mut config) = registry.language(&name).filter(|own| own.has_grammar()) else {
-                continue;
-            };
-            let highlights = adapted(&name, &config.highlights);
-            if highlights != *config.highlights {
-                config.highlights = highlights.into();
+            let config = registry.language(&name).filter(GrammarConfig::has_grammar);
+            if let Some(config) = config.and_then(|config| adapted(&name, config)) {
                 registry.register(&name, &config);
             }
         }
@@ -60,6 +106,7 @@ pub fn is_native(language: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui_kit::component::highlighter::{HighlightTheme, SyntaxColors, SyntaxHighlighter};
     use tree_sitter::{Parser, Query, QueryCursor, StreamingIterator};
 
     fn captures(name: &str, text: &str) -> Vec<(String, String)> {
@@ -87,6 +134,7 @@ mod tests {
     #[test]
     fn numbers_booleans_and_escapes_have_roles_with_a_color() {
         for (name, text, part, role) in [
+            ("tsx", "a = <b>{1}</b>", "1", "number"),
             ("rust", "fn a() { 42 }", "42", "number"),
             ("rust", "fn a() { 1.5 }", "1.5", "number"),
             ("rust", "fn a() { true }", "true", "boolean"),
@@ -99,7 +147,100 @@ mod tests {
             ("yaml", "a: null", "null", "boolean"),
         ] {
             let all = captures(name, text);
-            assert!(all.contains(&(part.into(), role.into())), "{name}: {all:?}");
+            let slot = roles::slot(role).unwrap();
+            assert!(all.contains(&(part.into(), slot.into())), "{name}: {all:?}");
+        }
+    }
+
+    #[test]
+    fn every_grammar_has_a_query_with_known_names() {
+        adapt();
+        let registry = LanguageRegistry::singleton();
+        for name in registry.languages() {
+            let config = registry.language(&name).unwrap();
+            let Some(language) = &config.language else {
+                continue;
+            };
+            // That one is only the source of `PARAGRAPH`.
+            let Some(own) = query(&name) else {
+                assert_eq!(name, "markdown_inline");
+                continue;
+            };
+            let names = Query::new(language, own).unwrap();
+            for name in names.capture_names() {
+                assert!(*name == "plain" || roles::slot(name).is_some(), "{name}");
+            }
+            let source = format!("{}\n{}", config.injections, config.highlights);
+            Query::new(language, &source).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
+    }
+
+    /// The names of the colors that the component itself shows.
+    fn shown(name: &str, text: &str, part: &str) -> Vec<String> {
+        let names = roles::ROLES.map(|role| role.1);
+        let color = |i: usize| format!("#0000{:02x}", i + 1);
+        let all: serde_json::Map<_, _> = (names.iter().enumerate())
+            .map(|(i, slot)| {
+                let slot = slot.replace("comment.doc", "comment_doc");
+                (slot, serde_json::json!({"color": color(i)}))
+            })
+            .collect();
+        let colors: SyntaxColors = serde_json::from_value(all.into()).unwrap();
+        let mut theme = (*HighlightTheme::default_dark()).clone();
+        theme.style.syntax = colors;
+        let mut parser = SyntaxHighlighter::new(super::super::highlighter(name));
+        assert!(parser.update(None, &text.into(), None));
+        let start = text.find(part).unwrap();
+        let range = start..start + part.len();
+        let named = |style: gpui::HighlightStyle| {
+            let blue = style
+                .color
+                .map_or(0., |color| gpui::Rgba::from(color).b * 255.);
+            let slot = names.get((blue.round() as usize).wrapping_sub(1));
+            slot.and_then(|slot| roles::name(slot)).unwrap_or_default()
+        };
+        let styles = parser.styles(&range, &theme);
+        styles
+            .into_iter()
+            .map(|(_, style)| named(style).into())
+            .collect()
+    }
+
+    #[test]
+    fn the_component_shows_the_colors_of_the_queries() {
+        for (name, text, part, expected) in [
+            ("javascript", "var a = b;", "b", "variable"),
+            (
+                "javascript",
+                "function a(b) { return b(b) }",
+                "b)",
+                "variable.parameter",
+            ),
+            ("javascript", "function a() { b(c) }", "b", "function"),
+            (
+                "typescript",
+                "function a(b, c) {}",
+                "b",
+                "variable.parameter",
+            ),
+            ("html", "<a onclick=\"b()\" c=\"b()\">", "b", "function"),
+            ("html", "<a c=\"b()\">", "b", "string.attribute"),
+            ("html", "<a onclick=\"b()\">", "onclick", "attribute"),
+            ("c", "#define A \"b\\n\"\n", "\\n", "string.escape"),
+            (
+                "markdown",
+                "```json\n{\"a\\n\": 1}\n```\n",
+                "\\n",
+                "string.escape",
+            ),
+            (
+                "markdown",
+                "```json\n{\"a\\n\": 1}\n```\n",
+                "\"a",
+                "json.property",
+            ),
+        ] {
+            assert_eq!(shown(name, text, part)[0], expected, "{name}: {text}");
         }
     }
 

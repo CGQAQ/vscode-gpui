@@ -199,7 +199,9 @@ The code span `<sub>` stays literal.
 
 pub(crate) fn run(cx: &mut App) {
     std::thread::spawn(|| {
-        let timeout = if std::env::var_os("CODE_GPUI_API_TESTS").is_some() {
+        let timeout = if std::env::var_os("CODE_GPUI_API_TESTS").is_some()
+            || std::env::var_os("CODE_GPUI_COLOR_SAMPLES").is_some()
+        {
             3600
         } else if std::env::var_os("CODE_GPUI_LIVE_REGISTRY").is_some() {
             360 // search and details each have an additional 30-second wait
@@ -662,6 +664,9 @@ pub(crate) fn run(cx: &mut App) {
     if std::env::var_os("CODE_GPUI_API_TESTS").is_some() {
         let launch = api_tests::launch(cx);
         return open_probe(project, root, file, launch, cx);
+    }
+    if std::env::var_os("CODE_GPUI_COLOR_SAMPLES").is_some() {
+        return open_probe(project, root, file, color_samples::launch(), cx);
     }
     if std::env::var_os("CODE_GPUI_RESTRICTED_EXTENSIONS_PROBE").is_some() {
         let launch = restricted_extensions_probe::launch(&root);
@@ -2170,6 +2175,8 @@ mod automatic_tasks_probe;
 mod brackets_probe;
 #[path = "smoke/breakpoints.rs"]
 mod breakpoints_probe;
+#[path = "smoke/color_samples.rs"]
+mod color_samples;
 // It looks into its pages as only WebView2 can.
 #[cfg(windows)]
 #[path = "smoke/browser_device.rs"]
@@ -3630,6 +3637,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_API_TESTS").is_some() {
         api_tests::exercise(&view, cx, draw).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_COLOR_SAMPLES").is_some() {
+        color_samples::exercise(&view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_RESTRICTED_EXTENSIONS_PROBE").is_some() {

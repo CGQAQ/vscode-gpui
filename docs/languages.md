@@ -85,3 +85,11 @@ If several extensions tell what can be folded, all of them count. To listen to o
 ## Colors
 
 The window colors C, C++, CSS, Go, HTML, JavaScript, JSON, Markdown, Python, Rust, shell scripts, TOML, TypeScript and YAML itself. The grammars of VS Code color the other languages, with the same colors as in VS Code. They work in Restricted Mode, too.
+
+The window tells the parts of a text apart as the grammars of VS Code do, and each part has the color that your theme gives it there. A few parts still differ:
+
+- The tags in a JSDoc comment and the groups in a regular expression look like the rest of the comment or the expression.
+- Formulas in Markdown are plain, and so is code in a block whose language the window doesn't color itself.
+- In C, C++ and Python, variables have the color for variables. VS Code leaves many of them plain.
+
+An extension that brings a grammar for one of these languages replaces the colors of the window. **Developer: Inspect Editor Tokens and Scopes** shows [why a word has its color](developer-tools.md#find-out-why-text-has-its-color).

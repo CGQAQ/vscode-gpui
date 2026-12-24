@@ -1,6 +1,6 @@
 //! Background syntax requests use the editor's registered Tree-sitter queries.
 //! Keep offsets in bytes until the non-overlapping spans are converted to UTF-16.
-use crate::document::Pos;
+use crate::{document::Pos, theme::roles};
 use gpui_kit::component::highlighter::{GrammarConfig, LanguageRegistry};
 use serde_json::{Value, json};
 use std::{
@@ -16,6 +16,8 @@ use tree_sitter::{
 
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_TOKENS: usize = 50_000;
+// Each paragraph of Markdown with a mark in it is one.
+const MAX_LAYERS: usize = 1024;
 
 struct Grammar {
     config: GrammarConfig,
@@ -42,13 +44,13 @@ fn grammar(language: &str) -> Option<Arc<Grammar>> {
 }
 
 // The pinned StandardTokenType enum is separate from the theme color name.
-// For example, GPUI uses @string.special for both JS regexes and CSS colors.
-fn token_type(name: &str, node: &str) -> u8 {
-    match (name.split('.').next(), node) {
-        (Some("regex"), _) | (_, "regex" | "regex_literal") => 3,
-        (_, "color_value") => 0,
+// For example, a key of JSON is a string with a color of its own.
+fn token_type(slot: &str, node: &str) -> u8 {
+    match (roles::name(slot), node) {
+        (Some("string.regex"), _) | (_, "regex" | "regex_flags" | "regex_literal") => 3,
         (Some("comment"), _) => 1,
-        (Some("string" | "escape"), _) | (_, "string" | "char_literal") => 2,
+        (Some("json.property"), _) | (_, "string" | "char_literal") => 2,
+        (Some(name), _) if name.starts_with("string") => 2,
         _ => 0,
     }
 }
@@ -131,7 +133,7 @@ impl Tokenizer {
         while let Some(m) = matches.next() {
             if query.start_byte_for_pattern(m.pattern_index) < grammar.config.injections.len() {
                 if offset.is_none()
-                    && layers.len() < 64
+                    && layers.len() < MAX_LAYERS
                     && let Some((language, range)) = injection(query, m, text)
                     && range.start < window.end
                     && range.end > window.start
@@ -455,6 +457,10 @@ mod tests {
         assert_eq!(kinds("javascript", source, &[]), None);
     }
 
+    fn slot(name: &str) -> String {
+        roles::slot(name).unwrap().into()
+    }
+
     fn check(
         language: &str,
         source: &str,
@@ -494,7 +500,7 @@ mod tests {
             source.encode_utf16().count()
         );
         assert!(spans.iter().all(|s| s.0 > 0));
-        assert_eq!(spans[0], (5, "keyword".into()));
+        assert_eq!(spans[0], (5, slot("storage")));
         assert!(spans.contains(&(4, "string".into())));
         assert!(spans.windows(3).any(|s| s
             == [
@@ -522,10 +528,11 @@ mod tests {
     fn token_boundaries_are_utf16_and_end_of_line_uses_the_last_token() {
         let source = "const s = \"🐈\"; /a+/gi;\n/* one\r\ntwo 🐈\r\n*/\n";
         check("javascriptreact", source, 0, 12, 2, 10..14);
-        check("javascript", source, 0, 14, 0, 14..15);
-        for column in [16, 17, 19, 21] {
-            check("javascript", source, 0, column, 3, 16..22);
+        check("javascript", source, 0, 14, 0, 14..16);
+        for column in [16, 17, 19] {
+            check("javascript", source, 0, column, 3, 16..20);
         }
+        check("javascript", source, 0, 21, 3, 20..22);
         check("javascript", "x / 2", 0, 2, 0, 2..3);
         check("javascript", source, 1, 0, 1, 0..6);
         check("javascript", source, 2, 6, 1, 0..6);
@@ -536,11 +543,11 @@ mod tests {
     #[test]
     fn html_injections_use_document_offsets() {
         let source = "<script>\nconst re = /x/g;\n</script>";
-        check("html", source, 1, 12, 3, 11..15);
+        check("html", source, 1, 12, 3, 11..14);
         assert!(
             full("html", source)
                 .unwrap()
-                .contains(&(5, "keyword".into()))
+                .contains(&(5, slot("storage")))
         );
     }
 
@@ -548,7 +555,7 @@ mod tests {
     fn a_place_has_its_token_and_the_nodes_around_it() {
         let source = "let a = 1;\nconst s = \"🐈\";\r\n";
         let found = inspect("javascript", source, source.find("const").unwrap() + 2).unwrap();
-        assert_eq!((found.range, found.name.as_str()), (0..5, "keyword"));
+        assert_eq!((found.range, found.name), (0..5, slot("storage")));
         assert_eq!(found.nodes, ["const", "lexical_declaration", "program"]);
         assert_eq!(found.text, "const");
         // Before the end of the line is the semicolon.
@@ -565,7 +572,7 @@ mod tests {
         let source = "<p></p><script>\nconst re = /x/g;\n</script>";
         let at = source.find("const").unwrap();
         let found = inspect("html", source, at).unwrap();
-        assert_eq!((found.range, found.name.as_str()), (0..5, "keyword"));
+        assert_eq!((found.range, found.name), (0..5, slot("storage")));
         assert_eq!(found.text, "const");
         assert_eq!(
             found.nodes[..4],
@@ -592,5 +599,133 @@ mod tests {
         );
         assert!(full("javascript", &" ".repeat(MAX_BYTES + 1)).is_none());
         assert!(full("javascript", &"\n".repeat(MAX_TOKENS + 1)).is_none());
+    }
+
+    /// The own names of the parts of a text.
+    fn named(language: &str, source: &str) -> Vec<(String, &'static str)> {
+        let mut all = vec![];
+        visit(language, source, 0..source.len(), |span, slot, _| {
+            if !span.trim().is_empty() {
+                all.push((
+                    span.trim().to_owned(),
+                    roles::name(slot).unwrap_or_default(),
+                ));
+            }
+            Some(())
+        })
+        .unwrap();
+        all
+    }
+
+    #[test]
+    fn parts_of_a_text_are_told_apart_like_in_code_oss() {
+        let mut wrong = vec![];
+        for (language, source, parts) in [
+            (
+                "typescriptreact",
+                "// a\nfor (const a of b) { return <Box id=\"c\">{`d${this.e()}`}</Box>; }",
+                "// a|comment for|keyword.control const|storage a|constant of|keyword.operator b|variable \
+                 return|keyword.control Box|type.builtin id|attribute =|operator \"c\"|string `d|string \
+                 ${|template this|variable.language e|function",
+            ),
+            (
+                "javascript",
+                "async function a(b) { new C({d: 1, e() {}}); } const F = () => /g/i",
+                "async|storage.modifier function|storage a|function b|variable.parameter new|keyword.operator \
+                 C|function d|property.key 1|number e|function F|function =>|storage /g/|string.regex i|keyword",
+            ),
+            (
+                "css",
+                "a.b:hover { color: red; --c: 1px } @media print {}",
+                "a|css.selector b|css.selector hover|css.selector color|css.property red|css.value --c|css.property 1px|number \
+                 @media|keyword.control print|css.value",
+            ),
+            (
+                "yaml",
+                "a: b\n'c': \"d\" # e\nf: [1, true]",
+                "a|tag b|string.attribute 'c'|tag \"d\"|string # e|comment 1|number true|boolean",
+            ),
+            (
+                "json",
+                "{\"a\": [\"b\", 1, null]}",
+                "\"a\"|json.property \"b\"|string 1|number null|boolean",
+            ),
+            (
+                "python",
+                "@a\ndef __init__(self, b=1):\n  if not C.d(e): print(f\"{b}\")",
+                "a|function def|storage __init__|function.builtin self|variable.parameter if|keyword.control \
+                 not|keyword.operator d|function print|function.builtin f|storage {|template b|variable",
+            ),
+            (
+                "rust",
+                "pub fn a<'b>() -> u8 { if self.c { d!(\"e\") } else { E::f() } }",
+                "pub|storage.modifier fn|keyword a|function u8|storage if|keyword.control self|variable.language \
+                 d|function \"e\"|string else|keyword.control E|type f|function",
+            ),
+            (
+                "cpp",
+                "#include <a>\n#define B(c) while (c) { d(1); }\nclass E { static int f(int g) { return this->h; } };",
+                "#include|keyword.control <a>|string B|storage.modifier c|variable.parameter while|keyword.control \
+                 d|function class|storage E|type static|storage.modifier int|storage f|function \
+                 g|variable.parameter return|keyword.control this|variable.language h|property",
+            ),
+            (
+                "go",
+                "package a\nfunc (b C) D(e int) { return len(e) }",
+                "package|keyword a|type func|keyword b|variable.parameter C|type D|function int|storage \
+                 return|keyword.control len|function.builtin",
+            ),
+            (
+                "shellscript",
+                "if [ -n \"$A\" ]; then echo -e b | c; fi",
+                "if|keyword.control -n|operator A|variable echo|function.builtin -e|boolean b|string c|function",
+            ),
+            (
+                "html",
+                "<a b=\"c\">&amp;</a><!-- d --><style>e { f: 0 }</style>",
+                "<|tag.punctuation a|tag b|attribute c|string.attribute &amp;|boolean <!-- d -->|comment \
+                 e|css.selector f|css.property 0|number",
+            ),
+            ("toml", "[a]\nb = 'c'", "a|type b|css.property 'c'|string"),
+        ] {
+            let found = named(language, source);
+            let absent = |part: &&str| {
+                part.split_once('|').is_some_and(|(text, name)| {
+                    let has = |(all, own): &(String, &str)| *own == name && all.ends_with(text);
+                    !found.iter().any(has)
+                })
+            };
+            let absent: Vec<_> = parts.split(' ').filter(absent).collect();
+            if !absent.is_empty() {
+                wrong.push(format!("{language} {absent:?}: {found:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn marks_between_paragraphs_start_no_emphasis() {
+        let source = "* a\n* b _c_ `d`\n\n> **e** f*\n\ng [h](i) $j$\n\n# *k*\n";
+        let found = named("markdown", source);
+        let expected = [
+            ("*", "list"),
+            ("a", ""),
+            ("*", "list"),
+            ("b", ""),
+            ("_c_", "emphasis"),
+            ("`d`", "raw"),
+            (">", "quote.mark"),
+            ("**e**", "emphasis.strong"),
+            ("f*", "quote"),
+            ("g [", ""),
+            ("h", "string"),
+            ("](", ""),
+            ("i", "link"),
+            (")", ""),
+            ("$j$", "block"),
+            ("#", "title"),
+            ("*k*", "emphasis"),
+        ];
+        assert_eq!(found, expected.map(|(text, name)| (text.to_owned(), name)));
     }
 }

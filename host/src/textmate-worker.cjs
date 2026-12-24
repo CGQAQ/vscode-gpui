@@ -124,6 +124,23 @@ function differs(a, b) {
   return a.length !== b.length || a.some((s, i) => s !== b[i]);
 }
 
+// Regexes are compiled when they are first used, which can take a line over its
+// limit. The second time they are there. A line that is still too slow stays
+// plain, and the next one goes on from the same state, as in Code - OSS.
+const lineLimit = 500;
+function twice(run) {
+  const result = run();
+  return result.stoppedEarly ? run() : result;
+}
+
+// The window stops a worker that says nothing for a while.
+let said = 0;
+function alive() {
+  if (Date.now() - said < 200) return;
+  said = Date.now();
+  parentPort.postMessage({ alive: true });
+}
+
 async function scopeRows({ scope, text }) {
   const grammar = await registry.loadGrammar(scope);
   if (!grammar) return;
@@ -132,7 +149,8 @@ async function scopeRows({ scope, text }) {
   let state = tm.INITIAL, count = 0;
   for (const line of lines) {
     if (line.length > 32_768) return;
-    const result = grammar.tokenizeLine(line, state, 200);
+    alive();
+    const result = twice(() => grammar.tokenizeLine(line, state, lineLimit));
     if (result.stoppedEarly || (count += result.tokens.length) > 50_000) return;
     state = result.ruleStack;
     rows.push(result.tokens.map(token => [Math.min(line.length, token.endIndex), token.scopes]));
@@ -140,36 +158,44 @@ async function scopeRows({ scope, text }) {
   return rows;
 }
 
-async function tokenize({ scope, text, overlay, builtin, longest }) {
+// `covers` says that the window has colored the text with a parser of its own.
+async function tokenize({ scope, text, overlay, builtin, covers, longest }) {
   if (builtin && !changes) return;
-  const { registry: source, palette } = overlay || builtin ? { registry, palette: changes } : wholeTheme();
+  const all = !overlay && !builtin;
+  const { registry: source, palette } = all ? wholeTheme() : { registry, palette: changes };
   const grammar = await source.loadGrammar(scope);
   if (!grammar) return;
   const base = overlay && await (baseline ??= createRegistry(workerData.builtins)).loadGrammar(scope);
   if (overlay && !base) return;
   const rows = [];
-  let state = tm.INITIAL, original = tm.INITIAL, count = 0, baseCount = 0, applied = !overlay && !builtin;
+  let state = tm.INITIAL, original = tm.INITIAL, count = 0, baseCount = 0, applied = all;
   const lines = text.split(/\r\n?|\n/);
   if (lines.length > 50_000) return;
-  // The first line can also compile hundreds of bundled regexes. Keep the
-  // existing outer cancellation and worker timeout across both passes.
-  const lineLimit = 200;
+  const plain = line => rows.push(line ? [[0, line.length, '', 0, false]] : []);
   for (const line of lines) {
     if (line.length >= longest) {
-      rows.push(line ? [[0, line.length, '', 0, false]] : []);
+      plain(line);
       continue;
     }
-    const result = grammar.tokenizeLine(line, state, lineLimit);
-    if (result.stoppedEarly || (count += result.tokens.length) > 100_000) return;
+    alive();
+    const result = twice(() => grammar.tokenizeLine(line, state, lineLimit));
+    if (result.stoppedEarly) {
+      plain(line);
+      continue;
+    }
+    if ((count += result.tokens.length) > 100_000) return;
     // The public API exposes scopes and styles separately. Start both
     // passes with the same line state. Styled tokens can merge adjacent
     // scopes, including those needed by $tokensAtPosition.
-    const styled = palette && grammar.tokenizeLine2(line, state, lineLimit);
-    if (styled?.stoppedEarly) return;
+    const styled = palette && twice(() => grammar.tokenizeLine2(line, state, lineLimit));
+    if (styled?.stoppedEarly) {
+      plain(line);
+      continue;
+    }
     state = result.ruleStack;
     let prior, cursor = 0, styleIndex = 0;
     if (base) {
-      prior = base.tokenizeLine(line, original, lineLimit);
+      prior = twice(() => base.tokenizeLine(line, original, lineLimit));
       if (prior.stoppedEarly || (baseCount += prior.tokens.length) > 100_000) return;
       original = prior.ruleStack;
     }
@@ -179,7 +205,7 @@ async function tokenize({ scope, text, overlay, builtin, longest }) {
       if (start >= end) continue;
       if (/[\uDC00-\uDFFF]/.test(line[start]) || /[\uDC00-\uDFFF]/.test(line[end])) return;
       let [role, type] = classify(token.scopes);
-      let changed = !builtin && !overlay;
+      let changed = all;
       if (styled) {
         const data = styled.tokens;
         while (data[styleIndex + 2] <= start) styleIndex += 2;
@@ -187,7 +213,9 @@ async function tokenize({ scope, text, overlay, builtin, longest }) {
         const metadata = data[styleIndex + 1];
         const foreground = palette[(metadata >>> 15) & 511];
         const fontStyle = (metadata >>> 11) & 15;
-        if (foreground || fontStyle) {
+        // Text without a rule has the usual color of the editor.
+        if (!foreground && all) role = fontStyle || covers && /\S/.test(line.slice(start, end)) ? 'text' : '';
+        if (foreground || fontStyle || role === 'text') {
           role = '@tm/' + fontStyle.toString(16) + '/' + (foreground ?? role);
           changed = true;
         }
@@ -211,8 +239,12 @@ async function inspect({ scope, text, line, character }) {
   const rows = text.split(/\r\n?|\n/);
   if (!grammar || line >= rows.length) return;
   let state = tm.INITIAL;
-  for (let row = 0; row < line; ++row) state = grammar.tokenizeLine(rows[row], state, 200).ruleStack;
-  const { tokens } = grammar.tokenizeLine(rows[line], state, 200);
+  for (let row = 0; row < line; ++row) {
+    alive();
+    const result = twice(() => grammar.tokenizeLine(rows[row], state, lineLimit));
+    if (!result.stoppedEarly) state = result.ruleStack;
+  }
+  const { tokens } = twice(() => grammar.tokenizeLine(rows[line], state, lineLimit));
   const token = tokens.findLast(({ startIndex }) => startIndex <= character);
   if (!token) return;
   const { scopes, startIndex: start, endIndex } = token;

@@ -16,6 +16,17 @@ export const roles = new Map([
   ['variable', 'variable'], ['entity.other.attribute-name', 'property'], ['meta.object-literal.key', 'property'],
 ]);
 
+// The window tells more parts apart. Until the exact colors arrive, and in
+// large files, it paints them with these.
+const parts = new Map([...roles,
+  ['keyword.control', 'keyword.control'], ['keyword.operator', 'operator'], ['storage', 'storage'], ['storage.type', 'storage'],
+  ['storage.modifier', 'storage.modifier'], ['string.regexp', 'string.regex'], ['constant.language', 'boolean'],
+  ['constant.character.escape', 'string.escape'], ['support.function', 'function.builtin'], ['support.type', 'type.builtin'],
+  ['support.class', 'type.builtin'], ['entity.name.tag', 'tag'], ['entity.other.attribute-name', 'attribute'],
+  ['meta.object-literal.key', 'property.key'], ['variable.language', 'variable.language'],
+  ['variable.parameter', 'variable.parameter'], ['markup.heading', 'title'], ['markup.quote', 'quote'],
+]);
+
 function color(value) {
   if (typeof value !== 'string' || !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(value)) return;
   return value.length > 5 ? value : '#' + [...value.slice(1)].map(ch => ch + ch).join('');
@@ -49,7 +60,7 @@ function tokenColors(rules, target, theme) {
         target.push({ scope, settings: { foreground, fontStyle } });
         // A language suffix or a parent selector must never recolor the
         // corresponding role in every other language.
-        const role = roles.get(scope);
+        const role = parts.get(scope);
         if (theme && role && foreground) theme.tokens[role] = foreground;
       }
     }

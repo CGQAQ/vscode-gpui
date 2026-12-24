@@ -1,0 +1,5 @@
+((script_element (raw_text) @injection.content) (#set! injection.language "javascript"))
+((style_element (raw_text) @injection.content) (#set! injection.language "css"))
+((attribute (attribute_name) @attribute (quoted_attribute_value (attribute_value) @injection.content))
+  (#match? @attribute "^[oO][nN][a-zA-Z]+$")
+  (#set! injection.language "javascript"))

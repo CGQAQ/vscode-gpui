@@ -4,6 +4,7 @@ mod custom;
 mod marks;
 mod parts;
 mod registry;
+pub(crate) mod roles;
 pub use marks::{Marks, frame};
 pub use parts::{
     Tab, TabState, color, extension_button, field, first_line, git, line, mark, named, validation,
@@ -13,6 +14,7 @@ pub mod terminal;
 use crate::webview::WebTheme;
 use gpui::{App, Global, px, rgb};
 use gpui_kit::component::{Theme, ThemeMode, ThemeRegistry};
+use roles::ROLES;
 use serde::Deserialize;
 use serde_json::json;
 use std::{
@@ -394,42 +396,6 @@ impl Colors<'_> {
     }
 }
 
-/// Names of the native grammars, each with another that stands in for it in
-/// themes that don't know it.
-const ROLES: [(&str, &str); 31] = [
-    ("keyword", ""),
-    ("string", ""),
-    ("number", ""),
-    ("function", ""),
-    ("type", ""),
-    ("comment", ""),
-    ("variable", ""),
-    ("property", "variable"),
-    ("constant", "variable"),
-    ("attribute", "property"),
-    ("boolean", "keyword"),
-    ("comment.doc", "comment"),
-    ("constructor", "type"),
-    ("emphasis", "none"),
-    ("emphasis.strong", "none"),
-    ("enum", "type"),
-    ("label", "none"),
-    ("link_uri", "none"),
-    ("operator", "none"),
-    ("preproc", "keyword"),
-    ("punctuation", "none"),
-    ("punctuation.list_marker", "none"),
-    ("punctuation.special", "keyword"),
-    ("string.escape", "string"),
-    ("string.regex", "string"),
-    ("string.special", "string"),
-    ("tag", "keyword"),
-    ("tag.doctype", "keyword"),
-    ("text.literal", "string"),
-    ("title", "keyword"),
-    ("variable.special", "keyword"),
-];
-
 impl ColorTheme {
     fn light(&self) -> bool {
         is_light(&self.kind)
@@ -456,15 +422,19 @@ impl ColorTheme {
     }
 
     /// The colors of the native grammars.
-    fn syntax(&self, surface: u32) -> serde_json::Value {
+    fn syntax(&self, surface: u32, foreground: u32) -> serde_json::Value {
         let usual = &self.usual_theme().tokens;
-        let style = |role: &str, other: &str| {
+        let style = |role: &str, slot: &str, other: &str| {
             let own = self.tokens.get(role).or_else(|| self.tokens.get(other));
             let text = own.or_else(|| usual.get(role))?;
             let words: Vec<_> = text.split_whitespace().collect();
-            let color = parse(words.first()?, surface).map(|color| format!("#{color:06x}"));
+            let color = words.first().and_then(|word| parse(word, surface));
+            // Code in a string must not look like the string.
+            let color = color.or_else(|| (role == "text.embedded").then_some(foreground));
+            let color = color.map(|color| format!("#{color:06x}"));
             Some((
-                role.to_owned(),
+                // The component reads this one under another name.
+                slot.replace("comment.doc", "comment_doc"),
                 json!({
                     "color": color,
                     "font_style": words.contains(&"italic").then_some("italic"),
@@ -474,7 +444,7 @@ impl ColorTheme {
         };
         ROLES
             .iter()
-            .filter_map(|(role, other)| style(role, other))
+            .filter_map(|(role, slot, other)| style(role, slot, other))
             .collect()
     }
 
@@ -528,10 +498,12 @@ impl ColorTheme {
             theme.focus_ring = false;
             let style = &mut std::sync::Arc::make_mut(&mut theme.highlight_theme).style;
             style.editor_background = Some(color(p.editor));
+            style.editor_foreground = Some(color(p.editor_text));
             style.editor_gutter_background =
                 Some(on("editorGutter.background", p.editor, p.editor));
             style.editor_active_line = Some(color(p.line));
-            style.syntax = serde_json::from_value(self.syntax(p.editor)).unwrap_or_default();
+            style.syntax =
+                serde_json::from_value(self.syntax(p.editor, p.editor_text)).unwrap_or_default();
         });
         let terminal = terminal::Colors::new(&named, p);
         let earlier = cx.try_global::<WebTheme>();
@@ -602,12 +574,40 @@ mod tests {
     #[test]
     fn a_theme_without_a_role_uses_a_similar_one() {
         let mut theme = find("Dark+").unwrap();
-        let color = |theme: &ColorTheme, role: &str| theme.syntax(0)[role]["color"].clone();
+        let color =
+            |theme: &ColorTheme, role: &str| theme.syntax(0, 0xffffff)[role]["color"].clone();
         assert_eq!(color(&theme, "keyword"), "#569cd6");
         assert_eq!(color(&theme, "tag"), "#569cd6");
         theme.tokens = [("keyword".to_owned(), "#123456 bold".to_owned())].into();
         assert_eq!(color(&theme, "tag"), "#123456");
-        assert_eq!(theme.syntax(0)["tag"]["font_weight"], 700);
+        assert_eq!(theme.syntax(0, 0xffffff)["tag"]["font_weight"], 700);
         assert_eq!(color(&theme, "string"), "#ce9178");
+    }
+
+    #[test]
+    fn every_part_of_a_text_has_a_color_name_of_its_own() {
+        let slots: std::collections::BTreeSet<_> = ROLES.iter().map(|role| role.1).collect();
+        assert_eq!(slots.len(), ROLES.len());
+        for (name, slot, other) in ROLES {
+            assert_eq!(roles::slot(name), Some(slot));
+            assert_eq!(roles::name(slot), Some(name));
+            assert!(matches!(other, "" | "none") || roles::slot(other).is_some());
+        }
+        for theme in BUNDLED.iter() {
+            let names: Vec<_> = theme.tokens.keys().map(String::as_str).collect();
+            let mut known = ROLES.map(|role| role.0);
+            known.sort_unstable();
+            assert_eq!(names, known, "{}", theme.id);
+            // The component knows all of them, also those without a color.
+            let syntax = theme.syntax(0, 0x123456);
+            let colors: gpui_kit::component::highlighter::SyntaxColors =
+                serde_json::from_value(syntax).unwrap();
+            for (name, slot, _) in ROLES {
+                assert!(colors.style(slot).is_some(), "{}: {name}", theme.id);
+            }
+        }
+        // What no rule names has the color that the theme gives to all text.
+        let abyss = find("Abyss").unwrap().syntax(0, 0x123456);
+        assert_eq!(abyss["punctuation.delimiter"]["color"], "#6688cc");
     }
 }

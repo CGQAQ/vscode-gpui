@@ -202,7 +202,8 @@ impl Facts<'_> {
                 row("tree-sitter tree", parsed.nodes.join("\n")),
             ];
             if !parsed.name.is_empty() {
-                part.push(row("foreground", parsed.name.clone()));
+                let name = theme::roles::name(&parsed.name);
+                part.push(row("foreground", name.unwrap_or(&parsed.name).into()));
             }
             all.push(part);
         }
@@ -407,7 +408,7 @@ mod tests {
             "language: javascript\nstandard token type: Other\nforeground: #569cd6\n\
              background: #1e1e1e\ncontrast ratio: 5.65\nfont style: bold italic\n--\n\
              tree-sitter token: const\ntree-sitter tree: const|lexical_declaration|program\n\
-             foreground: keyword"
+             foreground: storage"
         );
     }
 

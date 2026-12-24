@@ -54,17 +54,22 @@ function flatten(path, theme = { colors: {}, rules: [], semantic: {} }) {
 
 // What the native grammars call something, and its usual scope.
 const roles = {
-  keyword: 'keyword', string: 'string.quoted.double', number: 'constant.numeric', function: 'entity.name.function',
-  type: 'entity.name.type', comment: 'comment.line', variable: 'variable.other.readwrite', property: 'variable.other.property',
-  constant: 'variable.other.constant', attribute: 'entity.other.attribute-name', boolean: 'constant.language',
-  'comment.doc': 'comment.block.documentation', constructor: 'entity.name.type.class', emphasis: 'markup.italic',
-  'emphasis.strong': 'markup.bold', enum: 'entity.name.type.enum', label: 'entity.name.label',
-  link_uri: 'markup.underline.link', operator: 'keyword.operator', preproc: 'meta.preprocessor',
-  punctuation: 'punctuation.separator', 'punctuation.list_marker': 'punctuation.definition.list.begin.markdown',
-  'punctuation.special': 'punctuation.definition.template-expression.begin', 'string.escape': 'constant.character.escape',
-  'string.regex': 'string.regexp', 'string.special': 'string.other', tag: 'entity.name.tag',
-  'tag.doctype': 'meta.tag.metadata.doctype', 'text.literal': 'markup.inline.raw', title: 'markup.heading',
-  'variable.special': 'variable.language',
+  attribute: 'entity.other.attribute-name', block: 'meta.block', boolean: 'constant.language',
+  comment: 'comment.line', constant: 'variable.other.constant', 'css.property': 'support.type.property-name.css',
+  'css.selector': 'entity.other.attribute-name.class.css', 'css.value': 'support.constant.property-value.css',
+  emphasis: 'markup.italic', 'emphasis.strong': 'markup.bold', function: 'entity.name.function',
+  'function.builtin': 'support.function', 'json.property': 'support.type.property-name.json', keyword: 'keyword',
+  'keyword.control': 'keyword.control', 'keyword.operator': 'keyword.operator.expression',
+  link: 'markup.underline.link', 'quote.mark': 'punctuation.definition.quote.begin.markdown',
+  list: 'punctuation.definition.list.begin.markdown', number: 'constant.numeric', operator: 'keyword.operator',
+  property: 'variable.other.property', 'property.key': 'meta.object-literal.key', quote: 'markup.quote',
+  raw: 'markup.inline.raw', storage: 'storage.type', 'storage.modifier': 'storage.modifier',
+  string: 'string.quoted.double', 'string.attribute': 'string.quoted.double.html',
+  'string.escape': 'constant.character.escape', 'string.regex': 'string.regexp', tag: 'entity.name.tag',
+  'tag.punctuation': 'punctuation.definition.tag', template: 'punctuation.definition.template-expression.begin',
+  'text.embedded': 'meta.embedded', title: 'markup.heading', type: 'entity.name.type', 'type.builtin': 'support.type',
+  variable: 'variable.other.readwrite', 'variable.language': 'variable.language.this',
+  'variable.parameter': 'variable.parameter',
 };
 
 // Let TextMate choose the rule for each of these, so that the order and the

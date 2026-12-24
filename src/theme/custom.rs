@@ -69,12 +69,24 @@ impl ColorTheme {
         if token {
             for (group, roles) in [
                 ("comments", &["comment"][..]),
-                ("strings", &["string"]),
+                ("strings", &["string", "string.attribute", "string.regex"]),
                 ("numbers", &["number"]),
-                ("keywords", &["keyword"]),
-                ("types", &["type"]),
-                ("functions", &["function"]),
-                ("variables", &["variable", "property"]),
+                (
+                    "keywords",
+                    &["keyword", "keyword.control", "storage", "storage.modifier"],
+                ),
+                ("types", &["type", "type.builtin"]),
+                ("functions", &["function", "function.builtin"]),
+                (
+                    "variables",
+                    &[
+                        "variable",
+                        "variable.language",
+                        "variable.parameter",
+                        "property",
+                        "constant",
+                    ],
+                ),
             ] {
                 if let Some(value) = map.get(group)
                     && let Some(mut style) = color(value.get("foreground").unwrap_or(value))
@@ -170,6 +182,7 @@ mod tests {
         assert_eq!(effective.colors["statusBar.background"], "#181818");
         assert!(!effective.colors.contains_key("panel.background"));
         assert_eq!(effective.tokens["property"], "#ccddee");
+        assert_eq!(effective.tokens["variable.parameter"], "#ccddee");
         assert_eq!(effective.tokens["function"], "#aabbcc");
         assert_eq!(base.palette().panel, 0x664422);
         assert_eq!(effective.palette().panel, 0xcccccc);

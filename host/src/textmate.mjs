@@ -10,9 +10,15 @@ const localRequire = createRequire(import.meta.url);
 
 const usualLine = 20000;
 
+// How long the worker may take to start and to compile a grammar, and how long
+// it may say nothing afterwards, in milliseconds.
+const starting = 10_000, silent = 3000;
+
 // The window colors these with Tree-sitter, and needs no grammar for them.
 const native = new Set(['c', 'cpp', 'css', 'cuda-cpp', 'dockercompose', 'go', 'html', 'javascript', 'javascriptreact',
   'json', 'jsonc', 'jsonl', 'markdown', 'python', 'rust', 'shellscript', 'snippets', 'typescript', 'typescriptreact', 'yaml']);
+// The grammar must also hide the colors of Tree-sitter below these.
+const covered = new Set([...native, 'scss', 'less']);
 
 export function createGrammars(extensions) {
   const entries = [], languages = new Map(), targets = new Set();
@@ -93,7 +99,7 @@ export function createGrammars(extensions) {
     const active = theme;
     const grammar = languages.get(language) ?? ((active.length || scopes) && builtins.has(language)
       ? { scope: builtins.get(language), builtin: true } : undefined);
-    return grammar && ask({ ...grammar, text, scopes, longest: longest > 0 ? longest : usualLine }, token);
+    return grammar && ask({ ...grammar, covers: covered.has(language), text, scopes, longest: longest > 0 ? longest : usualLine }, token);
   }
 
   /** The scopes at one place, also where the native parser colors the text. */
@@ -121,11 +127,15 @@ export function createGrammars(extensions) {
             void w.terminate();
             resolve();
           };
+          const wait = time => {
+            clearTimeout(timer);
+            timer = setTimeout(stop, time);
+          };
           // To write everything down takes longer.
-          timer = setTimeout(stop, log ? 30_000 : 1500);
+          wait(log ? 30_000 : starting);
           cancellation = token.onCancellationRequested(stop);
-          listener = reply => resolve(active === theme ? reply : undefined);
-          w.once('message', listener);
+          listener = reply => reply?.alive ? wait(log ? 30_000 : silent) : resolve(active === theme ? reply : undefined);
+          w.on('message', listener);
           stopped = () => resolve();
           w.once('exit', stopped);
           w.postMessage(message);

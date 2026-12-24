@@ -1,0 +1,112 @@
+{
+  "why": {
+    "c": [
+      "Variables have the color for variables. VS Code leaves many of them plain, because its grammar does not know them.",
+      "Placeholders in a text, such as %d, look like the text."
+    ],
+    "cpp": [
+      "Variables have the color for variables. VS Code leaves many of them plain, because its grammar does not know them.",
+      "Assembly in a string looks like the string.",
+      "Names of macros that the parser does not know are types or constants.",
+      "Punctuation has the usual color in Light 2026, too."
+    ],
+    "css": [
+      "A color name or a word that CSS does not know has the color for values. VS Code leaves it plain.",
+      "Old functions such as -webkit-gradient have the color for functions, and names of custom tags that for selectors."
+    ],
+    "cuda-cpp": [
+      "There is no parser for CUDA, so its own words are plain or types.",
+      "Variables have the color for variables. VS Code leaves many of them plain, because its grammar does not know them."
+    ],
+    "go": [
+      "Paths of imports and placeholders such as %s look like other texts.",
+      "int in a call is a type, not a number."
+    ],
+    "html": [
+      "An event handler without quotes looks like other values.",
+      "Punctuation in a script has the usual color in the 2026 themes, too."
+    ],
+    "javascript": [
+      "length looks like other properties."
+    ],
+    "javascriptreact": [
+      "In the Visual Studio themes, the name of a component looks like a type and not like a tag."
+    ],
+    "json": [
+      "The digits after \\u look like the text."
+    ],
+    "markdown": [
+      "Formulas are plain, because there is no parser for them.",
+      "Code in a language that the window does not color itself is plain.",
+      "A heading with a line below it has the color for headings. VS Code leaves it plain."
+    ],
+    "python": [
+      "Variables have the color for variables. VS Code leaves many of them plain, because its grammar does not know them.",
+      "Calls of methods have the color for functions. VS Code leaves them plain.",
+      "Regular expressions and doctests look like other texts.",
+      "Parts of a deliberately broken file differ."
+    ],
+    "rust": [
+      "A backslash at the end of a line in a text looks like an escape.",
+      "A name in a macro or an import can have the color for variables."
+    ],
+    "shellscript": [
+      "A value after export or alias has the color for texts. VS Code takes it for a variable.",
+      "Letters of an option after a dash have the color for options, also in themes where VS Code takes them for texts.",
+      "Names of commands have the color for functions in the 2026 themes, too."
+    ],
+    "snippets": [
+      "Placeholders such as $1 look like the text."
+    ],
+    "typescript": [
+      "Tags and types in a JSDoc comment look like the comment.",
+      "The groups, sets and counts in a regular expression have one color."
+    ],
+    "yaml": [
+      "Several samples are broken on purpose, and the parser takes other parts of them for errors.",
+      "A text without quotes has one color, also where VS Code changes it within the text."
+    ]
+  },
+  "equal": {
+    "12750.html": 96.4,
+    "25920.html": 96.9,
+    "issue-224862.yaml": 70.4,
+    "issue-279576.md": 70.3,
+    "issue-4008.yaml": 97.4,
+    "md-math.md": 76.7,
+    "test-166781.rs": 79.7,
+    "test-173216.sh": 84,
+    "test-173224.sh": 63,
+    "test-173336.sh": 79.3,
+    "test-23630.cpp": 96.7,
+    "test-23850.cpp": 96.7,
+    "test-241001.ts": 99.6,
+    "test-6611.rs": 97,
+    "test-78769.cpp": 57.9,
+    "test-80644.cpp": 94.5,
+    "test-embedding.html": 94,
+    "test-freeze-56377.py": 54.3,
+    "test-issue241715.ts": 99.5,
+    "test-issue5465.ts": 95.2,
+    "test-jsdoc-multiline-type.ts": 39.2,
+    "test-object-literals.ts": 97.3,
+    "test-variables.css": 99.1,
+    "test.c": 79.8,
+    "test.cc": 96.6,
+    "test.code-snippets": 98.2,
+    "test.cpp": 94.6,
+    "test.css": 93.8,
+    "test.cu": 77.8,
+    "test.go": 97.8,
+    "test.html": 98.6,
+    "test.js": 99.9,
+    "test.json": 98.1,
+    "test.jsx": 99,
+    "test.md": 95.8,
+    "test.py": 80.4,
+    "test.regexp.ts": 62.9,
+    "test.rs": 99.2,
+    "test.sh": 92.5,
+    "test.yaml": 77.5
+  }
+}

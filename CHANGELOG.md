@@ -1,5 +1,21 @@
 # Milestones
 
+## 0.606.0
+
+Code has more colors. The window now tells about 40 parts of a text apart instead of 31, and each part has the color that your theme gives it in VS Code: words that control the flow, types and storage words, parameters, built-in functions, keys of an object, the marks around a tag, elements in JSX, selectors and properties in CSS, headings, quotes and lists in Markdown and more.
+
+Event handlers in HTML, such as `onclick`, and what a macro in C and C++ stands for have the colors of code.
+
+`editor.tokenColorCustomizations` with `keywords`, `types`, `functions`, `strings` or `variables` changes all parts that belong to the group.
+
+Names of variables have a color in JavaScript, too.
+
+A star, an underscore or a quote mark in one paragraph of Markdown no longer changes the colors of the paragraphs after it.
+
+Text that a theme gives no color no longer looks like a constant in Clojure, Java, Perl and Pug, and like CSS in Less and SCSS.
+
+A large file or a busy computer no longer leaves a file without any colors. A line that takes too long now stays plain, and the others have their colors.
+
 ## 0.605.0
 
 Sticky scroll works in comparisons. The class, function or block around the text stays at the top of the modified side, with line numbers beside it. A click goes there. The settings of `editor.stickyScroll` count, as in other editors.

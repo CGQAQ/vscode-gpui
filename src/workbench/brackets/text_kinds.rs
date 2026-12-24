@@ -79,7 +79,7 @@ pub fn parts(language: &str, text: &str) -> Option<Vec<Part>> {
                 continue;
             };
             // The text between the blocks of a document is still Markdown.
-            if name == "markdown_inline" {
+            if name == crate::document::grammars::PARAGRAPH {
                 literals.extend(part.literals);
             } else {
                 literals.push(part.range.clone());

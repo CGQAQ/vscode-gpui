@@ -51,6 +51,27 @@ test('grammar-only extensions supply native tokens with embedded scopes, injecti
   await removed.stop();
 });
 
+test('text that no rule of the theme fits has the usual color', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  const clojure = document(p, 'clojure', '(def a :b)');
+  h.send(clojure);
+  h.send({ type: 'colorTheme', id: 'Dark+', kind: 'dark' });
+  const [a, b] = ['def', ':b'].map(part => clojure.text.indexOf(part));
+  const spans = await highlight(h, clojure, start, { line: 0, character: 10 });
+  assert.ok(spans.some(row => row[1] === a), 'a keyword has a color');
+  assert.equal(spans.find(row => row[1] <= b && row[1] + row[2] > b), undefined);
+  // The window has colored this one with the parser for CSS.
+  const less = document(p, 'less', 'a { --c: (4 * var(--b)); }');
+  less.path = resolve(p.root, 'a.less');
+  h.send(less);
+  const colors = await highlight(h, less, start, { line: 0, character: less.text.length });
+  const at = less.text.indexOf('var');
+  assert.equal(colors.find(row => row[1] <= at && row[1] + row[2] > at)[3], '@tm/0/text');
+  assert.ok(colors.every(row => less.text.slice(row[1], row[1] + row[2]).trim()));
+  await h.stop();
+});
+
 test('a very long line stays plain and leaves the colors of others', async t => {
   const p = project(t);
   mkdirSync(resolve(p.root, '.vscode'));

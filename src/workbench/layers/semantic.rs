@@ -29,6 +29,18 @@ fn role(name: &str) -> Option<u32> {
     ROLES.iter().position(|&r| r == name).map(|i| i as u32)
 }
 
+/// What the theme says about a name. The host calls it `text` where no rule
+/// fits, to hide the colors of a parser.
+fn style_of(theme: &HighlightTheme, name: &str) -> Option<HighlightStyle> {
+    if name == "text" {
+        return Some(HighlightStyle {
+            color: theme.style.editor_foreground,
+            ..Default::default()
+        });
+    }
+    theme.style.syntax.style(name)
+}
+
 /// How the text of a token looks that has this color name.
 pub fn named_style(
     name: &str,
@@ -125,6 +137,11 @@ impl Spans {
         Self { names, list }
     }
 
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
     /// The names that a grammar has for the parts of some lines, with their
     /// lengths in UTF-16.
     pub(in crate::workbench) fn of_lines(
@@ -165,7 +182,7 @@ impl Spans {
         part: &Range<usize>,
         theme: &HighlightTheme,
     ) -> impl Iterator<Item = (Range<usize>, HighlightStyle)> {
-        let resolve = |name: &str| theme.style.syntax.style(name);
+        let resolve = |name: &str| style_of(theme, name);
         let first = self
             .list
             .partition_point(|(range, _)| range.end <= part.start);
@@ -228,7 +245,7 @@ impl DocumentRangeSemanticTokensProvider for Provider {
             // colors. Only those resolved spans use the decoration layer in
             // native languages. The host has already split them around
             // higher-priority semantic tokens.
-            let resolve = |name: &str| theme.style.syntax.style(name);
+            let resolve = |name: &str| style_of(&theme, name);
             let styles: Vec<_> = legend
                 .iter()
                 .map(|name| {
