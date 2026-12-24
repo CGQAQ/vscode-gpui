@@ -486,6 +486,8 @@ export const probes = [
     'Verified names of regions and marks in the minimap, their settings, and a minimap that hides until the mouse or the text moves.'],
   ['editor', 'SNOOZE', 'smoke/snooze.rs',
     'Verified breaks from inline suggestions with a list and a typed time, their delay and toolbar, and suggestions in snippets.'],
+  ['editor', 'INLINE_EDITS', 'smoke/inline_edits.rs',
+    'Verified changes elsewhere than at the cursor: words, lines, places, Tab, clicks, one after the other, their settings and colors.'],
   ['editor', 'LOOKALIKES', 'smoke/lookalikes.rs',
     'Verified boxes around lookalike and invisible characters in every kind of editor, their settings, hover texts, the list of choices, the commands and the bar for many of them.'],
   ['editor', 'TAB_STOPS', 'smoke/stops.rs',

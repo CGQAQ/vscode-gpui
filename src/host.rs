@@ -1385,7 +1385,63 @@ pub enum InlineAction {
     AcceptNextWord,
     AcceptNextLine,
     Commit,
+    CommitAlternativeAction,
+    Jump,
     Hide,
+}
+
+/// How a change elsewhere than at the cursor is shown.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum InlineLook {
+    /// Only a place to go to.
+    Jump,
+    /// New letters in a line.
+    Inline,
+    /// New lines below a line.
+    Below,
+    /// Text that goes.
+    Cut,
+    /// New words below the old ones.
+    Words,
+    /// New lines below the old ones.
+    #[default]
+    Lines,
+    /// New lines beside the old ones, if they fit there.
+    Wide,
+    /// New lines beside the old ones.
+    Beside,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct InlinePart {
+    pub old: [Pos; 2],
+    /// Its line counts from the first of the new lines.
+    pub new: [Pos; 2],
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct InlineWord {
+    pub range: [Pos; 2],
+    pub text: String,
+}
+
+/// A change that an extension suggests, and what it looks like.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct InlineChange {
+    pub look: InlineLook,
+    pub target: [Pos; 2],
+    /// The first line that changes, and how many do.
+    pub start: usize,
+    pub count: usize,
+    pub lines: Vec<String>,
+    pub changes: Vec<InlinePart>,
+    pub words: Vec<InlineWord>,
+    /// The new letters in a line.
+    pub added: String,
+    /// What Shift+Tab does instead.
+    pub other: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, PartialEq)]
@@ -2668,10 +2724,21 @@ pub enum Event {
     },
     RefreshInlineCompletions {
         enabled: bool,
+        /// Whether to ask now, and only for some suggestions.
+        only: Option<String>,
+        /// Whether another suggestion was just accepted.
+        #[serde(default)]
+        follows: bool,
+    },
+    InlineColors {
+        session: u64,
+        index: usize,
+        lines: Vec<Vec<(usize, String)>>,
     },
     InlineCompletions {
         session: u64,
         items: Vec<InlineCompletion>,
+        change: Option<InlineChange>,
         #[serde(default)]
         toolbar: InlineToolbar,
     },

@@ -7,7 +7,7 @@ use gpui_kit::component::{
 };
 use std::{collections::HashMap, ops::Range, rc::Rc, sync::Arc, time::Duration};
 
-pub(super) type Colored = (Range<usize>, HighlightStyle);
+pub(in crate::workbench) type Colored = (Range<usize>, HighlightStyle);
 
 /// Larger texts have no colors.
 const MOST_BYTES: usize = 4 * 1024 * 1024;
@@ -16,7 +16,7 @@ const SMALL: usize = 64 * 1024;
 const KEPT_LINES: usize = 4096;
 
 #[derive(Default)]
-pub(super) struct Colors {
+pub(in crate::workbench) struct Colors {
     language: Option<String>,
     /// The text of a comparison that has no editors.
     text: Option<Rope>,
@@ -27,12 +27,12 @@ pub(super) struct Colors {
 }
 
 /// Work for another thread.
-pub(super) struct Parse {
+pub(in crate::workbench) struct Parse {
     language: String,
     text: Rope,
 }
 
-pub(super) struct Parsed {
+pub(in crate::workbench) struct Parsed {
     language: String,
     grammar: SyntaxHighlighter,
 }

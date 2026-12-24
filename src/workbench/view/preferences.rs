@@ -2847,6 +2847,36 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "editor.inlineSuggest.edits.allowCodeShifting",
+        title: "Editor · Inline Suggest · Edits: Allow Code Shifting",
+        help: "What moves to make room for a suggested change: lines and letters, only letters, or nothing. Then the change lies over the text.",
+        values: &["always", "horizontal", "never"],
+    },
+    Setting {
+        key: "editor.inlineSuggest.edits.renderSideBySide",
+        title: "Editor · Inline Suggest · Edits: Render Side By Side",
+        help: "Show larger changes beside the old text if there is room, or always below it.",
+        values: &["auto", "never"],
+    },
+    Setting {
+        key: "editor.inlineSuggest.edits.showCollapsed",
+        title: "Editor · Inline Suggest · Edits: Show Collapsed",
+        help: "Only show where a suggested change is, until you jump to it with Tab.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "editor.inlineSuggest.syntaxHighlightingEnabled",
+        title: "Editor · Inline Suggest: Syntax Highlighting Enabled",
+        help: "Show suggested text in the colors of its language.",
+        values: &["true", "false"],
+    },
+    Setting {
+        key: "editor.inlineSuggest.triggerCommandOnProviderChange",
+        title: "Editor · Inline Suggest: Trigger Command On Provider Change",
+        help: "When an extension has something new, ask only for changes, and not for text at the cursor.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "editor.dropIntoEditor.enabled",
         title: "Editor · Drop Into Editor",
         help: "Hold Shift to insert a file that you drop on text, instead of opening it.",

@@ -340,7 +340,10 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const documentLinks = createDocumentLinks({ ...context, execute, virtual, openLink });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);
-  const inline = createInlineCompletions({ ...context, snippetContext, configuration, request, execute });
+  const inline = createInlineCompletions({
+    ...context, snippetContext, configuration, request, execute,
+    grammars, rename: { allows: (...args) => foundNames.allows(...args), apply: (...args) => foundNames.apply(...args) },
+  });
   const completions = createCompletions({
     ...context, request, execute, snippetFiles, snippetContext, configuration, lookup, usesInline: inline.serves,
     applyEdits: (path, version, edits) => edit(path, version, edits),
@@ -1077,7 +1080,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   const {
     language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, api, runApi,
-    actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts,
+    actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts, foundNames,
   } = createLanguage({
     ...context, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read, tokenKinds,
   });

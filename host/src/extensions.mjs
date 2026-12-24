@@ -874,6 +874,8 @@ export async function setup(workspace, roots, report, mode) {
     'inlineSuggest.enabled': true, 'inlineSuggest.showToolbar': 'onHover', 'inlineSuggest.suppressSuggestions': false,
     'inlineSuggest.minShowDelay': 0, 'inlineSuggest.suppressInSnippetMode': true,
     'inlineSuggest.experimental.suppressInlineSuggestions': '',
+    'inlineSuggest.edits.allowCodeShifting': 'always', 'inlineSuggest.edits.renderSideBySide': 'auto', 'inlineSuggest.edits.showCollapsed': false,
+    'inlineSuggest.syntaxHighlightingEnabled': true, 'inlineSuggest.triggerCommandOnProviderChange': false,
     'dropIntoEditor.enabled': true, 'dropIntoEditor.showDropSelector': 'afterDrop', 'dropIntoEditor.preferences': [],
     'pasteAs.enabled': true, 'pasteAs.showPasteSelector': 'afterPaste', 'pasteAs.preferences': [],
     'suggest.insertMode': 'insert', 'suggest.filterGraceful': true, 'suggest.matchOnWordStartOnly': true,

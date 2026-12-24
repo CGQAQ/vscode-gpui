@@ -32,6 +32,7 @@ mod halves_view;
 mod hierarchy_view;
 mod hints;
 pub(super) mod hover_card;
+mod inline_edit;
 mod inline_toolbar;
 mod inner;
 mod item_look;

@@ -81,8 +81,16 @@ impl CompletionProvider for Typing {
             .owner
             .read_with(cx, |wb, _| {
                 let suggested = wb.completion.ghost_text(self.editor, offset);
-                let text = suggested.or_else(|| wb.inline.preview(self.editor, offset));
-                text.map(str::to_owned)
+                suggested.map(str::to_owned).or_else(|| {
+                    let text = wb.inline.preview(self.editor, offset)?;
+                    // The editor leaves room for text with colors, which are
+                    // painted over it.
+                    let clear = |ch| if ch == '\n' { ch } else { ' ' };
+                    Some(match wb.inline.is_tinted() {
+                        true => text.chars().map(clear).collect(),
+                        false => text.to_owned(),
+                    })
+                })
             })
             .ok()
             .flatten();

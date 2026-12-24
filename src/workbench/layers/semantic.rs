@@ -125,6 +125,40 @@ impl Spans {
         Self { names, list }
     }
 
+    /// The names that a grammar has for the parts of some lines, with their
+    /// lengths in UTF-16.
+    pub(in crate::workbench) fn of_lines(
+        text: &Rope,
+        first: usize,
+        lines: &[Vec<(usize, String)>],
+    ) -> Self {
+        let mut spans = Self::default();
+        for (row, runs) in (first..text.lines_len()).zip(lines) {
+            let mut character = 0;
+            for (length, name) in runs {
+                let at = |character| {
+                    Pos {
+                        line: row,
+                        character,
+                    }
+                    .byte(text)
+                };
+                let range = at(character)..at(character + length);
+                character += length;
+                if range.is_empty() || name.is_empty() {
+                    continue;
+                }
+                let known = spans.names.iter().position(|known| known == name);
+                let number = known.unwrap_or_else(|| {
+                    spans.names.push(name.clone());
+                    spans.names.len() - 1
+                });
+                spans.list.push((range, number));
+            }
+        }
+        spans
+    }
+
     /// What the theme says about the tokens in a part of the text.
     pub(in crate::workbench) fn styles(
         &self,

@@ -1,0 +1,273 @@
+//! Changes that an extension suggests elsewhere than at the cursor: what they
+//! look like, how Tab goes there and accepts them one after the other, and the
+//! colors of suggested text.
+use super::*;
+use gpui::AsyncApp;
+use host::InlineLook as Look;
+use inline::edits::Step;
+
+const START: &str = "let one = 1;\nlet two = one;\nuse(two);\n\n";
+const END: &str = "function last() {\n  old(1);\n  old(2);\n}\n";
+
+pub(super) fn launch(root: &Path) -> Launch {
+    let base = root.with_file_name("inline-edits");
+    fs::create_dir_all(&base).unwrap();
+    let text = format!("{START}{}{END}", "// More.\n".repeat(80));
+    fs::write(base.join("main.js"), text).unwrap();
+    let extension = root.with_file_name("inline-edits-extension");
+    fs::create_dir(&extension).unwrap();
+    fs::write(
+        extension.join("package.json"),
+        r#"{
+        "name":"edits","publisher":"fixture","version":"1.0.0","engines":{"vscode":"*"},
+        "enabledApiProposals":["inlineCompletionsAdditions"],
+        "main":"./extension.cjs","activationEvents":["*"]
+    }"#,
+    )
+    .unwrap();
+    // Each change makes the text for the next one.
+    fs::write(
+        extension.join("extension.cjs"),
+        r#"
+const { languages, InlineCompletionItem, Position, Range } = require('vscode');
+exports.activate = context => context.subscriptions.push(
+  languages.registerInlineCompletionItemProvider('javascript', {
+    provideInlineCompletionItems(doc, position) {
+      const text = doc.getText();
+      const change = (range, text) => {
+        const item = new InlineCompletionItem(text, range);
+        item.isInlineEdit = true;
+        return [item];
+      };
+      const line = text => doc.getText().split('\n').indexOf(text);
+      if (doc.lineAt(position).text === 'hel') {
+        return [new InlineCompletionItem("lo('you', 1); // Hi\nreturn 2;", new Range(position, position))];
+      }
+      if (/one = 10;\nlet two/.test(text)) return change(new Range(1, 4, 1, 7), 'second');
+      if (/let second = one;\nuse\(two\)/.test(text)) return change(new Range(2, 0, 2, 9), 'use(second);');
+      if (/use\(second\);\n\n/.test(text)) return change(new Range(2, 12, 2, 12), '\nlog(one, "one");\nlog(second);');
+      const old = line('  old(1);');
+      if (old > 0 && text.includes('log(second);')) {
+        return change(new Range(old, 0, old + 1, 9), '  const all = [1, 2];\n  all.forEach(old);');
+      }
+      if (line('  all.forEach(old);') > 0 && position.line > 9) {
+        const item = change(new Range(position, position), '')[0];
+        item.jumpToPosition = new Position(1, 4);
+        return [item];
+      }
+      if (text.startsWith('let one = 105;')) return change(new Range(0, 13, 0, 14), ', zero = 0;');
+      return [];
+    },
+  }));
+"#,
+    )
+    .unwrap();
+    Launch {
+        project: workspace::Project::open(vec![base.clone()]).unwrap(),
+        disable_extensions: false,
+        files: vec![base.join("main.js").into()],
+        extensions: vec![extension],
+    }
+}
+
+fn doc(app: &Workbench) -> &Document {
+    app.tabs[app.active].doc().unwrap()
+}
+
+fn seen(app: &Workbench, cx: &App) -> Option<(Look, Option<Step>, bool)> {
+    let (change, step, is_collapsed) = app.change_in(&doc(app).editor, cx)?;
+    Some((change.what.look, step, is_collapsed))
+}
+
+fn rows(app: &Workbench, cx: &App) -> Option<(usize, usize)> {
+    app.next_edit_rows(&doc(app).editor, cx)
+}
+
+pub(super) async fn exercise(
+    view: &Entity<Workbench>,
+    cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
+    key: impl Fn(&mut AsyncApp, &'static str),
+    click: impl Fn(&mut AsyncApp, f32, f32),
+) {
+    let pause = async |cx: &mut AsyncApp, time| {
+        cx.background_executor()
+            .timer(Duration::from_millis(time))
+            .await;
+    };
+    macro_rules! wait_for {
+        ($condition:expr) => {
+            wait_until!(view, cx, $condition);
+            draw(cx, "");
+        };
+    }
+    let place = |cx: &mut AsyncApp, line: usize, character: usize| {
+        view.update(cx, |app, cx| {
+            let at = Pos { line, character };
+            app.set_selection(app.active, at, at, cx);
+        });
+        draw(cx, "");
+    };
+    let caret = |cx: &mut AsyncApp| {
+        view.read_with(cx, |app, cx| {
+            let state = doc(app).editor.read(cx);
+            let at = Pos::at(state.text(), state.cursor());
+            (at.line, at.character)
+        })
+    };
+    let run = |cx: &mut AsyncApp, id: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| app.command(&Cmd(id), w, cx))
+            .unwrap();
+        draw(cx, "");
+    };
+    wait_for!(|app: &Workbench, _: &App| app.is_loaded("fixture.edits"));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| app.focus_editor(w, cx))
+        .unwrap();
+    // The provider is known.
+    pause(cx, 500).await;
+
+    // A key within a line asks too. The new word is below the old one.
+    place(cx, 0, 11);
+    key(cx, "0");
+    wait_for!(
+        |app: &Workbench, cx: &App| seen(app, cx) == Some((Look::Words, Some(Step::Accept), false))
+    );
+    draw(cx, "edits-word");
+    let area =
+        |app: &Workbench, cx: &App| app.change_in(&doc(app).editor, cx).unwrap().0.area.get();
+    assert!(view.read_with(cx, |app, cx| area(app, cx).is_some()));
+
+    // The change stays when the cursor goes elsewhere, and then Tab comes back.
+    place(cx, 6, 0);
+    let far = Some((Look::Words, Some(Step::Jump), false));
+    assert_eq!(view.read_with(cx, seen), far);
+    key(cx, "tab");
+    draw(cx, "");
+    assert_eq!(caret(cx), (1, 4));
+    assert_eq!(
+        view.read_with(cx, seen),
+        Some((Look::Words, Some(Step::Accept), false))
+    );
+    key(cx, "tab");
+    wait_for!(|app: &Workbench, _: &App| doc(app)
+        .text
+        .starts_with("let one = 10;\nlet second = one;\nuse(two);"));
+    assert_eq!(caret(cx), (1, 10));
+
+    // The next ones come by themselves, and need no jump while they are visible.
+    wait_for!(
+        |app: &Workbench, cx: &App| seen(app, cx) == Some((Look::Words, Some(Step::Accept), false))
+    );
+    key(cx, "tab");
+    wait_for!(|app: &Workbench, cx: &App| rows(app, cx) == Some((2, 2)));
+    draw(cx, "edits-below");
+    assert_eq!(
+        view.read_with(cx, seen),
+        Some((Look::Below, Some(Step::Accept), false))
+    );
+    key(cx, "escape");
+    draw(cx, "");
+    assert_eq!(view.read_with(cx, seen), None);
+    run(cx, "inline.trigger");
+    wait_for!(|app: &Workbench, cx: &App| seen(app, cx).is_some_and(|seen| seen.0 == Look::Below));
+
+    // A click right after it came doesn't count.
+    draw(cx, "");
+    let at = view.read_with(cx, |app, cx| area(app, cx).unwrap().center());
+    let at = (f32::from(at.x), f32::from(at.y));
+    pause(cx, 400).await;
+    click(cx, at.0, at.1);
+    wait_for!(|app: &Workbench, _: &App| doc(app)
+        .text
+        .contains("log(one, \"one\");\nlog(second);\n"));
+
+    // The last change is outside of the screen.
+    wait_for!(
+        |app: &Workbench, cx: &App| seen(app, cx) == Some((Look::Wide, Some(Step::Jump), false))
+    );
+    draw(cx, "edits-far");
+    key(cx, "tab");
+    draw(cx, "");
+    draw(cx, "edits-beside");
+    let old = view
+        .read_with(cx, |app, _| {
+            doc(app).text.lines().position(|line| line == "  old(1);")
+        })
+        .unwrap();
+    assert_eq!(caret(cx).0, old);
+    assert_eq!(view.read_with(cx, rows), None);
+    // Without room beside it, or if the setting says so, it is below.
+    view.update(cx, |app, cx| {
+        app.write_preference(false, inline::edits::BESIDE, json!("never"), cx)
+            .unwrap();
+    });
+    wait_for!(|app: &Workbench, cx: &App| rows(app, cx) == Some((old + 1, 2)));
+    draw(cx, "edits-lines");
+    view.update(cx, |app, cx| {
+        app.write_preference(false, inline::edits::SHIFTING, json!("never"), cx)
+            .unwrap();
+    });
+    wait_for!(|app: &Workbench, cx: &App| seen(app, cx).is_some() && rows(app, cx).is_none());
+    pause(cx, 1_000).await;
+    wait_for!(|app: &Workbench, cx: &App| seen(app, cx).is_some());
+    draw(cx, "edits-over");
+    view.update(cx, |app, cx| {
+        for key in [inline::edits::BESIDE, inline::edits::SHIFTING] {
+            app.write_preference(false, key, Value::Null, cx).unwrap();
+        }
+    });
+    pause(cx, 1_000).await;
+    wait_for!(|app: &Workbench, cx: &App| seen(app, cx).is_some_and(|seen| seen.0 == Look::Wide));
+    key(cx, "tab");
+    wait_for!(|app: &Workbench, _: &App| doc(app).text.contains("  all.forEach(old);"));
+
+    // Only a place to go to.
+    wait_for!(
+        |app: &Workbench, cx: &App| seen(app, cx) == Some((Look::Jump, Some(Step::Jump), false))
+    );
+    draw(cx, "edits-place");
+    key(cx, "tab");
+    draw(cx, "");
+    assert_eq!(caret(cx), (1, 4));
+
+    // Collapsed, a change only has a sign until Tab goes there.
+    run(cx, inline::edits::TOGGLE);
+    pause(cx, 1_000).await;
+    place(cx, 0, 12);
+    key(cx, "5");
+    let collapsed = Some((Look::Inline, Some(Step::Jump), true));
+    wait_for!(|app: &Workbench, cx: &App| seen(app, cx) == collapsed);
+    draw(cx, "edits-collapsed");
+    key(cx, "tab");
+    draw(cx, "");
+    assert_eq!(
+        view.read_with(cx, seen),
+        Some((Look::Inline, Some(Step::Accept), false))
+    );
+    pause(cx, 200).await;
+    draw(cx, "edits-inline");
+    // Typing something else ends it.
+    key(cx, "x");
+    draw(cx, "");
+    assert_eq!(view.read_with(cx, seen), None);
+    run(cx, inline::edits::TOGGLE);
+    pause(cx, 1_000).await;
+
+    // Text at the cursor has the colors of its language.
+    place(cx, 5, 0);
+    for letter in ["h", "e", "l"] {
+        key(cx, letter);
+    }
+    wait_for!(|app: &Workbench, cx: &App| {
+        let lines = app.inline.tinted_lines(&doc(app).editor);
+        let _ = cx;
+        lines.is_some_and(|lines| lines == ["hello('you', 1); // Hi", "return 2;"])
+    });
+    pause(cx, 300).await;
+    draw(cx, "edits-grey");
+    println!(
+        "Verified changes elsewhere than at the cursor: words, lines, places, Tab, clicks, one after the other, their settings and colors."
+    );
+}

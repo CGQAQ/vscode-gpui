@@ -8,6 +8,8 @@ const NAMES: &str = "\
     activeEditorGroupLast activeEditorGroupLocked activeEditorIsDirty \
     activeEditorIsFirstInGroup activeEditorIsLastInGroup activeEditorIsNotPreview \
     activeEditorIsPinned activeEditorIsReadonly activeEditorIsUntitled activeLogOutput.level \
+    cursorAtInlineEdit inlineEditIsVisible inlineSuggestionAlternativeActionVisible \
+    tabShouldAcceptInlineEdit tabShouldJumpToInlineEdit \
     activeNamedLayout atEndOfWord auxiliaryBarMaximized breakpointItemType browserStorageScope callStackItemType \
     cursorAtEndOfQuickInputBox debugState dropWidgetVisible \
     editorColumnSelection editorFocus editorHasMultipleSelections editorHasSelection \

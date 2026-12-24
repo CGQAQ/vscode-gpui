@@ -136,6 +136,8 @@ impl Workbench {
             None => self.settings.tab_size(path, language).tab_size,
         };
         let mouse = self.settings.mouse(path, language, tab);
+        let (edit_marks, edit) = self.edit_layers(state, &letters, tab, cx).unzip();
+        let grey = self.grey_layer(state, &letters, tab);
         let text = pointer::Text {
             brackets: self.brackets.of(target).cloned(),
             has_link: {
@@ -196,6 +198,7 @@ impl Workbench {
                 },
             ))
             .children(below)
+            .children(edit_marks)
             .child(hover_card::listen(state, cx.weak_entity()))
             .children(has_controls.then(|| control_layer::under(state, letters.clone())))
             .child(pointer::before(&self.pointer, state, mouse))
@@ -237,6 +240,8 @@ impl Workbench {
             .children(self.peek_layer(state, cx))
             .children(self.swatch_layer(state, letters.clone(), cx))
             .children(self.point_layer(state, cx))
+            .children(grey)
+            .children(edit)
             .children(has_controls.then(|| control_layer::over(state, letters.clone())))
             .child(guide_layer::layer(
                 state,

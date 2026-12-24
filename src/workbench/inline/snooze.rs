@@ -5,10 +5,15 @@ use std::time::Instant;
 const SNOOZE: &str = "editor.action.inlineSuggest.snooze";
 pub const RESUME: &str = "editor.action.inlineSuggest.cancelSnooze";
 const TOOLBAR: &str = "editor.action.inlineSuggest.toggleAlwaysShowToolbar";
-pub const COMMANDS: [(&str, &str, &str); 3] = [
+pub const COMMANDS: [(&str, &str, &str); 4] = [
     (SNOOZE, "Snooze Inline Suggestions", ""),
     (RESUME, "Cancel Snooze Inline Suggestions", ""),
     (TOOLBAR, "Toggle Always Show Inline Suggestion Toolbar", ""),
+    (
+        edits::TOGGLE,
+        "Toggle Inline Suggestions Show Collapsed",
+        "",
+    ),
 ];
 const TOOLBAR_KEY: &str = "editor.inlineSuggest.showToolbar";
 const SNIPPET_KEY: &str = "editor.inlineSuggest.suppressInSnippetMode";
@@ -128,7 +133,14 @@ impl Workbench {
                 }
             },
             RESUME => self.inline.snooze.until = None,
-            _ => self.toggle_inline_toolbar(cx),
+            edits::TOGGLE => self.toggle_inline(edits::COLLAPSED, |value| json!(value != true), cx),
+            _ => {
+                let next = |value: &Value| match value == "always" {
+                    true => json!("onHover"),
+                    false => json!("always"),
+                };
+                self.toggle_inline(TOOLBAR_KEY, next, cx);
+            }
         }
     }
 
@@ -140,13 +152,12 @@ impl Workbench {
         }
     }
 
-    fn toggle_inline_toolbar(&mut self, cx: &mut Context<Self>) {
+    fn toggle_inline(&mut self, key: &str, next: fn(&Value) -> Value, cx: &mut Context<Self>) {
         let doc = self.tabs.get(self.active).and_then(Tab::text);
         let (path, language) = doc.map_or((None, ""), |doc| (doc.path.as_deref(), doc.language()));
-        let is_on = self.settings.at(path, TOOLBAR_KEY, language) == "always";
-        let value = if is_on { "onHover" } else { "always" };
-        if let Err(error) = self.write_preference(false, TOOLBAR_KEY, json!(value), cx) {
-            let text = format!("Could not change {TOOLBAR_KEY}. {error:#}");
+        let value = next(self.settings.at(path, key, language));
+        if let Err(error) = self.write_preference(false, key, value, cx) {
+            let text = format!("Could not change {key}. {error:#}");
             self.message("error", text, cx);
         }
     }

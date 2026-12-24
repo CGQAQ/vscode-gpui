@@ -486,7 +486,7 @@ const shellCommands = new Map([
   ['workbench.action.terminal.newWithProfile', () => terminals.chooseProfile()],
 ]);
 
-const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine']
+const inlineActions = new Map(['trigger', 'showNext', 'showPrevious', 'commit', 'hide', 'acceptNextWord', 'acceptNextLine', 'jump', 'commitAlternativeAction']
   .map(action => ['editor.action.inlineSuggest.' + action, action]));
 
 function moveCopyEditorArguments(id, options) {
@@ -1184,6 +1184,7 @@ const events = {
   dismissSignature: docs.signatures.dismiss,
   inlineCompletions(event) { dispatch(docs.inline.complete(event)); },
   acceptInlineCompletion(event) { dispatch(docs.inline.accept(event)); },
+  jumpedInlineCompletion: docs.inline.jumped,
   shownInlineCompletion: docs.inline.shown,
   dismissInlineCompletions: docs.inline.dismiss,
   snippetTransform(event) { send(transformPlaceholders(event)); },

@@ -44,7 +44,7 @@ struct Mark {
 
 pub(super) struct Layout {
     pub(super) clip: Bounds<Pixels>,
-    origin: Pixels,
+    pub(super) origin: Pixels,
     pub(super) cell: Pixels,
     column: Pixels,
     pub(super) height: Pixels,

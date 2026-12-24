@@ -706,6 +706,10 @@ impl Workbench {
                         self.typed(end, ch, window, cx);
                     } else if let Some(end) = line_break {
                         self.typed(end, '\n', window, cx);
+                    } else if cause == completions::Cause::Deleted {
+                        let version = self.tabs[ix].text().map(|doc| doc.version);
+                        let at = editor.read(cx).cursor();
+                        self.schedule_inline(at, version.unwrap_or_default(), window, cx);
                     }
                 }
             }
@@ -790,7 +794,7 @@ impl Workbench {
             self.check_smart_select(next);
             self.refresh_highlights(false, cx);
             self.follow_names(cx);
-            self.cancel_inline(false, cx);
+            self.leave_inline(cx);
             self.note_input(cause, None, window, cx);
             self.refresh_signature(None, window, cx);
         }
@@ -958,6 +962,7 @@ impl Workbench {
             self.reset_smart_select();
             self.dismiss_symbols(window, cx);
             self.cancel_inline(false, cx);
+            self.inline.end_flow();
             // An open list looks at the new text itself.
             self.note_input(completions::Cause::Edit, None, window, cx);
         }

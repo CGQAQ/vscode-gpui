@@ -308,6 +308,7 @@ impl Workbench {
             self.peek_rows(editor, cx),
             self.exception_rows(editor),
             self.point_widget_rows(editor, cx),
+            self.next_edit_rows(editor, cx),
         ];
         for (line, rows) in below.into_iter().flatten() {
             match gaps.binary_search_by_key(&line, |gap| gap.0) {

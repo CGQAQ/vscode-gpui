@@ -2,7 +2,7 @@
 //! including insertions and deletions that have no row in the other file.
 mod advanced;
 pub(super) mod cell;
-mod colors;
+pub(super) mod colors;
 pub(super) mod commands;
 mod inks;
 mod inline;

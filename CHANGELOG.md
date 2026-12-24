@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.575.0
+
+**Suggested changes elsewhere in the file.** An extension can suggest a change in another place, for example the other uses of a name that you just changed. **Tab** goes there, **Tab** again accepts it, and the next one comes by itself. **Esc** rejects it. A sign at the left edge tells where the change is, also when that is outside of the screen. Old words have a color, and the new text is in the line, below it or beside it.
+
+**Toggle Inline Suggestions Show Collapsed** shows only the sign until you go to the change. `editor.inlineSuggest.edits.renderSideBySide` and `allowCodeShifting` choose where the new text goes.
+
+**Suggested text has the colors of its language.** `editor.inlineSuggest.syntaxHighlightingEnabled` turns this off.
+
+If an extension offers to rename the symbol instead, **Shift+Tab** does this in all files.
+
 ## 0.574.0
 
 Tooltips of trees, of the status bar and of lists can have links, commands, icons and other Markdown. You can go into them with the mouse.

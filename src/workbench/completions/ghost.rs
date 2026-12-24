@@ -131,7 +131,9 @@ impl Workbench {
             return false;
         }
         match action {
-            InlineAction::Trigger => return false,
+            InlineAction::Trigger | InlineAction::Jump | InlineAction::CommitAlternativeAction => {
+                return false;
+            }
             InlineAction::Hide => {
                 self.cancel_completion(cx);
             }

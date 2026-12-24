@@ -3,9 +3,13 @@
 use super::*;
 use gpui::{App, EntityId, Keystroke, Modifiers};
 use gpui_kit::component::input::{EditorMode, InputModeKind, RopeExt};
-use host::{InlineAction, InlineCompletion, InlineToolbar};
+use host::{InlineAction, InlineChange, InlineCompletion, InlineToolbar};
+use lsp_types::InlayHint;
+use std::{cell::RefCell, ops::Range, rc::Rc};
 
+pub(super) mod edits;
 pub(super) mod snooze;
+pub(super) mod tint;
 
 pub(super) fn preferences() -> impl Iterator<Item = host::Preference> {
     [host::Preference {
@@ -27,6 +31,10 @@ pub(super) struct Inline {
     sequence: u64,
     timer: Option<Task<()>>,
     current: Option<Request>,
+    change: Option<edits::Change>,
+    /// Whether one suggestion was accepted after the other.
+    in_flow: bool,
+    pub(super) tint: Rc<tint::Tint>,
     snooze: snooze::Snooze,
 }
 
@@ -57,6 +65,11 @@ impl Request {
 }
 
 impl Inline {
+    /// The text changed in another way than by accepting suggestions.
+    pub(super) fn end_flow(&mut self) {
+        self.in_flow = false;
+    }
+
     pub(super) fn toolbar(&self) -> Option<(Entity<EditorState>, u64, usize, usize, &str)> {
         let r = self.current.as_ref()?;
         if r.accepting.is_some() || r.toolbar == InlineToolbar::Never {
@@ -125,12 +138,17 @@ impl Inline {
 
 impl Workbench {
     fn inline_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
+        let doc = self.asking_editor(window, cx)?;
+        Self::ends_line(doc, cx).then_some(doc)
+    }
+
+    /// Where a change elsewhere can come, also within a line.
+    fn asking_editor(&self, window: &Window, cx: &App) -> Option<&Document> {
         let doc = self.completion_editor(window, cx)?;
         let state = doc.editor.read(cx);
         (self.completion.menu().is_none()
             && self.inline_in_snippet(doc)
-            && state.selected_range().is_empty()
-            && Self::ends_line(doc, cx))
+            && state.selected_range().is_empty())
         .then_some(doc)
     }
 
@@ -159,6 +177,7 @@ impl Workbench {
             return;
         }
         self.inline.timer = None;
+        self.drop_change(rejected, cx);
         if let Some(r) = self.inline.current.take() {
             self.send(
                 json!({"type":"dismissInlineCompletions","session":r.id,"rejected":rejected}),
@@ -181,12 +200,24 @@ impl Workbench {
     pub(super) fn refresh_inline(
         &mut self,
         enabled: bool,
+        only: Option<String>,
+        follows: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.inline.enabled = enabled;
         if !enabled {
             self.cancel_inline(false, cx);
+        } else if follows || only.is_some() {
+            // An extension has something new, or there may be more to accept.
+            self.inline.in_flow |= follows;
+            if !self.snoozes_inline() {
+                self.ask_inline(true, only, follows, window, cx);
+            }
+        } else if let Some(change) = &self.inline.change {
+            if !change.is_accepted() {
+                self.request_inline(true, window, cx);
+            }
         } else if let Some(r) = self
             .inline
             .current
@@ -215,7 +246,7 @@ impl Workbench {
             let _ = owner.update_here(cx, |wb, window, cx| {
                 wb.inline.timer = None;
                 if wb
-                    .inline_editor(window, cx)
+                    .asking_editor(window, cx)
                     .is_some_and(|d| d.version == version && d.editor.read(cx).cursor() == end)
                 {
                     wb.request_inline(true, window, cx);
@@ -227,15 +258,28 @@ impl Workbench {
     }
 
     fn request_inline(&mut self, automatic: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.ask_inline(automatic, None, false, window, cx);
+    }
+
+    fn ask_inline(
+        &mut self,
+        automatic: bool,
+        only: Option<String>,
+        follows: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.cancel_inline(false, cx);
         if !automatic {
             self.cancel_completion(cx);
+            self.inline.in_flow = true;
         }
         self.inline.sequence += 1;
         let id = self.inline.sequence;
-        let Some(doc) = self.inline_editor(window, cx) else {
+        let Some(doc) = self.asking_editor(window, cx) else {
             return;
         };
+        let ghost = Self::ends_line(doc, cx);
         let Some(path) = doc.key().filter(|_| self.host.is_some()) else {
             return;
         };
@@ -243,7 +287,8 @@ impl Workbench {
         let offset = doc.editor.read(cx).cursor();
         let position = doc.current_selection(cx).1;
         self.send(json!({"type":"inlineCompletions","session":id,"path":path,
-            "version":version,"position":position,"automatic":automatic}));
+            "version":version,"position":position,"automatic":automatic,
+            "ghost":ghost,"only":only,"follows":follows}));
         self.inline.current = Some(Request {
             id,
             path: path.to_owned(),
@@ -263,6 +308,7 @@ impl Workbench {
         &mut self,
         session: u64,
         items: Vec<InlineCompletion>,
+        change: Option<InlineChange>,
         toolbar: InlineToolbar,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -275,6 +321,17 @@ impl Workbench {
         else {
             return;
         };
+        if let Some(change) = change.filter(|_| items.is_empty()) {
+            let Some(request) = self.inline.current.take() else {
+                return;
+            };
+            if self.completion.is_ghost() {
+                self.cancel_completion(cx);
+            }
+            self.show_next_edit(request, change, window, cx);
+            self.inline_settled(window, cx);
+            return;
+        }
         if items.is_empty()
             || !self
                 .inline_editor(window, cx)
@@ -323,7 +380,8 @@ impl Workbench {
         .detach();
     }
 
-    fn show_inline(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn show_inline(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tint_current(cx);
         let Some(r) = self.inline.current.as_ref() else {
             return;
         };
@@ -378,12 +436,13 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.ghost_action(&action, window, cx) {
+        if self.ghost_action(&action, window, cx) || self.change_action(&action, window, cx) {
             return;
         }
         match action {
             InlineAction::Trigger => return self.request_inline(false, window, cx),
             InlineAction::Hide => return self.cancel_inline(true, cx),
+            InlineAction::Jump | InlineAction::CommitAlternativeAction => return,
             _ => {}
         }
         let Some(r) = self.inline.current.as_ref() else {
@@ -429,6 +488,9 @@ impl Workbench {
             return false;
         }
         let ghost = self.completion.is_ghost();
+        if !ghost && self.change_key(key, window, cx) {
+            return true;
+        }
         let current = self.inline.current.as_ref();
         if !ghost && current.is_none() {
             if key.key == "escape" && !key.modifiers.modified() {
@@ -468,6 +530,9 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if (self.inline.change.as_ref()).is_some_and(|change| change.id == edit.session) {
+            return self.take_next_edit(edit, window, cx);
+        }
         let Some(mut r) = self
             .inline
             .current

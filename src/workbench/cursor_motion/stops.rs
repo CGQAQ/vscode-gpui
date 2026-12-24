@@ -134,7 +134,7 @@ impl Workbench {
                 .0
         };
         let next = selections.iter().map(step).collect();
-        self.cancel_inline(false, cx);
+        self.leave_inline(cx);
         editor.update(cx, |state, cx| state.set_selections(next, cx));
         true
     }

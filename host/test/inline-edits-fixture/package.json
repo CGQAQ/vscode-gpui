@@ -1,0 +1,10 @@
+{
+  "publisher": "gpui",
+  "name": "inline-edits-test",
+  "displayName": "Inline Edit Test",
+  "main": "./extension.cjs",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "enabledApiProposals": ["inlineCompletionsAdditions"],
+  "activationEvents": ["onLanguage:javascript"]
+}

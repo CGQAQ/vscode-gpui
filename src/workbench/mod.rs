@@ -5359,6 +5359,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     inline::snooze::COMMANDS[0],
     inline::snooze::COMMANDS[1],
     inline::snooze::COMMANDS[2],
+    inline::snooze::COMMANDS[3],
     ("editor.action.openLink", "Open Link", ""),
     ("definition", "Go to Definition", "f12"),
     (

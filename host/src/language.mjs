@@ -4,6 +4,7 @@ import { CancellationToken, CancellationTokenSource } from 'vs/base/common/cance
 import { Range } from 'vs/editor/common/core/range.js';
 import { Selection } from 'vs/editor/common/core/selection.js';
 import { createRenameSuggestions } from './rename-suggestions.mjs';
+import { createFoundNames } from './found-names.mjs';
 import { createProviderCommands } from './provider-commands.mjs';
 import { sortedPlaces, wordAt } from './locations.mjs';
 import { debugExpression } from './debug/hover.mjs';
@@ -84,6 +85,7 @@ export function createLanguage({
   const renameSuggestions = createRenameSuggestions({
     features, providers, prepareRename, renameEdits, applyEdits, request, send, configuration,
   });
+  const foundNames = createFoundNames({ registry: registries.renameSymbol, providers, execute, applyEdits, renameEdits });
   const action = register('codeAction');
   const codeActions = createCodeActions({
     features, docs, registry: registries.codeAction, kinds: actionKinds, pages: actionPages, resolvable: resolveAction,
@@ -353,6 +355,6 @@ export function createLanguage({
   const { linkedEditing, cellValues } = editorProviders;
   return {
     services, unregister, hierarchies, renameSuggestions, linkedEditing, cellValues, language, cancelLookup, invalidateLookup, api, runApi,
-    actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts,
+    actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts, foundNames,
   };
 }

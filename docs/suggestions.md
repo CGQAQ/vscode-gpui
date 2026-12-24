@@ -45,6 +45,21 @@ With `editor.suggest.preview`, the list stays and the selected suggestion is als
 
 Grey text needs one cursor at the end of a line that does not wrap. It continues what you typed, so it does not appear if other letters have to change.
 
+## Accept changes elsewhere
+
+An extension can also suggest a change in another place of the file, for example the other uses of a name that you just changed. The old text gets a color, and the new text is in the line, below it or beside it. A sign at the left edge tells where the change is, also when that is outside of the screen.
+
+**Tab** goes to the change, and **Tab** again accepts it. If you are already there, one **Tab** is enough. After you accept one, the next one comes by itself. **Esc** rejects it. You can also click the sign or the new text.
+
+If the extension allows it, **Shift+Tab** renames the symbol everywhere instead.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `editor.inlineSuggest.edits.showCollapsed` | `false` | Shows only the sign until you go to the change. **Toggle Inline Suggestions Show Collapsed** changes this too |
+| `editor.inlineSuggest.edits.renderSideBySide` | `auto` | Shows several new lines beside the old ones if there is room. With `never` they are always below |
+| `editor.inlineSuggest.edits.allowCodeShifting` | `always` | Moves lines and letters to make room. `horizontal` moves only letters, and with `never` the new text lies over the lines below |
+| `editor.inlineSuggest.triggerCommandOnProviderChange` | `false` | Asks only for such changes, not for text at the cursor, when an extension says it has something new |
+
 ## Take a break from inline suggestions
 
 Extensions can also show grey text, for example with code from an AI. Run **Snooze Inline Suggestions** to stop this for a while, and choose a time or type one in minutes. **Trigger Inline Suggestion** still works in that time. **Cancel Snooze Inline Suggestions** ends the break early, and closing the window does too.
@@ -55,6 +70,7 @@ Extensions can also show grey text, for example with code from an AI. Run **Snoo
 | `editor.inlineSuggest.minShowDelay` | `0` | Waits this many milliseconds after a key, up to 10,000. After 750 the list of suggestions comes instead, unless `editor.quickSuggestions` is off |
 | `editor.inlineSuggest.suppressInSnippetMode` | `true` | Shows none while you fill in the fields of a snippet |
 | `editor.inlineSuggest.experimental.suppressInlineSuggestions` | | Ids of extensions that show none, with commas between them |
+| `editor.inlineSuggest.syntaxHighlightingEnabled` | `true` | Shows suggested text in the colors of its language |
 | `editor.inlineSuggest.showToolbar` | `onHover` | Shows the buttons under the mouse, `always` or `never`. **Toggle Always Show Inline Suggestion Toolbar** changes this too |
 
 ## Settings

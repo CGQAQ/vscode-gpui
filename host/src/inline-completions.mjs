@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { timeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
+import { Range } from 'vs/editor/common/core/range.js';
 import { DEFAULT_WORD_REGEXP, getWordAtText } from 'vs/editor/common/core/wordHelper.js';
 import {
   InlineCompletionEndOfLifeReasonKind as End, InlineCompletionTriggerKind as Trigger, PartialAcceptTriggerKind,
 } from 'vs/editor/common/languages.js';
+import { applied, inlineEdit, renameIn } from './inline-edits.mjs';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
@@ -36,7 +38,7 @@ function acceptedLength(entry, partial) {
 // the surrounding word, but only if all existing text on both sides survives
 // unchanged. Never accept a deletion the preview couldn't show.
 function candidate(item, state, positions, defaultRange, snippetContext) {
-  if (item.isInlineEdit || item.uri || item.jumpToPosition) return;
+  if (item.uri || item.jumpToPosition) return;
   const { event, doc, caret } = state;
   const line = event.position.line + 1;
   const range = item.range ?? defaultRange;
@@ -67,7 +69,7 @@ function transaction({ doc, caret }, entry, insert) {
   };
 }
 
-export function createInlineCompletions({ ext, docs, active, activate, providers, send, request, configuration, execute, snippetContext }) {
+export function createInlineCompletions({ ext, docs, active, activate, providers, send, request, configuration, execute, snippetContext, rename, grammars }) {
   const features = ext.ExtHostLanguageFeatures;
   const registry = new Map(), events = new Set(), groups = new Map();
   let current;
@@ -77,7 +79,8 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     const doc = docs.get(path);
     return current === state && doc && path === active() && doc.version === version &&
       doc.text === state.doc.text && doc.languageId === state.doc.languageId &&
-      same(position, doc.anchor ?? origin) && same(position, doc.activePosition ?? doc.anchor ?? origin);
+      // The cursor may go to a change elsewhere.
+      (!!state.change || same(position, doc.anchor ?? origin) && same(position, doc.activePosition ?? doc.anchor ?? origin));
   }
 
   function free(handle, pid, kind) {
@@ -86,10 +89,10 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
 
   function release(state, kind, accepted, rejected) {
     if (current === state) current = undefined;
-    for (const entry of state.items) {
+    for (const entry of state.change ? [state.change] : state.items) {
       const { handle, item: { pid, idx } } = entry;
       if (!events.has(handle)) continue;
-      const reason = entry === accepted ? { kind: End.Accepted, alternativeAction: false }
+      const reason = entry === accepted ? { kind: End.Accepted, alternativeAction: !!state.renames }
         : entry === rejected ? { kind: End.Rejected } : { kind: End.Ignored, userTypingDisagreed: false };
       if (entry === rejected) features.$handleInlineCompletionRejection(handle, pid, idx).catch(console.warn);
       features.$handleInlineCompletionEndOfLifetime(handle, pid, idx, reason).catch(console.warn);
@@ -113,8 +116,47 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     send({ type: 'refreshInlineCompletions', enabled: registry.size > 0 });
   }
 
+  /** A provider has something new, which can come without typing. */
+  function changed(handle) {
+    if (!registry.has(handle)) return;
+    const shown = current && (current.change ?? current.items[0]);
+    const doc = docs.get(active());
+    if (shown && shown.handle !== handle) return;
+    cancel();
+    const edits = doc && documentSettings(configuration, doc).getValue('editor.inlineSuggest.triggerCommandOnProviderChange') === true;
+    send({ type: 'refreshInlineCompletions', enabled: true, only: edits ? 'edits' : String(handle) });
+  }
+
+  /** What an extension wants to change elsewhere than at the cursor. */
+  async function changeOf({ handle, item }, { doc, event, caret, source }, settings, positions, defaultRange) {
+    const cursor = { lineNumber: event.position.line + 1, column: event.position.character + 1 };
+    if (item.uri || item.showRange && !Range.containsPosition(item.showRange, cursor)) return;
+    const range = item.range ?? defaultRange;
+    let text = item.insertText ?? '', tabstops = [];
+    if (typeof text !== 'string') {
+      const start = positions.offset(range.startLineNumber, range.startColumn);
+      ({ text, tabstops } = expandSnippet(text.snippet, snippetContext(positions, doc.path, start, start, caret)));
+      tabstops = absoluteTabstops(tabstops, doc.text, start);
+    }
+    if (text.length > 65536 || !text.isWellFormed()) return;
+    const show = item => inlineEdit(item, {
+      source: doc.text, cursor, defaultRange, insertText: item.insertText,
+      shifting: settings.getValue('editor.inlineSuggest.edits.allowCodeShifting'),
+    });
+    let found = show({ ...item, insertText: text });
+    if (!found) return;
+    // A name can change everywhere instead. The extension knows whether it may.
+    const renames = item.supportsRename && !tabstops.length && renameIn(found, doc.text);
+    const place = renames && { uri: resourceOf(doc.path), position: renames.position };
+    if (renames && await rename.allows(doc, place, renames, item, source.token)) {
+      found = { ...show({ insertText: renames.first.text, range: renames.first.range }), renames };
+      found.shown.other = 'Rename';
+    }
+    return { ...found, handle, item, full: text, tabstops };
+  }
+
   async function complete(event) {
-    const { path, session, position, version, automatic } = event;
+    const { path, session, position, version, automatic, ghost = true, only } = event;
     const doc = docs.get(path);
     const reply = { type: 'inlineCompletions', session, items: [] };
     if (!doc || doc.version !== version || !position || path !== active()) return send(reply);
@@ -131,7 +173,8 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       if (!fresh(state)) return;
       const suppressed = String(settings.getValue('editor.inlineSuggest.experimental.suppressInlineSuggestions') ?? '')
         .toLowerCase().split(',').map(id => id.trim());
-      const handles = providers(registry, doc).filter(handle => !suppressed.includes(groups.get(handle)));
+      const handles = providers(registry, doc).filter(handle => !suppressed.includes(groups.get(handle))
+        && (only == null || only === 'edits' || only === String(handle)));
       if (!handles.length) return;
       const positions = new EditPositions(doc.text);
       const lineNumber = position.line + 1, column = position.character + 1;
@@ -144,12 +187,12 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         endLineNumber: lineNumber, endColumn: line.length + 1,
       };
       const now = Date.now();
-      const delay = automatic ? Math.trunc(settings.getValue('editor.inlineSuggest.minShowDelay')) || 0 : 0;
+      const delay = automatic && !event.follows ? Math.trunc(settings.getValue('editor.inlineSuggest.minShowDelay')) || 0 : 0;
       shows = now + Math.min(Math.max(delay, 0), longestDelay);
       const context = {
         triggerKind: automatic ? Trigger.Automatic : Trigger.Explicit,
         requestUuid: randomUUID(), requestIssuedDateTime: now, earliestShownDateTime: shows,
-        includeInlineEdits: false, includeInlineCompletions: true,
+        includeInlineEdits: true, includeInlineCompletions: only !== 'edits',
       };
       const uri = resourceOf(path);
       const lists = await Promise.all(handles.map(async handle => {
@@ -169,9 +212,12 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       const seen = new Set();
       const bytes = Buffer.byteLength(doc.text);
       const crlf = doc.crlf ?? doc.text.includes('\r\n');
+      let change;
       for (const list of lists) {
         if (!list || !registry.has(list.handle)) continue;
         for (const item of list.items.slice(0, 256)) {
+          if (item.isInlineEdit) change = { handle: list.handle, item };
+          if (item.isInlineEdit || !ghost || only === 'edits') continue;
           let entry;
           try { entry = candidate(item, state, positions, defaultRange, snippetContext); }
           catch { continue; } // Invalid range or malformed snippet.
@@ -184,29 +230,54 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
           if (state.items.length === maxItems) return;
         }
       }
+      // Text at the cursor comes first.
+      if (!change || state.items.length) return;
+      let found;
+      try { found = await changeOf(change, state, settings, positions, defaultRange); }
+      catch (error) { console.warn(error); }
+      if (!found || !fresh(state)) return;
+      state.change = found;
+      reply.change = found.shown;
     } finally {
       const wait = shows - Date.now();
-      if (state.items.length && wait > 0) await timeout(wait, state.source.token).catch(() => {});
+      if ((state.items.length || state.change) && wait > 0) await timeout(wait, state.source.token).catch(() => {});
       if (current === state) {
-        if (!state.items.length) release(state, 'empty');
+        if (!state.items.length && !state.change) release(state, 'empty');
         send(reply);
       }
     }
   }
 
   function selected(session, index) {
-    if (current && current.event.session === session && !current.applying && Number.isInteger(index) && fresh(current)) {
+    if (current && current.event.session === session && !current.applying && (current.change || Number.isInteger(index)) && fresh(current)) {
       // The workbench keeps only the chosen alternative after a partial edit.
       // Preserve the original list indices until the provider is released.
+      if (current.change) return current.change;
       if (current.partial) return index === 0 ? current.partial : undefined;
       return current.items[index];
     }
+  }
+
+  /** The grammar of an extension reads a text with a suggestion in it. The editor has colors of its own until then. */
+  async function colors(state, entry, index) {
+    const { doc, event, caret } = state;
+    if (documentSettings(configuration, doc).getValue('editor.inlineSuggest.syntaxHighlightingEnabled') === false) return;
+    const change = entry === state.change ? entry : undefined;
+    if (change?.shown.look === 'jump') return;
+    const first = change ? change.shown.start : event.position.line;
+    const count = change ? change.shown.lines.length : entry.text.split('\n').length;
+    const text = change ? change.edit.apply(doc.text.replace(/\r\n|\r/g, '\n')) : doc.text.slice(0, caret) + entry.insert + doc.text.slice(caret);
+    const rows = await grammars.tokenize(doc.languageId, text, state.source.token);
+    if (!rows || current !== state || state.shown !== entry) return;
+    const lines = rows.slice(first, first + count).map(row => row.map(([start, end, role]) => [end - start, role]));
+    send({ type: 'inlineColors', session: event.session, index: index ?? 0, lines });
   }
 
   function shown({ session, index }) {
     const entry = selected(session, index);
     if (!entry || entry === current.shown) return;
     current.shown = entry;
+    void colors(current, entry, index);
     const { handle, item: { pid, idx } } = entry;
     if (events.has(handle)) features.$handleInlineCompletionDidShow(handle, pid, idx, entry.full).catch(console.warn);
   }
@@ -232,8 +303,49 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
     return true;
   }
 
-  async function accept({ session, index, partial }) {
+  /** Write a change elsewhere, or use the new name everywhere. */
+  async function acceptChange(state, entry, other) {
+    const { doc } = state, { path, version } = doc, { session } = state.event;
+    state.applying = true;
+    let accepted;
+    try {
+      if (other) {
+        state.renames = true;
+        if (!await rename.apply(doc, { uri: resourceOf(path), ...entry.renames })) return;
+      } else {
+        const { text, position } = applied(entry, doc.text, entry.item.additionalTextEdits);
+        const reply = await request({ type: 'inlineCompletionEdit', session, path, version, text, position, tabstops: entry.tabstops });
+        if (!reply.ok) return;
+      }
+      accepted = entry;
+      if (current === state) current = undefined;
+      const { command } = entry.item;
+      if (command?.id) await execute(command.id, command.arguments);
+    } finally {
+      release(state, accepted ? 'other' : 'notTaken', accepted);
+      if (accepted) goOn();
+    }
+  }
+
+  /** The cursor is where an extension wanted it. */
+  async function jumped({ session }) {
+    const entry = selected(session);
+    if (entry?.shown.look !== 'jump') return;
+    const state = current;
+    current = undefined;
+    release(state, 'other', entry);
+    goOn();
+  }
+
+  /** Something was accepted, and more can follow right away. */
+  const goOn = () => send({ type: 'refreshInlineCompletions', enabled: registry.size > 0, follows: true });
+
+  async function accept({ session, index, partial, other }) {
     const entry = selected(session, index);
+    if (entry && current.change) {
+      if (entry.shown.look !== 'jump' && (!other || entry.renames)) await acceptChange(current, entry, other);
+      return;
+    }
     if (!entry || (partial != null && partial !== 'word' && partial !== 'line')) return;
     const state = current;
     const length = acceptedLength(entry, partial);
@@ -259,6 +371,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       if (state.applying) {
         if (remaining) send({ type: 'dismissInlinePreview', session });
         release(state, accepted ? 'other' : 'notTaken', accepted);
+        if (accepted) goOn();
       }
     }
   }
@@ -272,7 +385,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
         // Registration may be triggered by the activation inside complete().
         send({ type: 'refreshInlineCompletions', enabled: true });
       },
-      $emitInlineCompletionsChange(handle) { if (registry.has(handle)) refresh(); },
+      $emitInlineCompletionsChange: changed,
       $emitInlineCompletionModelInfoChange(handle) { if (registry.has(handle)) refresh(); },
       $emitInlineCompletionProviderOptionsChange(handle) { if (registry.has(handle)) refresh(); },
     },
@@ -282,7 +395,7 @@ export function createInlineCompletions({ ext, docs, active, activate, providers
       groups.delete(handle);
       refresh();
     },
-    complete, accept, shown, cancel, refresh,
+    complete, accept, jumped, shown, cancel, refresh,
     /** Whether suggestions at the cursor can come for a document. */
     serves: doc => providers(registry, doc).length > 0 &&
       documentSettings(configuration, { path: doc.path, languageId: doc.languageId }).getValue('editor.inlineSuggest.enabled') !== false,

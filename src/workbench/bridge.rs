@@ -430,7 +430,7 @@ impl Workbench {
         self.refresh_file_icons(cx);
         self.cancel_completion(cx);
         self.completion.forget_host();
-        self.refresh_inline(false, window, cx);
+        self.refresh_inline(false, None, false, window, cx);
         self.signatures = Default::default();
         self.reset_smart_select();
         self.refresh_layer(|l| &mut l.inlays, false, cx);
@@ -1306,13 +1306,23 @@ impl Workbench {
                     self.complete(window, cx);
                 }
             }
-            Event::RefreshInlineCompletions { enabled } => self.refresh_inline(enabled, window, cx),
+            Event::RefreshInlineCompletions {
+                enabled,
+                only,
+                follows,
+            } => self.refresh_inline(enabled, only, follows, window, cx),
+            Event::InlineColors {
+                session,
+                index,
+                lines,
+            } => self.inline_colors((session, index), &lines, cx),
             Event::InlineAction { action } => self.inline_action(action, window, cx),
             Event::InlineCompletions {
                 session,
                 items,
+                change,
                 toolbar,
-            } => self.inline_results(session, items, toolbar, window, cx),
+            } => self.inline_results(session, items, change, toolbar, window, cx),
             Event::DismissInlinePreview { session } => self.dismiss_inline_preview(session, cx),
             Event::InlineCompletionEdit { edit, remaining } => {
                 let id = edit.request_id;

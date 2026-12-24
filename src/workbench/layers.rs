@@ -260,6 +260,7 @@ impl InlayHintProvider for Provider {
             let _ = owner.update_here(cx, |wb, w, cx| {
                 items.extend(wb.swatch_rooms(editor, spaces, cx));
                 items.extend(wb.point_spaces(editor, cx));
+                items.extend(wb.change_room(editor, &text, cx));
                 if let Some((line, label, tooltip)) = wb.blame.decoration(editor)
                     && line < text.lines_len()
                 {

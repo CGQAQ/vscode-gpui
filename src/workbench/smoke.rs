@@ -771,6 +771,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = snooze_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_INLINE_EDITS_PROBE").is_some() {
+        let launch = inline_edits_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
         let launch = lookalikes_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2322,6 +2326,8 @@ mod docs_pictures_probe;
 mod editor_kind_probe;
 #[path = "smoke/halves.rs"]
 mod halves_probe;
+#[path = "smoke/inline_edits.rs"]
+mod inline_edits_probe;
 #[path = "smoke/inner_views.rs"]
 mod inner_views_probe;
 #[path = "smoke/interactive.rs"]
@@ -3606,6 +3612,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SNOOZE_PROBE").is_some() {
         snooze_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_INLINE_EDITS_PROBE").is_some() {
+        inline_edits_probe::exercise(&view, cx, draw, key, click).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_LOOKALIKES_PROBE").is_some() {
