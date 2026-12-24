@@ -91,12 +91,18 @@ impl Saves {
 impl Workbench {
     pub(super) fn reload_settings(&mut self, cx: &mut Context<Self>) {
         let defaults = std::mem::take(&mut self.settings).defaults;
-        match self
-            .user_files()
-            .and_then(|files| Settings::read(&files, &self.workspace.project, self.trust.trusted))
-        {
-            Ok(settings) => self.settings = settings,
-            Err(e) => self.message("warn", format!("Settings ignored. {e:#}"), cx),
+        let mut faults = vec![];
+        match self.user_files() {
+            Ok(files) => {
+                let project = &self.workspace.project;
+                let found = Settings::read(&files, project, self.trust.trusted);
+                self.settings = found.settings;
+                faults.extend(found.faults.into_iter().map(|(_, error)| error));
+            }
+            Err(error) => faults.push(error),
+        }
+        for error in faults {
+            self.message("warn", format!("Settings ignored. {error:#}"), cx);
         }
         self.settings.defaults = defaults;
         self.apply_settings(cx);
@@ -173,18 +179,20 @@ impl Workbench {
                     }
                     match updated {
                         _ if revision != (app.folder_changes.revision, app.profiles.revision) => {}
-                        Some(Ok(settings)) if app.trust.trusted == trusted => {
+                        Some(mut found) if app.trust.trusted == trusted => {
+                            found.keep(&app.settings);
                             let defaults = std::mem::take(&mut app.settings.defaults);
                             app.settings = Settings {
                                 defaults,
-                                ..settings
+                                ..found.settings
                             };
+                            for (_, error) in found.faults {
+                                let text = format!("Settings unchanged. {error:#}");
+                                app.message("warn", text, cx);
+                            }
                             app.apply_settings(cx);
                         }
-                        Some(Err(e)) => {
-                            app.message("warn", format!("Settings unchanged. {e:#}"), cx)
-                        }
-                        Some(Ok(_)) | None => {}
+                        _ => {}
                     }
                     true
                 }) else {

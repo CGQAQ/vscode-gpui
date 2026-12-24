@@ -72,4 +72,14 @@ test('a profile has its own settings beside those of the application', async t =
   }));
   assert.deepEqual((await h.message()).slice(0, 4), [21, 8, 'written', 2]);
   await h.stop();
+
+  // A mistake in one file leaves the others alone.
+  writeFileSync(own, '{"editor.fontSize": 30,, "demo.value": ');
+  const errors = [];
+  const handle = event => event.level === 'error' && errors.push(event.text);
+  const next = await launch(t, { ...p, handle, env: { CODE_GPUI_USER_SETTINGS: own, CODE_GPUI_USER_KEYBINDINGS: keys } }, p.dir);
+  next.command('demo.look');
+  assert.deepEqual((await next.message()).slice(2, 4), ['written', 2]);
+  assert.deepEqual(errors, ['Invalid JSONC object in ' + own]);
+  await next.stop(/Error: Invalid JSONC object/);
 });

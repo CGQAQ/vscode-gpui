@@ -1,5 +1,9 @@
 # Milestones
 
+## 0.595.0
+
+A mistake in the settings of a folder or workspace no longer turns off your own settings. Only the file with the mistake is ignored, and the message names it.
+
 ## 0.594.0
 
 Point at an inlay hint to read more about it. Hold Ctrl (Cmd on macOS) and click a part of one to go to its definition or to start its command, and right-click it for more.

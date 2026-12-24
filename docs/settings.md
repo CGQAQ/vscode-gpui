@@ -101,6 +101,8 @@ The documents with defaults are read-only. Run the command again to update them 
 
 Names, texts and values appear [while you write](built-in-extensions.md#settings-and-other-configuration-files) in these files.
 
+If a file has a mistake, a message names the file and its settings stay as they were. In a window that opens meanwhile, the file counts as empty. The settings of all other files still apply.
+
 ## Add a shortcut in JSON
 
 Run **Preferences: Open Keyboard Shortcuts (JSON)** and place the cursor between two rules. Press Ctrl+K Ctrl+K on Windows and Linux or ⌘K ⌘K on macOS, or click **Define Keybinding** in the lower right corner. Press the keys for the shortcut and then Enter. Escape clears the keys, and a second Escape closes the box.

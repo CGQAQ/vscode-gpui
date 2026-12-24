@@ -110,11 +110,11 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
 
   // While somebody looks for the reason of a problem, own settings can be off.
   const plain = process.env.CODE_GPUI_PLAIN_SETTINGS === '1';
-  function load(scope) {
+  function load(scope, get = path => read(path).raw) {
     const path = paths.get(scope);
-    let data = plain && ['userLocal', 'application'].includes(scope) ? {} : read(path).raw;
+    let data = plain && ['userLocal', 'application'].includes(scope) ? {} : get(path);
     if (scope === 'userLocal' && paths.has('application')) {
-      const shared = read(sharedFile).raw;
+      const shared = get(sharedFile);
       const chosen = Array.isArray(shared[EVERYWHERE]) ? shared[EVERYWHERE] : [];
       everywhere = new Set([...always, ...chosen]);
       if (!plain) data = profileSettings(data, shared, everywhere);
@@ -160,9 +160,13 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
   }
 
   function loadAll() {
+    // A file with a mistake doesn't stop the others.
+    const sound = path => {
+      try { return read(path).raw; } catch (error) { report(error); return {}; }
+    };
     for (const scope of paths.keys()) {
       if (scope === 'application') continue;
-      try { load(scope); } catch (error) { report(error); }
+      try { load(scope, sound); } catch (error) { report(error); }
     }
   }
   loadAll();
