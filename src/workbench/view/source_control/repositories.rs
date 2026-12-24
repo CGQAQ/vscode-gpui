@@ -16,10 +16,19 @@ impl Workbench {
         let repos = self.all_repositories();
         let always = self.settings.get("scm.alwaysShowRepositories", "") == true;
         let always = always || self.shows_artifacts();
+        let always = always || self.view_locations.away(Inner::Repositories);
         if repos.len() > 1 || always || !self.scm.entries.is_empty() {
             repos
         } else {
             vec![]
+        }
+    }
+
+    /// Those that Source Control lists itself.
+    pub(super) fn repositories_here(&self) -> Vec<Repo> {
+        match self.inner_shown(Inner::Repositories) {
+            true => self.listed_repositories(),
+            false => vec![],
         }
     }
 
@@ -31,21 +40,9 @@ impl Workbench {
             Some(0.) => count,
             most => most.map_or(10, |most| most as usize),
         };
-        let list = uniform_list(
-            "repository-rows",
-            count,
-            cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                app.repository_rows(range, cx)
-            }),
-        );
-        let list = div()
-            .id("repositories")
-            .rows("Repositories", repos.len())
-            .key_context("ScmRepositories")
-            .track_focus(&self.repositories.focus)
+        let list = (self.repository_box(&repos, cx))
             .h(px(ROW * count.min(most) as f32))
-            .min_h(px(ROW))
-            .child(list.size_full().track_scroll(&self.repositories.scroll));
+            .min_h(px(ROW));
         col()
             .min_h_0()
             .mb(px(6.))
@@ -53,6 +50,26 @@ impl Workbench {
             .border_b_1()
             .border_color(rgb(colors.border))
             .child(list)
+    }
+
+    pub(in crate::workbench::view) fn repository_box(
+        &self,
+        repos: &[Repo],
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let list = uniform_list(
+            "repository-rows",
+            self.repository_lines(repos).len(),
+            cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                app.repository_rows(range, cx)
+            }),
+        );
+        div()
+            .id("repositories")
+            .rows("Repositories", repos.len())
+            .key_context("ScmRepositories")
+            .track_focus(&self.repositories.focus)
+            .child(list.size_full().track_scroll(&self.repositories.scroll))
     }
 
     fn repository_rows(

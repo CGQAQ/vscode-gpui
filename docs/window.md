@@ -179,6 +179,8 @@ Each view has commands in the Command Palette. **View: Show** followed by the na
 
 Views that an extension adds to Explorer, Source Control, Run and Debug or Testing stand below the built-in ones, and most of them start closed. They work like the views above, but you can hide all of them. They go along when you move their container, and you can also move one of them on its own.
 
+Open Editors, Outline and Timeline in Explorer, Repositories and Graph in Source Control, and the four lists of Run and Debug can leave their place too. In another place they have a header, a menu and buttons like every other view.
+
 A view with nothing in it can show a text with buttons and links from its extension, for example a button to sign in. Extensions can also add such buttons to Explorer when no folder is open, to Source Control when there is no repository, to Run and Debug, and to Testing when there are no tests. Dimmed buttons can't be used right now. A link to a web page asks before it opens your browser.
 
 Tab goes from button to button and from link to link. Press Enter or Space to use one.
@@ -195,7 +197,7 @@ Drag an icon, a tab or the title of a side bar to another bar. A line shows wher
 
 Without the mouse, right-click an icon or a tab and choose **Move To**, then **Primary Side Bar**, **Secondary Side Bar** or **Panel**. The arrow at the top of a side bar moves what is open to the other side bar.
 
-To move one view, run **View: Move View**, or **View: Move Focused View** for the one you work with. Choose a new entry in one of the parts, or an icon or tab that takes the view in. **Move View…** in the menu of a header does the same. Extensions takes no other views, and a view that comes from an extension or from the panel can move on its own. The parts of Explorer, Source Control and Run and Debug stay together.
+To move one view, run **View: Move View**, or **View: Move Focused View** for the one you work with. Choose a new entry in one of the parts, or an icon or tab that takes the view in. **Move View…** in the menu of a header does the same. Extensions takes no other views. The files in Explorer and the changes in Source Control stay where they are, and all other views can move on their own.
 
 | Command | What it does |
 | --- | --- |

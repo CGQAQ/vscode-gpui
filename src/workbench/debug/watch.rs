@@ -97,8 +97,7 @@ impl Workbench {
         if !self.require_trust(cx) {
             return;
         }
-        self.show_side(Sidebar::Debug, w, cx);
-        self.debug.collapsed[3] = false;
+        self.bring_inner(Inner::Watch, w, cx);
         let query = expression.unwrap_or_default();
         self.pick_with_query(
             Picker::Debug(DebugInput::Watch(expression.map(str::to_owned))),

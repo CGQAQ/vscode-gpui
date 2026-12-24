@@ -29,6 +29,7 @@ mod hierarchy_view;
 mod hints;
 pub(super) mod hover_card;
 mod inline_toolbar;
+mod inner;
 pub(super) mod language_status;
 mod layout_controls;
 pub(super) mod letter_banner;
@@ -105,7 +106,7 @@ use gpui::{
 use gpui_kit::component::input::{Editor, GutterStyle, Input, Redo, Undo};
 use looks::*;
 use roles::Spoken;
-use view_locations::{Builtin, Side};
+use view_locations::{Builtin, Inner, Side};
 
 fn row() -> Div {
     div().flex().flex_row().items_center()

@@ -493,7 +493,7 @@ impl Workbench {
 
     /// Called for each frame, to read what is open.
     pub(in crate::workbench) fn sync_artifacts(&mut self, cx: &mut Context<Self>) {
-        let visible = self.side_visible(Sidebar::Git) && self.trust.trusted;
+        let visible = self.inner_open(view_locations::Inner::Repositories) && self.trust.trusted;
         if !self.shows_artifacts() {
             self.repositories.artifacts.shelves.clear();
             return;

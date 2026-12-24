@@ -135,8 +135,10 @@ impl Workbench {
         let panes = &self.view_locations.panes;
         if let Some(view) = panes.focused.as_deref()
             && self.view_locations.contribution(view).is_some()
-            && let Some(focus) = panes.focus(view)
-            && (focus.head.is_focused(w) || focus.body.contains_focused(w, cx))
+            && (view_locations::Inner::of_view(view).is_some()
+                || panes.focus(view).is_some_and(|focus| {
+                    focus.head.is_focused(w) || focus.body.contains_focused(w, cx)
+                }))
         {
             return self.view_title(view);
         }

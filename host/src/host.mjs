@@ -66,6 +66,7 @@ import { createTyping } from './typing.mjs';
 import { nativeCommands } from './native-commands.mjs';
 import { createExtensionRequests } from './extension-requests.mjs';
 import { hideNavigator } from './navigator.mjs';
+import { resetsContainer } from './view-commands.mjs';
 import { workspaceSaves } from './workspace-save.mjs';
 import { workspaceEncodings } from './workspace-encodings.mjs';
 import { createDocuments, filePath } from './documents.mjs';
@@ -671,8 +672,11 @@ async function execute(id, args = [], current) {
     await docs.showTextDocument(URI.revive(resource), { selection });
     args = [];
   }
+  if (id === 'vscode.moveViews' && !(Array.isArray(args[0]?.viewIds) && typeof args[0].destinationId === 'string')) {
+    throw new Error('Invalid arguments');
+  }
   // An extension that registers the same name takes its place.
-  if (nativeCommands.has(id) && !commands.has(id)) {
+  if ((nativeCommands.has(id) || resetsContainer(id)) && !commands.has(id)) {
     // A URI computes its file path only when someone asks for it.
     const revive = value => typeof value?.scheme === 'string' && typeof value.path === 'string' ? URI.revive(value) : undefined;
     const plain = value => {
@@ -687,6 +691,7 @@ async function execute(id, args = [], current) {
     const text = id.startsWith('git.') ? args.slice(1).find(value => typeof value === 'string') : undefined;
     const { ok } = await request({ type: 'nativeCommand', id, arg, text });
     const uris = [args[0]].flat().map(revive).filter(Boolean);
+    if (!ok && resetsContainer(id)) throw new Error('View container is unavailable: ' + id.slice(0, id.lastIndexOf('.')));
     if (!ok && uris.length) throw new Error('Cannot run ' + id + ' for ' + uris.map(uri => uri.toString(true)).join(', '));
     return;
   }

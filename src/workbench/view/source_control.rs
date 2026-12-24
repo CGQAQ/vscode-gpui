@@ -137,7 +137,7 @@ impl Workbench {
             let own = self.repository_help();
             return (col().flex_1().min_h_0()).children(self.empty_view("workbench.scm", &own, cx));
         }
-        let repos = self.listed_repositories();
+        let repos = self.repositories_here();
         col()
             .relative()
             .flex_1()
@@ -150,7 +150,9 @@ impl Workbench {
                 Some(handle) => self.provider_view(handle, cx),
                 None => self.git_changes(cx),
             })
-            .when(self.shows_graph(), |s| s.child(self.graph_section(cx)))
+            .when(self.shows_graph() && self.inner_shown(Inner::Graph), |s| {
+                s.child(self.graph_section(cx))
+            })
     }
 
     /// What to do without a repository.

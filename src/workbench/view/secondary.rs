@@ -1,7 +1,7 @@
 use super::*;
 use arrangement::ActivityBar;
 use parts::run;
-use view_locations::{Builtin, Loaded, Side, Stack};
+use view_locations::{Builtin, Inner, Loaded, Side, Stack};
 
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
@@ -181,7 +181,7 @@ impl Workbench {
                 .filter(|count| *count > 0 && self.view_locations.counts(id)),
         };
         let description = match self.view_locations.shown(&stack).as_slice() {
-            [view] if kind.is_none() => self.view_description(view).cloned(),
+            [view] if kind.is_none() => self.view_description(view),
             _ => None,
         };
         let count = badge.map(|count| count.to_string());
@@ -264,6 +264,9 @@ impl Workbench {
         let colors = theme::palette(cx);
         let bar = &self.secondary;
         let mut actions = row().gap(px(2.)).flex_shrink_0();
+        if let Some(inner) = Inner::of_view(id) {
+            return actions.children(self.inner_tools(inner, cx));
+        }
         if let Some(Loaded::Tree(ix)) = self.loaded_view(id) {
             let tree = &self.trees[ix].0;
             let button = |action: &'static str, label: &'static str, glyph: &'static [u8], role| {

@@ -4,7 +4,7 @@
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use view_locations::Builtin;
+use view_locations::{Builtin, Inner, PaneAction};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,9 +171,14 @@ impl Drag {
 }
 
 impl Workbench {
-    /// Whether Explorer shows the section and its rows now.
+    /// Whether the rows of a section are on the screen.
     pub(in crate::workbench) fn section_open(&self, section: Section) -> bool {
-        self.side_visible(Sidebar::Explorer) && self.sections.open(section)
+        self.inner_open(section.into())
+    }
+
+    /// Whether Explorer has the section with its rows.
+    pub(in crate::workbench) fn section_here(&self, section: Section) -> bool {
+        self.sections.open(section) && !self.view_locations.away(section.into())
     }
 
     pub(in crate::workbench) fn sync_sections(&mut self, w: &Window, cx: &gpui::App) {
@@ -207,14 +212,16 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shown = !self.sections.shown(section);
-        self.show_section(section, shown, cx);
-        if shown {
-            self.show_side(Sidebar::Explorer, w, cx);
-        }
+        let view = Inner::from(section).view().to_owned();
+        self.pane_action(&PaneAction::Toggle(view), w, cx);
     }
 
-    fn show_section(&mut self, section: Section, shown: bool, cx: &mut Context<Self>) {
+    pub(in crate::workbench) fn show_section(
+        &mut self,
+        section: Section,
+        shown: bool,
+        cx: &mut Context<Self>,
+    ) {
         self.sections.shown.insert(section, shown);
         let stored = super::super::settings::profile().and_then(|dir| store(&dir, section, shown));
         match stored {
@@ -234,6 +241,10 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let inner = Inner::from(section);
+        if self.view_locations.away(inner) {
+            return self.present_view(inner.view(), false, w, cx);
+        }
         if !self.sections.shown(section) {
             self.show_section(section, true, cx);
         }
@@ -251,16 +262,6 @@ impl Workbench {
     ) {
         let views = self.view_locations.guests(Builtin::Explorer);
         self.stack_menu(&views, None).show(position, w, cx);
-    }
-
-    pub(in crate::workbench) fn section_choices(&self, menu: NativeMenu) -> NativeMenu {
-        Section::ALL.into_iter().fold(menu, |menu, section| {
-            menu.menu_with_check(
-                section.title(),
-                self.sections.shown(section),
-                Box::new(Cmd(section.toggle())),
-            )
-        })
     }
 }
 

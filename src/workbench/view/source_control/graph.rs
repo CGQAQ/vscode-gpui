@@ -233,9 +233,13 @@ impl Workbench {
                 (true, Some(height)) => s.h(px(HEADER + height)).min_h(px(HEADER + 3. * HEIGHT)),
             })
             .child(self.graph_header(open, cx));
-        if !open {
-            return section;
-        }
+        section.when(open, |s| s.child(self.graph_body(cx)))
+    }
+
+    pub(in crate::workbench::view) fn graph_body(&self, cx: &mut Context<Self>) -> Div {
+        let colors = theme::palette(cx);
+        let state = &self.graph;
+        let body = col().flex_1().min_h_0();
         let note = |text: String| {
             div()
                 .px(px(15.))
@@ -245,16 +249,16 @@ impl Workbench {
                 .child(text)
         };
         if let Some(error) = &state.error {
-            return section.child(note(error.clone()));
+            return body.child(note(error.clone()));
         }
         if state.rows.is_empty() {
-            return section.child(note(if state.loading() {
+            return body.child(note(if state.loading() {
                 "Loading…".into()
             } else {
                 "There are no commits yet.".into()
             }));
         }
-        section.child(
+        body.child(
             div().id("graph").flex_1().min_h_0().child(
                 uniform_list(
                     "commits",
@@ -336,7 +340,8 @@ impl Workbench {
                 w.focus(&app.graph.focus, cx);
                 cx.notify();
             }));
-        row()
+        let title = self.carried_view(title, Inner::Graph.view(), cx);
+        let header = row()
             .relative()
             .h(px(HEADER))
             .flex_shrink_0()
@@ -344,81 +349,86 @@ impl Workbench {
             .pr(px(6.))
             .gap(px(3.))
             .child(title)
-            .when(open && !state.nodes.is_empty(), |s| {
-                let tip = state.filter().tip(state.refs());
-                s.child(
-                    row()
-                        .id("graph-names")
-                        .min_w(px(36.))
-                        .overflow_hidden()
-                        .h(px(20.))
-                        .px(px(3.))
-                        .gap(px(3.))
-                        .rounded(px(3.))
-                        .text_size(px(12.))
-                        .cursor_pointer()
-                        .hover(|s| s.hovered(colors))
-                        .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-                        .tooltip_show_delay(tip_delay::delay())
-                        .child(icon(
-                            self.product_icons.get("git-branch", icons::GIT_BRANCH),
-                            14.,
-                            colors.text,
-                        ))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .max_w(px(100.))
-                                .truncate()
-                                .child(state.filter().label(state.refs())),
-                        )
-                        .on_click(|_, w, cx| w.dispatch_action(Box::new(Cmd(graph::NAMES)), cx)),
-                )
-                .when(state.has_head(), |s| {
-                    s.child(self.head_tool(
-                        graph::CURRENT,
-                        self.product_icons.get("target", icons::target()),
-                        "Go to Current History Item",
-                        cx,
-                    ))
-                })
-            })
-            .when(open && self.side_width(Sidebar::Git) >= ROOM, |s| {
-                s.children(self.remote_buttons(cx))
-            })
-            .when(open, |s| {
-                s.child(self.head_tool(
-                    graph::REFRESH,
-                    self.product_icons.get("refresh", icons::REFRESH),
-                    "Refresh",
-                    cx,
+            .when(open, |s| s.children(self.graph_tools(cx)).child(edge));
+        self.inner_menu(header, Inner::Graph.view(), cx)
+    }
+
+    pub(in crate::workbench::view) fn graph_tools(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Vec<Stateful<Div>> {
+        let colors = theme::palette(cx);
+        let state = &self.graph;
+        let mut tools = vec![];
+        if !state.nodes.is_empty() {
+            let tip = state.filter().tip(state.refs());
+            let names = row()
+                .id("graph-names")
+                .min_w(px(36.))
+                .overflow_hidden()
+                .h(px(20.))
+                .px(px(3.))
+                .gap(px(3.))
+                .rounded(px(3.))
+                .text_size(px(12.))
+                .cursor_pointer()
+                .hover(|s| s.hovered(colors))
+                .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
+                .tooltip_show_delay(tip_delay::delay())
+                .child(icon(
+                    self.product_icons.get("git-branch", icons::GIT_BRANCH),
+                    14.,
+                    colors.text,
                 ))
-                .child({
-                    let more = tool_button("graph-more", "Views and More Actions…", cx)
-                        .child(icon(
-                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                            16.,
-                            colors.text,
-                        ))
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            let tree = app.graph.is_tree();
-                            let mut menu = NativeMenu::new();
-                            if app.side_width(Sidebar::Git) < ROOM {
-                                for (id, title, _, enabled) in app.remote_actions() {
-                                    menu =
-                                        menu.menu_with_disabled(title, !enabled, Box::new(Cmd(id)));
-                                }
-                                menu = menu.separator();
-                            }
-                            let menu = menu
-                                .menu_with_check("View as List", !tree, Box::new(Cmd(graph::LIST)))
-                                .menu_with_check("View as Tree", tree, Box::new(Cmd(graph::TREE)));
-                            app.open_menu("graph", menu, w, cx);
-                        }));
-                    self.in_header(more, cx)
-                })
-                .child(edge)
-            })
+                .child(
+                    div()
+                        .min_w_0()
+                        .max_w(px(100.))
+                        .truncate()
+                        .child(state.filter().label(state.refs())),
+                )
+                .on_click(|_, w, cx| w.dispatch_action(Box::new(Cmd(graph::NAMES)), cx));
+            tools.push(names);
+            if state.has_head() {
+                tools.push(self.head_tool(
+                    graph::CURRENT,
+                    self.product_icons.get("target", icons::target()),
+                    "Go to Current History Item",
+                    cx,
+                ));
+            }
+        }
+        if self.inner_width(Inner::Graph) >= ROOM {
+            tools.extend(self.remote_buttons(cx));
+        }
+        tools.push(self.head_tool(
+            graph::REFRESH,
+            self.product_icons.get("refresh", icons::REFRESH),
+            "Refresh",
+            cx,
+        ));
+        let more = tool_button("graph-more", "Views and More Actions…", cx)
+            .child(icon(
+                self.product_icons.get("ellipsis", icons::ELLIPSIS),
+                16.,
+                colors.text,
+            ))
+            .on_click(cx.listener(|app, _, w, cx| {
+                let tree = app.graph.is_tree();
+                let mut menu = NativeMenu::new();
+                if app.inner_width(Inner::Graph) < ROOM {
+                    for (id, title, _, enabled) in app.remote_actions() {
+                        menu = menu.menu_with_disabled(title, !enabled, Box::new(Cmd(id)));
+                    }
+                    menu = menu.separator();
+                }
+                let menu = menu
+                    .menu_with_check("View as List", !tree, Box::new(Cmd(graph::LIST)))
+                    .menu_with_check("View as Tree", tree, Box::new(Cmd(graph::TREE)));
+                app.open_menu("graph", menu, w, cx);
+            }));
+        tools.push(self.in_header(more, cx));
+        tools
     }
 
     /// To bring commits here, and to bring them to the remote.

@@ -64,6 +64,8 @@ export const probes = [
     'Verified the names of the panel and of the secondary side bar, headers, buttons and links of empty views with the keyboard.'],
   ['layout', 'BUILTIN_VIEWS', 'smoke/builtin_views.rs',
     'Verified views of extensions in Explorer, Source Control, Run and Debug and Testing that open, share the room, hide, move alone or with their container, and return after a restart.'],
+  ['layout', 'INNER_VIEWS', 'smoke/inner_views.rs',
+    'Verified Timeline, Open Editors, Graph, Watch and Variables in the panel and the secondary side bar with the mouse, menus and commands, hidden ones, and their return.'],
   ['layout', 'VIEWS_WELCOME', 'smoke/views_welcome.rs',
     'Verified texts, buttons and links in empty views of extensions, Explorer, Source Control, Run and Debug and Testing, with and without a folder.'],
   ['layout', 'DETACH', 'detached/probe.rs',

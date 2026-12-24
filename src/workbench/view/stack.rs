@@ -3,7 +3,8 @@
 //! share the room.
 use super::*;
 use crate::workbench::explorer::sections::HEADER;
-use view_locations::{Builtin, LEAST_WIDTH, Loaded, PaneAction, Side, Stack};
+use crate::workbench::locale::NativeMenu;
+use view_locations::{Builtin, Inner, LEAST_WIDTH, Loaded, PaneAction, Side, Stack};
 
 const MISSING: &str = "There is no data provider registered that can provide view data.";
 
@@ -60,7 +61,8 @@ impl Workbench {
         let act = |view: &str, make: fn(String) -> PaneAction| Box::new(make(view.to_owned()));
         let mut menu = NativeMenu::new();
         // The content of a built-in container always stays.
-        let view = view.filter(|view| stack.views.iter().any(|other| other == view));
+        let own = |view: &str| self.view_locations.at_home(view).is_some();
+        let view = view.filter(|view| stack.views.iter().any(|other| other == view) || own(view));
         let kind = Builtin::named(&stack.id);
         if let Some(view) = view {
             let title = format!("Hide '{}'", self.view_title(view));
@@ -68,8 +70,10 @@ impl Workbench {
                 .menu_with_disabled(title, !self.can_hide(view), act(view, PaneAction::Toggle))
                 .separator();
         }
-        if kind == Some(Builtin::Explorer) {
-            menu = self.section_choices(menu);
+        for inner in kind.into_iter().flat_map(|kind| self.inner_choices(kind)) {
+            let shown = !self.view_hidden(inner.view());
+            menu =
+                menu.menu_with_check(inner.title(), shown, act(inner.view(), PaneAction::Toggle));
         }
         if stack.views.len() > 1 || kind.is_some() {
             for other in &stack.views {
@@ -215,7 +219,7 @@ impl Workbench {
                     .when_some(count, |s, count| {
                         s.child(count_badge(count, colors).ml(px(4.)))
                     })
-                    .when_some(self.view_description(view).cloned(), |s, text| {
+                    .when_some(self.view_description(view), |s, text| {
                         s.child(
                             div()
                                 .ml(px(5.))
@@ -394,6 +398,11 @@ impl Workbench {
         if let Some(tab) = Bottom::of_view(view) {
             return named(self.tab_pane(tab, cx));
         }
+        if let Some(inner) = Inner::of_view(view) {
+            return body
+                .when_some(focus, |s, focus| s.track_focus(focus))
+                .child(self.inner_body(inner, cx));
+        }
         match self.loaded_view(view) {
             Some(Loaded::Page(ix)) => body.child(self.views[ix].panel.element()),
             Some(Loaded::Tree(ix)) => {
@@ -491,7 +500,8 @@ impl Workbench {
         let layout = &self.view_locations;
         stack.views.len() > 1
             || layout.shown(stack).iter().any(|view| {
-                matches!(self.loaded_view(view), Some(Loaded::Tree(_)))
+                Inner::of_view(view).is_some_and(|inner| inner != Inner::Repositories)
+                    || matches!(self.loaded_view(view), Some(Loaded::Tree(_)))
                     || (layout.contribution(view)).is_some_and(|view| !view.actions.is_empty())
             })
     }

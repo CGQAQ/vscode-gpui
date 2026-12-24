@@ -79,7 +79,8 @@ impl Panes {
         self.focus.entry(view.to_owned()).or_insert_with(|| Focus {
             head: cx.focus_handle().tab_stop(true),
             tools: cx.focus_handle(),
-            body: cx.focus_handle().tab_stop(true),
+            // The lists of Code are reached themselves.
+            body: cx.focus_handle().tab_stop(Inner::of_view(view).is_none()),
         });
     }
 }
@@ -169,9 +170,12 @@ impl Locations {
         home.is_some_and(|home| self.place(view) != home)
     }
 
-    /// The views of a container. Its own come first.
+    /// The views of a container. Its own come first. Those that it draws
+    /// itself are not among them.
     pub(super) fn stack(&self, id: &str) -> Stack {
-        let here = |record: &&Record| self.place(&record.key.id) == id;
+        let here = |record: &&Record| {
+            self.place(&record.key.id) == id && self.at_home(&record.key.id).is_none()
+        };
         let used = |record: &&Record| !self.idle.contains(&record.key.id.as_str());
         let mut views: Vec<_> = (self.available.iter().filter(used).filter(here)).collect();
         views.sort_by_key(|record| self.home(record) != id);
@@ -391,7 +395,8 @@ impl Workbench {
         self.side_view(side).map(|view| self.stack_of(view))
     }
 
-    /// The views of extensions whose content is on the screen.
+    /// The views whose content is on the screen, without those that a
+    /// built-in container draws itself.
     pub(in crate::workbench) fn open_views(&self, side: Side) -> Vec<String> {
         let guests = || Some(self.view_locations.guests(self.shown_builtin(side)?));
         (self.shown_stack(side).or_else(guests))
@@ -401,6 +406,9 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn on_screen(&self, view: &str) -> bool {
+        if let Some(inner) = self.view_locations.at_home(view) {
+            return self.inner_open(inner);
+        }
         Side::ALL
             .into_iter()
             .any(|side| self.open_views(side).iter().any(|id| id == view))
@@ -482,10 +490,13 @@ impl Workbench {
         }
     }
 
-    pub(in crate::workbench) fn view_description(&self, view: &str) -> Option<&String> {
+    pub(in crate::workbench) fn view_description(&self, view: &str) -> Option<String> {
+        if let Some(inner) = Inner::of_view(view) {
+            return self.inner_note(inner);
+        }
         match self.loaded_view(view)? {
-            Loaded::Tree(ix) => self.trees[ix].0.description.as_ref(),
-            Loaded::Page(ix) => self.views[ix].description.as_ref(),
+            Loaded::Tree(ix) => self.trees[ix].0.description.clone(),
+            Loaded::Page(ix) => self.views[ix].description.clone(),
         }
     }
 
@@ -564,6 +575,9 @@ impl Workbench {
         if !known || !self.view_locations.available(id) || !self.may_show(id, cx) {
             return;
         }
+        if let Some(inner) = self.view_locations.at_home(id) {
+            return self.show_at_home(inner, preserve, w, cx);
+        }
         if self.view_locations.hidden(id) {
             self.hide_view(id, false, cx);
         }
@@ -599,7 +613,7 @@ impl Workbench {
 
     /// Views of extensions need trust in the folder.
     pub(in crate::workbench) fn may_show(&mut self, view: &str, cx: &mut Context<Self>) -> bool {
-        Bottom::of_view(view).is_some() || self.require_trust(cx)
+        Bottom::of_view(view).is_some() || Inner::of_view(view).is_some() || self.require_trust(cx)
     }
 
     pub(in crate::workbench) fn stack_named(&self, id: &str) -> Option<Stack> {
@@ -692,6 +706,9 @@ impl Workbench {
         let open = self.on_screen(id);
         if let Some(tab) = Bottom::of_view(id).filter(|_| open) {
             return self.focus_tab(tab, w, cx);
+        }
+        if let Some(inner) = Inner::of_view(id).filter(|_| open) {
+            return self.focus_inner(inner, w, cx);
         }
         #[cfg(any(target_os = "macos", windows))]
         if open && let Some(Loaded::Page(ix)) = self.loaded_view(id) {
@@ -850,7 +867,8 @@ impl Workbench {
             .and_then(|id| self.view_locations.panes.focus(id))
             .is_some_and(|focus| focus.head.is_focused(w));
         self.view_locations.panes.head = focused.clone().filter(|_| head);
-        self.view_locations.panes.focused = focused;
+        let inner = || Some(self.focused_inner(w, cx)?.view().to_owned());
+        self.view_locations.panes.focused = focused.or_else(inner);
     }
 
     pub(in crate::workbench) fn start_pane_drag(

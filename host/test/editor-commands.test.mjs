@@ -102,8 +102,10 @@ test('a burst of commands reaches the editor in order, each for the current text
 test('workbench commands and editors without a document take the native route', async t => {
   const { h, run } = await setup(t);
   const filter = { query: 'needle', isRegex: true, filesToInclude: 'src/**' };
+  const views = { viewIds: ['outline', 'timeline'], destinationId: 'workbench.view.scm' };
   for (const [command, arg] of [
-    ...[...nativeCommands].map(id => [id]),
+    ...[...nativeCommands].filter(id => id !== 'vscode.moveViews').map(id => [id]),
+    ['vscode.moveViews', views],
     ['workbench.action.findInFiles', filter], ['workbench.action.openSettings', 'editor.tabSize'],
   ]) {
     run(command, ...(arg === undefined ? [] : [arg]));
@@ -117,6 +119,8 @@ test('workbench commands and editors without a document take the native route', 
   assert.deepEqual([undo.id, undo.arg], ['undo', {}]);
   h.result(undo, undefined, false);
   assert.deepEqual(await h.message(), { ok: true });
+  run('vscode.moveViews', { ...views, viewIds: 'outline' });
+  assert.match((await h.message()).error, /Invalid arguments/);
   // Approvals and unknown commands are not reachable this way.
   for (const command of ['workbench.trust.manage', 'workbench.action.quit', 'workbench.action.nope']) {
     run(command);

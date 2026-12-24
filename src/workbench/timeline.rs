@@ -9,6 +9,7 @@ use explorer::sections::Section;
 use media::{compare::Versions, pair::Origin};
 use source_control::{Repository, Revision};
 use std::cmp::Reverse;
+use view_locations::Inner;
 
 const PAGE: usize = 50;
 const MAX_COMMITS: usize = 2000;
@@ -540,14 +541,14 @@ impl Workbench {
         if !self.timeline.focus.is_focused(w) {
             return;
         }
+        let open = self.section_open(Section::Timeline);
         let state = &mut self.timeline;
         let last = state.rows.len().saturating_sub(1);
         match event.keystroke.key.as_str() {
+            "left" | "right" if self.view_locations.away(Inner::Timeline) => return,
             "left" => self.sections.collapse(Section::Timeline, true),
             "right" => self.sections.collapse(Section::Timeline, false),
-            "enter" if self.sections.collapsed(Section::Timeline) => {
-                self.sections.collapse(Section::Timeline, false)
-            }
+            "enter" if !open => self.sections.collapse(Section::Timeline, false),
             "enter" => {
                 if let Some(index) = state.selection.focus {
                     let version = state.version;

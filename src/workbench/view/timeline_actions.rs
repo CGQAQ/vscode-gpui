@@ -16,10 +16,7 @@ impl Workbench {
         selected: bool,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        let Some(actions) = self
-            .timeline
-            .actions(Some(key), self.side_width(Sidebar::Explorer))
-        else {
+        let Some(actions) = self.timeline.actions(Some(key), self.timeline_width()) else {
             return self.timeline_row_menu(row, index, cx);
         };
         if actions.context.is_empty() {
@@ -30,9 +27,7 @@ impl Workbench {
                 MouseButton::Right,
                 cx.listener(move |app, event: &gpui::MouseDownEvent, w, cx| {
                     cx.stop_propagation();
-                    if let Some(actions) = app
-                        .timeline
-                        .actions(Some(key), app.side_width(Sidebar::Explorer))
+                    if let Some(actions) = app.timeline.actions(Some(key), app.timeline_width())
                         && actions.token == token
                     {
                         let mut menu = actions.menu();
@@ -120,9 +115,7 @@ impl Workbench {
     /// The actions of the title that have no button.
     fn timeline_menu(&self) -> Option<NativeMenu> {
         let mut menu = None;
-        if let Some(actions) = self
-            .timeline
-            .actions(None, self.side_width(Sidebar::Explorer))
+        if let Some(actions) = self.timeline.actions(None, self.timeline_width())
             && !actions.context.is_empty()
         {
             menu = Some(actions.menu());

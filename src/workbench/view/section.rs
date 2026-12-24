@@ -26,6 +26,7 @@ impl Workbench {
             self.product_icons.get("chevron-down", icons::CHEVRON_DOWN)
         };
         let focus = focus.clone();
+        let view = Inner::from(section).view();
         let edge = rows
             .filter(|_| !collapsed)
             .map(|rows| gpui::deferred(self.section_edge(section, rows, cx)));
@@ -67,15 +68,10 @@ impl Workbench {
                         app.sections.collapse(section, !collapsed);
                         w.focus(&focus, cx);
                         cx.notify();
-                    })),
+                    }))
+                    .map(|s| self.carried_view(s, view, cx)),
             )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|app, event: &gpui::MouseDownEvent, w, cx| {
-                    cx.stop_propagation();
-                    app.sections_menu(event.position, w, cx);
-                }),
-            )
+            .map(|s| self.inner_menu(s, view, cx))
             .children(edge)
     }
 
@@ -108,7 +104,7 @@ impl Workbench {
     pub(super) fn section_fills(&self, section: Section) -> bool {
         let first = [Section::Outline, Section::Timeline]
             .into_iter()
-            .find(|section| self.sections.open(*section));
+            .find(|section| self.section_here(*section));
         !self.files_open() && first == Some(section)
     }
 

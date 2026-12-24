@@ -162,6 +162,8 @@ Point at a value in **Variables** or **Watch** and click **View Binary Data**, o
 
 **Go to Address…** shows another part of the memory. The bytes are read again when the program stops and when a value changes.
 
+Drag the header of a list to put it in [another place](window.md#move-views-to-another-place), for example Watch in the panel.
+
 ## Start, restart and leave a program
 
 ### Choose what starts

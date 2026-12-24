@@ -13,13 +13,21 @@ pub(crate) enum StackRow {
     More,
 }
 
-/// The commands that move into a part of Run and Debug, with its section.
-const PARTS: [(&str, usize); 5] = [
-    ("workbench.debug.action.focusVariablesView", 0),
-    ("workbench.debug.action.focusCallStackView", 1),
-    ("workbench.debug.action.focusBreakpointsView", 2),
-    ("workbench.debug.action.focusWatchView", 3),
-    (scripts::FOCUS, scripts::SECTION),
+/// The commands that move into a part of Run and Debug, with its view.
+const PARTS: [(&str, Inner); 4] = [
+    (
+        "workbench.debug.action.focusVariablesView",
+        Inner::Variables,
+    ),
+    (
+        "workbench.debug.action.focusCallStackView",
+        Inner::CallStack,
+    ),
+    (
+        "workbench.debug.action.focusBreakpointsView",
+        Inner::Breakpoints,
+    ),
+    ("workbench.debug.action.focusWatchView", Inner::Watch),
 ];
 
 pub(super) fn handles(id: &str) -> bool {
@@ -27,7 +35,7 @@ pub(super) fn handles(id: &str) -> bool {
 }
 
 pub(super) fn is_part(id: &str) -> bool {
-    PARTS.iter().any(|(part, _)| *part == id)
+    id == scripts::FOCUS || PARTS.iter().any(|(part, _)| *part == id)
 }
 
 impl Debugger {
@@ -168,21 +176,33 @@ impl Workbench {
     }
 
     pub(super) fn stack_command(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some((_, section)) = PARTS.iter().find(|(part, _)| *part == id) {
-            self.focus_debug_part(*section, window, cx);
+        if let Some((_, inner)) = PARTS.iter().find(|(part, _)| *part == id) {
+            self.present_view(inner.view(), false, window, cx);
+        } else if id == scripts::FOCUS {
+            self.focus_scripts(window, cx);
         } else if !self.debug.frames.is_empty() {
             self.copy_text(self.debug.stack_text(), cx);
         }
     }
 
-    fn focus_debug_part(&mut self, section: usize, window: &mut Window, cx: &mut Context<Self>) {
+    /// Loaded Scripts always stays in Run and Debug.
+    fn focus_scripts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.show_side(Sidebar::Debug, window, cx);
         if !self.trust.trusted {
             return;
         }
-        self.debug.collapsed[section] = false;
+        self.debug.collapsed[scripts::SECTION] = false;
         self.watch_scripts();
-        let focus = match section {
+        self.enter_debug_list(scripts::SECTION);
+        if let Some(focus) = self.debug.scripts.list.focus.clone() {
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// A list gets the keyboard. One of its rows is chosen then.
+    pub(in crate::workbench) fn enter_debug_list(&mut self, section: usize) {
+        match section {
             0 | 3 => {
                 let pane = match section {
                     0 => values::Pane::Variables,
@@ -194,9 +214,7 @@ impl Workbench {
                     self.debug.tree_mut(pane).list.chosen = first;
                 }
                 self.debug.last_pane = pane;
-                let list = &self.debug.tree(pane).list;
-                list.reveal.set(true);
-                list.focus.clone()
+                self.debug.tree(pane).list.reveal.set(true);
             }
             1 => {
                 let rows = self.debug.stack_rows();
@@ -205,7 +223,6 @@ impl Workbench {
                     list.chosen = rows.into_iter().next();
                 }
                 list.reveal.set(true);
-                list.focus.clone()
             }
             scripts::SECTION => {
                 let rows = self.debug.scripts.rows();
@@ -216,7 +233,6 @@ impl Workbench {
                 let list = &mut self.debug.scripts.list;
                 list.chosen = if is_known { chosen } else { first };
                 list.reveal.set(true);
-                list.focus.clone()
             }
             _ => {
                 let rows = self.debug.rows();
@@ -225,13 +241,8 @@ impl Workbench {
                     list.chosen = rows.into_iter().next();
                 }
                 list.reveal.set(true);
-                list.focus.clone()
             }
-        };
-        if let Some(focus) = focus {
-            window.focus(&focus, cx);
         }
-        cx.notify();
     }
 }
 

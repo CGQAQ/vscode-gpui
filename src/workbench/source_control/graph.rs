@@ -111,7 +111,7 @@ pub(in crate::workbench) struct Graph {
     pub outdated: bool,
     pub error: Option<String>,
     loaded: bool,
-    visible: bool,
+    pub visible: bool,
     looking: Option<Task<()>>,
     loading: Option<Task<()>>,
     pub scroll: UniformListScrollHandle,
@@ -194,7 +194,7 @@ impl Graph {
         &self.nodes[row.node].commit.id
     }
 
-    fn select(&mut self, row: usize, strategy: ScrollStrategy) {
+    pub(in crate::workbench) fn select(&mut self, row: usize, strategy: ScrollStrategy) {
         if let Some(found) = self.rows.get(row) {
             self.selected = Some((self.id(found).clone(), found.place.clone()));
             self.scroll.scroll_to_item(row, strategy);
@@ -360,10 +360,7 @@ impl Workbench {
 
     /// Called for each frame, to notice another repository or setting.
     pub(in crate::workbench) fn sync_graph(&mut self, cx: &mut Context<Self>) {
-        let visible = self.side_visible(Sidebar::Git)
-            && self.trust.trusted
-            && self.shows_graph()
-            && !self.graph.memory.closed;
+        let visible = self.trust.trusted && self.shows_graph() && self.inner_open(Inner::Graph);
         let appears = visible && !self.graph.visible;
         self.graph.visible = visible;
         if !visible {
@@ -690,7 +687,7 @@ impl Workbench {
             return false;
         }
         let key = event.keystroke.key.as_str();
-        if self.graph.memory.closed {
+        if self.graph.memory.closed && !self.view_locations.away(Inner::Graph) {
             let opens = matches!(key, "enter" | "space" | "right");
             self.graph.memory.closed = !opens;
             cx.notify();
@@ -771,16 +768,7 @@ impl Workbench {
             if self.scm.active.is_some() {
                 self.select_provider(None, cx);
             }
-            self.graph.memory.closed = false;
-            self.show_side(Sidebar::Git, w, cx);
-            if !self.shows_graph() {
-                return;
-            }
-            if self.graph.position().is_none() {
-                self.graph.select(0, ScrollStrategy::Nearest);
-            }
-            w.focus(&self.graph.focus, cx);
-            return cx.notify();
+            return self.present_view(Inner::Graph.view(), false, w, cx);
         }
         if !self.graph.visible {
             return;

@@ -32,68 +32,23 @@ impl host::Symbol {
 impl Workbench {
     pub(super) fn outline_view(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let section = Section::Outline;
-        if !self.sections.shown(section) {
+        if !self.inner_shown(section.into()) {
             return None;
         }
         let state = &self.outline;
         let open = self.sections.open(section);
-        let ready = open && state.status == Status::Ready;
-        let collapsed = state.collapsed();
-        let (command, glyph, tip) = if collapsed {
-            (
-                outline::EXPAND,
-                self.product_icons.get("expand-all", icons::expand_all()),
-                "Expand All",
-            )
-        } else {
-            (
-                outline::COLLAPSE,
-                self.product_icons.get("collapse-all", icons::COLLAPSE),
-                "Collapse All",
-            )
-        };
         let rows = self.section_height(section, state.rows.len().max(2));
         let header = self
             .section_header(section, None, &state.focus, Some(rows), cx)
             .when(self.section_tools(section), |s| {
-                s.when(state.book().is_some(), |s| {
-                    let filter = tool_button("outline-filter", "Filter Entries", cx).child(icon(
-                        self.product_icons.get("filter", icons::filter()),
-                        16.,
-                        theme::palette(cx).text,
-                    ));
-                    s.child(self.in_header(filter, cx).on_click(cx.listener(
-                        |app, event: &gpui::ClickEvent, w, cx| {
-                            app.outline_filter_menu(event.position(), w, cx)
-                        },
-                    )))
-                })
-                .when(ready && !state.tree.is_empty(), |s| {
-                    s.child(self.head_tool(command, glyph, tip, cx))
-                })
-                .child({
-                    let more = tool_button("outline-more", "Views and More Actions…", cx)
-                        .child(icon(
-                            self.product_icons.get("ellipsis", icons::ELLIPSIS),
-                            16.,
-                            theme::palette(cx).text,
-                        ))
-                        .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
-                            app.outline_menu(event.position(), w, cx)
-                        }));
-                    self.in_header(more, cx)
-                })
+                s.children(self.outline_tools(cx))
             });
         let body = open.then(|| self.outline_body(cx));
         let fill = self.section_fills(section);
         let section = self
             .section_box(section, cx)
             .child(header)
-            .when(open && state.find.open, |s| {
-                let filter = state.memory.filter_on_type;
-                let fuzzy = self.finds_fuzzy(state.find.fuzzy);
-                s.child(self.find_row(Place::Outline, &state.find.input, filter, fuzzy, cx))
-            })
+            .children(self.outline_find(cx).filter(|_| open))
             .children(body.map(|body| {
                 body.min_h_0()
                     .map(|s| if fill { s.flex_1() } else { s.h(px(rows)) })
@@ -115,7 +70,58 @@ impl Workbench {
         )
     }
 
-    fn outline_body(&self, cx: &mut Context<Self>) -> Div {
+    pub(super) fn outline_tools(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let state = &self.outline;
+        let icons = &self.product_icons;
+        let (command, glyph, tip) = if state.collapsed() {
+            (
+                outline::EXPAND,
+                icons.get("expand-all", icons::expand_all()),
+                "Expand All",
+            )
+        } else {
+            (
+                outline::COLLAPSE,
+                icons.get("collapse-all", icons::COLLAPSE),
+                "Collapse All",
+            )
+        };
+        let ready = state.status == Status::Ready && !state.tree.is_empty();
+        let all = ready.then(|| self.head_tool(command, glyph, tip, cx));
+        let more = tool_button("outline-more", "Views and More Actions…", cx)
+            .child(icon(
+                icons.get("ellipsis", icons::ELLIPSIS),
+                16.,
+                theme::palette(cx).text,
+            ))
+            .on_click(cx.listener(|app, event: &gpui::ClickEvent, w, cx| {
+                app.outline_menu(event.position(), w, cx)
+            }));
+        let filter = state.book().is_some().then(|| {
+            let filter = tool_button("outline-filter", "Filter Entries", cx).child(icon(
+                icons.get("filter", icons::filter()),
+                16.,
+                theme::palette(cx).text,
+            ));
+            self.in_header(filter, cx).on_click(cx.listener(
+                |app, event: &gpui::ClickEvent, w, cx| {
+                    app.outline_filter_menu(event.position(), w, cx)
+                },
+            ))
+        });
+        (filter.into_iter().chain(all))
+            .chain([self.in_header(more, cx)])
+            .collect()
+    }
+
+    pub(super) fn outline_find(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let find = &self.outline.find;
+        let filter = self.outline.memory.filter_on_type;
+        let fuzzy = self.finds_fuzzy(find.fuzzy);
+        (find.open).then(|| self.find_row(Place::Outline, &find.input, filter, fuzzy, cx))
+    }
+
+    pub(super) fn outline_body(&self, cx: &mut Context<Self>) -> Div {
         let state = &self.outline;
         let file = state.file().map(name).unwrap_or_default();
         let message = match state.status {

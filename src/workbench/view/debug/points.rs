@@ -87,56 +87,52 @@ impl Workbench {
         self.view_locations.builtin_side(Builtin::Debug)
     }
 
-    pub(super) fn points_header(&self, collapsed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn point_tools(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
         let colors = theme::palette(cx);
         let is_off = self.debug.is_inactive;
-        section(2, "BREAKPOINTS", collapsed, self.debug_side(), cx)
-            .child(spacer())
-            .pr(px(5.))
-            .child(self.header_button(
+        let bytes = self.debug.supports_bytes.then(|| {
+            self.header_button(
+                memory_range::ADD,
+                "Add Data Breakpoint at Address",
+                (self.product_icons).get("watch-expressions-add-data-breakpoint", &MEMORY),
+                cx,
+            )
+        });
+        let mut tools = vec![
+            self.header_button(
                 "debug.functionAdd",
                 "Add Function Breakpoint",
                 icons::ADD,
                 cx,
-            ))
-            .when(self.debug.supports_bytes, |s| {
-                s.child(
-                    self.header_button(
-                        memory_range::ADD,
-                        "Add Data Breakpoint at Address",
-                        self.product_icons
-                            .get("watch-expressions-add-data-breakpoint", &MEMORY),
-                        cx,
-                    ),
-                )
-            })
-            .child(
-                self.header_button(
-                    "workbench.debug.viewlet.action.toggleBreakpointsActivatedAction",
-                    "Toggle Activate Breakpoints",
-                    &ACTIVATE,
-                    cx,
-                )
-                .when(is_off, |s| s.chosen(colors)),
+            ),
+            self.header_button(
+                "workbench.debug.viewlet.action.toggleBreakpointsActivatedAction",
+                "Toggle Activate Breakpoints",
+                &ACTIVATE,
+                cx,
             )
-            .child(
-                self.header_button(
-                    "workbench.debug.viewlet.action.toggleBreakpointsPresentation",
-                    "Toggle Breakpoints View Presentation",
-                    self.product_icons.get("list-tree", &PRESENTATION),
-                    cx,
-                )
-                .when(self.debug.is_tree, |s| s.chosen(colors)),
+            .when(is_off, |s| s.chosen(colors)),
+            self.header_button(
+                "workbench.debug.viewlet.action.toggleBreakpointsPresentation",
+                "Toggle Breakpoints View Presentation",
+                self.product_icons.get("list-tree", &PRESENTATION),
+                cx,
             )
-            .child(self.header_button(
+            .when(self.debug.is_tree, |s| s.chosen(colors)),
+            self.header_button(
                 "workbench.debug.viewlet.action.removeAllBreakpoints",
                 "Remove All Breakpoints",
                 icons::close_all(),
                 cx,
-            ))
+            ),
+        ];
+        if let Some(bytes) = bytes {
+            tools.insert(1, bytes);
+        }
+        tools
     }
 
-    pub(super) fn point_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(in crate::workbench::view) fn point_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let mut list = col()
             .id("breakpoint-list")
             .rows("Breakpoints", self.debug.rows().len())
@@ -376,8 +372,10 @@ impl Workbench {
             .w_full()
             .flex_shrink_0()
             .when(is_chosen, |s| {
-                s.chosen(colors)
-                    .child(in_view(&self.debug.list, &self.debug.scroll))
+                s.chosen(colors).child(in_view(
+                    &self.debug.list,
+                    self.debug_scroll(Inner::Breakpoints),
+                ))
             })
             .child(inner)
             .on_click(cx.listener(move |app, event: &ClickEvent, w, cx| {

@@ -147,8 +147,7 @@ impl Workbench {
                 }
             };
         }
-        self.show_side(Sidebar::Debug, window, cx);
-        self.debug.collapsed[2] = false;
+        self.bring_inner(Inner::Breakpoints, window, cx);
         self.pick_with_query(
             Picker::Debug(DebugInput::Function(action.clone())),
             &query,

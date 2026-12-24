@@ -88,6 +88,8 @@ impl Workbench {
                 return self.cell_call(id, arg, w, cx);
             }
             id if self.log_command_with(id, arg, w, cx) => return true,
+            // Some of them are also in the palette, under their own names.
+            id if native(id).is_none() && self.place_command(id, arg, w, cx) => return true,
             id if inline::snooze::handles(id) => {
                 self.inline_command(id, arg, w, cx);
                 return true;

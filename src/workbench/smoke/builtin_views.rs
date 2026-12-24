@@ -229,6 +229,8 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, _: &App| {
         app.view_locations.within("guest.scripts") == Some(Builtin::Explorer)
     });
+    // Which part has the keyboard is known once they are drawn.
+    draw(cx, "");
     assert_eq!(
         (icons(cx).as_str(), open(cx, Side::Secondary).as_str()),
         ("", "scripts extra")

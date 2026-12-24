@@ -60,6 +60,7 @@ pub(super) use repository::FOREIGN;
 #[cfg(feature = "smoke")]
 pub(super) use repository::fixture as git_fixture;
 pub(super) use repository::{Blame, Change, Repository, Revision, versions};
+use view_locations::Inner;
 
 /// The title and the addresses of a comparison of a changed file.
 pub(super) fn named(change: &Change) -> Option<(String, [String; 2])> {
@@ -142,6 +143,8 @@ impl Workbench {
                     app.fetch_sometimes(cx);
                     // A branch that remembers its editors matters elsewhere too.
                     let wanted = app.side_visible(Sidebar::Git)
+                        || app.graph.visible
+                        || app.inner_open(Inner::Repositories)
                         || app.keeps_working_sets()
                         || app.follows_git();
                     if wanted && !app.git_is_writing() && app.git_task.is_none() {

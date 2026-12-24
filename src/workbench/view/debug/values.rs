@@ -10,7 +10,11 @@ static EYE: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{ea70}').unwr
 static BYTES: LazyLock<Vec<u8>> = LazyLock::new(|| icons::codicon('\u{eae8}').unwrap());
 
 impl Workbench {
-    pub(super) fn value_list(&self, pane: Pane, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(in crate::workbench::view) fn value_list(
+        &self,
+        pane: Pane,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let (id, context) = match pane {
             Pane::Variables => ("variable-list", "Variables"),
             Pane::Watch => ("watch-list", "Watch"),
@@ -90,6 +94,10 @@ impl Workbench {
             tip = format!("{tip}\n{kind}");
         }
         let list = &self.debug.tree(pane).list;
+        let scroll = self.debug_scroll(match pane {
+            Pane::Variables => Inner::Variables,
+            Pane::Watch => Inner::Watch,
+        });
         let is_chosen = list.chosen.as_ref() == Some(trail);
         let [name, kind, value] = self.value_text(item, cx);
         let has_kind = item.kind.is_some() && self.shows_types();
@@ -112,9 +120,7 @@ impl Workbench {
             .h(px(22.))
             .flex_shrink_0()
             .cursor_pointer()
-            .when(is_chosen, |s| {
-                s.chosen(colors).child(in_view(list, &self.debug.scroll))
-            })
+            .when(is_chosen, |s| s.chosen(colors).child(in_view(list, scroll)))
             .when(!is_chosen, |s| s.hover(|s| s.hovered(colors)))
             // Names line up, with an arrow before them or not.
             .child(div().flex_none().w(px(13.)).when(expands, |s| {

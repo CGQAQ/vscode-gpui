@@ -1,6 +1,5 @@
 //! `view ` goes to a view, a terminal or an output, `term ` to a terminal.
 use super::*;
-use explorer::sections::Section;
 use view_locations::{Builtin, Side};
 
 pub const OPEN: &str = "workbench.action.openView";
@@ -10,7 +9,6 @@ pub const TERMINALS: &str = "workbench.action.quickOpenTerm";
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Side(Builtin),
-    Section(Section),
     Files,
     Stack(String),
     Extension(String),
@@ -81,10 +79,11 @@ impl Workbench {
             }
         }
         views.push(view("Folders", "Explorer", Target::Files));
-        for section in Section::ALL {
-            views.push(view(section.title(), "Explorer", Target::Section(section)));
-        }
         for kind in Builtin::ALL {
+            for inner in self.inner_choices(kind) {
+                let target = Target::Extension(inner.view().into());
+                views.push(view(inner.title(), kind.title(), target));
+            }
             for id in layout.guests(kind).views {
                 views.push(view(
                     self.view_title(&id),
@@ -160,7 +159,6 @@ impl Workbench {
                 self.show_side(Sidebar::Explorer, w, cx);
                 w.focus(&self.explorer.focus, cx);
             }
-            Target::Section(section) => self.open_section(section, w, cx),
             Target::Stack(id) => self.show_stack(&id, w, cx),
             Target::Extension(id) => self.present_view(&id, false, w, cx),
             Target::Bottom(bottom) => self.show_bottom(bottom, w, cx),
@@ -180,8 +178,8 @@ mod tests {
     fn a_group_brings_its_views() {
         let views = [
             view("Search", "Side Bar", Target::Side(Builtin::Search)),
-            view("Outline", "Explorer", Target::Section(Section::Outline)),
-            view("Timeline", "Explorer", Target::Section(Section::Timeline)),
+            view("Outline", "Explorer", Target::Files),
+            view("Timeline", "Explorer", Target::Files),
         ];
         let titles = |typed| {
             let found = matching(typed, &views);

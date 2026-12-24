@@ -24,7 +24,7 @@ Two more buttons are for the current branch: one pulls, the other pushes or publ
 
 The target button goes to the current commit, and the button beside it reads the graph again. If branches move while you read further down, the graph stays where it is and says **Outdated**.
 
-Click the title to close the graph, or drag its upper edge to change its height. The window remembers all of this for its folder.
+Click the title to close the graph, or drag its upper edge to change its height. The window remembers all of this for its folder. You can also drag the title to [another place](window.md#move-views-to-another-place), for example to the panel.
 
 ## Settings
 

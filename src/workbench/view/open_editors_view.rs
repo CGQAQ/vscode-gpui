@@ -10,7 +10,7 @@ use crate::workbench::{
 impl Workbench {
     pub(super) fn open_editors_view(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let section = Section::OpenEditors;
-        if !self.sections.shown(section) {
+        if !self.inner_shown(section.into()) {
             return None;
         }
         let colors = theme::palette(cx);
@@ -38,35 +38,7 @@ impl Workbench {
                 )
             })
             .when(self.section_tools(section), |s| {
-                s.child(self.head_tool(
-                    "new",
-                    self.product_icons.get("new-file", icons::NEW_FILE),
-                    "New Untitled Text File",
-                    cx,
-                ))
-                .when(self.groups.len() > 1, |s| {
-                    s.child(
-                        self.head_tool(
-                            "group.toggleLayout",
-                            self.product_icons
-                                .get("editor-layout", icons::editor_layout()),
-                            "Toggle Vertical/Horizontal Editor Layout",
-                            cx,
-                        ),
-                    )
-                })
-                .child(self.head_tool(
-                    "saveAll",
-                    self.product_icons.get("save-all", icons::save_all()),
-                    "Save All",
-                    cx,
-                ))
-                .child(self.head_tool(
-                    closing::ALL,
-                    self.product_icons.get("close-all", icons::close_all()),
-                    "Close All Editors",
-                    cx,
-                ))
+                s.children(self.open_editors_tools(cx))
             });
         let rows = self.open_editor_rows();
         let rows_count = rows.len();
@@ -76,23 +48,7 @@ impl Workbench {
             .max_h(relative(0.6))
             .child(header)
             .when(open, |s| {
-                s.child(
-                    uniform_list(
-                        "open-editors-rows",
-                        rows.len(),
-                        cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
-                            range
-                                .filter_map(|index| {
-                                    let row = *rows.get(index)?;
-                                    app.open_editor_row(index, row, cx)
-                                })
-                                .collect()
-                        }),
-                    )
-                    .h(px(height))
-                    .min_h_0()
-                    .track_scroll(&state.scroll),
-                )
+                s.child(self.open_editors_list(rows, cx).h(px(height)).min_h_0())
             });
         #[cfg(feature = "smoke")]
         let section = section.on_children_prepainted(cx.processor(|app, bounds, _, _| {
@@ -108,6 +64,46 @@ impl Workbench {
                 .rows("Open Editors", rows_count)
                 .track_focus(&state.focus),
         )
+    }
+
+    pub(super) fn open_editors_tools(&self, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let icons = &self.product_icons;
+        let layout = icons.get("editor-layout", icons::editor_layout());
+        let save = icons.get("save-all", icons::save_all());
+        let close = icons.get("close-all", icons::close_all());
+        let mut tools = vec![self.head_tool(
+            "new",
+            icons.get("new-file", icons::NEW_FILE),
+            "New Untitled Text File",
+            cx,
+        )];
+        if self.groups.len() > 1 {
+            let tip = "Toggle Vertical/Horizontal Editor Layout";
+            tools.push(self.head_tool("group.toggleLayout", layout, tip, cx));
+        }
+        tools.push(self.head_tool("saveAll", save, "Save All", cx));
+        tools.push(self.head_tool(closing::ALL, close, "Close All Editors", cx));
+        tools
+    }
+
+    pub(super) fn open_editors_list(
+        &self,
+        rows: Vec<Row>,
+        cx: &mut Context<Self>,
+    ) -> gpui::UniformList {
+        uniform_list(
+            "open-editors-rows",
+            rows.len(),
+            cx.processor(move |app, range: std::ops::Range<usize>, _, cx| {
+                range
+                    .filter_map(|index| {
+                        let row = *rows.get(index)?;
+                        app.open_editor_row(index, row, cx)
+                    })
+                    .collect()
+            }),
+        )
+        .track_scroll(&self.open_editors.scroll)
     }
 
     fn open_editor_row(

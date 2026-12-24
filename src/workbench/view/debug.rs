@@ -41,12 +41,13 @@ const EDIT:&[u8]=br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"
 
 fn section(
     index: usize,
-    title: &'static str,
+    title: impl Into<SharedString>,
     collapsed: bool,
     side: Side,
     cx: &mut Context<Workbench>,
 ) -> Stateful<Div> {
-    heading(title, collapsed, side, cx)
+    let title = title.into();
+    heading(title.clone(), collapsed, side, cx)
         .id(("debug-section", index))
         .named(Role::Button, title)
         .aria_expanded(!collapsed)
@@ -54,7 +55,7 @@ fn section(
         .on_click(cx.listener(move |app, _, _, cx| app.toggle_debug_section(index, cx)))
 }
 
-fn heading(title: &'static str, collapsed: bool, side: Side, cx: &gpui::App) -> Div {
+fn heading(title: impl Into<SharedString>, collapsed: bool, side: Side, cx: &gpui::App) -> Div {
     let colors = theme::palette(cx);
     header_colors(row(), side, cx)
         .flex_shrink_0()
@@ -75,7 +76,7 @@ fn heading(title: &'static str, collapsed: bool, side: Side, cx: &gpui::App) -> 
             14.,
             colors.sidebar_text,
         ))
-        .child(title)
+        .child(title.into())
 }
 
 /// In the chosen row of a list: scrolls it into view once after a key, and
@@ -204,9 +205,10 @@ impl Workbench {
                     }))
             })
             .when(is_chosen, |s| {
-                s.bg(rgb(colors.hover))
-                    .outlined(colors)
-                    .child(in_view(&self.debug.stack, &self.debug.scroll))
+                s.bg(rgb(colors.hover)).outlined(colors).child(in_view(
+                    &self.debug.stack,
+                    self.debug_scroll(Inner::CallStack),
+                ))
             })
             .when(self.debug.ends_threads, |s| {
                 s.on_mouse_down(
@@ -312,7 +314,10 @@ impl Workbench {
                     .pl(px(indent))
                     .when(is_chosen, |s| {
                         s.when(!is_selected, |s| s.bg(rgb(colors.hover)).outlined(colors))
-                            .child(in_view(&self.debug.stack, &self.debug.scroll))
+                            .child(in_view(
+                                &self.debug.stack,
+                                self.debug_scroll(Inner::CallStack),
+                            ))
                     })
                     .child(div().truncate().child(frame.name.clone()))
                     .child(spacer())
@@ -370,9 +375,10 @@ impl Workbench {
                     .flex_shrink_0()
                     .pl(px(indent))
                     .when(is_chosen, |s| {
-                        s.bg(rgb(colors.hover))
-                            .outlined(colors)
-                            .child(in_view(&self.debug.stack, &self.debug.scroll))
+                        s.bg(rgb(colors.hover)).outlined(colors).child(in_view(
+                            &self.debug.stack,
+                            self.debug_scroll(Inner::CallStack),
+                        ))
                     })
                     .text_color(rgb(colors.link))
                     .child("Load More Stack Frames…")
@@ -671,6 +677,7 @@ impl Workbench {
             exception_closed,
             _,
         ] = self.debug.collapsed;
+        let here = |inner| self.inner_shown(inner);
         let mut body = col().id("debug-summary").flex_shrink_0();
         if self.debug.sessions.len() > 1 {
             let multiple_groups = self
@@ -795,40 +802,19 @@ impl Workbench {
         if let Some(info) = &self.debug.exception_info {
             body = body.child(exception::section_view(info, exception_closed, side, cx));
         }
-        body = body.child(
-            section(0, "VARIABLES", variables_closed, side, cx)
-                .child(spacer())
-                .pr(px(5.))
-                .child(self.header_button(
-                    "variables.collapse",
-                    "Collapse All",
-                    icons::COLLAPSE,
-                    cx,
-                )),
-        );
-        if !variables_closed {
-            body = body.child(self.value_list(Pane::Variables, cx));
-        }
-        let mut header = section(3, "WATCH", watches_closed, side, cx)
-            .child(spacer())
-            .pr(px(5.));
-        for (action, glyph, title) in [
-            ("debug.watchAdd", icons::ADD, "Add Expression"),
-            (
-                "debug.watchRefresh",
-                icons::REFRESH,
-                "Refresh Watch Expressions",
-            ),
-            ("debug.watchClear", icons::TRASH, "Remove All Expressions"),
-            ("watch.collapse", icons::COLLAPSE, "Collapse All"),
+        for (inner, pane, closed) in [
+            (Inner::Variables, Pane::Variables, variables_closed),
+            (Inner::Watch, Pane::Watch, watches_closed),
         ] {
-            header = header.child(self.header_button(action, title, glyph, cx));
+            if here(inner) {
+                body = body
+                    .child(self.debug_header(inner, closed, cx))
+                    .when(!closed, |s| s.child(self.value_list(pane, cx)));
+            }
         }
-        body = body.child(header);
-        if !watches_closed {
-            body = body.child(self.value_list(Pane::Watch, cx));
+        if here(Inner::CallStack) {
+            body = body.child(self.debug_header(Inner::CallStack, stack_closed, cx));
         }
-        body = body.child(section(1, "CALL STACK", stack_closed, side, cx));
         let mut body = col()
             .id("debug-body")
             .flex_1()
@@ -836,34 +822,14 @@ impl Workbench {
             .overflow_y_scroll()
             .track_scroll(&self.debug.scroll)
             .child(body);
-        if !stack_closed {
-            let mut stack = col()
-                .id("call-stack")
-                .rows("Call Stack", self.debug.frames.len())
-                .w_full()
-                .flex_shrink_0()
-                .key_context("CallStack")
-                .on_key_down(cx.listener(|app, event, w, cx| app.stack_key(event, w, cx)))
-                .when_some(self.debug.stack.focus.as_ref(), |s, focus| {
-                    s.track_focus(focus)
-                });
-            if self.debug.threads.len() > 1 {
-                for (index, thread) in self.debug.threads.iter().enumerate() {
-                    let selected = self.debug.thread_id == Some(thread.id);
-                    stack = stack.child(self.thread_row(index, thread, selected, cx));
-                    if selected {
-                        stack = self.frame_rows(stack, 33., cx);
-                    }
-                }
-            } else {
-                stack = self.frame_rows(stack, 18., cx);
-            }
-            body = body.child(stack);
+        if here(Inner::CallStack) && !stack_closed {
+            body = body.child(self.stack_list(cx));
         }
         body = body.children(self.script_section(cx));
-        body = body.child(self.points_header(points_closed, cx));
-        if !points_closed {
-            body = body.child(self.point_list(cx));
+        if here(Inner::Breakpoints) {
+            body = body
+                .child(self.debug_header(Inner::Breakpoints, points_closed, cx))
+                .when(!points_closed, |s| s.child(self.point_list(cx)));
         }
         body = body.children(self.notebook_variables(cx));
         list.child(body).child(
@@ -885,6 +851,64 @@ impl Workbench {
                     ))
                 }),
         )
+    }
+
+    pub(super) fn stack_list(&self, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut stack = col()
+            .id("call-stack")
+            .rows("Call Stack", self.debug.frames.len())
+            .w_full()
+            .flex_shrink_0()
+            .key_context("CallStack")
+            .on_key_down(cx.listener(|app, event, w, cx| app.stack_key(event, w, cx)))
+            .when_some(self.debug.stack.focus.as_ref(), |s, focus| {
+                s.track_focus(focus)
+            });
+        if self.debug.threads.len() < 2 {
+            return self.frame_rows(stack, 18., cx);
+        }
+        for (index, thread) in self.debug.threads.iter().enumerate() {
+            let selected = self.debug.thread_id == Some(thread.id);
+            stack = stack.child(self.thread_row(index, thread, selected, cx));
+            if selected {
+                stack = self.frame_rows(stack, 33., cx);
+            }
+        }
+        stack
+    }
+
+    fn debug_header(&self, inner: Inner, closed: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+        let list = inner.list().unwrap_or_default();
+        let title = inner.title().to_uppercase();
+        let header = section(list, title, closed, self.debug_side(), cx)
+            .child(spacer())
+            .pr(px(5.))
+            .children(self.debug_tools(inner, cx));
+        let header = self.carried_view(header, inner.view(), cx);
+        self.inner_menu(header, inner.view(), cx)
+    }
+
+    pub(super) fn debug_tools(&self, inner: Inner, cx: &mut Context<Self>) -> Vec<Stateful<Div>> {
+        let buttons: &[(&'static str, &[u8], &'static str)] = match inner {
+            Inner::Variables => &[("variables.collapse", icons::COLLAPSE, "Collapse All")],
+            Inner::Watch => &[
+                ("debug.watchAdd", icons::ADD, "Add Expression"),
+                (
+                    "debug.watchRefresh",
+                    icons::REFRESH,
+                    "Refresh Watch Expressions",
+                ),
+                ("debug.watchClear", icons::TRASH, "Remove All Expressions"),
+                ("watch.collapse", icons::COLLAPSE, "Collapse All"),
+            ],
+            Inner::Breakpoints => return self.point_tools(cx),
+            _ => &[],
+        };
+        let mut tools = vec![];
+        for (id, glyph, title) in buttons {
+            tools.push(self.header_button(id, title, glyph, cx));
+        }
+        tools
     }
 
     fn exception_row(

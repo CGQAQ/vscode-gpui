@@ -161,7 +161,7 @@ impl Workbench {
                     .any(|item| item.name == target.name && item.evaluated),
             }
         {
-            self.debug.collapsed[2] = false;
+            self.unfold(Inner::Breakpoints);
             self.send(
                 json!({"type":"debug","action":"dataInfo","context":target.context,
                 "parent":target.parent, "name":target.name, "accessType":target.access}),

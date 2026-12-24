@@ -1,3 +1,5 @@
+import { viewCommands } from './view-commands.mjs';
+
 // Code OSS workbench commands whose implementation is native. An extension
 // runs one through the same action as a shortcut, so prompts still appear.
 // Commands that the host itself answers must stay out of this list.
@@ -533,3 +535,4 @@ export const nativeCommands = new Set([
   'editor.action.webvieweditor.showFind', 'editor.action.webvieweditor.hideFind',
   'editor.action.webvieweditor.findNext', 'editor.action.webvieweditor.findPrevious',
 ]);
+for (const id of viewCommands) nativeCommands.add(id);

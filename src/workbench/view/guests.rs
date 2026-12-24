@@ -47,13 +47,14 @@ impl Workbench {
 
     fn explorer_open(&self) -> bool {
         let below = [Section::Outline, Section::Timeline];
-        self.files_open() || below.iter().any(|section| self.sections.open(*section))
+        self.files_open() || below.iter().any(|section| self.section_here(*section))
     }
 
     /// Which views of a built-in container are shown. None without choices.
     pub(super) fn guests_menu(&self, kind: Builtin) -> Option<NativeMenu> {
         let stack = self.view_locations.guests(kind);
-        (!stack.views.is_empty()).then(|| self.stack_menu(&stack, None))
+        let some = !stack.views.is_empty() || !self.inner_choices(kind).is_empty();
+        some.then(|| self.stack_menu(&stack, None))
     }
 
     pub(super) fn guests_button(

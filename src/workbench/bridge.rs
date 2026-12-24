@@ -915,7 +915,9 @@ impl Workbench {
                 self.bracket_pairs = brackets;
                 self.language_rules.set(rules);
                 self.brackets.forget_rules();
-                if self.side_visible(Sidebar::Git) {
+                if self.side_visible(Sidebar::Git)
+                    || self.inner_open(view_locations::Inner::Repositories)
+                {
                     self.send(json!({"type":"scm", "op":"open"}));
                 }
                 if self.side_visible(Sidebar::Testing) {

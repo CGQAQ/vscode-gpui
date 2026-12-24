@@ -60,6 +60,8 @@ Files that other programs add, rename or remove show up within about a second. F
 
 Explorer can show three more views around the files. Click the header of a view to open or close it, and drag the line above a header to change its size. [Views of extensions](window.md#use-the-views-of-extensions) follow below them. Choose which views to show in the **…** menu of the Explorer header. A workspace remembers sizes and closed views, and your profile remembers which views you hid.
 
+You can drag the header of each of these views to [another place](window.md#move-views-to-another-place), for example Outline to the secondary side bar.
+
 The buttons in a header appear while you point at the view or use it with the keyboard. Set `workbench.view.alwaysShowHeaderActions` to `true` to keep them.
 
 ### Open Editors

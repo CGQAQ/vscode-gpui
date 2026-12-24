@@ -6,6 +6,7 @@ import { tabResource } from './tabs.mjs';
 import { codicon, containerPrefix } from './extensions.mjs';
 import { nativeCommands } from './native-commands.mjs';
 import { cellArguments, cellDependencies, cellTables, interactiveMenus, notebookMenus } from './notebook-menus.mjs';
+import { resetsContainer } from './view-commands.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 import { shortcutKeys } from './shortcut-keys.mjs';
 import { isUntitled } from './texts.mjs';
@@ -353,7 +354,7 @@ export function createMenus({ contributedCommands, init, configuration, send, ac
     },
     /** The first view of the container that a command opens. */
     findContainer(id) {
-      if (!id.startsWith(containerPrefix) || nativeCommands.has(id)) return;
+      if (!id.startsWith(containerPrefix) || nativeCommands.has(id) || resetsContainer(id)) return;
       const view = [...visibleViews].find(view => containerPrefix + view.container === id);
       if (!view) throw new Error('View container is unavailable: ' + id);
       return view;

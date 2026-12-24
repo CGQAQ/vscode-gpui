@@ -1,6 +1,8 @@
 use super::*;
 use moving::Subject;
 
+const MOVE_VIEWS: &str = "vscode.moveViews";
+
 /// What the menus of views and containers do.
 #[derive(Clone, Debug, PartialEq, gpui::Action)]
 #[action(no_json)]
@@ -32,6 +34,9 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match action {
+            PaneAction::Toggle(view) if let Some(inner) = self.view_locations.at_home(view) => {
+                self.toggle_at_home(inner, w, cx);
+            }
             PaneAction::Toggle(view) if self.view_locations.hidden(view) => {
                 self.present_view(view, false, w, cx);
             }
@@ -63,7 +68,7 @@ impl Workbench {
         }
     }
 
-    /// Every view of an extension has these commands.
+    /// Every view has these commands.
     pub(in crate::workbench) fn view_command(
         &mut self,
         view: &str,
@@ -71,13 +76,69 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let hidden = self.view_locations.hidden(view);
+        let hidden = self.view_hidden(view);
         let name = view.to_owned();
         match op {
             "toggleVisibility" => self.pane_action(&PaneAction::Toggle(name), w, cx),
             "removeView" if !hidden => self.pane_action(&PaneAction::Toggle(name), w, cx),
             "resetViewLocation" => self.pane_action(&PaneAction::Reset(name), w, cx),
             _ => {}
+        }
+    }
+
+    /// The commands that each view and each container of Code has. Those of
+    /// extensions reach their views by another way.
+    pub(in crate::workbench) fn place_command(
+        &mut self,
+        id: &str,
+        arg: &Value,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if id == MOVE_VIEWS {
+            self.move_named(arg, w, cx);
+            return true;
+        }
+        let Some((name, op)) = id.rsplit_once('.') else {
+            return false;
+        };
+        let layout = &self.view_locations;
+        if op == "resetViewContainerLocation" && layout.known(name) {
+            self.move_container(name, layout.usual_side(name), w, cx);
+            self.show_stack(name, w, cx);
+            return true;
+        }
+        if Inner::of_view(name).is_none() && Bottom::of_view(name).is_none() {
+            return false;
+        }
+        match op {
+            "open" | "focus" => self.present_view(name, false, w, cx),
+            "toggleVisibility" | "removeView" | "resetViewLocation" => {
+                self.view_command(name, op, w, cx);
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// An extension moves views to a container. As in VS Code, it hears
+    /// nothing about those that are not here.
+    fn move_named(&mut self, arg: &Value, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(to) = arg["destinationId"].as_str() else {
+            return;
+        };
+        let layout = &self.view_locations;
+        if !layout.takes_views(to) {
+            return;
+        }
+        let views = arg["viewIds"].as_array().into_iter().flatten();
+        let views = views.filter_map(Value::as_str);
+        let views: Vec<_> = (views.filter(|view| layout.record(view).is_some()))
+            .map(str::to_owned)
+            .collect();
+        match views.is_empty() {
+            true => self.show_stack(to, w, cx),
+            false => self.move_views(&views, &To::Container(to.to_owned()), &Spot::End, w, cx),
         }
     }
 }

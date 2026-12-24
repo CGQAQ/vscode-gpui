@@ -224,6 +224,17 @@ impl Workbench {
                         group: side.label().into(),
                     });
                 }
+                let kind = Builtin::named(&id);
+                for inner in kind
+                    .iter()
+                    .flat_map(|kind| self.view_locations.inside(*kind))
+                {
+                    items.push(Entry {
+                        value: Subject::View(inner.view().into()),
+                        title: inner.title().into(),
+                        group: self.part_name(side, &name),
+                    });
+                }
                 for view in self.view_locations.stack(&id).views {
                     if self.view_locations.record(&view).is_some() {
                         items.push(Entry {
@@ -332,8 +343,9 @@ impl Workbench {
             let mut spot = spot.clone();
             for (id, home) in &homes {
                 places.move_view(id, &place, home);
+                // Home, it returns to where it usually is.
                 if let To::Container(_) = to
-                    && spot != Spot::End
+                    && (spot != Spot::End || place != *home)
                 {
                     places.sort(id, &place, &spot, &usual);
                     spot = Spot::After(id.to_string());
@@ -482,6 +494,9 @@ impl Workbench {
 
     /// What someone works with, or the last one that is still on the screen.
     fn focused_subject(&self, w: &Window, cx: &App) -> Option<Subject> {
+        if let Some(inner) = self.focused_inner(w, cx) {
+            return Some(Subject::View(inner.view().into()));
+        }
         let shown = self.shown_subjects();
         let with = |side| self.side_focus(side).contains_focused(w, cx);
         let here = shown.iter().rfind(|(side, _)| with(*side));

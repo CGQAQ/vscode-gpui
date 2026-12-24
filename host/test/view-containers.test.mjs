@@ -57,8 +57,21 @@ test('commands open containers and change views', async t => {
     h.command('box.page.' + op);
     assert.deepEqual(await h.next('viewCommand'), { type: 'viewCommand', viewId: 'box.page', op });
   }
+  // Only the window knows where a container is.
+  h.command(place('tool-box.resetViewContainerLocation'));
+  const reset = await h.next('nativeCommand');
+  assert.equal(reset.id, place('tool-box.resetViewContainerLocation'));
+  h.result(reset);
   h.command(place('tool-none'));
   assert.match((await h.next('error')).text, /container is unavailable/);
+  await h.stop(/Error: View container is unavailable/);
+});
+
+test('a container that nobody has cannot return to its place', async t => {
+  const h = await launch(t, project(t), fixture);
+  h.command(place('nobody.resetViewContainerLocation'));
+  h.result(await h.next('nativeCommand'), undefined, false);
+  assert.match((await h.next('error')).text, /container is unavailable: .*nobody$/);
   await h.stop(/Error: View container is unavailable/);
 });
 

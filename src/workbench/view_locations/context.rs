@@ -3,14 +3,13 @@ use super::*;
 
 impl Workbench {
     pub(in crate::workbench) fn view_context(&self) -> Vec<(String, String)> {
-        let open = Side::ALL.map(|side| self.open_views(side)).concat();
         let views = self.view_locations.available.iter();
         let mut keys: Vec<_> = views
             .map(|record| {
                 let id = &record.key.id;
                 let shown = match Bottom::of_view(id) {
                     Some(tab) => self.tab_open(tab),
-                    None => open.contains(id),
+                    None => self.on_screen(id),
                 };
                 (format!("view.{}.visible", record.key.id), shown.to_string())
             })

@@ -51,6 +51,7 @@ use std::{
     ops::Range,
     rc::Rc,
 };
+use view_locations::Inner;
 pub(super) use watch::DebugInput;
 
 // GPUI's editor draws gutter icons by asset path.
@@ -141,6 +142,8 @@ pub(super) struct Debugger {
     pub frames: Vec<Frame>,
     pub more_frames: bool,
     pub scroll: gpui::ScrollHandle,
+    /// Those of lists that someone moved to another place.
+    pub scrolls: [gpui::ScrollHandle; 4],
     pub supports_restart: bool,
     pub supports_targets: bool,
     pub ends_threads: bool,
@@ -744,7 +747,7 @@ impl Workbench {
                 }
                 self.debug.stack.chosen = Some(stack::StackRow::Frame(selected));
                 if reveal {
-                    self.debug.collapsed[1] = false;
+                    self.unfold(Inner::CallStack);
                     self.debug.stack.reveal.set(true);
                 }
                 self.repl.configure(None, None);

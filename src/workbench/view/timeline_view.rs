@@ -52,97 +52,21 @@ impl Workbench {
     pub(super) fn timeline_view(&self, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
         let state = &self.timeline;
         let section = Section::Timeline;
-        if !self.sections.shown(section) {
+        if !self.inner_shown(section.into()) {
             return None;
         }
-        let open = self.sections.open(section);
-        let colors = theme::palette(cx);
-        let pinned = state.pinned();
-        let (pin, glyph, tip) = if pinned {
-            ("pinned", icons::pinned(false), "Unpin Current Timeline")
-        } else {
-            ("pin", icons::pin(), "Pin Current Timeline")
-        };
-        let count = state.rows.len();
-        let height = self.section_height(section, count);
+        let height = self.section_height(section, state.rows.len());
+        let tools = self.section_tools(section);
         let header = self
             .section_header(section, state.label(), &state.focus, Some(height), cx)
-            .when_some(
-                state
-                    .actions(None, self.side_width(Sidebar::Explorer))
-                    .filter(|_| self.section_tools(section)),
-                |header, actions| header.child(self.timeline_buttons(&actions, None, cx)),
-            )
-            .when(self.section_tools(section), |s| {
-                s.child(self.head_tool(
-                    "timeline.toggleFollowActiveEditor",
-                    self.product_icons.get(pin, glyph),
-                    tip,
-                    cx,
-                ))
-                .child(self.head_tool(
-                    "timeline.refresh",
-                    self.product_icons.get("refresh", icons::REFRESH),
-                    "Refresh Timeline",
-                    cx,
-                ))
-                .children(self.timeline_overflow(cx))
-            });
-        let fill = self.section_fills(section);
-        let mut section = self.section_box(section, cx).child(header);
-        if open {
-            if count > 0 {
-                section = section.child(
-                    uniform_list(
-                        ("history", state.version),
-                        count,
-                        cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
-                            let now = SystemTime::now()
-                                .duration_since(UNIX_EPOCH)
-                                .unwrap_or_default()
-                                .as_millis() as i64;
-                            range.filter_map(|i| app.timeline_row(i, now, cx)).collect()
-                        }),
-                    )
-                    .map(|s| if fill { s.flex_1() } else { s.h(px(height)) })
-                    .min_h_0()
-                    .track_scroll(&state.scroll),
-                );
-            }
-            if state.loading() || state.more() || count == 0 {
-                let status = row()
-                    .id("timeline-more")
-                    .flex_shrink_0()
-                    .px(px(22.))
-                    .h(px(23.))
-                    .text_size(px(12.))
-                    .text_color(rgb(colors.dim));
-                section = section.child(if state.more() {
-                    status
-                        .named(Role::Link, "Load More")
-                        .child("Load More")
-                        .text_color(rgb(colors.link))
-                        .cursor_pointer()
-                        .hover(|s| s.hovered(colors))
-                        .on_click(cx.listener(|app, _, _, cx| app.refresh_timeline(true, cx)))
-                } else if state.loading() {
-                    status.child("Loading…")
-                } else if state.label().is_none() {
-                    status.child("The active editor cannot provide timeline information.")
-                } else {
-                    let local = self.history_available(local_history::CREATE);
-                    let text = div().flex_1().min_w_0().whitespace_normal();
-                    status
-                        .h_auto()
-                        .py(px(3.))
-                        .child(text.child(if local && !state.workspace() {
-                            "Local History will track recent changes as you save them unless the file has been excluded or is too large."
-                        } else {
-                            "No timeline information was provided."
-                        }))
-                });
-            }
-        }
+            .when(tools, |s| s.children(self.timeline_tools(cx)));
+        let [list, status] = match self.sections.open(section) {
+            true => self.timeline_rows((!self.section_fills(section)).then_some(height), cx),
+            false => [None, None],
+        };
+        let section = (self.section_box(section, cx).child(header))
+            .children(list)
+            .children(status);
         #[cfg(feature = "smoke")]
         let section = section.on_children_prepainted(cx.processor(|app, bounds, _, _| {
             app.timeline.bounds = bounds;
@@ -158,6 +82,96 @@ impl Workbench {
                 .track_focus(&state.focus)
                 .on_key_down(cx.listener(Self::timeline_key)),
         )
+    }
+
+    pub(super) fn timeline_tools(&self, cx: &mut Context<Self>) -> Vec<gpui::AnyElement> {
+        let (pin, glyph, tip) = if self.timeline.pinned() {
+            ("pinned", icons::pinned(false), "Unpin Current Timeline")
+        } else {
+            ("pin", icons::pin(), "Pin Current Timeline")
+        };
+        let (follow, refresh) = ("timeline.toggleFollowActiveEditor", "timeline.refresh");
+        let icons = &self.product_icons;
+        let redo = icons.get("refresh", icons::REFRESH);
+        let actions = self.timeline.actions(None, self.timeline_width());
+        let own = actions.map(|own| self.timeline_buttons(&own, None, cx).into_any_element());
+        own.into_iter()
+            .chain([
+                (self.head_tool(follow, icons.get(pin, glyph), tip, cx)).into_any_element(),
+                (self.head_tool(refresh, redo, "Refresh Timeline", cx)).into_any_element(),
+            ])
+            .chain(self.timeline_overflow(cx).map(|s| s.into_any_element()))
+            .collect()
+    }
+
+    /// The rows, and a line below them. Without a height they fill the room.
+    pub(super) fn timeline_rows(
+        &self,
+        height: Option<f32>,
+        cx: &mut Context<Self>,
+    ) -> [Option<gpui::AnyElement>; 2] {
+        let state = &self.timeline;
+        let colors = theme::palette(cx);
+        let count = state.rows.len();
+        let list = (count > 0).then(|| {
+            uniform_list(
+                ("history", state.version),
+                count,
+                cx.processor(|app, range: std::ops::Range<usize>, _, cx| {
+                    let now = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as i64;
+                    range.filter_map(|i| app.timeline_row(i, now, cx)).collect()
+                }),
+            )
+            .map(|s| match height {
+                Some(height) => s.h(px(height)),
+                None => s.flex_1(),
+            })
+            .min_h_0()
+            .track_scroll(&state.scroll)
+            .into_any_element()
+        });
+        if !state.loading() && !state.more() && count > 0 {
+            return [list, None];
+        }
+        let status = row()
+            .id("timeline-more")
+            .flex_shrink_0()
+            .px(px(22.))
+            .h(px(23.))
+            .text_size(px(12.))
+            .text_color(rgb(colors.dim));
+        let status = if state.more() {
+            status
+                .named(Role::Link, "Load More")
+                .child("Load More")
+                .text_color(rgb(colors.link))
+                .cursor_pointer()
+                .hover(|s| s.hovered(colors))
+                .on_click(cx.listener(|app, _, _, cx| app.refresh_timeline(true, cx)))
+        } else if state.loading() {
+            status.child("Loading…")
+        } else if state.label().is_none() {
+            status.child("The active editor cannot provide timeline information.")
+        } else {
+            let local = self.history_available(local_history::CREATE);
+            let text = div().flex_1().min_w_0().whitespace_normal();
+            status
+                .h_auto()
+                .py(px(3.))
+                .child(text.child(if local && !state.workspace() {
+                    "Local History will track recent changes as you save them unless the file has been excluded or is too large."
+                } else {
+                    "No timeline information was provided."
+                }))
+        };
+        [list, Some(status.into_any_element())]
+    }
+
+    pub(super) fn timeline_width(&self) -> f32 {
+        self.inner_width(Inner::Timeline)
     }
 
     fn timeline_row(
@@ -253,19 +267,16 @@ impl Workbench {
                 .when(!clickable, |s| s.cursor_default())
                 .child(icon(glyph, 15., colors.dim))
                 .child(div().min_w_0().flex_1().truncate().child(title.clone()))
-                .when(
-                    !detail.is_empty() && self.side_width(Sidebar::Explorer) >= 285.,
-                    |r| {
-                        r.child(
-                            div()
-                                .max_w(relative(0.28))
-                                .truncate()
-                                .text_size(px(11.))
-                                .text_color(rgb(colors.dim))
-                                .child(detail.clone()),
-                        )
-                    },
-                )
+                .when(!detail.is_empty() && self.timeline_width() >= 285., |r| {
+                    r.child(
+                        div()
+                            .max_w(relative(0.28))
+                            .truncate()
+                            .text_size(px(11.))
+                            .text_color(rgb(colors.dim))
+                            .child(detail.clone()),
+                    )
+                })
                 .child(
                     div()
                         .flex_shrink_0()

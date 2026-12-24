@@ -124,7 +124,6 @@ impl Debugger {
         if is_new {
             self.watches.push(Variable::pending(expression.to_owned()));
         }
-        self.collapsed[3] = false;
         self.watch.list.chosen = Some(vec![expression.to_owned()]);
         self.watch.list.reveal.set(true);
         is_new
@@ -155,8 +154,11 @@ impl Debugger {
 impl Workbench {
     pub(in crate::workbench) fn add_watch(&mut self, expression: &str, cx: &mut Context<Self>) {
         let expression = expression.trim();
-        if !expression.is_empty() && self.debug.watch(expression) {
-            self.request_watch(expression);
+        if !expression.is_empty() {
+            self.unfold(Inner::Watch);
+            if self.debug.watch(expression) {
+                self.request_watch(expression);
+            }
         }
         cx.notify();
     }

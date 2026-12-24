@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.514.0
+
+[Move single views](docs/window.md#move-views-to-another-place) out of Explorer, Source Control and Run and Debug: Open Editors, Outline, Timeline, Repositories, Graph, Variables, Watch, Call Stack and Breakpoints. Drag the header of a view to a side bar, to the panel or to another view, or choose **Move View…** in its menu.
+
+A moved view keeps its buttons, menus, keys and commands. **Reset Location** and **View: Reset View Locations** bring it back.
+
+You can hide each of these views in the menu of its header or in the **…** menu of its container.
+
+Extensions can use `vscode.moveViews`, and for each built-in view and container the commands `.focus`, `.open`, `.toggleVisibility`, `.removeView`, `.resetViewLocation` and `.resetViewContainerLocation`.
+
+A view that you put into another container goes to the end of it. Before, it could land between the others.
+
 ## 0.513.0
 
 **Run and Debug** has a view with the variables of a notebook, below the breakpoints, if `notebook.variablesView` is on and the kernel tells them. A REPL shows its variables there without the setting.

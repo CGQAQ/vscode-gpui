@@ -11,6 +11,8 @@ mod commands;
 pub(super) use commands::PaneAction;
 mod context;
 mod guests;
+mod inner;
+pub(super) use inner::Inner;
 mod moving;
 pub(super) use moving::{
     FOCUSED, MOVE, MOVE_DOWN, MOVE_LEFT, MOVE_RIGHT, MOVE_UP, Menu, PANEL_TO_SECONDARY, RESET,
@@ -152,6 +154,7 @@ impl Locations {
             ..Default::default()
         };
         layout.add_tabs();
+        layout.add_inner();
         layout
     }
     fn record(&self, id: &str) -> Option<&Record> {

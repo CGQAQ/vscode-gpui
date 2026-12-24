@@ -6,6 +6,7 @@ use gpui::{
     Pixels, PlatformInput, Point, ScrollHandle, point, px, size,
 };
 use std::{cell::Cell, rc::Rc};
+use view_locations::Inner;
 
 pub(crate) const SHOW: &str = "editor.action.showContextMenu";
 /// The key beside the right Ctrl key.
@@ -286,7 +287,7 @@ impl Workbench {
         if let Some(row) = self.terminals.focused_row(w) {
             return Some(row);
         }
-        let is_open = !graph.memory.closed && graph.focus.is_focused(w);
+        let is_open = graph.focus.is_focused(w) && self.inner_open(Inner::Graph);
         is_open.then(|| (graph.scroll.clone(), graph.rows.len(), graph.position()))
     }
 
@@ -298,11 +299,12 @@ impl Workbench {
             let at = rows.current().and_then(|id| rows.index(id));
             return Some((Rows::Lines(rows.list.clone()), at));
         }
-        let scroll = &debug.scroll;
-        noted(&debug.list, scroll, w)
-            .or_else(|| noted(&debug.stack, scroll, w))
-            .or_else(|| noted(&debug.tree(Pane::Variables).list, scroll, w))
-            .or_else(|| noted(&debug.tree(Pane::Watch).list, scroll, w))
+        let scroll = |inner| self.debug_scroll(inner);
+        let values = |pane| &debug.tree(pane).list;
+        noted(&debug.list, scroll(Inner::Breakpoints), w)
+            .or_else(|| noted(&debug.stack, scroll(Inner::CallStack), w))
+            .or_else(|| noted(values(Pane::Variables), scroll(Inner::Variables), w))
+            .or_else(|| noted(values(Pane::Watch), scroll(Inner::Watch), w))
     }
 }
 
