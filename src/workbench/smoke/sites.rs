@@ -1,6 +1,7 @@
 //! Links to websites: the question, the list of trusted sites and its file,
-//! links of a trusted folder, another browser, and an address to type.
-use super::*;
+//! links of a trusted folder, another browser, and an address to type. Also what
+//! else `env` tells an extension: links of other programs and the usual shell.
+use super::{terminals::profiles, *};
 use gpui::{AnyWindowHandle, AsyncApp};
 
 const OPENER: &str = "const { commands, env, Uri, window } = require('vscode');
@@ -12,7 +13,9 @@ exports.activate = context => {
   context.subscriptions.push(status, commands.registerCommand('links.open', async () => {
     const opened = await env.openExternal(Uri.parse('https://docs.example.org/guide'));
     status.text = ++runs + ' ' + opened;
-  }));
+  }), commands.registerCommand('links.join', async () => {
+    status.text = 'joined ' + await env.openExternal(Uri.parse('meeting-app://join/room?id=1&name=a%20b'));
+  }), env.onDidChangeShell(path => { status.text = 'shell ' + (path === env.shell) + ' ' + path; }));
 };
 ";
 
@@ -36,6 +39,20 @@ pub(super) fn launch(root: &Path) -> Launch {
         files: vec![],
         extensions: vec![dir],
     }
+}
+
+fn other_shell() -> String {
+    if cfg!(windows) {
+        let root = std::env::var("SystemRoot").unwrap();
+        return format!(r"{root}\System32\WindowsPowerShell\v1.0\powershell.exe");
+    }
+    let usual = std::env::var("SHELL").unwrap_or_default();
+    let other = if usual == "/bin/bash" {
+        "/bin/sh"
+    } else {
+        "/bin/bash"
+    };
+    other.to_owned()
 }
 
 pub(super) async fn exercise(
@@ -99,6 +116,22 @@ pub(super) async fn exercise(
     let opened = "Open link: https://docs.example.org/guide";
     assert_eq!(told(cx).as_deref(), Some(opened));
     assert!(!rules.exists());
+
+    // A link of another program is no page, so nothing asks.
+    execute(cx, "links.join");
+    wait_for!(|app: &Workbench, _: &App| says(app, "joined true"));
+    let joined = "Open link: meeting-app://join/room?id=1&name=a%20b";
+    assert_eq!(told(cx).as_deref(), Some(joined));
+
+    // The extension hears which shell new terminals have.
+    let shell = other_shell();
+    view.update(cx, |app, cx| {
+        let list = json!({ "Second": { "path": shell } });
+        app.set_preference(false, &profiles::key("profiles"), list, cx);
+        app.set_preference(false, &profiles::key("defaultProfile"), json!("Second"), cx);
+    });
+    let told_shell = format!("shell true {shell}");
+    wait_for!(|app: &Workbench, _: &App| says(app, &told_shell));
 
     // Trusting the site opens the page, and the next one without a question.
     expect(cx, "Configure Trusted Domains");
@@ -235,6 +268,6 @@ pub(super) async fn exercise(
     draw(cx, "sites-log");
     assert!(cx.update(|cx| answers::done(cx)));
     println!(
-        "Verified the question before a website opens, trusted sites in a list and in their file, links of a trusted folder, another browser, a typed address and the log of the window."
+        "Verified the question before a website opens, trusted sites in a list and in their file, links of a trusted folder, another browser, a typed address, links of other programs, the usual shell and the log of the window."
     );
 }

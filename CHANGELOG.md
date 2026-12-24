@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.598.0
+
+Extensions can open links with every scheme that the system knows, such as `mailto:`. Web pages still need your permission, unless you trust them.
+
+`env.asExternalUri` makes addresses that bring somebody back to Code GPUI, also for a file of your folder.
+
+Extensions hear when you choose another usual shell.
+
 ## 0.597.0
 
 Pages of extensions can show files that only the extension has, for example on a server. Before, they stayed empty.

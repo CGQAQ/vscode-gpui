@@ -553,7 +553,7 @@ export const probes = [
   ['editor', 'DISPLAY_LANGUAGE', 'smoke/display_language.rs',
     'Verified the list of display languages, its question, French menus, commands, questions and extensions from a language pack, and English again.'],
   ['editor', 'SITES', 'smoke/sites.rs',
-    'Verified the question before a website opens, trusted sites in a list and in their file, links of a trusted folder, another browser, a typed address and the log of the window.'],
+    'Verified the question before a website opens, trusted sites in a list and in their file, links of a trusted folder, another browser, a typed address, links of other programs, the usual shell and the log of the window.'],
   ['editor', 'MENU_KEY', 'smoke/menu_key.rs',
     'Verified the context menu by keyboard at the cursor, on files, open editors, changes, repositories, results, problems and trees of extensions.'],
   ['editor', 'KEY_MENUS', 'smoke/key_menus.rs',

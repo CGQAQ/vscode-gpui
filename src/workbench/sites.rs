@@ -29,6 +29,8 @@ pub(crate) enum From {
     /// trusts its links.
     Workspace,
     Elsewhere,
+    /// An extension opens it on its own. The link can be for any program.
+    Extension,
     /// Typed by the user, who knows where it goes.
     User,
 }
@@ -85,7 +87,8 @@ pub(crate) fn follow(link: &str, from: From, w: &mut Window, cx: &mut App) {
 }
 
 impl Workbench {
-    /// Opens a page or an address for mail. Tells whether it did.
+    /// Opens a page, an address for mail or what an extension wants. Tells
+    /// whether it did.
     pub(super) fn visit(
         &mut self,
         link: &str,
@@ -94,17 +97,18 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) -> Task<bool> {
         let Some(url) = rules::page(link) else {
-            let mail = Url::parse(link).ok().filter(|url| url.scheme() == "mailto");
-            if let Some(url) = &mail {
+            let other = Url::parse(link).ok();
+            let other = other.filter(|url| from == From::Extension || url.scheme() == "mailto");
+            if let Some(url) = &other {
                 self.leave_for(url, cx);
             }
-            return Task::ready(mail.is_some());
+            return Task::ready(other.is_some());
         };
         // Another site can hide behind a name in front of an `@`.
         let plain = url.username().is_empty() && url.password().is_none();
         let known = match from {
             From::Workspace => plain && self.trust.trusted && !self.asks_always(),
-            From::Elsewhere => false,
+            From::Elsewhere | From::Extension => false,
             From::User => true,
         };
         if known || rules::trusted(&url, &list::read()) {

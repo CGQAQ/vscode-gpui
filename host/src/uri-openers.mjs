@@ -20,11 +20,7 @@ function webLink(resource, original) {
 
 // Local hosts can expose web URLs directly. A wildcard listener is a
 // bind address, so return a loopback address usable by a browser instead.
-// No remote tunnel or OS callback handler exists for files/custom schemes.
-export function asExternalUri(resource) {
-  const link = webLink(resource);
-  if (!link) throw new Error('Cannot resolve this URI for an external application');
-  const { uri, hostname } = link;
+function reachable({ uri, hostname }) {
   if (hostname !== '0.0.0.0' && hostname !== '[::]') return uri;
   const loopback = hostname === '[::]' ? '[::1]' : '127.0.0.1';
   const port = uri.authority.match(/:\d+$/)?.[0] ?? '';
@@ -83,11 +79,30 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
     }
   }
 
+  // Other programs can't read the files of this window, not even those of its
+  // extensions. They get a link that leads back here, as VS Code makes it.
+  async function asExternalUri(resource) {
+    const link = webLink(resource);
+    if (link) return reachable(link);
+    const uri = URI.revive(resource);
+    // This is a wrong address, or one with a password.
+    if (/^https?$/.test(uri.scheme)) throw new Error('Could not resolve external URI');
+    if (uri.scheme !== 'file') await activate('onFileSystem:' + uri.scheme);
+    if (uri.scheme === 'file' || docs.virtual.supports(uri.scheme)) {
+      return URI.from({ scheme: 'code-gpui', path: 'workspace', query: uri.toString() });
+    }
+    throw new Error('Could not resolve external URI: ' + uri.toString());
+  }
+
   async function open(resource, original, options = {}, parentToken) {
-    // Extensions handle these links, and the user confirms them.
-    if (resource?.scheme === 'code-gpui' && !parentToken?.isCancellationRequested) return ui.openExternal(resource);
+    if (!resource || parentToken?.isCancellationRequested) return false;
+    // These don't lead to a page, so no opener of pages gets them.
+    if (!/^https?$/i.test(resource.scheme)) {
+      const same = original && URI.parse(original).toString() === URI.revive(resource).toString();
+      return ui.openExternal(resource, same ? original : undefined, options.clicked);
+    }
     const link = webLink(resource, original);
-    if (!link || parentToken?.isCancellationRequested) return false;
+    if (!link) return false;
     const { uri, url } = link;
     const fallback = () => ui.openExternal(uri, url, options.clicked);
     const preferred = options.allowContributedOpeners;
@@ -112,7 +127,7 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
         .sort((a, b) => b.priority - a.priority);
       if (!ranked.length || (!wanted && ranked[0].priority === Priority.Option)) return fallback();
       const defaults = ranked.filter(m => m.priority === Priority.Default);
-      const openTab = () => browsers.open({ url: asExternalUri(uri).toString(true), openToSide: options.openToSide });
+      const openTab = () => browsers.open({ url: reachable(link).toString(true), openToSide: options.openToSide });
       const choices = ranked[0].priority === Priority.Preferred || defaults.length < 2 ? ranked.slice(0, 1) : ranked;
       // Nothing opens in a tab without a question of its own.
       if (choices.length === 1 && choices[0].opener.id === tabs) return await openTab();
@@ -144,7 +159,7 @@ export function createUriOpeners({ ext, activate, request, configuration, ui, do
   }
 
   return {
-    open, shutdown: cancel,
+    open, asExternalUri, shutdown: cancel,
     service: {
       $registerUriOpener(id, schemes, extensionId, label) {
         if (openers.has(id)) throw new Error('External URI opener already registered: ' + id);

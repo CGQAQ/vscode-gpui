@@ -842,7 +842,7 @@ impl Workbench {
                 let sender = host.sender.clone();
                 let from = match clicked {
                     true => sites::From::Workspace,
-                    false => sites::From::Elsewhere,
+                    false => sites::From::Extension,
                 };
                 let opening = self.visit(&url, from, window, cx);
                 cx.spawn_in(window, async move |_, _| {
@@ -1032,6 +1032,7 @@ impl Workbench {
                     self.test_action("open", None, cx);
                 }
                 self.greet_shells(cx);
+                self.tell_usual_shell(true, cx);
                 self.log(format!(
                     "Extension host started with {} extension(s).",
                     extensions.len()

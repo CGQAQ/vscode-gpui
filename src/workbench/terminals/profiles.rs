@@ -296,6 +296,44 @@ impl Workbench {
         Ok((selected, face, command))
     }
 
+    /// Extensions can ask for the program of new terminals. Without a profile
+    /// it is that of the system, which the host knows by itself.
+    pub(in crate::workbench) fn tell_usual_shell(&mut self, greet: bool, cx: &mut Context<Self>) {
+        let own = self.trust.trusted || self.own_shells_anyway();
+        let groups = ["defaultProfile", "profiles", "env"].map(key);
+        let keys =
+            (groups.iter().map(String::as_str)).chain(["terminal.integrated.useWslProfiles"]);
+        let user: Value = keys
+            .filter_map(|key| Some((key.to_owned(), self.settings.user.get(key)?.clone())))
+            .filter(|_| own)
+            .collect();
+        let named = user[key("defaultProfile")].is_string();
+        if std::mem::replace(&mut self.terminals.usual, user.clone()) == user && !(greet && named) {
+            return;
+        }
+        let project = self.workspace.project.clone();
+        let look = cx.background_spawn(async move {
+            let command = Catalog::of_system(&user, &project).and_then(|catalog| {
+                let choice = catalog.selected()?;
+                Ok((choice.name.clone(), catalog.command(&choice)?))
+            });
+            let mut event = json!({"type": "defaultShell"});
+            if let Ok((name, command)) = command
+                && !command.is_default_prog()
+            {
+                let mut words = (command.get_argv().iter()).map(|word| word.to_string_lossy());
+                event["name"] = json!(name);
+                event["path"] = json!(words.next());
+                event["args"] = words.map(|word| json!(word)).collect();
+            }
+            event
+        });
+        self.terminals.telling_usual = Some(cx.spawn(async move |app, cx| {
+            let event = look.await;
+            let _ = app.update(cx, |app, _| app.send(event));
+        }));
+    }
+
     /// A new shell by the name of its profile.
     pub(super) fn create_shell_named(
         &mut self,

@@ -302,12 +302,15 @@ impl Catalog {
             "Cannot load linked terminal settings."
         );
         let user = files.load().context("Check your user settings.json.")?;
-        let project = &app.workspace.project;
-        let mut catalog = Self::from_user(&user, project)?;
+        Self::of_system(&user, &app.workspace.project)
+    }
+
+    pub(super) fn of_system(user: &Value, project: &workspace::Project) -> Result<Self> {
+        let mut catalog = Self::from_user(user, project)?;
         if user["terminal.integrated.useWslProfiles"] != false
             && let Some(wsl) = resolve("${env:SystemRoot}\\System32\\wsl.exe", project)
         {
-            catalog.add_linux(&wsl, wsl::systems(), &user);
+            catalog.add_linux(&wsl, wsl::systems(), user);
         }
         Ok(catalog)
     }

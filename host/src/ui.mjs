@@ -1,5 +1,4 @@
 import { createAppLinks } from './app-links.mjs';
-import { asExternalUri } from './uri-openers.mjs';
 import { createQuickInput } from './quick-input.mjs';
 import { createOutput } from './output.mjs';
 import { createNativeUI } from './ui-native.mjs';
@@ -80,15 +79,18 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
       ext.ExtHostWindow.$onDidChangeWindowActive(active);
     }
   }
-  // A link that the user clicked in a file or a page may be of more kinds than
-  // one that an extension opens. Whoever trusts the folder trusts it, too.
+  // A link that the user clicked in a file or a page opens a site or a mail.
+  // Whoever trusts the folder trusts it, too. An extension can also start any
+  // other program that the system knows for a link.
   async function openExternal(resource, original, clicked) {
-    if (resource.scheme === 'code-gpui') return links.open(resource);
-    const schemes = clicked ? ['https', 'http', 'mailto'] : ['https', 'http'];
-    if (!schemes.includes(resource.scheme) || !(resource.authority || resource.scheme === 'mailto')) return false;
-    const url = original || URI.revive(resource).toString();
+    const scheme = resource.scheme.toLowerCase();
+    if (scheme === 'code-gpui') return links.open(resource);
+    const web = scheme === 'https' || scheme === 'http';
+    if (web ? !resource.authority : clicked && scheme !== 'mailto') return false;
+    const uri = URI.revive(resource);
+    const url = original || (web || clicked ? uri.toString() : encodeURI(uri.toString(true)));
     const target = URL.parse(url);
-    if (target?.protocol !== resource.scheme + ':' || target.username || target.password) return false;
+    if (target?.protocol !== scheme + ':' || web && (target.username || target.password)) return false;
     return (await request({ type: 'openExternal', url, clicked })).ok;
   }
   return {
@@ -102,7 +104,6 @@ export function createUI({ ext, request, send, flushOutput, log, logLevel, works
       ...panels.services, ...native.services,
       MainThreadWindow: {
         $getInitialState: () => ({ ...state }),
-        $asExternalUri: asExternalUri,
         $openUri: (resource, original) => openExternal(resource, original),
       },
       MainThreadUrls: links.service,

@@ -353,7 +353,7 @@ Extensions see all terminals of the window, as in VS Code, not only their own. T
 
 With [shell integration](#shells-that-tell-about-their-commands), an extension also hears which commands you run, where, what they print and their exit code. It can run commands itself and wait for their end. The Command Prompt of Windows has no shell integration.
 
-A terminal of an extension can have an icon of its own, stand beside one of yours, or want a smaller size than there is room for. Some work in the background and appear only when the extension shows them. If an extension adds [variables to your shells](#choose-the-shell-and-its-environment), Code GPUI remembers them, so that they are there in the first terminal of the next start.
+A terminal of an extension can have an icon of its own, stand beside one of yours, or want a smaller size than there is room for. Some work in the background and appear only when the extension shows them. Extensions also know which program new terminals have, and hear when you choose another default profile. If an extension adds [variables to your shells](#choose-the-shell-and-its-environment), Code GPUI remembers them, so that they are there in the first terminal of the next start.
 
 ## Send a signal
 

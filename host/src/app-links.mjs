@@ -34,7 +34,6 @@ export function createAppLinks({ ext, request, send, activate, extensions }) {
       $registerUriHandler(target, extensionId) { handlers.set(target, extensionId.value.toLowerCase()); },
       $unregisterUriHandler(target) { handlers.delete(target); },
       $createAppUri(uri) {
-        if (handle((uri.authority ?? '').toLowerCase()) === undefined) throw new Error('No URI handler registered');
         // A browser hands the link to the app, and this brings it back to the same window.
         const window = process.env.CODE_GPUI_WINDOW;
         if (!window) return uri;

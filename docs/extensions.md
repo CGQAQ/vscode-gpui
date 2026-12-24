@@ -299,6 +299,8 @@ Any web page can have such a link, so Code GPUI shows the path and asks before i
 
 The setup program for Windows and the app for macOS tell the system about these links, so that a browser can open them. Other programs hand over a link with `code-gpui --open-url -- LINK`.
 
+Extensions can also open links of other programs, such as one that joins a meeting, a file, or a page of the system settings. Links to web pages ask you first, unless you trust the site.
+
 | Setting | What it does |
 | --- | --- |
 | `extensions.confirmedUriHandlerExtensionIds` | IDs of extensions that open their links without a question. Only your user settings count |

@@ -90,6 +90,9 @@ pub(super) struct Terminals {
     sessions: sessions::Sessions,
     /// The active terminal as extensions know it.
     front: std::cell::Cell<Option<Id>>,
+    /// The settings for new terminals that extensions know.
+    usual: Value,
+    telling_usual: Option<Task<()>>,
 }
 
 impl Terminals {
@@ -109,6 +112,8 @@ impl Terminals {
             tape: None,
             sessions: Default::default(),
             front: Default::default(),
+            usual: json!({}),
+            telling_usual: None,
         }
     }
 

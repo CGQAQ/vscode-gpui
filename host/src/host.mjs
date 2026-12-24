@@ -835,7 +835,7 @@ const services = {
   MainThreadManagedSockets: managed.service,
   MainThreadPower: power.service,
   MainThreadUriOpeners: openers.service,
-  MainThreadWindow: { ...ui.services.MainThreadWindow, $openUri: openers.open },
+  MainThreadWindow: { ...ui.services.MainThreadWindow, $openUri: openers.open, $asExternalUri: openers.asExternalUri },
   MainThreadTextEditors: { ...docs.services.MainThreadTextEditors, $getDiffInformation: scm.quick.info.getDiffInformation },
   MainThreadEditorTabs: tabs.service,
   MainThreadBrowsers: browsers.service,
@@ -958,9 +958,13 @@ settings.start(ext.ExtHostConfiguration, () => {
   docs.documentLinks.refresh();
 });
 await themes.initialize();
-const shell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
-const profile = { profileName: 'Default', path: shell, isDefault: true };
-await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
+const usualShell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
+// The window tells which profile new terminals have, now and after each change.
+async function defaultShell({ name = 'Default', path = usualShell, args } = {}) {
+  const profile = { profileName: name, path, args, isDefault: true };
+  await ext.ExtHostTerminalService.$acceptDefaultProfile(profile, profile);
+}
+await defaultShell();
 terminals.start();
 await ext.ExtHostLanguages.$acceptLanguageIds([...languages]);
 lookup.publish();
@@ -1082,7 +1086,7 @@ const events = {
   scmGutter: scm.quick.info.gutter,
   testing(event) { dispatch(testing.action(event)); },
   notebook: notebooks.handle,
-  task: tasks.handle, cancelInput: inputs.cancel, terminal: terminals.handle,
+  task: tasks.handle, cancelInput: inputs.cancel, terminal: terminals.handle, defaultShell,
   // A contributed view retains the text editor context just as it would
   // when opened in a sidebar. A standalone webview panel takes it over.
   blur() { if (!ui.isViewFocused() && !diff.active()) return docs.events.blur(); },

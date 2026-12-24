@@ -96,6 +96,6 @@ test('external URIs preserve web addresses and registered callbacks, translate w
     'https://[::]:8181/path', app, 'https://sensitive-user:sensitive-pass@example.invalid', 'https://bad host/',
     'file:///private/a', 'vscode-remote://server/a', 'command:run', 'javascript:alert(1)', 'data:text/plain,x']),
   [web, 'http://localhost:1234/a', 'http://127.0.0.1:8080/a?q=1#b', 'https://[::1]:8181/path', app,
-    null, null, null, null, null, null, null]);
-  await stop(/Error: Cannot resolve this URI for an external application/g);
+    null, null, 'code-gpui:workspace?file:///private/a', null, null, null, null]);
+  await stop(/Error: Could not resolve external URI.*/g);
 });

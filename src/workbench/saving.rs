@@ -252,6 +252,7 @@ impl Workbench {
         let style = &self.settings.user[view::dialog::SETTING];
         view::dialog::sync(style == "custom", cx);
         self.tell_metered();
+        self.tell_usual_shell(false, cx);
         // A workspace must not choose which program runs.
         let browser = self.settings.user.get(external::SETTING);
         external::set_browser(browser.and_then(Value::as_str).unwrap_or_default());
