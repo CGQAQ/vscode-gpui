@@ -590,6 +590,8 @@ impl Workbench {
             separate,
             SEPARATE,
         )
+        .separator()
+        .menu("Configure Tabs", Box::new(Cmd(settings::filtered::TABS)))
         .show(w.mouse_position(), w, cx);
     }
 

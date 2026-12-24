@@ -1,6 +1,6 @@
 //! Records a shortcut over keybindings.json and writes a rule for it.
 use super::*;
-use crate::workbench::view::roles::Spoken;
+use crate::workbench::view::{floating_button, roles::Spoken};
 use gpui::{Div, Role, div, px, rgb};
 
 pub(in crate::workbench) const DEFINE: &str = "editor.action.defineKeybinding";
@@ -140,26 +140,11 @@ impl Workbench {
             } else {
                 format!("Define Keybinding ({keys})")
             };
-            return Some(
-                layer.right(px(28.)).bottom(px(18.)).child(
-                    div()
-                        .id("define-keybinding")
-                        .named(Role::Button, title.clone())
-                        .occlude()
-                        .cursor_pointer()
-                        .px(px(12.))
-                        .py(px(4.))
-                        .rounded(px(4.))
-                        .text_size(px(12.))
-                        .filled(p)
-                        .hover(move |s| s.bg(rgb(p.button_hover)))
-                        .child(title)
-                        .on_click(cx.listener(|app, _, w, cx| {
-                            cx.stop_propagation();
-                            app.define_shortcut(w, cx);
-                        })),
-                ),
-            );
+            let press = cx.listener(|app, _: &gpui::ClickEvent, w, cx| {
+                cx.stop_propagation();
+                app.define_shortcut(w, cx);
+            });
+            return Some(floating_button("define-keybinding", title, press, cx));
         };
         let mut output = view::row().justify_center();
         for (i, key) in define.keys.iter().enumerate() {

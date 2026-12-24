@@ -189,10 +189,14 @@ async function participate(operations, context, original = []) {
   } catch (error) {
     reason = error.message;
   }
+  // An extension can insist on a question for some of its changes.
+  const always = plan && !data.edits.some(edit => edit.metadata?.needsConfirmation);
+  if (always && context.fileChoice.keeps()) return plan;
   const items = [];
   if (plan) {
     items.push({ handle: 1, label: 'Apply Additional Edits', description: data.names });
     items.push({ handle: 3, label: 'Inspect Proposed Edits…', description: String(data.edits.length) });
+    if (always) items.push({ handle: 4, label: 'Always Apply Additional Edits', description: 'Do not ask me again' });
   }
   items.push({ handle: 0, label: 'Continue Without Edits', description: reason });
   items.push({ handle: 2, label: 'Cancel File Operation' });
@@ -205,7 +209,8 @@ async function participate(operations, context, original = []) {
     });
     if (!reply.ok) return false;
     if (reply.value === 0) return;
-    if (reply.value === 1) return plan || false;
+    if (reply.value === 4 && always) context.fileChoice.keep(true);
+    if (reply.value === 1 || reply.value === 4) return plan || false;
     if (reply.value !== 3 || !plan) return false;
     const rows = data.edits.map(({ resource, textEdit: { range, text } }, index) => {
       const path = context.filePath(resource);

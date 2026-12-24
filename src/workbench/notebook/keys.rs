@@ -164,6 +164,7 @@ fn table(os: OperatingSystem) -> Vec<Row> {
         ("cmd-k y", "notebook.cell.toggleOutputScrolling", |s| {
             s.list && s.outputs
         }),
+        (detection::KEY, detection::DETECT_CELL, BOTH),
         (format, texts::FORMAT, LIST),
         (format, texts::FORMAT_CELL, TEXT),
         ("cmd-/", texts::COMMENT, CELL),

@@ -27,6 +27,10 @@ pub(super) const RELOAD_PLAIN: &str = "workbench.action.reloadWindowWithExtensio
 pub(super) const SWITCH: &str = "workbench.action.switchWindow";
 pub(super) const QUICK_SWITCH: &str = "workbench.action.quickSwitchWindow";
 pub(super) const QUIT: &str = "workbench.action.quit";
+pub(super) const TOGGLE_QUESTION: &str = "workbench.action.toggleConfirmBeforeClose";
+
+/// The setting for the question before a window closes.
+const QUESTION: &str = "window.confirmBeforeClose";
 
 pub(super) fn handles(id: &str) -> bool {
     matches!(
@@ -39,6 +43,7 @@ pub(super) fn handles(id: &str) -> bool {
             | SWITCH
             | QUICK_SWITCH
             | QUIT
+            | TOGGLE_QUESTION
     )
 }
 
@@ -552,6 +557,13 @@ impl Workbench {
                 cx,
             ),
             SWITCH | QUICK_SWITCH => self.choose_window(w, cx),
+            TOGGLE_QUESTION => {
+                let value = match preferences(cx)[QUESTION].as_str() {
+                    None | Some("never") => "keyboardOnly",
+                    Some(_) => "never",
+                };
+                self.set_preference(false, QUESTION, json!(value), cx);
+            }
             QUIT | CLOSE_OTHERS => {
                 let quit = id == QUIT;
                 let own = w.window_handle().window_id();
@@ -593,7 +605,7 @@ impl Workbench {
     }
 
     fn asks_before_closing(&self, w: &Window, cx: &App) -> bool {
-        match preferences(cx)["window.confirmBeforeClose"].as_str() {
+        match preferences(cx)[QUESTION].as_str() {
             Some("always") => true,
             Some("keyboardOnly") => w.modifiers().modified(),
             _ => false,

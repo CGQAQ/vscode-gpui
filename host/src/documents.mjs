@@ -249,7 +249,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
 }
 
 export function createDocuments({ comments, lookup, languageStatus, applyNotebookEdits, cellDocument, shownCells, saveNotebook, setCellLanguage, closeTab, workspace, ext, request, send, languages, extensions, activate, report, execute, snippetFiles, configuration, saveAsPrompt, openLink, labels,
-  confirm, setFormatters, updateSetting }) {
+  confirm, setFormatters, updateSetting, fileChoice }) {
   const { folders } = workspace;
   const docs = new Map();
   const quiet = createQuietDocuments({
@@ -909,6 +909,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   }
   const resourceContext = versions => ({
     docs, versions, active, folders, request, send, ext, filePath, editTransaction, encodingAt, participantTimeout,
+    fileChoice,
   });
 
   // A file without an editor is changed from what is on the disk. That has to

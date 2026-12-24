@@ -22,6 +22,7 @@ import { createShare, shareCommand } from './share.mjs';
 import { createProfiles } from './profiles.mjs';
 import { createUriOpeners } from './uri-openers.mjs';
 import { createOpenUrl, openUrl } from './open-url.mjs';
+import { createFileChoice, resetChoice } from './file-choice.mjs';
 import { createEditorInsets } from './editor-insets.mjs';
 import { createSearch } from './search/index.mjs';
 import { pickWorkspaceFolder } from './workspace-pick.mjs';
@@ -171,7 +172,9 @@ const snippetFiles = createSnippetFiles(init.extensions.allExtensions, {
 const languageStatus = createLanguageStatus({ send, dispatch, execute });
 const syntax = await createLanguageSyntax(init.extensions.allExtensions, languages, send, language => lookup.changed(language));
 const lookup = createLanguageLookup(syntax, ext.ExtHostLanguageFeatures);
-const docs = createDocuments({ comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
+const fileChoice = createFileChoice(join(dataDir, 'state', 'global', 'file-changes.json'));
+builtinCommands.push({ id: resetChoice, title: "File: Reset choice for 'File operation needs preview'" });
+const docs = createDocuments({ fileChoice, comments: syntax, lookup, languageStatus, applyNotebookEdits: edits => notebooks.applyEdits(edits),
   labels: createResourceLabels({ extensions: init.extensions.allExtensions, storage, log }),
   cellDocument: uri => notebooks.cellDocument(uri), shownCells: id => notebooks.shownCells(id), saveNotebook: uri => saves.$save(uri),
   setCellLanguage: (uri, languageId) => notebooks.setCellLanguage(uri, languageId), extensions: init.extensions.allExtensions,
@@ -509,6 +512,7 @@ async function execute(id, args = [], current) {
   if (id === semanticCommand && semantic.commands.length) return semantic.run();
   if (id === compareEmbeddings && embeddings.contributions.length) return embeddings.compare();
   if (id === openUrl) return typedUrl.run();
+  if (id === resetChoice) return fileChoice.keep(false);
   if (id === searchRelated && related.contributions.length) return related.search();
   if (notebooks.commands.has(id)) return notebooks.commands.get(id)(...args);
   if (notebooks.takesPlace(id, args[0])) return notebooks.runAt(id, ...args);
@@ -775,7 +779,7 @@ const services = {
       ...timelineCommands, ...providerCommands, ...reviews.commands.keys(), ...notebooks.commands.keys(), 'workbench.action.selectProductIconTheme', 'workbench.action.previewColorTheme', '_workbench.pickWorkspaceFolder',
       ...tasks.commands.keys(), ...testing.commands.keys(), 'scm.openChanges', 'workbench.action.editor.nextChange', 'workbench.action.editor.previousChange',
       ...[...views.values()].map(view => 'workbench.view.extension.' + view.container),
-      ...accounts.commands.keys(), openUrl,
+      ...accounts.commands.keys(), openUrl, resetChoice,
       'editor.action.wordHighlight.next', 'editor.action.wordHighlight.prev', 'editor.action.wordHighlight.trigger',
       'editor.action.smartSelect.expand', 'editor.action.smartSelect.grow', 'editor.action.smartSelect.shrink',
       'workbench.action.terminal.newWithProfile', 'workbench.action.terminal.showQuickFixes', ...terminalFind,

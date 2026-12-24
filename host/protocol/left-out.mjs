@@ -2,9 +2,9 @@
 // its reason. Be strict: what somebody could miss stays in the tables of
 // `parity.md`. A name that ends in `*` stands for all names that start so.
 export const leftOut = [
-  ['Names of parts', 'They name an editor, a view, a log, a stored value or a line of a menu that only tells a state, or nothing in VS Code uses them. The command that shows a view is its name with `.focus`, and the tables count that.', `
-    debug.hoverWidget debug.replAccessibilityAnnouncer externalCommand notebook.contrib.editorStatus
-    notebook.editor.contrib.emptyCellEditorHint notebook.rendering scm.input.lastActionId
+  ['Names of parts', 'They name an editor, a view, a log, a stored value or a line of a menu that only tells a state, or nothing in VS Code uses them, or their key does nothing. The command that shows a view is its name with `.focus`, and the tables count that.', `
+    debug.hoverWidget debug.replAccessibilityAnnouncer editor.action.goToLocation externalCommand notebook.cell.nullAction
+    notebook.contrib.editorStatus notebook.editor.contrib.emptyCellEditorHint notebook.rendering scm.input.lastActionId
     update.cancelling update.checking update.downloading update.updating
     workbench.debug.disassemblyView workbench.panel.testResults.view workbench.view.remote workbench.view.testCoverage`],
   ['Developer tools of Electron', 'They look into the web page that a window of VS Code is. A window of this app is no web page.', `
@@ -73,6 +73,7 @@ export const buttons = new Map(Object.entries({
     'workbench.files.action.createMissingFile': 'Create File', 'workbench.files.action.openFolder': 'Open Folder',
     'workbench.files.action.reveal': 'Reveal Folder',
   },
+  'src/workbench/view/profile_page.rs': { deleteTrustedUri: 'Delete Path' },
   'src/workbench/saving/conflict.rs': {
     'workbench.action.files.revertEditors': 'Revert', 'workbench.action.files.saveEditors': 'Retry',
     'workbench.files.action.configureSaveConflict': 'Configure', 'workbench.files.action.resolveConflict': 'Compare',

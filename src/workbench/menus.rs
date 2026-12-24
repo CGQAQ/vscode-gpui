@@ -676,6 +676,11 @@ impl Workbench {
                     Box::new(Cmd(closing::SAVED)),
                 )
                 .menu("Close All Editors in Group", Box::new(Cmd(closing::GROUP)))
+                .separator()
+                .menu(
+                    "Configure Editors",
+                    Box::new(Cmd(settings::filtered::EDITORS)),
+                )
         } else if let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) {
             let capabilities = doc
                 .editor

@@ -148,6 +148,7 @@ mod contents;
 mod defaults;
 mod editor;
 pub(super) mod files;
+pub(super) mod filtered;
 mod language;
 mod others;
 pub(super) mod preferred;

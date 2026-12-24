@@ -546,6 +546,10 @@ impl Workbench {
                 self.choose_mode(w, cx);
                 then.reveal = Reveal::No;
             }
+            detection::DETECT_CELL => {
+                self.detect_cell_language(focus, w, cx);
+                then.reveal = Reveal::No;
+            }
             "notebook.cell.clearOutputs" => {
                 then.clear = handles;
                 then.reveal = Reveal::No;
@@ -954,6 +958,26 @@ impl Workbench {
             self.cell_action(if undo { "undo" } else { "redo" }, None, w, cx);
         }
         found
+    }
+
+    /// Give a cell of a notebook the language that its text looks like.
+    fn detect_cell_language(&mut self, index: usize, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(book) = self.book() else { return };
+        let Some(cell) = book.cells.get(index) else {
+            return;
+        };
+        let text = cell.editor.read(cx).value().to_string();
+        let known = book.kernel.languages.clone();
+        let usable = |id: &&str| {
+            let runs = known
+                .as_ref()
+                .is_none_or(|known| known.iter().any(|k| k == id));
+            *id == "markdown" || runs
+        };
+        match self.guess_language(&text).filter(usable) {
+            Some(id) => self.set_cell_language(id.to_owned(), w, cx),
+            None => self.message("warn", "Unable to detect cell language", cx),
+        }
     }
 
     /// Another language for the selected cell. Markdown is a kind of cell.

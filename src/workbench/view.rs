@@ -107,6 +107,7 @@ use gpui::{
     Stateful, WindowControlArea, div, px, relative, rgb, uniform_list,
 };
 use gpui_kit::component::input::{Editor, GutterStyle, Input, Redo, Undo};
+pub(super) use looks::floating_button;
 use looks::*;
 use roles::Spoken;
 use view_locations::{Builtin, Inner, Side};
@@ -1697,6 +1698,7 @@ impl Workbench {
                         .when(!linked, |el| {
                             el.children(self.lens_layer(doc, cx))
                                 .children(self.define_overlay(doc, cx))
+                                .children(self.workspace_button(doc, cx))
                         })
                 };
                 let path = doc.path.as_deref();

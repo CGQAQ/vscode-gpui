@@ -257,6 +257,8 @@ pub struct Kernel {
     pub variables: bool,
     /// Whether it numbers the runs of cells.
     pub counts: bool,
+    /// The languages that it runs, or nothing if it runs all.
+    pub languages: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]

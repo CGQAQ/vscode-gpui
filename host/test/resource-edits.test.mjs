@@ -115,6 +115,17 @@ test('Explorer file listeners propose preflight edits and support review, skip a
   h.result(await prepare('delete'), null, false);
   assert.equal((await h.next('fileOperationReady')).changes, undefined);
   assert.equal(readFileSync(path, 'utf8'), '\uFEFFreferences\r\n');
+  // The answer can be kept, until a command forgets it.
+  const always = await prepare('rename');
+  assert.equal(always.items[2].label, 'Always Apply Additional Edits');
+  h.result(always, 4);
+  assert.equal((await h.next('fileOperationReady')).changes.length, 1);
+  h.send({ type: 'prepareFileOperation', session: ++session, operation: 'rename', path: generated, newPath: moved });
+  const kept = await h.next('fileOperationReady');
+  assert.deepEqual([kept.session, kept.changes.length], [session, 1]);
+  h.command('files.participants.resetChoice');
+  h.result(await prepare('rename'), 0);
+  assert.deepEqual((await h.next('fileOperationReady')).changes, []);
   await h.stop();
 });
 

@@ -150,6 +150,7 @@ fn tagged(item: &Preference, tag: &str) -> bool {
             && item.owner.is_empty()
             && (item.key.starts_with("accessibility.") || ACCESSIBLE.contains(&item.key.as_str()))
         || tag == "advanced" && item.owner.is_empty() && ADVANCED.contains(&item.key.as_str())
+        || tag == "workspacetrust" && item.key.starts_with("security.workspace.trust.")
 }
 
 /// Whether a search in lowercase asks for a setting, or for all like it.

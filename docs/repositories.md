@@ -88,4 +88,6 @@ Right-click a repository to open a terminal in its folder.
 | `scm.providerCountBadge` | `hidden` | Shows the number of changes beside each repository: `auto` if there are any, `visible` always |
 | `terminal.sourceControlRepositoriesKind` | `integrated` | Which terminal the menu of a repository offers: `integrated`, `external` or `both` |
 
+**Source Control: Focus on Repositories View** goes to the list. If there is only one repository, the list appears for as long as the window is open.
+
 While Source Control is open, the window looks at the other repositories every 20 seconds. If that takes long, it waits longer.

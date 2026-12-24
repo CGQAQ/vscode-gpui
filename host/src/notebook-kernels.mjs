@@ -26,14 +26,17 @@ export function createNotebookKernels({ books, kernels, controllers, request, ex
     const label = controller || choices.length === 1 ? next?.label : undefined;
     return { label, selected: !!controller, detecting: detecting(book), busy: !!book.execution,
       started: !!book.execution?.started, interruptible: !!controller?.supportsInterrupt,
-      variables: !!controller?.hasVariableProvider, counts: !!next?.supportsExecutionOrder };
+      variables: !!controller?.hasVariableProvider, counts: !!next?.supportsExecutionOrder,
+      // A kernel that names none runs all of them.
+      languages: next ? next.supportedLanguages?.length ? next.supportedLanguages : null : [] };
   }
   function update(book) {
     if (!book.attached || book.closed) return;
     kernelChanged(book);
     const kernel = snapshot(book);
-    if (book.lastKernel && Object.keys(kernel).every(k => kernel[k] === book.lastKernel[k])) return;
-    book.lastKernel = kernel;
+    const text = JSON.stringify(kernel);
+    if (book.lastKernel === text) return;
+    book.lastKernel = text;
     send({ type: 'notebookKernel', id: book.id, kernel });
   }
   function publish(book) {

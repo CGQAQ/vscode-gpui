@@ -145,6 +145,7 @@ impl Workbench {
             notebooks: [
                 "CODE_GPUI_JUPYTER_PROBE",
                 "CODE_GPUI_NOTEBOOK_COMPARE_PROBE",
+                "CODE_GPUI_LANGUAGE_DETECTION_PROBE",
                 "CODE_GPUI_NOTEBOOK_FILES_PROBE",
                 "CODE_GPUI_NOTEBOOK_FIND_PROBE",
                 "CODE_GPUI_NOTEBOOK_FORMAT_PROBE",

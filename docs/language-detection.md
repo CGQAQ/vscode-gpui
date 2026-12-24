@@ -10,6 +10,8 @@ If the text of a new file looks like another language than the one you chose, a 
 
 **Detect Language from Content** does the same for any text that has the cursor. Press **⇧⌥D** on macOS or **Shift+Alt+D** elsewhere. It says so if it can't tell the language.
 
+In a notebook, **Notebook: Accept Detected Language for Cell** does this for the selected cell. It has the same shortcut and only picks languages that the kernel can run.
+
 ## How it works
 
 The editor looks at the first 10,000 characters. It counts words and signs that are frequent in one language and rare in others, and it reads marks at the start, such as `#!/bin/sh`, `<?php` or `diff --git`. Everything happens on your computer.

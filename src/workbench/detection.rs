@@ -5,6 +5,7 @@ use document::guess::{Biases, guess};
 use std::collections::BTreeSet;
 
 pub(crate) const DETECT: &str = "editor.detectLanguage";
+pub(super) const DETECT_CELL: &str = "notebook.cell.detectLanguage";
 pub(super) const KEY: &str = "alt-shift-d";
 const ENABLED: &str = "workbench.editor.languageDetection";
 const HISTORY: &str = "workbench.editor.historyBasedLanguageDetection";

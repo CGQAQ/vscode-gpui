@@ -126,7 +126,21 @@ fn valid_runs(source: &str, runs: &[(usize, String)]) -> bool {
     chars.next().is_none()
 }
 
+/// Throws the colors of a text away and starts anew.
+pub(super) const AGAIN: &str = "editor.action.forceRetokenize";
+
 impl Workbench {
+    pub(super) fn color_again(&self, cx: &mut Context<Self>) {
+        let Some(doc) = self.tabs.get(self.active).and_then(Tab::text) else {
+            return;
+        };
+        let grammar = document::highlighter(doc.language()).to_owned();
+        doc.editor.update(cx, |state, cx| {
+            state.set_highlighter(grammar, cx);
+            state.refresh(cx);
+        });
+    }
+
     pub(super) fn send_color_theme(&self, cx: &App) {
         let active = cx.global::<theme::Active>();
         let mut hash = DefaultHasher::new();

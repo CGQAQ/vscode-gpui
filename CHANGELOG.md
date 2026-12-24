@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.521.0
+
+**Small commands for files, windows and settings.** The text of a workspace file has a button **Open Workspace** in its lower right corner, unless this workspace is open already. **View: Focus Window** brings the window you work in to the front, **File: Confirm Before Close** turns the question before a window closes on and off, and **Developer: Force Retokenize** colors the text again. **View: Configure Editors**, **View: Configure Tabs** and **Workspaces: Configure Workspace Trust Settings** open the settings with only those. The first two are also in the **…** menu and in the menu of the tab bar.
+
+**Always apply the changes of extensions when you move files.** If an extension wants to change more files, for example imports, the question has **Always Apply Additional Edits**. It counts for this folder. **File: Reset choice for 'File operation needs preview'** brings the question back.
+
+**The language of a cell from its text.** Press Shift+Alt+D in a notebook, or run **Notebook: Accept Detected Language for Cell**. Only languages that the kernel can run are picked.
+
+**Source Control: Focus on Repositories View** goes to the list of repositories, and shows it even if there is only one.
+
 ## 0.520.0
 
 **Help: Interactive Editor Playground** opens a page with pieces of code to practice on: several cursors, suggestions, whole lines, new names, formatting, folding, errors, Emmet and types in JavaScript. Each one says what to try, with your own keys. Languages work there as they do in files. Nothing on the page is saved.

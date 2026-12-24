@@ -1,6 +1,6 @@
 # Code GPUI roadmap
 
-**Current release** [0.520.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
+**Current release** [0.521.0](CHANGELOG.md) · [User guide](README.md) · [Extension compatibility](host/README.md#compatibility)
 
 **Measured workbench coverage reached 100% at 0.337.0.** Tests reached all 469 in-scope workbench methods in the [Code OSS 1.150.0 extension protocol](https://github.com/microsoft/vscode/blob/1.150.0/src/vs/workbench/api/common/extHost.protocol.ts). All 185 [native workflows](#native-workbench-checklist) passed in one macOS run. These figures cover the pinned methods and current checks. [Untested behavior](#behavior-still-to-verify) remains open.
 
@@ -36,8 +36,8 @@ The protocol totals above say what an extension can call. They don't cover every
 <!-- parity:start -->
 | Code OSS 1.150.0 | Known by name | Missing |
 | --- | ---: | ---: |
-| Commands | 1561/1853 (84.2%) | 292 |
-| Settings | 861/1016 (84.7%) | 155 |
+| Commands | 1585/1851 (85.6%) | 266 |
+| Settings | 863/1016 (84.9%) | 153 |
 <!-- parity:end -->
 
 Known means that this editor has the command, or a row for the setting or reads it. The behavior can still differ. The gap is large, so the [next milestones](#next-milestones) start with the parts used most while editing. Run `npm run parity --prefix host` to update the table and the [list of missing names](host/protocol/parity.md).
@@ -67,6 +67,7 @@ The order below reflects current priorities. Each item includes a result we can 
 
 ## Recent milestones
 
+- [x] **0.521** · [Always apply the changes of extensions](docs/saving.md) when you move files, and small commands for windows and settings.
 - [x] **0.520** · [An editor playground](docs/welcome.md) with pieces of code to practice on.
 - [x] **0.519** · [Lines in trees](docs/lists.md) show what belongs together, and columns of the table of problems get wider with the keyboard.
 - [x] **0.518** · [Notebooks are compared](docs/notebooks.md) cell by cell, with their inputs, metadata and outputs.
@@ -123,7 +124,7 @@ The order below reflects current priorities. Each item includes a result we can 
 - [x] **0.467** · [The changes of several files](docs/comparisons.md) in one tab, when an extension opens them.
 - [x] **0.466** · [Git repositories](docs/repositories.md) below, around and beside your folders are found, and you decide which ones to open.
 - [x] **0.465** · [The lists of extensions](docs/extensions.md) are views that you close, move and hide.
-- [x] **0.464** · [A file that can't be saved](docs/files.md) tells why in a message, and offers to compare, overwrite or retry as admin.
+- [x] **0.464** · [A file that can't be saved](docs/saving.md) tells why in a message, and offers to compare, overwrite or retry as admin.
 - [x] **0.463** · [See an exception below the line](docs/debugging.md) where it stopped the program, and the breakpoints as a tree.
 - [x] **0.462** · [Menus open below the name or icon](docs/window.md) that has the keyboard, in every bar.
 - [x] **0.461** · [Format notebooks](docs/notebooks.md), and choose the indentation of their cells.
@@ -253,7 +254,7 @@ The order below reflects current priorities. Each item includes a result we can 
 - [x] **0.337** · [Check every native workflow](README.md#run-desktop-checks) and see results by area. The test inventory checks every desktop flag in the source tree. A selection or a run with skipped checks cannot report complete coverage.
 - [x] **0.336** · [Show inline webviews in comparisons](README.md#inline-extension-webviews). Follow the modified line while scrolling or switching layouts and discard old replies after a refresh.
 - [x] **0.335** · [Use a dedicated worker in a native webview](README.md#webview-workers). Keep it through tab switches and reject replies from a replaced document or a closed panel.
-- [x] **0.334** · [Find previous file versions](README.md#find-a-file-by-a-previous-name) after an extension moves a folder, renames a file or exchanges two names. Preserve existing drafts and recover eligible deleted or replaced text.
+- [x] **0.334** · [Find previous file versions](docs/local-history.md) after an extension moves a folder, renames a file or exchanges two names. Preserve existing drafts and recover eligible deleted or replaced text.
 - [x] **0.333** · [Reuse a window from the Windows command line](README.md#choose-a-window-from-the-shell) with local named pipes. Keep each waiting caller tied to its own editors.
 - [x] **0.332** · [Style nested language scopes](README.md#use-a-language-grammar) with TextMate rules from a theme or Settings. Update open documents on a theme change and preserve semantic highlighting.
 - [x] **0.331** · [Restore a separate editor window](README.md#move-a-file-into-another-window) on the saved display. Preserve the selected split, cursor and unsaved changes. Return the editor to stop it reopening separately.
@@ -290,7 +291,7 @@ The order below reflects current priorities. Each item includes a result we can 
 - [x] **0.300** · [Wait for requested editors to close](README.md#wait-for-an-editor-from-the-shell) using `--wait` or `-w`. Keep unrelated tabs open and report startup failures to the caller.
 - [x] **0.299** · [Edit extension settings](README.md#preferences-and-keyboard-shortcuts) by user, workspace, folder or language. Inspect the effective source and remove an override without editing another scope.
 - [x] **0.298** · [Resolve a three-way Git conflict](README.md#resolve-a-merge-conflict) with a base comparison and editable result. Stage only the reviewed file or discard its draft.
-- [x] **0.297** · [Review replacements by file](README.md#review-replacements-by-file) and check exactly which matches to apply. Keep edits unsaved and cancel stale reviews.
+- [x] **0.297** · [Review replacements by file](docs/search.md) and check exactly which matches to apply. Keep edits unsaved and cancel stale reviews.
 - [x] **0.296** · [Stage, unstage or revert one hunk or line](README.md#stage-part-of-a-file) from a Git comparison. Check the reviewed file and index again before applying.
 - [x] **0.295** · [Record keyboard shortcuts](README.md#record-a-keyboard-shortcut), review exact and prefix conflicts, then save, remove or reset a profile binding.
 - [x] **0.294** · [Filter files by workspace folder](README.md#exclude-files-from-explorer-and-search) in Explorer, Quick Open, Search and Search Editors. Override patterns or bypass configured excludes for a search.

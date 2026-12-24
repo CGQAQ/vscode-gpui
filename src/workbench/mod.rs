@@ -209,6 +209,7 @@ mod virtual_editor;
 mod wait;
 pub(crate) mod walkthroughs;
 pub(crate) mod webviews;
+mod window_focus;
 pub(crate) mod windows;
 mod word_wrap;
 
@@ -770,6 +771,13 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Preferences: Configure Language Specific Settings...",
         "",
     ),
+    (settings::filtered::EDITORS, "View: Configure Editors", ""),
+    (settings::filtered::TABS, "View: Configure Tabs", ""),
+    (
+        settings::filtered::TRUST,
+        "Workspaces: Configure Workspace Trust Settings",
+        "",
+    ),
     (
         "workbench.action.editListItem",
         "Preferences: Edit Item",
@@ -1281,6 +1289,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Workspaces: Duplicate As Workspace in New Window",
         "",
     ),
+    (projects::from_editor::OPEN, "Open Workspace", ""),
     ("folder", "File: Open Folder…", "cmd-k cmd-o"),
     ("openWith", "View: Reopen Editor With…", ""),
     (
@@ -1705,6 +1714,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (graph::FOCUS, "Source Control: Focus on Graph View", ""),
+    (
+        repositories::FOCUS,
+        "Source Control: Focus on Repositories View",
+        "",
+    ),
     (
         graph::NAMES,
         "Source Control: History Item Reference Picker",
@@ -4960,6 +4974,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Detect Language from Content",
         detection::KEY,
     ),
+    (syntax::AGAIN, "Developer: Force Retokenize", ""),
     (paste_choices::PASTE, "Change Paste Type", ""),
     (paste_choices::DROP, "Change Drop Type", ""),
     (paste_choices::HIDE_PASTE, "Hide Paste Options", ""),
@@ -5304,6 +5319,11 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     (
         "notebook.cell.changeLanguage",
         "Notebook: Change Cell Language",
+        "",
+    ),
+    (
+        detection::DETECT_CELL,
+        "Notebook: Accept Detected Language for Cell",
         "",
     ),
     (
@@ -5961,6 +5981,14 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     (windows::SWITCH, "View: Switch Window...", ""),
     (windows::QUICK_SWITCH, "View: Quick Switch Window...", ""),
+    (window_focus::FOCUS, "View: Focus Window", ""),
+    (window_focus::MAIN, "View: Switch to Main Window", ""),
+    (
+        window_focus::BLUR,
+        "Remove keyboard focus from focused element",
+        "",
+    ),
+    (windows::TOGGLE_QUESTION, "File: Confirm Before Close", ""),
     (windows::QUIT, "File: Exit", ""),
 ];
 
@@ -6932,6 +6960,7 @@ impl Workbench {
             id if repl::handles(id) => self.console_command(id, window, cx),
             id if id.starts_with("debug.") => self.debug_action(&id[6..], window, cx),
             id if windows::handles(id) => self.windows_command(id, window, cx),
+            id if window_focus::handles(id) => self.focus_window(id, window, cx),
             "more" => self
                 .editor_menu(true, cx)
                 .show(window.mouse_position(), window, cx),
@@ -6985,6 +7014,7 @@ impl Workbench {
             id if notebook::handles(id) => self.notebook_command(id, window, cx),
             "saveWorkspaceAs" => self.save_project_as(self.workspace.project.clone(), window, cx),
             id if projects::commands::handles(id) => self.project_command(id, window, cx),
+            projects::from_editor::OPEN => self.open_edited_workspace(None, window, cx),
             "open" | "openEncoding" | "folder" | "addFolder" | "openWorkspace" | "load"
             | "vsix" | "install" => self.prompt(cmd.0, window, cx),
             installs::UPDATE_ALL => self.update_all_extensions(window, cx),
@@ -7327,6 +7357,7 @@ impl Workbench {
             linked_editing::CANCEL => self.unlink_names(cx),
             id if paste_choices::handles(id) => self.choices_command(id, cx),
             detection::DETECT => self.detect_language(cx),
+            syntax::AGAIN => self.color_again(cx),
             id if goto::handles(id) => self.go_command(id, window, cx),
             id if peek::handles(id) => self.peek_command(id, window, cx),
             empty_hint::HIDE => self.close_empty_hint(cx),

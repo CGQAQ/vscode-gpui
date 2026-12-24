@@ -12,6 +12,34 @@ pub(super) fn line_below(color: gpui::Rgba) -> Div {
         .bg(color)
 }
 
+/// A button in the lower right corner of an editor, over its text.
+pub(in crate::workbench) fn floating_button(
+    id: &'static str,
+    title: String,
+    press: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static,
+    cx: &gpui::App,
+) -> Div {
+    let p = theme::palette(cx);
+    let button = div()
+        .id(id)
+        .named(Role::Button, title.clone())
+        .occlude()
+        .cursor_pointer()
+        .px(px(12.))
+        .py(px(4.))
+        .rounded(px(4.))
+        .text_size(px(12.))
+        .filled(p)
+        .hover(move |s| s.bg(rgb(p.button_hover)))
+        .child(title)
+        .on_click(press);
+    div()
+        .absolute()
+        .right(px(28.))
+        .bottom(px(18.))
+        .child(button)
+}
+
 /// A button that turns an option of a search on and off.
 pub(super) fn option_button(
     id: impl Into<gpui::ElementId>,

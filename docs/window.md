@@ -44,7 +44,7 @@ These settings go in your user settings:
 | `window.newWindowDimensions` | Center a new window (`default`), give it the size of the last one (`inherit`), move it a little (`offset`), or make it `maximized` or `fullscreen`. |
 | `window.newWindowProfile` | The name of the [profile](profiles.md) for new windows. Without one they get the profile of the window you used last. |
 | `window.openFoldersInNewWindow` | Set to `on` to open every folder in a new window. |
-| `window.confirmBeforeClose` | Ask before a window closes: `always`, or `keyboardOnly` after a shortcut. |
+| `window.confirmBeforeClose` | Ask before a window closes: `always`, or `keyboardOnly` after a shortcut. **File: Confirm Before Close** turns the question on and off. |
 | `window.closeWhenEmpty` | Set to `true` to close a window without a folder along with its last editor. |
 | `window.confirmSaveUntitledWorkspace` | Set to `false` to forget groups of folders without a question. |
 | `window.openWithoutArgumentsInNewWindow` | Decides what `code-gpui` without arguments does while the app runs. It opens an empty window (`on`) or brings the window you used last to the front (`off`, the default on macOS). |
@@ -60,6 +60,8 @@ Several folders in one window belong together only until the window shows someth
 There is no question when the last window closes or you choose **Exit**, because the folders come back at the next start.
 
 **Workspaces: Remove Folder from Workspace…** lists the folders and takes one out. The folder stays on disk. **Workspaces: Open Workspace Configuration File** opens the workspace file as text.
+
+The text of a workspace file that isn't open has a button **Open Workspace** in its lower right corner. It opens the workspace in this window.
 
 ### Work on the same folders twice
 

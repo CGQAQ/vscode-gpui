@@ -1,0 +1,24 @@
+//! Commands that move the keyboard to a window or away from its parts.
+use super::*;
+
+pub(super) const FOCUS: &str = "workbench.action.focusWindow";
+pub(super) const MAIN: &str = "workbench.action.switchToMainWindow";
+pub(super) const BLUR: &str = "workbench.action.blur";
+
+pub(super) fn handles(id: &str) -> bool {
+    matches!(id, FOCUS | MAIN | BLUR)
+}
+
+/// The palette is part of the main window, so nothing leads there.
+pub(super) fn hidden(id: &str) -> bool {
+    matches!(id, MAIN | BLUR)
+}
+
+impl Workbench {
+    pub(super) fn focus_window(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        match id {
+            BLUR => w.focus(&self.focus, cx),
+            _ => w.activate_window(),
+        }
+    }
+}

@@ -9,6 +9,7 @@ pub(in crate::workbench) use repository::discovery::Kind;
 use repository::discovery::Place;
 use serde::{Deserialize, Serialize};
 
+pub(in crate::workbench) const FOCUS: &str = "workbench.scm.repositories.focus";
 pub(in crate::workbench) const CHOOSE: &str = "scm.setActiveProvider";
 pub(in crate::workbench) const SHELL: &str = "scm.openInIntegratedTerminal";
 pub(in crate::workbench) const TERMINAL: &str = "scm.openInTerminal";
@@ -18,6 +19,11 @@ pub(in crate::workbench) const BY_NAME: &str = "workbench.scm.action.repositorie
 pub(in crate::workbench) const BY_PATH: &str = "workbench.scm.action.repositories.setSortKey.path";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
+    id == FOCUS || acts_inside(id)
+}
+
+/// The palette leaves these to the menus of the view.
+pub(in crate::workbench) fn acts_inside(id: &str) -> bool {
     matches!(id, CHOOSE | SHELL | TERMINAL | BY_TIME | BY_NAME | BY_PATH)
 }
 
@@ -171,6 +177,8 @@ pub(in crate::workbench) struct Repositories {
     pub artifacts: artifacts::Artifacts,
     pub focus: FocusHandle,
     pub focused: bool,
+    /// Someone asked for the list, so one repository has it too.
+    pub wanted: bool,
     pub scroll: UniformListScrollHandle,
 }
 
@@ -188,6 +196,7 @@ impl Repositories {
             artifacts: Default::default(),
             focus: cx.focus_handle().tab_stop(true),
             focused: false,
+            wanted: false,
             scroll: UniformListScrollHandle::new(),
         }
     }
@@ -480,6 +489,10 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         match id {
+            FOCUS => {
+                self.repositories.wanted = true;
+                self.present_view(Inner::Repositories.view(), false, w, cx);
+            }
             CHOOSE => {
                 if self.require_trust(cx) {
                     self.pick(Picker::ActiveRepository(self.all_repositories()), w, cx);

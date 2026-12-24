@@ -114,5 +114,6 @@ To save only some, choose them under [Open Editors](explorer.md#open-editors) in
 ## Differences from VS Code
 
 - Extensions get 5 seconds to react before a file is created, renamed or deleted. VS Code allows 60. Change this with `files.participants.timeout`, up to 12 seconds. Use 0 to skip them.
+- If an extension wants to change more files along with such a step, a question lists it. **Always Apply Additional Edits** stops the question in this folder. **File: Reset choice for 'File operation needs preview'** brings it back.
 - Preparing one save can take up to 8 seconds in total before it is cancelled.
 - Provider documents use the whitespace settings, but not code actions or formatters.

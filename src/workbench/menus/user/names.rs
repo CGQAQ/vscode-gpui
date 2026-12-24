@@ -41,6 +41,7 @@ const NAMES: &str = "\
     suggestionMakesTextEdit terminalEditorActive terminalEditorFocus terminalFocus \
     testing.hasAnyResults testing.isContinuousModeOn testing.isPeekVisible \
     testing.supportsContinuousRun textInputFocus timelineCanCompareSelection \
+    git.timeline.selectedForCompare \
     variablesFocused watchExpressionsFocused watchItemType accessibleViewCurrentProviderId \
     activeWebviewPanelId activeCustomEditorId webviewFindWidgetEnabled \
     webviewFindWidgetVisible webviewFindWidgetFocused editorWordWrap canToggleWordWrap \

@@ -15,7 +15,7 @@ impl Workbench {
     pub(in crate::workbench) fn listed_repositories(&self) -> Vec<Repo> {
         let repos = self.all_repositories();
         let always = self.settings.get("scm.alwaysShowRepositories", "") == true;
-        let always = always || self.shows_artifacts();
+        let always = always || self.repositories.wanted || self.shows_artifacts();
         let always = always || self.view_locations.away(Inner::Repositories);
         if repos.len() > 1 || always || !self.scm.entries.is_empty() {
             repos

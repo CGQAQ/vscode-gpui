@@ -33,7 +33,7 @@ const IDS: [&str; 12] = [
 const NO_FOLDER: &str = "Open a folder or workspace first to create workspace or folder settings.";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    IDS.contains(&id)
+    IDS.contains(&id) || filtered::query(id).is_some()
 }
 
 /// The lists of folders and languages.
@@ -104,7 +104,7 @@ impl Workbench {
             APPLICATION_FILE => !self.profiles.has_own(Part::Settings),
             EDIT_ITEM | REMOVE_ITEM | RESET_ITEM => true,
             menus::shortcuts::DEFINE => !self.can_define_shortcut(),
-            _ => false,
+            _ => filtered::hidden(id),
         }
     }
 
@@ -115,6 +115,9 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(query) = filtered::query(id) {
+            return self.show_settings(Some(query), w, cx);
+        }
         let query = arg.as_str().or_else(|| arg["query"].as_str());
         match id {
             USER => self.open_scope(Scope::User, query, w, cx),

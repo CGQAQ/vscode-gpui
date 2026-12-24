@@ -237,6 +237,8 @@ impl Render for Shell {
         self.edge.sync(self.border, w, cx);
         let colors = theme::palette(cx);
         let editor = (self.item().filter(|_| !self.choosing)).map(|item| item.view.clone());
+        // Keys still arrive when the keyboard has left the editor.
+        let rest = (editor.is_some()).then(|| div().size_0().track_focus(&self.focus));
         let compact = self.compact && editor.is_some();
         let bar = (!compact).then(|| self.bar(w, cx));
         let body = match editor {
@@ -253,6 +255,7 @@ impl Render for Shell {
             .on_action(cx.listener(Self::command))
             .bg(rgb(colors.editor))
             .text_color(rgb(colors.text))
+            .children(rest)
             .children(bar)
             .child(body)
             .when(compact, |s| {

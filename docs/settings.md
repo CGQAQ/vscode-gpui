@@ -18,6 +18,7 @@ A search covers all categories again and counts the matches in each one. Choose 
 | `@id:editor.tabSize` | One setting |
 | `@tag:accessibility` | Settings that matter for [accessibility](accessibility.md) |
 | `@tag:advanced` | Settings for experts |
+| `@tag:workspaceTrust` | Settings about trust in folders |
 
 | Key | In the list | In the categories |
 | --- | --- | --- |
@@ -29,6 +30,8 @@ A search covers all categories again and counts the matches in each one. Choose 
 | Alt+Left, Alt+Right | Change the scope | |
 
 Set `workbench.settings.settingsSearchTocBehavior` to `hide` to see only the list while you search. With `filter`, the default, the categories stay.
+
+**View: Configure Editors**, **View: Configure Tabs** and **Workspaces: Configure Workspace Trust Settings** open the settings with only those.
 
 Settings for experts are not in the list. Search for `@tag:advanced` or for the whole name of one to see it. Set `workbench.settings.alwaysShowAdvancedSettings` to `true` to see them all the time.
 

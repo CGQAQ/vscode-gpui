@@ -1,6 +1,7 @@
 //! Project files and window-level folder changes.
 mod changes;
 pub(super) mod commands;
+pub(super) mod from_editor;
 pub(super) mod untitled;
 use super::*;
 use crate::workbench::file_dialogs::{Ask, Kind};

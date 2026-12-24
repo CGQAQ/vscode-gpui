@@ -84,6 +84,10 @@ impl Workbench {
                 self.reopen_as(arg.as_str().unwrap());
                 return true;
             }
+            projects::from_editor::OPEN if arg.is_object() => {
+                self.open_edited_workspace(file_commands::named(arg), w, cx);
+                return true;
+            }
             id if file_commands::handles(id) => {
                 let path = file_commands::named(arg);
                 if path.is_none() && arg["scheme"].is_string() {

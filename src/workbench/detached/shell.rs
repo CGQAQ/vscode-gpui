@@ -293,6 +293,11 @@ impl Shell {
                     .update_in(cx, |app, main, cx| app.frame_command(id, main, cx));
                 cx.notify();
             }
+            window_focus::FOCUS => w.activate_window(),
+            window_focus::MAIN => {
+                let _ = (self.owner).update_in(cx, |_, main, _| main.activate_window());
+            }
+            window_focus::BLUR => w.focus(&self.focus, cx),
             id if windows::handles(id) => {
                 let _ = self
                     .owner
