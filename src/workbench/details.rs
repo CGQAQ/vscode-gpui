@@ -4,6 +4,7 @@ use crate::registry::{Listing, details::Details};
 use gpui_kit::component::text::TextViewState;
 use std::{collections::HashMap, sync::Arc};
 
+pub(super) mod features;
 pub(super) mod find;
 mod readme;
 pub(super) type Images = Arc<HashMap<gpui::SharedUri, Arc<gpui::RenderImage>>>;
@@ -15,6 +16,7 @@ pub(super) struct ExtensionPage {
     pub section: Section,
     pub state: PageState,
     pub find: Option<find::Find>,
+    pub features: features::Features,
     #[cfg(feature = "smoke")]
     pub button_bounds: HashMap<String, gpui::Bounds<gpui::Pixels>>,
 }
@@ -24,7 +26,10 @@ pub(super) enum Section {
     #[default]
     Details,
     Info,
+    Features,
     Changelog,
+    Dependencies,
+    Pack,
 }
 
 impl Section {
@@ -102,6 +107,18 @@ pub(super) enum PageState {
 impl ExtensionPage {
     fn matches(&self, id: &str, local: bool) -> bool {
         self.local == local && self.listing.id.eq_ignore_ascii_case(id)
+    }
+
+    pub fn pre_release(&self) -> bool {
+        let listing = &self.listing;
+        listing.pre_release
+            || listing.version.contains('-')
+            || matches!(&self.state, PageState::Ready { metadata, .. } if metadata.pre_release)
+    }
+
+    /// Whether the registry says that it has pre-releases.
+    pub fn previews(&self) -> bool {
+        matches!(&self.state, PageState::Ready { metadata, .. } if metadata.previews)
     }
 
     pub fn icon(&self) -> Option<Arc<gpui::RenderImage>> {
@@ -209,6 +226,9 @@ impl Workbench {
             page.section = section;
             if section == Section::Changelog {
                 page.load_changelog(window, cx);
+            }
+            if section == Section::Features {
+                page.load_features(cx);
             }
             cx.notify();
         }
@@ -327,6 +347,9 @@ impl Workbench {
                         if page.section == Section::Changelog {
                             page.load_changelog(w, cx);
                         }
+                        if page.section == Section::Features {
+                            page.load_features(cx);
+                        }
                     }
                     Err(error) => page.state = PageState::Failed(format!("{error:#}")),
                 }
@@ -345,6 +368,7 @@ impl Workbench {
             },
             state: PageState::Loading { _task: task },
             find: None,
+            features: features::Features::Unloaded,
             #[cfg(feature = "smoke")]
             button_bounds: HashMap::new(),
         }));

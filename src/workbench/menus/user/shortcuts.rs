@@ -131,6 +131,11 @@ impl Page {
         self.filtered.get(self.selected).map(|&i| &self.rows[i])
     }
 
+    #[cfg(feature = "smoke")]
+    pub(in crate::workbench) fn shown(&self) -> Vec<&str> {
+        self.filtered.iter().map(|&i| &*self.rows[i].id).collect()
+    }
+
     fn cancel(&mut self) {
         self.mode = Mode::Browse;
         self.draft.clear();
@@ -257,6 +262,23 @@ impl Workbench {
         self.refresh_shortcuts(cx);
         self.activate(ix, w, cx);
         self.focus_editor(w, cx);
+    }
+
+    /// The shortcuts and commands of one extension.
+    pub(in crate::workbench) fn show_shortcuts_of(
+        &mut self,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_shortcuts(w, cx);
+        if let Some(page) = self.shortcut_page() {
+            let query = page.query.clone();
+            query.update(cx, |field, cx| {
+                field.set_value(format!("@ext:{id}"), w, cx);
+            });
+            page.filter(None, cx);
+        }
     }
 
     pub(in crate::workbench) fn refresh_shortcuts(&mut self, cx: &mut Context<Self>) {

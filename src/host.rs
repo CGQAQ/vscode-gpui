@@ -823,6 +823,9 @@ pub struct Extension {
     /// IDs of the extensions in this pack.
     #[serde(default)]
     pub pack: Vec<String>,
+    /// What its manifest adds, such as "commands" or "iconThemes".
+    #[serde(default)]
+    pub contributes: Vec<String>,
 }
 #[derive(Clone, Debug, Deserialize)]
 pub struct SystemInfo {

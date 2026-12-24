@@ -223,7 +223,8 @@ async function loadExtension(root, language) {
       categories: texts(manifest.categories), commands,
       dependencies: texts(manifest.extensionDependencies), pack: texts(manifest.extensionPack),
       // Where people report problems, or else where the code is.
-      links: [manifest.bugs, manifest.repository].map(link => link?.url ?? link).filter(link => typeof link === 'string') } };
+      links: [manifest.bugs, manifest.repository].map(link => link?.url ?? link).filter(link => typeof link === 'string'),
+      contributes: Object.keys(contributes).filter(key => contributes[key] && contributes[key].length !== 0) } };
 }
 
 /** The extensions that build-extensions.mjs made: all of them for `*`, or those with these names. */

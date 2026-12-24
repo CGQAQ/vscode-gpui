@@ -2,6 +2,7 @@
 //! artifact can be for another OS. Resolve the selected version on install.
 pub mod changelog;
 pub mod details;
+pub mod features;
 mod http;
 pub mod search;
 mod signature;

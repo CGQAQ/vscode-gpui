@@ -1,0 +1,135 @@
+//! What the page of an extension offers besides its installation: its
+//! themes, its settings and shortcuts, and the other kind of version.
+use super::*;
+use file_icons::Kind;
+use registry::versions;
+
+pub(in crate::workbench) const COLORS: &str = "workbench.extensions.action.setColorTheme";
+pub(in crate::workbench) const ICONS: &str = "workbench.extensions.action.setFileIconTheme";
+pub(in crate::workbench) const PRODUCT_ICONS: &str =
+    "workbench.extensions.action.setProductIconTheme";
+pub(in crate::workbench) const SETTINGS: &str = "workbench.extensions.action.configure";
+pub(in crate::workbench) const KEYS: &str = "workbench.extensions.action.configureKeybindings";
+pub(in crate::workbench) const PREVIEW: &str = "workbench.extensions.action.showPreReleaseVersion";
+pub(in crate::workbench) const RELEASE: &str = "workbench.extensions.action.showReleasedVersion";
+
+/// They have buttons on the page.
+pub(in crate::workbench) const THEMES: [(&str, &str); 3] = [
+    (COLORS, "Set Color Theme"),
+    (ICONS, "Set File Icon Theme"),
+    (PRODUCT_ICONS, "Set Product Icon Theme"),
+];
+
+/// The entries in the menu of an extension.
+pub(in crate::workbench) const MENU: [(&str, &str); 7] = [
+    (PREVIEW, "Show Pre-Release Version"),
+    (RELEASE, "Show Release Version"),
+    THEMES[0],
+    THEMES[1],
+    THEMES[2],
+    (SETTINGS, "Settings"),
+    (KEYS, "Keyboard Shortcuts"),
+];
+
+pub(super) fn handles(id: &str) -> bool {
+    MENU.iter().any(|(own, _)| *own == id)
+}
+
+impl Workbench {
+    /// Whether the open page shows a pre-release of this extension.
+    fn page_with_preview(&self, id: &str) -> Option<bool> {
+        let Some(Tab::Extension(page)) = self.tabs.get(self.active) else {
+            return None;
+        };
+        page.listing
+            .id
+            .eq_ignore_ascii_case(id)
+            .then(|| page.pre_release())
+    }
+
+    fn page_knows_previews(&self) -> bool {
+        matches!(self.tabs.get(self.active), Some(Tab::Extension(page)) if page.previews())
+    }
+
+    pub(super) fn page_available(&self, command: &str, id: &str) -> bool {
+        let has = |name: &str| {
+            let info = self.extensions.iter();
+            let info = info.filter(|ext| ext.id.eq_ignore_ascii_case(id));
+            info.flat_map(|ext| &ext.contributes).any(|own| own == name)
+        };
+        match command {
+            COLORS => {
+                let mut themes = self.themes.iter();
+                self.is_loaded(id) && themes.any(|theme| theme.source.eq_ignore_ascii_case(id))
+            }
+            ICONS => has("iconThemes"),
+            PRODUCT_ICONS => has("productIconThemes"),
+            SETTINGS => has("configuration"),
+            KEYS => has("keybindings"),
+            PREVIEW => {
+                self.page_with_preview(id) == Some(false)
+                    && (self.has_previews(id) || self.page_knows_previews())
+            }
+            RELEASE => self.page_with_preview(id) == Some(true),
+            _ => false,
+        }
+    }
+
+    /// Run a command about this extension. False if there is nothing to do.
+    pub(super) fn extension_page_command(
+        &mut self,
+        command: &str,
+        id: &str,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.page_available(command, id) {
+            return false;
+        }
+        match command {
+            COLORS => self.pick_theme_of(id, w, cx),
+            ICONS => self.pick_icon_theme_of(Kind::File, id, w, cx),
+            PRODUCT_ICONS => self.pick_icon_theme_of(Kind::Product, id, w, cx),
+            SETTINGS => self.show_settings(Some(&format!("@ext:{id}")), w, cx),
+            KEYS => self.show_shortcuts_of(id, w, cx),
+            _ => self.show_channel(id, command == PREVIEW, w, cx),
+        }
+        true
+    }
+
+    /// Open the page of the newest release or pre-release.
+    fn show_channel(&mut self, id: &str, previews: bool, w: &mut Window, cx: &mut Context<Self>) {
+        let Some(Tab::Extension(page)) = self.tabs.get(self.active) else {
+            return;
+        };
+        let mut item = self.listing(id).unwrap_or(&page.listing).clone();
+        let own = id.to_owned();
+        let find = cx.background_spawn(async move { versions::latest(&own, previews) });
+        self.gallery.channel_lookup = Some(cx.spawn_in(w, async move |this, cx| {
+            let found = find.await;
+            let _ = this.update_in(cx, |app, w, cx| {
+                // Somebody might have gone on to something else.
+                if app.page_with_preview(&item.id) != Some(!previews) {
+                    return;
+                }
+                match found.map(|found| found.filter(|own| own.is_preview() == previews)) {
+                    Ok(Some(choice)) => {
+                        item.version = choice.version.to_string();
+                        item.pre_release = previews;
+                        app.preview_listing(item, w, cx);
+                    }
+                    Ok(None) => {
+                        let kind = if previews { "pre-release" } else { "release" };
+                        let text =
+                            format!("Open VSX has no {kind} of {} for this editor.", item.id);
+                        app.message("info", text, cx);
+                    }
+                    Err(error) => {
+                        let text = format!("Could not look up the versions. {error:#}");
+                        app.message("error", text, cx);
+                    }
+                }
+            });
+        }));
+    }
+}

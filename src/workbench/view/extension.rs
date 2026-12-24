@@ -3,9 +3,12 @@ use super::*;
 use crate::registry::details::Details;
 use crate::workbench::browsers::web_link;
 use crate::workbench::details::{Changelog, ExtensionPage, Images, PageState, Section};
+use crate::workbench::gallery::page::THEMES;
 use gpui_kit::component::text::{TextView, TextViewState};
 
+mod features;
 mod find;
+mod related;
 
 // Wrapped header controls and optional metadata move the buttons. Record
 // the visible label inside each clickable row for native pointer checks.
@@ -264,6 +267,19 @@ impl Workbench {
                 ));
         }
         controls = controls.child(self.extension_action(page, cx));
+        for (command, title) in THEMES {
+            if self.release_available(command, &item.id) {
+                let id = item.id.clone();
+                let button = row();
+                #[cfg(feature = "smoke")]
+                let button = measure_button(button, title.into(), cx);
+                controls = controls.child(button.child(action(title, colors).on_click(
+                    cx.listener(move |app, _, w, cx| {
+                        app.release_command(command, &id, w, cx);
+                    }),
+                )));
+            }
+        }
         if !self.disable_extensions
             && self.gallery.installing.is_none()
             && (self.is_installed(&item.id) || (!page.local && !self.is_loaded(&item.id)))
@@ -319,6 +335,23 @@ impl Workbench {
                     }
                 })),
         );
+        let gear = self.product_icons.get("gear", icons::SETTINGS_GEAR);
+        let menu = item.id.clone();
+        controls = controls.child(
+            tool_button("manage-page-extension", "Manage", cx)
+                .child(icon(gear, 16., colors.text))
+                .on_click(cx.listener(move |app, event: &gpui::ClickEvent, w, cx| {
+                    app.extension_menu(&menu, event.position(), w, cx);
+                })),
+        );
+        if self.is_deprecated(&item.id) {
+            controls = controls.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(colors.modified))
+                    .child("Open VSX says that nobody maintains it any more."),
+            );
+        }
         if self.is_installed(&item.id) {
             controls = controls.child(
                 div()
@@ -382,11 +415,21 @@ impl Workbench {
             .gap(px(19.))
             .border_b_1()
             .border_color(rgb(colors.border));
+        let has = |list: fn(&Details) -> &Vec<String>| {
+            metadata.is_some_and(|metadata| !list(metadata).is_empty())
+        };
+        let tab = |section, label| Some((section, label));
         for (section, label) in [
-            (Section::Details, "Details"),
-            (Section::Info, "Extension Info"),
-            (Section::Changelog, "Changelog"),
-        ] {
+            tab(Section::Details, "Details"),
+            tab(Section::Info, "Extension Info"),
+            tab(Section::Features, "Features"),
+            tab(Section::Changelog, "Changelog"),
+            tab(Section::Dependencies, "Dependencies").filter(|_| has(|own| &own.dependencies)),
+            tab(Section::Pack, "Extension Pack").filter(|_| has(|own| &own.members)),
+        ]
+        .into_iter()
+        .flatten()
+        {
             let active = page.section == section;
             let button = row();
             #[cfg(feature = "smoke")]
@@ -456,7 +499,13 @@ impl Workbench {
                 ..
             } => {
                 if page.section == Section::Info {
-                    content.child(self.extension_info(page, metadata, colors, cx))
+                    content.child(self.extension_info(page, metadata, colors))
+                } else if page.section == Section::Features {
+                    content.child(self.extension_features(page, cx))
+                } else if page.section == Section::Dependencies {
+                    content.child(self.related_extensions(&metadata.dependencies, false, cx))
+                } else if page.section == Section::Pack {
+                    content.child(self.related_extensions(&metadata.members, true, cx))
                 } else if page.section == Section::Changelog {
                     match changelog {
                         Changelog::Ready { body, images } => {
@@ -487,7 +536,7 @@ impl Workbench {
                             .child(retry()),
                     )
                 } else {
-                    content.child(self.extension_info(page, metadata, colors, cx))
+                    content.child(self.extension_info(page, metadata, colors))
                 }
             }
         };
@@ -514,7 +563,6 @@ impl Workbench {
         page: &ExtensionPage,
         metadata: &Details,
         colors: theme::Palette,
-        cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let item = &page.listing;
         let source = if page.local {
@@ -593,67 +641,6 @@ impl Workbench {
                                 .child(key),
                         )
                         .child(div().min_w_0().flex_1().child(value)),
-                );
-            }
-        }
-        for (title, ids) in [
-            ("Dependencies", &metadata.dependencies),
-            ("Extension Pack", &metadata.members),
-        ] {
-            if ids.is_empty() {
-                continue;
-            }
-            info = info.child(
-                div()
-                    .mt(px(16.))
-                    .mb(px(4.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(format!("{title} ({})", ids.len())),
-            );
-            for (index, id) in ids.iter().enumerate() {
-                let local = self.is_installed(id) || self.local_info(id).is_some();
-                let available = local || !self.disable_extensions;
-                let id = id.clone();
-                let label = if self.disabled_reason(&id).is_some() {
-                    "Disabled"
-                } else if self.is_installed(&id) {
-                    "Installed"
-                } else if local {
-                    "Loaded for Session"
-                } else if available {
-                    "Search Open VSX"
-                } else {
-                    "Not Installed"
-                };
-                let button = row();
-                #[cfg(feature = "smoke")]
-                let button = measure_button(button, id.clone(), cx);
-                info = info.child(
-                    button
-                        .id((title, index))
-                        .py(px(5.))
-                        .gap(px(12.))
-                        .border_b_1()
-                        .border_color(rgb(colors.border))
-                        .child(div().flex_1().min_w_0().truncate().child(id.clone()))
-                        .child(
-                            div()
-                                .flex_shrink_0()
-                                .text_size(px(12.))
-                                .text_color(rgb(if available { colors.link } else { colors.dim }))
-                                .child(label),
-                        )
-                        .when(available, |s| {
-                            s.cursor_pointer()
-                                .hover(|s| s.text_color(rgb(colors.link)))
-                                .on_click(cx.listener(move |app, _, window, cx| {
-                                    if local {
-                                        app.preview_local(&id, window, cx);
-                                    } else {
-                                        app.lookup_extension(&id, window, cx);
-                                    }
-                                }))
-                        }),
                 );
             }
         }

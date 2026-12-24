@@ -30,7 +30,7 @@ fn bytes(reader: impl Read, size: u64, limit: u64) -> Result<Vec<u8>> {
     Ok(data)
 }
 
-fn local(root: &Path, name: &str, limit: u64) -> Result<String> {
+pub(super) fn local(root: &Path, name: &str, limit: u64) -> Result<String> {
     let file = open_asset(root, name)?;
     let meta = file.metadata()?;
     ensure!(
@@ -76,7 +76,7 @@ fn archive_entry<'a>(
     Ok(entry)
 }
 
-fn archived(zip: &mut ZipArchive<File>, name: &str, limit: u64) -> Result<String> {
+pub(super) fn archived(zip: &mut ZipArchive<File>, name: &str, limit: u64) -> Result<String> {
     let entry = archive_entry(zip, name, limit)?;
     let size = entry.size();
     String::from_utf8(bytes(entry, size, limit)?).context("Invalid UTF-8")
@@ -337,6 +337,7 @@ fn inspect(id: &str, path: &Path) -> Result<Option<(Listing, Details)>> {
     let details = Details {
         readme,
         readme_error,
+        previews: false,
         license: field("license")
             .or_else(|| manifest["license"]["type"].as_str())
             .map(str::to_owned),

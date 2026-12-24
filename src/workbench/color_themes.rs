@@ -212,6 +212,8 @@ pub(super) struct State {
     next: Option<Task<()>>,
     /// The setting that the list changes, if the settings page opened it.
     target: Option<&'static str>,
+    /// The list has only the themes of this extension.
+    source: Option<String>,
     system: System,
 }
 
@@ -319,6 +321,15 @@ impl Workbench {
             .update(cx, |query, cx| query.set_placeholder(hint, w, cx));
     }
 
+    /// Open the list with the themes of one extension.
+    pub(super) fn pick_theme_of(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+        if self.picker.is_some() {
+            self.dismiss(w, cx);
+        }
+        self.color_themes.source = Some(id.to_owned());
+        self.pick_theme(None, w, cx);
+    }
+
     pub(super) fn theme_hint(&self) -> &'static str {
         match self.list_setting() {
             THEME => "Select Color Theme (detect system color mode disabled)",
@@ -366,6 +377,11 @@ impl Workbench {
         };
         order(&self.themes, kind.map_or("light", |(kind, ..)| kind))
             .into_iter()
+            .filter(|ix| {
+                let source = &self.themes[*ix].source;
+                let wanted = self.color_themes.source.as_ref();
+                wanted.is_none_or(|id| id.eq_ignore_ascii_case(source))
+            })
             .map(|ix| (ix, detail(ix)))
             .collect()
     }
@@ -394,7 +410,7 @@ impl Workbench {
                     row.group = (name != last).then(|| name.into());
                     last = name;
                 }
-                if !self.disable_extensions {
+                if !self.disable_extensions && self.color_themes.source.is_none() {
                     rows.push(Choice {
                         index: self.themes.len(),
                         title: "Install Additional Color Themes...".into(),

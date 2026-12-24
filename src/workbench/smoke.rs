@@ -1000,6 +1000,9 @@ pub(crate) fn run(cx: &mut App) {
         answers::install(cx);
         extension_needs_probe::launch(&root, &mut launch);
     }
+    if std::env::var_os("CODE_GPUI_EXTENSION_PAGE_PROBE").is_some() {
+        extension_page_probe::launch(&root, &mut launch);
+    }
     if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() {
         launch.extensions.clear();
         modal::install(cx);
@@ -1893,6 +1896,8 @@ mod extension_filters_probe;
 mod extension_find_probe;
 #[path = "smoke/extension_needs.rs"]
 mod extension_needs_probe;
+#[path = "smoke/extension_page.rs"]
+mod extension_page_probe;
 #[path = "smoke/extension_profiles.rs"]
 mod extension_profiles;
 #[path = "smoke/extension_recommendations.rs"]
@@ -2561,6 +2566,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_EXTENSION_NEEDS_PROBE").is_some() {
         extension_needs_probe::exercise(&view, cx, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_EXTENSION_PAGE_PROBE").is_some() {
+        extension_page_probe::exercise(&view, cx, draw, click_extension, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_BULK_UPDATES_PROBE").is_some() {
@@ -4531,6 +4540,7 @@ async fn exercise(
         draw(cx, "extension-pack");
         #[cfg(target_os = "macos")]
         {
+            click_extension(cx, "Extension Pack");
             click_extension(cx, "test.helper");
             wait_for!(
                 |app: &Workbench, _: &App| app.previewing("test.helper", true)

@@ -30,7 +30,7 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
             | DOWNLOAD_OTHER
             | auto::TOGGLE
             | auto::TOGGLE_PUBLISHER
-    )
+    ) || page::handles(id)
 }
 
 /// The name of a downloaded package.
@@ -78,7 +78,7 @@ impl Workbench {
             DOWNLOAD_PREVIEW => known && (previews || self.has_previews(id)),
             auto::TOGGLE => installed,
             auto::TOGGLE_PUBLISHER => installed && !self.auto_updates_on(),
-            _ => false,
+            _ => self.page_available(command, id),
         }
     }
 
@@ -116,7 +116,7 @@ impl Workbench {
             auto::TOGGLE | auto::TOGGLE_PUBLISHER if installed => {
                 self.toggle_auto_update(command, id, w, cx);
             }
-            _ => return false,
+            _ => return self.extension_page_command(command, id, w, cx),
         }
         true
     }
@@ -170,7 +170,7 @@ impl Workbench {
     }
 
     /// Whether the registry has pre-releases, as far as this window knows.
-    fn has_previews(&self, id: &str) -> bool {
+    pub(super) fn has_previews(&self, id: &str) -> bool {
         self.previews_found(id) || self.listing(id).is_some_and(|item| item.pre_release)
     }
 

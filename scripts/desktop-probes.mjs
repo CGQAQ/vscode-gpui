@@ -546,6 +546,8 @@ export const probes = [
     'Verified extensions that update themselves after a check, with a delay and a restart that the user decides, pre-releases, certain versions and downloaded packages.'],
   ['extensions', 'EXTENSION_NEEDS', 'smoke/extension_needs.rs',
     'Verified missing dependencies, trusted publishers, links that extensions open after a question, and extensions that go together.'],
+  ['extensions', 'EXTENSION_PAGE', 'smoke/extension_page.rs',
+    'Verified the features, related extensions, themes, settings, shortcuts and pre-releases on the page of an extension.'],
   ['extensions', 'EXTENSION_CHECKS', 'smoke/extension_checks.rs',
     'Verified a quiet check for extension updates that only the user can turn on, and extension pages that close with their view.'],
   ['extensions', 'DEVELOPER', 'smoke/developer.rs',

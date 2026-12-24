@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.489.0
+
+The page of an extension has a **Features** tab. It lists what the extension adds, one kind at a time: commands with their shortcuts and menus, settings with their defaults, languages, themes, colors, views and more. **Runtime Status** says if it runs, what started it and how long that took. For extensions that aren't installed, the tab reads the list from Open VSX when you open it.
+
+**Dependencies** and **Extension Pack** are tabs of their own. Below an installed extension they show what that one needs.
+
+The page has buttons for the color themes, file icon themes and product icon themes of the extension. Each opens a list with only these themes.
+
+The gear on the page has the same menu as a right click in the Extensions view. **Settings** and **Keyboard Shortcuts** open the lists with only those of the extension. Keyboard Shortcuts understands `@ext:publisher.name` now, as Settings did before.
+
+**Show Pre-Release Version** and **Show Release Version** open the page of the other kind of version. They install nothing.
+
+The page says if an extension is deprecated.
+
 ## 0.488.0
 
 Extensions with a kernel can open an **interactive window**: the code that ran with its output above, and a box for the next code below. Enter runs it, Shift+Enter starts a line, and `interactiveWindow.executeWithShiftEnter` swaps the two.

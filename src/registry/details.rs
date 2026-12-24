@@ -25,6 +25,8 @@ pub struct Details {
     pub rating: Option<f64>,
     pub engines: Option<String>,
     pub pre_release: bool,
+    /// Whether the registry has pre-releases of it.
+    pub previews: bool,
     pub readme_error: Option<String>,
     pub icon: Option<Vec<u8>>,
 }
@@ -169,6 +171,27 @@ impl Metadata {
         get(url.as_str(), limit)?.context("Open VSX file unavailable")
     }
 
+    pub(super) fn manifest(
+        &self,
+        get: impl FnMut(&str, u64) -> Result<Option<Vec<u8>>>,
+    ) -> Result<Value> {
+        let link = text(&self.data["files"]["manifest"]);
+        let link = link.context("Open VSX has no manifest of this version")?;
+        let bytes = self.asset(link, METADATA_LIMIT, get)?;
+        let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
+        let manifest: Value = serde_json::from_slice(bytes).context("Invalid manifest")?;
+        let same = |key: &str, own: &str| {
+            let own = self.data[own].as_str().unwrap_or_default();
+            let name = manifest[key].as_str();
+            name.is_some_and(|name| name.eq_ignore_ascii_case(own))
+        };
+        ensure!(
+            same("publisher", "namespace") && same("name", "name"),
+            "Open VSX returned the manifest of another extension"
+        );
+        Ok(manifest)
+    }
+
     pub(super) fn markdown(
         &self,
         key: &str,
@@ -219,6 +242,7 @@ fn fetch_with(
             .map(str::to_owned)
             .collect(),
         updated: text(&data["timestamp"]).map(str::to_owned),
+        previews: data["allVersions"]["pre-release"].is_string(),
         rating: data["averageRating"]
             .as_f64()
             .filter(|r| (0.0..=5.0).contains(r)),

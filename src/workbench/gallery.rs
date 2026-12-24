@@ -5,6 +5,7 @@ pub(super) mod icons;
 mod kept;
 pub(super) mod manage;
 pub(super) mod needs;
+pub(super) mod page;
 pub(super) mod query;
 pub(super) mod recommend;
 mod recommendations;
@@ -51,6 +52,8 @@ pub(super) struct Gallery {
     visited: bool,
     recommendations: Vec<String>,
     recommendation_task: Option<Task<()>>,
+    /// Looks for the version that a page should show.
+    channel_lookup: Option<Task<()>>,
     task: Option<Task<()>>,
 }
 
@@ -103,6 +106,7 @@ impl Gallery {
             visited: false,
             recommendations: vec![],
             recommendation_task: None,
+            channel_lookup: None,
             task: None,
         }
     }

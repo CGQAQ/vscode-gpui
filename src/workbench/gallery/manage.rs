@@ -365,6 +365,15 @@ impl Workbench {
         if self.release_available(releases::DOWNLOAD, id) {
             menu = menu.separator();
         }
+        let own = page::MENU.iter();
+        let own = own.filter(|(command, _)| self.release_available(command, id));
+        let own: Vec<_> = own.copied().collect();
+        for (command, title) in &own {
+            menu = menu.menu(*title, action(Step::Version(command)));
+        }
+        if !own.is_empty() {
+            menu = menu.separator();
+        }
         if listed || self.local_info(id).is_some() {
             menu = menu.menu("Copy", action(Step::Copy(COPY)));
         }

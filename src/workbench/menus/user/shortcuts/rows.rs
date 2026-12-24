@@ -249,6 +249,8 @@ impl Row {
                 self.id.eq_ignore_ascii_case(id)
             } else if let Some(source) = word.strip_prefix("@source:") {
                 self.source.to_lowercase().contains(source)
+            } else if let Some(id) = word.strip_prefix("@ext:") {
+                self.source.eq_ignore_ascii_case(id)
             } else {
                 haystack.contains(word)
             }

@@ -131,28 +131,6 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let roots = self.icon_roots(kind);
-        let load = cx.background_spawn(async move {
-            let mut seen = std::collections::BTreeSet::new();
-            let entries: Vec<_> = roots
-                .iter()
-                .filter_map(|root| root.canonicalize().ok())
-                .flat_map(|root| contributions(&root, kind))
-                .filter_map(|(entry, _)| seen.insert(entry.id.clone()).then_some(entry))
-                .collect();
-            entries
-        });
-        let task = cx.spawn(async move |this, cx| {
-            let entries = load.await;
-            let _ = this.update(cx, |app, cx| {
-                if let Some(Picker::IconThemes { items, .. }) = &mut app.picker {
-                    items.extend(entries);
-                    // "None" and the usual product icons stay at the top.
-                    items[1..].sort_by_cached_key(|item| item.label.to_lowercase());
-                    app.filter(cx);
-                }
-            });
-        });
         let items = match kind {
             Kind::Product => vec![Entry {
                 id: Some(DEFAULT_PRODUCT.into()),
@@ -172,6 +150,53 @@ impl Workbench {
                 },
             ],
         };
+        self.pick_icons_from(kind, self.icon_roots(kind), items, window, cx);
+    }
+
+    /// Open the list with the themes of one extension.
+    pub(super) fn pick_icon_theme_of(
+        &mut self,
+        kind: Kind,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.local_info(id).map(|ext| ext.root);
+        let host = self.host.as_ref();
+        let root = root.and_then(|root| host?.extension_roots.get(root).cloned());
+        self.pick_icons_from(kind, root.into_iter().collect(), vec![], window, cx);
+    }
+
+    fn pick_icons_from(
+        &mut self,
+        kind: Kind,
+        roots: Vec<PathBuf>,
+        items: Vec<Entry>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let first = items.len().min(1);
+        let load = cx.background_spawn(async move {
+            let mut seen = std::collections::BTreeSet::new();
+            let entries: Vec<_> = roots
+                .iter()
+                .filter_map(|root| root.canonicalize().ok())
+                .flat_map(|root| contributions(&root, kind))
+                .filter_map(|(entry, _)| seen.insert(entry.id.clone()).then_some(entry))
+                .collect();
+            entries
+        });
+        let task = cx.spawn(async move |this, cx| {
+            let entries = load.await;
+            let _ = this.update(cx, |app, cx| {
+                if let Some(Picker::IconThemes { items, .. }) = &mut app.picker {
+                    items.extend(entries);
+                    // "None" and the usual product icons stay at the top.
+                    items[first..].sort_by_cached_key(|item| item.label.to_lowercase());
+                    app.filter(cx);
+                }
+            });
+        });
         self.pick(
             Picker::IconThemes {
                 kind,

@@ -94,9 +94,27 @@ Right-click an extension in the view for its actions: install it, choose another
 - **Developer: Open Extensions Folder** shows where the packages of this workspace or profile are.
 - **Developer: Restart Extension Host** starts all extensions again. It closes their panels and terminals.
 
+## The page of an extension
+
+Click an extension to open its page. It has these tabs:
+
+| Tab | Shows |
+| --- | --- |
+| **Details** | The README |
+| **Extension Info** | ID, version, license, categories and more |
+| **Features** | What it adds, one kind at a time: commands with their shortcuts and menus, settings with their defaults, languages, themes, colors, views and more. **Runtime Status** says if it runs, what started it, how long that took and how many errors it didn't catch |
+| **Changelog** | What changed in its versions |
+| **Dependencies**, **Extension Pack** | The extensions that it needs, or that come with it. Below an installed one is what that one needs. The tabs are only there if the extension names any |
+
+**Features** of an extension that isn't installed come from Open VSX when you open the tab. Some texts may only show their names there, such as `%command.title%`.
+
+If the extension runs and has themes, the page has buttons for them: **Set Color Theme**, **Set File Icon Theme** and **Set Product Icon Theme**. Each opens a list with the themes of this extension only. Move through the list to see them, press **Enter** to keep one or **Escape** to go back.
+
+The button with the gear has the same menu as a right click in the view. **Settings** and **Keyboard Shortcuts** are there if the extension has some. They open those lists with a filter such as `@ext:publisher.name`, which you can also type yourself. **Show Pre-Release Version** and **Show Release Version** open the page of the other kind of version. They install nothing. The Command Palette has the same commands for the extension whose page is open.
+
 ## Search the page of an extension
 
-Click an extension to read about it. Press **Ctrl+F** on its page to search the text under **Details** or **Changelog**.
+Press **Ctrl+F** on the page to search the text under **Details** or **Changelog**.
 
 The page goes to the first match while you type and marks all others. **Enter** goes to the next one and **Shift+Enter** to the previous one. **Escape** closes the search. Capital letters make no difference.
 

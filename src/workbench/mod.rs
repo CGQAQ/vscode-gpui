@@ -4296,6 +4296,33 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Extensions: Manage Authorized Extension URIs…",
         "",
     ),
+    (gallery::page::COLORS, "Extensions: Set Color Theme", ""),
+    (gallery::page::ICONS, "Extensions: Set File Icon Theme", ""),
+    (
+        gallery::page::PRODUCT_ICONS,
+        "Extensions: Set Product Icon Theme",
+        "",
+    ),
+    (
+        gallery::page::SETTINGS,
+        "Extensions: Extension Settings",
+        "",
+    ),
+    (
+        gallery::page::KEYS,
+        "Extensions: Extension Keyboard Shortcuts",
+        "",
+    ),
+    (
+        gallery::page::PREVIEW,
+        "Extensions: Show Pre-Release Version",
+        "",
+    ),
+    (
+        gallery::page::RELEASE,
+        "Extensions: Show Release Version",
+        "",
+    ),
     (gallery::auto::TOGGLE, "Extensions: Auto Update", ""),
     (
         gallery::auto::TOGGLE_PUBLISHER,

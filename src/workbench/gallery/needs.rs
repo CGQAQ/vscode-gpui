@@ -95,6 +95,24 @@ impl Workbench {
     }
 }
 
+/// These extensions, and below each of them what it brings along. An
+/// extension that comes again doesn't list its own ones again.
+pub(in crate::workbench) fn nested<'a>(
+    ids: &'a [String],
+    more: impl Fn(&str) -> &'a [String],
+) -> Vec<(usize, String)> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut found = vec![];
+    let mut next: Vec<_> = ids.iter().rev().map(|id| (0, id)).collect();
+    while let Some((depth, id)) = next.pop() {
+        found.push((depth, id.clone()));
+        if seen.insert(id.to_ascii_lowercase()) {
+            next.extend(more(id).iter().rev().map(|id| (depth + 1, id)));
+        }
+    }
+    found
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,5 +146,25 @@ mod tests {
         let all: Vec<_> = all.iter().collect();
         let known = |id: &str| all.iter().any(|ext| ext.id.eq_ignore_ascii_case(id));
         assert_eq!(missing(&all, known), ["b.away", "b.far"]);
+    }
+
+    #[test]
+    fn a_repeated_extension_lists_its_own_ones_only_once() {
+        let all = [
+            ("a", vec!["b", "c"]),
+            ("b", vec!["c"]),
+            ("c", vec!["a", "d"]),
+        ];
+        let all =
+            all.map(|(id, more)| (id, more.into_iter().map(str::to_owned).collect::<Vec<_>>()));
+        let ids = ["A".to_owned(), "b".to_owned()];
+        let found = nested(&ids, |id| {
+            let own = all.iter().find(|(own, _)| own.eq_ignore_ascii_case(id));
+            own.map_or(&[], |(_, more)| more)
+        });
+        let found: Vec<_> = found.iter().map(|(depth, id)| (*depth, &**id)).collect();
+        let rest = [(1, "b"), (2, "c"), (3, "a"), (3, "d"), (1, "c"), (0, "b")];
+        assert_eq!(found[0], (0, "A"));
+        assert_eq!(found[1..], rest);
     }
 }
