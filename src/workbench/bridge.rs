@@ -258,7 +258,7 @@ impl Workbench {
             }) {
                 Ok(launch) => launch,
                 Err(e) => {
-                    if self.gallery.profile.name().is_some() {
+                    if self.gallery.profile.approved().is_some() {
                         self.gallery.review_profile = true;
                     }
                     self.message(
@@ -304,6 +304,7 @@ impl Workbench {
         self.clear_host(window, cx);
         self.gallery.disabled = disabled;
         self.host = Some(host);
+        self.drop_owned(notices::model::Owner::Profile, cx);
         // Before anything that makes the host answer with its own list.
         if !self.debug.points.is_empty() {
             self.send(json!({"type":"debug","action":"sync","points":self.debug.points}));

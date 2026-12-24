@@ -88,6 +88,8 @@ Extensions can run these commands too. `workbench.extensions.search` takes the t
 
 Right-click an extension in the view for its actions: install it, choose another version, enable, disable or uninstall it, or copy its details, its ID or its link on Open VSX.
 
+Packages belong to the folder or workspace that is open. A [profile](profiles.md#extensions-of-a-profile) can have extensions of its own instead, for all folders that use it.
+
 - **Extensions: Install from VSIX…** takes one or more files. You review them together, and the extension host restarts once. In Explorer, right-click selected VSIX files and choose **Install Extension VSIX**.
 - **Extensions: Install Specific Version of Extension…** lists your installed extensions. Choose one, then a version from Open VSX.
 - **Extensions: Enable All Extensions** and **Extensions: Disable All Installed Extensions** ask once and then change all packages of this workspace or profile. The commands that end in **for this Workspace** do the same, and are only there while no named profile is active.

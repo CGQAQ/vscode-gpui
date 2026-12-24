@@ -766,10 +766,7 @@ impl Workbench {
         let workspace = self.workspace.project.profile()?;
         let active = self.gallery.profile.clone();
         let _binding = active.lock(&workspace)?;
-        if active.name().is_none() {
-            // Nothing may ever have been installed here.
-            std::fs::create_dir_all(&workspace)?;
-        }
+        active.create_dir(&workspace)?;
         let (dir, _lock) = active.lock_dir(&workspace)?;
         let mut ids = bundled.to_vec();
         for id in bundled {

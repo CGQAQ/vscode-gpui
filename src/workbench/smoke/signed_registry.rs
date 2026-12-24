@@ -42,7 +42,7 @@ impl Release {
     }
 }
 
-pub(super) fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
+pub(in crate::workbench) fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
     let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for (name, data) in entries {
         zip.start_file(*name, SimpleFileOptions::default()).unwrap();

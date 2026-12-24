@@ -30,6 +30,15 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self
+            .profiles
+            .has_own(crate::workbench::profiles::Part::Extensions)
+        {
+            let id = self.profiles.id().to_owned();
+            self.show_profiles(Some(id), w, cx);
+            let text = "This profile has its own extensions. Choose Default beside Extensions to use those of the folder.";
+            return self.message("info", text, cx);
+        }
         if !self.profile_action_allowed(cx) {
             return;
         }

@@ -1,6 +1,6 @@
 # Profiles
 
-A profile is a named set of settings, keyboard shortcuts, snippets and tasks, for example one for each kind of work. You start with the profile **Default**. Every window uses one profile, and its extensions read the settings of that profile.
+A profile is a named set of settings, keyboard shortcuts, snippets, tasks and extensions, for example one for each kind of work. You start with the profile **Default**. Every window uses one profile, and its extensions read the settings of that profile.
 
 ## Create a profile
 
@@ -13,6 +13,20 @@ Run **Profiles: New Profile...**, or choose **Preferences → Profiles** in the 
 | Copy of the source | It starts with a copy, and keeps its own |
 
 Click **Create**. The window keeps its profile until you check **Use this profile for the current window**.
+
+## Extensions of a profile
+
+Default has extensions for each folder: what you install stays with the folder that is open. A profile with its own extensions takes them along to every folder. What you install, update, disable or remove in one of its windows counts for all folders that use the profile. The heading of the Extensions view names it.
+
+- A new profile has no extensions if you choose **None**.
+- With **Default** it has those of the folder, like Default itself.
+- A copy starts with the packages that the source has. A copy of Default starts with those of the folder that is open. Extensions that are off stay off.
+
+A temporary profile, and one that `--profile` creates, start without extensions.
+
+If two windows use the profile and you change its extensions in one of them, the other one shows a message. Click **Restart Extensions** there to use the change.
+
+Extensions still run only in folders that you trust.
 
 ## Use a profile
 
@@ -35,13 +49,13 @@ At the start, `code-gpui --profile Work .` opens the current folder with the pro
 
 ## Change a profile
 
-Choose a profile in the list of the **Profiles** page. A new name is saved while you type. Under **Contents** you decide what it shares with Default. A file that it no longer uses stays and is there again when you change back. **Open JSON** shows the file, and **Choose File** lists the snippet files.
+Choose a profile in the list of the **Profiles** page. A new name is saved while you type. Under **Contents** you decide what it shares with Default. A file that it no longer uses stays and is there again when you change back. **Open JSON** shows the file, and **Choose File** lists the snippet files. **Extensions** lists what the profile has installed. Click a name to open the page of the extension.
 
-A profile from before it could have its own snippets and tasks shares them with Default until you change that here.
+A profile from before it could have its own snippets, tasks or extensions shares them with Default until you change that here.
 
 **Folders & Workspaces** lists the folders that use the profile. Add folders here, open one in a new window, move it to another profile or remove it.
 
-**Delete** asks first. It deletes the settings, shortcuts, snippets and tasks of the profile. Its windows and folders go back to the profile for new windows, which is usually Default.
+**Delete** asks first. It deletes the settings, shortcuts, snippets, tasks and extensions of the profile. Its windows and folders go back to the profile for new windows, which is usually Default.
 
 ## Share one setting between profiles
 
@@ -51,6 +65,6 @@ Some settings always count for all profiles, such as proxies, updates and worksp
 
 ## What profiles share
 
-Extensions, their stored data and the list of recent folders are the same in every profile. [Extension profiles](../README.md#share-an-extension-profile) choose packages and are separate from the profiles here.
+The stored data of extensions and the list of recent folders are the same in every profile. [Extension profiles](../README.md#share-an-extension-profile) are another way to use packages in several folders. They only work in Default, and in profiles that share its extensions.
 
 The windows of one app share their colors. When profiles have different color themes, all windows show the theme of the one that you switched to last.

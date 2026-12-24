@@ -24,12 +24,19 @@ pub(in crate::workbench) enum Part {
     Keys,
     Snippets,
     Tasks,
+    Extensions,
 }
 
-pub(in crate::workbench) const PARTS: usize = 4;
+pub(in crate::workbench) const PARTS: usize = 5;
 
 impl Part {
-    pub const ALL: [Self; PARTS] = [Self::Settings, Self::Keys, Self::Snippets, Self::Tasks];
+    pub const ALL: [Self; PARTS] = [
+        Self::Settings,
+        Self::Keys,
+        Self::Snippets,
+        Self::Tasks,
+        Self::Extensions,
+    ];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -37,6 +44,7 @@ impl Part {
             Self::Keys => "Keyboard Shortcuts",
             Self::Snippets => "Snippets",
             Self::Tasks => "Tasks",
+            Self::Extensions => "Extensions",
         }
     }
 
@@ -47,6 +55,7 @@ impl Part {
             Self::Keys => "keybindings.json",
             Self::Snippets => "snippets",
             Self::Tasks => "tasks.json",
+            Self::Extensions => "extensions",
         }
     }
 }
@@ -63,6 +72,8 @@ pub(in crate::workbench) struct Shared {
     snippets: bool,
     #[serde(default = "yes")]
     tasks: bool,
+    #[serde(default = "yes")]
+    extensions: bool,
 }
 
 fn yes() -> bool {
@@ -76,6 +87,7 @@ impl Shared {
             Part::Keys => self.keybindings,
             Part::Snippets => self.snippets,
             Part::Tasks => self.tasks,
+            Part::Extensions => self.extensions,
         }
     }
 
@@ -85,6 +97,7 @@ impl Shared {
             Part::Keys => self.keybindings = on,
             Part::Snippets => self.snippets = on,
             Part::Tasks => self.tasks = on,
+            Part::Extensions => self.extensions = on,
         }
     }
 
@@ -501,13 +514,16 @@ mod tests {
     }
 
     #[test]
-    fn older_profiles_keep_the_snippets_and_tasks_of_default() -> Result<()> {
+    fn older_profiles_keep_what_they_took_from_default() -> Result<()> {
         let parts = |shared: &str| -> Result<_> {
             let shared: Shared = serde_json::from_str(shared)?;
             Ok(Part::ALL.map(|part| shared.has(part)))
         };
-        assert_eq!(parts("{}")?, [false, false, true, true]);
-        assert_eq!(parts(r#"{"keybindings":true}"#)?, [false, true, true, true]);
+        assert_eq!(parts("{}")?, [false, false, true, true, true]);
+        assert_eq!(
+            parts(r#"{"keybindings":true}"#)?,
+            [false, true, true, true, true]
+        );
         for own in [&[][..], &[Part::Snippets], &[Part::Settings, Part::Tasks]] {
             let text = serde_json::to_string(&shared(own))?;
             assert_eq!(serde_json::from_str::<Shared>(&text)?, shared(own));

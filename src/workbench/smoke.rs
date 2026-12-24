@@ -218,6 +218,7 @@ pub(crate) fn run(cx: &mut App) {
     fs::create_dir_all("target/smoke").unwrap();
     if std::env::var_os("CODE_GPUI_WINDOWS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_PROFILES_PROBE").is_some()
+        || std::env::var_os("CODE_GPUI_PROFILE_EXTENSIONS_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_FILES_PROBE").is_some()
         || std::env::var_os("CODE_GPUI_NAMED_LAYOUTS_PROBE").is_some()
@@ -2264,7 +2265,7 @@ mod settings_files_probe;
 #[path = "smoke/signals.rs"]
 mod signals_probe;
 #[path = "smoke/signed_registry.rs"]
-mod signed_registry;
+pub(in crate::workbench) mod signed_registry;
 #[path = "smoke/snippet_files.rs"]
 mod snippet_files_probe;
 #[path = "smoke/snooze.rs"]

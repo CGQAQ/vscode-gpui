@@ -366,7 +366,7 @@ impl Workbench {
             Owner::Limits => self.close_limit(),
             Owner::Updates => self.gallery.auto.closed = true,
             Owner::Save(editor) => self.forget_failed_save(editor),
-            Owner::Progress(_) | Owner::Nobody => {}
+            Owner::Progress(_) | Owner::Profile | Owner::Nobody => {}
         }
     }
 
@@ -427,7 +427,9 @@ impl Workbench {
             }
             (Act::Repository(answer), _) => self.answer_repository_note(answer, w, cx),
             (Act::Limit(answer), _) => self.answer_limit(answer, w, cx),
-            (Act::Updates("restart"), _) => self.apply_updates(w, cx),
+            (Act::Updates("restart"), _) => {
+                self.manage_extensions(gallery::manage::RESTART, w, cx);
+            }
             (Act::Updates(_), _) => {
                 self.gallery.auto.closed = true;
                 self.search_for_extensions("@restartRequired ", w, cx);
@@ -1129,6 +1131,16 @@ impl Workbench {
         ]);
         notice.sticky = true;
         self.replace_notice(notice, Owner::Updates, cx);
+    }
+
+    /// The extensions that run aren't those that the window has now.
+    pub(super) fn offer_restart(&mut self, text: String, cx: &mut Context<Self>) {
+        let mut notice = Notice::new(Level::Info, Text::plain(text)).with_buttons(vec![Button {
+            label: "Restart Extensions".into(),
+            act: Act::Updates("restart"),
+        }]);
+        notice.sticky = true;
+        self.replace_notice(notice, Owner::Profile, cx);
     }
 
     /// Call this before the window draws its messages.

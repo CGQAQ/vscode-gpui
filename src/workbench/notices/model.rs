@@ -86,6 +86,8 @@ pub struct Button {
 /// Who has to know that a message is gone.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Owner {
+    /// The extensions of the profile are others now.
+    Profile,
     #[default]
     Nobody,
     Question(u64),

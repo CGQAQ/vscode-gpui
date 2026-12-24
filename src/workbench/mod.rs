@@ -6819,24 +6819,9 @@ impl Workbench {
         this.watch_git(cx);
         this.refresh_git(cx);
         if !this.disable_extensions {
-            match this.workspace.project.profile().and_then(|workspace| {
-                this.gallery.profile = crate::installed::profiles::Selection::read(&workspace)?;
-                this.gallery.profile.inventory(&workspace)
-            }) {
-                Ok((paths, disabled)) => {
-                    this.installed = paths;
-                    this.gallery.disabled = disabled;
-                }
-                Err(err) => {
-                    this.gallery.review_profile = true;
-                    this.message(
-                        "error",
-                        format!("Cannot load the extension profile. {err:#}"),
-                        cx,
-                    );
-                }
-            }
+            this.load_extensions(cx);
         }
+        this.watch_extension_set(window, cx);
         this.start_language(cx);
         this.refresh_recommendations(cx);
         this.watch_extension_updates(window, cx);

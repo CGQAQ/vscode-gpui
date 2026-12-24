@@ -1,5 +1,6 @@
 //! Named sets of settings and keyboard shortcuts. Every window has one of them,
 //! and every folder keeps the one it was last open with.
+mod extensions;
 mod files;
 mod lists;
 mod model;
@@ -10,8 +11,8 @@ use anyhow::{Context as _, Result, ensure};
 pub(super) use files::{EVERYWHERE, Files, is_application};
 use gpui::App;
 pub(super) use lists::Menu;
-use model::{PARTS, Registry, Temporary};
 pub(super) use model::{Part, Profile};
+use model::{Registry, Temporary};
 use recent::Entry;
 use std::{fs, rc::Rc};
 
@@ -119,6 +120,8 @@ pub(super) struct Current {
     /// Changes when the window reads other files.
     pub revision: usize,
     registry: Registry,
+    /// How often this window has changed the list.
+    edits: usize,
     stamp: Option<document::Stamp>,
     problem: Option<String>,
 }
@@ -177,6 +180,7 @@ impl Current {
             Ok((result, registry.clone()))
         })?;
         self.registry = registry;
+        self.edits += 1;
         Ok(result)
     }
 
@@ -233,9 +237,10 @@ impl Current {
     }
 
     /// The files for the extension host, unless they are the usual ones.
-    pub fn host_files(&self) -> [Option<PathBuf>; PARTS] {
+    pub fn host_files(&self) -> [Option<PathBuf>; 4] {
         let other = !self.held.profile.is_default();
-        Part::ALL.map(|part| self.file(part).ok().filter(|_| other))
+        let parts = [Part::Settings, Part::Keys, Part::Snippets, Part::Tasks];
+        parts.map(|part| self.file(part).ok().filter(|_| other))
     }
 
     /// The name and the icon for the activity bar, except for Default.
@@ -337,6 +342,9 @@ impl Workbench {
                 cx.background_executor()
                     .timer(Duration::from_millis(500))
                     .await;
+                let Ok(edits) = this.read_with(cx, |app, _| app.profiles.edits) else {
+                    break;
+                };
                 let (data, old) = (data.clone(), stamp);
                 let (next, found) = cx
                     .background_spawn(async move {
@@ -345,14 +353,24 @@ impl Workbench {
                         (next, found)
                     })
                     .await;
-                stamp = next;
-                let updated = this.update_in(cx, |app, w, cx| match found {
-                    Some(Ok(registry)) => app.follow_profiles(registry, w, cx),
-                    Some(Err(e)) => app.message("warn", format!("Profiles unchanged. {e:#}"), cx),
-                    None => {}
+                let updated = this.update_in(cx, |app, w, cx| {
+                    // This window has a newer list by now. Look again.
+                    if app.profiles.edits != edits {
+                        return false;
+                    }
+                    match found {
+                        Some(Ok(registry)) => app.follow_profiles(registry, w, cx),
+                        Some(Err(e)) => {
+                            app.message("warn", format!("Profiles unchanged. {e:#}"), cx)
+                        }
+                        None => {}
+                    }
+                    true
                 });
-                if updated.is_err() {
-                    break;
+                match updated {
+                    Ok(true) => stamp = next,
+                    Ok(false) => {}
+                    Err(_) => break,
                 }
             }
         })
@@ -413,6 +431,7 @@ impl Workbench {
         let old = &self.profiles.held.profile;
         let reads = (&old.id, old.shared) != (&held.profile.id, held.profile.shared);
         let exists = old.temporary || self.profiles.registry.get(&old.id).is_some();
+        let others = self.other_extensions(&held.profile);
         let runs = reads && self.host.is_some();
         let restarts = runs && self.can_restart_host(cx);
         if runs && !restarts && exists {
@@ -421,6 +440,11 @@ impl Workbench {
         self.profiles.held = held.clone();
         windows::keep_profile(w.window_handle(), held, cx);
         self.keep_association(cx);
+        if others {
+            self.change_extensions(w, cx);
+        } else {
+            self.name_extensions();
+        }
         if reads {
             self.profiles.revision += 1;
             self.forget_setting_drafts(cx);
@@ -429,7 +453,8 @@ impl Workbench {
             self.contributions
                 .follow_keys(keys, self.profiles.revision, w, cx);
             self.refresh_shortcuts(cx);
-            if restarts {
+            let starts = others && self.host.is_none() && self.trust.trusted;
+            if restarts || starts && !self.installed.is_empty() {
                 self.start_host(w, cx);
             }
             cx.defer(tidy);
@@ -490,7 +515,8 @@ impl Workbench {
         let result = (|| {
             for (part, source) in sources {
                 let from = source.file(&data, *part);
-                if shared.has(*part) || !from.try_exists()? {
+                // The extensions are there already.
+                if *part == Part::Extensions || shared.has(*part) || !from.try_exists()? {
                     continue;
                 }
                 let to = profile.file(&data, *part);

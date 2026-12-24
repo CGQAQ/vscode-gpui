@@ -117,6 +117,8 @@ pub(in crate::workbench) enum Act {
     Take(Part, Source),
     From(Option<Profile>),
     Open(Part),
+    /// Show one of its extensions.
+    Extension(String),
     Duplicate,
     Export,
     Delete,
@@ -135,6 +137,8 @@ pub(in crate::workbench) struct Draft {
     /// For `Part::ALL`.
     pub sources: [Source; model::PARTS],
     suggested: String,
+    /// The profile that gets copies of extensions now.
+    copying: Option<String>,
 }
 
 impl Draft {
@@ -161,7 +165,12 @@ impl Draft {
                 Source::Own
             }; model::PARTS],
             from,
+            copying: None,
         }
+    }
+
+    pub fn is_busy(&self) -> bool {
+        self.copying.is_some()
     }
 
     /// Copy from another profile, but keep what the user has changed.
@@ -196,6 +205,7 @@ pub(in crate::workbench) struct Page {
     pub draft: Option<Draft>,
     pub picks_icon: bool,
     pub problem: Option<String>,
+    pub extensions: extensions::Rows,
     save: Option<Task<()>>,
     _changes: gpui::Subscription,
 }
@@ -215,6 +225,7 @@ impl Page {
             draft: None,
             picks_icon: false,
             problem: None,
+            extensions: Default::default(),
             save: None,
             _changes: changes,
         }
@@ -230,14 +241,14 @@ impl Page {
 }
 
 impl Workbench {
-    fn profile_page(&mut self) -> Option<&mut Page> {
+    pub(super) fn profile_page(&mut self) -> Option<&mut Page> {
         self.tabs.iter_mut().find_map(|tab| match tab {
             Tab::Profiles(page) => Some(&mut **page),
             _ => None,
         })
     }
 
-    fn shown_profile(&mut self) -> Option<Profile> {
+    pub(super) fn shown_profile(&mut self) -> Option<Profile> {
         let id = self.profile_page()?.chosen.clone()?;
         self.profiles.registry.get(&id)
     }
@@ -284,6 +295,7 @@ impl Workbench {
         page.chosen = profile.map(|profile| profile.id);
         (page.name.clone()).update(cx, |input, cx| input.set_value(name, w, cx));
         self.check_profile(cx);
+        self.load_profile_rows(w, cx);
     }
 
     /// Say what is wrong with the profile in the page.
@@ -368,6 +380,7 @@ impl Workbench {
             _ => {}
         }
         self.check_profile(cx);
+        self.load_profile_rows(w, cx);
     }
 
     pub(super) fn new_profile(
@@ -418,8 +431,63 @@ impl Workbench {
         let sources: Vec<_> = copies
             .filter_map(|part| Some((part, draft.from.clone()?)))
             .collect();
+        if draft.is_busy() {
+            return;
+        }
+        let from = sources.iter().find(|(part, _)| *part == Part::Extensions);
+        let copies = match from.cloned() {
+            Some((_, from)) => {
+                let copies = self.copies(&from, &profile);
+                let Some(copies) = self.profile_failed(copies, cx) else {
+                    return;
+                };
+                copies
+            }
+            None => None,
+        };
+        let Some(copies) = copies else {
+            return self.add_profile(profile, &sources, w, cx);
+        };
+        let wrong = (self.profiles.registry).problem(&profile.name, profile.shared, None);
+        if wrong.is_some() {
+            return;
+        }
+        // Packages can be large, so the profile comes when they are there.
+        if let Some(draft) = self.profile_page().and_then(|page| page.draft.as_mut()) {
+            draft.copying = Some(profile.id.clone());
+        }
+        cx.notify();
+        let copied = cx.background_spawn(async move { copies.run() });
+        cx.spawn_in(w, async move |this, cx| {
+            let copied = copied.await.context("Could not copy the extensions");
+            let _ = this.update_in(cx, |app, w, cx| {
+                let draft = app.profile_page().and_then(|page| page.draft.as_mut());
+                let mut draft = draft.filter(|draft| draft.copying.as_ref() == Some(&profile.id));
+                if let Some(draft) = &mut draft {
+                    draft.copying = None;
+                }
+                let wanted = draft.is_some();
+                let worked = app.profile_failed(copied, cx).is_some();
+                if worked && wanted {
+                    return app.add_profile(profile, &sources, w, cx);
+                }
+                let left = settings::profile().and_then(|data| model::discard(&data, &profile.id));
+                app.profile_failed(left, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn add_profile(
+        &mut self,
+        profile: Profile,
+        sources: &[(Part, Profile)],
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let id = profile.id.clone();
-        let result = self.create_profile(profile, &sources, w, cx);
+        let result = self.create_profile(profile, sources, w, cx);
         if self.profile_failed(result, cx).is_some() {
             if let Some(page) = self.profile_page() {
                 page.draft = None;
@@ -440,6 +508,10 @@ impl Workbench {
         let Some(page) = self.profile_page() else {
             return;
         };
+        let busy = page.draft.as_ref().is_some_and(Draft::is_busy);
+        if busy && stored.is_none() && !matches!(act, Act::Show(_) | Act::New | Act::Cancel) {
+            return;
+        }
         match (act, stored) {
             (Act::Show(id), _) => {
                 self.show_profile(id, w, cx);
@@ -495,6 +567,10 @@ impl Workbench {
                 };
                 self.set_preference(false, NEW_WINDOWS, value, cx);
             }
+            (Act::Open(Part::Extensions), Some(_)) => {
+                self.show_side(Sidebar::Extensions, w, cx);
+            }
+            (Act::Extension(id), _) => self.show_profile_extension(&id, w, cx),
             (Act::Open(part), Some(profile)) => {
                 let file = settings::profile().map(|data| profile.file(&data, part));
                 let Some(file) = self.profile_failed(file, cx) else {

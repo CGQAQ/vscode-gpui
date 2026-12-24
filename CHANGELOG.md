@@ -1,5 +1,18 @@
 # Milestones
 
+## 0.532.0
+
+**Extensions for each profile**: a profile can have its own extensions now. They go with it to every folder that you open with it. What you install, update, disable or remove in one of its windows counts for all of them.
+
+- A new profile starts with no extensions, with a copy of those of another profile, or shares those of **Default**. Choose this beside **Extensions** in **Contents**.
+- The page of a profile lists its extensions with their versions. Click one to open its page.
+- If another window changes the extensions of the profile, a message offers to restart them.
+- Deleting a profile deletes its extensions too.
+
+Your existing profiles share the extensions of Default as before, until you change that on their page. Temporary profiles and those that `--profile` creates now start without extensions.
+
+**Fixed**: a new profile could disappear from the page for a moment if you created it just after a window had opened.
+
 ## 0.531.0
 
 With several repositories, Source Control shows the changes of all of them in one list. Each repository has its own field for a message and its own button.

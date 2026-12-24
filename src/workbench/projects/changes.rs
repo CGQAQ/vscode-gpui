@@ -22,12 +22,13 @@ struct Target {
 }
 
 impl Target {
-    fn read(project: &Project, disabled: bool) -> Result<Self> {
+    fn read(project: &Project, app: &Workbench) -> Result<Self> {
         let profile = project.profile()?;
+        let disabled = app.disable_extensions;
         let extensions = if disabled {
             Default::default()
         } else {
-            installed::profiles::Selection::read(&profile)?
+            app.extension_set(project)?
         };
         let (installed, disabled) = if disabled {
             (vec![], Default::default())
@@ -169,7 +170,7 @@ impl Workbench {
                 "Another folder change is awaiting approval."
             );
             self.check_folder_edit(cx)?;
-            let target = Target::read(&plan.project, self.disable_extensions)?;
+            let target = Target::read(&plan.project, self)?;
             Ok((plan, target))
         });
         let (plan, target) = match prepared {
@@ -268,7 +269,7 @@ impl Workbench {
         self.check_folder_edit(cx)?;
         plan.validate(&self.workspace.project)?;
         ensure!(
-            target == Target::read(&plan.project, self.disable_extensions)?,
+            target == Target::read(&plan.project, self)?,
             "The workspace or its extension selection changed during review."
         );
         let next: session::SessionMove = self.prepare_session_move(&plan.project, false)?;

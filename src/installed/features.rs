@@ -451,6 +451,29 @@ fn translate(value: &mut Value, texts: &Value) {
     }
 }
 
+/// The name and the version of a package.
+pub(crate) fn title(package: &Path) -> Result<(String, String)> {
+    let read = |file| -> Result<Value> {
+        let text = super::details::text(package, file, MANIFEST_LIMIT)?;
+        Ok(serde_json::from_str(text.trim_start_matches('\u{feff}'))?)
+    };
+    let mut manifest = read("package.json")?;
+    let shown = manifest["displayName"].as_str();
+    let field = match shown.is_some_and(|name| !name.trim().is_empty()) {
+        true => "displayName",
+        false => "name",
+    };
+    let mut name = manifest[field].take();
+    if name.as_str().is_some_and(|name| name.starts_with('%'))
+        && let Ok(texts) = read("package.nls.json")
+    {
+        translate(&mut name, &texts);
+    }
+    let name = name.as_str().context("Missing extension name")?.to_owned();
+    let version = manifest["version"].as_str().unwrap_or_default();
+    Ok((name, version.to_owned()))
+}
+
 /// The features of an installed package.
 pub(crate) fn fetch(item: &Listing, package: &Path) -> Result<Vec<Feature>> {
     // It might be another version by now.

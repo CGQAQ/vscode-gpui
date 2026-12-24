@@ -1,6 +1,8 @@
 //! Only VSIX copies and explicit disablement belong to an extension profile.
 //! Workspace trust, storage, settings, session data and credentials never move.
 //! Each workspace approves an exact snapshot, not future profile edits.
+//! Profiles with their own settings can have a set too. The user chooses such
+//! a profile for a folder, so its set needs no further approval, as in VS Code.
 use super::*;
 use crate::{profile_lock::ProfileLock, workspace::operations::open_config};
 use anyhow::bail;
@@ -34,8 +36,33 @@ struct Approval {
     snapshot: Snapshot,
 }
 
+/// The extensions of a profile that has its own settings.
+#[derive(Clone)]
+struct Own {
+    name: String,
+    dir: PathBuf,
+}
+
+/// The profile can get another name.
+impl PartialEq for Own {
+    fn eq(&self, other: &Self) -> bool {
+        self.dir == other.dir
+    }
+}
+
+impl Eq for Own {}
+
+/// Whose extensions a window has.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct Selection(Option<Approval>);
+enum Set {
+    #[default]
+    Workspace,
+    Named(Approval),
+    Own(Own),
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Selection(Set);
 
 fn parent(workspace: &Path) -> Result<&Path> {
     workspace
@@ -234,20 +261,43 @@ impl Snapshot {
 }
 
 impl Selection {
-    pub fn scope(&self) -> String {
-        self.name().map_or_else(
-            || "this workspace".to_owned(),
-            |name| format!("extension profile “{name}”"),
-        )
+    /// The set of a profile with its own settings, in a folder of that profile.
+    pub fn of_profile(name: &str, dir: PathBuf) -> Self {
+        Self(Set::Own(Own {
+            name: name.to_owned(),
+            dir,
+        }))
     }
+
+    pub fn scope(&self) -> String {
+        match &self.0 {
+            Set::Workspace => "this workspace".to_owned(),
+            Set::Named(set) => format!("extension profile “{}”", set.name),
+            Set::Own(set) => format!("profile “{}”", set.name),
+        }
+    }
+    /// The name of a set that several workspaces share.
     pub fn name(&self) -> Option<&str> {
-        self.0.as_ref().map(|a| a.name.as_str())
+        match &self.0 {
+            Set::Workspace => None,
+            Set::Named(set) => Some(&set.name),
+            Set::Own(set) => Some(&set.name),
+        }
+    }
+    pub fn is_of_profile(&self) -> bool {
+        matches!(self.0, Set::Own(_))
     }
     pub fn approved(&self) -> Option<&Snapshot> {
-        self.0.as_ref().map(|a| &a.snapshot)
+        match &self.0 {
+            Set::Named(set) => Some(&set.snapshot),
+            _ => None,
+        }
     }
     pub(super) fn approved_mut(&mut self) -> Option<&mut Snapshot> {
-        self.0.as_mut().map(|a| &mut a.snapshot)
+        match &mut self.0 {
+            Set::Named(set) => Some(&mut set.snapshot),
+            _ => None,
+        }
     }
 
     pub fn read(workspace: &Path) -> Result<Self> {
@@ -264,19 +314,29 @@ impl Selection {
         let approval: Approval =
             serde_json::from_reader(open_config(parent(workspace)?, &path)?.take(LIMIT + 1))?;
         key(&approval.name)?;
-        Ok(Self(Some(approval)))
+        Ok(Self(Set::Named(approval)))
+    }
+
+    /// Whether the workspace still has this set.
+    fn is_current(&self, workspace: &Path) -> Result<bool> {
+        // Windows follow the profile of their folder by themselves.
+        Ok(self.is_of_profile() || Self::read(workspace)? == *self)
     }
 
     pub fn lock(&self, workspace: &Path) -> Result<ProfileLock> {
-        let root = parent(workspace)?;
+        let place = match &self.0 {
+            Set::Own(set) => &set.dir,
+            _ => workspace,
+        };
+        let root = parent(place)?;
         fs::create_dir_all(root)?;
         folder(root)?;
         let guard = ProfileLock::acquire(
-            workspace.with_extension("extensions-lock"),
-            "Another window is changing this workspace's extension profile",
+            place.with_extension("extensions-lock"),
+            "Another window is changing these extensions",
         )?;
         ensure!(
-            &Self::read(workspace)? == self,
+            self.is_current(workspace)?,
             "Extension profile selection changed. Reopen this workspace."
         );
         Ok(guard)
@@ -286,14 +346,18 @@ impl Selection {
     // rescanning the shared profile after an unrelated operation.
     pub fn replace(&self, workspace: &Path, next: &Self) -> Result<()> {
         ensure!(
-            &Self::read(workspace)? == self,
+            self.is_current(workspace)?,
             "Extension profile selection changed"
         );
         if self == next {
             return Ok(());
         }
+        ensure!(
+            !self.is_of_profile() && !next.is_of_profile(),
+            "This profile has its own extensions"
+        );
         let path = workspace.with_extension("extension-profile");
-        if let Some(approval) = &next.0 {
+        if let Set::Named(approval) = &next.0 {
             let mut tmp = NamedTempFile::new_in(parent(workspace)?)?;
             serde_json::to_writer(&mut tmp, approval)?;
             ensure!(
@@ -310,13 +374,46 @@ impl Selection {
 
     fn directory(&self, workspace: &Path) -> Result<PathBuf> {
         ensure!(
-            &Self::read(workspace)? == self,
+            self.is_current(workspace)?,
             "Extension profile selection changed. Reopen this workspace."
         );
-        match self.name() {
-            Some(name) => named(workspace, name),
-            None => Ok(workspace.to_owned()),
+        match &self.0 {
+            Set::Workspace => Ok(workspace.to_owned()),
+            Set::Named(set) => named(workspace, &set.name),
+            Set::Own(set) => {
+                folder(&set.dir)?;
+                Ok(set.dir.clone())
+            }
         }
+    }
+
+    /// Its folder, also if nothing was ever installed there.
+    pub fn create_dir(&self, workspace: &Path) -> Result<()> {
+        if !matches!(self.0, Set::Named(_)) {
+            fs::create_dir_all(self.directory(workspace)?)?;
+        }
+        Ok(())
+    }
+
+    /// Start the set of another profile with these packages, and with those
+    /// that are off.
+    pub fn copy_to(&self, workspace: &Path, to: &Path) -> Result<()> {
+        let from = self.checked_dir(workspace)?;
+        fs::create_dir_all(to)?;
+        for path in list(&from)? {
+            let before = crate::document::Stamp::read(&path);
+            let copy = to.join(path.file_name().context("Missing package name")?);
+            digest(&path, File::create_new(copy)?)?;
+            ensure!(
+                before.is_some() && before == crate::document::Stamp::read(&path),
+                "Source extensions changed. Try again."
+            );
+        }
+        let disabled = enablement::read(&from)?;
+        if !disabled.is_empty() {
+            fs::write(to.join(enablement::FILE), serde_json::to_vec(&disabled)?)?;
+        }
+        channels::copy(&from, to)
     }
 
     // Routing reuses an already loaded host. Compare its recorded approval,
@@ -462,10 +559,13 @@ impl Review {
                 (Some(name), snapshot)
             }
         };
-        let next = Selection(name.map(|name| Approval {
-            name,
-            snapshot: snapshot.clone(),
-        }));
+        let next = Selection(match name {
+            Some(name) => Set::Named(Approval {
+                name,
+                snapshot: snapshot.clone(),
+            }),
+            None => Set::Workspace,
+        });
         Ok(Self {
             next,
             snapshot,

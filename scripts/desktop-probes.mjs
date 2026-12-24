@@ -724,6 +724,8 @@ export const probes = [
     'Verified native webview state, disk recovery, serializer activation and close cleanup.'],
   ['extensions', 'EXTENSION_PROFILES', 'smoke/extension_profiles.rs',
     'Verified profile cancellation, isolated disablement, exact-byte reapproval and switching back to workspace-only extensions.'],
+  ['extensions', 'PROFILE_EXTENSIONS', 'windows/probe/extension_sets.rs',
+    'Verified profiles with their own extensions in several folders, a copy of those of a folder, a change in another window, a profile without any, and one that shares them.'],
   ['extensions', 'BULK_UPDATES', 'smoke/bulk.rs',
     'Verified Update All Extensions, cancellation before requests and at final review, failed checksum, a shared dependency and a disabled upgrade.'],
   ['extensions', 'OFFLINE_ROLLBACK', 'smoke/offline_rollback.rs',

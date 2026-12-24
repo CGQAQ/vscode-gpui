@@ -6,6 +6,7 @@ use profiles::{
 };
 
 const MAX_FOLDERS: usize = 200;
+const MAX_EXTENSIONS: usize = 200;
 
 /// A small button. `on` marks the choice that is in effect.
 fn choice(
@@ -399,23 +400,18 @@ impl Workbench {
                     ));
                 }
             }
-            contents = contents.child(self.content_row(
-                part,
-                sources.child(choice(
-                    ("profile-open", ix),
-                    if part == Part::Snippets {
-                        "Choose File"
-                    } else {
-                        "Open JSON"
-                    },
-                    Act::Open(part),
-                    false,
-                    cx,
-                )),
-                cx,
-            ));
+            let open = match part {
+                Part::Snippets => Some("Choose File"),
+                // The view has the extensions of the window.
+                Part::Extensions => used.then_some("Show in Extensions View"),
+                _ => Some("Open JSON"),
+            };
+            let open =
+                open.map(|title| choice(("profile-open", ix), title, Act::Open(part), false, cx));
+            contents = contents.child(self.content_row(part, sources.children(open), cx));
         }
         parts.push(contents);
+        parts.push(self.profile_extensions(profile, page, cx));
         parts.push(self.profile_folders(profile, cx));
         parts
     }
@@ -432,6 +428,73 @@ impl Workbench {
                     .child(part.title()),
             )
             .child(sources)
+    }
+
+    fn profile_extensions(&self, profile: &Profile, page: &Page, cx: &mut Context<Self>) -> Div {
+        let p = theme::palette(cx);
+        let rows = &page.extensions;
+        let own = !profile.is_default() && !profile.shared.has(Part::Extensions);
+        let none = rows.list.is_empty();
+        let about = match (own, none) {
+            (true, false) => "This profile has these extensions in every folder",
+            (true, true) => "This profile has no extensions",
+            (false, false) => {
+                "The Default profile has extensions for each folder. These are those of this one"
+            }
+            (false, true) => {
+                "The Default profile has extensions for each folder. This one has none"
+            }
+        };
+        let mut area = field("Extensions", Some(about), p);
+        if let Some(problem) = &rows.problem {
+            return area.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(rgb(0xf48771))
+                    .child(problem.clone()),
+            );
+        }
+        for (ix, row_) in rows.list.iter().take(MAX_EXTENSIONS).enumerate() {
+            let act = Act::Extension(row_.id.clone());
+            let off = if row_.off { "Disabled" } else { "" };
+            let detail = [&*row_.id, &*row_.version, off];
+            let detail = detail.into_iter().filter(|text| !text.is_empty());
+            let detail = detail.collect::<Vec<_>>().join(" · ");
+            area = area.child(
+                row()
+                    .id(("profile-extension", ix))
+                    .link(roles::words([&*row_.name, &*detail]), cx)
+                    .gap(px(8.))
+                    .min_w_0()
+                    .rounded(px(3.))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .flex_shrink_0()
+                            .max_w(px(260.))
+                            .truncate()
+                            .child(row_.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_size(px(12.))
+                            .text_color(rgb(p.dim))
+                            .child(detail),
+                    )
+                    .on_click(
+                        cx.listener(move |app, _, w, cx| app.profile_action(act.clone(), w, cx)),
+                    ),
+            );
+        }
+        let rest = rows.list.len().saturating_sub(MAX_EXTENSIONS);
+        area.children((rest > 0).then(|| {
+            div()
+                .text_color(rgb(p.dim))
+                .child(format!("{rest} more are not shown"))
+        }))
     }
 
     fn profile_folders(&self, profile: &Profile, cx: &mut Context<Self>) -> Div {
@@ -567,11 +630,15 @@ impl Workbench {
             contents = contents.child(self.content_row(part, sources, cx));
         }
         parts.push(contents);
-        let ready = page.problem.is_none();
+        let ready = page.problem.is_none() && !draft.is_busy();
+        let create = match draft.is_busy() {
+            true => "Copying Extensions…",
+            false => "Create",
+        };
         parts.push(
             choices()
                 .child(
-                    choice(("profile-create", 0), "Create", Act::Create, true, cx)
+                    choice(("profile-create", 0), create, Act::Create, true, cx)
                         .when(!ready, |s| s.opacity(0.5)),
                 )
                 .child(choice(

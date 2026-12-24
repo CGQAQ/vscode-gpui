@@ -11,6 +11,7 @@ use gpui::AsyncApp;
 use std::fs;
 
 mod commands;
+mod extension_sets;
 mod files;
 mod layouts;
 mod options;
@@ -156,6 +157,8 @@ pub(in crate::workbench) fn run(project: tempfile::TempDir, cx: &mut App) {
         let run = async {
             if std::env::var_os("CODE_GPUI_PROFILES_PROBE").is_some() {
                 profiles::exercise(project.path(), cx).await;
+            } else if std::env::var_os("CODE_GPUI_PROFILE_EXTENSIONS_PROBE").is_some() {
+                extension_sets::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_WINDOW_ON_TOP_PROBE").is_some() {
                 options::exercise(project.path(), cx).await;
             } else if std::env::var_os("CODE_GPUI_FILES_PROBE").is_some() {
