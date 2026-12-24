@@ -13,12 +13,6 @@
     ]
   },
   {
-    "why": "A setting without a default is undefined. VS Code gives the empty value of its type.",
-    "tests": [
-      "configuration.test.ts > vscode API - configuration > configuration, defaults"
-    ]
-  },
-  {
     "why": "Notebooks can only be files on the disk, and only an extension can make an untitled one.",
     "tests": [
       "interactiveWindow.test.ts > Notebook API tests > notebook open",
@@ -57,21 +51,6 @@
       "notebook.kernel.test.ts > Notebook Kernel API tests > replaceOutput to different cell",
       "notebook.kernel.test.ts > Notebook Kernel API tests > (after all)",
       "window.test.ts > vscode API - window > Tabs - Ensure tabs getter is correct"
-    ]
-  },
-  {
-    "why": "The configuration `tasks` is not what tasks.json has.",
-    "tests": [
-      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > accepted workbench custom task survives provider disposal during dependency wait (exit: 0)",
-      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > accepted workbench custom task survives provider disposal during dependency wait (exit: 1)",
-      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > concurrent workbench custom instances open both delayed terminals independently",
-      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > A task can be fetched with default task group information"
-    ]
-  },
-  {
-    "why": "Variables in the definition of a custom task are not replaced.",
-    "tests": [
-      "workspace.tasks.test.ts > vscode API - tasks > Tasks > CustomExecution > main-thread startup survives provider disposal before the extension host observes the start"
     ]
   }
 ]

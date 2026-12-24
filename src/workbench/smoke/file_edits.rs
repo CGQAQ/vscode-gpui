@@ -184,6 +184,35 @@ pub(super) async fn exercise(
     );
     asked(cx);
 
+    // One edit is one step, whatever it does.
+    let files = || {
+        ["other", "new", "new/a.txt", "third", "third/three.txt"]
+            .map(|path| root.join(path).exists())
+    };
+    run(
+        cx,
+        "edit.renameFile(file(root + '/other'), file(root + '/third'));
+         edit.createFile(file(root + '/new'), { folder: true });
+         edit.createFile(file(root + '/new/a.txt')); return apply();",
+    );
+    wait_until!(view, cx, said("true"));
+    let after = [false, true, true, true, true];
+    let made = steps(&["Rename other to third", "Create new", "Create a.txt"]);
+    wait_until!(view, cx, made);
+    assert_eq!(files(), after);
+    ask(cx, "Would you like to undo “Workspace Edit”?", "Yes");
+    key(cx, "cmd-z");
+    wait_until!(view, cx, steps(&[]));
+    assert_eq!(files(), [true, false, false, false, false]);
+    asked(cx);
+    key(cx, "cmd-shift-z");
+    wait_until!(view, cx, made);
+    assert_eq!(files(), after);
+    ask(cx, "Would you like to undo “Workspace Edit”?", "Yes");
+    key(cx, "cmd-z");
+    wait_until!(view, cx, steps(&[]));
+    asked(cx);
+
     // Unsaved text, and a file that skips the Recycle Bin.
     let question = "“moved” with unsaved changes in 1 file?";
     let remove = "edit.deleteFile(file(outside + '/moved'), { recursive: true }); return apply();";

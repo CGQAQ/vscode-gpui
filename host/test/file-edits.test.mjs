@@ -53,6 +53,33 @@ test('a workspace edit creates, changes, moves and deletes files of a file syste
   await h.stop();
 });
 
+test('the window hears which steps belong to one edit', async t => {
+  const { h, p, run, steps } = await fixture(t);
+  const dir = join(p.dir, 'steps');
+  mkdirSync(dir);
+  writeFileSync(join(dir, 'a'), 'a');
+  const { value } = await run(async () => {
+    const [dir] = args, at = name => v.Uri.file(dir + '/' + name);
+    const edit = new v.WorkspaceEdit();
+    edit.renameFile(at('a'), at('b'));
+    edit.createFile(at('folder'), { folder: true });
+    edit.createFile(at('folder/c'));
+    edit.deleteFile(at('b'));
+    const done = await v.workspace.applyEdit(edit);
+    await v.workspace.fs.rename(at('folder'), at('other'));
+    const next = new v.WorkspaceEdit();
+    next.deleteFile(at('other'), { recursive: true });
+    return [done, await v.workspace.applyEdit(next)];
+  }, dir);
+  assert.deepEqual(value, [true, true]);
+  const first = steps[0][1];
+  assert.ok(first > 0);
+  assert.deepEqual(steps, [['moved', first], ['made', first], ['made', first], ['deleted', first],
+    ['moved', undefined], ['deleted', first + 1]]);
+  assert.deepEqual(readdirSync(dir), []);
+  await h.stop();
+});
+
 test('without an answer a workspace edit leaves a file system alone', async t => {
   const { h, run, asked, answers } = await fixture(t);
   answers.confirm = 0;

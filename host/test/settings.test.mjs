@@ -11,7 +11,7 @@ test('JSONC settings, configuration events, external updates and workspace file 
   writeFileSync(settings, '{\n // keep me\n "demo.value": 1,\n}\n');
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
     publisher: 'local', name: 'settings', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: 'test.cjs',
-    contributes: { commands: [{ command: 'demo.settings', title: 'Settings' }] },
+    contributes: { commands: [{ command: 'demo.settings', title: 'Settings' }], configuration: { properties: { 'demo.value': { type: 'number' } } } },
   }));
   writeFileSync(join(p.dir, 'test.cjs'), `
     const { workspace, commands, window } = require('vscode');

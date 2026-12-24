@@ -914,6 +914,18 @@ pub struct Preference {
     pub maximum: Option<f64>,
     pub min_length: Option<f64>,
     pub max_length: Option<f64>,
+    /// Limits that a number must not reach.
+    pub above: Option<f64>,
+    pub below: Option<f64>,
+    pub multiple_of: Option<f64>,
+    /// What a text must match, and what to say if it does not.
+    pub pattern: Option<String>,
+    pub pattern_error: String,
+    pub multiline: bool,
+    /// The place in its category.
+    pub order: Option<f64>,
+    /// More words to find it.
+    pub keywords: Vec<String>,
     pub collection: Option<Box<PreferenceCollection>>,
 }
 
@@ -2232,11 +2244,22 @@ pub enum Event {
         request_id: u64,
         path: PathBuf,
         new_path: PathBuf,
+        /// Files of one edit have the same number.
+        #[serde(default)]
+        group: u64,
     },
     DiscardFile {
         request_id: u64,
         path: PathBuf,
         trash: bool,
+        #[serde(default)]
+        group: u64,
+    },
+    /// An edit of an extension created or copied this.
+    MadeFile {
+        path: PathBuf,
+        copied: bool,
+        group: u64,
     },
     ResourceEdit {
         request_id: u64,

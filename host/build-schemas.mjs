@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { sha256, source } from './code-oss.mjs';
+import { root, sha256, source } from './code-oss.mjs';
+import { unpack } from './unpack.mjs';
 
 const extensions = 'workbench/services/extensions/common/extensionsRegistry';
 // Every module here adds a part of "contributes" or a file of its own.
@@ -77,6 +78,16 @@ const names = ['vscode-extensions', 'language-configuration', 'color-theme', 'te
 // This editor doesn't have what these settings are for.
 const foreign = /^(agents?|agentsVoice|chat|github|inlineChat|telemetry)\./;
 
+const scopes = [, 'application', 'machine', 'application-machine', 'window', 'resource', 'language-overridable', 'machine-overridable'];
+
+// The window does the work of the Git extension, but its settings are the same.
+function gitSettings() {
+  const file = resolve(source, 'extensions/git/package.json');
+  if (!existsSync(file)) unpack([root + '/extensions/git/package.json']);
+  const { properties } = JSON.parse(readFileSync(file, 'utf8')).contributes.configuration;
+  return Object.fromEntries(Object.entries(properties).map(([key, { scope = 'window', default: value }]) => [key, { scope, default: value }]));
+}
+
 // A page for modules that look at one while they load. Everything in it can be
 // read and called, and nothing happens.
 const page = `
@@ -128,6 +139,9 @@ export async function buildSchemas() {
           write(name, schema);
         }
         const settings = Registry.as(Settings.Configuration).getConfigurationProperties();
+        // Extensions get the usual values of settings that this editor doesn't have.
+        write('core-settings', Object.fromEntries(Object.entries(settings).filter(([key]) => !key.startsWith('[')).map(([key, schema]) =>
+          [key, { scope: ${JSON.stringify(scopes)}[schema.scope], ...!${foreign}.test(key) && { default: schema.default } }])));
         write('all-settings', Object.fromEntries(Object.entries(settings).filter(([key]) => !${foreign}.test(key)).map(([key, schema]) => {
           const { section, defaultDefaultValue, agentsWindow, restricted, policy, tags, experiment, source, ...rest } = schema;
           return [key, rest];
@@ -155,5 +169,6 @@ export async function buildSchemas() {
   });
   try { execFileSync(process.execPath, [script, schemas], { stdio: ['ignore', 'ignore', 'inherit'] }); }
   finally { rmSync(script, { force: true }); }
+  writeFileSync(resolve(schemas, 'git-settings.json'), JSON.stringify(gitSettings()));
   writeFileSync(state, wanted);
 }

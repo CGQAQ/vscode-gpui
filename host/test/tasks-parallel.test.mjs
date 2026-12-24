@@ -272,6 +272,64 @@ test('identical concurrent CustomExecution DTOs retain the right callback and ex
   await h.stop();
 });
 
+test('a custom task that waits for another one still runs when its provider goes', async t => {
+  const p = project(t);
+  mkdirSync(join(p.root, '.vscode'));
+  writeFileSync(join(p.root, '.vscode/tasks.json'), JSON.stringify({ version: '2.0.0', tasks: [
+    { label: 'gate', type: 'own', part: 'gate' }, { label: 'target', type: 'own', part: 'target', dependsOn: 'gate' },
+  ] }));
+  writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
+    name: 'waiting', publisher: 'test', version: '1.0.0', engines: { vscode: '^1.100.0' }, main: './index.cjs',
+    activationEvents: ['*'], contributes: {
+      commands: ['go', 'open'].map(command => ({ command: 'waiting.' + command, title: command })),
+      taskDefinitions: [{ type: 'own', properties: { part: { type: 'string' } } }],
+    },
+  }));
+  function activate() {
+    const v = require('vscode');
+    const gate = new v.EventEmitter(), calls = [];
+    const tell = value => v.window.showInformationMessage(JSON.stringify(value));
+    const pty = part => new v.CustomExecution(async () => {
+      calls.push(part);
+      const output = new v.EventEmitter(), closed = new v.EventEmitter();
+      gate.event(() => closed.fire(0));
+      return { onDidWrite: output.event, onDidClose: closed.event, close() { },
+        open() {
+          output.fire(part + ' opened\n');
+          if (part === 'target') closed.fire(0);
+          else tell(calls);
+        } };
+    });
+    const list = ['gate', 'target'].map(part => new v.Task({ type: 'own', part }, v.TaskScope.Workspace, part, 'own', pty(part)));
+    const provider = v.tasks.registerTaskProvider('own', { provideTasks: () => list, resolveTask: () => undefined });
+    v.commands.registerCommand('waiting.go', async () => {
+      provider.dispose();
+      await v.tasks.fetchTasks({ type: 'own' });
+      gate.fire();
+    });
+  }
+  writeFileSync(join(p.dir, 'index.cjs'), 'exports.activate = ' + activate.toString());
+  const h = await launch(t, p, p.dir);
+  run(h, 'target');
+  for (const name of ['gate', 'target']) {
+    const review = await h.next('taskConfirm');
+    assert.equal(review.name, name);
+    h.result(review, true);
+  }
+  assert.deepEqual(await h.message(), ['gate']);
+  h.send({ type: 'command', id: 'waiting.go', args: [] });
+  let text = '';
+  for (;;) {
+    const { event } = await h.next('task');
+    if (event.op === 'output') text += event.text;
+    if (event.op !== 'ended') continue;
+    assert.equal(event.error, undefined);
+    break;
+  }
+  assert.match(text, /target opened/);
+  await h.stop();
+});
+
 test('Show Running Tasks picks an exact live run and its later Rerun only refreshes that original task', async t => {
   const { h, configure, review, start, finish } = await setup(t, [{ label: 'A' }, { label: 'B' }]);
   const a = await start(await review('A'));

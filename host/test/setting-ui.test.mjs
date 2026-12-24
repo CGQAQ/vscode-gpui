@@ -9,7 +9,7 @@ test('contributed setting metadata matches live language-specific configuration 
   const h = await launch(t, p, resolve('test/setting-ui-fixture'));
   const { ready } = h;
   const settings = ready.preferences.filter(s => s.owner === 'fixture.setting-ui');
-  assert.equal(settings.length, 7);
+  assert.equal(settings.length, 8);
   assert.equal(settings.find(s => s.key === 'fixtureUi.colors').collection.entry.maxLength, 8);
   assert.equal(settings.find(s => s.key === 'fixtureUi.layout').collection.fields[0].labels[0], 'Pixels');
   assert.equal(settings[0].help, 'Width of the editor ruler.');

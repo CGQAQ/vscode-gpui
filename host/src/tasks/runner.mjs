@@ -69,6 +69,17 @@ function killProcess(job, force) {
   if (!force && !job.escalation) job.escalation = setTimeout(() => killProcess(job, true), 500);
 }
 
+/** Keep the callback of a task from the moment that it is accepted. Its
+ * provider can go while the task still waits for others. */
+export async function reserve(job, api) {
+  if (job.reserved) return;
+  job.reserved = true;
+  // executeTask has already installed its exact custom callback under id.
+  // Native launches resolve the registered callback by its discovery key.
+  const { id } = job.execution;
+  await api.$onWillStartTask(job.callback ?? id, id);
+}
+
 export async function run(job, api, send, terminals) {
   const { execution, plan } = job;
   const { id, task } = execution;
@@ -90,9 +101,7 @@ export async function run(job, api, send, terminals) {
   let error;
   send({ op: 'started', name: task.name });
   try {
-    // executeTask has already installed its exact custom callback under id.
-    // Native launches resolve the registered callback by its discovery key.
-    await api.$onWillStartTask(job.callback ?? id, id);
+    await reserve(job, api);
     if (terminals.desktopTask) {
       job.terminal = await terminals.desktopTask(job, output, async pid => {
         if (!job.pid && pid > 0) {
@@ -104,7 +113,7 @@ export async function run(job, api, send, terminals) {
     // Code - OSS reconstructs native task events using a CustomExecution map
     // indexed by the execution id. Leave the original provider DTO untouched.
     const event = job.callback ? { id, task: { ...task, _id: id } } : execution;
-    await api.$onDidStartTask(event, job.terminal?.id ?? -1, task.definition);
+    await api.$onDidStartTask(event, job.terminal?.id ?? -1, plan.definition ?? task.definition);
     if (job.cancelled) return;
     problems = job.matcher.start(job.watch, () => job.cancelled, matcherStatus, (state, count, errors) => {
       job.terminal?.tell?.(state);

@@ -1,0 +1,21 @@
+{
+  "name": "configuration", "publisher": "local", "version": "1.0.0", "engines": { "vscode": "^1.90.0" }, "main": "./extension.cjs",
+  "activationEvents": ["*"],
+  "contributes": {
+    "commands": [{ "command": "conf.read", "title": "Read" }, { "command": "conf.write", "title": "Write" }],
+    "configuration": {
+      "properties": {
+        "conf.flag": { "type": "boolean" }, "conf.count": { "type": ["integer", "null"] }, "conf.text": { "type": "string" },
+        "conf.list": { "type": "array" }, "conf.map": { "type": "object" }, "conf.any": {}, "conf.none": { "type": ["null", "string"] },
+        "conf.usual": { "type": "string", "default": "yes" }, "conf.nothing": { "type": "string", "default": null },
+        "conf.window": { "type": "string" }, "conf.resource": { "type": "string", "scope": "resource" },
+        "conf.language": { "type": "string", "scope": "language-overridable" },
+        "conf.machine": { "type": "string", "scope": "machine", "default": "own" },
+        "conf.everywhere": { "type": "string", "scope": "application", "default": "own" },
+        "conf.movable": { "type": "string", "scope": "machine-overridable" },
+        "editor.fontSize": { "type": "number", "default": 99 }
+      }
+    },
+    "configurationDefaults": { "files.exclude": { "**/*.made": true }, "conf.machine": "changed", "[css]": { "conf.language": "for css" } }
+  }
+}

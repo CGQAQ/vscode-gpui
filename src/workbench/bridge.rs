@@ -1216,11 +1216,14 @@ impl Workbench {
             Event::FileOperationReady {session,changes,error} => {
                 self.finish_file_operation(session, changes, error, window, cx)?;
             }
-            Event::MoveFile { request_id, path, new_path } => {
-                self.move_for_extension(request_id, &path, &new_path, window, cx);
+            Event::MoveFile { request_id, path, new_path, group } => {
+                self.move_for_extension(request_id, (&path, &new_path), group, window, cx);
             }
-            Event::DiscardFile { request_id, path, trash } => {
-                self.discard_for_extension(request_id, path, trash, window, cx);
+            Event::DiscardFile { request_id, path, trash, group } => {
+                self.discard_for_extension(request_id, path, trash, group, window, cx);
+            }
+            Event::MadeFile { path, copied, group } => {
+                self.made_by_extension(path, copied, group, window, cx);
             }
             Event::ResourceEdit { request_id, title, snapshots, operations, changes } => {
                 let result = self.titled(title, |app| {

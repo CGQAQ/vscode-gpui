@@ -36,6 +36,8 @@ export function hostTokens(fields) {
   return [...tokens];
 }
 
+const texts = value => typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(texts) : [];
+
 // Snapshot editor and scoped configuration variables before an input
 // command can change focus. Never expand variables inside a user's answer.
 export async function taskInputs(jobs, review, resolveVariables) {
@@ -53,7 +55,7 @@ export async function taskInputs(jobs, review, resolveVariables) {
     collectInputs(fields, {
       definitions, values, prompts, kind: 'task', review: () => review(task), secrets: secrets.get(definitions),
     });
-    const tokens = hostTokens(fields);
+    const tokens = hostTokens(task.execution?.customExecution ? texts(task.definition) : fields);
     if (tokens.length) variables.set(task, await resolveVariables(task, tokens));
   }
   function values(task) {

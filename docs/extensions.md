@@ -323,6 +323,14 @@ Restart the extensions after a change. Extensions are programs with the rights o
 
 Some extensions also need files on a disk. `@workspaceUnsupported:virtual` lists the ones that don't work in virtual workspaces, whose files are somewhere else, and `:virtualPartial` the ones that can do a part there. Code GPUI can't open such a workspace yet, so this is only for information. If you know better than the manifest, say so in `extensions.supportVirtualWorkspaces`, for example `{ "publisher.name": false }`.
 
+## The number of your installation
+
+Some extensions tell installations apart, for example to count them or to test something with a part of their users. In VS Code they get a number that belongs to the computer. Code GPUI makes up a random one that says nothing about your computer or about you, and only when an extension asks for it (`env.machineId`). It sends the number nowhere, but the extension can.
+
+The number is in the file `machine-id` in the data folder, so all windows and profiles have the same one. To get a new number, delete the file and restart Code GPUI.
+
+Extensions also hear that telemetry is off (`env.isTelemetryEnabled`), a number for each window that changes every time (`env.sessionId`), and whether the data folder is less than a day old (`env.isNewAppInstall`).
+
 ## Links that extensions open
 
 A link such as `code-gpui://publisher.name/path` goes to the extension that it names, for example at the end of a sign-in. Code GPUI shows the link and asks first. The extension does not start or see the link before you choose **Open**. With **Open and Don't Ask Again**, it opens all later links to it. **Extensions: Manage Authorized Extension URIs…** takes that back.

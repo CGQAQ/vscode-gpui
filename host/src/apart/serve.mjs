@@ -12,6 +12,7 @@ import { realpath } from 'node:fs/promises';
 import { quietProxies } from '../network.mjs';
 import { catchErrors } from '../extension-runtime.mjs';
 import { indexModelVendors } from '../model-vendors.mjs';
+import { identity } from '../machine-id.mjs';
 import { hideNavigator } from '../navigator.mjs';
 import { createProfiler } from '../profiler.mjs';
 import { askBackups } from './backups.mjs';
@@ -38,6 +39,7 @@ export async function serve() {
   while (!early.length) await once(process, 'message');
   const { init: text, place, navigator } = early.shift();
   const init = JSON.parse(text);
+  init.telemetryInfo = identity(init.telemetryInfo.dataDir, init.telemetryInfo.sessionId);
   role.web = place.web;
   if (!navigator) hideNavigator(log);
   indexModelVendors(init.extensions.allExtensions);

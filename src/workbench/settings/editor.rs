@@ -2,6 +2,7 @@ use super::*;
 use crate::workbench::{offers::Offers, page_searches::Field};
 use filters::matches;
 use gpui::{App, Keystroke, Modifiers, Subscription};
+use gpui_kit::component::input::TextareaState;
 use host::Preference;
 use std::collections::HashSet;
 
@@ -40,11 +41,20 @@ pub(in crate::workbench) struct Draft {
     pub language: String,
 }
 
+impl Draft {
+    /// Whether Enter starts a new line.
+    pub fn typing_lines(&self) -> bool {
+        self.item.multiline && !self.reset && self.item.choices.is_empty()
+    }
+}
+
 pub(in crate::workbench) struct Page {
     pub filter: Entity<InputState>,
     /// What the filter can be limited to, while that is typed.
     pub offers: Option<Offers>,
     pub input: Entity<InputState>,
+    /// The field for a text with several lines.
+    pub lines: Entity<TextareaState>,
     pub focus: FocusHandle,
     pub scope: Scope,
     pub language: String,
@@ -75,11 +85,7 @@ pub(super) fn parsed(item: &Preference, raw: &str) -> Result<Value> {
     );
     let value = match item.kind.as_str() {
         "string" => {
-            let n = raw.encode_utf16().count() as f64;
-            ensure!(
-                item.min_length.is_none_or(|v| n >= v) && item.max_length.is_none_or(|v| n <= v),
-                "Text length is outside the allowed range."
-            );
+            checks::text(item, raw)?;
             json!(raw)
         }
         "number" | "integer" => {
@@ -87,20 +93,7 @@ pub(super) fn parsed(item: &Preference, raw: &str) -> Result<Value> {
                 .ok()
                 .filter(Value::is_number)
                 .context("Enter a number.")?;
-            let number = n.as_f64().context("Enter a finite number.")?;
-            if item.kind == "integer" {
-                ensure!(number.fract() == 0., "Enter a whole number.");
-                ensure!(
-                    number.abs() <= 9_007_199_254_740_991.,
-                    "Use a safe integer."
-                );
-            }
-            if let Some(min) = item.minimum {
-                ensure!(number >= min, "Minimum value is {min}.");
-            }
-            if let Some(max) = item.maximum {
-                ensure!(number <= max, "Maximum value is {max}.");
-            }
+            checks::number(item, n.as_f64().context("Enter a finite number.")?)?;
             n
         }
         "boolean" => json!(raw.parse::<bool>().context("Choose On or Off.")?),
@@ -156,6 +149,7 @@ impl Page {
             )
         });
         let input = cx.new(|cx| InputState::new(w, cx));
+        let lines = cx.new(|cx| TextareaState::new(w, cx).auto_grow(3, 12));
         // Provider suggestions and filter buttons set the value programmatically.
         // Those changes notify observers but do not emit InputEvent::Change.
         let mut previous = SharedString::default();
@@ -193,6 +187,7 @@ impl Page {
             filter,
             offers: None,
             input,
+            lines,
             scope: Scope::User,
             focus: cx.focus_handle().tab_stop(true),
             language: String::new(),
@@ -218,6 +213,7 @@ impl Page {
             Some(draft) if draft.collection.as_ref().is_some_and(|c| !c.typing()) => {
                 self.focus.clone()
             }
+            Some(draft) if draft.typing_lines() => self.lines.focus_handle(cx),
             Some(draft) if !draft.reset && draft.item.choices.is_empty() => {
                 self.input.focus_handle(cx)
             }
@@ -227,7 +223,9 @@ impl Page {
     }
 
     pub fn input_focused(&self, w: &Window, cx: &App) -> bool {
-        self.filter.focus_handle(cx).is_focused(w) || self.input.focus_handle(cx).is_focused(w)
+        self.filter.focus_handle(cx).is_focused(w)
+            || self.input.focus_handle(cx).is_focused(w)
+            || self.lines.focus_handle(cx).is_focused(w)
     }
 
     /// The profiles can share this setting.
@@ -394,7 +392,11 @@ impl Workbench {
                 Some(parsed(item, &text(choice))?)
             }
         } else {
-            Some(parsed(item, &page.input.read(cx).value())?)
+            let typed = match draft.typing_lines() {
+                true => page.lines.read(cx).value(),
+                false => page.input.read(cx).value(),
+            };
+            Some(parsed(item, &typed)?)
         };
         let language = draft.language.clone();
         let expected = draft.expected.clone();
@@ -596,14 +598,23 @@ impl Workbench {
                 page.select(index);
                 if let Some(current) = current {
                     ensure!(
-                        !current.contains(['\n', '\r']) && current.len() <= 16384,
+                        (item.multiline || !current.contains(['\n', '\r']))
+                            && current.len() <= 16384,
                         "Edit multiline or long values in JSON."
                     );
-                    page.input.update(cx, |s, cx| {
-                        s.set_value(current, w, cx);
-                        s.select_all(w, cx);
-                    });
-                    w.focus(&page.input.focus_handle(cx), cx);
+                    if item.multiline {
+                        page.lines.update(cx, |s, cx| {
+                            s.set_value(current, w, cx);
+                            s.select_all(w, cx);
+                        });
+                        w.focus(&page.lines.focus_handle(cx), cx);
+                    } else {
+                        page.input.update(cx, |s, cx| {
+                            s.set_value(current, w, cx);
+                            s.select_all(w, cx);
+                        });
+                        w.focus(&page.input.focus_handle(cx), cx);
+                    }
                 } else {
                     w.focus(&page.focus, cx);
                 }
@@ -707,7 +718,7 @@ impl Workbench {
         let name = key.key.as_str();
         let plain = !m.modified();
         let action = if let Some(draft) = &page.draft {
-            if page.input.read(cx).is_composing() {
+            if page.input.read(cx).is_composing() || page.lines.read(cx).is_composing() {
                 return false;
             }
             if !page.rows.contains(&draft.item) {
@@ -756,7 +767,9 @@ impl Workbench {
                 }
             } else if plain && name == "escape" {
                 Action::Cancel
-            } else if name == "enter" && (plain || m == Modifiers::secondary_key(cx)) {
+            } else if name == "enter"
+                && (plain && !draft.typing_lines() || m == Modifiers::secondary_key(cx))
+            {
                 Action::Confirm
             } else if list && plain && !draft.reset && !draft.item.choices.is_empty() {
                 let count = draft.item.choices.len();
@@ -855,6 +868,11 @@ mod tests {
         ));
         assert!(!matches(&setting, "@modified", false));
         assert!(matches(&setting, "@id:fixtureui.width", false));
+        let known = Preference {
+            keywords: vec!["Thickness".into()],
+            ..setting.clone()
+        };
+        assert!(matches(&known, "thick", false) && !matches(&setting, "thick", false));
         assert!(!matches(&setting, "@ext:fixture", true));
         assert!(!matches(&setting, "@tag:accessibility", true));
         let old = Preference {

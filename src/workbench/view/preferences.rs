@@ -1,4 +1,5 @@
 use super::*;
+use gpui_kit::component::input::Textarea;
 mod components;
 mod contents;
 
@@ -4394,7 +4395,12 @@ impl Workbench {
                     _ => "settings.textInput",
                 };
                 let p = theme::field(cx, kind, p);
-                content = content.child(Input::new(&page.input).field(p).cleanable(true));
+                content = if draft.typing_lines() {
+                    let field = Textarea::new(&page.lines).aria_label(item.title.clone());
+                    content.child(field.field(p))
+                } else {
+                    content.child(Input::new(&page.input).field(p).cleanable(true))
+                };
             } else {
                 let mut choices = row().gap(px(6.)).flex_wrap();
                 for i in 0..item.choices.len() {
@@ -4435,12 +4441,13 @@ impl Workbench {
                         false,
                         cx,
                     ))
-                    .child(
-                        div()
-                            .text_size(px(11.))
-                            .text_color(rgb(p.dim))
-                            .child("Enter confirms    ·    Esc cancels"),
-                    ),
+                    .child(div().text_size(px(11.)).text_color(rgb(p.dim)).child(
+                        match (draft.typing_lines(), cfg!(target_os = "macos")) {
+                            (false, _) => "Enter confirms    ·    Esc cancels",
+                            (_, true) => "⌘Enter confirms    ·    Esc cancels",
+                            (_, false) => "Ctrl+Enter confirms    ·    Esc cancels",
+                        },
+                    )),
             );
         }
         let mut scopes = row().gap(px(5.)).flex_wrap();

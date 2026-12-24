@@ -15,6 +15,7 @@
       { "command": "fixture.env", "title": "Inspect terminal environment" },
       { "command": "fixture.dispose", "title": "Dispose sample terminal" },
       { "command": "fixture.watch", "title": "Start custom watcher" },
+      { "command": "fixture.named", "title": "Run a task with variables" },
       { "command": "fixture.customTask", "title": "Run sample pseudoterminal task" }
     ]
   }

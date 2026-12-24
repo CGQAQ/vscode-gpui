@@ -79,7 +79,7 @@ Rest the mouse on the name of a dependency to see what the package does and its 
 
 ## Gulp, Grunt and Jake
 
-Set `gulp.autoDetect`, `grunt.autoDetect` or `jake.autoDetect` to `on`, and **Tasks: Run Task** lists the tasks of these programs. To find them, the editor runs the program in your folder.
+Set `gulp.autoDetect`, `grunt.autoDetect` or `jake.autoDetect` to `on` in your own settings, and **Tasks: Run Task** lists the tasks of these programs. To find them, the editor runs the program in your folder.
 
 ## Settings and other configuration files
 

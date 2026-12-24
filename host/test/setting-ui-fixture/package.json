@@ -34,6 +34,7 @@
             },
             "required":["mode"], "additionalProperties":false, "default":{"mode":"px","width":4}
           },
+          "fixtureUi.note": {"type":"string", "editPresentation":"multilineText", "pattern":"^[a-z\\s]*$", "patternErrorMessage":"Only small letters.", "default":"", "scope":"resource"},
           "fixtureUi.hidden": {"type":"boolean", "included":false}
         }
       }

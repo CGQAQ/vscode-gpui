@@ -325,6 +325,17 @@ pub(super) fn label(item: &Preference) -> String {
     names.join(" › ")
 }
 
+/// Settings that aren't finished come last. An extension can order the others.
+fn standing(item: &Preference) -> (u8, i64) {
+    let has = |tag| item.tags.iter().any(|t| t == tag);
+    let state = match () {
+        _ if has("experimental") => 2,
+        _ => u8::from(has("preview")),
+    };
+    let order = item.order.map_or(i64::MAX, |order| (order * 1000.) as i64);
+    (state, order)
+}
+
 /// Settings follow the table of contents and then the alphabet.
 pub(super) fn sort(items: &mut [Preference], category: &str) {
     if category == COMMON {
@@ -336,7 +347,7 @@ pub(super) fn sort(items: &mut [Preference], category: &str) {
     });
     items.sort_by_cached_key(|item| {
         let place = place(item);
-        let key = item.key.to_lowercase();
+        let key = (standing(item), item.key.to_lowercase());
         if let Some(&rank) = order.get(place.as_ref()) {
             return (rank, Default::default(), place, key);
         }

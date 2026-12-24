@@ -63,6 +63,20 @@ Settings with several entries, such as `files.associations` or `workbench.editor
 
 These settings can only be changed in the file, and Enter opens it: `editor.language.brackets`, `editor.language.colorizedBracketPairs`, `http.proxyAuthorization` and `remote.portsAttributes`.
 
+## Which files a setting can be in
+
+Some settings are only for you or for your computer, such as the path of a program or a proxy. In the `settings.json` of a folder or in a workspace file they do nothing, so that a folder from somebody else can't change them. Extensions can say this about their settings, too.
+
+| The setting is for | You | The workspace | One folder of several |
+| --- | --- | --- | --- |
+| the app or the computer | Yes | No | No |
+| a window | Yes | Yes | No |
+| a file or a language | Yes | Yes | Yes |
+
+Settings only offers the scopes that a setting can have.
+
+If an extension declares a setting that VS Code or another extension already has, its declaration does nothing.
+
 ## Open settings by command
 
 | Command | What it opens |

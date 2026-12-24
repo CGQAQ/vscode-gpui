@@ -7,10 +7,12 @@ import {
 import { URI } from 'vs/base/common/uri.js';
 import { parse, parseTree, createScanner, SyntaxKind, findNodeAtLocation } from 'vs/base/common/json.js';
 import { applyEdits, setProperty } from 'vs/base/common/jsonEdit.js';
-import { overrideIdentifiersFromKey } from 'vs/platform/configuration/common/configurationRegistry.js';
+import { OVERRIDE_PROPERTY_REGEX, overrideIdentifiersFromKey } from 'vs/platform/configuration/common/configurationRegistry.js';
 import { ConfigurationModelParser } from 'vs/platform/configuration/common/configurationModels.js';
 import { NullLogService } from 'vs/platform/log/common/log.js';
 import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
+import { allowedSettings, forFolder, isPersonal } from './setting-scopes.mjs';
+import { folderFiles, named, newFile, readStandalone, standalone } from './standalone-settings.mjs';
 import { containingFolder, hasWorkspace } from './workspace.mjs';
 import applicationKeys from './application-settings.json' with { type: 'json' };
 
@@ -77,10 +79,14 @@ export function documentSettings({ defaults, userLocal, workspace, folders }, { 
   return defaults.merge(userLocal, workspace, ...(folder ? [folder.model] : [])).override(languageId);
 }
 
-export function createSettings(workspace, dataDir, defaults, { resourceKeys, applicationScope = [], userFile }, report, mode = { trusted: true }) {
+const targets = new Map([[ConfigurationTarget.USER, 'User Settings'], [ConfigurationTarget.WORKSPACE, 'Workspace Settings'],
+  [ConfigurationTarget.WORKSPACE_FOLDER, 'Folder Settings']]);
+
+export function createSettings(workspace, dataDir, defaults, { scopeOf, exists, userFile, userTasks }, report, mode = { trusted: true }) {
   const sharedFile = join(dataDir, 'settings.json');
   const ownFile = userFile || sharedFile;
-  const always = new Set([...applicationKeys, EVERYWHERE, ...applicationScope]);
+  const own = Object.keys(defaults).filter(key => ['application', 'application-machine'].includes(scopeOf(key)));
+  const always = new Set([...applicationKeys, EVERYWHERE, ...own]);
   let everywhere = always;
   const file = workspace.configuration?.fsPath;
   let folders;
@@ -88,13 +94,17 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
   // A plain folder supplies workspace settings. A saved workspace supplies
   // its own settings plus one resource-specific layer per folder. In
   // Restricted Mode nobody reads or writes them.
-  const paths = new Map();
+  const paths = new Map(), others = new Map();
   function bindPaths() {
     folders = file || workspace.folders.length > 1 ? workspace.folders : [];
     paths.clear();
+    others.clear();
+    if (userTasks) others.set('userLocal', new Map([['tasks', userTasks]]));
     paths.set('userLocal', ownFile);
     if (ownFile !== sharedFile) paths.set('application', sharedFile);
     if (!mode.trusted) return;
+    if (folders.length) for (const folder of folders) others.set(folder.index, folderFiles(folder));
+    else if (workspace.folders.length === 1) others.set('workspace', folderFiles(workspace.folders[0]));
     if (file) paths.set('workspace', file);
     else if (workspace.folders.length === 1) paths.set('workspace', folderSettings(workspace.folders[0]));
     for (const folder of folders) paths.set(folder.index, folderSettings(folder));
@@ -106,7 +116,7 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
     workspace: empty, userLocal: empty, folders: folders.map(folder => [folder.uri, empty]), configurationScopes: [],
   };
   const previous = {};
-  let api, onChange;
+  let api, onChange, isDirty = () => false;
 
   // While somebody looks for the reason of a problem, own settings can be off.
   const plain = process.env.CODE_GPUI_PLAIN_SETTINGS === '1';
@@ -119,8 +129,11 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
       everywhere = new Set([...always, ...chosen]);
       if (!plain) data = profileSettings(data, shared, everywhere);
     }
-    const raw = scope === 'workspace' && file ? data.settings ?? {} : data;
+    let raw = scope === 'workspace' && file ? data.settings ?? {} : data;
     if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid settings object in ' + path);
+    if (scope !== 'userLocal') raw = allowedSettings(raw, scopeOf, typeof scope === 'number' ? forFolder : kind => !isPersonal(kind));
+    if (scope === 'workspace' && file) raw = { ...raw, ...named('launch', data.launch), ...named('tasks', data.tasks) };
+    raw = { ...raw, ...readStandalone(others.get(scope) ?? []) };
     previous[scope] = raw;
     if (typeof scope === 'number') configuration.folders[scope][1] = model(raw);
     else configuration[scope] = model(raw);
@@ -177,7 +190,8 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
     listeners.clear();
   }
   function watch() {
-    for (const [scope, path] of paths) {
+    const files = [...others].flatMap(([scope, files]) => [...files.values()].map(path => [scope, path]));
+    for (const [scope, path] of [...paths, ...files]) {
       const listener = () => {
         if (listeners.get(path) === listener) refresh(scope).catch(report);
       };
@@ -208,15 +222,19 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
 
   async function update(target, key, value, overrides, scopeToLanguage) {
     const resource = URI.revive(overrides?.resource);
-    const folder = resource?.scheme === 'file' ? containingFolder(folders, resource.fsPath) : undefined;
+    const folder = resource?.scheme === 'file' ? containingFolder(workspace.folders, resource.fsPath) : undefined;
     // Only explicit Global updates may modify the user file. For an omitted
     // target mirror MainThreadConfiguration's workspace / resource distinction.
-    if (target == null && resource && folders.length && resourceKeys.has(key)) {
+    if (target == null && resource && folders.length && ['resource', 'language-overridable'].includes(scopeOf(key))) {
       target = ConfigurationTarget.WORKSPACE_FOLDER;
     }
     // Without a workspace, only the user file is left.
     const shown = hasWorkspace(workspace);
     if (target == null && !shown) target = ConfigurationTarget.USER;
+    target ??= ConfigurationTarget.WORKSPACE;
+    const alone = standalone(key);
+    const refuse = reason => { throw new Error('Unable to write ' + reason); };
+    check();
     let scope = 'workspace';
     // This allowlist is a separate user opt-in. A provider must not be
     // able to enroll itself via workspace.getConfiguration().update().
@@ -226,24 +244,33 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
     if (target === ConfigurationTarget.USER) {
       scope = paths.has('application') && everywhere.has(key) ? 'application' : 'userLocal';
     }
-    else if (target === ConfigurationTarget.WORKSPACE_FOLDER && folders.length) {
-      if (!folder) throw new Error('Folder settings require a resource in the workspace');
-      scope = folder.index;
+    else if (target === ConfigurationTarget.WORKSPACE_FOLDER && folders.length) scope = folder.index;
+    // The file of a workspace has everything in one place.
+    const shared = scope === 'workspace' && !!file;
+    const path = alone && !shared ? others.get(scope)?.get(alone[0]) : paths.get(scope);
+    if (!path && !mode.trusted) throw new Error('The settings of a workspace can\'t change in Restricted Mode.');
+    if (!path) throw new Error('Save the workspace to a file first.');
+    if (shared && !existsSync(file)) throw new Error('Missing workspace file');
+    const what = alone ? alone[0] + ' configuration file' : targets.get(target).toLowerCase();
+    if (isDirty(path)) refuse(`into ${what} because the file has unsaved changes. Please save it first and then try again.`);
+    let current;
+    try { current = read(path); } catch {
+      refuse(`into ${what}. Please open it to correct errors/warnings in it and try again.`);
     }
-    const path = paths.get(scope);
-    if (!path && !mode.trusted && shown) throw new Error('The settings of a workspace can\'t change in Restricted Mode.');
-    if (!path) throw new Error(shown ? 'Save the workspace to a file first.' : 'Open a folder to give it settings of its own.');
-    if (scope === 'workspace' && file && !existsSync(file)) throw new Error('Missing workspace file');
-    const { text, raw } = read(path);
-    const values = scope === 'workspace' && file ? raw.settings : raw;
+    const { text, raw } = current;
+    const values = shared ? raw.settings : raw;
     const language = overrides?.overrideIdentifier;
     const section = '[' + language + ']';
-    const override = language && (scopeToLanguage ?? Object.hasOwn(values?.[section] ?? {}, key));
-    const property = override ? [section, key] : [key];
-    if (scope === 'workspace' && file) property.unshift('settings');
+    const override = !alone && language && (scopeToLanguage ?? Object.hasOwn(values?.[section] ?? {}, key));
+    if (override && scopeOf(key) && scopeOf(key) !== 'language-overridable') {
+      refuse(`to Language Settings because ${key} is not a resource language setting.`);
+    }
+    const property = alone ? shared ? alone : alone.slice(1) : override ? [section, key] : [key];
+    if (shared && !alone) property.unshift('settings');
     const bom = text.startsWith('\uFEFF') ? '\uFEFF' : '';
-    const original = text.slice(bom.length) || '{}\n';
-    const edits = value === undefined ? removal(original, property) : setProperty(original, property, value, { tabSize: 2, insertSpaces: true,
+    const original = text.slice(bom.length) || (alone && !shared ? newFile(alone[0]) : '{}\n');
+    const edits = !property.length ? [{ offset: 0, length: original.length, content: JSON.stringify(value ?? {}, null, 2) }]
+      : value === undefined ? removal(original, property) : setProperty(original, property, value, { tabSize: 2, insertSpaces: true,
       eol: text.includes('\r\n') ? '\r\n' : '\n' });
     if (!edits.length) return;
     const updated = bom + applyEdits(original, edits);
@@ -260,12 +287,36 @@ export function createSettings(workspace, dataDir, defaults, { resourceKeys, app
       rmSync(temp, { force: true });
     }
     await refresh(scope);
+
+    // What VS Code refuses, in its words.
+    function check() {
+      const kind = scopeOf(key), place = targets.get(target);
+      if (!place) throw new Error('Invalid configuration target');
+      if (alone) {
+        if (target === ConfigurationTarget.USER && alone[0] !== 'tasks') {
+          refuse(`to User Settings because ${key} does not support for global scope.`);
+        }
+      } else if (value !== undefined && !exists(key) && !OVERRIDE_PROPERTY_REGEX.test(key)) {
+        refuse(`to ${place} because ${key} is not a registered configuration.`);
+      }
+      if (target === ConfigurationTarget.USER) return;
+      if (!shown) refuse(`to ${place} because no workspace is opened. Please open a workspace first and try again.`);
+      if (!alone && isPersonal(kind) && target === ConfigurationTarget.WORKSPACE) {
+        refuse(key + ' to Workspace Settings. This setting can be written only into User settings.');
+      }
+      if (target !== ConfigurationTarget.WORKSPACE_FOLDER) return;
+      if (!folder) refuse('to Folder Settings because no resource is provided.');
+      if (!alone && kind && !forFolder(kind)) {
+        refuse(`to Folder Settings because ${key} does not support the folder resource scope.`);
+      }
+    }
   }
   return {
     configuration, rebind, stop,
-    start(proxy, changed) {
+    start(proxy, changed, dirty) {
       api = proxy;
       onChange = changed;
+      isDirty = dirty;
       watch();
     },
     service: {

@@ -108,7 +108,9 @@ pub(super) fn matches(item: &Preference, query: &str, modified: bool) -> bool {
         names.peek().is_none() || names.any(fits)
     };
     let key = item.key.to_lowercase();
-    let haystack = format!("{key} {} {} {}", item.owner, item.title, item.help).to_lowercase();
+    let words = item.keywords.join(" ");
+    let haystack = format!("{key} {} {} {} {words}", item.owner, item.title, item.help);
+    let haystack = haystack.to_lowercase();
     among("@ext:", &|id| item.owner.eq_ignore_ascii_case(id))
         && among("@id:", &|id| is_in(&key, &[&id.to_lowercase()]))
         && among("@feature:", &|name| {

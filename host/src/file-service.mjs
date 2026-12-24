@@ -1,5 +1,6 @@
 // All files behind one service, as in VS Code: those on the disk, and those
 // in file systems that extensions provide.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { FileService } from 'vs/platform/files/common/fileService.js';
 import { DiskFileSystemProvider } from 'vs/platform/files/node/diskFileSystemProvider.js';
 import {
@@ -24,6 +25,11 @@ class Files extends FileService {
   }
 }
 
+// What one edit does to files is one step in the window. The number says which edit it is.
+export const whole = new AsyncLocalStorage();
+let edits = 0;
+export const asOneStep = run => whole.run(++edits, run);
+
 export function createFileService({ ext, activate, request, trusted }) {
   const log = new NullLogService(), files = new Files(log);
   const lasting = new Set();
@@ -31,7 +37,7 @@ export function createFileService({ ext, activate, request, trusted }) {
 
   async function ask(event) {
     if (!await trusted()) throw createFileSystemProviderError('Restricted Mode', Code.NoPermissions);
-    const { ok, value } = await request(event);
+    const { ok, value } = await request({ ...event, group: whole.getStore() });
     if (!ok) throw createFileSystemProviderError(String(value ?? 'The file was left as it is'), Code.NoPermissions);
     return value;
   }

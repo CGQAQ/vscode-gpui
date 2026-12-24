@@ -944,7 +944,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   });
   const trashes = () => documentSettings(configuration, {}).getValue('files.enableTrash') !== false;
   const { applyInOrder, questions } = createFileEdits({
-    ext, disk, documents: virtual, trusted, usesTrash: trashes, confirm: labels => confirmEdits(labels, request),
+    ext, disk, documents: virtual, trusted, send, usesTrash: trashes, confirm: labels => confirmEdits(labels, request),
     applyText: edits => makeEdits(edits, versionsOfDocuments(), undefined, { reviewed: true }),
     participate: (kind, pairs) => joinOperation(kind, pairs, resourceContext(versionsOfDocuments())),
   });

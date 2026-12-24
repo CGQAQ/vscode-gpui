@@ -16,8 +16,8 @@ function fixture() {
 test('localized labels, bounds and inherited or overridden scopes reach the editor', () => {
   const item = fixture();
   const settings = collectSettings([item], item.defaults);
-  assert.equal(settings.length, 7);
-  const [width, units, visible, caption, opacity, colors, layout] = settings;
+  assert.equal(settings.length, 8);
+  const [width, units, visible, caption, opacity, colors, layout, note] = settings;
   assert.equal(width.help, 'Width of the editor ruler.');
   assert.equal(width.title, 'Measurements');
   assert.equal(width.default, 4);
@@ -41,6 +41,7 @@ test('localized labels, bounds and inherited or overridden scopes reach the edit
   assert.equal(layout.collection.fields[1].minimum, 1);
   assert.deepEqual(layout.collection.fields[2].choices, [true, false]);
   assert.equal(layout.collection.entry, undefined);
+  assert.equal(note.multiline, true);
 });
 
 test('typed dictionaries and lists carry enum choices and count limits', () => {
@@ -83,7 +84,7 @@ test('private, unknown and invalid fields never reach the graphical editor', () 
     [{ ...map, patternProperties: { '.+': string } }, { foo: 'PRIVATE' }],
     [{ ...map, maxProperties: -1 }], [{ type: 'array', items: { type: 'object' } }],
     [{ type: 'array', items: { enum: [1, 'PRIVATE'] } }],
-    [{ type: 'array', items: { ...string, pattern: '.*' } }, ['PRIVATE']],
+    [{ type: 'array', items: { ...string, pattern: '(?!x).*' } }, ['PRIVATE']],
     [{ type: 'array', items: string }, ['x'.repeat(33000)]],
   ];
   for (const [schema, value] of cases) {
@@ -101,14 +102,31 @@ test('sensitive, invalid and unsupported settings stay out of ordinary input con
   const properties = Object.fromEntries(['fixture.password', 'http.proxyKerberosAllowedProxies',
     'security.workspace.trust.enabled', '__proto__.x', 'bad[name]', 'fixture.apiKey', 'fixture.valid']
     .map(key => [key, { type: 'string' }]));
-  properties['fixture.regex'] = { type: 'string', pattern: '.+' };
-  properties['fixture.future'] = { type: 'string', scope: 'hypothetical' };
+  properties['fixture.regex'] = { type: 'string', pattern: '(?=.+)' };
   properties['fixture.valid'].description = 'a'.repeat(5000);
   properties['fixture.oversized'] = { type: 'string', enum: ['x'.repeat(100000)] };
   item.description.contributes.configuration = { properties };
   const settings = collectSettings([item], {});
   assert.deepEqual(settings.map(item => [item.key, item.kind]), [['fixture.valid', 'string'], ['fixture.regex', 'json']]);
   assert.equal(settings[0].help.length, 1024);
+});
+
+test('patterns, limits, longer texts, an order and keywords reach the editor', () => {
+  const item = fixture();
+  item.description.contributes.configuration = { properties: {
+    'demo.path': { type: 'string', pattern: '^/', patternErrorMessage: 'Start with a slash.', order: 2, keywords: ['folder', 3] },
+    'demo.color': { type: 'string', format: 'color-hex', order: 1 },
+    'demo.part': { type: 'number', exclusiveMinimum: 0, exclusiveMaximum: 1, multipleOf: 0.1 },
+    'demo.text': { type: 'string', editPresentation: 'multilineText', scope: 'hypothetical' },
+  } };
+  const [path, color, part, text] = collectSettings([item], { 'demo.text': 'a\nb' });
+  assert.deepEqual([path.kind, path.pattern, path.patternError, path.order, path.keywords], ['string', '^/', 'Start with a slash.', 2, ['folder']]);
+  assert.match(color.patternError, /#RRGGBB/);
+  assert.ok(new RegExp(color.pattern).test('#12ab') && !new RegExp(color.pattern).test('#12abc'));
+  assert.deepEqual([part.above, part.below, part.multipleOf], [0, 1, 0.1]);
+  assert.deepEqual([text.multiline, text.default, text.scope], [true, 'a\nb', 'window']);
+  // The first extension that has a name keeps it.
+  assert.equal(collectSettings([item, { ...item, info: { id: 'other', name: 'Other' } }], {}).length, 4);
 });
 
 test('replaced settings say so, and keys can have a slash', () => {

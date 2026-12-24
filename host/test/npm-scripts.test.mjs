@@ -138,8 +138,9 @@ test('packages are only looked up online when the setting allows it', async t =>
 test('Gulp, Grunt and Jake offer their tasks when a setting turns them on', async t => {
   const p = project(t), bin = join(p.root, 'node_modules', '.bin');
   mkdirSync(bin, { recursive: true });
-  mkdirSync(join(p.root, '.vscode'));
-  writeFileSync(join(p.root, '.vscode', 'settings.json'),
+  // A folder can't turn them on by itself.
+  mkdirSync(join(p.dir, 'state'));
+  writeFileSync(join(p.dir, 'state', 'settings.json'),
     JSON.stringify({ 'gulp.autoDetect': 'on', 'grunt.autoDetect': 'on', 'jake.autoDetect': 'on' }));
   const answers = {
     gulp: 'clean\nbuild-gulp\n',

@@ -24,15 +24,45 @@ pub(in crate::workbench) fn grouped(events: Vec<Value>) -> Vec<Value> {
 }
 
 impl Workbench {
-    pub(in crate::workbench) fn move_for_extension(
+    /// A step for the undo of Explorer. Those of one edit go back together.
+    fn did_for_extension(
         &mut self,
-        request: u64,
-        from: &Path,
-        to: &Path,
+        group: u64,
+        step: (String, undo::Care, undo::Change),
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        match self.try_move(from, to, w, cx) {
+        self.did(Origin::User, step, w, cx);
+        self.explorer.history.join(group);
+    }
+
+    pub(in crate::workbench) fn made_by_extension(
+        &mut self,
+        path: PathBuf,
+        copied: bool,
+        group: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.workspace.project.folder(&path).is_none() || !path.exists() {
+            return;
+        }
+        let step = match copied {
+            true => undo::copied(vec![path]),
+            false => undo::created(&path),
+        };
+        self.did_for_extension(group, step, w, cx);
+    }
+
+    pub(in crate::workbench) fn move_for_extension(
+        &mut self,
+        request: u64,
+        paths: (&Path, &Path),
+        group: u64,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match self.try_move(paths, group, w, cx) {
             Ok(elsewhere) => self.reply(request, true, json!({ "elsewhere": elsewhere })),
             Err(error) => self.reply(request, false, json!(format!("{error:#}"))),
         }
@@ -41,8 +71,8 @@ impl Workbench {
     /// Answers whether the new place is on another drive. Nothing moves then.
     fn try_move(
         &mut self,
-        from: &Path,
-        to: &Path,
+        (from, to): (&Path, &Path),
+        group: u64,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<bool> {
@@ -66,7 +96,7 @@ impl Workbench {
         self.remap_entry(from, Some(to), w, cx);
         let inside = |path| self.workspace.project.folder(path).is_some();
         if inside(from) && inside(to) {
-            self.did(Origin::User, undo::moved(&[(from, to)]), w, cx);
+            self.did_for_extension(group, undo::moved(&[(from, to)]), w, cx);
         }
         self.files_differ(cx);
         Ok(false)
@@ -86,6 +116,7 @@ impl Workbench {
         request: u64,
         path: PathBuf,
         trash: bool,
+        group: u64,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -133,7 +164,7 @@ impl Workbench {
                 None => true,
             };
             let result = if agreed {
-                discard(&this, plan, cx).await
+                discard(&this, plan, group, cx).await
             } else {
                 Err(anyhow!("Canceled"))
             };
@@ -150,6 +181,7 @@ impl Workbench {
         plan: Deletion,
         kept: Result<Kept>,
         snapshot: Option<String>,
+        group: u64,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -166,7 +198,7 @@ impl Workbench {
         self.remap_entry(path, None, w, cx);
         if self.workspace.project.folder(path).is_some() {
             let step = undo::deleted(&[path.as_path()], vec![kept], plan.trash);
-            self.did(Origin::User, step, w, cx);
+            self.did_for_extension(group, step, w, cx);
         }
         self.files_differ(cx);
     }
@@ -175,6 +207,7 @@ impl Workbench {
 async fn discard(
     this: &WeakEntity<Workbench>,
     mut plan: Deletion,
+    group: u64,
     cx: &mut AsyncWindowContext,
 ) -> Result<()> {
     let Doomed { path, stamp, .. } = &plan.items[0];
@@ -211,8 +244,9 @@ async fn discard(
         };
         let error = match cx.background_spawn(work).await {
             Ok(kept) => {
-                return this
-                    .update_here(cx, |app, w, cx| app.discarded(plan, kept, snapshot, w, cx));
+                return this.update_here(cx, |app, w, cx| {
+                    app.discarded(plan, kept, snapshot, group, w, cx)
+                });
             }
             Err(error) if !trash => return Err(error),
             Err(error) => error,

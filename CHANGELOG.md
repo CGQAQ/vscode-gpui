@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.620.0
+
+**Settings follow their scope**: a setting for the app or the computer does nothing in the settings of a folder or in a workspace file, as in VS Code. Before, a folder from somebody else could change, for example, the path of a program. The editor itself follows the same rule, for example with `window.menuBarVisibility` or `update.mode`. Settings only offers the scopes that a setting can have.
+
+**Defaults and types of settings from extensions**: the first extension that declares a setting keeps it. Limits, patterns, several types, several lines, the order and keywords of a declaration count in Settings.
+
+**`tasks` and `launch` in the API**: `getConfiguration('launch')` and the like read the files `launch.json` and `tasks.json`, and `update` writes them.
+
+**A number for the installation**: `env.machineId` is a random number that is made when an extension asks for the first time. It says nothing about the computer. `docs/extensions.md` says how to get a new one.
+
+**One Undo for a whole edit of an extension**: an edit that creates, renames and deletes files, also whole folders, is one step in the Explorer.
+
+**Custom tasks that wait for others**: a task with `CustomExecution` still runs if its extension removes the task provider while the tasks before it run.
+
 ## 0.619.0
 
 **Menus of extensions in Source Control**: `scm/title`, `scm/sourceControl`, `scm/repository`, `scm/resourceGroup/context`, `scm/resourceFolder/context`, `scm/resourceState/context` and `scm/change/title`. They also work for the rows of Git, which come from the window.

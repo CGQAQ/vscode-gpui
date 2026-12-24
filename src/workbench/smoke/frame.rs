@@ -33,6 +33,13 @@ pub(super) async fn run(
             app.apply_settings(cx);
         });
     };
+    // A folder can't decide about these.
+    let own = |cx: &mut AsyncApp, name: &str, value: Value| {
+        view.update(cx, |app, cx| {
+            app.write_preference(false, name, value, cx).unwrap();
+            app.apply_settings(cx);
+        });
+    };
     let send = |cx: &mut AsyncApp, event: gpui::PlatformInput| {
         view.downgrade()
             .update_in(cx, |_, w, cx| {
@@ -153,7 +160,10 @@ pub(super) async fn run(
                 |state| document::selections(state.read(cx)).0 != (Pos::default(), Pos::default())
             ));
 
-        set(cx, json!({"window.menuBarVisibility": "compact"}));
+        set(cx, json!({"window.menuBarVisibility": "hidden"}));
+        draw(cx, "");
+        view.update(cx, |app, _| assert_ne!(app.menu_bar.mode, Mode::Hidden));
+        own(cx, "window.menuBarVisibility", json!("compact"));
         draw(cx, "frame-compact");
         key(cx, "alt-g");
         view.update(cx, |app, _| {
@@ -165,7 +175,7 @@ pub(super) async fn run(
         key(cx, "escape");
         key(cx, "escape");
         trail!("");
-        set(cx, json!({"window.menuBarVisibility": "toggle"}));
+        own(cx, "window.menuBarVisibility", json!("toggle"));
         draw(cx, "frame-toggle");
         tap_alt(cx).await;
         trail!("File");
@@ -176,10 +186,11 @@ pub(super) async fn run(
         alt(cx, false);
         draw(cx, "");
         trail!("");
-        set(cx, json!({"window.menuBarVisibility": "hidden"}));
+        own(cx, "window.menuBarVisibility", json!("hidden"));
         tap_alt(cx).await;
         key(cx, "alt-f");
         trail!("");
+        own(cx, "window.menuBarVisibility", json!("classic"));
     }
 
     // The title follows the editor and its template.
@@ -281,7 +292,7 @@ pub(super) async fn run(
         check(cx, frame::ZOOM_RESET, 0.).await;
     }
 
-    set(cx, json!({"window.customTitleBarVisibility": "windowed"}));
+    own(cx, "window.customTitleBarVisibility", json!("windowed"));
     for full in [true, false] {
         if cfg!(target_os = "macos") {
             command(cx, frame::FULL_SCREEN);

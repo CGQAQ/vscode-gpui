@@ -201,7 +201,7 @@ export function unresolved(key, file, several) {
   return variable;
 }
 
-function substitutions(layout, workspace, file, inputs) {
+function substitutions(layout, workspace, file, inputs, lenient) {
   const folder = layout.folders.length ? workspace : undefined;
   const variables = {
     workspaceFolder: folder, workspaceRoot: folder, workspaceFolderBasename: folder && basename(folder),
@@ -223,7 +223,7 @@ function substitutions(layout, workspace, file, inputs) {
         return scoped[1] === 'workspaceFolderBasename' ? basename(path) : path;
       }
       if (Object.hasOwn(variables, key) && variables[key] != null) return variables[key];
-      return unresolved(key, file);
+      return lenient ? _ : unresolved(key, file);
     });
   };
 }
@@ -249,7 +249,13 @@ export function plan(task, layout, file, inputs, shell, shown) {
   // Workspace and global tasks use the first root unless options.cwd overrides it.
   const workspace = (folder?.uri ?? firstFolder(layout)).fsPath;
   const execution = task.execution;
-  if (execution?.customExecution) return { custom: true, cwd: workspace, keys: [] };
+  if (execution?.customExecution) {
+    // The callback gets the definition with values. What nobody knows stays.
+    const sub = substitutions(layout, workspace, file, inputs, true);
+    const fill = value => typeof value === 'string' ? sub(value) : Array.isArray(value) ? value.map(fill)
+      : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fill(item)])) : value;
+    return { custom: true, cwd: workspace, keys: [], definition: fill(task.definition) };
+  }
   if (!execution) throw new Error('No task provider resolved ' + task.name);
   const sub = substitutions(layout, workspace, file, inputs);
   const { options = {} } = execution;

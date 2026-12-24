@@ -5,17 +5,22 @@ import { launch, project } from './helpers.mjs';
 
 // What the window does with files and tabs. `asked` has its questions.
 export async function fixture(t) {
-  const p = project(t), asked = [], saved = [], tabs = new Map();
+  const p = project(t), asked = [], saved = [], tabs = new Map(), steps = [];
   let h, saving;
   const answers = { confirm: 1, review: 1 };
   const show = () => h.send({ type: 'tabs', active: tabs.size ? 0 : -1, tabs: [...tabs.values()].map(tab => ({ kind: 'virtual', id: 'virtual:' + tab.uri, uri: tab.uri, title: tab.title })) });
   function handle(event) {
     const reply = (value = null, ok = true, to = event) => { h.result(to, value, ok); return true; };
     switch (event.type) {
+      case 'madeFile':
+        steps.push([event.copied ? 'copied' : 'made', event.group]);
+        return true;
       case 'moveFile':
+        steps.push(['moved', event.group]);
         renameSync(event.path, event.newPath);
         return reply();
       case 'discardFile':
+        steps.push(['deleted', event.group]);
         asked.push((event.trash ? 'bin ' : 'for good ') + event.path.slice(p.dir.length + 1).replaceAll('\\', '/'));
         rmSync(event.path, { recursive: true });
         return reply();
@@ -68,5 +73,5 @@ export async function fixture(t) {
     h.send({ type: 'command', id: 'test.files', args: [`return (${body})()`, ...args] });
     return h.message();
   };
-  return { h, p, run, asked, saved, tabs, answers };
+  return { h, p, run, asked, saved, tabs, answers, steps };
 }

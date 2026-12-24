@@ -16,12 +16,12 @@ pub(super) enum Change {
 }
 
 /// When `explorer.confirmUndo` asks before an undo.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub(super) enum Care {
+    Verbose,
+    Usual,
     /// A new file may have been filled since.
     Always,
-    Usual,
-    Verbose,
 }
 
 impl Care {
@@ -41,6 +41,8 @@ pub(super) struct Entry {
     change: Change,
     /// The edits of extensions that went with it, or 0.
     link: u64,
+    /// The edit of an extension that did it and more, or 0.
+    group: u64,
 }
 
 /// Who asked for an operation.
@@ -71,6 +73,16 @@ impl Origin {
         (entry.link != 0).then_some((entry.link, undo))
     }
 
+    /// The group to go on with, and whether it is Redo.
+    fn group(&self) -> Option<(u64, bool)> {
+        let (entry, redo) = match self {
+            Self::User => return None,
+            Self::Undo(entry) => (entry, false),
+            Self::Redo(entry) => (entry, true),
+        };
+        (entry.group != 0).then_some((entry.group, redo))
+    }
+
     /// A failure must not lose contents that exist nowhere else.
     pub fn retry(&self) -> Self {
         let restores = |entry: &Entry| matches!(entry.change, Change::Restore(_));
@@ -97,6 +109,7 @@ pub(super) struct History {
     redo: Vec<Entry>,
 }
 
+const EDIT: &str = "Workspace Edit";
 const STEPS: usize = 100;
 /// Contents of deleted files stay in memory.
 const BYTES: u64 = 2 * workspace::kept::TOTAL;
@@ -124,6 +137,7 @@ impl History {
                     care,
                     change,
                     link: 0,
+                    group: 0,
                 });
             }
             Origin::Undo(entry) => self.redo.push(Entry { change, ..entry }),
@@ -140,6 +154,31 @@ impl History {
                 }
             }
         }
+    }
+
+    /// The last operation is a part of this edit.
+    pub fn join(&mut self, group: u64) {
+        if let Some(entry) = self.undo.last_mut() {
+            entry.group = group;
+        }
+    }
+
+    /// The next step if it belongs to the group.
+    fn next_of(&mut self, group: u64, redo: bool) -> Option<Entry> {
+        let list = self.list(redo);
+        list.pop_if(|entry| entry.group == group)
+    }
+
+    /// What a question calls the last step, and how much it needs one.
+    fn summary(&self) -> Option<(&str, Care)> {
+        let last = self.undo.last()?;
+        let parts = self.undo.iter().rev();
+        let parts = parts.take_while(|entry| last.group != 0 && entry.group == last.group);
+        let (count, care) = parts.fold((0, last.care), |(count, care), entry| {
+            (count + 1, care.max(entry.care))
+        });
+        let title = if count > 1 { EDIT } else { &last.title };
+        Some((title, care))
     }
 
     #[cfg(feature = "smoke")]
@@ -219,6 +258,7 @@ impl Workbench {
     ) {
         self.search_names_again(cx);
         let link = origin.link();
+        let group = origin.group();
         let is_new = matches!(origin, Origin::User);
         if self.undoes_files() {
             self.explorer.history.done(origin, title, care, change);
@@ -228,6 +268,16 @@ impl Workbench {
         self.join_edits(is_new);
         if let Some((link, undo)) = link {
             self.replay_operation(link, undo, w, cx);
+        }
+        // The rest of an edit follows as soon as this step is complete.
+        if let Some((group, redo)) = group {
+            cx.defer_here(w, move |app, w, cx| {
+                if !app.explorer.busy()
+                    && let Some(entry) = app.explorer.history.next_of(group, redo)
+                {
+                    app.go_back(Origin::new(entry, redo), w, cx);
+                }
+            });
         }
     }
 
@@ -310,15 +360,19 @@ impl Workbench {
         if self.explorer.busy() {
             return self.message("info", "Finish the pending file operation first.", cx);
         }
+        let summary = self.explorer.history.summary();
+        let summary = summary.map(|(title, care)| (question(title), care));
         let Some(entry) = self.explorer.history.list(redo).pop() else {
             return;
         };
         let level = self.settings.get("explorer.confirmUndo", "");
         let level = level.as_str().unwrap_or("default");
-        if redo || matches!(entry.change, Change::Lost(_)) || !entry.care.asks(level) {
+        let asks = summary.filter(|(_, care)| {
+            !redo && !matches!(entry.change, Change::Lost(_)) && care.asks(level)
+        });
+        let Some((question, _)) = asks else {
             return self.go_back(Origin::new(entry, redo), w, cx);
-        }
-        let question = question(&entry.title);
+        };
         let prompt = w.ask(PromptLevel::Info, &question, None, &["Yes", "No"], cx);
         cx.spawn_in(w, async move |this, cx| {
             let yes = matches!(prompt.await, Ok(0));
@@ -559,12 +613,40 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_of_an_extension_is_one_step() {
+        let mut history = History::default();
+        let mut add = |step: (String, Care, Change), group| {
+            history.done(Origin::User, step.0, step.1, step.2);
+            history.join(group);
+        };
+        add(created(Path::new("own")), 0);
+        add(created(Path::new("new")), 1);
+        add(copied(vec!["copy".into()]), 1);
+        assert_eq!(history.summary(), Some((EDIT, Care::Always)));
+        for _ in 0..2 {
+            let entry = history.next_of(1, false).unwrap();
+            let origin = Origin::new(entry, false);
+            assert_eq!(origin.group(), Some((1, false)));
+            history.done(origin, String::new(), Care::Usual, remove("x"));
+        }
+        assert!(history.next_of(1, false).is_none());
+        assert_eq!(history.summary(), Some(("Create own", Care::Always)));
+        assert_eq!(titles(&history)[1], ["Copy copy", "Create new"]);
+        let origin = Origin::new(history.next_of(1, true).unwrap(), true);
+        assert_eq!(origin.group(), Some((1, true)));
+        history.done(origin, String::new(), Care::Usual, remove("x"));
+        // Only one step of the edit is left there.
+        assert_eq!(history.summary(), Some(("Create new", Care::Always)));
+    }
+
+    #[test]
     fn only_kept_contents_are_worth_another_try() {
         let entry = |change| Entry {
             title: "x".into(),
             care: Care::Usual,
             change,
             link: 0,
+            group: 0,
         };
         let mut history = History::default();
         history.put_back(Origin::Undo(entry(remove("x"))).retry());

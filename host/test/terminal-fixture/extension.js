@@ -29,6 +29,11 @@ exports.activate = context => {
       await vscode.tasks.executeTask(new vscode.Task({ type: 'sample-pty' },
         vscode.TaskScope.Workspace, 'Watch', 'Sample', execution));
     }),
+    command('fixture.named', async () => {
+      const execution = new vscode.CustomExecution(async definition => virtual(JSON.stringify(definition)));
+      await vscode.tasks.executeTask(new vscode.Task({ type: 'sample-pty', text: '${workspaceFolderBasename}', more: ['${nobody}', 1] },
+        vscode.workspace.workspaceFolders[0], 'Named', 'Sample', execution));
+    }),
     command('fixture.customTask', async () => {
       const [fetched] = await vscode.tasks.fetchTasks({ type: 'sample-pty' });
       await vscode.tasks.executeTask(fetched);

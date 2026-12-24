@@ -3,6 +3,7 @@
 const groups = value => Array.isArray(value) ? value : value ? [value] : [];
 const scopes = new Set(['application', 'machine', 'window', 'resource', 'machine-overridable', 'language-overridable']);
 const types = new Set(['string', 'integer', 'number', 'boolean']);
+const words = list => Array.isArray(list) ? list.filter(word => typeof word === 'string' && word.length <= 64).slice(0, 16) : [];
 const plain = value => typeof value === 'string' ? value : '';
 const sensitive = /password|passwd|passcode|passphrase|credential|secret|token|apikey|privatekey|signingkey|bearer|authorization|connectionstring|accesskey|cookie|headers/i;
 const excluded = /^(?:chat|copilot|github\.copilot|telemetry|http|security|workbench\.trust)(?:\.|$)/i;
@@ -13,15 +14,24 @@ const safe = name => typeof name === 'string' && !!name && name.length <= 256 &&
 const hidden = schema => !object(schema) || schema.included === false || schema.secret || schema.sensitive ||
   schema.writeOnly || schema.format === 'password';
 const unsupported = schema => [
-  'pattern', 'format', 'anyOf', 'oneOf', 'allOf', 'not', 'multipleOf', 'exclusiveMinimum', 'exclusiveMaximum',
-  'const', '$ref', 'editPresentation', 'if', 'then', 'else', 'patternProperties', 'propertyNames', 'dependencies',
+  'anyOf', 'oneOf', 'allOf', 'not', 'const', '$ref', 'if', 'then', 'else', 'patternProperties', 'propertyNames', 'dependencies',
   'dependentSchemas', 'dependentRequired', 'unevaluatedProperties', 'contains', 'prefixItems', 'additionalItems', 'readOnly',
 ].some(k => Object.hasOwn(schema, k));
+// The window checks texts without JavaScript, which knows a little more.
+const portable = pattern => {
+  if (pattern.length > 1024 || /\(\?<?[=!]|\\(?:[1-9k]|c[a-z]|u(?!\{))/i.test(pattern)) return false;
+  try { return !!new RegExp(pattern); } catch { return false; }
+};
+const formats = {
+  'color-hex': ['^#(?:[0-9A-Fa-f]{3,4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$', 'Invalid color format. Use #RGB, #RGBA, #RRGGBB or #RRGGBBAA.'],
+  uri: ['^[^:/?#]+:', 'URI with a scheme is expected.'], 'uri-reference': ['.', 'URI expected.'],
+};
+const numeric = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf'];
 const count = n => n === undefined || (Number.isSafeInteger(n) && n >= 0 && n <= 2147483647);
 const valid = (field, value) => {
   if (field.kind === 'string') {
     if (typeof value !== 'string' || value.length < (field.minLength ?? 0) ||
-        value.length > (field.maxLength ?? Infinity) || /[\r\n]/.test(value)) return false;
+        value.length > (field.maxLength ?? Infinity) || (!field.multiline && /[\r\n]/.test(value))) return false;
   } else if (field.kind === 'boolean') {
     if (typeof value !== 'boolean') return false;
   } else if (!Number.isFinite(value) || (field.kind === 'integer' && !Number.isSafeInteger(value)) ||
@@ -33,11 +43,23 @@ function scalar(schema, localized) {
   if (hidden(schema) || unsupported(schema)) return;
   const kind = schema.type ?? (Array.isArray(schema.enum) ? typeof schema.enum[0] : undefined);
   if (!types.has(kind) || !count(schema.minLength) || !count(schema.maxLength) ||
-      [schema.minimum, schema.maximum].some(v => v !== undefined && !Number.isFinite(v)) ||
+      numeric.some(name => schema[name] !== undefined && !Number.isFinite(schema[name])) || schema.multipleOf <= 0 ||
       schema.minLength > schema.maxLength || schema.minimum > schema.maximum) return;
   const field = { kind, choices: [] };
   for (const name of ['minimum', 'maximum', 'minLength', 'maxLength']) {
     if (schema[name] !== undefined) field[name] = schema[name];
+  }
+  for (const [name, its] of [['exclusiveMinimum', 'above'], ['exclusiveMaximum', 'below'], ['multipleOf', 'multipleOf']]) {
+    if (schema[name] !== undefined) field[its] = schema[name];
+  }
+  if (kind === 'string') {
+    const [usual, reason] = formats[schema.format] ?? [];
+    const pattern = schema.pattern ?? usual;
+    if (pattern !== undefined) {
+      if (typeof pattern !== 'string' || !portable(pattern)) return;
+      Object.assign(field, { pattern, patternError: localized(schema.patternErrorMessage) || (schema.pattern ? '' : reason) });
+    }
+    if (schema.editPresentation === 'multilineText') field.multiline = true;
   }
   const choices = schema.enum !== undefined ? schema.enum : (kind === 'boolean' ? [true, false] : []);
   if (!Array.isArray(choices) || choices.length > 64 || (schema.enum !== undefined && !choices.length) ||
@@ -105,8 +127,9 @@ export function collectSettings(extensions, defaults) {
       if (!group?.properties || typeof group.properties !== 'object') continue;
       for (const [key, schema] of Object.entries(group.properties)) {
         if (hidden(schema) || !safe(key) || excluded.test(key) || !/^[\w-]+(?:[./][\w-]+)*$/.test(key)) continue;
-        const scope = schema.scope ?? group.scope ?? 'window';
-        if (!scopes.has(scope)) continue;
+        const wanted = schema.scope ?? group.scope, scope = scopes.has(wanted) ? wanted : 'window';
+        // The first extension with a name keeps it.
+        if (keys.has(key)) continue;
         const deprecated = localized(schema.markdownDeprecationMessage || schema.deprecationMessage);
         // A row has one line, and shows names of settings without their marks.
         const help = [deprecated, localized(schema.markdownDescription || schema.description)].filter(Boolean).join(' ')
@@ -116,7 +139,7 @@ export function collectSettings(extensions, defaults) {
           deprecated: deprecated ? true : undefined,
           rank: headings.indexOf(title),
           extension: headings.length > 1 ? plain(info.name).slice(0, 128) || info.id : title,
-          tags: Array.isArray(schema.tags) ? schema.tags.filter(tag => typeof tag === 'string' && tag.length <= 64).slice(0, 16) : [] };
+          order: Number.isFinite(schema.order) ? schema.order : undefined, tags: words(schema.tags), keywords: words(schema.keywords) };
         const simple = scalar(schema, localized);
         const shape = simple ?? collection(schema, defaults[key], localized);
         let property = { ...base, ...shape };

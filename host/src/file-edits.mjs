@@ -5,6 +5,7 @@ import { VSBuffer } from 'vs/base/common/buffer.js';
 import { CancellationToken } from 'vs/base/common/cancellation.js';
 import { extUriBiasedIgnorePathCase as paths } from 'vs/base/common/resources.js';
 import { URI } from 'vs/base/common/uri.js';
+import { asOneStep, whole } from './file-service.mjs';
 import { FileOperation, FileSystemProviderCapabilities as Caps } from 'vs/platform/files/common/files.js';
 
 const kindOf = edit => edit.cellEdit ? 'cells' : edit.textEdit ? 'edit' : !edit.newResource ? 'delete'
@@ -25,7 +26,7 @@ function inGroups(edits) {
   return groups;
 }
 
-export function createFileEdits({ ext, disk, documents, applyText, participate, confirm, usesTrash, trusted }) {
+export function createFileEdits({ ext, disk, documents, applyText, participate, confirm, usesTrash, trusted, send }) {
   const { files } = disk;
   const trashes = (uri, options) => !options.skipTrashBin && files.hasCapability(uri, Caps.Trash)
     && (uri.scheme !== 'file' || usesTrash());
@@ -102,6 +103,8 @@ export function createFileEdits({ ext, disk, documents, applyText, participate, 
       try {
         await run();
         await disk.settled();
+        const isNew = target.scheme === 'file' && ['create', 'copy'].includes(kind);
+        if (isNew) send({ type: 'madeFile', path: target.fsPath, copied: kind === 'copy', group: whole.getStore() });
       } finally {
         if (keep) keep();
       }
@@ -117,11 +120,13 @@ export function createFileEdits({ ext, disk, documents, applyText, participate, 
     if (edits.some(onDisk) && !await trusted()) return false;
     const agreed = [], questions = await losses(edits, agreed);
     if (!asked && questions.length && !await confirm(questions)) return false;
-    for (const { kind, edits: group } of inGroups(edits)) {
-      const done = kind === 'edit' || kind === 'cells' ? await applyText(group.map(({ metadata, ...edit }) => edit)) : await operate(kind, group, { listeners, agreed });
-      if (!done) return false;
-    }
-    return true;
+    return asOneStep(async () => {
+      for (const { kind, edits: group } of inGroups(edits)) {
+        const done = kind === 'edit' || kind === 'cells' ? await applyText(group.map(({ metadata, ...edit }) => edit)) : await operate(kind, group, { listeners, agreed });
+        if (!done) return false;
+      }
+      return true;
+    });
   }
 
   return { applyInOrder,

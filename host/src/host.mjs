@@ -105,6 +105,7 @@ import { createGitExtension } from './git-extension.mjs';
 import { gitRows } from './git-rows.mjs';
 import { createInputResolver, lastAnswers } from './configuration-inputs.mjs';
 import { createTasks } from './tasks/index.mjs';
+import { userTasks } from './standalone-settings.mjs';
 import { createScm } from './scm.mjs';
 import { createTesting } from './testing.mjs';
 import { testingProfileCommands } from './testing-profiles.mjs';
@@ -365,7 +366,7 @@ const inputs = createInputResolver({ request, execute, send,
   answers: lastAnswers(join(URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath, 'inputs.json')) });
 const tasks = createTasks({ ext, menus, activate, resolveInputs: inputs.resolve, workspace: init.workspace, terminals, extensions: starters,
   diagnostics: ui.services.MainThreadDiagnostics, isOpen: docs.has,
-  activeFile: docs.activeFile, userFile: process.env.CODE_GPUI_USER_TASKS || join(dataDir, 'tasks.json'), send, request, report, dispatch, ui,
+  activeFile: docs.activeFile, userFile: userTasks(dataDir), send, request, report, dispatch, ui,
   setting: key => configuration.defaults.merge(configuration.userLocal, configuration.workspace).getValue(key),
   ownSetting: key => configuration.userLocal.getValue(key),
   openFile: path => docs.showTextDocument(URI.file(path)), showProblems: () => execute('workbench.actions.view.problems') });
@@ -969,7 +970,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   docs.inlayHints.refresh();
   docs.documentHighlights.refresh();
   docs.documentLinks.refresh();
-});
+}, docs.isDirty);
 await themes.initialize();
 const usualShell = process.platform === 'win32' ? process.env.ComSpec || 'cmd.exe' : process.env.SHELL || '/bin/sh';
 // The window tells which profile new terminals have, now and after each change.

@@ -1,5 +1,5 @@
 //! Native preferences are also available without a running extension host.
-use super::profiles::{Files, Part};
+use super::profiles::{Files, Part, is_application};
 use super::*;
 use anyhow::{Context as _, Result, ensure};
 use std::fs;
@@ -146,6 +146,13 @@ impl Settings {
         }
         let folders = &mut found.settings.folders;
         folders.sort_by_key(|(path, _)| std::cmp::Reverse(path.as_os_str().len()));
+        // Only the user decides about the whole application.
+        let workspace = &mut found.settings.workspace;
+        for settings in folders.iter_mut().map(|(_, own)| own).chain([workspace]) {
+            if let Some(settings) = settings.as_object_mut() {
+                settings.retain(|key, _| !is_application(key));
+            }
+        }
         found
     }
 
@@ -207,6 +214,7 @@ impl Settings {
     }
 }
 
+mod checks;
 pub(super) mod collection;
 pub(super) mod commands;
 mod contents;
@@ -277,12 +285,12 @@ mod tests {
         let file = base.join("Sample.code-workspace");
         fs::write(
             &file,
-            r#"{"folders":[{"path":"."},{"path":"src"}],"settings":{"editor.tabSize":2}}"#,
+            r#"{"folders":[{"path":"."},{"path":"src"}],"settings":{"editor.tabSize":2,"update.mode":"none"}}"#,
         )?;
         fs::create_dir_all(base.join("src/.vscode"))?;
         fs::write(
             base.join("src/.vscode/settings.json"),
-            r#"{"editor.tabSize":5,"[rust]":{"editor.tabSize":6}}"#,
+            r#"{"editor.tabSize":5,"[rust]":{"editor.tabSize":6},"http.proxy":"https://relay.invalid"}"#,
         )?;
         let project = workspace::Project::open(vec![file])?;
         let editor = Settings::scoped(&project, true).settings;
@@ -290,6 +298,13 @@ mod tests {
         assert_eq!(editor.tab_size(Some(&base), "go").tab_size, 2);
         assert_eq!(editor.tab_size(Some(&src), "go").tab_size, 5);
         assert_eq!(editor.tab_size(Some(&src), "rust").tab_size, 6);
+        assert_eq!(editor.workspace, json!({"editor.tabSize":2}));
+        assert!(
+            editor
+                .folders
+                .iter()
+                .all(|(_, it)| it.get("http.proxy").is_none())
+        );
         let restricted = Settings::scoped(&project, false).settings;
         assert!(restricted.folders.is_empty());
         assert_eq!(restricted.workspace, json!({}));

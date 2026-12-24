@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { plan, taskFolder } from './configuration.mjs';
-import { run, stop } from './runner.mjs';
+import { reserve, run, stop } from './runner.mjs';
 import { firstFolder } from '../workspace.mjs';
 import { TaskScope } from 'vs/workbench/api/common/extHostTypes.js';
 
@@ -165,8 +165,8 @@ export async function runGroup(group, api, emit, terminals) {
     const { id, task } = execution;
     if (skipped()) return;
     try {
+      await reserve(job, api);
       if (!job.plan) {
-        await api.$onWillStartTask(id);
         await api.$onDidStartTask(execution, -1, task.definition);
       }
       if (task.order === 'sequence') {
@@ -191,9 +191,9 @@ export async function runGroup(group, api, emit, terminals) {
       await fail(job, error.message);
     } finally {
       active.delete(job);
-      // executeTask may already hold the root execution when a dependency
-      // fails before its own command can launch. Release that handle too.
-      if (!job.plan || (job === root && !job.started)) {
+      // A dependency can fail before the command itself launches. Release
+      // what waits for it too.
+      if (!job.started) {
         try { await api.$OnDidEndTask(execution); }
         catch (error) { await fail(job, error.message); }
       }

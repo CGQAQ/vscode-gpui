@@ -22,6 +22,7 @@ test('workspace file, activation, search, watchers and configuration span named 
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
     publisher: 'local', name: 'roots', version: '1.0.0', engines: { vscode: '^1.90.0' }, main: 'test.cjs',
     activationEvents: ['workspaceContains:**/*.marker'],
+    contributes: { configuration: { properties: { 'demo.value': { type: 'string', scope: 'resource' } } } },
   }));
   writeFileSync(join(p.dir, 'test.cjs'), `
     const { workspace: w, window, RelativePattern, ConfigurationTarget, Uri } = require('vscode');
@@ -109,7 +110,7 @@ test('implicit configuration updates stay in the workspace and preserve a scoped
   const h = await launch(t, p, p.dir);
   const values = await h.message();
   assert.deepEqual(JSON.parse(readFileSync(global, 'utf8')), { 'demo.value': 'global' });
-  assert.deepEqual(values, [null, 'scoped', 2]);
+  assert.deepEqual(values, ['', 'scoped', 2]);
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { folders: roots, settings: { 'demo.value': 'shared' } });
   assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')), {
     '[javascript]': { 'demo.language': 2 }, 'demo.resource': 'scoped',

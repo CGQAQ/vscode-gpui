@@ -14,8 +14,8 @@ const expected = {
 
 test('the window has the defaults of VS Code for a screen reader, and its command', async t => {
   const p = project(t);
-  mkdirSync(join(p.root, '.vscode'));
-  writeFileSync(join(p.root, '.vscode/settings.json'), JSON.stringify({ 'accessibility.dimUnfocused.opacity': 0.5 }));
+  mkdirSync(join(p.dir, 'state'));
+  writeFileSync(join(p.dir, 'state/settings.json'), JSON.stringify({ 'accessibility.dimUnfocused.opacity': 0.5 }));
   writeFileSync(join(p.dir, 'package.json'), JSON.stringify({
     name: 'spoken', publisher: 'local', version: '1.0.0', engines: { vscode: '^1.110.0' },
     main: 'test.cjs', activationEvents: ['*'],

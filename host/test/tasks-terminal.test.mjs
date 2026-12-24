@@ -195,6 +195,18 @@ test('a desktop restart cannot finish or open a new review until the native proc
   await h.stop();
 });
 
+test('a CustomExecution gets the values of the variables in its definition', async t => {
+  const h = await launch(t, profile(t), resolve('test/terminal-fixture'));
+  h.command('fixture.named');
+  h.result(await h.next('taskConfirm'), true);
+  await task(h, 'started');
+  await terminal(h, 'open');
+  await terminal(h, 'show');
+  const { text } = await terminal(h, 'data');
+  assert.deepEqual(JSON.parse(text.split('\r\n')[0]), { type: 'sample-pty', text: 'project', more: ['${nobody}', 1] });
+  await h.stop();
+});
+
 test('interactive CustomExecution receives input, reports dimensions and ends when its pane closes', async t => {
   const h = await launch(t, profile(t), resolve('test/terminal-fixture'));
   h.command('fixture.watch');

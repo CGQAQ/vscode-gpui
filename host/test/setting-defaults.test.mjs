@@ -45,8 +45,8 @@ test('extensions give settings other defaults, in general and for languages', as
   writeFileSync(join(p.root, '.vscode/settings.json'), '{ "first.kept": 3 }');
   const h = await launch(t, p, first, second);
   assert.deepEqual(h.ready.settingDefaults, {
-    '[git-commit]': { 'editor.rulers': [50, 72], 'editor.wordWrap': 'off' },
-    '[json]': { 'editor.quickSuggestions': { strings: true, comments: true }, 'editor.tabSize': 2 },
+    '[git-commit]': { 'editor.rulers': [50, 72], 'editor.wordWrap': 'off', 'workbench.editor.restoreViewState': false },
+    '[json]': { 'editor.quickSuggestions': { strings: true, comments: true }, 'editor.tabSize': 2, 'editor.suggest.insertMode': 'replace' },
     '[json][jsonc]': { 'first.size': 6 },
     'first.size': 5, 'first.map': { a: 1, b: 2 }, 'first.kept': 2,
   });

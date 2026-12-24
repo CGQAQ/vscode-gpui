@@ -60,7 +60,7 @@ pub(in crate::workbench) fn edit(
         let Tab::Settings(page) = &app.tabs[app.active] else {
             panic!()
         };
-        assert_eq!(page.rows.len(), 7);
+        assert_eq!(page.rows.len(), 8);
         assert!(
             page.rows
                 .iter()
@@ -171,6 +171,45 @@ pub(in crate::workbench) fn collections(
     key(cx, "enter");
     draw(cx, "extension-settings-object");
     save(cx, "fixtureUi.layout", json!({"mode":"em"}));
+    // A text with several lines, and a setting that no folder can have.
+    choose(cx, "@id:fixtureUi.note");
+    let lines = |cx: &mut AsyncApp, text: &'static str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                let Tab::Settings(page) = &app.tabs[app.active] else {
+                    panic!()
+                };
+                page.lines.update(cx, |s, cx| s.set_value(text, w, cx));
+            })
+            .unwrap();
+    };
+    lines(cx, "Oak");
+    key(cx, "cmd-enter");
+    view.read_with(cx, |app, _| {
+        let Tab::Settings(page) = &app.tabs[app.active] else {
+            panic!()
+        };
+        assert!(page.notice.contains("small letters"), "{}", page.notice);
+    });
+    lines(cx, "oak\nelm");
+    draw(cx, "extension-settings-lines");
+    save(cx, "fixtureUi.note", json!("oak\nelm"));
+    view.downgrade()
+        .update_in(cx, |app, w, cx| {
+            let Tab::Settings(page) = &app.tabs[app.active] else {
+                panic!()
+            };
+            let query = "@id:fixtureUi.opacity";
+            page.filter.update(cx, |s, cx| s.set_value(query, w, cx));
+        })
+        .unwrap();
+    draw(cx, "extension-settings-scope");
+    view.read_with(cx, |app, _| {
+        let Tab::Settings(page) = &app.tabs[app.active] else {
+            panic!()
+        };
+        assert!(page.rows.is_empty());
+    });
     choose(cx, "@id:files.exclude");
     key(cx, "a");
     value(view, cx, "**/cache/*.tmp");

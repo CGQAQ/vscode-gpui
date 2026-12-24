@@ -122,8 +122,8 @@ pub(super) async fn exercise(
     search(cx, "fixture");
     assert_eq!(category(cx), "");
     let found = shown(cx);
-    assert!(found.contains(&"Extensions 7".to_owned()), "{found:?}");
-    assert!(found.contains(&"-Measurements 7".to_owned()), "{found:?}");
+    assert!(found.contains(&"Extensions 8".to_owned()), "{found:?}");
+    assert!(found.contains(&"-Measurements 8".to_owned()), "{found:?}");
     draw(cx, "settings-search");
     let set = |cx: &mut AsyncApp, value: &'static str| {
         view.update(cx, |app, cx| {

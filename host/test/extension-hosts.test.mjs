@@ -13,6 +13,7 @@ const source = name => `
     const say = value => v.window.showInformationMessage(JSON.stringify(value));
     on('where', () => typeof process === 'undefined' ? 'web' : process.pid);
     on('add', (a, b) => a + b);
+    on('identity', () => [v.env.machineId, v.env.sessionId, v.env.isNewAppInstall, v.env.isTelemetryEnabled]);
     on('call', async (id, ...args) => say(await v.commands.executeCommand(id, ...args)));
     on('fail', async (id, ...args) => { try { await v.commands.executeCommand(id, ...args); } catch (error) { say(error.message); } });
     on('read', async uri => say(new TextDecoder().decode(await v.workspace.fs.readFile(v.Uri.parse(uri)))));
@@ -55,7 +56,7 @@ function extension(p, name, manifest) {
   writeFileSync(join(root, 'package.json'), JSON.stringify({
     name, publisher: 'sample', version: '1.0.0', engines: { vscode: '^1.95.0' }, activationEvents: ['*'],
     contributes: { views: { explorer: [{ id: name + '.tree', name }] }, 
-      commands: ['where', 'add', 'call', 'fail', 'read', 'count', 'pick', 'panel', 'stand', 'text', 'status']
+      commands: ['where', 'add', 'call', 'fail', 'read', 'count', 'pick', 'panel', 'stand', 'text', 'status', 'identity']
         .map(command => ({ command: name + '.' + command, title: command })) },
     ...manifest,
   }));
@@ -92,6 +93,12 @@ test('extensions of three hosts work together', async t => {
   assert.ok(node && apart && node !== apart);
   // Each one calls all others.
   for (const from of names) for (const to of names) assert.equal(await ask(from + '.call', to + '.add', 1, 2), 3);
+
+  // They have the same numbers for the computer and for this window.
+  const known = await ask('node.call', 'node.identity');
+  assert.match(known[0], /^[\da-f]{64}$/);
+  assert.deepEqual(known.slice(2), [true, false]);
+  for (const name of names) assert.deepEqual(await ask('node.call', name + '.identity'), known);
 
   h.send({ type: 'runtimeInfo' });
   const { extensions } = await h.next('runtimeInfo');

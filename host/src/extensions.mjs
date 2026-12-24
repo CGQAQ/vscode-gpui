@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
@@ -15,11 +15,14 @@ import { registerModes } from './modes.mjs';
 import builtinModes from './languages.json' with { type: 'json' };
 import languageDefaults from './language-defaults.json' with { type: 'json' };
 import { automation } from './tasks/configuration.mjs';
+import { identity } from './machine-id.mjs';
 import { networkDefaults } from './network.mjs';
 import { createSettings } from './settings.mjs';
 import { changedDefaults, messageDefaults } from './default-settings.mjs';
 import { withoutDebugger } from './script-debugger.mjs';
 import { collectSettings } from './setting-contributions.mjs';
+import { settingRegistry } from './setting-scopes.mjs';
+import { userTasks } from './standalone-settings.mjs';
 import { createStorage } from './extension-storage.mjs';
 import { welcomeContents } from './views-welcome.mjs';
 import { walkthroughs } from './walkthroughs.mjs';
@@ -968,35 +971,13 @@ export async function setup(workspace, roots, report, mode) {
   defaults['debug.hideSlowPreLaunchWarning'] = false;
   defaults['debug.saveBeforeStart'] = 'allEditorsInActiveGroup';
   defaults['debug.confirmOnExit'] = 'never';
-  const resourceKeys = new Set([
-    ...Object.keys(saving), ...Object.keys(outline).filter(key => /^outline\.(show|collapse)/.test(key)),
-    ...Object.keys(minimap).map(key => 'editor.minimap.' + key),
-    ...Object.keys({ ...typing, ...cursor, ...suggesting, ...hovering, ...brackets, ...fonts, ...scrolling, ...lines, ...selecting, ...copying, ...letters, ...going }).map(key => 'editor.' + key),
-    ...Object.keys(comparing).map(key => 'diffEditor.' + key),
-    ...Object.keys(versions).map(key => 'workbench.localHistory.' + key),
-    'editor.stickyScroll.enabled', 'editor.stickyScroll.defaultModel',
-    'editor.stickyScroll.maxLineCount', 'editor.stickyScroll.scrollWithEditor',
-    'editor.fontSize', 'editor.lineHeight', 'editor.lineNumbers', 'editor.renderWhitespace', 'editor.rulers',
-    'editor.guides.indentation', 'editor.guides.highlightActiveIndentation', 'editor.wordSeparators',
-    'editor.occurrencesHighlight', 'editor.occurrencesHighlightDelay', 'editor.occurrencesHighlightFromAllProviders',
-    'debug.saveBeforeStart',
-    'editor.tabSize', 'editor.insertSpaces', 'editor.comments.insertSpace', 'editor.comments.ignoreEmptyLines',
-  ]);
-  const applicationScope = new Set();
   Object.assign(defaults, languageDefaults);
   const languages = new Set(builtinModes.map(mode => mode.id));
   for (const { description: { contributes } } of extensions) {
     for (const lang of many(contributes?.languages)) languages.add(lang.id);
-    for (const group of many(contributes?.configuration)) {
-      for (const [key, schema] of Object.entries(group?.properties ?? {})) {
-        if (!schema || typeof schema !== 'object') continue;
-        if (schema.default !== undefined) defaults[key] = schema.default;
-        const scope = schema.scope ?? group.scope;
-        if (scope === 'resource' || scope === 'language-overridable') resourceKeys.add(key);
-        if (scope === 'application') applicationScope.add(key);
-      }
-    }
   }
+  Object.assign(defaults, networkDefaults);
+  const registry = settingRegistry(extensions.map(entry => entry.description), defaults);
 
   const dataDir = resolve(process.env.CODE_GPUI_DATA_DIR || join(homedir(), '.code-gpui'));
   const layout = workspaceLayout(workspace);
@@ -1008,11 +989,11 @@ export async function setup(workspace, roots, report, mode) {
   const levels = logLevels(dataDir);
   const logs = process.env.CODE_GPUI_LOGS_DIR || join(dataDir, 'logs', id);
   const stateFile = (shared, extension) => join(shared ? global : storage, hash(extension) + '.json');
-  Object.assign(defaults, networkDefaults);
-  const settingDefaults = changedDefaults([messageDefaults, ...extensions.map(entry => entry.description)], defaults);
+  const everything = { ...registry.usual, ...defaults };
+  const settingDefaults = changedDefaults([messageDefaults, ...extensions.map(entry => entry.description)], everything, registry.scopeOf);
   Object.assign(defaults, settingDefaults);
-  const settings = createSettings(layout, dataDir, defaults, {
-    resourceKeys, applicationScope, userFile: process.env.CODE_GPUI_USER_SETTINGS,
+  const settings = createSettings(layout, dataDir, { ...everything, ...settingDefaults }, {
+    ...registry, userFile: process.env.CODE_GPUI_USER_SETTINGS, userTasks: userTasks(dataDir),
   }, report, mode);
   const allExtensions = extensions.map(entry => entry.description);
   const { service: storageService, profile: profileStorage } = createStorage(stateFile, allExtensions);
@@ -1067,7 +1048,7 @@ export async function setup(workspace, roots, report, mode) {
         versionId: 1, allExtensions, activationEvents,
         myExtensions: allExtensions.map(ext => ext.identifier),
       },
-      telemetryInfo: { sessionId: randomUUID(), machineId: '', sqmId: '', devDeviceId: '', firstSessionDate: '' },
+      telemetryInfo: identity(dataDir),
       logLevel: levels.base, loggers: [], logsLocation: URI.file(logs),
       autoStart: true, remote: { isRemote: false, connectionData: null },
       consoleForward: { includeStack: false, logNative: false }, uiKind: 1,
