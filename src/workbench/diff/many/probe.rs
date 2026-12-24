@@ -68,10 +68,15 @@ impl Page {
         files.collect()
     }
 
+    /// The comparison of a file that was read.
+    pub fn text_of(&self, name: &str) -> Option<&DiffEditor> {
+        let ix = (0..self.list.files.len()).find(|ix| self.name(*ix) == name)?;
+        self.list.files[ix].text()
+    }
+
     /// What a file that was read becomes.
     pub fn after(&self, name: &str) -> Option<&str> {
-        let ix = (0..self.list.files.len()).find(|ix| self.name(*ix) == name)?;
-        Some(self.list.files[ix].text()?.new_text())
+        Some(self.text_of(name)?.new_text())
     }
 
     /// Whether something in sight is still read.
@@ -115,18 +120,24 @@ impl Page {
             Some(y + look.head + (rows.display(row) as f32 + 0.5) * LINE)
         };
         let middle = (left + right) / 2.;
+        let half = || {
+            let state = &self.list.files[ix].text()?.state;
+            Some(f32::from(
+                state.origin.get().x + state.middle() - view.origin.x,
+            ))
+        };
         let (x, y) = match spot {
             Spot::Fold => (left + 17., header),
             Spot::Name => (left + 66., header),
             Spot::Open => (right - 20., header),
             Spot::Act(at) => (right - 20. - 28. * (at + 1) as f32, header),
             Spot::Header => (right - 90., header),
-            Spot::Row(at) => (middle + 90., row(at)?),
+            Spot::Row(at) => (half()? + 90., row(at)?),
             Spot::Viewer(at) => (middle, y + look.head + (at as f32 + 0.5) * LINE),
             Spot::Revert(change) => {
                 let model = self.list.files[ix].text()?.state.model();
                 let start = model.changes.get(change)?.start(Layout::Split);
-                (middle - 12.5, row(start)?)
+                (half()? - 12.5, row(start)?)
             }
         };
         let origin = view.origin;

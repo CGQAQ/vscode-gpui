@@ -51,6 +51,7 @@ impl State {
             empty_marks: options.empty_marks,
             wrap: options.wrap,
             notes: true,
+            split: self.ratio(),
         };
         // Changing the gutter can expose more text without resizing the list.
         style.x = style.x.min(style.max_x(self));

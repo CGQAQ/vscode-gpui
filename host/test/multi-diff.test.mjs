@@ -35,9 +35,11 @@ function extension(p) {
         }))));
       const known = new Set(await commands.getCommands());
       const ids = ['vscode.changes', '_workbench.openMultiDiffEditor', 'multiDiffEditor.goToNextChange',
-        'multiDiffEditor.goToPreviousChange', 'multiDiffEditor.goToFile', 'multiDiffEditor.collapseAll', 'multiDiffEditor.expandAll'];
+        'multiDiffEditor.goToPreviousChange', 'multiDiffEditor.goToFile', 'multiDiffEditor.collapseAll', 'multiDiffEditor.expandAll',
+        'multiDiffEditor.toggleSyncSplitView'];
       window.showInformationMessage(JSON.stringify({
         variant: workspace.getConfiguration('multiDiffEditor').inspect('experimental.variant').defaultValue,
+        synced: workspace.getConfiguration('multiDiffEditor').inspect('syncSplitView').defaultValue,
         missing: ids.filter(id => !known.has(id)),
       }));
     };
@@ -48,7 +50,7 @@ test('extensions open the changes of several files, whose texts are only read wh
   const p = project(t);
   extension(p);
   const h = await launch(t, p, p.dir);
-  assert.deepEqual(await h.message(), { variant: 'cards', missing: [] });
+  assert.deepEqual(await h.message(), { variant: 'cards', synced: true, missing: [] });
   const file = fileUri(p.path);
   h.send({ type: 'command', id: 'test.changes', args: [[
     ['mem:/name', 'mem:/old', file], ['mem:/new', null, 'mem:/new'], ['mem:/gone', 'mem:/gone', null],

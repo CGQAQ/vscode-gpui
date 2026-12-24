@@ -56,41 +56,43 @@ pub(super) fn spoken(model: &Model, layout: Layout, index: usize) -> String {
 /// Breaks lines at words like the text editors do.
 pub(super) struct Wrapper {
     lines: LineWrapperHandle,
-    width: Pixels,
+    /// The space in both sides.
+    widths: [Pixels; 2],
     cell: Pixels,
 }
 
 impl Wrapper {
-    pub fn new(family: SharedString, width: Pixels, cx: &App) -> Self {
+    pub fn new(family: SharedString, widths: [Pixels; 2], cx: &App) -> Self {
         let font = font(family);
         let system = cx.text_system();
         let id: FontId = system.resolve_font(&font);
         let cell = system.layout_width(id, px(TEXT), 'm');
         Self {
             lines: system.line_wrapper(font, px(TEXT)),
-            width: width.max(cell * 8.),
+            widths: widths.map(|width| width.max(cell * 8.)),
             cell,
         }
     }
 
     /// Whether some line of this many bytes can need a second row.
-    pub fn breaks(&self, bytes: usize) -> bool {
-        self.cell * bytes as f32 > self.width
+    pub fn breaks(&self, side: Side, bytes: usize) -> bool {
+        self.cell * bytes as f32 > self.widths[side.index()]
     }
 
     /// The parts of a text and how far each one is indented.
-    pub fn parts(&mut self, text: &str) -> Vec<Part> {
-        if !self.breaks(text.len()) {
+    pub fn parts(&mut self, side: Side, text: &str) -> Vec<Part> {
+        if !self.breaks(side, text.len()) {
             return vec![(0..text.len(), 0)];
         }
+        let width = self.widths[side.index()];
         let blank = text.len() - text.trim_start().len();
         // Deep indentation would leave no space for the text.
-        let indent = if self.cell * blank as f32 > self.width / 2. {
+        let indent = if self.cell * blank as f32 > width / 2. {
             gpui::IndentAdjustment::NoIndent
         } else {
             gpui::IndentAdjustment::SameIndent
         };
-        parts(&mut self.lines, text, self.width, indent)
+        parts(&mut self.lines, text, width, indent)
     }
 }
 
@@ -290,15 +292,17 @@ pub(super) struct Style {
     pub wrap: bool,
     /// Whether to say that a line break is missing at the end.
     pub notes: bool,
+    /// The part of the width that the original has, or a half of it.
+    pub split: Option<f32>,
 }
 
 impl Style {
-    /// Space for the text of one pane.
-    pub fn text_width(&self, width: Pixels) -> Pixels {
+    /// Space for the texts of both sides.
+    pub fn text_widths(&self, width: Pixels) -> [Pixels; 2] {
         // The buttons that take changes back and the scroll bar are beside it.
         match self.layout {
-            Layout::Split => (width - px(1.)) / 2. - self.gutter - px(SIGN + 22.),
-            Layout::Unified => width - self.old_gutter - self.gutter - px(SIGN + 36.),
+            Layout::Split => (self.halves(width)).map(|half| half - self.gutter - px(SIGN + 22.)),
+            Layout::Unified => [width - self.old_gutter - self.gutter - px(SIGN + 36.); 2],
         }
     }
 
@@ -307,13 +311,16 @@ impl Style {
             return px(0.);
         }
         let model = state.model();
-        let columns = model.old.columns.max(model.new.columns);
-        let columns = columns + self.lost_columns(&model);
-        let available = match self.layout {
-            Layout::Split => state.width.get() / 2. - self.gutter,
-            Layout::Unified => state.width.get() - self.old_gutter - self.gutter,
+        let width = state.width.get();
+        let spaces = match self.layout {
+            Layout::Split => self.halves(width).map(|half| half - self.gutter),
+            Layout::Unified => [width - self.old_gutter - self.gutter; 2],
         };
-        (px(8. * columns as f32 + 40.) - available).max(px(0.))
+        let lost = self.lost_columns(&model);
+        // Both sides go together, so the one with less space decides.
+        let [old, new] = [(&model.old, spaces[0]), (&model.new, spaces[1])]
+            .map(|(text, space)| px(8. * (text.columns + lost) as f32 + 40.) - space);
+        old.max(new).max(px(0.))
     }
 
     fn lost_columns(&self, model: &Model) -> usize {
@@ -326,7 +333,7 @@ impl Style {
     /// Where the pane of the modified text begins.
     pub fn modified_left(&self, width: Pixels) -> Pixels {
         match self.layout {
-            Layout::Split => (width + px(1.)) / 2. + self.gutter,
+            Layout::Split => width - self.halves(width)[1] + self.gutter,
             Layout::Unified => self.old_gutter + self.gutter,
         }
     }
@@ -338,7 +345,8 @@ impl Style {
             Layout::Unified => self.old_gutter + self.gutter,
         };
         let left = state.area(side).left() + numbers + px(SIGN);
-        (left, self.text_width(state.width.get()))
+        let widths = self.text_widths(state.width.get());
+        (left, widths[side.index()])
     }
 
     /// The sides that a row shows in this layout.
@@ -351,15 +359,19 @@ impl Style {
         let item = model.row(index, self.layout);
         let [old, new] = self.sides(&item);
         let lost = new.map_or_else(Lost::default, |line| self.lost(model, line));
-        let mut count = |source: &super::model::Source, line: Option<usize>, lost: &Lost| {
+        let mut count = |side: Side, line: Option<usize>, lost: &Lost| {
+            let source = match side {
+                Side::Old => &model.old,
+                Side::New => &model.new,
+            };
             let most = |line| source.most_columns(line) + lost.len();
-            let long = line.filter(|&i| wrapper.breaks(most(i)));
+            let long = line.filter(|&i| wrapper.breaks(side, most(i)));
             long.map_or(1, |i| {
                 let (text, _) = lost.join(&source.display(i, item.changed && self.notes));
-                wrapper.parts(&text).len()
+                wrapper.parts(side, &text).len()
             })
         };
-        count(&model.old, old, &Lost::default()).max(count(&model.new, new, &lost))
+        count(Side::Old, old, &Lost::default()).max(count(Side::New, new, &lost))
     }
 
     fn lost(&self, model: &Model, line: usize) -> Lost {
@@ -408,7 +420,7 @@ impl Style {
                 let mut place = (0..text.len(), 0);
                 let (text, marks, struck) = match wrapper.as_mut() {
                     Some(wrapper) => {
-                        let parts = wrapper.parts(&text);
+                        let parts = wrapper.parts(side, &text);
                         let is_last = part + 1 >= parts.len();
                         look = look.part(parts.get(part));
                         if !is_last {
@@ -445,7 +457,9 @@ impl Style {
         let old_no =
             |number: Option<usize>, gutter| self.number(number.filter(|_| part == 0), gutter);
         let line = if self.layout == Layout::Split {
-            line.child(self.pane(old_no(item.old, self.gutter), old, paint))
+            let old = self.pane(old_no(item.old, self.gutter), old, paint);
+            let new = self.pane(old_no(item.new, self.gutter), new, paint);
+            line.child(self.share(Side::Old, old))
                 .child(
                     div()
                         .w(px(1.))
@@ -453,7 +467,7 @@ impl Style {
                         .h_full()
                         .bg(rgba(self.inks.middle)),
                 )
-                .child(self.pane(old_no(item.new, self.gutter), new, paint))
+                .child(self.share(Side::New, new))
         } else {
             let removed = old.is_some();
             let left = item.old.filter(|_| !item.insertion || is_inline);
@@ -555,14 +569,14 @@ impl Style {
 
     /// A label for one side in a row of its own.
     pub fn label(&self, side: Side, label: impl IntoElement) -> Div {
-        let pane = || row().flex_1().min_w_0().h_full().overflow_hidden();
-        let label = pane()
+        let pane = |side| self.share(side, row().h_full().overflow_hidden());
+        let label = pane(side)
             .bg(rgba(self.colors.modified << 8 | 0x18))
             .child(div().w(self.gutter + px(SIGN)).flex_shrink_0())
             .child(label);
         let (left, right) = match side {
-            Side::Old => (label, self.hatched(pane())),
-            Side::New => (self.hatched(pane()), label),
+            Side::Old => (label, self.hatched(pane(Side::New))),
+            Side::New => (self.hatched(pane(Side::Old)), label),
         };
         row()
             .w_full()

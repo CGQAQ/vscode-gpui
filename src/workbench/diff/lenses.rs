@@ -69,7 +69,7 @@ impl Workbench {
 impl Lines {
     pub(super) fn lens_row(&self, lines: [Option<usize>; 2]) -> AnyElement {
         let Self { model, style, .. } = self;
-        let width = style.text_width(self.state.width.get());
+        let widths = style.text_widths(self.state.width.get());
         let sides = Side::BOTH.map(|side| {
             let (id, rows) = self.lenses.sides[side.index()].as_ref()?;
             let line = lines[side.index()]?;
@@ -80,6 +80,7 @@ impl Lines {
             };
             let text = source.display(line, false);
             let indent = &text[..text.len() - text.trim_start().len()];
+            let width = widths[side.index()];
             let row = lens_row(&self.owner, *id, actions, width, style.colors)
                 .text_size(px(self.lenses.size))
                 .when_some(self.lenses.font.clone(), |row, font| row.font(font));
@@ -106,9 +107,9 @@ impl Style {
         match self.layout {
             Layout::Split => {
                 let middle = div().w(px(1.)).flex_shrink_0().h_full();
-                row.child(pane(old, self.gutter))
+                row.child(self.share(Side::Old, pane(old, self.gutter)))
                     .child(middle.bg(gpui::rgba(self.inks.middle)))
-                    .child(pane(new, self.gutter))
+                    .child(self.share(Side::New, pane(new, self.gutter)))
             }
             Layout::Unified => row.child(pane(new, self.old_gutter + self.gutter)),
         }

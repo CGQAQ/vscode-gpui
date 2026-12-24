@@ -24,7 +24,7 @@ export const nativeCommands = new Set([
   'editor.action.accessibleDiffViewer.next', 'editor.action.accessibleDiffViewer.prev',
   'editor.action.diffReview.next', 'editor.action.diffReview.prev',
   'multiDiffEditor.goToFile', 'multiDiffEditor.goToNextChange', 'multiDiffEditor.goToPreviousChange',
-  'multiDiffEditor.collapseAll', 'multiDiffEditor.expandAll',
+  'multiDiffEditor.collapseAll', 'multiDiffEditor.expandAll', 'multiDiffEditor.toggleSyncSplitView',
   'mergeEditor.acceptMerge', 'mergeEditor.acceptAllCombination', 'mergeEditor.resetResultToBaseAndAutoMerge',
   'mergeEditor.toggleBetweenInputs', 'mergeEditor.compareInput1WithBase', 'mergeEditor.compareInput2WithBase',
   'merge.acceptAllInput1', 'merge.acceptAllInput2', 'merge.toggleActiveConflictInput1', 'merge.toggleActiveConflictInput2',

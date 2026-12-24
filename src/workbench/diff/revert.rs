@@ -69,6 +69,7 @@ impl DiffEditor {
             measured: state.measured.clone(),
             origin: state.origin.clone(),
             width: state.width.clone(),
+            split: state.split.clone(),
             horizontal: state.horizontal.clone(),
             current: state.current.clone(),
             side: state.side.clone(),

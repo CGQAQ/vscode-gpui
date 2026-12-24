@@ -150,6 +150,8 @@ pub(in crate::workbench) struct File {
     row: Cell<Option<(usize, Layout)>>,
     /// The height below the header, as it was measured last.
     height: Cell<Option<f32>>,
+    /// The part of the width that the original has.
+    pub(super) split: Cell<Option<f32>>,
 }
 
 impl File {
@@ -166,6 +168,7 @@ impl File {
             stamps: [None; 2],
             row: Cell::new(None),
             height: Cell::new(None),
+            split: Cell::new(None),
         }
     }
 
@@ -209,6 +212,8 @@ pub(in crate::workbench) struct List {
     goal: Cell<Option<(u64, Goal)>>,
     /// The keyboard is in the text of the active file, not in the list.
     in_text: Cell<bool>,
+    /// The group with the tab.
+    group: Cell<u64>,
 }
 
 pub(in crate::workbench) struct Page {
@@ -274,6 +279,7 @@ impl List {
             active: Cell::new(None),
             goal: Cell::new(None),
             in_text: Cell::new(false),
+            group: Cell::new(0),
         }
     }
 

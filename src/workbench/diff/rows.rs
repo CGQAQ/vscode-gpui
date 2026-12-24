@@ -42,7 +42,7 @@ struct Gap {
 /// What besides the comparison itself decides the rows.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub(super) struct Extra {
-    pub wrap: Option<(SharedString, Pixels)>,
+    pub wrap: Option<(SharedString, [Pixels; 2])>,
     /// Regions with their hidden lines of the modified text.
     pub hidden: Vec<(usize, Range<usize>)>,
     /// Webviews with the line above them and their height, in their order.
@@ -399,7 +399,7 @@ mod tests {
     #[test]
     fn wrapped_lines_take_a_row_for_each_part() {
         let model = model();
-        let wrap = Some(("mono".into(), gpui::px(80.)));
+        let wrap = Some(("mono".into(), [gpui::px(80.); 2]));
         for layout in LAYOUTS {
             let extra = Extra {
                 wrap: wrap.clone(),

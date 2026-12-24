@@ -396,6 +396,9 @@ impl Workbench {
                                 }
                                 Some(Resize::Peek(drag)) => app.drag_peek(drag, event.position),
                                 Some(Resize::Halves(tab)) => app.drag_halves(tab, event.position),
+                                Some(Resize::Sides(drag)) => {
+                                    app.drag_comparison(drag, event.position.x);
+                                }
                                 _ => return,
                             }
                             cx.notify();

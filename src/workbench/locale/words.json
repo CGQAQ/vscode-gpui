@@ -2751,6 +2751,7 @@
 "Reset to Default":[[239,"resetToDefault"],[965,"resetIcon"],[458,"chat.modelPicker.resetToDefault"]],
 "Reset to base":[[641,"resetToBase"]],
 "Reset to default":[[801,"resetColor"]],
+"Resize All Diffs Together":[[648,"resizeAllDiffsTogether"]],
 "Resize Column":[[602,"list.resizeColumn"]],
 "Resize Terminal Down":[[834,"workbench.action.terminal.resizePaneDown"]],
 "Resize Terminal Left":[[834,"workbench.action.terminal.resizePaneLeft"]],

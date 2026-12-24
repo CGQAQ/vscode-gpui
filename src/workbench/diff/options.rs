@@ -12,6 +12,7 @@ pub(in crate::workbench) const AUTOMATIC: &str = "diffEditor.useInlineViewWhenSp
 pub(in crate::workbench) const IGNORE_WHITESPACE: &str = "diffEditor.ignoreTrimWhitespace";
 pub(in crate::workbench) const HIDE_UNCHANGED: &str = "diffEditor.hideUnchangedRegions.enabled";
 pub(in crate::workbench) const MOVES: &str = "diffEditor.experimental.showMoves";
+pub(in crate::workbench) const SYNC: &str = "multiDiffEditor.syncSplitView";
 pub(in crate::workbench) const TIME: &str = "diffEditor.maxComputationTime";
 const BREAKPOINT: &str = "diffEditor.renderSideBySideInlineBreakpoint";
 const CONTEXT: &str = "diffEditor.hideUnchangedRegions.contextLineCount";

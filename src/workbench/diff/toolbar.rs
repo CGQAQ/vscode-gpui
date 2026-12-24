@@ -162,13 +162,15 @@ impl DiffEditor {
                     .child(label.to_owned())
             };
             if style.layout == Layout::Split {
-                left = Some(
-                    half()
-                        .pl(px(12.))
-                        .child(side(Side::Old, self.left_label()))
-                        .child(removed),
-                );
+                let label = half().pl(px(12.));
+                let label = label.child(side(Side::Old, self.left_label()));
+                left = Some(style.share(Side::Old, label.child(removed)).min_w_0());
+                if style.split.is_some() {
+                    // The buttons keep their space above a narrow side.
+                    right.style().min_size.width = Some(gpui::Length::Auto);
+                }
                 right = right
+                    .whitespace_nowrap()
                     .border_l_1()
                     .border_color(rgb(colors.border))
                     .child(side(Side::New, self.right_label()));
@@ -526,7 +528,7 @@ pub(super) fn revert_button(
     let place = div().absolute().top(px(1.)).child(tool);
     if split {
         // On the side of the original, as an arrow to the other one.
-        place.left((state.width.get() - px(1.)) / 2. - px(21.))
+        place.left(state.middle() - px(21.))
     } else {
         place.right(px(16.))
     }

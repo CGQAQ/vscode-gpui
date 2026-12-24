@@ -133,6 +133,7 @@ impl Workbench {
         let width = f32::from(list.track.view.get().size.width);
         let width = width - look.left - look.right - 2. * look.edge();
         state.width.set(px(width));
+        state.split.set(file.split.get());
         diff.compare_again(cx);
         state.sync_regions();
         if let Some(height) = state.viewer_height() {
@@ -287,10 +288,12 @@ impl Workbench {
     pub(in crate::workbench) fn multi_diff_view(
         &self,
         page: &Page,
+        group: usize,
         width: f32,
         cx: &mut Context<Self>,
     ) -> Div {
         self.watch_multi_diff(page, cx);
+        self.share_split(page, group);
         let colors = theme::palette(cx);
         let list = &page.list;
         let track = &list.track;
@@ -377,6 +380,19 @@ impl Workbench {
             .child(body)
     }
 
+    /// All files have the line between their sides at the same place, unless
+    /// the user wants to move it in each one.
+    fn share_split(&self, page: &Page, group: usize) {
+        let group = self.groups.id(group);
+        page.list.group.set(group);
+        if self.syncs_splits() {
+            let split = self.splits.get((group, true));
+            for file in &page.list.files {
+                file.split.set(split);
+            }
+        }
+    }
+
     /// Learn the size of the list, which decides what is in sight.
     fn measure_multi_diff(
         &self,
@@ -416,6 +432,7 @@ impl Workbench {
             true => (commands::EXPAND_ALL, "Expand All Diffs", EXPAND_ALL),
             false => (commands::COLLAPSE_ALL, "Collapse All Diffs", COLLAPSE_ALL),
         };
+        let synced = self.syncs_splits();
         let options = page.list.chosen().map(|diff| {
             let options = diff.state.options.get();
             (diff.version, options, diff.narrow())
@@ -480,11 +497,16 @@ impl Workbench {
                         colors,
                     )
                     .on_click(cx.listener(move |_, _, w, cx| {
-                        toolbar::menu(NativeMenu::new(), options, narrow).show(
-                            w.mouse_position(),
-                            w,
-                            cx,
-                        );
+                        let menu = toolbar::menu(NativeMenu::new(), options, narrow);
+                        let menu = match options.side_by_side {
+                            true => menu.menu_with_check(
+                                "Resize All Diffs Together",
+                                synced,
+                                Box::new(crate::workbench::Cmd(super::super::commands::SYNC)),
+                            ),
+                            false => menu,
+                        };
+                        menu.show(w.mouse_position(), w, cx);
                     })),
                 )
             })
@@ -635,8 +657,8 @@ impl Workbench {
         let tracks = file.text().and_then(|diff| diff.track_drag(cx));
         let family = cx.theme().mono_font_family.clone();
         let style = lines.style;
-        let width = style.text_width(lines.state.width.get());
-        let mut wrapper = (style.wrap).then(|| Wrapper::new(family.clone(), width, cx));
+        let widths = style.text_widths(lines.state.width.get());
+        let mut wrapper = (style.wrap).then(|| Wrapper::new(family.clone(), widths, cx));
         let is_read = self.reading.asked();
         let shown = (from..to)
             .map(|index| lines.element(index, wrapper.as_mut(), is_read, cx))
@@ -644,6 +666,11 @@ impl Workbench {
         let notice = file.text().filter(|_| before > 0.).and_then(|diff| {
             let model = &lines.model;
             diff.notice(model, colors, file.id as usize, cx)
+        });
+        let group = (page.list.group.get(), true);
+        let sash = file.text().and_then(|diff| {
+            let sash = self.compared_sash(diff, &style, group, cx)?;
+            Some(sash.top(px(before)).h(px(count as f32 * LINE)))
         });
         body.h(px(before + count as f32 * LINE))
             .when_some(notice, |body, notice| {
@@ -660,6 +687,7 @@ impl Workbench {
                     .line_height(px(LINE))
                     .children(shown),
             )
+            .children(sash)
             .children(tracks)
             .on_children_prepainted({
                 let (state, owner) = (lines.state.clone(), cx.weak_entity());

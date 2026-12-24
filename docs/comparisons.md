@@ -8,6 +8,8 @@ Shortcuts are for Windows unless noted. On macOS use **⌘** for **Ctrl** and **
 
 A comparison has two columns when its editor is wider than 900 pixels. In narrower ones, removed lines are above the added ones. The **…** button in the header has a menu to choose **Inline**, **Side by Side** or **Automatic**. **Compare: Toggle Inline View** switches between them.
 
+Drag the line between the columns to give one side more space. Each side keeps at least 100 pixels. A double-click on the line puts it back in the middle. The next comparisons in the same group of editors have it at the same place until you restart.
+
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `diffEditor.renderSideBySide` | `true` | Shows two columns |
@@ -119,6 +121,7 @@ Files are read when they come into sight, so a list can have thousands of them. 
 - A click on the name in the header, or on the button at its right end, opens the file.
 - Click a line to [select and copy text](#select-copy-and-find-text) there. The keys go to the text until you click a header. **Ctrl+F** does not work in a list.
 - The arrow between the columns takes a change back, as in other comparisons.
+- Drag the line between the columns to move it in all files. Choose **Resize All Diffs Together** in the **…** menu to give each file a line of its own.
 - The list follows edits in other tabs and changes by other programs. **Save** saves all files of the list that have unsaved edits.
 
 Pictures and other data have a button that opens a comparison of their own. The tab opens again after a restart.
@@ -126,6 +129,7 @@ Pictures and other data have a button that opens a comparison of their own. The 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `multiDiffEditor.experimental.variant` | `cards` | `cards` has space around each file. `noCards` shows one list from edge to edge. |
+| `multiDiffEditor.syncSplitView` | `true` | The line between the columns moves in all files of a tab together |
 
 An extension opens such a tab with the command `vscode.changes`, also for documents of its own. The tab shows a document again when the extension changes it. With the proposed API `scmMultiDiffEditor` an extension can show a group of its source control in one tab, and the list follows the group. `TabInputTextMultiDiff` tells extensions which files a tab compares.
 

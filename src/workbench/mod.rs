@@ -1390,6 +1390,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (diff::commands::MOVES, "Toggle Show Moved Code Blocks", ""),
+    (diff::commands::SYNC, "Resize All Diffs Together", ""),
     (diff::commands::REVERT, "Diff Editor: Revert", ""),
     (diff::commands::SWITCH, "Diff Editor: Switch Side", ""),
     (diff::commands::PRIMARY, "Focus the Modified Side", ""),
@@ -6166,6 +6167,8 @@ enum Resize {
     Center(centered::Drag),
     /// Between the halves of a tab.
     Halves(u64),
+    /// Between the sides of a comparison.
+    Sides(diff::sash::Drag),
     DebugToolbar {
         offset_x: f32,
         offset_y: f32,
@@ -6376,6 +6379,7 @@ pub struct Workbench {
     scroll_lock: scroll_lock::ScrollLock,
     detection: detection::Detection,
     sashes: view::sash::Sashes,
+    splits: diff::sash::Splits,
     signals: signals::Signals,
     accessible: accessible_view::State,
     reading: reading::State,
@@ -6649,6 +6653,7 @@ impl Workbench {
             scroll_lock: Default::default(),
             detection: Default::default(),
             sashes: Default::default(),
+            splits: Default::default(),
             wrap: false,
             editor_zoom: 0,
             closed_editors: Default::default(),

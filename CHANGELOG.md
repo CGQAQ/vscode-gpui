@@ -1,5 +1,10 @@
 # Milestones
 
+## 0.538.0
+
+- Drag the line between the two sides of a comparison to give one of them more space. A double-click puts it back in the middle.
+- In a tab with the changes of several files, the line moves in all files together. Turn off **Resize All Diffs Together** in the **…** menu, or `multiDiffEditor.syncSplitView`, to move it in each file.
+
 ## 0.537.0
 
 **An icon for the app**: two brackets around a yellow text cursor on a teal tile. Windows shows it for both programs, in the task bar and in the setup program, macOS for the app, and Linux with X11 in the task bar.

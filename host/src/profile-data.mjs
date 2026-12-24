@@ -150,7 +150,7 @@ const toggles = new Set([
   'diffEditor.renderSideBySide', 'diffEditor.useInlineViewWhenSpaceIsLimited', 'diffEditor.ignoreTrimWhitespace',
   'diffEditor.hideUnchangedRegions.enabled', 'diffEditor.renderIndicators', 'diffEditor.renderMarginRevertIcon',
   'diffEditor.renderGutterMenu', 'diffEditor.experimental.showMoves', 'diffEditor.experimental.showEmptyDecorations',
-  'diffEditor.experimental.useTrueInlineView', 'diffEditor.codeLens',
+  'diffEditor.experimental.useTrueInlineView', 'diffEditor.codeLens', 'multiDiffEditor.syncSplitView',
   'mergeEditor.showDeletionMarkers',
   'workbench.localHistory.enabled',
   'problems.visibility', 'problems.autoReveal', 'problems.showCurrentInStatus', 'output.smartScroll.enabled', 'outline.icons', 'outline.problems.enabled', 'outline.problems.colors', 'outline.problems.badges',

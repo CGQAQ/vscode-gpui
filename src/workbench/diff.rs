@@ -21,6 +21,7 @@ pub(super) mod probe;
 mod regions;
 mod revert;
 mod rows;
+pub(super) mod sash;
 mod select;
 pub(super) use select::COPY;
 pub(super) mod sides;
@@ -147,6 +148,8 @@ struct State {
     measured: Cell<bool>,
     origin: Cell<Point<Pixels>>,
     width: Cell<Pixels>,
+    /// The part of the width that the original has, if the user chose it.
+    split: Cell<Option<f32>>,
     horizontal: Cell<Pixels>,
     current: Cell<usize>,
     side: Cell<Side>,
@@ -174,6 +177,8 @@ pub(super) struct Place<'a> {
     pub width: f32,
     pub insets: &'a super::insets::Insets,
     pub tab: u64,
+    /// The group of the tab.
+    pub group: u64,
     /// Whether the user works here.
     pub focused: bool,
     pub workbench: &'a Workbench,
@@ -283,6 +288,7 @@ impl DiffEditor {
                 measured: Cell::new(false),
                 origin: Default::default(),
                 width: Cell::new(px(800.)),
+                split: Cell::new(None),
                 horizontal: Cell::new(px(0.)),
                 current: Cell::new(0),
                 side: Cell::new(Side::New),
@@ -391,6 +397,9 @@ impl DiffEditor {
         let state = &self.state;
         if let Some(place) = &place {
             state.options.set(place.options);
+            state
+                .split
+                .set(place.workbench.splits.get((place.group, false)));
             if !state.measured.get() && place.width > 0. {
                 state.width.set(px(place.width));
             }
@@ -452,7 +461,7 @@ impl DiffEditor {
         state.lenses.replace(lenses.clone());
         let (rows, overlay) = self.inset_rows(place.as_ref(), style, &family, cx);
         let count = rows.len();
-        let text_width = style.text_width(state.width.get());
+        let widths = style.text_widths(state.width.get());
         let mut list = uniform_list(("diff-lines", key), count, {
             let family = family.clone();
             let lines = Lines {
@@ -469,9 +478,7 @@ impl DiffEditor {
             };
             move |range, w, cx| {
                 let is_read = w.is_a11y_active();
-                let mut wrapper = style
-                    .wrap
-                    .then(|| Wrapper::new(family.clone(), text_width, cx));
+                let mut wrapper = style.wrap.then(|| Wrapper::new(family.clone(), widths, cx));
                 range
                     .map(|index| lines.element(index, wrapper.as_mut(), is_read, cx))
                     .collect()
@@ -523,6 +530,10 @@ impl DiffEditor {
             })
             .child(list)
             .children(overlay)
+            .children(place.as_ref().and_then(|place| {
+                let group = (place.group, false);
+                (place.workbench).compared_sash(self, &style, group, cx)
+            }))
             .children(place.as_ref().and_then(|place| self.find_widget(place, cx)))
             .vertical_scrollbar(&state.scroll);
         area.child(body)

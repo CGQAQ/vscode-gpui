@@ -88,14 +88,15 @@ impl DiffEditor {
             (Item::Lenses(lines), Spot::Lens(line, old)) => lines[usize::from(!old)] == Some(line),
             _ => false,
         })?;
+        let middle = f32::from(state.middle());
         let x = match spot {
-            Spot::Fold(_) => width / 2. + f32::from(model.gutter()) + 10.,
-            Spot::Revert(_) if layout == Layout::Split => (width - 1.) / 2. - 12.,
+            Spot::Fold(_) => middle + f32::from(model.gutter()) + 10.,
+            Spot::Revert(_) if layout == Layout::Split => middle - 12.,
             Spot::Revert(_) => width - 25.,
             Spot::Hidden(_, button) => 15. + 22. * button as f32,
             Spot::Moved(_, old) | Spot::Line(_, old) | Spot::Lens(_, old) if old => 90.,
             Spot::Lens(..) if layout == Layout::Unified => 110.,
-            _ => width / 2. + 90.,
+            _ => middle + 90.,
         };
         let scroll = state.scroll.0.borrow();
         let y = scroll.base_handle.offset().y + px(LINE * (index as f32 + 0.5));
@@ -105,6 +106,17 @@ impl DiffEditor {
 }
 
 impl DiffEditor {
+    /// Where the line between the sides is in the window.
+    pub(in crate::workbench) fn split_line(&self) -> Point<Pixels> {
+        let middle = self.state.middle() + px(0.5);
+        self.state.origin.get() + gpui::point(middle, px(LINE * 1.5))
+    }
+
+    /// The widths of both sides.
+    pub(in crate::workbench) fn halves(&self) -> [f32; 2] {
+        [Side::Old, Side::New].map(|side| self.state.area(side).size.width.into())
+    }
+
     /// The lines below each row with code lenses.
     pub(in crate::workbench) fn lens_lines(&self) -> Vec<[Option<usize>; 2]> {
         let rows = self.state.rows.borrow();

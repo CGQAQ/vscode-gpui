@@ -127,7 +127,7 @@ impl State {
 
     /// The side at a place of a comparison with two columns.
     pub(super) fn half(&self, at: Point<Pixels>) -> Option<Side> {
-        let middle = self.origin.get().x + self.width.get() / 2.;
+        let middle = self.origin.get().x + self.middle();
         let side = if at.x < middle { Side::Old } else { Side::New };
         (self.layout() == Layout::Split).then_some(side)
     }
@@ -136,9 +136,12 @@ impl State {
     pub(super) fn area(&self, side: Side) -> Bounds<Pixels> {
         let mut area = Bounds::new(self.origin.get(), size(self.width.get(), self.height.get()));
         if self.layout() == Layout::Split {
-            area.size.width /= 2.;
-            if side == Side::New {
-                area.origin.x += area.size.width;
+            let middle = self.middle();
+            if side == Side::Old {
+                area.size.width = middle;
+            } else {
+                area.origin.x += middle + px(1.);
+                area.size.width -= middle + px(1.);
             }
         }
         area

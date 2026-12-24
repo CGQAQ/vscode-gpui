@@ -225,6 +225,12 @@ const SETTINGS: &[Setting] = &[
         values: &["cards", "noCards"],
     },
     Setting {
+        key: "multiDiffEditor.syncSplitView",
+        title: "Multi Diff Editor · Sync Split View",
+        help: "Move the line between the two sides in all files of a tab together. If off, each file has its own.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "imageCarousel.explorerContextMenu.enabled",
         title: "Images Preview · Explorer Context Menu",
         help: "Show “Open in Images Preview” in the menus of images and folders in Explorer.",

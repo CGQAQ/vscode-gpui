@@ -21,6 +21,7 @@ pub(in crate::workbench) const COLLAPSE: &str = "diffEditor.toggleCollapseUnchan
 pub(in crate::workbench) const COLLAPSE_ALL: &str = "diffEditor.collapseAllUnchangedRegions";
 pub(in crate::workbench) const SHOW_ALL: &str = "diffEditor.showAllUnchangedRegions";
 pub(in crate::workbench) const MOVES: &str = "diffEditor.toggleShowMovedCodeBlocks";
+pub(in crate::workbench) const SYNC: &str = "multiDiffEditor.toggleSyncSplitView";
 pub(in crate::workbench) const REVERT: &str = "diffEditor.revert";
 pub(in crate::workbench) const SWITCH: &str = "diffEditor.switchSide";
 pub(in crate::workbench) const PRIMARY: &str = "workbench.action.compareEditor.focusPrimarySide";
@@ -50,6 +51,7 @@ const ALL: &[(&str, bool)] = &[
     (WHITESPACE, false),
     (COLLAPSE, false),
     (MOVES, false),
+    (SYNC, false),
     (PRIMARY, false),
     (SECONDARY, false),
     (OTHER, false),
@@ -182,6 +184,14 @@ impl Workbench {
         // The key for wrapping changes what the setting says.
         let wraps = self.settings.wraps(path.as_deref(), language) != self.wrap;
         Options::new(&self.settings, path.as_deref(), language, wraps)
+    }
+
+    /// Whether all files of a list have the line between their sides at one place.
+    pub(super) fn syncs_splits(&self) -> bool {
+        self.settings
+            .get(options::SYNC, "")
+            .as_bool()
+            .unwrap_or(true)
     }
 
     /// What counts as a change in this file.
@@ -319,6 +329,7 @@ impl Workbench {
             return;
         }
         let options = state.options.get();
+        let synced = self.syncs_splits();
         let mut set = |key: &str, value: Value| self.set_comparison_option(version, key, value, cx);
         let done = match id {
             TOGGLE_INLINE => set(options::SIDE_BY_SIDE, json!(!options.side_by_side)),
@@ -334,6 +345,7 @@ impl Workbench {
             }
             COLLAPSE => set(options::HIDE_UNCHANGED, json!(options.hide.is_none())),
             MOVES => set(options::MOVES, json!(!options.rules.moves)),
+            SYNC => set(options::SYNC, json!(!synced)),
             NO_LIMIT => set(options::TIME, json!(0)),
             _ => Ok(()),
         };

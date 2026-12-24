@@ -347,12 +347,7 @@ impl Workbench {
         file.row.set(Some((row, layout)));
         let current = model.changes.partition_point(|h| h.start(layout) <= row);
         state.current.set(current.saturating_sub(1));
-        let middle = view.origin.x + view.size.width / 2.;
-        let side = match layout == Layout::Split && at.x < middle {
-            true => Side::Old,
-            false => Side::New,
-        };
-        state.side.set(side);
+        state.side.set(state.half(at).unwrap_or(Side::New));
         if matches!(rows.item(index), rows::Item::Line { .. }) {
             drop(rows);
             list.in_text.set(true);

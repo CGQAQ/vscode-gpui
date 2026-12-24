@@ -23,9 +23,9 @@ impl State {
     ) -> Option<Rows> {
         let model = self.model();
         let layout = style.layout;
-        let width = style.text_width(self.width.get());
+        let widths = style.text_widths(self.width.get());
         let extra = Extra {
-            wrap: style.wrap.then(|| (family.clone(), width)),
+            wrap: style.wrap.then(|| (family.clone(), widths)),
             hidden: self
                 .regions
                 .borrow()
@@ -40,7 +40,7 @@ impl State {
         if self.rows.borrow().current(&model, layout, &extra) {
             return None;
         }
-        let mut wrapper = style.wrap.then(|| Wrapper::new(family.clone(), width, cx));
+        let mut wrapper = style.wrap.then(|| Wrapper::new(family.clone(), widths, cx));
         Some(Rows::new(model.clone(), layout, extra, |row| {
             wrapper
                 .as_mut()
@@ -128,7 +128,7 @@ fn inset_bounds(
     offset: Pixels,
 ) -> Bounds<Pixels> {
     // Keep horizontal scrolling independent of the anchored webview.
-    // In split mode one divider pixel separates the equally sized panes.
+    // In split mode one divider pixel separates the panes.
     let x = body.left() + style.modified_left(body.size.width) + px(line::SIGN);
     let y = body.top() + px(LINE) * rows.start as f32 + offset;
     Bounds::new(
@@ -230,12 +230,17 @@ mod tests {
             empty_marks: true,
             wrap: false,
             notes: true,
+            split: None,
         };
         let split = inset_bounds(&style, body, 2..6, px(-60.));
         assert_eq!(split.left(), px(467.));
         assert_eq!(split.top(), px(20.));
         assert_eq!(split.size.height, px(80.));
         assert_eq!(split.intersect(&body).size.height, px(60.));
+        style.split = Some(0.25);
+        let wide = inset_bounds(&style, body, 2..6, px(-60.));
+        assert_eq!(wide.left(), px(267.25));
+        assert_eq!(wide.right(), split.right());
         style.layout = Layout::Unified;
         let inline = inset_bounds(&style, body, 2..6, px(0.));
         assert_eq!(inline.left(), px(102.));

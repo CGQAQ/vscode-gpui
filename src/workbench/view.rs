@@ -1498,12 +1498,13 @@ impl Workbench {
                     width,
                     insets: &self.insets,
                     tab: *id,
+                    group: self.groups.id(group),
                     focused: self.groups.focused() == group,
                     workbench: self,
                 },
                 cx,
             )),
-            Tab::Changes(page) => area.child(self.multi_diff_view(page, width, cx)),
+            Tab::Changes(page) => area.child(self.multi_diff_view(page, group, width, cx)),
             Tab::Search(page) => area.child(self.search_editor_view(page, width, cx)),
             Tab::Settings(page) => area.child(self.preferences_view(page, width, cx)),
             Tab::Shortcuts(page) => area.child(self.shortcuts_view(page, width, cx)),
@@ -2963,6 +2964,7 @@ impl Render for Workbench {
                     match side {
                         Resize::Minimap(drag) => minimap::drag(this, drag, e.position.y, cx),
                         Resize::Halves(tab) => this.drag_halves(tab, e.position),
+                        Resize::Sides(drag) => this.drag_comparison(drag, e.position.x),
                         Resize::Center(mut drag) => {
                             this.centered.state = drag.update(
                                 f32::from(e.position.x),
