@@ -260,7 +260,7 @@ export function createLanguage({
     for (const preview of previews.values()) if (!preview.current()) preview.source.cancel();
   }
   async function language(event, debug) {
-    const { feature, id, ask, compact, path, version, position, anchor = position, character, debugContext, elsewhere } = event;
+    const { feature, id, ask, compact, path, version, position, anchor = position, character, debugContext, elsewhere, hint } = event;
     if (feature === 'formatOnType') return editorProviders.typed(path, version, position, character);
     const doc = docs.get(path);
     // Capture the selection before activation. An extension may take time to
@@ -315,6 +315,11 @@ export function createLanguage({
         const versions = docs.versions();
         if (feature === 'renameSymbol') return renameSuggestions.run(handles, uri, pos, current, versions, doc);
         return codeActions.run(event, handles, uri, Selection.fromPositions(asPosition(anchor), pos), doc, current, versions);
+      }
+      if (feature === 'hover' && hint) {
+        const parts = await background.inlayHints.hovers(hint);
+        if (current() && !token.isCancellationRequested) reply.hovers = parts;
+        return;
       }
       if (feature === 'hover' && source && debugContext) {
         const expressions = providers(registries.evaluatableExpression, doc);

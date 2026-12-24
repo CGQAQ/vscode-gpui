@@ -2825,6 +2825,7 @@ impl Workbench {
             .on_action(cx.listener(Self::sign_action))
             .on_action(cx.listener(Self::edit_point))
             .on_action(cx.listener(Self::choose_in_widget))
+            .on_action(cx.listener(Self::hint_action))
             .on_action(cx.listener(Self::point_action))
             .on_action(cx.listener(Self::choose_editor_type))
             .on_action(cx.listener(Self::edit_function))
@@ -2916,6 +2917,7 @@ impl Workbench {
                 cx.listener(|app, event: &gpui::ModifiersChangedEvent, w, cx| {
                     app.menu_modifiers(event.modifiers, w, cx);
                     app.hover_modifiers(event.modifiers, cx);
+                    app.hint_keys(event.modifiers, cx);
                     if !event.modifiers.control {
                         app.finish_editor_switch(w, cx);
                     }

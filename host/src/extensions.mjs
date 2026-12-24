@@ -905,7 +905,7 @@ export async function setup(workspace, roots, report, mode) {
     'hover.enabled': 'on', 'hover.delay': 300, 'hover.hidingDelay': 300, 'hover.sticky': true, 'hover.above': true,
     'hover.showLongLineWarning': true, 'lightbulb.enabled': 'onCode',
     'codeActionWidget.showHeaders': true, 'codeActionWidget.includeNearbyQuickFixes': true,
-    'inlayHints.maximumLength': 43, 'inlayHints.padding': false,
+    'inlayHints.maximumLength': 43, 'inlayHints.padding': false, 'inlayHints.fontSize': 0, 'inlayHints.fontFamily': '',
     colorDecorators: true, colorDecoratorsActivatedOn: 'clickAndHover', colorDecoratorsLimit: 500, defaultColorDecorators: 'auto',
   };
   for (const [key, value] of Object.entries(hovering)) defaults['editor.' + key] = value;

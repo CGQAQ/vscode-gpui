@@ -21,10 +21,12 @@ use std::{
     sync::Arc,
 };
 
+pub(super) mod hints;
 pub(super) mod look;
 pub(super) mod pictures;
 pub(super) mod rooms;
 pub(super) mod spans;
+pub(crate) use hints::Known as HintKnown;
 use look::{Beside, Content, Inks, Look, Scale};
 use rooms::{Fitted, Room, Spaces};
 use spans::{Behavior, Span, Spans};
@@ -171,6 +173,8 @@ pub(super) struct Decorations {
     kinds: BTreeMap<String, Kind>,
     editors: HashMap<WeakEntity<EditorState>, EditorLayers>,
     count: usize,
+    /// The inlay hint under the mouse.
+    aimed: Option<hints::Aimed>,
 }
 
 #[derive(Default)]
@@ -386,14 +390,15 @@ impl Decorations {
 
     /// The place in the text of what stands between the letters there.
     pub(super) fn content_at(&self, editor: EntityId, mouse: Point<Pixels>) -> Option<usize> {
-        let rooms = self.of(editor)?.rooms.borrow();
-        let mut places = rooms.places.iter().filter(|_| rooms.has_contents());
-        places.find_map(|(at, bounds)| bounds.contains(&mouse).then_some(*at))
+        Some(self.of(editor)?.rooms.borrow().under(mouse)?.at)
     }
 
     /// What to draw in an editor, or none if there is nothing.
     pub(super) fn drawn(&self, editor: EntityId, cx: &App) -> Option<Drawn> {
-        let owner = self.of(editor).filter(|owner| !owner.layers.is_empty())?;
+        let owner = self.of(editor)?;
+        if owner.layers.is_empty() && !owner.rooms.borrow().has_contents() {
+            return None;
+        }
         let light = is_light(cx);
         let kinds = owner.layers.iter().map(|(key, layer)| {
             let kind = &self.kinds[key];
@@ -725,10 +730,36 @@ impl Workbench {
         w: &mut Window,
         cx: &mut App,
     ) {
-        let Some(rooms) = self.decorations.of(editor).map(|owner| owner.rooms.clone()) else {
+        let Some((letters, height)) = self.letters_of(editor, cx) else {
             return;
         };
-        let Some((letters, height)) = self.letters_of(editor, cx) else {
+        let style = self.text_behind(editor).map(|doc| {
+            let (path, language) = (doc.path.as_deref(), doc.language());
+            let get = |key: &str| self.settings.at(path, key, language).clone();
+            hints::Style::new(get, letters.size.into())
+        });
+        let style = style.unwrap_or_default();
+        // Other windows have only the texts of hints.
+        if self.detached.source_behind(editor).is_some() {
+            return hints.iter_mut().for_each(|hint| style.plain(hint));
+        }
+        let mut own = vec![];
+        hints.retain(|hint| {
+            let Some(parts) = style.parts(hint) else {
+                return true;
+            };
+            let at = text.position_to_offset(&hint.position);
+            let after = hint.kind != Some(InlayHintKind::PARAMETER);
+            own.extend(parts.into_iter().map(|part| (at, after, part)));
+            false
+        });
+        if !own.is_empty()
+            && let Some(state) = self.text_in(editor).map(|doc| doc.editor.clone())
+        {
+            let owner = self.decorations.editors.entry(state.downgrade());
+            owner.or_default().listen(&state, cx);
+        }
+        let Some(rooms) = self.decorations.of(editor).map(|owner| owner.rooms.clone()) else {
             return;
         };
         let light = is_light(cx);
@@ -758,7 +789,8 @@ impl Workbench {
             list.push(Room::new(at, after, label, contents));
         };
         let (known, mut fits) = rooms.borrow_mut().fits.next(&letters, height);
-        let mut contents = self.decorations.contents(editor, text, cx);
+        let mut contents = own;
+        contents.extend(self.decorations.contents(editor, text, cx));
         contents.retain(|(at, ..)| *at <= text.len());
         contents.sort_by_key(|(at, after, _)| (*at, *after));
         let mut fit = |content: &Arc<Content>| {

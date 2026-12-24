@@ -135,6 +135,13 @@ impl Fits {
     }
 }
 
+/// Where a content was drawn.
+pub(in crate::workbench) struct Place {
+    pub at: usize,
+    pub bounds: Bounds<Pixels>,
+    pub hint: Option<hints::Key>,
+}
+
 /// Everything between the letters of an editor, in its order.
 #[derive(Default)]
 pub(in crate::workbench) struct Rooms {
@@ -145,7 +152,10 @@ pub(in crate::workbench) struct Rooms {
     /// Pictures whose size nobody knows yet.
     pub waiting: Vec<SharedString>,
     /// Where the contents were last drawn.
-    pub places: Vec<(usize, Bounds<Pixels>)>,
+    pub places: Vec<Place>,
+    /// The part of an inlay hint that looks like a link, and whether a click
+    /// follows it.
+    pub link: Option<(hints::Key, bool)>,
     /// The letters and the height of the lines when all this was last drawn.
     seen: Option<(Letters, Pixels)>,
 }
@@ -156,6 +166,20 @@ impl Rooms {
     pub fn set(&mut self, mut list: Vec<Room>) {
         list.sort_by_key(|room| (room.at, room.after));
         self.list = list;
+    }
+
+    /// The content under the mouse.
+    pub fn under(&self, mouse: Point<Pixels>) -> Option<&Place> {
+        let mut places = self.places.iter().filter(|_| self.has_contents());
+        places.find(|place| place.bounds.contains(&mouse))
+    }
+
+    /// A content as it looks now, which is like a link under the mouse.
+    pub fn lit(&self, content: Arc<Content>) -> Arc<Content> {
+        match self.link {
+            Some((key, follows)) if content.hint == Some(key) => Arc::new(content.linked(follows)),
+            _ => content,
+        }
     }
 
     pub fn has_contents(&self) -> bool {

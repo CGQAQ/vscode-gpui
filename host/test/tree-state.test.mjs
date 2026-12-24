@@ -155,7 +155,7 @@ test('entries of the status bar', async t => {
   assert.equal(summer.spoken, 'sun  Summer, The season');
   const [lazy, { asks, tooltip }] = byText('Lazy');
   assert.deepEqual([asks, tooltip], [true, undefined]);
-  assert.equal((await tipOf(h, { of: 'status', id: lazy })).value, 'Asked $(beaker)');
+  assert.equal((await tipOf(h, { of: 'status', id: lazy })).value, 'Asked ![](icon:beaker/ea79)');
   h.command('grove.asked');
   assert.deepEqual(await h.message(), ['tip']);
   const { commands } = await tipOf(h, { of: 'status', id: byText('Noted')[0] });

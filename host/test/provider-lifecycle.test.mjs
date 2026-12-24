@@ -147,7 +147,7 @@ test('virtual watches route only matching URIs, survive provider replacement and
   await h.stop();
 });
 
-test('fsChunks handles short reads and writes and closes descriptors even on provider failure', async t => {
+test('fsChunks handles short reads and closes descriptors even on provider failure', async t => {
   const p = project(t);
   const provider = extension(p, function activate(context) {
     const changes = new v.EventEmitter();
@@ -161,17 +161,10 @@ test('fsChunks handles short reads and writes and closes descriptors even on pro
         return { type: v.FileType.File, ctime: 1, mtime: 1, size: data.length };
       },
       open(uri, { create }) {
-        if (uri.path === '/fail') return 2;
-        if (create) { data = Buffer.alloc(0); return 0; }
-        return 1;
+        if (create) throw new Error('Unexpected open for a write');
+        return uri.path === '/fail' ? 2 : 1;
       },
-      write(fd, pos, buf, offset, length) {
-        if (fd !== 0 || pos !== data.length || length > 65536) throw new Error('Invalid write');
-        const n = Math.min(32768, length);
-        data = Buffer.concat([data, buf.subarray(offset, offset + n)]);
-        writes++;
-        return n;
-      },
+      write() { throw new Error('Unexpected write in pieces'); },
       read(fd, pos, buf, offset, length) {
         if (fd === 2) throw v.FileSystemError.Unavailable('Read failed');
         if (fd !== 1 || length > 65536) throw new Error('Invalid read');
@@ -181,7 +174,8 @@ test('fsChunks handles short reads and writes and closes descriptors even on pro
       close() { closed++; },
       readDirectory() {}, createDirectory() {}, delete() {}, rename() {},
       readFile() { throw new Error('Unexpected whole-file read'); },
-      writeFile() { throw new Error('Unexpected whole-file write'); },
+      // VS Code writes the bytes of `workspace.fs` at once if the provider can.
+      writeFile(uri, bytes) { data = Buffer.from(bytes); writes++; },
     }));
     return { counts: () => [writes, reads, closed] };
   }, { name: 'chunked', enabledApiProposals: ['fsChunks'], activationEvents: ['onFileSystem:chunked'] });
@@ -201,6 +195,6 @@ test('fsChunks handles short reads and writes and closes descriptors even on pro
   }, { name: 'writer', activationEvents: ['onCommand:sample.write'] });
   const h = await launch(t, p, writer, provider);
   h.command('sample.write');
-  assert.deepEqual(await h.message(), [true, true, [3, 4, 3]]);
+  assert.deepEqual(await h.message(), [true, true, [1, 4, 2]]);
   await h.stop();
 });

@@ -47,6 +47,7 @@ Sizes are in pixels.
 | `editor.fontVariations` | `false` | A weight of a variable font, such as `'wght' 450` |
 | `editor.codeLensFontFamily` | empty | Font of the links above code. Empty means the font of the window. |
 | `editor.codeLensFontSize` | `0` | Their size. With 0 it is 90% of the editor's. |
+| `editor.inlayHints.fontFamily`, `editor.inlayHints.fontSize` | empty, `0` | Font and size of inlay hints. Empty and 0 mean those of the editor. |
 | `terminal.integrated.fontFamily`, `fontSize` | empty, `13` | Font and size of terminals |
 | `terminal.integrated.lineHeight` | `1` | Row height, as a multiple of the font's |
 | `terminal.integrated.letterSpacing` | `0` | Whole pixels between letters |
@@ -64,6 +65,6 @@ The `editor` settings can differ by language.
 
 - `editor.letterSpacing` has no effect.
 - Of the axes of a variable font, only the weight can change.
-- Inlay hints and grey suggestions have the font and size of the code next to them.
+- Grey suggestions have the font and size of the code next to them.
 - Comparisons and results in a Search Editor keep a size of 13 px.
 - Markdown cells of a notebook show their source, so they use the editor's font.

@@ -5,7 +5,7 @@ use decorations::{
     Drawing, Drawn, Icons, lines_of,
     look::{Badge, Border, Content, Inks, Outline, Scale, Skin, stroke},
     pictures::{Loader, Picture},
-    rooms::{Fitted, Ruler},
+    rooms::{Fitted, Place, Ruler},
 };
 use fonts::Letters;
 use gpui::{
@@ -136,13 +136,13 @@ fn contents(
     w: &Window,
 ) -> Vec<(usize, Arc<Content>, gpui::Point<Pixels>)> {
     let mut rooms = drawn.rooms.borrow_mut();
-    let rooms = rooms.within(shown, letters, w).into_iter();
-    rooms
-        .filter_map(|(at, x, content)| {
-            let caret = editor.range_to_bounds(&(at..at))?;
-            Some((at, content, point(caret.left() + x, caret.top())))
-        })
-        .collect()
+    let list = rooms.within(shown, letters, w).into_iter();
+    list.filter_map(|(at, x, content)| {
+        let caret = editor.range_to_bounds(&(at..at))?;
+        let content = rooms.lit(content);
+        Some((at, content, point(caret.left() + x, caret.top())))
+    })
+    .collect()
 }
 
 /// Everything that needs to know the letters of an editor.
@@ -393,12 +393,24 @@ pub(in crate::workbench) fn over(
             let places: Vec<_> = list.iter().map(|(at, ..)| *at).collect();
             let contents = fitter.fit(list, w, cx);
             // The mouse can hover over them.
-            let places = places.into_iter().zip(&contents);
-            let places = places.map(|(at, (_, bounds))| (at, bounds.intersect(&layout.clip)));
-            drawn.rooms.borrow_mut().places = places.collect();
             let clip = layout.clip;
+            let places = places.into_iter().zip(&contents);
+            let places = places.map(|(at, (fitted, bounds))| Place {
+                at,
+                bounds: bounds.intersect(&clip),
+                hint: fitted.content.hint,
+            });
+            let mut rooms = drawn.rooms.borrow_mut();
+            rooms.places = places.collect();
+            let link = rooms.link.filter(|(_, follows)| *follows);
+            let link = link.and_then(|(key, _)| {
+                let mut places = rooms.places.iter();
+                let place = places.find(|place| place.hint == Some(key))?;
+                Some((CursorStyle::PointingHand, vec![place.bounds]))
+            });
+            drop(rooms);
+            let cursors = cursors.into_iter().chain(link);
             let cursors = cursors
-                .into_iter()
                 .flat_map(|(cursor, parts)| parts.into_iter().map(move |part| (cursor, part)));
             let cursors = cursors.map(|(cursor, part)| {
                 let part = part.intersect(&clip);

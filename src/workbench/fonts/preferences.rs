@@ -50,6 +50,20 @@ fn rows() -> Vec<Row> {
             size,
         ),
         (
+            "editor.inlayHints.fontFamily",
+            "Editor · Inlay Hints: Font Family",
+            "Font of inlay hints. Leave it empty for that of the editor.",
+            json!(""),
+            None,
+        ),
+        (
+            "editor.inlayHints.fontSize",
+            "Editor · Inlay Hints: Font Size",
+            "Size of inlay hints in pixels. With 0, below 5 and above the size of the editor it is that one.",
+            json!(0),
+            size,
+        ),
+        (
             "terminal.integrated.fontFamily",
             "Terminal · Font Family",
             "Font of terminals. Leave it empty for that of the editor.",

@@ -8,7 +8,7 @@ const selector = { scheme: 'file', language: 'javascript', pattern: '**/inlays.j
 
 exports.activate = context => {
   const changes = new EventEmitter();
-  let changed = false, pause = false;
+  let changed = false, pause = false, resolves = false;
   const provider = languages.registerInlayHintsProvider(selector, {
     onDidChangeInlayHints: changes.event,
     provideInlayHints(doc, range, token) {
@@ -46,8 +46,23 @@ exports.activate = context => {
       parameter.paddingRight = true;
       return [parameter, type].filter(item => range.contains(item.position));
     },
-    resolveInlayHint() { throw new Error('Inlay queries must not resolve eagerly'); },
+    resolveInlayHint(hint) {
+      if (!resolves) throw new Error('Inlay queries must not resolve eagerly');
+      if (hint.label === 'value:') hint.tooltip = 'The value';
+      return hint;
+    },
   });
+  const target = doc => new Location(doc.uri, new Range(0, 0, 0, 5));
+  context.subscriptions.push(
+    languages.registerDefinitionProvider(selector, { provideDefinition: doc => target(doc) }),
+    languages.registerHoverProvider(selector, {
+      provideHover: (doc, position) => ({ contents: [`hover at ${position.line}:${position.character}`] }),
+    }),
+    commands.registerCommand('test.resolveInlays', () => {
+      resolves = true;
+      return report('resolves');
+    }),
+  );
   context.subscriptions.push(
     changes, provider,
     commands.registerCommand('test.changeInlays', () => {

@@ -1434,6 +1434,7 @@ impl Workbench {
             Event::RefreshInlayHints { enabled } => {
                 self.refresh_layer(|l| &mut l.inlays, enabled, cx)
             }
+            Event::InlayHint { key, known } => self.hint_known(key, known, cx),
             Event::InlayHints {
                 session,
                 path,

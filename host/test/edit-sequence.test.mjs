@@ -36,17 +36,29 @@ test('sequence uses one initial version and relative steps, carrying cross-call 
   await h.stop();
 });
 
-test('invalid later ranges, overlap, empty, file or cross-document steps reject before native edits', async t => {
+test('overlap, empty, file or cross-document steps reject before native edits', async t => {
   const p = project(t);
   const h = await launch(t, p, fixture);
   h.send(file(p, 'source', 1));
-  for (const kind of ['empty', 'blank', 'noop', 'invalid', 'overlap', 'mixed', 'file']) {
+  for (const kind of ['empty', 'blank', 'noop', 'overlap', 'mixed', 'file']) {
     send(h, kind, join(p.root, 'second.js'));
     assert.equal(await h.message(), false, kind);
   }
   for (const type of ['edit', 'workspaceEdit', 'workspaceEditSequence', 'resourceEdit']) {
     assert.ok(!h.pendingTypes().includes(type));
   }
+  await h.stop();
+});
+
+test('a step outside of the text goes to its end', async t => {
+  const p = project(t);
+  const h = await launch(t, p, fixture);
+  h.send(file(p, 'source', 1));
+  send(h, 'invalid');
+  const { steps, ...request } = await next(h);
+  assert.deepEqual(steps.map(step => step.text), ['firstsource', 'firstsourceoutside']);
+  h.result(request, null, false);
+  assert.equal(await h.message(), false);
   await h.stop();
 });
 

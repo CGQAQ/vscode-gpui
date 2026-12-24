@@ -506,7 +506,7 @@ impl Notebook {
         let keys = pointer::keys(&app.pointer, &cell.editor, div());
         let keys = app.keys_of(&cell.editor, cx).all(keys);
         let pressed = cell.editor.clone();
-        let owner = cx.weak_entity();
+        let (owner, target) = (cx.weak_entity(), cell.editor.entity_id());
         div()
             .h(px(metrics.height * rows as f32 + 14.))
             .border_1()
@@ -559,7 +559,7 @@ impl Notebook {
                         .aria_label(self.name_of(cell))
                         .readonly(self.is_past(cell))
                         .context_menu(move |menu, w, cx| match owner.upgrade() {
-                            Some(app) => app.read(cx).editor_menu(false, cx).in_text(w, cx),
+                            Some(app) => app.read(cx).text_menu(target, cx).in_text(w, cx),
                             None => menu,
                         })
                         .appearance(false)
@@ -582,6 +582,7 @@ impl Notebook {
                 .children(drawn.map(|drawn| {
                     decoration_layer::over(&cell.editor, letters.clone(), look, icons, drawn)
                 }))
+                .child(decorations::hints::clicks(target, cx.weak_entity()))
                 .child(typing::layer(&cell.editor, cx.weak_entity()))
                 .child(pointer::after(&app.pointer, &cell.editor, mouse, text))
                 .children(app.lightbulb_layer(&cell.editor, cx))

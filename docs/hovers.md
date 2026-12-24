@@ -59,6 +59,18 @@ An action can have its own shortcut on the right. See [Use other keys](#use-othe
 
 The line below the actions can have links to pages about them. **Show Disabled** appears after you asked for one kind of action, such as refactorings. It adds those that can't run here. Rest the mouse on one of them to read why.
 
+## Use inlay hints
+
+Inlay hints are small texts between your code, such as the type of a variable or the name of a parameter. Extensions add them. Rest the mouse on one to read what it says.
+
+| Mouse | Action |
+| --- | --- |
+| **⌘** or **Ctrl** and a click | Go to what the hint names, or run its command. The key is **⌥** or **Alt** if `editor.multiCursorModifier` is `ctrlCmd` |
+| Double click | Write the hint into the file, if its extension allows that |
+| Right click | Go to the definition, the type or the references of what the hint names |
+
+A hint that leads somewhere gets a line below it when the mouse is over it.
+
 ## Settings
 
 | Setting | Effect |
@@ -72,6 +84,8 @@ The line below the actions can have links to pages about them. **Show Disabled**
 | `editor.codeActionWidget.showHeaders` | Set to `false` for a list without groups |
 | `editor.codeActionWidget.includeNearbyQuickFixes` | Set to `false` to leave out fixes for a problem elsewhere on the line |
 | `editor.lightbulb.enabled` | `onCode` shows it only beside code, `on` everywhere, `off` never |
+| `editor.inlayHints.enabled` | `on`, `off`, or `onUnlessPressed` and `offUnlessPressed` to hide or show hints for as long as you hold down **Ctrl** and **Alt** |
+| `editor.inlayHints.fontFamily`, `editor.inlayHints.fontSize` | Font and size of inlay hints. Empty and `0` mean those of the editor |
 | `editor.inlayHints.maximumLength` | Letters of all inlay hints on one line before the rest is cut off. `0` never cuts |
 | `editor.inlayHints.padding` | Leave a little space around inlay hints |
 

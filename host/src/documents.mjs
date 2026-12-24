@@ -337,7 +337,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const inspectTokens = createTokenInspector({ docs: texts, grammars, semanticTokens, send });
   const folding = createFolding(context);
   const codeLenses = createCodeLenses({ ...context, configuration, execute });
-  const inlayHints = createInlayHints({ ...context, configuration });
+  const inlayHints = createInlayHints({ ...context, configuration, execute, edit });
   const documentLinks = createDocumentLinks({ ...context, execute, virtual, openLink });
   const documentHighlights = createDocumentHighlights({ ...context, configuration });
   const signatures = createSignatures(context);

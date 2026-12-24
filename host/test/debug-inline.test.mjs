@@ -108,14 +108,16 @@ test('ordinary hints and debugger values have independent settings and share a r
   assert.deepEqual(await hints(), []);
   command('inline.hints');
   await refresh();
+  // Its number changes with every answer.
+  const shown = async () => (await hints()).map(({ data, ...rest }) => rest);
   const plain = { position: position(0, 0), label: 'ordinary' };
-  assert.deepEqual(await hints(), [plain]);
+  assert.deepEqual(await shown(), [plain]);
   command('inline.setting', 'auto');
   await refresh();
-  assert.deepEqual(await hints(), [plain, hint(0, 5, 'owner = Main')]);
+  assert.deepEqual(await shown(), [plain, hint(0, 5, 'owner = Main')]);
   command('inline.dispose');
   await refresh();
-  assert.deepEqual(await hints(), [plain]);
+  assert.deepEqual(await shown(), [plain]);
   await h.stop();
 });
 

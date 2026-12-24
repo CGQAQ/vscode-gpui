@@ -3257,8 +3257,8 @@ const SETTINGS: &[Setting] = &[
     Setting {
         key: "editor.inlayHints.enabled",
         title: "Editor · Inlay Hints",
-        help: "Show type and parameter hints alongside your code.",
-        values: &["on", "off"],
+        help: "Show type and parameter hints alongside your code. The other two show or hide them for as long as you hold down Ctrl and Alt.",
+        values: &["on", "onUnlessPressed", "offUnlessPressed", "off"],
     },
     Setting {
         key: "editor.inlayHints.maximumLength",

@@ -169,10 +169,10 @@ test('Markdown quick fix removes an unused final definition without editing earl
   const doc = edit('draft.md', '🌏\r\n\r\n[unused]: #nowhere', pos(2, 4));
   await h.next('diagnostics');
   send('language', doc, { feature: 'codeAction' });
-  const prompt = await h.next('pick');
-  const fix = prompt.items.find(i => i.label.includes('Remove unused'));
-  assert.ok(fix);
-  h.result(prompt, fix.handle);
+  const list = await h.next('codeActionList');
+  const index = list.items.findIndex(item => item.label.includes('Remove unused'));
+  assert.notEqual(index, -1);
+  h.result(list, { index });
   const change = await h.next('edit');
   assert.equal(change.text, '🌏\r\n\r\n');
   h.result(change);

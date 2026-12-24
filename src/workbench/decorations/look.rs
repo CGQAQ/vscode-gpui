@@ -145,14 +145,14 @@ pub(crate) struct Skin {
     pub border: Option<Border>,
     pub radius: Option<[Length; 4]>,
     pub outline: Option<Outline>,
-    slant: Option<Slant>,
-    weight: Option<f32>,
+    pub(super) slant: Option<Slant>,
+    pub(super) weight: Option<f32>,
     pub line: Option<Strokes>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
-enum Slant {
+pub(super) enum Slant {
     Normal,
     Italic,
 }
@@ -339,8 +339,8 @@ pub(crate) struct Content {
     pub icon: Option<SharedString>,
     #[serde(flatten)]
     pub skin: Skin,
-    size: Option<Length>,
-    family: Option<String>,
+    pub(super) size: Option<Length>,
+    pub(super) family: Option<String>,
     pub margin: Option<[Length; 4]>,
     pub padding: Option<[Length; 4]>,
     pub width: Option<Length>,
@@ -349,6 +349,9 @@ pub(crate) struct Content {
     /// Lies over the text and takes no room in it.
     pub floats: bool,
     pub shift: Option<[Length; 2]>,
+    /// The part of an inlay hint that it is.
+    #[serde(skip)]
+    pub hint: Option<super::hints::Key>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -359,6 +362,19 @@ pub(crate) enum Align {
 }
 
 impl Content {
+    /// The same as a link, and in the color of links while a click follows it.
+    pub fn linked(&self, follows: bool) -> Self {
+        let mut content = self.clone();
+        content.skin.line = Some(Strokes {
+            under: true,
+            ..Default::default()
+        });
+        if follows {
+            content.skin.color = Some("editorLink.activeForeground".into());
+        }
+        content
+    }
+
     /// The letters of the text, next to those of the editor.
     pub(in crate::workbench) fn letters(&self, editor: &Letters, cx: &App) -> Letters {
         let scale = Scale {

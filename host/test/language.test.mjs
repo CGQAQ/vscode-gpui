@@ -65,7 +65,9 @@ test('rename preselects the symbol, stages a single atomic edit, never writes fi
   assert.equal(bulk.title, undefined);
   h.result(bulk, null, false);
   assert.equal(await h.message(), false);
+  // An edit that also deletes a file is nothing without the first half.
   h.command('symbols.invalid');
+  h.result(await h.next('workspaceEdit'), null, false);
   assert.equal(await h.message(), false);
   await h.stop();
 });

@@ -21,6 +21,8 @@ struct About {
     version: u64,
     range: Option<(Pos, Pos)>,
     debug_context: Option<String>,
+    /// Whether keys are held down that show or hide hints.
+    pressed: bool,
 }
 
 pub(super) struct Queries<T> {
@@ -43,6 +45,8 @@ pub(super) struct Layers {
     #[cfg(feature = "smoke")]
     pub(super) shown_inlays: HashMap<EntityId, Vec<InlayHint>>,
     pub(super) inlays: Queries<Vec<InlayHint>>,
+    /// While Ctrl and Alt are held down.
+    pub(super) shows_other_hints: bool,
     pub(super) colors: Queries<Vec<Found>>,
     pub(super) tokens: Queries<(Vec<String>, Vec<u32>)>,
 }
@@ -53,6 +57,7 @@ impl Default for Layers {
             #[cfg(feature = "smoke")]
             shown_inlays: HashMap::new(),
             inlays: Queries::new("inlayHints", "dismissInlayHints"),
+            shows_other_hints: false,
             colors: Queries::new("documentColors", "dismissDocumentColors"),
             tokens: Queries::new("semanticTokens", "dismissSemanticTokens"),
         }
@@ -107,6 +112,7 @@ fn query<T: Clone>(
     owner
         .update(cx, |wb, _| {
             let host = wb.host.as_ref()?;
+            let pressed = wb.layers.shows_other_hints;
             let queries = layer(&mut wb.layers);
             if !queries.enabled {
                 return None;
@@ -134,6 +140,7 @@ fn query<T: Clone>(
                 version,
                 range,
                 debug_context,
+                pressed: pressed && queries.request == "inlayHints",
             };
             if let Some((known, answer)) = queries.known.get(&asker)
                 && *known == about
@@ -143,6 +150,9 @@ fn query<T: Clone>(
             }
             if let Some(context) = &about.debug_context {
                 event["debugContext"] = json!(context);
+            }
+            if about.pressed {
+                event["pressed"] = json!(true);
             }
             if source.is_some() {
                 event["view"] = json!(editor.as_u64());
@@ -279,9 +289,9 @@ impl InlayHintProvider for Provider {
                         data: None,
                     });
                 }
-                wb.decoration_hints(editor, &text, &mut items, w, cx);
                 #[cfg(feature = "smoke")]
                 wb.layers.shown_inlays.insert(editor, items.clone());
+                wb.decoration_hints(editor, &text, &mut items, w, cx);
             });
             Ok(items)
         })

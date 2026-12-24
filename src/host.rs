@@ -2622,6 +2622,11 @@ pub enum Event {
     RefreshInlayHints {
         enabled: bool,
     },
+    /// What a click on a hint does.
+    InlayHint {
+        key: (u64, usize, usize),
+        known: crate::workbench::decorations::HintKnown,
+    },
     InlayHints {
         session: u64,
         path: PathBuf,

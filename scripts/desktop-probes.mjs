@@ -490,6 +490,8 @@ export const probes = [
     'Verified hovers over decorations: their order, icons, pictures, commands in links, whole lines and texts beside them.'],
   ['editor', 'DECORATION_PLACES', 'smoke/decoration_places.rs',
     'Verified decorations of extensions in comparisons, also after they have changed, in all cells of a page, and with thousands of ranges.'],
+  ['editor', 'HINT_PARTS', 'smoke/hint_parts.rs',
+    'Verified inlay hints: colors, hovers and links of their parts, commands, their menu, fonts, keys that show them, and a double click that inserts one.'],
   ['editor', 'DECORATION_LOOKS', 'smoke/decoration_looks.rs',
     'Verified decorations of extensions: letters, boxes, texts, pictures and room between the letters, pictures beside the lines, typing, undo, zoom, themes and removal.'],
   ['editor', 'LINE_ENDS', 'smoke/line_ends.rs',

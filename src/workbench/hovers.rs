@@ -89,6 +89,8 @@ struct Want {
     insist: bool,
     /// Whether to show where the text is defined, too.
     definition: bool,
+    /// The part of an inlay hint that it is about, instead of the text.
+    hint: Option<decorations::hints::Key>,
 }
 
 impl Want {
@@ -98,6 +100,7 @@ impl Want {
             focus: false,
             insist,
             definition: false,
+            hint: None,
         }
     }
 }
@@ -163,6 +166,7 @@ pub(super) struct Card {
     id: u64,
     pub editor: Entity<EditorState>,
     pub anchor: Range<usize>,
+    hint: Option<decorations::hints::Key>,
     pub parts: Vec<Part>,
     pub fixes: Fixes,
     keyboard: bool,
@@ -408,6 +412,9 @@ impl Workbench {
         let mine = |other: &Entity<EditorState>| other == editor;
         let on_card = hovers.card.as_ref().is_some_and(|card| mine(&card.editor))
             && hovers.covers(event.position);
+        let aim = (over && !on_card).then_some(event.position);
+        self.aim_hint(editor.entity_id(), aim, event.modifiers, cx);
+        let hovers = &self.hovers;
         let known = hovers.mouse.as_ref().map(|mouse| mouse.editor.clone());
         if !over && !on_card {
             if known.as_ref().is_some_and(mine) {
@@ -474,7 +481,9 @@ impl Workbench {
         };
         let more = held != mouse.held;
         mouse.held = held;
-        let editor = mouse.editor.clone();
+        let (editor, at) = (mouse.editor.clone(), mouse.at);
+        let aim = (!self.hovers.covers(at)).then_some(at);
+        self.aim_hint(editor.entity_id(), aim, held, cx);
         let options = self.hover_options(&editor);
         if options.is_some_and(|options| {
             more && options.enabled == Enabled::Modifier && options.shows(&held)
@@ -510,10 +519,15 @@ impl Workbench {
                 }
             }
         };
-        let want = Want::mouse(mouse.at, false);
+        let hint = self.decorations.hint_at(mouse.editor.entity_id(), mouse.at);
+        let hint = hint.filter(|_| !self.hovers.covers(mouse.at));
+        let want = |insist| Want {
+            hint,
+            ..Want::mouse(mouse.at, insist)
+        };
         let Some(card) = &mut self.hovers.card else {
             match anchor {
-                Some(anchor) => self.ask_hover(mouse.editor, anchor, want, cx),
+                Some(anchor) => self.ask_hover(mouse.editor, anchor, want(false), cx),
                 None => self.hide_hover(cx),
             }
             return;
@@ -522,14 +536,14 @@ impl Workbench {
         if options.sticky && frame.is_some_and(|frame| card.way.closer(pair(mouse.at), frame)) {
             // What is under the mouse can replace the hover, but not hide it.
             if let Some(anchor) = anchor {
-                self.ask_hover(mouse.editor, anchor, Want::mouse(mouse.at, true), cx);
+                self.ask_hover(mouse.editor, anchor, want(true), cx);
             }
             return;
         }
         let Some(anchor) = anchor else {
             return self.hide_hover(cx);
         };
-        self.move_hover(mouse.editor, anchor, want, cx);
+        self.move_hover(mouse.editor, anchor, want(false), cx);
     }
 
     /// Keeps what a visible hover says about another place too.
@@ -541,12 +555,14 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if let Some(card) = &mut self.hovers.card {
-            if card.anchor == anchor && card.editor == editor {
+            if card.anchor == anchor && card.editor == editor && card.hint == want.hint {
                 return;
             }
             let text = editor.read(cx).text();
             let line = |at| text.offset_to_point(at).row;
-            let near = card.editor == editor && line(card.anchor.start) == line(anchor.start);
+            let near = card.hint == want.hint
+                && card.editor == editor
+                && line(card.anchor.start) == line(anchor.start);
             card.parts.retain(|part| {
                 near && !matches!(part.says, Says::Loading) && covers(&part.range, &anchor)
             });
@@ -570,6 +586,7 @@ impl Workbench {
         if asked.is_some_and(|ask| {
             ask.anchor == anchor
                 && ask.editor == editor
+                && ask.want.hint == want.hint
                 && (ask.want.source == Source::Click) == clicked
         }) {
             return;
@@ -643,11 +660,13 @@ impl Workbench {
         self.send(json!({
             "type":"language", "feature":"hover", "id":id, "path":path, "version":version,
             "position":position, "debugContext":context, "definition":ask.want.definition,
+            "hint":ask.want.hint,
         }));
+        let about_text = ask.want.hint.is_none();
         let (debug, done) = (context.is_some(), self.host.is_none());
         let (editor, anchor) = (ask.editor.clone(), ask.anchor.clone());
         let by_mouse = matches!(ask.want.source, Source::Mouse(_));
-        let color = match done {
+        let color = match done || !about_text {
             true => None,
             false => self.color_picker_at(&editor, &anchor, by_mouse, cx),
         };
@@ -677,6 +696,7 @@ impl Workbench {
             focus: false,
             insist: false,
             definition: false,
+            hint: None,
         };
         self.move_hover(editor.clone(), at..at, want, cx);
     }
@@ -768,6 +788,7 @@ impl Workbench {
         ask.waits = false;
         let (editor, anchor) = (ask.editor.clone(), ask.anchor.clone());
         let (version, slow) = (ask.version, ask.slow);
+        let is_hint = ask.want.hint.is_some();
         // An extension takes its time to say how a color can be written.
         let color = ask.color.clone();
         let is_known = |picker: &Entity<colors::Picker>| picker.read(cx).model.is_known();
@@ -778,7 +799,11 @@ impl Workbench {
             return self.hide_hover(cx);
         };
         let text = editor.read(cx).text().clone();
-        let mut parts = self.problem_parts(doc, &text, &anchor);
+        // A hint has its own hovers, and none of the text next to it.
+        let mut parts = match is_hint {
+            true => vec![],
+            false => self.problem_parts(doc, &text, &anchor),
+        };
         if let Some(picker) = color {
             parts.push(Part {
                 range: picker.read(cx).range.clone(),
@@ -792,13 +817,14 @@ impl Workbench {
                 says: texts_of(hover, cx),
             });
         }
-        if let Some(hover) = self.long_line(doc, &text, &anchor) {
+        if !is_hint && let Some(hover) = self.long_line(doc, &text, &anchor) {
             parts.push(Part {
                 range: anchor.clone(),
                 says: texts_of(hover, cx),
             });
         }
-        for (range, says) in self.decorations.said(editor.entity_id(), &text, &anchor) {
+        let said = self.decorations.said(editor.entity_id(), &text, &anchor);
+        for (range, says) in said.into_iter().filter(|_| !is_hint) {
             let contents = says.to_vec();
             let says = Hover {
                 contents,
@@ -809,7 +835,8 @@ impl Workbench {
                 says: texts_of(says, cx),
             });
         }
-        for note in self.letter_notes(editor.entity_id(), &anchor, cx) {
+        let notes = self.letter_notes(editor.entity_id(), &anchor, cx);
+        for note in notes.into_iter().filter(|_| !is_hint) {
             let text = HoverText {
                 value: format!("{} {}", note.text, note.link),
                 commands: Commands::Some(vec![lookalikes::CHOOSE.into()]),
@@ -862,6 +889,7 @@ impl Workbench {
             id,
             editor,
             anchor,
+            hint: ask.want.hint,
             parts,
             fixes: Fixes::Asked,
             keyboard: ask.want.source == Source::Keyboard,
@@ -1031,6 +1059,7 @@ impl Workbench {
             focus: definition || focus == "autoFocusImmediately",
             insist: false,
             definition,
+            hint: None,
         };
         self.move_hover(editor, cursor..cursor, want, cx);
     }

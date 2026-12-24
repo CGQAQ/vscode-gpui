@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.594.0
+
+Point at an inlay hint to read more about it. Hold Ctrl (Cmd on macOS) and click a part of one to go to its definition or to start its command, and right-click it for more.
+
+Double-click a hint to insert it into the file, if its extension allows that.
+
+Hints for types and for parameters have their own colors from the theme.
+
+`editor.inlayHints.fontSize` and `editor.inlayHints.fontFamily` change the letters of hints. With `onUnlessPressed` and `offUnlessPressed`, `editor.inlayHints.enabled` hides or shows hints while you hold Ctrl+Alt.
+
 ## 0.593.0
 
 Extensions can mark words and lines in comparisons (in the right side) and in the cells of notebooks, with the same looks as in files. In a comparison their marks stay when the file changes.

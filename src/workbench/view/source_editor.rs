@@ -74,6 +74,7 @@ impl Workbench {
             });
         let colors = theme::palette(cx);
         let owner = cx.weak_entity();
+        let target = state.entity_id();
         let mut lines = self.settings.lines(path, language, readonly);
         lines.text &= !self.in_change(state, cx);
         lines.numbers = mode;
@@ -89,7 +90,7 @@ impl Workbench {
             })
             .readonly(readonly)
             .context_menu(move |menu, w, cx| match owner.upgrade() {
-                Some(app) => app.read(cx).editor_menu(false, cx).in_text(w, cx),
+                Some(app) => app.read(cx).text_menu(target, cx).in_text(w, cx),
                 None => menu,
             })
             .appearance(false)
@@ -102,7 +103,6 @@ impl Workbench {
             .text_size(letters.size)
             .line_height(px(metrics.height))
             .gutter_style(lines::gutter(&lines, count, letters.size));
-        let target = state.entity_id();
         let has_controls = self.control_letters.is_shown(target);
         let review = self.comment_gutter(state, cx);
         let drawn = self.decorations.drawn(target, cx);
@@ -231,6 +231,7 @@ impl Workbench {
                 None => lines::over(state, lines, letters.clone()).into_any_element(),
             })
             .children(above)
+            .child(decorations::hints::clicks(target, cx.weak_entity()))
             .children(
                 self.typing_target(state)
                     .map(|_| typing::layer(state, cx.weak_entity())),

@@ -27,7 +27,7 @@ async function setup(t, text = sample, settings) {
     assert.equal(reply.session, session);
     assert.equal(reply.version, file.version);
     assert.equal(reply.path, file.path);
-    return reply.items;
+    return reply.items.map(({ data, ...item }) => item);
   };
   const wait = async session => {
     h.command('test.pauseInlays');
@@ -113,7 +113,7 @@ test('language-specific inlay settings can hide labels without disabling extensi
   await h.stop();
 });
 
-test('hints of a line stop at the longest length, and can have room around them', async t => {
+test('hints of a line stop at the longest length', async t => {
   const long = await setup(t, 'many');
   long.request(1, long.doc, pos(0, 0), pos(0, 4));
   assert.deepEqual((await long.result(1)).map(item => item.label), ['x'.repeat(43) + '…']);
@@ -122,10 +122,6 @@ test('hints of a line stop at the longest length, and can have room around them'
   short.request(1);
   assert.deepEqual((await short.result(1)).map(item => item.label), [': number', 'va…']);
   await short.h.stop();
-  const padded = await setup(t, sample, { '[javascript]': { 'editor.inlayHints.padding': true } });
-  padded.request(1);
-  assert.deepEqual((await padded.result(1)).map(item => item.label), ['\u200a: number\u200a', '\u200avalue:\u200a']);
-  await padded.h.stop();
 });
 
 test('native inlay hints bound the list and individual label length', async t => {
@@ -134,5 +130,65 @@ test('native inlay hints bound the list and individual label length', async t =>
   const items = await result(1);
   assert.equal(items.length, 2000);
   assert.equal(items[0].label.length, 256);
+  await h.stop();
+});
+
+test('a hint can be hidden or shown for as long as keys are held down', async t => {
+  for (const [enabled, shown] of [['onUnlessPressed', false], ['offUnlessPressed', true]]) {
+    const { h, doc, request, result } = await setup(t, sample, { 'editor.inlayHints.enabled': enabled });
+    request(1);
+    assert.equal((await result(1)).length > 0, !shown);
+    h.send({ type: 'inlayHints', session: 2, path: doc.path, version: 1, start: pos(0, 0), end: pos(1, 0), pressed: true });
+    assert.equal((await result(2)).length > 0, shown);
+    await h.stop();
+  }
+});
+
+test('a hint under the mouse says what it does, and a click does it', async t => {
+  const { h, doc, request } = await setup(t);
+  h.command('test.resolveInlays');
+  assert.equal(await h.message(), 'resolves');
+  request(1);
+  const { items } = await h.next('inlayHints');
+  assert.deepEqual(items.map(item => item.data), [
+    { session: 1, index: 0, parts: [[0, 2], [1, 6]] }, { session: 1, index: 1, parts: [[0, 6]] },
+  ]);
+  const aim = async key => {
+    h.send({ type: 'aimInlayHint', key });
+    const reply = await h.next('inlayHint');
+    assert.deepEqual(reply.key, key);
+    return reply.known;
+  };
+  assert.deepEqual(await aim([1, 0, 0]), { location: false, edits: true });
+  assert.deepEqual(await aim([1, 0, 1]), { location: true, command: 'Update hints', edits: true });
+  assert.deepEqual(await aim([1, 1, 0]), { location: false, edits: false });
+
+  const hovers = async hint => {
+    h.send({ type: 'language', feature: 'hover', id: hint[1] + 1, path: doc.path, version: 1, position: pos(0, 10), hint });
+    const reply = await h.next('lookup');
+    return reply.hovers.map(({ contents }) => contents.map(text => text.value.replaceAll('\\', '').replaceAll('&nbsp;', ' ')).join());
+  };
+  const click = process.platform === 'darwin' ? 'cmd + click' : 'ctrl + click';
+  assert.deepEqual(await hovers([1, 0, 1]), [
+    '**inferred**', 'hover at 0:6', `Go to Definition (${click}), right click for more`, 'Double-click to insert',
+  ]);
+  assert.deepEqual(await hovers([1, 1, 0]), ['The value']);
+
+  const press = (key, what) => h.send({ type: 'pressInlayHint', key, what });
+  press([1, 0, 1], 'link');
+  const { requestId, path, position, links, noResults } = await h.next('showLocations');
+  assert.deepEqual([path, position, links[0].targetRange, noResults],
+    [doc.path, pos(0, 10), { start: pos(0, 0), end: pos(0, 5) }, 'No definition found']);
+  h.result({ requestId });
+  press([1, 0, 1], 'references');
+  const none = await h.next('showLocations');
+  assert.deepEqual([none.links, none.noResults], [[], 'No references found']);
+  h.result(none);
+  press([1, 0, 0], 'insert');
+  const edit = await h.next('edit');
+  assert.equal(edit.text, 'const size: number = scale(42);\n');
+  h.result(edit);
+  press([1, 0, 1], 'command');
+  await h.next('refreshInlayHints');
   await h.stop();
 });

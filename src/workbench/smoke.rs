@@ -772,6 +772,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = decoration_hovers_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_HINT_PARTS_PROBE").is_some() {
+        let launch = hint_parts_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DECORATION_PLACES_PROBE").is_some() {
         let launch = decoration_places_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2322,6 +2326,8 @@ mod git_together_probe;
 mod guides_probe;
 #[path = "smoke/hidden_buttons.rs"]
 mod hidden_buttons_probe;
+#[path = "smoke/hint_parts.rs"]
+mod hint_parts_probe;
 #[path = "smoke/history.rs"]
 mod history_probe;
 #[path = "smoke/host_tools.rs"]
@@ -3688,6 +3694,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_DECORATION_HOVERS_PROBE").is_some() {
         decoration_hovers_probe::exercise(handle, &view, cx, draw, click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_HINT_PARTS_PROBE").is_some() {
+        hint_parts_probe::exercise(handle, &view, cx, draw).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DECORATION_PLACES_PROBE").is_some() {

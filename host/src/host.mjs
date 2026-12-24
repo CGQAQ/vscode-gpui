@@ -1191,6 +1191,8 @@ const events = {
   runCodeLens(event) { dispatch(docs.codeLenses.run(event)); },
   inlayHints(event) { dispatch(docs.inlayHints.request(event)); },
   dismissInlayHints: docs.inlayHints.dismiss,
+  aimInlayHint(event) { dispatch(docs.inlayHints.aim(event)); },
+  pressInlayHint(event) { dispatch(docs.inlayHints.press(event)); },
   selectionRanges(event) { dispatch(docs.selectionRanges.request(event)); },
   dismissSelectionRanges: docs.selectionRanges.dismiss,
   documentSymbols(event) { dispatch(docs.documentSymbols.request(event, custom.symbolTarget(event))); },

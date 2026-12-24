@@ -187,7 +187,7 @@ const ranges = new Map([
     [group + '.mouseWheelScrollSensitivity', [-100, 100]], [group + '.fastScrollSensitivity', [0, 100]],
   ]),
   ['workbench.tree.indent', [4, 40]], ['workbench.tree.stickyScrollMaxItemCount', [1, 1000]],
-  ['editor.fontSize', [6, 100]], ['editor.codeLensFontSize', [0, 100]], ['terminal.integrated.fontSize', [6, 100]],
+  ['editor.fontSize', [6, 100]], ['editor.codeLensFontSize', [0, 100]], ['editor.inlayHints.fontSize', [0, 100]], ['terminal.integrated.fontSize', [6, 100]],
   ['terminal.integrated.letterSpacing', [-5, 100]], ['terminal.integrated.minimumContrastRatio', [1, 21]],
   ['terminal.integrated.cursorWidth', [1, 50]], ['terminal.integrated.scrollback', [0, 100000]],
   ['terminal.integrated.persistentSessionScrollback', [0, 100000]],
