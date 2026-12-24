@@ -40,6 +40,8 @@ Hold **Shift** or **Ctrl** while you click to choose several rows. Right-click a
 
 Results follow your edits. Text that you type in an open editor is searched again right away. Refresh the search after another program changed files.
 
+The search reads files of any size, also logs that are too large for an editor, and files with letters that don't fit their [encoding](file-encoding.md). Their matches are in the results. A replacement leaves these files as they are and says so. Programs, pictures and other files that aren't text are passed over.
+
 ## Replace
 
 Open a match while the replacement field is visible to compare the file with its new text. Replace a match, a file or a folder with the button in its row. **Ctrl+Alt+Enter** replaces everything after a question.

@@ -64,7 +64,6 @@ fn walk(
     project: &Project,
     excludes: &Excludes,
     root: &Path,
-    limit: Option<u64>,
     visit: Visit,
     cancelled: impl Fn() -> bool,
 ) -> impl Iterator<Item = ignore::DirEntry> {
@@ -88,7 +87,6 @@ fn walk(
         let visit = if exceptions { Visit::Everything } else { visit };
         folder.configure_walk(&mut walker, visit);
         walker
-            .max_filesize(limit)
             .sort_by_file_name(OsStr::cmp)
             .filter_entry(move |entry| {
                 if entry.depth() == 0 {
@@ -128,7 +126,6 @@ fn search_files(
     project: &Project,
     excludes: &Excludes,
     root: &Path,
-    limit: Option<u64>,
     bypass: bool,
     cancelled: impl Fn() -> bool,
 ) -> impl Iterator<Item = PathBuf> {
@@ -137,7 +134,7 @@ fn search_files(
     } else {
         Visit::Search
     };
-    walk(project, excludes, root, limit, visit, cancelled)
+    walk(project, excludes, root, visit, cancelled)
         .filter(|entry| entry.file_type().is_some_and(|t| t.is_file()))
         .map(|entry| entry.into_path())
 }
@@ -151,7 +148,7 @@ pub fn some_files(project: &Project, excludes: &Excludes, most: usize) -> Vec<Pa
     project
         .folders
         .iter()
-        .flat_map(|f| search_files(project, excludes, &f.path, None, false, || false))
+        .flat_map(|f| search_files(project, excludes, &f.path, false, || false))
         .take(most)
         .collect()
 }

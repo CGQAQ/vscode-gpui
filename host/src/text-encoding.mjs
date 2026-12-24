@@ -40,7 +40,7 @@ const labels = {
   shiftjis: 'shift_jis', eucjp: 'euc-jp', euckr: 'euc-kr',
 };
 
-function signature(bytes) {
+export function signature(bytes) {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf16le';
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf16be';
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return 'utf8';
@@ -48,13 +48,23 @@ function signature(bytes) {
 
 // Keep exactly one Unicode BOM in the raw snapshot for conflict detection.
 // JS TextDecoder aliases ISO-8859-1 to Windows-1252, which changes 0x80–9F.
+function decode(bytes, id, fatal) {
+  const label = labels[id] ?? id.replace(/^windows/, 'windows-').replace(/^iso8859/, 'iso-8859-');
+  const text = id === 'iso88591'
+    ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1')
+    : new TextDecoder(label, { fatal, ignoreBOM: true }).decode(bytes);
+  if (text.includes('\0')) throw new Error('Binary file');
+  return text;
+}
+
+// A search also finds text beside letters that are broken.
+export function decodeForSearch(bytes, fallback = 'utf8', forced) {
+  return decode(bytes, forced ?? signature(bytes) ?? fallback, false).replace(/^\uFEFF/, '');
+}
+
 export function decodeText(bytes, fallback = 'utf8', forced) {
   const id = forced ?? signature(bytes) ?? fallback;
-  const label = labels[id] ?? id.replace(/^windows/, 'windows-').replace(/^iso8859/, 'iso-8859-');
-  const original = id === 'iso88591'
-    ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1')
-    : new TextDecoder(label, { fatal: true, ignoreBOM: true }).decode(bytes);
-  if (original.includes('\0')) throw new Error('Binary file');
+  const original = decode(bytes, id, true);
   if (Buffer.byteLength(original) > mostText) throw new Error('Decoded text exceeds 50 MiB');
   const encoding = id === 'utf8' || id === 'utf8bom' ? undefined : id;
   const text = !encoding || encoding.startsWith('utf16') ? original.replace(/^\uFEFF/, '') : original;

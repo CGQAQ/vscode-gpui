@@ -7,7 +7,7 @@ import { URI } from 'vs/base/common/uri.js';
 import { IgnoreFile } from 'vs/workbench/services/search/common/ignoreFile.js';
 import { containingFolder, isWithin } from '../workspace.mjs';
 import { fileEncodings } from '../file-encodings.mjs';
-import { decodeText, openEncoding } from '../text-encoding.mjs';
+import { decodeForSearch, openEncoding, signature } from '../text-encoding.mjs';
 
 const filesExclude = { '**/.git': true, '**/.svn': true, '**/.hg': true, '**/.jj': true,
   '**/.DS_Store': true, '**/Thumbs.db': true };
@@ -48,12 +48,17 @@ function searchEncoding(id) {
 
 // Never derive a path to open from a glob. Match only names discovered under
 // the requested base. A symlink can point inside that base but never leave it.
-export async function readText(path, encoding, size, forced) {
+export async function readText(path, encoding, size, forced, tooLarge = () => {}) {
   let file;
   try {
     file = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const metadata = await file.stat();
-    if (!metadata.isFile() || metadata.size > size) return;
+    if (!metadata.isFile()) return;
+    if (metadata.size > size) {
+      const { buffer } = await file.read(Buffer.alloc(8192), 0, 8192);
+      if (signature(buffer) || !buffer.includes(0)) tooLarge();
+      return;
+    }
     const bytes = Buffer.alloc(metadata.size);
     let offset = 0;
     while (offset < bytes.length) {
@@ -61,7 +66,7 @@ export async function readText(path, encoding, size, forced) {
       if (!bytesRead) break;
       offset += bytesRead;
     }
-    return decodeText(bytes.subarray(0, offset), encoding, searchEncoding(forced)).text;
+    return decodeForSearch(bytes.subarray(0, offset), encoding, searchEncoding(forced));
   } catch {
     // Files can disappear during traversal. Skip unreadable and binary files.
   } finally {

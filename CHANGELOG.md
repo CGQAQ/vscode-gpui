@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.626.0
+
+**Search finds text in files of any size**, also in logs that are too large for an editor, and in files with letters that don't fit their encoding.
+
+A replacement leaves such files as they are and names them in a message.
+
 ## 0.625.0
 
 **JSON files get their schemas from the web**, in a trusted folder and only from places that you trust. `json.schemaDownload.trustedDomains` lists them. For any other place the file gets a problem, and **Configure Trusted Domains...** in its quick fixes trusts the site or only this address. The `{}` in the status bar tells which schemas a file has and why one is missing.

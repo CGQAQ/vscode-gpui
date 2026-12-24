@@ -107,7 +107,7 @@ pub fn find(
     for folder in &project.folders {
         let root = &folder.path;
         let mut count = 0;
-        for entry in super::walk(project, excludes, root, None, Visit::Names, &cancelled) {
+        for entry in super::walk(project, excludes, root, Visit::Names, &cancelled) {
             let path = entry.path();
             let name = entry.file_name().to_string_lossy();
             if entry.depth() == 0 || letters(&name, query, fuzzy).is_none() {

@@ -5,7 +5,7 @@ import { isMultilineRegexSource } from 'vs/editor/common/model/textModelSearch.j
 import { DEFAULT_MAX_SEARCH_RESULTS } from 'vs/workbench/services/search/common/search.js';
 import { localFiles, readText } from './files.mjs';
 
-const maxFile = 2 * 1024 * 1024;
+const maxFile = 64 * 1024 * 1024;
 const maxPreviewChars = 16 * 1024 * 1024;
 const bounded = (value, fallback, maximum) =>
   Number.isSafeInteger(value) && value >= 0 ? Math.min(value, maximum) : fallback;
@@ -50,7 +50,8 @@ function compile(query) {
     context.text = text;
     context.limit = limit;
     try {
-      return evaluate.runInContext(context, { timeout: 40 });
+      // Longer texts have more time.
+      return evaluate.runInContext(context, { timeout: 40 * Math.ceil((text.length + 1) / (2 * 1024 * 1024)) });
     } catch (error) {
       if (error.code === 'ERR_SCRIPT_EXECUTION_TIMEOUT') throw new Error('Workspace search regexp exceeded its time budget');
       throw error;
@@ -135,6 +136,8 @@ export function textSearch({ workspace, configuration, docs, ext }) {
       remaining: bounded(options.maxResults, DEFAULT_MAX_SEARCH_RESULTS, 50000),
     });
     const state = active.get(requestId);
+    // An extension learns that something is missing.
+    let missing = false;
     state.pending++;
     try {
       for await (const file of localFiles(workspace, configuration, folder, options, token, state.buffers)) {
@@ -142,9 +145,9 @@ export function textSearch({ workspace, configuration, docs, ext }) {
         if (state.seen.has(file.path)) continue;
         state.seen.add(file.path);
         const content = state.buffers.get(file.path) ?? state.buffers.get(file.target)
-          ?? await readText(file.target, file.encoding, maxFile, options.fileEncoding);
+          ?? await readText(file.target, file.encoding, maxFile, options.fileEncoding, () => { missing = true; });
         if (token.isCancellationRequested) break;
-        if (content == null || content.length > maxFile) continue;
+        if (content == null) continue;
         const text = content.replace(/\r\n?/g, '\n');
         const hits = find(text, state.remaining + 1);
         if (!hits.length) continue;
@@ -178,7 +181,7 @@ export function textSearch({ workspace, configuration, docs, ext }) {
         if (batch.length) await send(batch);
         if (limitHit) return { limitHit: true };
       }
-      return { limitHit: false };
+      return { limitHit: missing };
     } finally {
       if (--state.pending === 0) active.delete(requestId);
     }

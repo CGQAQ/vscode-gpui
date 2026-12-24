@@ -24,11 +24,13 @@ use std::{
 };
 
 mod letter_case;
+mod pieces;
 pub use letter_case::preserve as preserve_case;
 
-/// Files that the editor cannot open are left out.
+/// A replacement must leave a text that the editor can open.
 const MAX_BYTES: u64 = crate::document::MOST as u64;
 const MAX_SNAPSHOTS: usize = 16 * 1024 * 1024;
+const MAX_LINES: usize = 100_000;
 const MAX_EDIT_BYTES: usize = 64 * 1024 * 1024;
 pub const MAX_MATCHES: usize = 20_000;
 pub type Buffers = HashMap<PathBuf, (u64, SharedString)>;
@@ -159,7 +161,15 @@ pub struct Match {
     disk: Option<(Encoding, [u8; 32])>,
 }
 
+/// Stands for the bytes of a file that no editor opens.
+const UNREAD: [u8; 32] = [0; 32];
+
 impl Match {
+    /// The file can't be changed here, because an editor doesn't open it.
+    pub fn fixed(&self) -> bool {
+        self.digest == UNREAD
+    }
+
     /// The source may have changed since the results were captured.
     pub fn matches_text(&self, text: &str) -> bool {
         self.digest == <[u8; 32]>::from(Sha256::digest(text.as_bytes()))
@@ -177,10 +187,10 @@ pub struct Results {
 
 // Bound both memory and the size of a saved .code-search snapshot. Exceeding
 // the bound still leaves the normal clipped, navigable matches available.
-fn collect_lines(
+fn collect_lines<'t>(
     result: &mut Results,
     first: usize,
-    text: &str,
+    text: impl Iterator<Item = (usize, &'t str)>,
     context: usize,
     budget: &mut usize,
     cancelled: &impl Fn() -> bool,
@@ -192,7 +202,7 @@ fn collect_lines(
         return;
     };
     let mut cursor = first;
-    for (number, line) in text.split('\n').enumerate() {
+    for (number, line) in text {
         if number.is_multiple_of(1024) && cancelled() {
             return;
         }
@@ -210,7 +220,7 @@ fn collect_lines(
                 result.lines = None;
                 return;
             };
-            if lines.len() >= 100_000 {
+            if lines.len() >= MAX_LINES {
                 result.lines = None;
                 return;
             }
@@ -403,11 +413,13 @@ fn expand(
 }
 
 fn advance(pos: &mut Pos, text: &str) {
-    let mut parts = text.split('\n');
-    pos.character += parts.next().unwrap().encode_utf16().count();
-    for line in parts {
-        pos.line += 1;
-        pos.character = line.encode_utf16().count();
+    let width = |text: &str| text.encode_utf16().count();
+    match text.rfind('\n') {
+        None => pos.character += width(text),
+        Some(ix) => {
+            pos.line += text.bytes().filter(|byte| *byte == b'\n').count();
+            pos.character = width(&text[ix + 1..]);
+        }
     }
 }
 
@@ -456,10 +468,42 @@ fn context_before(leading: &str) -> String {
     format!("…{}", shown.trim_start())
 }
 
+/// What a match shows: some text before it, its own text and some after it.
+fn snippet(text: &str, bytes: Range<usize>) -> (String, Range<usize>) {
+    // Clip the context before copying, including for minified files.
+    let mut snippet = context_before(&text[..bytes.start]);
+    let from = snippet.len();
+    let clipped = text[bytes.clone()].chars().nth(128).is_some();
+    snippet.extend(
+        text[bytes.clone()]
+            .chars()
+            .take(128)
+            .map(|c| if c == '\n' { '↵' } else { c }),
+    );
+    let highlight = from..snippet.len();
+    if clipped {
+        snippet.push('…');
+    } else {
+        snippet.extend(
+            text[bytes.end..]
+                .chars()
+                .take(200)
+                .take_while(|c| *c != '\n'),
+        );
+    }
+    (snippet, highlight)
+}
+
+/// Where the lines of a Search Editor come from.
+enum Source {
+    Whole(SharedString),
+    Lines(pieces::Lines),
+}
+
 /// Matches of one file, found by one of the threads.
 struct Scanned {
     hits: Vec<Match>,
-    text: SharedString,
+    source: Source,
     modified: Option<SystemTime>,
 }
 
@@ -527,8 +571,9 @@ impl<'a> Scan<'a> {
         let (version, text, saved) = if let Some((v, text)) = self.buffers.get(&path) {
             (Some(*v), text.clone(), None)
         } else {
-            let Ok(file) = document::read_as(&path, None, fallback(&path)) else {
-                return Ok(None);
+            let fallback = fallback(&path);
+            let Ok(file) = document::read_as(&path, None, fallback) else {
+                return self.pieces(&path, fallback, stopped);
             };
             (None, file.text, Some((file.encoding, file.original)))
         };
@@ -558,27 +603,7 @@ impl<'a> Scan<'a> {
             let start = pos;
             advance(&mut pos, &text[bytes.clone()]);
             previous = bytes.end;
-            // Clip the context before copying, including for minified files.
-            let mut snippet = context_before(&text[..bytes.start]);
-            let from = snippet.len();
-            let clipped = text[bytes.clone()].chars().nth(128).is_some();
-            snippet.extend(
-                text[bytes.clone()]
-                    .chars()
-                    .take(128)
-                    .map(|c| if c == '\n' { '↵' } else { c }),
-            );
-            let highlight = from..snippet.len();
-            if clipped {
-                snippet.push('…');
-            } else {
-                snippet.extend(
-                    text[bytes.end..]
-                        .chars()
-                        .take(200)
-                        .take_while(|c| *c != '\n'),
-                );
-            }
+            let (snippet, highlight) = snippet(&text, bytes.clone());
             let expand = |template: &String| {
                 let regex = self.query.regex.then_some(&self.regex);
                 let text = expand(template, regex, &captures, &self.budget)?;
@@ -607,14 +632,17 @@ impl<'a> Scan<'a> {
         if cancelled || hits.is_empty() {
             return Ok(None);
         }
-        let modified = (self.query.rules.modified)
-            .then(|| fs::metadata(&path).ok()?.modified().ok())
-            .flatten();
+        let modified = self.modified(&path);
         Ok(Some(Scanned {
             hits,
-            text,
+            source: Source::Whole(text),
             modified,
         }))
+    }
+
+    fn modified(&self, path: &Path) -> Option<SystemTime> {
+        let time = || fs::metadata(path).ok()?.modified().ok();
+        self.query.rules.modified.then(time).flatten()
     }
 }
 
@@ -683,7 +711,6 @@ pub fn find_all(
                     project,
                     exclusions,
                     &root,
-                    Some(MAX_BYTES),
                     query.ignore_excludes,
                     &stopped,
                 ))
@@ -743,10 +770,16 @@ pub fn find_all(
                     }
                     result.hits.append(&mut scanned.hits);
                     if let Some(options) = options {
+                        let lines: Box<dyn Iterator<Item = (usize, &str)>> = match &scanned.source {
+                            Source::Whole(text) => Box::new(text.split('\n').enumerate()),
+                            Source::Lines(lines) => {
+                                Box::new(lines.iter().map(|(number, line)| (*number, &**line)))
+                            }
+                        };
                         collect_lines(
                             &mut result,
                             first,
-                            &scanned.text,
+                            lines,
                             options.context,
                             &mut snapshot_budget,
                             &cancelled,

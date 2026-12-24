@@ -53,7 +53,7 @@ impl Review {
             rows,
             files,
             // Never silently turn a truncated search into Replace All.
-            checked: vec![!truncated; hits.len()],
+            checked: hits.iter().map(|hit| !truncated && !hit.fixed()).collect(),
             cursor: 0,
             scroll: UniformListScrollHandle::new(),
             diff: None,
@@ -177,6 +177,32 @@ impl Sources {
     }
 }
 
+/// What a replacement leaves out, and why.
+pub(super) fn left_out(hits: &[Match]) -> Option<String> {
+    const SHOWN: usize = 3;
+    let files = hits.chunk_by(|a, b| a.path == b.path);
+    let mut names: Vec<_> = files.map(|group| name(&group[0].path)).collect();
+    names.dedup();
+    let more = names.len().saturating_sub(SHOWN);
+    let (stay, them) = match names.len() {
+        0 => return None,
+        1 => ("stays as it is", "it"),
+        _ => ("stay as they are", "them"),
+    };
+    names.truncate(SHOWN);
+    if more > 0 {
+        names.push(format!("{more} more"));
+    }
+    let last = names.pop()?;
+    let names = match names.is_empty() {
+        true => last,
+        false => format!("{} and {last}", names.join(", ")),
+    };
+    Some(format!(
+        "{names} {stay}, because an editor can't open {them}."
+    ))
+}
+
 fn question(hits: usize, files: usize, replacement: &str) -> String {
     format!("Replace {}?", amount(hits, files, replacement))
 }
@@ -211,7 +237,13 @@ impl Workbench {
     fn confirm_replacements(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let state = &self.search;
         let text = state.replacement.read(cx).value();
-        let question = question(state.matches.len(), state.files, &text);
+        let (fixed, hits): (Vec<_>, Vec<_>) =
+            (state.matches.iter().cloned()).partition(Match::fixed);
+        if hits.is_empty() {
+            return self.apply_replacements(fixed, w, cx);
+        }
+        let files = hits.chunk_by(|a, b| a.path == b.path).count();
+        let question = question(hits.len(), files, &text);
         let generation = state.generation;
         let answer = w.ask(
             PromptLevel::Info,

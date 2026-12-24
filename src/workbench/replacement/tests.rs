@@ -84,6 +84,30 @@ fn selected_multiline_diff_matches_the_batch_even_with_an_unchecked_stale_file()
 }
 
 #[test]
+fn files_that_no_editor_opens_are_left_out_with_a_word() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut hits = fixture(dir.path())?;
+    assert_eq!(left_out(&[]), None);
+    for name in ["b.log", "c.log", "d.log", "e.log"] {
+        fs::write(dir.path().join(name), b"old_7 \xff old_8")?;
+    }
+    hits.extend(fixture(dir.path())?.into_iter().filter(Match::fixed));
+    let review = Review::new(&hits, false).unwrap();
+    assert_eq!(review.counts(), (6, 3));
+    let said = |hits: &[Match]| left_out(hits).unwrap();
+    let hits = &hits[6..];
+    assert_eq!(hits.len(), 8);
+    let one = "b.log stays as it is, because an editor can't open it.";
+    assert_eq!(said(&hits[..2]), one);
+    let two = "b.log and c.log stay as they are, because an editor can't open them.";
+    assert_eq!(said(&hits[..4]), two);
+    let more =
+        "b.log, c.log, d.log and 1 more stay as they are, because an editor can't open them.";
+    assert_eq!(said(hits), more);
+    Ok(())
+}
+
+#[test]
 fn stale_open_buffer_backing_file_or_changed_bom_disables_review() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let hits = fixture(dir.path())?;

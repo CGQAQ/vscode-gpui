@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { launch, project } from './helpers.mjs';
@@ -231,10 +231,12 @@ test('nested roots use their own file exclusions, including when the parent also
   await h.stop();
 });
 
-test('text search decodes BOMs, escapes literals and skips oversized or out-of-root resources', async t => {
+test('text search decodes BOMs, escapes literals, reads long files and skips out-of-root resources', async t => {
   const p = project(t);
   writeFileSync(p.path, Buffer.from('\ufeff🌕 .+ 😊', 'utf16le'));
-  writeFileSync(join(p.root, 'large.js'), '.+'.repeat(1024 * 1024 + 1));
+  writeFileSync(join(p.root, 'broken.js'), Buffer.from('caf\u00e9 .+', 'latin1'));
+  writeFileSync(join(p.root, 'long.js'), 'words\n'.repeat(1024 * 1024) + '.+');
+  writeFileSync(join(p.root, 'program.js'), '\0.+');
   writeFileSync(join(p.dir, 'outside.js'), '.+');
   symlinkSync(p.dir, join(p.root, 'outside'), 'junction');
   const h = await fixture(t, p, async (v, w) => {
@@ -245,7 +247,26 @@ test('text search decodes BOMs, escapes literals and skips oversized or out-of-r
     return [done.limitHit, hits];
   }, ['findTextInFiles']);
   h.command('test.run');
-  assert.deepEqual(await h.message(), [false, [['test.js', 3, '.+']]]);
+  assert.deepEqual(await h.message(), [false, [['broken.js', 5, '.+'], ['long.js', 0, '.+'], ['test.js', 3, '.+']]]);
+  await h.stop();
+});
+
+for (const leave of [undefined, 'huge.js']) test(`a search ${leave ? 'passes over programs' : 'says that it leaves out a text'} with too many bytes`, async t => {
+  const p = project(t);
+  writeFileSync(p.path, 'needle');
+  // A program or a film is no text, whatever its size.
+  for (const [name, start] of [['huge.js', 'text '], ['film.js', '\0film']]) {
+    if (name === leave) continue;
+    writeFileSync(join(p.root, name), start.repeat(2048));
+    truncateSync(join(p.root, name), 65 * 1024 * 1024);
+  }
+  const h = await fixture(t, p, async (v, w) => {
+    const hits = [];
+    const done = await w.findTextInFiles({ pattern: 'needle' }, {}, r => hits.push(w.asRelativePath(r.uri)));
+    return [done.limitHit, hits];
+  }, ['findTextInFiles']);
+  h.command('test.run');
+  assert.deepEqual(await h.message(), [!leave, ['test.js']]);
   await h.stop();
 });
 

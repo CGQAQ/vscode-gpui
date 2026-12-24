@@ -413,10 +413,15 @@ impl Workbench {
         if self.explorer.busy() {
             return self.message("warn", "Wait for the Explorer operation to finish.", cx);
         }
+        let all = hits.len() == self.search.matches.len();
+        let (fixed, hits): (Vec<_>, Vec<_>) = hits.into_iter().partition(Match::fixed);
+        let left_out = replacement::left_out(&fixed);
+        if hits.is_empty() {
+            return self.message("warn", left_out.unwrap_or_default(), cx);
+        }
         self.search.applying = true;
         cx.notify();
         let generation = self.search.generation;
-        let all = hits.len() == self.search.matches.len();
         let files = hits.chunk_by(|a, b| a.path == b.path).count();
         let text = self.search.replacement.read(cx).value();
         let summary = replacement::summary(hits.len(), files, &text);
@@ -455,8 +460,8 @@ impl Workbench {
                 }
                 // Files changed, or more matches may follow now that some are gone.
                 let again = error.is_some() || this.search.truncated;
-                if let Some(error) = error {
-                    this.message("warn", error, cx);
+                if let Some(text) = error.or(left_out) {
+                    this.message("warn", text, cx);
                 }
                 cx.notify();
                 if std::mem::take(&mut this.found.postponed) || again {

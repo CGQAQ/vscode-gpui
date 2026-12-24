@@ -130,6 +130,17 @@ impl TextEncoding {
 }
 
 impl Encoding {
+    /// Reads a text of any length. Letters that it can't read get a sign.
+    pub(crate) fn codec(self) -> &'static encoding_rs::Encoding {
+        match self {
+            Self::Utf16Le => encoding_rs::UTF_16LE,
+            Self::Utf16Be => encoding_rs::UTF_16BE,
+            // They only differ in letters that nobody can see.
+            Self::Iso88591 => encoding_rs::WINDOWS_1252,
+            _ => self.legacy().unwrap_or(encoding_rs::UTF_8),
+        }
+    }
+
     pub fn unicode(self) -> bool {
         matches!(self, Self::Utf8 | Self::Utf16Le | Self::Utf16Be)
     }
