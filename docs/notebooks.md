@@ -203,7 +203,8 @@ The app finds the indentation of a cell in its text, as it does for files. The s
 A comparison of two versions of a notebook shows their cells side by side, for example when you click a changed notebook in Source Control. New cells are only at the right, removed cells only at the left. A cell that changed shows both texts with the changes marked.
 
 - Each cell has the sections **Input**, **Metadata** and **Outputs**. The sections that changed are open. Click a heading to open or close one.
-- Cells that did not change are hidden behind a line such as "3 hidden cells". Click its arrow or double-click the line to show them.
+- Cells that did not change are hidden behind a line such as "3 hidden cells". Click its arrow or double-click the line to show them. **Show Unchanged Cells** and **Hide Unchanged Cells** in the toolbar do that for all.
+- **Go To Cell** at the heading of a cell opens the notebook with this cell selected.
 - The button at the heading of a changed section brings back that part from the left side. The notebook is not saved by it. **Undo** in the notebook takes that back, but not for the metadata of the whole notebook.
 - **Alt+F3** and **Shift+Alt+F3** go to the next and the previous change. The arrows in the toolbar do the same.
 - **More Actions…** in the toolbar hides changes of metadata or outputs. **Open Text Diff Editor** compares the text of the files, and **Show Cells** goes back.
@@ -253,6 +254,8 @@ A heading starts a section, which goes on to the next heading of the same or a h
 | `notebook.formatOnSave.enabled` | `false` | Format the cells before a notebook is saved |
 | `notebook.formatOnCellExecution` | `false` | Format a cell before it runs |
 | `notebook.codeActionsOnSave` | `{}` | Code actions to run before a notebook is saved. `never` leaves out an action that others would include. |
+| `notebook.diff.enablePreview` | `true` | Compare notebooks cell by cell. Otherwise, and with a screen reader, their text is compared. |
+| `notebook.diff.overviewRuler` | `false` | Show a ruler beside the compared cells. It has a color for each change, and scrolls when you click or drag it. |
 | `notebook.diff.ignoreMetadata` | `false` | Leave out changes of metadata when notebooks are compared |
 | `notebook.diff.ignoreOutputs` | `false` | Leave out changes of outputs there |
 | `notebook.diff.experimental.toggleInline` | `false` | Offer **Toggle Inline View**, which shows both versions of a cell in one column |

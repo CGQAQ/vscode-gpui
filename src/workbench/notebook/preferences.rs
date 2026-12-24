@@ -123,6 +123,18 @@ fn rows() -> Vec<Row> {
             vec![json!("default"), json!("verbose")],
         ),
         (
+            "notebook.diff.enablePreview",
+            "Notebook · Diff: Enable Preview",
+            "Compare two versions of a notebook cell by cell instead of as text. With a screen reader they are always compared as text.",
+            on(),
+        ),
+        (
+            "notebook.diff.overviewRuler",
+            "Notebook · Diff: Overview Ruler",
+            "Show a ruler with all changes beside the cells when two versions of a notebook are compared.",
+            off(),
+        ),
+        (
             "notebook.diff.ignoreMetadata",
             "Notebook · Diff: Ignore Metadata",
             "Leave out the metadata of the notebook and of its cells when two versions are compared.",

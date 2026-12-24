@@ -61,6 +61,8 @@ export const nativeCommands = new Set([
   'notebook.diff.cell.toggleCollapseUnchangedRegions', 'notebook.toggle.diff.cell.ignoreTrimWhitespace',
   'notebook.diff.cell.switchOutputRenderingStyleToText', 'notebook.diff.cell.revertInput',
   'notebook.diff.cell.revertOutputs', 'notebook.diff.cell.revertMetadata', 'notebook.diff.revertMetadata',
+  'notebook.diffEditor.showUnchangedCells', 'notebook.diffEditor.hideUnchangedCells', 'notebook.diffEditor.2.goToCell',
+  'notebook.diffEditor.2.cell.revertInput', 'notebook.diffEditor.2.cell.revertOutputs', 'notebook.diffEditor.2.cell.revertMetadata',
   'interactive.execute', 'interactive.input.clear', 'interactive.input.focus', 'interactive.history.previous',
   'interactive.history.next', 'interactive.history.focus', 'interactive.scrollToTop', 'interactive.scrollToBottom',
   'repl.execute', 'repl.focusLastItemExecuted', 'repl.input.focus', 'list.find.replInputFocus',

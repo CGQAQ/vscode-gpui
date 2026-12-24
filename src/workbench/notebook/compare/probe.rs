@@ -33,6 +33,12 @@ impl Workbench {
         MARKS.with_borrow(|marks| marks.get(name).copied())
     }
 
+    /// The first row on the screen.
+    pub(in crate::workbench) fn compared_top(&self) -> usize {
+        let cells = self.active_comparison().unwrap().cells.as_ref().unwrap();
+        cells.list.state.logical_scroll_top().item_ix
+    }
+
     /// The colored parts of a line in the metadata of the new notebook.
     pub(in crate::workbench) fn compared_colors(&self, line: usize, cx: &App) -> Vec<gpui::Hsla> {
         let diff = self.active_comparison().unwrap();

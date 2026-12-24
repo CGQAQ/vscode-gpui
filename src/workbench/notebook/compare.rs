@@ -10,14 +10,21 @@ use gpui::{ListAlignment, ListOffset, ListState, px};
 use gpui_kit::component::input::Rope;
 use preview::{Budget, Drawing, Part};
 use rows::Row;
-use std::cell::RefCell;
+use std::{
+    cell::{Cell as Flag, RefCell},
+    ops::Range,
+};
 
 mod commands;
+mod overview;
 #[cfg(feature = "smoke")]
 mod probe;
 mod rows;
 mod view;
 pub(in crate::workbench) use commands::handles;
+
+/// Without it, only the text of notebooks is compared.
+const ENABLED: &str = "notebook.diff.enablePreview";
 
 /// What the host keeps for a comparison as long as someone sees it.
 struct Asked {
@@ -101,6 +108,8 @@ pub(in crate::workbench) struct Cells {
 struct List {
     state: ListState,
     rows: RefCell<Vec<Row>>,
+    /// Whether the height of every row is known, not only of those on the screen.
+    whole: Flag<bool>,
 }
 
 impl Default for List {
@@ -108,6 +117,7 @@ impl Default for List {
         Self {
             state: ListState::new(0, ListAlignment::Top, px(300.)),
             rows: RefCell::default(),
+            whole: Flag::default(),
         }
     }
 }
@@ -315,19 +325,41 @@ impl Cells {
         }
     }
 
-    /// Bring the rows in line with the cells and the settings.
-    fn sync_rows(&self, metadata: bool) {
+    /// Bring the rows in line with the cells and the settings. A ruler needs
+    /// the height of all.
+    fn sync_rows(&self, metadata: bool, ruler: bool) {
         let Some(shown) = &self.shown else { return };
         let next = rows::rows(&shown.kinds(), metadata, &self.opened);
         let mut rows = self.list.rows.borrow_mut();
         let (range, count) = rows::difference(&rows, &next);
         if !range.is_empty() || count > 0 {
             self.list.state.splice(range, count);
+            self.list.whole.set(false);
             *rows = next;
+        }
+        if ruler && !self.list.whole.replace(true) {
+            let _ = self.list.state.clone().measure_all();
+        }
+    }
+
+    /// Whether there are cells that did not change, and whether some are hidden.
+    fn unchanged(&self) -> (bool, bool) {
+        let runs = (self.shown.as_ref()).map_or(vec![], |shown| rows::runs(&shown.kinds()));
+        let is_hidden = |run: &Range<usize>| !self.opened.contains(&run.start);
+        (!runs.is_empty(), runs.iter().any(is_hidden))
+    }
+
+    /// Show or hide all cells that did not change.
+    fn show_unchanged(&mut self, show: bool) {
+        self.opened.clear();
+        if let Some(shown) = self.shown.as_ref().filter(|_| show) {
+            let runs = rows::runs(&shown.kinds()).into_iter();
+            self.opened.extend(runs.map(|run| run.start));
         }
     }
 
     fn take(&mut self, mut next: Shown) {
+        let shows_all = self.unchanged() == (true, false);
         let first = match self.shown.take() {
             Some(old) => {
                 next.follow(&old);
@@ -346,9 +378,12 @@ impl Cells {
             self.current = None;
         }
         self.shown = Some(next);
+        if shows_all {
+            self.show_unchanged(true);
+        }
         self.list.state.remeasure();
         if first {
-            self.sync_rows(true);
+            self.sync_rows(true, false);
             self.go(true);
         }
     }
@@ -395,8 +430,7 @@ impl Workbench {
         media::associated(&self.notebook_files, path)
     }
 
-    /// The type of the notebooks if a comparison shows cells, unless the user
-    /// wants the text.
+    /// The type of the notebooks if a comparison can show cells.
     fn compared_type(&self, diff: &DiffEditor) -> Option<String> {
         let reads = self.trust.trusted
             && !self.disable_extensions
@@ -404,7 +438,15 @@ impl Workbench {
             && diff.conflict.is_none();
         let path = path_of(&diff.modified).filter(|_| reads)?;
         self.notebook_type(&path)
-            .filter(|_| !self.compares_as_text(&path))
+    }
+
+    /// Whether comparisons of notebooks open with cells. A screen reader reads
+    /// the text better.
+    fn prefers_cells(&self, diff: &DiffEditor) -> bool {
+        let path = path_of(&diff.modified);
+        self.settings.at(path.as_deref(), ENABLED, "") != false
+            && !self.reader_optimized()
+            && !path.is_some_and(|path| self.compares_as_text(&path))
     }
 
     fn cells_mut(&mut self, version: u64) -> Option<&mut Cells> {
@@ -427,7 +469,7 @@ impl Workbench {
         let Some(Tab::Diff(diff, _)) = self.tabs.get(ix) else {
             return;
         };
-        let view_type = self.compared_type(diff);
+        let view_type = (self.compared_type(diff)).filter(|_| self.prefers_cells(diff));
         let version = diff.version;
         let Some(Tab::Diff(diff, _)) = self.tabs.get_mut(ix) else {
             return;

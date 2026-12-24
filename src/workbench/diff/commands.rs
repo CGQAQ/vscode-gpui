@@ -243,6 +243,7 @@ impl Workbench {
             ),
         ]
         .into_iter()
+        .chain(self.cells_context())
     }
 
     /// The layouts and options of the comparison in front, for a menu.

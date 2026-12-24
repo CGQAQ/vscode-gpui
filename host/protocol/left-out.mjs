@@ -4,7 +4,8 @@
 export const leftOut = [
   ['Names of parts', 'They name an editor, a view, a log, a stored value or a line of a menu that only tells a state, or nothing in VS Code uses them, or their key does nothing. The command that shows a view is its name with `.focus`, and the tables count that.', `
     debug.hoverWidget debug.replAccessibilityAnnouncer editor.action.goToLocation externalCommand notebook.cell.nullAction
-    notebook.contrib.editorStatus notebook.editor.contrib.emptyCellEditorHint notebook.rendering scm.input.lastActionId
+    notebook.contrib.editorStatus notebook.diff.cell.switchOutputRenderingStyle notebook.editor.contrib.emptyCellEditorHint
+    notebook.rendering scm.input.lastActionId
     update.cancelling update.checking update.downloading update.updating
     workbench.debug.disassemblyView workbench.panel.testResults.view workbench.view.remote workbench.view.testCoverage`],
   ['Developer tools of Electron', 'They look into the web page that a window of VS Code is. A window of this app is no web page.', `

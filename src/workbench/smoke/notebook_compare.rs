@@ -190,6 +190,49 @@ pub(super) async fn exercise(
     press(cx, "hide-cells 0");
     assert_eq!(sketch(cx)[1..], closed[1..]);
 
+    // Or all of them at once.
+    let hidden = "notebook.diffEditor.unchangedCellsAreHidden";
+    let state = |cx: &mut AsyncApp| view.read_with(cx, |app, _| app.cells_context());
+    assert_eq!(state(cx)[1], (hidden, true));
+    press(cx, "notebook.diffEditor.showUnchangedCells bar");
+    let all = sketch(cx);
+    assert_eq!(
+        all,
+        [
+            "notebook true",
+            "> Unchanged im # Report",
+            "Unchanged Imo load the data",
+            "Unchanged imo clean the data",
+            "Modified I!M!O! plot width=200",
+            "Delete I!mo this step is not needed any more",
+            "Unchanged imo save the result",
+            "Insert I!m A summary for the people who read the report",
+            "Modified I!mo line 1",
+        ]
+    );
+    assert_eq!(state(cx).map(|(_, on)| on), [true, false]);
+    press(cx, "notebook.diffEditor.hideUnchangedCells bar");
+    assert_eq!(sketch(cx)[1..], closed[1..]);
+
+    // The ruler has a color for each change, and scrolls.
+    let ruler = "notebook.diff.overviewRuler";
+    set(cx, ruler, json!(true));
+    draw(cx, "notebook-compare-ruler");
+    let at = view.read_with(cx, |app, _| {
+        assert_eq!(app.compared_top(), 0);
+        app.compared_mark("overview bar").unwrap()
+    });
+    assert_eq!(f32::from(at.size.width), 30.);
+    let end = f32::from(at.bottom()) - 4.;
+    click(cx, at.center().x.into(), end);
+    draw(cx, "");
+    assert!(view.read_with(cx, |app, _| app.compared_top()) > 1);
+    draw(cx, "notebook-compare-ruler-end");
+    click(cx, at.center().x.into(), f32::from(at.top()) + 4.);
+    draw(cx, "");
+    assert_eq!(view.read_with(cx, |app, _| app.compared_top()), 0);
+    set(cx, ruler, json!(false));
+
     // The keys go from change to change and around.
     let current = |cx: &mut AsyncApp| {
         let rows = sketch(cx);
@@ -289,6 +332,28 @@ pub(super) async fn exercise(
         .iter()
         .any(|row| row.ends_with("Modified iM!o plot width=100")));
 
+    // A cell in the notebook itself.
+    run(cx, "notebook.diffEditor.showUnchangedCells");
+    let on_plot = |cx: &mut AsyncApp| {
+        let rows = sketch(cx);
+        { rows.iter() }.any(|row| row.starts_with("> ") && row.contains(" plot "))
+    };
+    for _ in 0..8 {
+        if on_plot(cx) {
+            break;
+        }
+        run(cx, "notebook.diff.action.next");
+    }
+    press(cx, "notebook.diffEditor.2.goToCell 3");
+    wait_for!(|app: &Workbench, _: &App| {
+        let Tab::Notebook(page) = &app.tabs[book] else {
+            return false;
+        };
+        app.active == book && page.selection.focus == 3
+    });
+    activate(cx, comparison);
+    run(cx, "notebook.diffEditor.hideUnchangedCells");
+
     // The text of the files, and back.
     run(cx, "notebook.diff.switchToText");
     view.read_with(cx, |app, _| {
@@ -298,6 +363,23 @@ pub(super) async fn exercise(
     draw(cx, "notebook-compare-as-text");
     run(cx, "workbench.action.toggleEditorType");
     wait_for!(|app: &Workbench, _: &App| !app.compared_sketch().is_empty());
+
+    // Only text, if the user prefers that.
+    let cells = "notebook.diff.enablePreview";
+    set(cx, cells, json!(false));
+    compare(cx, "old.ipynb", "new.ipynb");
+    wait_for!(|app: &Workbench, _: &App| {
+        let path = app
+            .active_comparison()
+            .and_then(|diff| diff.modified_path());
+        path.is_some_and(|path| path.ends_with("new.ipynb"))
+    });
+    draw(cx, "");
+    view.read_with(cx, |app, _| {
+        assert_eq!(app.tabs[app.active].tab_snapshot()["kind"], "diff");
+    });
+    run(cx, "close");
+    set(cx, cells, json!(true));
 
     // Jupyter notebooks need nothing installed.
     compare(cx, "old.ipynb", "new.ipynb");

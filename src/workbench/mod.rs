@@ -5638,6 +5638,28 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Switch Output Rendering",
         "",
     ),
+    (
+        "notebook.diffEditor.showUnchangedCells",
+        "Show Unchanged Cells",
+        "",
+    ),
+    (
+        "notebook.diffEditor.hideUnchangedCells",
+        "Hide Unchanged Cells",
+        "",
+    ),
+    ("notebook.diffEditor.2.goToCell", "Go To Cell", ""),
+    ("notebook.diffEditor.2.cell.revertInput", "Revert Input", ""),
+    (
+        "notebook.diffEditor.2.cell.revertOutputs",
+        "Revert Outputs",
+        "",
+    ),
+    (
+        "notebook.diffEditor.2.cell.revertMetadata",
+        "Revert Metadata",
+        "",
+    ),
     ("notebook.diff.cell.revertInput", "Revert Input", ""),
     ("notebook.diff.cell.revertOutputs", "Revert Outputs", ""),
     ("notebook.diff.cell.revertMetadata", "Revert Metadata", ""),

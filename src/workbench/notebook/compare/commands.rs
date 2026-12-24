@@ -18,21 +18,32 @@ pub(super) const REVERT_INPUT: &str = "notebook.diff.cell.revertInput";
 pub(super) const REVERT_METADATA: &str = "notebook.diff.cell.revertMetadata";
 pub(super) const REVERT_OUTPUTS: &str = "notebook.diff.cell.revertOutputs";
 
+pub(super) const SHOW_UNCHANGED: &str = "notebook.diffEditor.showUnchangedCells";
+pub(super) const HIDE_UNCHANGED: &str = "notebook.diffEditor.hideUnchangedCells";
+pub(super) const GO_TO_CELL: &str = "notebook.diffEditor.2.goToCell";
+// VS Code has a second editor for the same, whose commands have other names.
+const REVERT_INPUT_2: &str = "notebook.diffEditor.2.cell.revertInput";
+const REVERT_METADATA_2: &str = "notebook.diffEditor.2.cell.revertMetadata";
+const REVERT_OUTPUTS_2: &str = "notebook.diffEditor.2.cell.revertOutputs";
+
 pub(super) const HIDE_OUTPUTS: &str = "notebook.diff.ignoreOutputs";
 pub(super) const HIDE_METADATA: &str = "notebook.diff.ignoreMetadata";
 /// The setting that offers the inline view.
 pub(super) const OFFERS_INLINE: &str = "notebook.diff.experimental.toggleInline";
 
 pub(in crate::workbench) fn handles(id: &str) -> bool {
-    id.starts_with("notebook.diff.") || id == WHITESPACE
+    ["notebook.diff.", "notebook.diffEditor."]
+        .iter()
+        .any(|start| id.starts_with(start))
+        || id == WHITESPACE
 }
 
 /// The part of a cell that a command brings back.
 fn reverts(id: &str) -> Option<&'static str> {
     Some(match id {
-        REVERT_INPUT => "input",
-        REVERT_METADATA => "metadata",
-        REVERT_OUTPUTS => "outputs",
+        REVERT_INPUT | REVERT_INPUT_2 => "input",
+        REVERT_METADATA | REVERT_METADATA_2 => "metadata",
+        REVERT_OUTPUTS | REVERT_OUTPUTS_2 => "outputs",
         REVERT_ALL => "notebook",
         _ => return None,
     })
@@ -69,6 +80,16 @@ impl Workbench {
     pub(super) fn hides_compared(&self, diff: &DiffEditor, key: &str) -> bool {
         let path = path_of(&diff.modified);
         self.settings.at(path.as_deref(), key, "") == true
+    }
+
+    /// The `when` names that tell about comparisons of notebooks.
+    pub(in crate::workbench) fn cells_context(&self) -> [(&'static str, bool); 2] {
+        let cells = (self.active_comparison()).and_then(|diff| diff.cells.as_ref());
+        let (has, hidden) = cells.map_or((false, false), |cells| cells.unchanged());
+        [
+            ("notebook.diffEditor.hasUnchangedCells", has),
+            ("notebook.diffEditor.unchangedCellsAreHidden", hidden),
+        ]
     }
 
     /// Run a command for a comparison of notebooks. Returns false for commands
@@ -137,6 +158,22 @@ impl Workbench {
                         cells.list.state.remeasure();
                     }
                 }
+                SHOW_UNCHANGED | HIDE_UNCHANGED => {
+                    if let Some(cells) = self.cells_mut(version) {
+                        cells.show_unchanged(id == SHOW_UNCHANGED);
+                    }
+                }
+                GO_TO_CELL => {
+                    let place = match (&cells.current, &cells.shown) {
+                        (Some(Row::Cell(index)), Some(shown)) => shown.pairs[*index].place.0,
+                        _ => None,
+                    };
+                    if let (Some(cell), Some(path)) = (place, diff.modified_path()) {
+                        self.send(
+                            json!({"type":"notebook", "op":"open", "path":path, "cell":cell}),
+                        );
+                    }
+                }
                 RENDERING => {
                     let cells = self.cells_mut(version);
                     if let Some(cells) = cells
@@ -203,6 +240,12 @@ mod tests {
             REVERT_INPUT,
             REVERT_METADATA,
             REVERT_OUTPUTS,
+            SHOW_UNCHANGED,
+            HIDE_UNCHANGED,
+            GO_TO_CELL,
+            REVERT_INPUT_2,
+            REVERT_METADATA_2,
+            REVERT_OUTPUTS_2,
         ];
         for id in ids {
             let mut rows = COMMANDS.iter().filter(|row| row.0 == id);

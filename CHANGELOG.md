@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.540.0
+
+**Show Unchanged Cells** and **Hide Unchanged Cells** in the toolbar of a comparison of notebooks open and close all hidden cells at once.
+
+**Go To Cell** at the heading of a compared cell opens the notebook with this cell selected.
+
+`notebook.diff.overviewRuler` shows a ruler beside the compared cells. It has a color for each change at the left and at the right, and scrolls when you click or drag it.
+
+`notebook.diff.enablePreview` turns the comparison by cells off, so that the text of notebooks is compared. With a screen reader, the text is always compared.
+
 ## 0.539.0
 
 Fixed: shortcuts and extensions could not use the commands that select a single repository or several, and those that collapse or expand all repositories. They worked only from the menu of the view.

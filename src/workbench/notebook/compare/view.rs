@@ -112,7 +112,9 @@ impl Workbench {
     ) -> Div {
         let colors = theme::palette(cx);
         self.follow_rules(diff, cells, cx);
-        cells.sync_rows(!self.hides_compared(diff, ids::HIDE_METADATA));
+        let ruler = self.hides_compared(diff, overview::SETTING);
+        let width = width - if ruler { overview::WIDTH } else { 0. };
+        cells.sync_rows(!self.hides_compared(diff, ids::HIDE_METADATA), ruler);
         let area = div()
             .flex()
             .flex_col()
@@ -133,24 +135,28 @@ impl Workbench {
             );
         }
         let version = diff.version;
+        let state = &cells.list.state;
+        let overview = ruler.then(|| cells.ruler(cx));
         let list = gpui::list(
-            cells.list.state.clone(),
+            state.clone(),
             cx.processor(move |app, index: usize, _, cx| {
                 app.compared_row(version, index, width, cx)
                     .unwrap_or_else(|| div().into_any_element())
             }),
         )
         .size_full();
-        area.child(
-            div()
-                .id(("compared-cells", version))
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .child(list)
-                .vertical_scrollbar(&cells.list.state),
-        )
+        let list = div()
+            .id(("compared-cells", version))
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(list);
+        let body = div().flex().flex_1().min_h_0().w_full();
+        area.child(match overview {
+            Some(ruler) => body.child(list).child(ruler),
+            None => body.child(list.vertical_scrollbar(state)),
+        })
     }
 
     fn compared_bar(
@@ -172,13 +178,22 @@ impl Workbench {
         };
         let hides = self.diff_options(&diff.modified).collapses();
         let tool = |id, code, on, cx: &mut Context<Self>| button(id, code, (version, None), on, cx);
+        let unchanged = match cells.unchanged() {
+            (false, _) => None,
+            (true, true) => Some((ids::SHOW_UNCHANGED, UNFOLD)),
+            (true, false) => Some((ids::HIDE_UNCHANGED, FOLD)),
+        };
+        let unchanged = unchanged.map(|(id, code)| tool(id, code, false, cx));
         let tools = [
             tool(ids::PREVIOUS, UP, false, cx),
             tool(ids::NEXT, DOWN, false, cx),
             tool(ids::OPEN_FILE, FILE, false, cx),
             tool(ids::COLLAPSE, MAP, hides, cx),
-            tool(ids::AS_TEXT, TEXT, false, cx),
-        ];
+        ]
+        .into_iter()
+        .chain(unchanged)
+        .chain([tool(ids::AS_TEXT, TEXT, false, cx)])
+        .collect::<Vec<_>>();
         let more = tool_button("compared-more", "More Actions...", cx)
             .child(glyph(MORE, colors.text))
             .on_click(cx.listener(move |app, _, w, cx| {
@@ -384,6 +399,9 @@ impl Workbench {
 
         let mut tools = vec![];
         let input = head(Section::Input, ["Input", "Input changed"], None);
+        if pair.place.0.is_some() && diff.modified_path().is_some() {
+            tools.push(button(ids::GO_TO_CELL, FILE, place.clone(), false, cx));
+        }
         if input.changed && pair.kind == Kind::Modified {
             let path = path_of(&diff.modified);
             let rules = self.rules_of(path.as_deref(), &pair.language);
