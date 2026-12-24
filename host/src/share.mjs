@@ -19,7 +19,7 @@ export function createShare({ ext, menus, request, send, ui, docs, notebooks, di
     const editor = custom.focused();
     const comparison = diff.active();
     const doc = book || editor ? undefined : docs.activeDocument();
-    const resourceUri = book?.uri ?? (editor ? URI.file(editor.path) : undefined)
+    const resourceUri = book?.uri ?? editor?.uri
       ?? (comparison ? URI.parse(comparison.modified, true) : undefined)
       ?? doc?.uri ?? (doc?.path ? resourceOf(doc.path) : workspace.folders[0]?.uri);
     if (!resourceUri) return;

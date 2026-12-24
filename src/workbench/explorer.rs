@@ -1003,7 +1003,7 @@ impl Workbench {
                 .iter()
                 .enumerate()
                 .filter_map(|(ix, tab)| {
-                    let Some(Tab::Doc(doc)) = self.model_index(ix).map(|ix| &self.tabs[ix]) else {
+                    let Some(doc) = self.model_index(ix).and_then(|ix| self.tabs[ix].doc()) else {
                         // Images, custom editors and notebooks close as well.
                         let gone = entry_path(tab).is_some_and(|path| path.starts_with(old));
                         return (gone && !tab.dirty()).then(|| tab.tab_id());

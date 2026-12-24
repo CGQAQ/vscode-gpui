@@ -409,8 +409,8 @@ pub(super) async fn exercise(
     draw(cx, "markdown-preview-security");
     key(cx, "escape");
 
-    // An editor turns into its preview and back. A file in two groups can't,
-    // and says why.
+    // An editor turns into its preview and back. The file is in two groups,
+    // and the other one keeps its text.
     let source = |cx: &mut AsyncApp| {
         view.downgrade()
             .update_in(cx, |app, w, cx| {
@@ -422,14 +422,11 @@ pub(super) async fn exercise(
     };
     source(cx);
     wait_for!(|a: &Workbench, cx: &App| palette(a, cx, "markdown.reopenAsPreview"));
-    key(cx, "cmd-shift-v");
-    wait_for!(|a: &Workbench, _: &App| {
-        let text = a.toast.as_ref().map(|(_, text)| text.as_str());
-        text.is_some_and(|text| text.contains("more than one group"))
-    });
-    key(cx, "cmd-w");
-    source(cx);
-    wait_for!(|a: &Workbench, cx: &App| palette(a, cx, "markdown.reopenAsPreview"));
+    let editors = |a: &Workbench| {
+        let editors = a.tabs.iter().filter(|tab| tab.path() == Some(&path));
+        editors.count()
+    };
+    assert_eq!(view.read_with(cx, |app, _| editors(app)), 2);
     key(cx, "cmd-shift-v");
     wait_for!(|a: &Workbench, cx: &App| {
         matches!(&a.tabs[a.active], Tab::Custom(page) if page.path == path)
@@ -444,6 +441,7 @@ pub(super) async fn exercise(
         |a: &Workbench, _: &App| matches!(&a.tabs[a.active], Tab::Doc(doc)
         if doc.path.as_deref() == Some(path.as_path()) && doc.text.starts_with("# Guidex"))
     );
+    assert_eq!(view.read_with(cx, |app, _| editors(app)), 2);
     assert_eq!(fs::read_to_string(&path).unwrap(), guide());
     println!(
         "Verified Markdown previews with styles, scrolling both ways, clicks, find, links, locks and security."

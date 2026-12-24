@@ -1202,10 +1202,17 @@ pub struct Tree {
 pub struct Custom {
     #[serde(default)]
     pub restored: bool,
+    #[serde(default)]
+    pub dirty: bool,
     pub reopen: Option<crate::workbench::reopen::Slot>,
     pub path: PathBuf,
     pub binary: bool,
+    /// The extension can only have one page for the file.
+    #[serde(default)]
+    pub single: bool,
     pub auto: bool,
+    /// The tab that gives its place to the page.
+    pub replaces: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, serde::Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -2361,6 +2368,13 @@ pub enum Event {
     CloseCustom {
         id: String,
     },
+    /// Asks for a page in the group where another one would open.
+    CustomPlace {
+        request_id: u64,
+        ids: Vec<String>,
+        #[serde(flatten)]
+        placement: Placement,
+    },
     MissingCustomBackup {
         request_id: u64,
         draft: Box<CustomDraft>,
@@ -2386,8 +2400,10 @@ pub enum Event {
         view: Option<String>,
         #[serde(default)]
         text: bool,
-        /// Why a notebook could not be read.
+        /// Why a notebook or a second page could not open.
         error: Option<String>,
+        /// The tab that waits for the second page.
+        replaces: Option<String>,
     },
     /// The user chose the notebook or the text of a file.
     ReopenAs {
@@ -2519,6 +2535,9 @@ pub enum Event {
     Window(WindowRequest),
     Dispose {
         id: String,
+        /// Another editor comes in its place.
+        #[serde(default)]
+        replaced: bool,
     },
     Reveal {
         #[serde(flatten)]

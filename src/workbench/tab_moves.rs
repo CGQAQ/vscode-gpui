@@ -256,7 +256,7 @@ impl Workbench {
                 }
             }
             Action::Copy(to) => {
-                if matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_))
+                if self.can_duplicate(ix)
                     && let Some(target) = self.move_destination(to, value, w)
                 {
                     self.copy_editor_to(ix, target, None, w, cx);

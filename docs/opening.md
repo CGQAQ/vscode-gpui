@@ -55,6 +55,10 @@ Some extensions bring their own editors, for example for images or tables. **Reo
 
 **Toggle Editor Type** changes to the next one without the list. **Reopen Editor with Text Editor** always goes to the text. Both appear in the Command Palette while a file is open. They don't change notebooks into text.
 
+Editors of extensions can be split like texts. The page and the text of a file can also stand beside each other, for example with **Reopen Editor With…** after a split. Both show changes at once, and you save them only once. Some extensions allow just one page for each file. Splitting then moves the page to the other group.
+
+An extension can also open an empty document that has no file yet. **Save** asks for its place.
+
 ## Undo after closing
 
 A file that you close and open again keeps its undo steps, as long as it did not change on disk. So do the texts of the cells in a notebook, but not steps that add, move or delete cells. This works until you close the window. Set `files.restoreUndoStack` to `false` to forget them.

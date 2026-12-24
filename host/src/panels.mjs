@@ -155,13 +155,14 @@ export function createPanels({ ext, send, workspace, storage, log, files, provid
     }
   }
 
-  async function dispose(id, fromExtension) {
+  // An editor of another kind can take the place of this one.
+  async function dispose(id, fromExtension, replaced) {
     const panel = panels.get(id);
     if (!panel) return;
     panels.delete(id);
     panel.willDispose?.();
     restored(id, panel);
-    if (fromExtension) send({ type: 'dispose', id });
+    if (fromExtension) send({ type: 'dispose', id, replaced });
     if (panel.viewId) await ext.ExtHostWebviewViews.$disposeWebviewView(id);
     else await ext.ExtHostWebviewPanels.$onDidDisposeWebviewPanel(id);
     await panel.dispose?.();

@@ -176,9 +176,10 @@ impl Workbench {
     }
 
     pub(super) fn model_index(&self, ix: usize) -> Option<usize> {
-        match self.tabs.get(ix)? {
-            Tab::Linked(view) => self.editor_index(&view.owner),
-            tab => tab.doc().map(|_| ix),
+        let tab = self.tabs.get(ix)?;
+        match tab.followed() {
+            Some(owner) => self.editor_index(owner),
+            None => tab.doc().map(|_| ix),
         }
     }
 
@@ -190,7 +191,7 @@ impl Workbench {
         let owner = &self.tabs[model].doc()?.editor;
         self.tabs
             .iter()
-            .position(|tab| matches!(tab, Tab::Linked(view) if &view.owner == owner))
+            .position(|tab| tab.followed() == Some(owner))
     }
 
     pub(super) fn add_linked_view(
@@ -229,7 +230,8 @@ impl Workbench {
         let doc = self.tabs[owner_ix].doc().unwrap();
         // Duplicating a group can copy a background view. Use its own
         // cursor and scroll, even when the writable editor is elsewhere.
-        let position = Position::capture(self.tabs[source].editor().unwrap().read(cx));
+        let shown = self.tabs[source].editor().unwrap_or(&doc.editor);
+        let position = Position::capture(shown.read(cx));
         let path = doc.path.as_deref();
         let icons = self.settings.has_icon_column(path, doc.language());
         let points = self.debug.markers(path, icons, cx);
@@ -300,21 +302,25 @@ impl Workbench {
 
     pub(super) fn sync_linked(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         for ix in 0..self.tabs.len() {
-            if !matches!(self.tabs[ix], Tab::Linked(_)) {
+            if self.tabs[ix].followed().is_none() {
                 continue;
             }
             let owner = self
                 .model_index(ix)
                 .expect("linked editor lost its document");
-            let [Tab::Doc(doc), Tab::Linked(view)] =
-                self.tabs.get_disjoint_mut([owner, ix]).unwrap()
-            else {
-                unreachable!()
-            };
-            let changed = view.follow(doc, cx);
-            if view.dirty {
+            let [owner, tab] = self.tabs.get_disjoint_mut([owner, ix]).unwrap();
+            let doc = owner.doc().expect("linked editor lost its document");
+            if doc.dirty() {
                 self.groups.keep(ix);
             }
+            let changed = match tab {
+                Tab::Linked(view) => view.follow(doc, cx),
+                Tab::Custom(page) => {
+                    page.follow(doc);
+                    None
+                }
+                _ => None,
+            };
             if let Some((editor, edits, ranges)) = changed {
                 let (text, version) = (doc.text.clone(), doc.version);
                 self.edit_text(&editor, &edits, &text, ranges, tracked::Keep::Top, w, cx);
@@ -325,14 +331,14 @@ impl Workbench {
     }
 
     pub(super) fn promote_linked(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.tabs.get(ix), Some(Tab::Linked(_))) {
+        if self.tabs.get(ix).and_then(Tab::followed).is_none() {
             return;
         }
         self.sync_linked(w, cx);
         let owner = self.model_index(ix).unwrap();
         let [Tab::Doc(doc), Tab::Linked(view)] = self.tabs.get_disjoint_mut([owner, ix]).unwrap()
         else {
-            unreachable!()
+            return self.pass_text(owner, ix, w, cx);
         };
         let old = Position::capture(doc.editor.read(cx));
         let next = view.position(cx);
@@ -356,12 +362,13 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> usize {
-        if !self.tabs.iter().any(|tab| matches!(tab, Tab::Linked(_))) {
+        let shared = |tab: &Tab| matches!(tab, Tab::Linked(_) | Tab::Custom(_));
+        if !self.tabs.iter().any(shared) {
             return active;
         }
         let mut discard = Vec::new();
         for group in 0..self.groups.len() {
-            let mut kept = BTreeMap::new();
+            let mut kept: Vec<(usize, usize)> = Vec::new();
             let selected = self.groups.selected(group);
             for &ix in self.groups.indices(group) {
                 // A placeholder represents a view in another window. Keep its
@@ -370,13 +377,14 @@ impl Workbench {
                 if self.detaching_tab(ix) {
                     continue;
                 }
-                let Some(model) = self.model_index(ix) else {
+                let Some(model) = self.own_index(ix) else {
                     continue;
                 };
-                let prev = kept.entry(model).or_insert(ix);
-                if *prev == ix {
+                let same = |(_, other): &&mut (usize, usize)| self.looks_same(ix, *other);
+                let Some((_, prev)) = kept.iter_mut().find(same) else {
+                    kept.push((model, ix));
                     continue;
-                }
+                };
                 let prefer = |slot| (slot == active, Some(slot) == selected, slot == model);
                 let dropped = if prefer(ix) > prefer(*prev) {
                     std::mem::replace(prev, ix)
@@ -385,11 +393,12 @@ impl Workbench {
                 };
                 discard.push(dropped);
             }
-            for (&model, &keep) in &kept {
+            for (model, keep) in kept {
                 if keep != model
                     && !self.detaching_tab(model)
                     && !self.groups.is_inner(model)
                     && self.groups.group_of(model) == Some(group)
+                    && self.looks_same(model, keep)
                 {
                     self.promote_linked(keep, w, cx);
                 }
@@ -397,8 +406,11 @@ impl Workbench {
         }
         discard.sort_unstable();
         for ix in discard.into_iter().rev() {
-            debug_assert!(matches!(self.tabs[ix], Tab::Linked(_)));
-            self.tabs.remove(ix);
+            let tab = self.tabs.remove(ix);
+            debug_assert!(tab.doc().is_none());
+            if let Some(pane) = tab.pane() {
+                self.send(json!({"type":"dispose","id":pane.id}));
+            }
             self.groups.removed(ix);
             if active != NO_EDITOR && active > ix {
                 active -= 1;

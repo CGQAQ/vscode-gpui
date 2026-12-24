@@ -129,7 +129,7 @@ impl Tab {
         match self {
             Self::Doc(doc) => doc.path.as_deref(),
             Self::Linked(view) => view.path.as_deref(),
-            Self::Custom(editor) => Some(&editor.path),
+            Self::Custom(editor) => editor.file(),
             Self::Notebook(book) => book.path.as_deref(),
             Self::Search(page) => page.path(),
             Self::Unopened(page) => Some(&page.path),

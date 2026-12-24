@@ -6787,7 +6787,7 @@ impl Tab {
             || matches!(self, Self::Linked(view) if view.dirty)
             || matches!(self, Self::Search(page) if page.dirty)
             || self.doc().is_some_and(Document::dirty)
-            || self.binary().is_some_and(|editor| editor.dirty)
+            || matches!(self, Self::Custom(page) if page.document.is_none() && page.dirty)
             || matches!(self, Self::Notebook(book) if book.dirty)
     }
 }

@@ -755,7 +755,7 @@ impl Workbench {
                 return false;
             }
             if self.has_changes(ix) {
-                let Some(model) = self.model_index(self.groups.text_tab(ix)) else {
+                let Some(model) = self.own_index(self.groups.text_tab(ix)) else {
                     return false;
                 };
                 dirty.insert(model);
@@ -770,7 +770,7 @@ impl Workbench {
         if !dirty.is_empty() {
             for ix in 0..self.tabs.len() {
                 if indices.binary_search(&self.groups.outer(ix)).is_err()
-                    && let Some(model) = self.model_index(ix)
+                    && let Some(model) = self.own_index(ix)
                 {
                     dirty.remove(&model);
                 }

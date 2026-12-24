@@ -9,7 +9,7 @@ import { cellArguments, cellDependencies, cellTables, interactiveMenus, notebook
 import { resetsContainer } from './view-commands.mjs';
 import { reviewActions, reviewProposals, reviewScope } from './review-menus.mjs';
 import { extensionShortcuts } from './extension-shortcuts.mjs';
-import { isUntitled } from './texts.mjs';
+import { isUntitled, resourceOf } from './texts.mjs';
 import { openBits } from './open-conditions.mjs';
 
 const many = value => Array.isArray(value) ? value : value ? [value] : [];
@@ -159,8 +159,9 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
     const diff = diffUri ? URI.parse(diffUri, true) : undefined;
     const provider = book?.uri ?? diff ?? (virtualUri ? URI.parse(virtualUri, true) : undefined);
     const editorPath = book?.uri.fsPath ?? provider?.path ?? file;
-    const activePath = explorer?.path ?? editorPath ?? state.custom;
-    const resource = scope?.resource ?? (tab ? tabResource(tab) : !explorer && provider ? provider : activePath && URI.file(activePath));
+    const page = !explorer && !editorPath && state.custom ? resourceOf(state.custom) : undefined;
+    const activePath = explorer?.path ?? editorPath ?? page?.fsPath;
+    const resource = scope?.resource ?? (tab ? tabResource(tab) : !explorer && (provider ?? page) || activePath && URI.file(activePath));
     const path = tab || scope?.resource ? resource?.fsPath : activePath;
     const language = tab ? tab.languageId : explorer ? explorer.languageId : editorLanguage ?? state.customLanguage;
     const folder = resource?.scheme === 'file' && configuration.folders.length
@@ -427,7 +428,7 @@ export function createMenus({ contributedCommands, init, mode = { trusted: true 
       if (changed(state) || state.panel !== (panel ?? undefined)) return;
       if (state.panel) {
         if (resource || resourceUri || !enabledCommand([...currentTitle, ...currentModal], command, mask)) return;
-        return [state.custom && URI.file(state.custom), { groupId }];
+        return [state.custom && resourceOf(state.custom), { groupId }];
       }
       const { file, diffUri, virtualUri } = state;
       const uri = diffUri ?? virtualUri;

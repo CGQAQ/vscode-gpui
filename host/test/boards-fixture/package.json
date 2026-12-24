@@ -1,0 +1,21 @@
+{
+  "name": "boards",
+  "displayName": "Boards",
+  "publisher": "test",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.100.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onFileSystem:memo"],
+  "contributes": {
+    "customEditors": [
+      { "viewType": "boards.list", "displayName": "Board", "selector": [{ "filenamePattern": "*.board" }] },
+      { "viewType": "boards.paint", "displayName": "Paint", "selector": [{ "filenamePattern": "*.paint" }] },
+      { "viewType": "boards.single", "displayName": "Single", "selector": [{ "filenamePattern": "*.single" }] }
+    ],
+    "commands": [
+      { "command": "boards.new", "title": "Boards: New Picture" },
+      { "command": "boards.far", "title": "Boards: Open Picture of the Memo" },
+      { "command": "boards.add", "title": "Boards: Add a Square" }
+    ]
+  }
+}

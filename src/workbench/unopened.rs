@@ -31,6 +31,8 @@ pub(super) enum Why {
     /// An extension reads the notebook, or could not read it.
     Notebook(Option<String>),
     Failed(String),
+    /// An extension makes a second page for it.
+    Opening,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +148,7 @@ impl Why {
                 "The file is not displayed in the text editor because it is either binary or uses an unsupported text encoding.".into()
             }
             Self::Notebook(None) => "Opening the notebook…".into(),
+            Self::Opening => "Opening…".into(),
             Self::Failed(error) | Self::Notebook(Some(error)) => {
                 format!("The editor could not be opened due to an unexpected error: {error}")
             }
@@ -167,7 +170,7 @@ impl Why {
                 ("Open Anyway", Step::Anyway),
                 ("Configure Limit", Step::Limit),
             ],
-            Self::Large { .. } => vec![],
+            Self::Large { .. } | Self::Opening => vec![],
             Self::Binary => vec![("Open Anyway", Step::Anyway)],
             Self::Encoding => vec![
                 ("Open Anyway", Step::Anyway),
@@ -335,6 +338,14 @@ impl Workbench {
                 _watch: watch,
             })));
             self.tabs.len() - 1
+        }
+    }
+
+    /// The extension could not make the second page.
+    pub(super) fn copy_failed(&mut self, id: &str, error: String, cx: &mut Context<Self>) {
+        if let Some(Tab::Unopened(page)) = self.tabs.iter_mut().find(|tab| tab.tab_id() == id) {
+            page.why = Why::Failed(error);
+            cx.notify();
         }
     }
 

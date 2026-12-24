@@ -159,7 +159,7 @@ impl Workbench {
     pub(super) fn unsaved_editors(&self) -> usize {
         (0..self.tabs.len())
             .filter(|ix| self.tabs[*ix].dirty() && !self.saves_soon(*ix))
-            .map(|ix| self.model_index(ix).unwrap_or(ix))
+            .map(|ix| self.own_index(ix).unwrap_or(ix))
             .collect::<BTreeSet<_>>()
             .len()
     }

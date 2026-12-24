@@ -14,10 +14,15 @@ impl Workbench {
         self.tabs.get(self.active)?.doc()?.path.as_deref()
     }
     pub(super) fn index(&self, path: &Path) -> Option<usize> {
-        self.tabs.iter().position(|tab| {
-            !matches!(tab, Tab::Linked(_) | Tab::Unopened(_) | Tab::Image(_))
+        let shows = |tab: &Tab| {
+            !matches!(tab, Tab::Unopened(_) | Tab::Image(_))
+                && tab.followed().is_none()
                 && tab.path() == Some(path)
-        })
+        };
+        // An extension can show the same file as something else than text.
+        let text = |tab: &Tab| shows(tab) && tab.binary().is_none();
+        let text = self.tabs.iter().position(text);
+        text.or_else(|| self.tabs.iter().position(shows))
     }
     // A late reply for a closed view must never target a different editor
     // that happens to have the same file open.
@@ -219,13 +224,28 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
-        if let Some(ix) = self.index(path) {
+        // The text takes the place of an extension's page in the same group.
+        let pages: Vec<_> = (0..self.tabs.len())
+            .filter(|&ix| matches!(&self.tabs[ix], Tab::Custom(page) if page.path == path))
+            .collect();
+        let group = (!pages.is_empty()).then(|| self.group_for(&placement));
+        let there = pages.iter().copied().find(|&ix| {
+            self.groups.group_of(ix) == group.flatten() && self.groups.group_of(ix).is_some()
+        });
+        if let Some(ix) = there {
             if self.tabs[ix].binary().is_some()
                 && (self.tabs[ix].dirty() || document::read(path).is_err())
             {
                 return None;
             }
             self.detach_custom(ix, window, cx);
+        } else if self
+            .index(path)
+            .is_some_and(|ix| self.tabs[ix].binary().is_some())
+        {
+            let contents = self.read_file(path).ok()?;
+            let ix = self.add_doc(Some(path.to_owned()), contents, window, cx);
+            return Some(self.place_tab(ix, placement, window, cx));
         }
         self.open_file_as(path, None, false, placement, window, cx)
     }
@@ -380,7 +400,8 @@ impl Workbench {
         let new = matches!(&self.tabs[ix], Tab::Doc(doc) if existing.is_none() || doc.preloaded);
         if existing.is_some()
             && (!placement.background || self.groups.is_inner(ix))
-            && matches!(&self.tabs[ix], Tab::Doc(doc) if !doc.preloaded)
+            && matches!(&self.tabs[ix], Tab::Doc(_) | Tab::Custom(_))
+            && self.tabs[ix].doc().is_some_and(|doc| !doc.preloaded)
         {
             (view, added) = self.view_to_open(ix, &mut placement, window, cx);
         }
@@ -419,8 +440,8 @@ impl Workbench {
         }
         self.tell_cell();
         self.start_script_host(window, cx);
-        if try_custom {
-            self.ask_for_editor(&path, false);
+        if try_custom || (added && auto && is_file) {
+            self.ask_for_editor(&path, false, Some(ix));
         }
         if let Some(point) = position {
             self.set_selection(ix, point, point, cx);
@@ -1061,7 +1082,11 @@ impl Workbench {
         }
         if self.tabs[ix].binary().is_some() {
             if let Some(path) = destination {
-                return self.save_binary_as(ix, path);
+                return self.save_binary_as(ix, path, false);
+            }
+            if let Some(target) = self.tabs[ix].save_target() {
+                self.prompt_workspace_save(target, saving::Reason::Manual, window, cx);
+                return Ok(());
             }
             self.binary_action(ix, "save", false);
             return Ok(());
@@ -1147,6 +1172,12 @@ impl Workbench {
             }
             self.record_recent(recent::Entry::File(path.clone()), cx);
             self.cancel_inline(false, cx);
+            // The pages know the file by its old name.
+            for other in 0..self.tabs.len() {
+                if other != ix && self.model_index(other) == Some(ix) {
+                    self.page_to_text(other, window, cx);
+                }
+            }
             self.detach_custom(ix, window, cx);
         }
         let Some(doc) = self.tabs[ix].doc_mut() else {
@@ -1245,6 +1276,8 @@ impl Workbench {
         if self.tabs.get(self.active).and_then(Tab::binary).is_some() {
             if save_as {
                 self.prompt_binary_save_as(self.active, window, cx);
+            } else if let Some(target) = self.tabs[self.active].save_target() {
+                self.prompt_workspace_save(target, saving::Reason::Manual, window, cx);
             } else {
                 self.binary_action(self.active, "save", false);
             }
@@ -1461,7 +1494,7 @@ impl Workbench {
             None => ix,
         };
         self.keep_view(ix, cx);
-        if matches!(self.tabs[ix], Tab::Doc(_))
+        if self.tabs[ix].doc().is_some()
             && let Some(other) = self.sibling_view(ix)
         {
             self.promote_linked(other, window, cx);

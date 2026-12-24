@@ -176,6 +176,17 @@ impl Workbench {
                                 }
                             };
                         }
+                        if matches!(target, SaveTarget::Binary { .. })
+                            && !matches!(reason, Reason::Extension(_))
+                        {
+                            return match app.save_binary_as(ix, path, reason == Reason::Close) {
+                                Ok(()) => Some((Value::Null, None)),
+                                Err(error) => {
+                                    app.message("error", error.to_string(), cx);
+                                    None
+                                }
+                            };
+                        }
                         match app.save_workspace_target(ix, path, w, cx) {
                             Ok(result) => {
                                 let close = reason == Reason::Close;

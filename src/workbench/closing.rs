@@ -195,14 +195,14 @@ impl Workbench {
         let closing = tabs.iter().copied().collect::<BTreeSet<_>>();
         let kept = (0..self.tabs.len())
             .filter(|ix| !closing.contains(ix))
-            .filter_map(|ix| self.model_index(ix))
+            .filter_map(|ix| self.own_index(ix))
             .collect::<BTreeSet<_>>();
         let mut seen = BTreeSet::new();
         closing
             .into_iter()
             .filter(|&ix| wanted(ix))
             .filter(|&ix| {
-                let model = self.model_index(ix).unwrap_or(ix);
+                let model = self.own_index(ix).unwrap_or(ix);
                 !kept.contains(&model) && seen.insert(model)
             })
             .collect()

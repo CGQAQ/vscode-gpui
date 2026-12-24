@@ -5,10 +5,16 @@ use crate::workbench::file_dialogs::{Ask, Kind};
 use gpui::{Div, div, px};
 use gpui_kit::component::input::{Editor, Redo, Undo};
 
+mod shared;
+
 pub(super) struct CustomEditor {
     pub pane: WebPane,
     pub path: PathBuf,
     pub document: Option<Box<Document>>,
+    /// The editor of the text while another tab has it.
+    pub owner: Option<Entity<EditorState>>,
+    /// The extension can only have one page for the file.
+    pub single: bool,
     pub navigation: Option<custom_navigation::Navigation>,
     pub dirty: bool,
     pub revision: u64,
@@ -31,7 +37,7 @@ pub(super) fn configure(pane: &WebPane) {
 impl Tab {
     pub(super) fn path(&self) -> Option<&Path> {
         match self {
-            Self::Custom(editor) => Some(&editor.path),
+            Self::Custom(editor) => editor.file(),
             Self::Linked(view) => view.path.as_deref(),
             Self::Unopened(page) => Some(&page.path),
             Self::Image(page) => Some(&page.path),
@@ -66,6 +72,7 @@ impl Tab {
     pub(super) fn binary(&self) -> Option<&CustomEditor> {
         if let Self::Custom(editor) = self
             && editor.document.is_none()
+            && editor.owner.is_none()
         {
             return Some(editor);
         }
@@ -74,6 +81,17 @@ impl Tab {
 }
 
 impl CustomEditor {
+    /// The file of the page. New documents and those of other file systems
+    /// have an address instead.
+    pub(super) fn file(&self) -> Option<&Path> {
+        Some(self.path.as_path()).filter(|path| document::scheme(path).is_none())
+    }
+
+    /// A new document has to get a place before it can be saved.
+    pub(super) fn is_untitled(&self) -> bool {
+        document::scheme(&self.path) == Some("untitled")
+    }
+
     pub(super) fn view(&self, page: Div, cx: &mut Context<Workbench>) -> Div {
         let surface = div()
             .flex_1()
@@ -144,7 +162,13 @@ impl Workbench {
             return Ok(false);
         }
         store.update_custom(&[], Some(draft))?;
-        editor.backed_up = true;
+        for other in 0..self.tabs.len() {
+            if self.looks_same(ix, other)
+                && let Tab::Custom(page) = &mut self.tabs[other]
+            {
+                page.backed_up = true;
+            }
+        }
         Ok(true)
     }
 
@@ -179,60 +203,63 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         let path = custom.path;
-        let ix = self.index(&path);
-        if (custom.reopen.is_some() && custom.binary && ix.is_some())
-            || (!custom.binary && ix.is_none())
-            || ix.is_some_and(|i| {
-                !matches!(self.tabs[i], Tab::Doc(_))
-                    || self.detached_tab(i)
-                    || self.sibling_view(i).is_some()
-                    || (custom.binary && self.tabs[i].dirty())
-            })
+        let text = self
+            .index(&path)
+            .filter(|&ix| self.tabs[ix].doc().is_some());
+        let place = match &custom.replaces {
+            Some(id) => self.tabs.iter().position(|tab| &tab.tab_id() == id),
+            None => self.replaced_by(&path, custom.auto, &placement),
+        };
+        let lost = |ix: usize| self.tabs[ix].dirty() && self.sibling_view(ix).is_none();
+        if (!custom.binary && text.is_none())
+            || (custom.replaces.is_some() || custom.auto && text.is_some()) && place.is_none()
+            || (custom.reopen.is_some() && custom.binary && self.index(&path).is_some())
+            || (custom.binary && place.is_some_and(lost))
         {
-            if ix.is_some_and(|ix| self.sibling_view(ix).is_some()) {
-                let name = path.file_name().unwrap_or_default().to_string_lossy();
-                let text = format!(
-                    "{name} is open in more than one group. Close the other editors to change how it opens."
-                );
-                self.message("warn", text, cx);
-            }
             self.send(json!({"type":"dispose","id":pane.id}));
             return;
         }
-        // The page in place of a file gives way to an editor for it.
-        let page = self.unopened_index(&path).filter(|_| ix.is_none());
         self.unopened_answered(&path);
-        let index = ix.or(page).unwrap_or(self.tabs.len());
-        self.groups.keep(index);
-        let image = self.image_index(&path);
-        let foreground =
-            !custom.auto || ix.is_none() || self.active == index || image == Some(self.active);
-        let mut document = None;
-        if ix.is_some()
-            && let Tab::Doc(doc) = self.tabs.remove(index)
-        {
-            if custom.binary {
-                self.send(json!({"type":"close","path":path}));
-            } else {
-                document = Some(doc);
-            }
-        } else if page.is_some() {
-            self.tabs.remove(index);
-        }
+        let group = self.group_for(&placement);
+        let image = self
+            .image_index(&path)
+            .filter(|&ix| placement.column.is_none() || self.groups.group_of(ix) == group);
+        let stays = custom.auto && text.is_some() || custom.replaces.is_some();
+        let foreground = !stays || place == Some(self.active) || image == Some(self.active);
         configure(&pane);
-        let shown = path.clone();
-        self.tabs.insert(
-            index,
-            Tab::Custom(Box::new(CustomEditor {
-                pane,
-                path,
-                document,
-                navigation: None,
-                dirty: custom.restored,
-                revision: 0,
-                backed_up: custom.restored,
-            })),
-        );
+        let mut page = CustomEditor {
+            pane,
+            path: path.clone(),
+            document: None,
+            owner: None,
+            single: custom.single,
+            navigation: None,
+            dirty: custom.restored || custom.dirty,
+            revision: 0,
+            backed_up: custom.restored,
+        };
+        if custom.binary {
+            let twin = self.tabs.iter().filter_map(Tab::binary);
+            let mut twin = twin.filter(|other| other.path == path);
+            if let Some(twin) = twin.find(|other| other.pane.view_type == page.pane.view_type) {
+                (page.dirty, page.revision) = (twin.dirty, twin.revision);
+                page.backed_up = twin.backed_up;
+            }
+        } else if let Some(doc) = text.and_then(|ix| self.tabs[ix].doc()) {
+            page.owner = Some(doc.editor.clone());
+            page.follow(doc);
+        }
+        let index = match place {
+            Some(ix) => {
+                self.groups.keep(ix);
+                self.replace_with_page(ix, page, window, cx);
+                ix
+            }
+            None => {
+                self.tabs.push(Tab::Custom(Box::new(page)));
+                self.tabs.len() - 1
+            }
+        };
         if foreground {
             let index = self.place_tab(index, placement, window, cx);
             if let Some(slot) = custom.reopen {
@@ -243,27 +270,55 @@ impl Workbench {
             self.sync_tabs();
         }
         if image.is_some() {
-            self.image_replaced(&shown, window, cx);
+            self.image_replaced(&path, window, cx);
         }
     }
 
-    pub(super) fn detach_custom(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Tab::Custom(editor) = &mut self.tabs[ix] {
-            let id = editor.pane.id.clone();
-            if let Some(doc) = editor.document.take() {
-                self.tabs[ix] = Tab::Doc(doc);
-                if self.active == ix {
-                    self.activate(ix, window, cx);
-                } else {
-                    self.sync_tabs();
-                }
-            } else {
-                // Detaching a host-owned panel is an editor replacement.
-                let next = self.discard_tab(ix, window, cx);
-                self.activate(next, window, cx);
-                return;
+    fn replace_with_page(
+        &mut self,
+        ix: usize,
+        mut page: CustomEditor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let binary = page.owner.is_none();
+        if binary
+            && self.tabs[ix].doc().is_some()
+            && let Some(other) = self.sibling_view(ix)
+        {
+            self.promote_linked(other, window, cx);
+        }
+        self.page_to_text(ix, window, cx);
+        match &mut self.tabs[ix] {
+            Tab::Doc(doc) if binary => {
+                let key = doc.key().map(Path::to_owned);
+                self.send(json!({"type":"close","path":key}));
+                self.tabs[ix] = Tab::Custom(Box::new(page));
             }
-            self.send(json!({"type":"dispose","id":id}));
+            Tab::Doc(_) => {
+                page.owner = None;
+                let old = std::mem::replace(&mut self.tabs[ix], Tab::Custom(Box::new(page)));
+                if let (Tab::Doc(doc), Tab::Custom(page)) = (old, &mut self.tabs[ix]) {
+                    page.document = Some(doc);
+                }
+            }
+            tab => *tab = Tab::Custom(Box::new(page)),
+        }
+    }
+
+    /// Show the text in place of a page. A document of an extension closes.
+    pub(super) fn detach_custom(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tabs[ix].binary().is_some() {
+            // Detaching a host-owned panel is an editor replacement.
+            let next = self.discard_tab(ix, window, cx);
+            self.activate(next, window, cx);
+        } else if matches!(self.tabs[ix], Tab::Custom(_)) {
+            self.page_to_text(ix, window, cx);
+            if self.active == ix {
+                self.activate(ix, window, cx);
+            } else {
+                self.sync_tabs();
+            }
         }
     }
 
@@ -277,8 +332,9 @@ impl Workbench {
             return;
         };
         let id = editor.pane.id.clone();
-        let folder = editor.path.parent().unwrap_or(&self.workspace.root);
-        let ask = Ask::new(Kind::Save, folder.to_owned())
+        let folder = editor.file().and_then(Path::parent);
+        let folder = folder.map_or_else(|| self.file_folder(), Path::to_owned);
+        let ask = Ask::new(Kind::Save, folder)
             .title("Save As")
             .name(&name(&editor.path));
         let prompt = self.ask_path(ask, window, cx);
@@ -286,7 +342,7 @@ impl Workbench {
             if let Some(path) = prompt.await {
                 let _ = this.update(cx, |app, cx| {
                     if let Some(ix) = app.panel_index(&id)
-                        && let Err(e) = app.save_binary_as(ix, path)
+                        && let Err(e) = app.save_binary_as(ix, path, false)
                     {
                         app.message("error", e.to_string(), cx);
                     }
@@ -296,8 +352,14 @@ impl Workbench {
         .detach();
     }
 
-    pub(super) fn save_binary_as(&self, ix: usize, destination: PathBuf) -> anyhow::Result<()> {
-        let (_, action) = self.binary_save_as_action(ix, destination)?;
+    pub(super) fn save_binary_as(
+        &self,
+        ix: usize,
+        destination: PathBuf,
+        close: bool,
+    ) -> anyhow::Result<()> {
+        let (_, mut action) = self.binary_save_as_action(ix, destination)?;
+        action["close"] = close.into();
         self.send(action);
         Ok(())
     }

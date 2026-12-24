@@ -1,4 +1,4 @@
-//! Copy native text views without moving the source or opening a second model.
+//! Copy views of a text without moving the source or opening a second model.
 use super::*;
 use editor_layout::Direction;
 
@@ -11,13 +11,7 @@ impl Workbench {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if target >= self.groups.len()
-            || self.detached_tab(source)
-            || !matches!(
-                self.tabs.get(source),
-                Some(Tab::Doc(_) | Tab::Linked(_) | Tab::Image(_))
-            )
-        {
+        if target >= self.groups.len() || self.detached_tab(source) || !self.can_duplicate(source) {
             return;
         }
         if self.groups.group_of(source) == Some(target) {
@@ -64,10 +58,7 @@ impl Workbench {
         let eligible = tabs
             .iter()
             .copied()
-            .filter(|&ix| {
-                !self.detached_tab(ix)
-                    && matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_) | Tab::Image(_))
-            })
+            .filter(|&ix| !self.detached_tab(ix) && self.can_duplicate(ix))
             .collect::<Vec<_>>();
         // Single-instance tabs (for example extension webviews) must stay
         // mounted in their original pane. An empty group can still be cloned.

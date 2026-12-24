@@ -1,8 +1,8 @@
 import { raceCancellation } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { isCancellationError } from 'vs/base/common/errors.js';
-import { URI } from 'vs/base/common/uri.js';
 import { EditPositions } from './text-edits.mjs';
+import { resourceOf } from './texts.mjs';
 
 function valid(positions, pair, ordered = false) {
   if (!Array.isArray(pair) || pair.length !== 2 ||
@@ -97,7 +97,7 @@ export function createCustomNavigation({ api, docs, panels, send }) {
     controllers.set(id, controller);
     try {
       const result = await raceCancellation(api.$resolveCustomTextEditorNavigation(
-        id, viewType, URI.file(path), lifetime.token), lifetime.token);
+        id, viewType, resourceOf(path), lifetime.token), lifetime.token);
       if (!result || lifetime.token.isCancellationRequested || !refresh(controller)) return;
       // A synchronous event during subscription wins over the initial value,
       // including an explicit selection clear.

@@ -18,6 +18,13 @@ impl Tab {
                 version: doc.version,
                 path: None,
             }),
+            Self::Custom(page) if self.binary().is_some() && page.is_untitled() => {
+                Some(SaveTarget::Binary {
+                    path: page.path.clone(),
+                    id: page.pane.id.clone(),
+                    revision: page.revision,
+                })
+            }
             Self::Notebook(book) if book.path.is_none() => Some(SaveTarget::Notebook {
                 path: None,
                 id: book.id.clone(),
@@ -57,7 +64,7 @@ impl Workbench {
         let models: BTreeSet<_> = tabs
             .into_iter()
             .map(|ix| self.groups.text_tab(ix))
-            .map(|ix| self.model_index(ix).unwrap_or(ix))
+            .map(|ix| self.own_index(ix).unwrap_or(ix))
             .filter(|&ix| self.tabs[ix].dirty())
             .collect();
         let (unnamed, named): (Vec<_>, Vec<_>) = models

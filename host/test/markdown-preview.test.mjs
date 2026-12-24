@@ -327,6 +327,7 @@ test('an editor can turn into its preview and back', async t => {
   assert.equal(menus.title[0].id, 'markdown.reopenAsSource');
   assert.ok(menus.bindings.some(b => b.id === 'markdown.togglePreview' && b.enabled));
   h.command('markdown.togglePreview');
+  h.result(await h.next('customPlace'), preview.id);
   const request = await h.next('open');
   assert.equal(request.path, doc.path);
   h.send(doc);

@@ -1640,6 +1640,10 @@ impl Workbench {
                     self.close(ix, window, cx);
                 }
             }
+            Event::CustomPlace { request_id, ids, placement } => {
+                let there = self.page_in_place(&ids, &placement);
+                self.reply(request_id, true, json!(there));
+            }
             Event::MissingCustomBackup { request_id, draft } => {
                 let mut result = Ok(false);
                 if self.trust.trusted
@@ -1653,6 +1657,9 @@ impl Workbench {
                 if let Err(e) = result {
                     self.message("warn", format!("Could not clear missing custom editor backup. {e}"), cx);
                 }
+            }
+            Event::NoEditor { error: Some(error), replaces: Some(id), .. } => {
+                self.copy_failed(&id, error, cx)
             }
             Event::NoEditor { path, error: Some(error), .. } => {
                 self.notebook_failed(&path, error, cx)
@@ -1933,16 +1940,18 @@ impl Workbench {
                     self.place_tab(ix, placement, window, cx);
                 }
             }
-            Event::Dispose { id } => {
-                if let Some(view) = self.views.iter().find(|v| v.id == id) {
-                    let shown = view.view_id.clone();
-                    self.views.retain(|view| view.id != id);
-                    if let Some(id) = shown {
-                        self.forget_view(&id, window, cx);
+            Event::Dispose { id, replaced } => {
+                if let Some(ix) = self.views.iter().position(|v| v.id == id) {
+                    let view = self.views.remove(ix);
+                    if let Some(id) = &view.view_id {
+                        self.forget_view(id, window, cx);
                     }
                     self.sync_panels();
                 } else if let Some(ix) = self.panel_index(&id) {
-                    if matches!(self.tabs[ix], Tab::Custom(_)) {
+                    let own = self.own_index(ix);
+                    let others = (0..self.tabs.len())
+                        .any(|other| other != ix && own.is_some() && self.own_index(other) == own);
+                    if matches!(self.tabs[ix], Tab::Custom(_)) && (replaced || !others) {
                         self.detach_custom(ix, window, cx);
                     } else {
                         self.remove(ix, window, cx)

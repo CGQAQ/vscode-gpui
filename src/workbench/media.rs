@@ -491,14 +491,15 @@ impl Workbench {
         let wanted = self.associated_editor(&path);
         if shown.is_none() && wanted.as_deref().and_then(Kind::named).is_none() {
             self.start_script_host(w, cx);
-            self.ask_for_editor(&path, true);
+            self.ask_for_editor(&path, true, None);
         }
         ix
     }
 
     /// Let the extensions open a file if one of their editors is the usual
-    /// one. `shown` tells that the file needs no text editor.
-    pub(super) fn ask_for_editor(&self, path: &Path, shown: bool) {
+    /// one. `shown` tells that the file needs no text editor. The page takes
+    /// the place of the tab `at`.
+    pub(super) fn ask_for_editor(&self, path: &Path, shown: bool, at: Option<usize>) {
         if self.host.is_none() {
             return;
         }
@@ -509,15 +510,25 @@ impl Workbench {
         if let Some(id) = self.associated_editor(path) {
             event["wanted"] = id.into();
         }
+        if let Some(ix) = at {
+            event["replaces"] = self.tabs[ix].tab_id().into();
+        }
         self.send(event);
     }
 
     /// Whether a second view of a tab can open.
     pub(super) fn can_duplicate(&self, ix: usize) -> bool {
-        self.model_index(ix).is_some() || matches!(self.tabs[ix], Tab::Image(_))
+        match self.tabs.get(ix) {
+            Some(Tab::Image(_)) => true,
+            Some(Tab::Custom(page)) => !page.single && self.host.is_some(),
+            _ => self.model_index(ix).is_some(),
+        }
     }
 
     pub(super) fn add_copy(&mut self, ix: usize, w: &mut Window, cx: &mut Context<Self>) -> usize {
+        if matches!(self.tabs[ix], Tab::Custom(_)) {
+            return self.copy_page(ix, w, cx);
+        }
         let Tab::Image(page) = &self.tabs[ix] else {
             let copy = self.add_linked_view(ix, w, cx);
             self.copy_half(ix, copy, w, cx);
@@ -532,7 +543,7 @@ impl Workbench {
             (Tab::Image(page), Tab::Image(other)) => {
                 page.path == other.path && page.kind == other.kind
             }
-            _ => self.model_index(ix).is_some() && self.model_index(ix) == self.model_index(other),
+            _ => self.looks_same(ix, other),
         }
     }
 

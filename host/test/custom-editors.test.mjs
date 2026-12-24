@@ -82,6 +82,7 @@ test('priority option contributes to Reopen Editor With and vscode.openWith', as
   const first = await panelFor(h, path, false);
   h.send({ type: 'openEditor', path, pick: true });
   h.result(await h.next('pick'), 1);
+  h.result(await h.next('customPlace'), first.id);
   const open = await h.next('open');
   assert.equal(open.path, path);
   h.send({ type: 'dispose', id: first.id });
@@ -100,6 +101,7 @@ test('toggling the type of an editor takes the next one for the file', async t =
   h.send(toggle);
   const panel = await panelFor(h, path, false);
   h.send(toggle);
+  h.result(await h.next('customPlace'), panel.id);
   const open = await h.next('open');
   assert.equal(open.path, path);
   h.send({ type: 'dispose', id: panel.id });
@@ -397,7 +399,7 @@ test('local backup recovery refuses a symlink replacing an owned destination', a
   await second.stop();
 });
 
-test('custom text editors keep column and focus options on creation and subsequent reveals', async t => {
+test('a text gets a page in every column and shows the one that is there', async t => {
   const { path, h } = await setup(t, 'column.checklist');
   const show = (position, preserveFocus) => h.send({ type: 'openEditor', path, viewType: 'sample.checklist',
     options: [position, { preserveFocus }] });
@@ -405,9 +407,23 @@ test('custom text editors keep column and focus options on creation and subseque
   const panel = await h.next('panel');
   assert.equal(panel.column, 3);
   assert.equal(panel.preserveFocus, true);
+  // The window knows what is in the group beside.
   show(-2, false);
+  const place = await h.next('customPlace');
+  assert.deepEqual([place.ids, place.column], [[panel.id], -2]);
+  h.result(place, panel.id);
   assert.deepEqual(await h.next('reveal'), { type: 'reveal', id: panel.id, column: -2, preserveFocus: false });
   show(8, true);
-  assert.deepEqual(await h.next('reveal'), { type: 'reveal', id: panel.id, column: 8, preserveFocus: true });
+  h.result(await h.next('customPlace'), null);
+  const second = await h.next('panel');
+  assert.notEqual(second.id, panel.id);
+  assert.equal(second.column, 8);
+  // A copy names the tab that waits for it.
+  h.send({ type: 'openEditor', path, viewType: 'sample.checklist', replaces: 'text:7' });
+  const copy = await h.next('panel');
+  assert.deepEqual([copy.custom.replaces, copy.column], ['text:7', undefined]);
+  h.send({ type: 'dispose', id: panel.id });
+  h.send({ type: 'webviewMessage', id: copy.id, message: { type: 'ready' } });
+  assert.equal((await h.next('postMessage')).message.items.length, 2);
   await h.stop();
 });

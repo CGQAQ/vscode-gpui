@@ -716,6 +716,8 @@ export const probes = [
     'Verified Jupyter notebooks: opening, numbers of runs, colors, long outputs, errors, pictures, HTML, copies, other presentations, saving and broken files.'],
   ['extensions', 'EXTENSION_LISTS', 'smoke/extension_lists.rs',
     'Verified lists of extensions: icons, buttons, late rows, the order of events, messages below a field, folders of another file system, and a message that somebody closes.'],
+  ['extensions', 'EXTENSION_EDITORS', 'smoke/extension_editors.rs',
+    'Verified editors of extensions: two pages of a text and its text editor beside each other, two pages of a picture, a new picture that gets its place, and one from another file system.'],
   ['extensions', 'EXTENSION_PAGES', 'smoke/extension_pages.rs',
     'Verified pages of extensions: another port of this computer, files that only an extension has, no forms, a picture of the folder and the state of a view after a restart.'],
   ['extensions', 'EXTENSION_SHELLS', 'smoke/extension_shells.rs',

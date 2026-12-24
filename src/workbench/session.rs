@@ -1393,7 +1393,9 @@ impl Workbench {
             }
             if !paths.is_empty() {
                 for (ix, tab) in self.tabs.iter().enumerate() {
-                    if tab.binary().is_some_and(|editor| editor.dirty) {
+                    if tab.binary().is_some_and(|editor| editor.dirty)
+                        && self.own_index(ix) == Some(ix)
+                    {
                         self.binary_action(ix, "discard", false);
                     }
                 }
@@ -1409,7 +1411,7 @@ impl Workbench {
     fn dirty_models(&self) -> impl Iterator<Item = &Tab> {
         self.tabs
             .iter()
-            .filter(|tab| !matches!(tab, Tab::Linked(_)) && tab.dirty())
+            .filter(|tab| tab.followed().is_none() && tab.dirty())
     }
 
     fn can_keep_drafts(&self) -> bool {

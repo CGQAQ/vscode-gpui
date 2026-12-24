@@ -1,5 +1,19 @@
 # Milestones
 
+## 0.599.0
+
+Editors of extensions can be split and copied to other groups, as texts can. All pages show the same document.
+
+The page and the text of a file can stand beside each other. A change in one is in the other at once, and undo and saving are shared.
+
+Before, a file in two groups could not change to an editor of an extension. Now each tab has its own editor.
+
+Extensions that allow one page for a file keep it: opening the file again shows or moves this page.
+
+Editors of extensions open new documents that have no file yet. **Save** asks for the place, and the document stays open.
+
+They also open files of the file system of an extension, and save them there.
+
 ## 0.598.0
 
 Extensions can open links with every scheme that the system knows, such as `mailto:`. Web pages still need your permission, unless you trust them.

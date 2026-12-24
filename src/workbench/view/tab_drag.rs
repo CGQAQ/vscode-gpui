@@ -39,14 +39,8 @@ impl TabDrag {
     }
 
     pub(super) fn copies(&self, app: &Workbench, modifiers: gpui::Modifiers) -> bool {
-        let mut tabs = app.tabs.iter();
-        let tab = tabs.find(|tab| tab.tab_id() == self.id);
-        copies_tab(
-            modifiers,
-            0,
-            1,
-            matches!(tab, Some(Tab::Doc(_) | Tab::Linked(_))),
-        )
+        let ix = app.tabs.iter().position(|tab| tab.tab_id() == self.id);
+        copies_tab(modifiers, 0, 1, ix.is_some_and(|ix| app.can_duplicate(ix)))
     }
 }
 
@@ -236,7 +230,7 @@ impl Workbench {
             return self.message("info", "Only terminals can go to this window.", cx);
         }
         // Read the modifier on release so it can change during the drag.
-        let can_copy = matches!(self.tabs[ix], Tab::Doc(_) | Tab::Linked(_));
+        let can_copy = self.can_duplicate(ix);
         if copies_tab(w.modifiers(), source, group, can_copy) {
             self.copy_editor_to(ix, group, Some(slot), w, cx);
         } else if self.groups.insert_at(ix, group, slot) {

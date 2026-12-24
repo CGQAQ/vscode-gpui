@@ -277,6 +277,9 @@ impl Workbench {
                 let Some(view_type) = custom.pane.view_type.clone() else {
                     return;
                 };
+                if custom.is_untitled() {
+                    return;
+                }
                 Editor::Custom {
                     path: custom.path.clone(),
                     view_type,
@@ -315,6 +318,7 @@ impl Workbench {
 
     fn reopen_entry(&mut self, entry: Entry, w: &mut Window, cx: &mut Context<Self>) -> bool {
         if let Some(path) = entry.editor.path()
+            && document::scheme(path).is_none()
             && (!path.is_absolute()
                 || !path.is_file()
                 || workspace::canonicalize(path).as_deref().ok() != Some(path)

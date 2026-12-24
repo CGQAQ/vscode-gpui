@@ -10,11 +10,12 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
       const uri = URI.revive(resource);
       const local = docs.owns(uri);
       const path = local ? keyOf(uri) : 'virtual:' + uri.toString();
-      const provider = local && (notebooks.saveTarget(path) ?? custom.saveTarget(path));
+      const page = custom.saveTarget(keyOf(uri));
+      const provider = page ?? (local && notebooks.saveTarget(path));
       try {
         if (notebooks.untitled(uri)) return await notebooks.saveUntitled(uri);
-        if (uri.scheme === 'untitled' && !local) return await docs.virtual.saveDraft(docs.editorDocument(path), options?.saveAs);
-        if (!options?.saveAs && !isUntitled(path)) {
+        if (uri.scheme === 'untitled' && !local && !page) return await docs.virtual.saveDraft(docs.editorDocument(path), options?.saveAs);
+        if (!options?.saveAs && !isUntitled(keyOf(uri))) {
           const ok = provider ? await provider.save() : await docs.save(path, true);
           return ok ? uri : undefined;
         }
@@ -42,6 +43,10 @@ export function workspaceSaves({ docs, notebooks, custom, saveAsPrompt, report }
         }
         if (includeUntitled) {
           if (!await notebooks.saveUntitledAll()) return false;
+          for (const { target, save } of custom.untitledTargets()) {
+            const { ok, value } = await saveAsPrompt(target);
+            if (!ok || !value?.path || !await save(value.action)) return false;
+          }
           for (const draft of docs.virtual.dirtyDrafts()) {
             if (!await docs.virtual.saveDraft(draft)) return false;
           }

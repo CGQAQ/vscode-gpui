@@ -93,6 +93,7 @@ import { richTips } from './rich-tips.mjs';
 import { createCustomEditors, editorTypes } from './custom-editors.mjs';
 import { createNotebooks } from './notebooks.mjs';
 import { isCell } from './cell-texts.mjs';
+import { isUntitled, keyOf } from './texts.mjs';
 import { createTerminals } from './terminals.mjs';
 import { createLanguageSyntax } from './comments.mjs';
 import { createLanguageLookup } from './language-lookup.mjs';
@@ -252,6 +253,7 @@ const custom = createCustomEditors({
   ext, activate, request, send, docs, panels: ui.panels, contributions: customEditors, folders: init.workspace.folders,
   storage: URI.joinPath(init.environment.workspaceStorageHome, init.workspace.id).fsPath,
   notebooks: { typesOf: path => notebooks.typesOf(path), isOpen: path => notebooks.isOpen(path), open: (...args) => notebooks.openFile(...args) },
+  settings: () => configuration.defaults.merge(configuration.userLocal, configuration.workspace), files: () => docs.services.MainThreadFileSystem,
 });
 const notebooks = createNotebooks({
   features: docs.forCells,
@@ -714,6 +716,7 @@ async function execute(id, args = [], current) {
   if (inside) return inside.place ? void send({ type: 'showViews', id: inside.place }) : openView(inside);
   if (id === 'workbench.action.files.save') {
     const editor = custom.focused();
+    if (editor?.model && isUntitled(editor.path)) return void await saves.$save(editor.uri, { saveAs: true });
     return editor?.model ? editor.model.run('save') : docs.save(editor?.path, true);
   }
   if (id === 'workbench.action.browser.open' && args[0] && Object.keys(args[0]).length) {
@@ -723,7 +726,7 @@ async function execute(id, args = [], current) {
   }
   if (id === 'vscode.openWith' || id === '_workbench.openWith') {
     if (args[0]?.scheme !== 'file' && args[1] === 'default') return docs.show(args[0], args[2]);
-    return custom.open({ path: filePath(args[0]), viewType: args[1], options: args[2] });
+    return custom.open({ path: keyOf(URI.revive(args[0])), viewType: args[1], options: args[2] });
   }
   if (id === 'reopenActiveEditorWith') {
     const path = custom.focused()?.path ?? docs.activeFile();
@@ -745,8 +748,10 @@ async function execute(id, args = [], current) {
       const column = Array.isArray(args[1]) ? args[1][0] : args[1]?.position;
       return openers.open(args[0], undefined, { allowContributedOpeners: true, openToSide: column === -2 });
     }
-    if (args[0]?.scheme && args[0].scheme !== 'file') return docs.show(args[0], args[1], args[2]);
-    return custom.open({ path: filePath(args[0]), options: args[1] });
+    if (args[0]?.scheme && args[0].scheme !== 'file' && (custom.usual(args[0]) ?? 'default') === 'default') {
+      return docs.show(args[0], args[1], args[2]);
+    }
+    return custom.open({ path: keyOf(URI.revive(args[0])), options: args[1] });
   }
   if (id === 'setContext' || id === '_setContext') {
     dataChannels.setContext(...args);
