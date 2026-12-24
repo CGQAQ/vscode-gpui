@@ -20,6 +20,12 @@ impl Steps {
         Some(Self { forth, back })
     }
 
+    /// Another part of the same edit did more to files.
+    pub fn join(&mut self, then: Self) {
+        self.forth.extend(then.forth);
+        self.back.splice(0..0, then.back);
+    }
+
     fn ops(&self, undo: bool) -> &[Operation] {
         if undo { &self.back } else { &self.forth }
     }
@@ -224,14 +230,16 @@ impl Workbench {
         let discarded = plan.commit()?;
         self.finish_resource_history(history);
         let mut events = vec![];
+        let refilled = self.refilled_notebooks(&ops);
         for op in &ops {
             if let Operation::Delete { path, .. } = op
                 && let Some(contents) = contents(&other, path)
             {
                 self.settle_created(path, contents);
             }
-            events.extend(self.follow_operation(op, w, cx));
+            events.extend(self.follow_operation(op, &refilled, w, cx));
         }
+        self.refill_notebooks(&refilled, w, cx);
         self.finish_files(events, discarded, cx);
         Ok(())
     }
@@ -271,8 +279,14 @@ impl Workbench {
             let Some(ix) = self.index(&path) else {
                 continue;
             };
-            let Tab::Doc(doc) = &mut self.tabs[ix] else {
-                continue;
+            let doc = match &mut self.tabs[ix] {
+                Tab::Doc(doc) => doc,
+                Tab::Notebook(book) => {
+                    found = true;
+                    book.mark_file(id);
+                    continue;
+                }
+                _ => continue,
             };
             found = true;
             if !doc.eol_history.has_link(id) {

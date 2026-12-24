@@ -110,16 +110,30 @@ export function createFileEdits({ ext, disk, documents, applyText, participate, 
     return true;
   }
 
-  /** `listeners` is false if extensions have already heard of the changes. */
-  return async function applyInOrder(edits, { listeners = true } = {}) {
+  /** `listeners` is false if extensions have already heard of the changes, and
+   * `asked` is true if nobody has to ask again. */
+  async function applyInOrder(edits, { listeners = true, asked = false } = {}) {
     const onDisk = edit => [edit.oldResource, edit.newResource].some(uri => uri?.scheme === 'file');
     if (edits.some(onDisk) && !await trusted()) return false;
     const agreed = [], questions = await losses(edits, agreed);
-    if (questions.length && !await confirm(questions)) return false;
+    if (!asked && questions.length && !await confirm(questions)) return false;
     for (const { kind, edits: group } of inGroups(edits)) {
       const done = kind === 'edit' || kind === 'cells' ? await applyText(group.map(({ metadata, ...edit }) => edit)) : await operate(kind, group, { listeners, agreed });
       if (!done) return false;
     }
     return true;
-  };
+  }
+
+  return { applyInOrder,
+    /** What to ask before an edit in which nobody asks later. */
+    async questions(edits) {
+      const labels = await losses(edits, []);
+      for (const { oldResource, newResource, options, metadata } of edits) {
+        const uri = URI.revive(oldResource);
+        if (uri?.scheme === 'file' && !newResource && !metadata?.needsConfirmation && !trashes(uri, options ?? {}) && await present(uri)) {
+          labels.push('Permanently delete ' + label(uri));
+        }
+      }
+      return labels;
+    } };
 }

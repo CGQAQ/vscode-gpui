@@ -175,6 +175,8 @@ export const probes = [
     'Verified one undo and redo for a change in several files, in open, hidden and closed files, with each answer and with files that changed since.'],
   ['editor', 'UNDO_FILES', 'smoke/undo_files.rs',
     'Verified one undo and redo for created, renamed and deleted files with their texts, for cells, texts of extensions and other windows, and for edits that go with a rename in Explorer.'],
+  ['editor', 'NOTEBOOK_MOVES', 'smoke/notebook_moves.rs',
+    'Verified open notebooks whose files are renamed, replaced and deleted, and one undo for cells, texts and files of an edit.'],
   // explorer
   ['explorer', 'FILE_DECORATIONS', 'smoke.rs',
     'Verified Explorer, parent folder and editor tab decoration requests, refresh and disposal.'],

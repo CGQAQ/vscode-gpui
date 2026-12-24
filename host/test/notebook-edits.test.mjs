@@ -70,15 +70,17 @@ test('invalid ranges, declined native transactions and overlapping edits leave t
   await h.stop();
 });
 
-test('an edit changes the cells of a notebook, then the text of one', async t => {
+test('cells come before a text in one of them, and both are one edit', async t => {
   const { h, run } = await setup(t);
   run('mixed');
-  h.result(await h.next('notebookEdits'), [0]);
-  const typed = await h.next('edit');
-  assert.match(typed.path, /^vscode-notebook-cell:/);
-  assert.equal(typed.text, 'first two');
-  h.result(typed);
+  assert.equal((await h.next('editGroup')).open, true);
+  const cells = await h.next('notebookEdits');
+  h.result(cells, [0]);
+  const change = await h.next('workspaceEdit', 'edit');
+  assert.deepEqual((change.virtualChanges ?? [change]).map(item => item.text), ['with a texttwo']);
+  h.result(change);
   assert.equal((await h.message()).applied, true);
+  assert.equal((await h.next('editGroup')).open, false);
   await h.stop();
 });
 

@@ -18,7 +18,7 @@ import { createCellValues } from './notebook-values.mjs';
 import { createNotebookStatus } from './notebook-status.mjs';
 import { createRenderers } from './notebook-renderers.mjs';
 import { createOutputs } from './notebook-outputs.mjs';
-import { cellAddress, cellKey } from './cell-texts.mjs';
+import { cellAddress, cellKey, forgetKeys } from './cell-texts.mjs';
 import { createInteractive, INTERACTIVE } from './interactive.mjs';
 import { boxOf, cellsAbove, makeScratch, REPL } from './repl.mjs';
 import { cellCommands } from './cell-commands.mjs';
@@ -804,6 +804,33 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
     await delta({ removedEditors: [book.id], removedDocuments: [book.uri] });
   }
 
+  /** The file has another name. The cells stay, with all that Undo can take back. */
+  async function move(book, path) {
+    const { id, viewType, kernel } = book, old = book.uri, was = { active, visible };
+    values.clear(book);
+    const uri = book.uri = URI.file(path);
+    book.path = uri.fsPath;
+    forgetKeys(book);
+    const others = new Set(visible);
+    others.delete(id);
+    await focus(active === book ? undefined : active, others);
+    if (kernel != null) await controllers.$acceptNotebookAssociation(kernel, old, false);
+    await delta({ removedEditors: [id], removedDocuments: [old] });
+    const { versionId, metadata, cells, selections, dirty } = book;
+    await delta({
+      addedDocuments: [{ uri, versionId, viewType, metadata, cells: cells.map(cell => toModel(book, cell)) }],
+      addedEditors: [{ id, documentUri: uri, viewType, selections, visibleRanges: [book.viewport ?? { start: 0, end: cells.length }] }],
+    });
+    if (dirty) await documents.$acceptDirtyStateChanged(uri, true);
+    if (kernel != null) await controllers.$acceptNotebookAssociation(kernel, uri, true);
+    await syncCells(book);
+    await focus(was.active, was.visible);
+    status.sync(book, true);
+    comparisons.touched(book);
+    menusChanged();
+    notify(book, 'moved', { address: cellAddress(book) });
+  }
+
   function saveTarget(book) {
     if (!book?.attached) return;
     const { id, revision, versionId } = book;
@@ -877,7 +904,8 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
   const cells = cellChanges({ batch, cancel, changeModel, toModel, renderers, showOutputs, menusChanged });
   const texts = createTextChanges({ ...features, byUri, cellDocument, request, edit });
   const editCells = notebookEdits({ status, byUri, notify, request, selection, single, acceptSelections, documents, clean, toModel, describe, renderers, richBudget });
-  const applyEdits = edits => editCells(edits).finally(async () => {
+  const settled = () => Promise.all([...books.values()].map(book => book.moving));
+  const applyEdits = edits => settled().then(() => editCells(edits)).finally(async () => {
     for (const book of new Set(edits.map(({ resource }) => resource && byUri(resource)))) if (book) comparisons.touched(book);
     for (const book of books.values()) {
       interactive.changed(book);
@@ -997,6 +1025,12 @@ export function createNotebooks({ ext, features, execute, activate, send, reques
       const book = books.get(event.id);
       if (event.op === 'focus') return focus(book);
       if (!book) return;
+      if (event.op === 'move') {
+        const moving = Promise.resolve(book.moving).then(() => move(book, event.path)).catch(report);
+        book.moving = moving.then(() => { if (book.moving === moving) book.moving = undefined; });
+        return moving;
+      }
+      if (book.moving) await book.moving;
       switch (event.op) {
         case 'rendererReady': case 'rendererFailed': case 'rendererMessage': case 'rendererDisabled': case 'kernelMessage':
           return dispatch(renderers.receive(book, event));

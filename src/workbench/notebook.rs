@@ -18,6 +18,7 @@ mod keys;
 mod layout;
 mod links;
 mod look;
+mod moves;
 mod opening;
 mod options;
 mod outline;
@@ -678,6 +679,7 @@ impl Workbench {
             checked.push((ix, edit));
         }
         let mut selections = Vec::new();
+        let mut arranged = Vec::new();
         for (ix, mut edit) in checked {
             let Tab::Notebook(book) = &self.tabs[ix] else {
                 unreachable!()
@@ -732,9 +734,11 @@ impl Workbench {
             }
             selections.push(book.selection.ranges.clone());
             if structural {
+                arranged.push(ix);
                 self.cells_added(ix, &edit.before, window, cx);
             }
         }
+        self.link_books(&arranged);
         self.sync_tabs();
         self.title(window);
         cx.notify();
@@ -1096,6 +1100,7 @@ impl Workbench {
             Action::Drafted { file, count, error } => {
                 return self.drafted(ix, &file, count, error);
             }
+            Action::Moved { address } => return self.notebook_moved(ix, address, cx),
             Action::Reverted { revision } => {
                 if book.revision == revision {
                     book.keep();

@@ -372,4 +372,8 @@ pub enum Action {
     Reverted {
         revision: u64,
     },
+    /// Its cells have other addresses, because the file has another name.
+    Moved {
+        address: Address,
+    },
 }

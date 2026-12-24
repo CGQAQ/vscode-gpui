@@ -27,7 +27,7 @@ async function linked(path) {
 // Simulate file identities in WorkspaceEdit order. Keep the original version
 // and bytes attached to the file, even across multiple renames. Only the
 // workbench commits the plan, after checking every snapshot again.
-async function planResources(edits, { docs, versions, active, folders, editTransaction, encodingAt, reviewed, trashes }) {
+async function planResources(edits, { docs, versions, active, folders, editTransaction, encodingAt, reviewed, asked, trashes }) {
   const filePath = resource => {
     const uri = URI.revive(resource);
     if (uri.scheme !== 'file') throw new Elsewhere('A file system of an extension');
@@ -84,7 +84,7 @@ async function planResources(edits, { docs, versions, active, folders, editTrans
     if (file.directory) throw new Elsewhere('Cannot delete or replace a folder');
     if (file.dirty || file.change) throw new Elsewhere('Cannot discard edited text');
     if (skipTrashBin) throw new Elsewhere('Cannot delete for good');
-    if (!trashes()) confirmations.add('Permanently delete ' + path);
+    if (!trashes() && !asked) confirmations.add('Permanently delete ' + path);
     operations.push({ operation: 'delete', path, replaced });
     files.set(path, undefined);
   }
@@ -291,7 +291,7 @@ export async function applyResources(edits, context) {
   try {
     plan = await planResources(edits, context);
   } catch (error) {
-    if (error instanceof Elsewhere) return context.applyInOrder(edits);
+    if (error instanceof Elsewhere) return context.applyInOrder(edits, { asked: context.asked });
     throw error;
   }
   if (!plan) return false;

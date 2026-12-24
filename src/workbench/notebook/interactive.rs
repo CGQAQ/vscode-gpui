@@ -705,20 +705,34 @@ impl Workbench {
                 continue;
             };
             let path = path.to_owned();
-            let had_keys = book.has_keys(w, cx);
             self.wait_for_host(ix);
-            // The page comes last, and takes the place of the window.
-            let page = self.add_unopened(path, unopened::Why::Notebook(None), w, cx);
-            if page + 1 == self.tabs.len() {
-                let old = self.tabs.swap_remove(ix);
-                old.release_preview_images(w, cx);
-                if let Tab::Notebook(book) = old {
-                    self.keep_notebook(*book, w, cx);
-                }
+            self.wait_as_page(ix, path, w, cx);
+        }
+    }
+
+    /// Put a page in the place of a notebook until the host has read it again.
+    pub(super) fn wait_as_page(
+        &mut self,
+        ix: usize,
+        path: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Tab::Notebook(book) = &self.tabs[ix] else {
+            return;
+        };
+        let had_keys = book.has_keys(w, cx);
+        // The page comes last, and takes the place of the notebook.
+        let page = self.add_unopened(path, unopened::Why::Notebook(None), w, cx);
+        if page + 1 == self.tabs.len() {
+            let old = self.tabs.swap_remove(ix);
+            old.release_preview_images(w, cx);
+            if let Tab::Notebook(book) = old {
+                self.keep_notebook(*book, w, cx);
             }
-            if had_keys {
-                w.focus(&self.focus, cx);
-            }
+        }
+        if had_keys {
+            w.focus(&self.focus, cx);
         }
     }
 

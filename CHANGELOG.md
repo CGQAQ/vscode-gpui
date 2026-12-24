@@ -1,5 +1,15 @@
 # Milestones
 
+## 0.612.0
+
+One edit of an extension is one step for Undo, also when it changes cells, texts and files together. Undo in one of the places takes back all of them, and asks first if other texts change too, as after a refactoring. New cells in several notebooks are one step as well.
+
+Notebooks follow their file. Rename the file of an open notebook, or a folder above it, in Explorer or with an extension. The notebook stays open with its cells, outputs, kernel, unsaved changes and undo steps. Before, it had to be closed first.
+
+Extensions can also delete or replace the file of an open notebook. The tab closes, or shows what the file has now. Notebooks with unsaved changes are safe from this.
+
+An edit that changes cells before texts keeps the order that the extension gave it.
+
 ## 0.611.0
 
 **Many more shortcuts of VS Code work.** All default keys were compared with VS Code by a program, for Windows, macOS and Linux. These are the ones that people notice:

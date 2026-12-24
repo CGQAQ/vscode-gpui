@@ -81,6 +81,22 @@ pub(super) struct History {
     pub metadata: Vec<usize>,
 }
 
+impl History {
+    fn steps(&self, undo: bool) -> &[Step] {
+        if undo { &self.done } else { &self.undone }
+    }
+
+    /// Every editor that is in none of the cells.
+    pub fn faces_mut(&mut self) -> impl Iterator<Item = (u64, &mut Face)> {
+        let steps = self.done.iter_mut().chain(&mut self.undone);
+        steps.flat_map(|step| {
+            step.texts
+                .iter_mut()
+                .map(|text| (text.handle, &mut text.other))
+        })
+    }
+}
+
 /// What a new cell takes over.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Origin {
@@ -209,8 +225,17 @@ impl Notebook {
         events
     }
 
+    /// The file of the notebook has another name, or is a new one.
+    pub(in crate::workbench) fn mark_file(&mut self, link: u64) {
+        if !self.has_link(link) {
+            let shape = self.shape();
+            self.record(shape.order, shape.selection);
+            self.link_step(link);
+        }
+    }
+
     /// The last step is part of a change in several files.
-    pub(super) fn link_step(&mut self, link: u64) {
+    pub(in crate::workbench) fn link_step(&mut self, link: u64) {
         if let Some(step) = self.history.done.last_mut() {
             step.link = link;
         }
@@ -222,39 +247,48 @@ impl Notebook {
     }
 
     pub(in crate::workbench) fn has_link(&self, link: u64) -> bool {
-        let mut steps = self.history.done.iter().chain(&self.history.undone);
-        steps.any(|step| step.link == link)
+        self.linked_steps(link).next().is_some()
+    }
+
+    fn linked_steps(&self, link: u64) -> impl Iterator<Item = &Step> {
+        let steps = self.history.done.iter().chain(&self.history.undone);
+        steps.filter(move |step| step.link == link)
+    }
+
+    /// Whether the change gave a cell another text.
+    pub(in crate::workbench) fn has_linked_text(&self, link: u64) -> bool {
+        self.linked_steps(link).any(|step| !step.texts.is_empty())
     }
 
     /// The change in several files that the next step belongs to, and whether
     /// all its cells still have their texts from then.
     pub(in crate::workbench) fn link(&self, undo: bool, cx: &App) -> Option<(u64, bool)> {
-        let step = if undo {
-            self.history.done.last()
-        } else {
-            self.history.undone.last()
-        }?;
-        let same = step.texts.iter().all(|text| {
+        let steps = self.history.steps(undo);
+        let link = steps.last()?.link;
+        let mut seen = BTreeSet::new();
+        // The last of them tells what a cell should have now.
+        let of_link = steps.iter().rev().take_while(|step| step.link == link);
+        let mut texts = of_link.flat_map(|step| &step.texts);
+        let same = texts.all(|text| {
+            if !seen.insert(text.handle) {
+                return true;
+            }
             let now = if undo { &text.after } else { &text.before };
-            let cell = self.cells.iter().find(|cell| cell.handle == text.handle);
+            let cells = self.cells.iter().chain(self.retired.values());
+            let cell = { cells }.find(|cell| cell.handle == text.handle);
             cell.is_some_and(|cell| {
                 let state = cell.editor.read(cx);
                 cell.sent == *now && !state.is_composing() && state.value() == *now
             })
         });
-        (step.link != 0).then_some((step.link, same))
+        (link != 0).then_some((link, same))
     }
 
     /// Whether the last step gave a cell the text that it still has. Undo in
     /// its editor means the whole step then.
     pub(super) fn is_rewritten(&self, editor: &Entity<EditorState>, undo: bool) -> bool {
-        let steps = if undo {
-            &self.history.done
-        } else {
-            &self.history.undone
-        };
         let (Some(step), Some(cell)) = (
-            steps.last(),
+            self.history.steps(undo).last(),
             self.cells.iter().find(|cell| cell.editor == *editor),
         ) else {
             return false;
@@ -380,8 +414,28 @@ impl Workbench {
         self.send_arranged(ix, before.order, order, added, texts, cx);
     }
 
-    /// Take back the last change to the list of cells, or do it again.
+    /// Take back the last change to the list of cells, or do it again. The
+    /// parts of one edit go together.
     pub(in crate::workbench) fn replay_cells(
+        &mut self,
+        ix: usize,
+        undo: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let link = |app: &Self| match app.tabs.get(ix) {
+            Some(Tab::Notebook(book)) => book.history.steps(undo).last().map(|step| step.link),
+            _ => None,
+        };
+        let first = link(self);
+        let mut done = self.replay_step(ix, undo, w, cx);
+        while done && first != Some(0) && link(self) == first {
+            done = self.replay_step(ix, undo, w, cx);
+        }
+        done
+    }
+
+    fn replay_step(
         &mut self,
         ix: usize,
         undo: bool,

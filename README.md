@@ -525,7 +525,7 @@ Click a file once in Explorer or Search to preview it in an italic tab. Double-c
 
 Press **Ctrl+Shift+E** on Windows or **⇧⌘E** on macOS to focus the tree. Use the arrow keys to navigate and **Enter** to open a file or expand a folder. The toolbar creates files and folders in the selected directory, or beside the selected file. Press **Enter** to finish a name or **Escape** to cancel. **Ctrl+N** or **⌘N** opens an untitled editor.
 
-Use **F2** to rename the selected file or folder. Open text buffers, including unsaved edits, follow the new path. Press **Delete** on Windows or **⌘Backspace** on macOS to move it to the Recycle Bin or Trash. Close any affected custom editors or notebooks before changing their paths. Explorer rejects operations through linked directories.
+Use **F2** to rename the selected file or folder. Open text buffers and notebooks, including unsaved edits, follow the new path. Press **Delete** on Windows or **⌘Backspace** on macOS to move it to the Recycle Bin or Trash. Close any affected custom editors before changing their paths. Explorer rejects operations through linked directories.
 
 The [guide to files in Explorer](docs/explorer.md) lists the commands, shortcuts and settings. It explains how to:
 

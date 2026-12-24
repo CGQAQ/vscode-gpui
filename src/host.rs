@@ -2924,6 +2924,10 @@ pub enum Event {
         request_id: u64,
         edits: Vec<notebook::Edit>,
     },
+    /// The parts of one edit come between two of these.
+    EditGroup {
+        open: bool,
+    },
     CellTexts {
         request_id: u64,
         edits: Vec<notebook::Texts>,

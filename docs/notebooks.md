@@ -18,6 +18,8 @@ The number of the last run stands in brackets before a cell, such as `[3]`. A ce
 
 What you did not save in a notebook is there again after a restart or a crash: the cells, their order, their metadata and outputs, also in a notebook without a file. The file stays as it is until you save. Undo starts anew, and so does the kernel. `files.hotExit` decides when the app asks before it closes, see [Windows](window.md).
 
+An open notebook goes along when Explorer or an extension gives its file or a folder above it another name. Its cells, their outputs, the kernel, unsaved changes and the steps for **Undo** stay. Cells that run have to finish first.
+
 If another program changed the file in the meantime, saving asks whether to overwrite it. **File: Revert File** goes back to what is in the file and leaves the cells alone that are the same.
 
 Notebooks whose outputs have more than 10 MB together are too large for this. The app tells you before such a window closes. `notebook.backup.sizeLimit` sets another limit in KB, or none with `0`.
@@ -395,7 +397,11 @@ Cells can show values too. After a cell has run, `notebook.inlineValues` puts th
 
 Extensions can apply `NotebookEdit` operations to one or more open notebooks in a single `WorkspaceEdit`. They can insert, replace or remove cells and replace notebook or cell metadata. Cells outside the changed ranges keep their editors and individual undo histories. The workbench checks the full batch first. It rejects overlapping replacements, stale versions, edits to removed cells and changes during a save or execution. A confirmation prompt appears for edits marked `needsConfirmation`.
 
-The host accepts up to 2,048 operations, 2,048 inserted cells and 16 MiB per batch. Save the notebook to write the edited cells, metadata and outputs to disk. Undo of a whole batch is not possible yet, and neither is a batch that also changes texts.
+The host accepts up to 2,048 operations, 2,048 inserted cells and 16 MiB per batch. Save the notebook to write the edited cells, metadata and outputs to disk.
+
+One edit can also change cells, texts and files, in the order that the extension gives them. If a part fails, the parts before it stay. **Undo** in one of the places takes back all of them, and asks first if texts in other files changed. New cells in several notebooks are one step without a question. Undo does not bring back metadata yet.
+
+An edit can rename the file of an open notebook, replace or delete it. A notebook with unsaved changes is not replaced or deleted.
 
 ## Extension renderers
 

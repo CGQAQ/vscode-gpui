@@ -256,6 +256,7 @@ impl Workbench {
     ) -> Result<()> {
         ensure!(self.edits_files(), "Restricted workspace");
         let plan = Plan::prepare(&self.workspace.project, &snapshots, &operations)?;
+        self.check_notebooks(&operations)?;
         for snapshot in &snapshots {
             if snapshot.directory.is_some() {
                 self.check_entry(&snapshot.path, false)?;
@@ -280,10 +281,9 @@ impl Workbench {
             } else if plan.directories.contains(&snapshot.path) {
                 self.check_move_destination(&snapshot.path)?;
             }
-            ensure!(
-                self.notebook_index(&snapshot.path).is_none(),
-                "Notebook is open"
-            );
+            if self.notebook_index(&snapshot.path).is_some() {
+                continue;
+            }
             match (self.index(&snapshot.path), snapshot.version) {
                 (None, None) => {}
                 (Some(ix), Some(version))
@@ -305,9 +305,11 @@ impl Workbench {
             }
         }
         let mut events = Vec::new();
+        let refilled = self.refilled_notebooks(&operations);
         for op in &operations {
-            events.extend(self.follow_operation(op, window, cx));
+            events.extend(self.follow_operation(op, &refilled, window, cx));
         }
+        self.refill_notebooks(&refilled, window, cx);
         self.apply_with_files(staged, operations, &discarded, window, cx);
         self.finish_files(events, discarded, cx);
         Ok(())
@@ -317,6 +319,7 @@ impl Workbench {
     pub(super) fn follow_operation(
         &mut self,
         op: &Operation,
+        refilled: &[PathBuf],
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Value> {
@@ -329,7 +332,9 @@ impl Workbench {
                 event["newPath"] = json!(new_path);
             }
             Operation::Delete { path, replaced } => {
-                self.remap_entry(path, None, w, cx);
+                if !refilled.contains(path) {
+                    self.remap_entry(path, None, w, cx);
+                }
                 if *replaced {
                     return None;
                 }

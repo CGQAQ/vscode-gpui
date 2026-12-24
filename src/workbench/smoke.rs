@@ -1122,6 +1122,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = undo_files::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_MOVES_PROBE").is_some() {
+        let launch = notebook_moves::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_CLOSED_CELLS_PROBE").is_some() {
         let launch = closed_cells::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2501,6 +2505,8 @@ mod notebook_format_probe;
 mod notebook_layout_probe;
 #[path = "smoke/notebook_look.rs"]
 mod notebook_look_probe;
+#[path = "smoke/notebook_moves.rs"]
+mod notebook_moves;
 #[cfg(feature = "smoke")]
 #[path = "smoke/notebook_outline.rs"]
 mod notebook_outline_probe;
@@ -4065,6 +4071,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_UNDO_ALL_PROBE").is_some() {
         undo_all::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_NOTEBOOK_MOVES_PROBE").is_some() {
+        notebook_moves::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_UNDO_FILES_PROBE").is_some() {

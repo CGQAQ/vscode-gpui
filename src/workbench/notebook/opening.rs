@@ -130,7 +130,7 @@ impl Workbench {
         ix
     }
 
-    fn ask_for_notebook(&mut self, path: &Path, cx: &mut Context<Self>) {
+    pub(super) fn ask_for_notebook(&mut self, path: &Path, cx: &mut Context<Self>) {
         if !self.trust.trusted {
             // No extension answers there.
             let why = "Notebooks stay text in Restricted Mode.".into();

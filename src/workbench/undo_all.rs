@@ -7,6 +7,7 @@ use gpui_kit::component::input::{Redo, Undo};
 use std::collections::HashSet;
 
 mod files;
+mod group;
 use files::{Obstacle, Steps};
 use workspace::resource::{Backup, Operation};
 
@@ -48,6 +49,8 @@ pub(super) struct Linked {
     joined: Option<u64>,
     /// Others can edit in between.
     joining: bool,
+    /// They are the parts of one edit of an extension.
+    grouped: bool,
     /// Nothing else starts while a question or a replay is open.
     asking: bool,
     replaying: bool,
@@ -193,21 +196,31 @@ impl Workbench {
                 paths.push(path);
             }
         }
+        self.link(paths, 0)
+    }
+
+    /// The same for texts, and for notebooks that have other cells now.
+    fn link(&mut self, mut paths: Vec<PathBuf>, books: usize) -> u64 {
         let linked = &mut self.linked_undo;
         let title = linked.title.take();
         paths.append(&mut linked.others);
         let files = linked.files.take();
-        let joins = linked.joining && linked.joined.is_some();
+        let joins = (linked.joining || linked.grouped) && linked.joined.is_some();
         if joins
             && let Some(change) =
                 (linked.changes.iter_mut()).find(|change| Some(change.id) == linked.joined)
         {
+            paths.retain(|path| !change.paths.contains(path));
             change.paths.extend(paths);
+            match (&mut change.files, files) {
+                (Some(first), Some(then)) => first.join(then),
+                (first, then) => *first = first.take().or(then),
+            }
             linked.current = change.id;
             return change.id;
         }
         let least = if joins || linked.along { 1 } else { 2 };
-        if paths.len() < least && files.is_none() {
+        if paths.len() + books < least && files.is_none() {
             linked.current = 0;
             return 0;
         }
@@ -260,7 +273,11 @@ impl Workbench {
             .back()
             .map(|change| !change.paths.is_empty());
         // Without an editor there is nowhere to undo it.
-        if id != 0 && !self.mark_files(id, false, cx) && texts == Some(false) {
+        if id != 0
+            && !self.mark_files(id, false, cx)
+            && texts == Some(false)
+            && !self.linked_undo.grouped
+        {
             self.forget_link(id);
         }
     }
@@ -340,16 +357,20 @@ impl Workbench {
         let mut blocked = Blocked::default();
         let mut places = vec![];
         let mut found = HashSet::new();
-        // A file that was only renamed has no text of the change.
+        // A file that was only renamed has no text of the change. The same
+        // goes for a notebook that only has other cells.
         let mut others = 0;
         for (ix, tab) in self.tabs.iter().enumerate() {
             let (path, ready, place) = match tab {
                 Tab::Linked(_) => continue,
-                Tab::Notebook(book) if book.has_link(id) => (
-                    book.place(),
-                    book.link(undo, cx) == Some((id, true)),
-                    Place::Book(book.id.clone()),
-                ),
+                Tab::Notebook(book) if book.has_link(id) => {
+                    others += usize::from(!book.has_linked_text(id));
+                    (
+                        book.place(),
+                        book.link(undo, cx) == Some((id, true)),
+                        Place::Book(book.id.clone()),
+                    )
+                }
                 tab => {
                     let doc = tab.text().filter(|doc| doc.eol_history.has_link(id));
                     let Some((doc, path)) = doc.and_then(|doc| Some((doc, doc.key()?))) else {
@@ -415,8 +436,10 @@ impl Workbench {
         let Some(steps) = change.and_then(|change| change.files.as_ref()) else {
             return Ok(places);
         };
-        let names = places.iter().filter_map(|place| self.name_of_place(place));
-        let texts = names.collect();
+        // The file of a notebook has to be the one that the edit left.
+        let texts = (places.iter()).filter(|place| !matches!(place, Place::Book(_)));
+        let texts = texts.filter_map(|place| self.name_of_place(place));
+        let texts = texts.collect();
         match self.check_files(steps, undo, &texts, cx) {
             Ok(()) => Ok(places),
             Err(obstacle) => {
@@ -433,7 +456,10 @@ impl Workbench {
     fn name_of_place(&self, place: &Place) -> Option<PathBuf> {
         match place {
             Place::Closed(path, _) | Place::Later(path) => Some(path.clone()),
-            Place::Book(id) => Some(id.into()),
+            Place::Book(id) => match &self.tabs[self.notebook_by_id(id)?] {
+                Tab::Notebook(book) => Some(book.place()),
+                _ => None,
+            },
             Place::Open(editor) => self.text_in(editor.entity_id())?.key().map(Path::to_owned),
         }
     }
@@ -643,7 +669,7 @@ impl Workbench {
             w.draw(cx).clear(cx);
             let ready = (editors.iter()).all(|editor| editor.focus_handle(cx).is_rendered(w));
             if ready {
-                return replay_next(app, steps, undo, w, cx);
+                return replay_next(app, steps, id, undo, false, w, cx);
             }
             let _ = app.update(cx, |app, cx| {
                 app.linked_undo.after = None;
@@ -673,10 +699,13 @@ impl Workbench {
     }
 
     /// Tell an editor to undo its step. The answer is whether it still has to.
+    /// `again` is after such a step, and only does another one of the change.
     fn begin_linked(
         &mut self,
         place: &Place,
+        id: u64,
         undo: bool,
+        again: bool,
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -693,6 +722,13 @@ impl Workbench {
         let Some(ix) = self.text_editor_index(editor) else {
             return false;
         };
+        if again {
+            let history = self.tabs[ix].eol_state().map(|(_, history)| history);
+            // It is still pending if the editor had nothing to do.
+            if history.is_none_or(|it| it.pending() || it.link(undo) != Some(id)) {
+                return false;
+            }
+        }
         self.before_replay(editor, undo, w, cx);
         let history = self.tabs[ix].eol_state().map(|(_, history)| history);
         // A linked step always has text, which the editor puts back.
@@ -744,7 +780,9 @@ fn dispatch(editor: &Entity<EditorState>, undo: bool, w: &mut Window, cx: &mut A
 fn replay_next(
     app: gpui::WeakEntity<Workbench>,
     mut steps: VecDeque<Place>,
+    id: u64,
     undo: bool,
+    again: bool,
     w: &mut Window,
     cx: &mut App,
 ) {
@@ -752,14 +790,20 @@ fn replay_next(
         let _ = app.update(cx, |app, cx| app.finish_linked(w, cx));
         return;
     };
-    let goes = app.update(cx, |app, cx| app.begin_linked(&step, undo, w, cx));
-    if goes.unwrap_or_default()
-        && let Place::Open(editor) = &step
-    {
+    let goes = app.update(cx, |app, cx| {
+        app.begin_linked(&step, id, undo, again, w, cx)
+    });
+    let goes = goes.unwrap_or_default();
+    if goes && let Place::Open(editor) = &step {
         dispatch(editor, undo, w, cx);
         let _ = app.update(cx, |app, _| app.linked_undo.replaying = false);
+        // The parts of an edit can change one text several times. The history
+        // of this text hears of its change before the next turn.
+        steps.push_front(step);
     }
-    w.defer(cx, move |w, cx| replay_next(app, steps, undo, w, cx));
+    w.defer(cx, move |w, cx| {
+        replay_next(app, steps, id, undo, goes, w, cx)
+    });
 }
 
 #[cfg(test)]

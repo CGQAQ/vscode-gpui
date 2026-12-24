@@ -884,10 +884,16 @@ impl Workbench {
         self.check_tabs(path, delete)
     }
 
-    /// Only texts can go along with a file.
+    /// Only texts and notebooks can go along with a file.
     fn check_tabs(&self, path: &Path, delete: bool) -> Result<()> {
         for tab in &self.tabs {
             if entry_path(tab).is_some_and(|p| p.starts_with(path)) {
+                if let Tab::Notebook(book) = tab
+                    && !delete
+                {
+                    book.check_move()?;
+                    continue;
+                }
                 let text = matches!(tab, Tab::Doc(_));
                 ensure!(
                     !delete || text || !tab.dirty(),
@@ -993,6 +999,7 @@ impl Workbench {
             for (ix, old_path) in moved {
                 self.moved_save(&old_path, ix, w, cx);
             }
+            self.move_notebooks(old, new);
             self.start_script_host(w, cx);
         } else {
             // Closing an owner promotes a sibling and shifts indices. Capture

@@ -15,6 +15,11 @@ export function cellKey(book, cell) {
   return keys.get(cell);
 }
 
+/** The file has another name. Undo can bring back cells that are gone. */
+export function forgetKeys(book) {
+  for (const cell of [...book.cells, ...book.retired.values()]) keys.delete(cell);
+}
+
 /** What the editor puts around the handle of a cell to name it. */
 export function cellAddress(book) {
   const [before, handle, after] = keyOf(CellUri.generate(book.uri, 0)).split(/(?<=#)W(0)(?=s)/);

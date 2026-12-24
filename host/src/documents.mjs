@@ -1,6 +1,7 @@
 import { raceTimeout } from 'vs/base/common/async.js';
 import { applyResources, confirmEdits, joinOperation, prepareExplorer } from './resource-edits.mjs';
 import { createFileEdits } from './file-edits.mjs';
+import { createMixedEdits, isMixed } from './mixed-edits.mjs';
 import { createFileService } from './file-service.mjs';
 import { createDocumentLinks } from './document-links.mjs';
 import { createTransferEdits } from './transfer-edits.mjs';
@@ -942,10 +943,14 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     fileChoice, applyEdits, applyInOrder, trashes,
   });
   const trashes = () => documentSettings(configuration, {}).getValue('files.enableTrash') !== false;
-  const applyInOrder = createFileEdits({
+  const { applyInOrder, questions } = createFileEdits({
     ext, disk, documents: virtual, trusted, usesTrash: trashes, confirm: labels => confirmEdits(labels, request),
     applyText: edits => makeEdits(edits, versionsOfDocuments(), undefined, { reviewed: true }),
     participate: (kind, pairs) => joinOperation(kind, pairs, resourceContext(versionsOfDocuments())),
+  });
+  const applyMixed = createMixedEdits({
+    questions, trusted, send, confirm: labels => confirmEdits(labels, request), applyCells: applyNotebookEdits,
+    applyOthers: edits => makeEdits(edits, versionsOfDocuments(), undefined, { reviewed: true, asked: true }),
   });
 
   // A file without an editor is changed from what is on the disk. That has to
@@ -998,20 +1003,20 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
 
   // Keep all changes in editors. The native transaction validates these
   // versions and disk snapshots again before changing the first buffer.
-  async function makeEdits(edits, versions, guard, { title, reviewed }) {
+  async function makeEdits(edits, versions, guard, { title, reviewed, asked }) {
     if (!edits.length) return true;
     edits = await settle(edits);
     // A comparison is not an unopened disk file. Reject even unversioned
     // text edits instead of applying stale coordinates to the disk contents.
     if (edits.some(e => e.textEdit && e.resource?.scheme === 'file' && diffDocuments.get(filePath(e.resource)))) return false;
-    if (edits.some(e => e.cellEdit)) {
+    if (edits.some(e => e.cellEdit) || isMixed(edits)) {
       if (saves.participant()) return false;
-      return edits.every(e => e.cellEdit) ? applyNotebookEdits(edits) : applyInOrder(edits).catch(() => false);
+      return isMixed(edits) ? applyMixed(edits).catch(() => false) : applyNotebookEdits(edits);
     }
     if (edits.some(e => e.oldResource || e.newResource || e.metadata?.needsConfirmation)) {
       if (saves.participant()) return false;
       try {
-        const context = { ...resourceContext(versions), title, reviewed };
+        const context = { ...resourceContext(versions), title, reviewed, asked };
         if (guard) context.request = event => guard.current() ? request(event, guard.token) : { ok: false };
         return await applyResources(edits, context);
       } catch { return false; }
