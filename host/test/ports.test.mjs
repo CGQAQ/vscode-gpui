@@ -11,7 +11,6 @@ const loopback = '127.0.0.1';
 const options = (port, host = loopback) => ({ remoteAddress: { host, port } });
 const forward = 'remote.tunnel.forwardCommandPalette';
 const stop = 'remote.tunnel.closeCommandPalette';
-const list = '~remote.forwardedPorts.focus';
 
 async function session(t, settings) {
   const p = project(t);
@@ -119,9 +118,10 @@ test('remote candidate callbacks filter only supplied loopback endpoints and nev
       return list.slice(0, 1);
     } } },
     extensions: [{ identifier: { value: 'local.factory' }, enabledApiProposals: ['tunnelFactory'] }], request: async request => {
+      if (request.type === 'nativeCommand') return { ok: true };
       choices.push(request.items?.map(item => item.label));
       return { ok: false };
-    }, send: () => assert.fail('Unexpected automatic action'), newSource: () => ({ token: {}, dispose() {} }),
+    }, send: message => assert.deepEqual(message, { type: 'ports', ports: [] }, 'Unexpected automatic action'), newSource: () => ({ token: {}, dispose() {} }),
   });
   const { service, commands } = ports;
   assert.equal(service.$hasTunnelProvider(), false);
@@ -248,11 +248,10 @@ test('palette review, address copy, manual stop and workspace shutdown own only 
   h.result(await h.next('modalMessage'), 1);
   await notification(/Forwarding/);
   const first = await h.message();
-  h.command(list);
+  h.command('remote.tunnel.copyAddressCommandPalette');
   const menu = await h.next('pick');
   assert.ok(menu.items[0].label.startsWith(first.local));
   h.result(menu, 0);
-  h.result(await h.next('pick'), 0);
   const copy = await h.next('clipboard');
   assert.deepEqual([copy.operation, copy.text], ['write', first.local]);
   h.result(copy, true);
@@ -272,6 +271,81 @@ test('palette review, address copy, manual stop and workspace shutdown own only 
   const closed = once(client, 'close', { signal: AbortSignal.timeout(3000) });
   await h.stop();
   await closed;
+});
+
+test('the Ports view names, moves and stops a port, and changes its protocol', async t => {
+  const target = await echo(t);
+  if (!target) return;
+  const { h, run, start, notification } = await session(t);
+  // The view gets every change. Only the newest matters here.
+  const rows = async check => {
+    for (;;) {
+      const { ports } = await h.next('ports');
+      if (check(ports)) return ports;
+    }
+  };
+  const input = async (kind, value) => {
+    const asked = await h.next('portInput');
+    assert.equal(asked.kind, kind);
+    h.result(asked, value);
+    return asked;
+  };
+  h.command('remote.tunnel.forwardInline');
+  await input('new', String(target.port));
+  h.result(await h.next('modalMessage'), 1);
+  await notification(/Forwarding/);
+  const [port] = await rows(ports => ports.length === 1);
+  assert.deepEqual(port, { key: loopback + ':' + target.port, port: target.port, label: '',
+    address: port.address, protocol: 'http', origin: 'User Forwarded' });
+
+  // An extension names the port like VS Code does, and gets the new name.
+  start('execute', ['remote.tunnel.label', { tunnelRemoteHost: 'localhost', tunnelRemotePort: target.port }]);
+  assert.equal((await input('label', 'Site')).value, String(target.port));
+  assert.deepEqual(await h.message(), { port: target.port, label: 'Site' });
+  assert.equal((await rows(ports => ports[0].label))[0].label, 'Site');
+
+  // The selected row is meant without a port. The review isn't repeated.
+  h.command('remote.tunnel.changeLocalPort');
+  await input('selected', port.key);
+  await input('localPort', '0');
+  await notification(/Forwarding/);
+  const [moved] = await rows(ports => ports.length && ports[0].address !== port.address);
+  assert.equal(moved.label, 'Site');
+  await connection(t, moved.address);
+
+  h.command('remote.tunnel.setProtocolHttps');
+  await input('selected', port.key);
+  assert.equal((await rows(ports => ports[0].protocol === 'https'))[0].address, moved.address);
+
+  // The link has the new protocol. Only the user's own click may skip the question.
+  const { address } = moved, url = 'https://' + address;
+  h.command('remote.tunnel.open');
+  await input('selected', port.key);
+  const page = await h.next('openExternal');
+  assert.deepEqual([page.url, page.clicked], [url, true]);
+  h.result(page, null);
+  start('execute', ['remote.tunnel.open', { tunnelRemoteHost: 'localhost', tunnelRemotePort: target.port }]);
+  const asked = await h.next('openExternal');
+  assert.deepEqual([asked.url, asked.clicked], [url, false]);
+  h.result(asked, null);
+  await h.message();
+  h.command('remote.tunnel.openPreview');
+  await input('selected', port.key);
+  const tab = await h.next('browserTab');
+  assert.deepEqual([tab.op, tab.url], ['open', url + '/']);
+  h.result(tab, null, false);
+  h.command('remote.tunnel.copyAddressInline');
+  await input('selected', port.key);
+  const copy = await h.next('clipboard');
+  assert.equal(copy.text, address);
+  h.result(copy, null);
+
+  h.command('remote.tunnel.closeInline');
+  await input('selected', port.key);
+  await rows(ports => !ports.length);
+  await notification(/Stopped forwarding/);
+  assert.deepEqual((await run('state')).list, []);
+  await h.stop();
 });
 
 test('retiring a workspace cancels pending review and ignores its stale approval', async t => {

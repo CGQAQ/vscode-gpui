@@ -122,7 +122,7 @@ pub(super) async fn exercise(
 
     wait_for!(|app: &Workbench, _: &App| app.stack_named(WIDE).is_some());
     run(cx, "output");
-    let all = "Problems, Output, Debug Console, Terminal, Tasks, Wide, Page Box";
+    let all = "Problems, Output, Debug Console, Terminal, Ports, Tasks, Wide, Page Box";
     assert_eq!(names(cx, Side::Panel), all);
     let icons = "Explorer, Search, Source Control, Run and Debug, Extensions, Testing";
     assert_eq!(names(cx, Side::Primary), icons);
@@ -132,7 +132,7 @@ pub(super) async fn exercise(
     drag(cx, &wide, &output, [0.2, 0.5], "drag-containers-line");
     assert_eq!(
         names(cx, Side::Panel),
-        "Problems, Wide, Output, Debug Console, Terminal, Tasks, Page Box"
+        "Problems, Wide, Output, Debug Console, Terminal, Ports, Tasks, Page Box"
     );
     view.read_with(cx, |app, _| {
         assert_eq!(app.shown_panel_tab(), PanelTab::Views(WIDE.into()));
@@ -140,7 +140,7 @@ pub(super) async fn exercise(
     drag(cx, &wide, "bar-rest-Panel", middle, "");
     assert_eq!(
         names(cx, Side::Panel),
-        "Problems, Output, Debug Console, Terminal, Tasks, Page Box, Wide"
+        "Problems, Output, Debug Console, Terminal, Ports, Tasks, Page Box, Wide"
     );
     // A drag that ends beside a target changes nothing.
     let before = names(cx, Side::Panel);
@@ -203,7 +203,7 @@ pub(super) async fn exercise(
     assert_eq!(open(cx, Side::Panel), [OUTPUT]);
     assert_eq!(
         names(cx, Side::Panel),
-        "Debug Console, Terminal, Tasks, Page Box, Wide, Output"
+        "Debug Console, Terminal, Ports, Tasks, Page Box, Wide, Output"
     );
     // A container that joins another one brings all of its views.
     let left = at(cx, &wide, middle);
@@ -281,7 +281,7 @@ pub(super) async fn exercise(
     run(cx, view_locations::RESET);
     assert_eq!(
         names(cx, Side::Panel),
-        "Problems, Output, Debug Console, Terminal, Tasks, Wide, Page Box"
+        "Problems, Output, Debug Console, Terminal, Ports, Tasks, Wide, Page Box"
     );
     view.read_with(cx, |app, _| {
         assert!(!app.view_locations.pinned("workbench.view.extension.test"));

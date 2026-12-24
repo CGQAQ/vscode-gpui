@@ -3954,7 +3954,7 @@ async fn exercise(
         return;
     }
     if std::env::var_os("CODE_GPUI_PORTS_PROBE").is_some() {
-        ports_probe::exercise(&view, cx, key).await;
+        ports_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_EDIT_SEQUENCE_PROBE").is_some() {

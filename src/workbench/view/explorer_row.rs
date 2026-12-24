@@ -132,16 +132,20 @@ impl Workbench {
             .map(|change| change.status.as_str())
             .filter(|_| self.git_setting_on("decorations.enabled"));
         let shows = |key| self.settings.at(Some(&path), key, "") != false;
+        // The selection of the list with the keyboard has its own color.
+        let held = selected && self.has_keyboard(&self.explorer.focus);
         let color = match status.filter(|_| shows("explorer.decorations.colors")) {
-            // The selection of the list with the keyboard has its own color.
-            _ if selected && self.has_keyboard(&self.explorer.focus) => {
-                colors.row_text(true, colors.sidebar_text)
-            }
+            _ if held => colors.row_text(true, colors.sidebar_text),
             status => status
                 .and_then(|status| theme::git(cx, status, colors.sidebar))
                 .unwrap_or_else(|| colors.row_text(selected, colors.sidebar_text)),
         };
         let badge = status.filter(|_| shows("explorer.decorations.badges"));
+        // A problem in the file is more important than a change.
+        let mark = self
+            .problem_mark(&path)
+            .filter(|_| !held && shows("explorer.decorations.colors"));
+        let letter = (mark.and_then(|mark| mark.color(colors.sidebar, cx))).unwrap_or(color);
         let folder = if entry.is_dir {
             path.clone()
         } else {
@@ -224,10 +228,11 @@ impl Workbench {
             })
             .when(entry.is_dir, |s| s.children(self.found_badge(&path, cx)))
             .map(|s| self.decorate_file_row(s, &path, "explorer", cx))
+            .when(held, |s| s.text_color(rgb(color)))
             .map(|s| self.tip(s, (List::Files, ix), self.path_tip(&path), cx))
             .children(self.coverage_badge(&path, cx))
             .when_some(badge, |s, text| {
-                s.child(label(text.to_string()).text_color(rgb(color)))
+                s.child(label(text.to_string()).text_color(rgb(letter)))
             })
             .on_mouse_down(
                 MouseButton::Right,

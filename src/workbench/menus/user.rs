@@ -197,6 +197,7 @@ pub(in crate::workbench) struct Keys {
     hover: hovers::keys::Context,
     // What the extensions offer for the active editor.
     offers: [(&'static str, String); 3],
+    ports: [(&'static str, String); 2],
     explorer: bool,
     sidebar: bool,
     centered: bool,
@@ -358,6 +359,7 @@ impl Keys {
                 .chain(wb.part_context(window, cx))
                 .chain(wb.search_context(window, cx))
                 .chain(wb.problem_context(window, cx))
+                .chain(wb.ports_context(window))
                 .chain(wb.refactor_context())
                 .chain(wb.output_context(window, cx))
                 .chain(wb.task_context())
@@ -412,6 +414,7 @@ impl Keys {
             in_zen: wb.zen_active(),
             on_top: frame::on_top::now(window),
             tools: wb.developer.keys(),
+            ports: wb.port_types(),
             panel: wb.bottom_visible,
             panel_focus: wb.bottom_visible && wb.parts.panel.contains_focused(window, cx),
             panel_position: wb.panel_position().key(),
@@ -513,7 +516,8 @@ impl Keys {
         {
             return Some(value);
         }
-        if let Some((_, value)) = self.offers.iter().find(|(name, _)| *name == key) {
+        let mut texts = self.offers.iter().chain(&self.ports);
+        if let Some((_, value)) = texts.find(|(name, _)| *name == key) {
             return Some(value);
         }
         if let Some(value) = notebook::State::get(self.notebook.as_ref(), key) {
@@ -1004,6 +1008,7 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.view.explorer" | "workbench.explorer.emptyView.focus" => "explorer",
         "workbench.explorer.openEditorsView.focus" => open_editors::FOCUS,
         "workbench.panel.comments.focus" => "workbench.panel.comments",
+        "~remote.forwardedPorts.open" => LIST_PORTS,
         "workbench.explorer.fileView.focus" => file_commands::FOCUS,
         "explorer.newFile" | "workbench.files.action.createFileFromExplorer" => "explorer.file",
         "explorer.newFolder" | "workbench.files.action.createFolderFromExplorer" => {

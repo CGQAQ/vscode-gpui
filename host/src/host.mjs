@@ -20,6 +20,7 @@ import { createTunnels } from './tunnels.mjs';
 import { createManagedSockets, checkManaged } from './managed-sockets.mjs';
 import { createWorkspaceFolders } from './workspace-folders.mjs';
 import { URI } from 'vs/base/common/uri.js';
+import { ConfigurationTarget } from 'vs/platform/configuration/common/configuration.js';
 import { existsSync, promises as fs } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -152,12 +153,13 @@ function request(message, token) {
       cancellation?.dispose();
       resolve(reply ?? { ok: false });
     };
-    const interactive = ['message', 'saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'codeActionList', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git', 'extensionRequest'];
+    const interactive = ['message', 'saveAsRequest', 'refactorPreview', 'notebookEdits', 'customBackup', 'missingCustomBackup', 'pick', 'codeActionList', 'consent', 'secret', 'taskConfirm', 'debugTerminalReview', 'openExternal', 'extensionUri', 'clipboard', 'fileDialog', 'modalMessage', 'closeTabs', 'workspaceFolders', 'proxyNegotiate', 'git', 'extensionRequest', 'portInput'];
     const browserPrompt = message.type === 'browserTab' && ['open', 'attach'].includes(message.op);
     const timer = interactive.includes(message.type) || browserPrompt ? undefined : setTimeout(finish, 30000);
     const cancellation = token?.onCancellationRequested(() => {
       if (message.type === 'pick') send({ type: 'dismissPick', requestId });
       if (message.type === 'proxyNegotiate') cancelProxy(requestId);
+      if (message.type === 'portInput') send({ type: 'dismissPortInput', requestId });
       if (message.type === 'debugTerminalReview') send({ type: 'closeDebugTerminal', reviewId: requestId });
       if (message.type === 'taskConfirm') send({ type: 'task', event: { op: 'dismissReview', id: requestId } });
       finish();
@@ -228,6 +230,8 @@ const ui = createUI({ ext, request, send, flushOutput, log, logLevel: init.logLe
   files: () => docs.services.MainThreadFileSystem });
 const browserNetwork = createBrowserNetwork({ ext, ui, trusted: () => trust.current() });
 const tunnels = createTunnels({ browserNetwork, ext, request, send, log, ui, configuration,
+  preview: url => browsers.open({ url }), visit: (url, clicked) => ui.openExternal(URI.parse(url), url, clicked),
+  saveSetting: (key, value) => settings.service.$updateConfigurationOption(ConfigurationTarget.USER, key, value),
   extensions: starters, newSource: parent => new CancellationTokenSource(parent) });
 const managed = createManagedSockets({ ext, request, send, ui, extensions: starters,
   trusted: () => trust.current() });
@@ -663,6 +667,7 @@ async function execute(id, args = [], current) {
     return;
   }
   if (id === 'workbench.action.reopenClosedEditor') return send({ type: 'reopenClosedEditor' });
+  if (tunnels.commands.has(id)) return tunnels.commands.get(id)(args[0], true);
   if (debug.commands.has(id)) return debug.commands.get(id)(...args);
   if (timelineCommands.has(id)) {
     const path = id === 'files.openTimeline' && args[0]?.scheme === 'file' ? filePath(args[0]) : undefined;
@@ -867,7 +872,7 @@ const services = {
       'editor.action.openLink',
       'editor.action.pasteAs', 'editor.action.pasteAsText',
       ...lineCommands, ...editorCommands, ...nativeCommands, 'workbench.action.files.saveAll', 'tab', 'workbench.action.quickOpen',
-      ...extensionRequests.keys(), ...debug.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
+      ...extensionRequests.keys(), ...debug.commands.keys(), ...tunnels.commands.keys(), 'workbench.action.gotoSymbol', 'workbench.action.showAllSymbols', 'workbench.action.reopenClosedEditor',
       'workbench.action.closeAuxiliaryBar', 'workbench.action.toggleAuxiliaryBar', ...layoutCommands, 'editor.action.triggerSuggest',
       ...docs.snippetCommands.keys(), 'editor.action.triggerParameterHints'])],
     $fireCommandActivationEvent: id => activate('onCommand:' + id),
@@ -936,6 +941,7 @@ settings.start(ext.ExtHostConfiguration, () => {
   proxyAuth.revoke();
   dataChannels.refresh();
   notebooks.settingsChanged();
+  tunnels.settingsChanged();
   terminals.refreshCompletions();
   menus.refresh();
   themes.refresh();

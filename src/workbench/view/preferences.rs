@@ -522,6 +522,12 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "problems.decorations.enabled",
+        title: "Problems · Decorations: Enabled",
+        help: "Show errors and warnings on files and folders. Nothing is shown while Problems: Visibility is off.",
+        values: &["true", "false"],
+    },
+    Setting {
         key: "problems.sortOrder",
         title: "Problems · Sort Order",
         help: "Where F8 goes first in a file: to the worst problems or from top to bottom.",

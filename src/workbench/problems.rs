@@ -4,6 +4,7 @@ mod actions;
 pub(super) mod columns;
 mod copy;
 pub(super) mod filter;
+mod marks;
 pub(super) mod table;
 mod tree;
 mod walk;
@@ -11,7 +12,9 @@ use super::*;
 use crate::workbench::search::list::Opening;
 use gpui::App;
 use host::Problem;
+pub(super) use marks::{Mark, marks};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use table::{Column, Sort};
 pub(super) use tree::Row;
 pub(super) use walk::at as problem_at;
@@ -119,6 +122,8 @@ pub(super) struct Panel {
     pub filter: filter::Filter,
     pub rows: filter::Rows,
     pub generation: u64,
+    /// The files that have problems, and their folders.
+    pub marks: HashMap<PathBuf, Mark>,
     pub tree: tree::Tree,
     pub sort: Option<Sort>,
     pub widths: columns::Widths,
@@ -156,6 +161,7 @@ impl Panel {
             filter: Default::default(),
             rows: Default::default(),
             generation: 0,
+            marks: Default::default(),
             tree: Default::default(),
             sort: None,
             widths: Default::default(),

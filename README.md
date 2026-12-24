@@ -362,7 +362,9 @@ Code GPUI checks the server’s WebSocket upgrade response and closes the connec
 
 In a trusted workspace, run **Ports: Forward a Port...** and enter a port such as `3000`, `localhost:3000`, `127.0.0.1:3000` or `[::1]:3000`. Review the destination and choose **Forward Locally** to give the service another address on this computer. The listener binds to `127.0.0.1`. Other apps on this computer can use it. The workbench connects to the chosen service only when a client connects to the listener.
 
-**Ports: Show Forwarded Ports...** lets you copy the local address or stop forwarding. You can also use **Ports: Copy Local Address...** and **Ports: Stop Forwarding...** directly. Closing the workspace, changing workspace folders or restarting the extension host stops forwarding and closes active connections.
+The tab **Ports** in the panel lists your ports, and **Ports: Focus on Ports View** goes there. Its last row forwards another port. The buttons of a port name it, stop it, copy its address, open it in your browser or show it in an editor. Right-click a port to change its local port, or to use `https` for its links. Press **F2** to name the chosen port and **Delete** to stop it. On macOS these are **Enter** and **⌘⌫**.
+
+You can also use **Ports: Copy Local Address...** and **Ports: Stop Forwarding...** from anywhere. Closing the workspace, changing workspace folders or restarting the extension host stops forwarding and closes active connections.
 
 Extension requests show their identifier and need approval. **Use Extension Provider** delegates forwarding to the named provider. Choose it only if you trust that extension with the traffic. Local port attributes can suggest a label or action. Silent and automatic actions still require review. Remote machines, public listeners and automatic port discovery are unavailable.
 

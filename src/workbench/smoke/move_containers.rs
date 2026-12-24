@@ -92,7 +92,7 @@ pub(super) async fn exercise(
         })
         .unwrap();
     draw(cx, "");
-    let all = "Problems, Output, Debug Console, Terminal, Tasks, Wide, Page Box";
+    let all = "Problems, Output, Debug Console, Terminal, Ports, Tasks, Wide, Page Box";
     assert_eq!(tabs(cx), all);
 
     // The list names every view and where it is. Problems goes beside the
@@ -118,7 +118,7 @@ pub(super) async fn exercise(
     choose(cx, "Terminal");
     assert_eq!(
         tabs(cx),
-        "Output, Debug Console, Terminal, Tasks, Wide, Page Box"
+        "Output, Debug Console, Terminal, Ports, Tasks, Wide, Page Box"
     );
     view.read_with(cx, |app, _| {
         assert_eq!(app.open_views(Side::Panel), ["terminal", PROBLEMS]);
@@ -144,7 +144,7 @@ pub(super) async fn exercise(
 
     // The terminal takes its guest along to the side bar.
     menu(cx, PaneAction::Place("terminal".into(), Side::Primary));
-    assert_eq!(tabs(cx), "Output, Debug Console, Tasks, Wide, Page Box");
+    assert_eq!(tabs(cx), "Output, Debug Console, Ports, Tasks, Wide, Page Box");
     view.read_with(cx, |app, cx| {
         assert_eq!(app.open_views(Side::Primary), ["terminal", PROBLEMS]);
         assert!(app.sidebar == Sidebar::Views && app.bottom == Bottom::Output);
@@ -170,7 +170,7 @@ pub(super) async fn exercise(
     menu(cx, PaneAction::Place(EXPLORER.into(), Side::Panel));
     assert_eq!(
         tabs(cx),
-        "Explorer, Output, Debug Console, Tasks, Wide, Page Box"
+        "Explorer, Output, Debug Console, Ports, Tasks, Wide, Page Box"
     );
     view.read_with(cx, |app, _| {
         assert!(app.bottom == Bottom::Views && app.bottom_visible);

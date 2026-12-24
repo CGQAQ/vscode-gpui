@@ -413,7 +413,7 @@ export async function setup(workspace, roots, report, mode) {
   };
   Object.assign(defaults, outline, {
     'problems.visibility': true, 'problems.defaultViewMode': 'tree', 'problems.autoReveal': true,
-    'problems.sortOrder': 'severity', 'problems.showCurrentInStatus': false,
+    'problems.decorations.enabled': true, 'problems.sortOrder': 'severity', 'problems.showCurrentInStatus': false,
   });
   defaults['output.smartScroll.enabled'] = true;
   // Breadcrumbs know the same kinds of symbols.

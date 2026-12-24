@@ -348,6 +348,14 @@ fn main() -> Result<()> {
                 };
                 bind(&key, id, Some("Explorer"), cx);
             }
+            for (id, key) in workbench::ports::keys(os) {
+                bind(
+                    &key.replace("cmd-", "secondary-"),
+                    id,
+                    Some("PortsView"),
+                    cx,
+                );
+            }
             for (id, key, list) in workbench::debug::keys(os) {
                 bind(&key.replace("cmd-", "secondary-"), id, Some(list), cx);
             }

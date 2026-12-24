@@ -42,6 +42,12 @@ The buttons beside the field hide errors, warnings or infos, show only the activ
 
 Press **Ctrl+↓** to go from the filter to the list and **Ctrl+↑** to come back. **↑** and **↓** bring back earlier filters, and **↓** also goes to the list after the newest one. A window remembers its filter.
 
+## See which files have problems
+
+A file with errors or warnings has their color in Explorer, in Open Editors, on its tab and in the results of a search. The number beside the name counts them. A folder with such a file has the color too, and a dot. If a file is also changed, its letter comes after the number.
+
+Set `problems.decorations.enabled` to `false` to hide all this. The settings `explorer.decorations.colors` and `explorer.decorations.badges` hide only one of them in Explorer, and there are the same two for [tabs](tabs.md).
+
 ## Go from problem to problem
 
 **F8** goes to the next problem after the cursor and shows its message. After the last one in a file it goes on in the next file. **Alt+F8** stays in the file. Add **Shift** to go back. **Escape** closes the message.
@@ -64,4 +70,5 @@ Right-click a problem to copy it. **Copy** takes all details as JSON and **Copy 
 | `problems.autoReveal` | `true` | Scroll to the file that you open |
 | `problems.sortOrder` | `severity` | `position` makes F8 go from top to bottom |
 | `problems.showCurrentInStatus` | `false` | Show the problem at the cursor in the status bar |
-| `problems.visibility` | `true` | `false` removes the lines under problems and their marks in the [Outline](explorer.md), and shows a reminder in the status bar |
+| `problems.decorations.enabled` | `true` | Show the colors and numbers of problems on [files and folders](#see-which-files-have-problems) |
+| `problems.visibility` | `true` | `false` removes the lines under problems, their marks on files and in the [Outline](explorer.md), and shows a reminder in the status bar |

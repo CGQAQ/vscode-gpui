@@ -761,7 +761,7 @@ export const probes = [
   ['extensions', 'PANEL_ICON', 'smoke/panel_icon.rs',
     'Verified early webview icon, hidden tab updates, theme variants, PNG, SVG, fallback and page continuity.'],
   ['extensions', 'PORTS', 'smoke/ports.rs',
-    'Verified explicit loopback approval, port attributes, browser proxy, list and stop.'],
+    'Verified explicit loopback approval, port attributes, browser proxy, the Ports view and stop.'],
   ['extensions', 'POWER', 'smoke.rs',
     'Verified read-only native power queries through the extension host.'],
   ['extensions', 'PROXY_AUTH', 'smoke.rs',

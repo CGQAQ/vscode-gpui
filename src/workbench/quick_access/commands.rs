@@ -242,6 +242,7 @@ impl Workbench {
             || (diff && quick_diff::handles(id))
             || peek::view_only(id)
             || debug::hidden(id)
+            || ports::hidden(id)
             || id == empty_hint::HIDE
             || matches!(id, modal::NEXT | modal::PREVIOUS)
             || (modal::handles(id) && !self.offers_modal(id))

@@ -128,6 +128,7 @@ mod peek;
 mod picker;
 mod placement;
 pub(crate) mod playground;
+pub(crate) mod ports;
 mod problems;
 pub(crate) mod profiles;
 mod projects;
@@ -282,6 +283,7 @@ const LIST_PORTS: &str = "~remote.forwardedPorts.focus";
 const COPY_PORT: &str = "remote.tunnel.copyAddressCommandPalette";
 const VERIFY_PORT: &str = "codeGPUI.ports.verifyBrowserConnection";
 const STOP_PORT: &str = "remote.tunnel.closeCommandPalette";
+const OPEN_PORT: &str = "remote.tunnel.openCommandPalette";
 
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("commands", "View: Show All Commands", "cmd-shift-p"),
@@ -736,7 +738,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "",
     ),
     (FORWARD_PORT, "Ports: Forward a Port...", ""),
-    (LIST_PORTS, "Ports: Show Forwarded Ports...", ""),
+    (LIST_PORTS, "Ports: Focus on Ports View", ""),
+    (OPEN_PORT, "Ports: Open Port in Browser", ""),
+    (ports::ADD, "Ports: Forward a Port", ""),
+    (ports::LABEL, "Ports: Set Port Label", ""),
+    (ports::STOP, "Ports: Stop Forwarding Port", ""),
+    (ports::COPY, "Ports: Copy Local Address", ""),
+    (ports::MOVE, "Ports: Change Local Address Port", ""),
+    (ports::OPEN, "Ports: Open in Browser", ""),
+    (ports::PREVIEW, "Ports: Preview in Editor", ""),
+    (ports::HTTP, "Ports: Change Port Protocol to HTTP", ""),
+    (ports::HTTPS, "Ports: Change Port Protocol to HTTPS", ""),
     (COPY_PORT, "Ports: Copy Local Address...", ""),
     (VERIFY_PORT, "Ports: Verify Browser Connection...", ""),
     (STOP_PORT, "Ports: Stop Forwarding...", ""),
@@ -6566,6 +6578,7 @@ enum Bottom {
     /// Views of extensions. `view_locations` knows which.
     Views,
     RefactorPreview,
+    Ports,
 }
 
 #[derive(Clone, Copy)]
@@ -6947,6 +6960,7 @@ pub struct Workbench {
     quiet_problems: Vec<host::Problem>,
     problem_view: problems::Panel,
     refactor: refactor::Refactor,
+    ports: ports::Ports,
     results: test_results::Results,
     test_filter: test_filter::Filter,
     test_tree: test_tree::Tree,
@@ -7247,6 +7261,7 @@ impl Workbench {
             quiet_problems: vec![],
             problem_view: problems::Panel::new(window, cx),
             refactor: refactor::Refactor::new(cx),
+            ports: ports::Ports::new(window, cx),
             results: test_results::Results::new(cx),
             test_filter: test_filter::Filter::new(window, cx),
             test_tree: test_tree::Tree::new(cx),
@@ -7748,11 +7763,7 @@ impl Workbench {
             "testing.cancelRun" => self.test_action("cancel", None, cx),
             "testing.stopContinuousRun" => self.test_action("unwatch", None, cx),
             "extensions" => self.show_side(Sidebar::Extensions, window, cx),
-            FORWARD_PORT | LIST_PORTS | COPY_PORT | VERIFY_PORT | STOP_PORT => {
-                if self.require_trust(cx) && (self.host.is_some() || self.start_host(window, cx)) {
-                    self.execute(cmd.0);
-                }
-            }
+            id if ports::handles(id) => self.ports_command(id, window, cx),
             id if developer::handles(id) => self.developer_command(id, window, cx),
             id if search_editor::handles(id) => self.search_editor_command(id, window, cx),
             id if find_view::handles(id) => self.search_command(id, window, cx),

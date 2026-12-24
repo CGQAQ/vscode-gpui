@@ -6,6 +6,7 @@ use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 pub(super) async fn exercise(
     view: &Entity<Workbench>,
     cx: &mut AsyncApp,
+    draw: impl Fn(&mut AsyncApp, &str),
     key: impl Fn(&mut AsyncApp, &'static str),
 ) {
     let target = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -33,6 +34,8 @@ pub(super) async fn exercise(
         Some(Picker::Extension { items: None, title: Some(title), .. }) if title == "Forward a Port"));
     view.downgrade()
         .update_in(cx, |app, w, cx| {
+            // The view opened behind the question.
+            assert!(app.bottom_visible && app.bottom == Bottom::Ports);
             app.query
                 .update(cx, |input, cx| input.set_value(port.to_string(), w, cx));
         })
@@ -78,20 +81,78 @@ pub(super) async fn exercise(
         |s| s == &format!("Browser connection verified at {local} · HTTP 204")
     ));
     let _target = server.join().unwrap();
+    // The view has a row for the port, and one that forwards another.
     command(cx, LIST_PORTS);
-    wait_until!(view, cx, |app: &Workbench, _: &App| matches!(&app.picker,
-        Some(Picker::Extension { title: Some(title), .. }) if title == "Forwarded Ports")
-        && app.choices.len() == 1
-        && app.choices[0].title.ends_with(&remote.to_string()));
+    draw(cx, "ports-view");
+    let name = remote.to_string();
+    view.read_with(cx, |app, _| {
+        assert!(app.bottom_visible && app.bottom == Bottom::Ports);
+        let port = app.ports.chosen().unwrap();
+        assert_eq!((&port.key, &port.address), (&name, &local.to_string()));
+        assert_eq!(app.ports.rows().len(), 2);
+    });
+    let edits = |kind| {
+        move |app: &Workbench, _: &App| {
+            (app.ports.edit.as_ref()).is_some_and(|edit| edit.kind == kind)
+        }
+    };
+    let set = |cx: &mut AsyncApp, text: &str| {
+        view.downgrade()
+            .update_in(cx, |app, w, cx| {
+                (app.ports.input).update(cx, |input, cx| input.set_value(text.to_owned(), w, cx));
+            })
+            .unwrap();
+        draw(cx, "");
+    };
+    // F2 names it. Escape leaves the name as it was.
+    for (text, end, label) in [("Site", "enter", "Site"), ("Other", "escape", "Site")] {
+        key(cx, "f2");
+        wait_until!(view, cx, edits(ports::Kind::Label));
+        set(cx, text);
+        draw(cx, "ports-label");
+        key(cx, end);
+        wait_until!(view, cx, |app: &Workbench, _: &App| app
+            .ports
+            .edit
+            .is_none()
+            && app.ports.chosen().is_some_and(|port| port.label == label));
+        draw(cx, "");
+    }
+    // The protocol is a setting of the user, and changes the link.
+    command(cx, ports::HTTPS);
+    wait_until!(view, cx, |app: &Workbench, _: &App| {
+        (app.ports.chosen()).is_some_and(|port| port.url() == format!("https://{local}"))
+    });
+    // A port that is there already is refused while it is typed.
+    key(cx, "end");
+    draw(cx, "");
     key(cx, "enter");
-    wait_until!(view, cx, |app: &Workbench, _: &App| app.choices.len() == 2
-        && app.choices[1].title == "Stop Forwarding");
-    key(cx, "down");
+    wait_until!(view, cx, edits(ports::Kind::New));
+    set(cx, &port.to_string());
+    draw(cx, "ports-refused");
     key(cx, "enter");
+    view.read_with(cx, |app, cx| {
+        assert_eq!(app.port_error(cx), Some("Port is already forwarded"));
+        assert!(app.ports.edit.is_some());
+    });
+    key(cx, "escape");
     wait_until!(view, cx, |app: &Workbench, _: &App| app
-        .output
-        .iter()
-        .any(|s| s.starts_with("Stopped forwarding ")));
+        .ports
+        .edit
+        .is_none());
+    draw(cx, "");
+    // Delete stops the chosen port.
+    key(cx, "home");
+    draw(cx, "");
+    key(cx, "delete");
+    wait_until!(view, cx, |app: &Workbench, _: &App| app
+        .ports
+        .all
+        .is_empty()
+        && (app.output.iter()).any(|s| s.starts_with("Stopped forwarding ")));
+    draw(cx, "ports-none");
     assert!(TcpListener::bind(local).is_ok());
-    println!("Verified explicit loopback approval, port attributes, browser proxy, list and stop.");
+    println!(
+        "Verified explicit loopback approval, port attributes, browser proxy, the Ports view and stop."
+    );
 }

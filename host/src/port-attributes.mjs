@@ -101,5 +101,5 @@ export function createPortAttributes({ api, configuration, newSource, log }) {
       action: actions.includes(action) ? action : undefined };
   }
 
-  return { service, describe, suggestions, reset };
+  return { service, setting, describe, suggestions, reset };
 }

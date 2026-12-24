@@ -108,6 +108,19 @@ pub struct LanguageRules {
     pub off_side: Option<bool>,
 }
 
+/// A port that this window forwards.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Port {
+    /// The address that a program listens on.
+    pub key: String,
+    pub label: String,
+    /// Where others reach it.
+    pub address: String,
+    pub protocol: String,
+    /// The extension that asked for it, or how else it came here.
+    pub origin: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct FileDecoration {
     pub path: PathBuf,
@@ -1778,6 +1791,19 @@ pub enum Event {
     },
     FileDecorationProviders {
         enabled: bool,
+    },
+    Ports {
+        ports: Vec<Port>,
+    },
+    PortInput {
+        request_id: u64,
+        kind: String,
+        key: Option<String>,
+        #[serde(default)]
+        value: String,
+    },
+    DismissPortInput {
+        request_id: u64,
     },
     FileDecorations {
         version: u64,

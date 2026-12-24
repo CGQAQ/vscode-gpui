@@ -57,6 +57,7 @@ mod pinned_rows;
 mod playground_view;
 pub(super) mod pointer;
 pub(super) mod popup_menu;
+mod ports_view;
 pub(super) mod preferences;
 mod problem_list;
 mod problem_status;
@@ -936,9 +937,11 @@ impl Workbench {
         place: &str,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
-        let Some(item) = self.file_decorations.entries.get(path) else {
+        let item = self.file_decorations.entries.get(path);
+        let mark = self.problem_mark(path);
+        if item.is_none() && mark.is_none() {
             return row;
-        };
+        }
         let palette = theme::palette(cx);
         let surface = match place {
             "workbench.editor" => palette.tab,
@@ -947,16 +950,20 @@ impl Workbench {
         let [badges, colors] =
             ["badges", "colors"].map(|kind| format!("{place}.decorations.{kind}"));
         if self.settings.at(Some(path), &colors, "") != false
-            && let Some(color) = item
-                .color
-                .as_deref()
-                .and_then(|id| theme::named_color(cx, id, surface))
+            && let Some(color) = (mark.and_then(|mark| mark.color(surface, cx))).or_else(|| {
+                let id = item?.color.as_deref()?;
+                theme::named_color(cx, id, surface)
+            })
         {
             row = row.text_color(rgb(color));
         }
-        if self.settings.at(Some(path), &badges, "") != false
-            && let Some(badge) = &item.badge
-        {
+        if self.settings.at(Some(path), &badges, "") == false {
+            return row;
+        }
+        let own = item.and_then(|item| item.badge.clone());
+        let number = mark.and_then(problems::Mark::badge);
+        let all: Vec<_> = number.into_iter().chain(own).collect();
+        if !all.is_empty() {
             row = row.child(
                 div()
                     .flex_shrink_0()
@@ -964,8 +971,15 @@ impl Workbench {
                     .truncate()
                     .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(badge.clone()),
+                    .child(all.join(", ")),
             );
+        } else if mark.is_some() {
+            let color = mark.and_then(|mark| mark.color(surface, cx));
+            let color = color.unwrap_or(palette.dim);
+            let dot = self
+                .product_icons
+                .get("circle-filled", icons::CIRCLE_FILLED);
+            row = row.child(div().opacity(0.4).child(icon(dot, 14., color)));
         }
         row
     }
@@ -973,10 +987,10 @@ impl Workbench {
     /// The path of a file, and what a decoration says about it.
     fn path_tip(&self, path: &Path) -> String {
         let more = self.file_decorations.entries.get(path);
-        match more.and_then(|item| item.tooltip.as_deref()) {
-            Some(text) => format!("{} • {text}", path.display()),
-            None => path.display().to_string(),
-        }
+        let problems = self.problem_mark(path).map(problems::Mark::words);
+        let more = more.and_then(|item| item.tooltip.clone());
+        let parts = [Some(path.display().to_string()), problems, more];
+        parts.into_iter().flatten().collect::<Vec<_>>().join(" • ")
     }
 
     /// Explorer: the files, with the other views around them.
@@ -2215,6 +2229,7 @@ impl Workbench {
                 .into_any_element(),
             Bottom::Terminal => self.terminal_view(cx).into_any_element(),
             Bottom::Tasks => self.tasks_view(cx).into_any_element(),
+            Bottom::Ports => self.ports_view(cx).into_any_element(),
             Bottom::Debug => self.debug_console(height, cx).into_any_element(),
             Bottom::Comments => self.comments_panel(cx).into_any_element(),
             Bottom::Output => self.output_panel(cx).into_any_element(),

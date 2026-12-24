@@ -1322,6 +1322,7 @@ impl Workbench {
             || self.open_editors_key(event, window, cx)
             || self.terminal_list_key(event, window, cx)
             || self.outline_key(event, window, cx)
+            || self.ports_key(event, window, cx)
             || self.changes_key(event, window, cx)
             || self.repositories_key(event, window, cx)
             || self.graph_key(event, window, cx)

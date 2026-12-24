@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.579.0
+
+**The Ports view.** The panel has a tab **Ports** with a row for every forwarded port: its name, its local address, and who asked for it. Forward another one from the last row. The buttons of a row name it, stop it, copy its address, open it in your browser or show it in an editor. Right-click a row to change its local port, or to use `https` for its links. F2 names the chosen port, Delete stops it and Ctrl+C copies its address.
+
+**Ports: Open Port in Browser** asks which port to open. **Ports: Forward a Port...** opens the view behind its question.
+
+**Problems on files.** Files with errors or warnings have their color and number in Explorer, in Open Editors, on tabs and in search results. The folders around them have the color and a dot. Turn it off with `problems.decorations.enabled`.
+
+Extensions can use the commands of the Ports view (`remote.tunnel.label`, `open`, `openPreview`, `changeLocalPort`, `closeInline`, `copyAddressInline`, `forwardInline`, `setProtocolHttp` and `setProtocolHttps`) for a port that they name.
+
+**Repair:** the lightbulb no longer covers the breakpoint on its own line. It avoided the breakpoint of the line above instead.
+
 ## 0.578.0
 
 **New Terminal Window** (Ctrl+Shift+Alt+`) opens a window with nothing but a new terminal. **Move Terminal into New Window** does

@@ -153,6 +153,19 @@ pub(super) async fn exercise(
         assert_eq!(app.quiet_problems.len(), 1);
         assert!(!app.problems_visible());
     });
+    // Files have the number of their errors and warnings, folders have none.
+    let mark = |cx: &mut AsyncApp, name: &str| {
+        let mark = view.read_with(cx, |app, _| app.problem_mark(&base.join(name)));
+        mark.map(|mark| (mark.error, mark.count))
+    };
+    let marks = [Some((true, 2)), Some((true, 0)), None, None];
+    let files = ["main.txt", "old", "plain.txt", ""];
+    assert_eq!(files.map(|name| mark(cx, name)), marks);
+    set(cx, "problems.decorations.enabled", json!(false));
+    assert_eq!(files.map(|name| mark(cx, name)), [None; 4]);
+    draw(cx, "problem-files-off");
+    set(cx, "problems.decorations.enabled", json!(true));
+    assert_eq!(files.map(|name| mark(cx, name)), marks);
     // The first command shows and focuses the view and closes it again.
     run(cx, problems::TOGGLE);
     view.downgrade()
@@ -377,6 +390,13 @@ pub(super) async fn exercise(
     assert_eq!(view.read_with(cx, current).as_deref(), Some("Loose comma"));
     view.read_with(cx, |app, _| app.execute("views.less"));
     wait_for!(|app: &Workbench, _: &App| app.problems.len() == 5);
+    assert_eq!(mark(cx, "main.txt"), Some((false, 1)));
+    fs::write(base.join(".vscode/settings.json"), "{}").unwrap();
+    wait_for!(|app: &Workbench, _: &App| {
+        let mut rows = app.workspace.rows().iter();
+        rows.any(|row| row.path.ends_with("old"))
+    });
+    draw(cx, "problem-files");
     set(cx, "problems.visibility", json!(false));
     draw(cx, "problem-hidden");
     println!(

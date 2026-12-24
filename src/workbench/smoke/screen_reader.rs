@@ -426,7 +426,7 @@ pub(super) async fn exercise(
         press(cx, &["down"]);
         row(cx, "Files Explorer", "inner.steps");
         press(cx, &["down", "down", "down", "down"]);
-        row(cx, "Files Explorer", "main.steps, Watched");
+        row(cx, "Files Explorer", "main.steps, 2 problems in this file, Watched");
         draw(cx, "reader-explorer");
 
         // The outline, and the rows of an extension.

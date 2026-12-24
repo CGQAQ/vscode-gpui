@@ -353,6 +353,7 @@ impl Workbench {
                     Bottom::Problems
                     | Bottom::Output
                     | Bottom::Terminal
+                    | Bottom::Ports
                     | Bottom::TestResults
                     | Bottom::RefactorPreview => false,
                 };

@@ -18,6 +18,7 @@ pub(super) fn glyph(icons: &file_icons::ProductIcons, tab: Bottom) -> &[u8] {
         Bottom::Debug => ("debug-console-view-icon", "debug-console", '\u{eb9b}'),
         Bottom::Terminal => ("terminal-view-icon", "terminal", '\u{ea85}'),
         Bottom::Comments => ("comments-view-icon", "comment-discussion", '\u{eac7}'),
+        Bottom::Ports => ("ports-view-icon", "plug", '\u{eb2d}'),
         Bottom::Tasks => ("tasks-view-icon", "checklist", '\u{eab3}'),
         Bottom::TestResults => ("test-results-icon", "checklist", '\u{eab3}'),
         Bottom::Views => ("", "window", '\u{eb7f}'),
@@ -211,7 +212,7 @@ impl Workbench {
             Bottom::Tasks => self.tasks.label().is_some(),
             Bottom::TestResults => !self.results.runs.is_empty(),
             Bottom::RefactorPreview => self.refactoring(),
-            Bottom::Problems | Bottom::Comments | Bottom::Views => false,
+            Bottom::Problems | Bottom::Comments | Bottom::Ports | Bottom::Views => false,
         }
     }
 

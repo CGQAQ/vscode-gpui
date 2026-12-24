@@ -226,6 +226,7 @@ impl Workbench {
         let decoration = self.file_decorations.entries.get(path);
         words(
             (change.map(changes::word).into_iter())
+                .chain(self.problem_mark(path).map(|mark| mark.words()).as_deref())
                 .chain(decoration.and_then(|entry| entry.tooltip.as_deref())),
         )
     }

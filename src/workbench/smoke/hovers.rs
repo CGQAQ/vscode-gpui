@@ -528,6 +528,26 @@ pub(super) async fn exercise(
         f32::from(center.x) < start.0 && (f32::from(center.y) - start.1).abs() < 3.
     }));
     draw(cx, "lightbulb-gutter");
+    // A breakpoint on this line needs the place there. One below it doesn't.
+    let toggle = |cx: &mut AsyncApp, line| {
+        view.update(cx, |app, cx| {
+            let path = app.active_path().unwrap().to_owned();
+            app.toggle_point(path, line, cx);
+        });
+    };
+    let in_gutter = |app: &Workbench| {
+        let (_, at) = bulb(app)?;
+        Some(f32::from(at.center().x) < start.0)
+    };
+    toggle(cx, 1);
+    wait_for!(|app: &Workbench, _: &App| in_gutter(app) == Some(false));
+    draw(cx, "lightbulb-breakpoint");
+    toggle(cx, 1);
+    wait_for!(|app: &Workbench, _: &App| in_gutter(app) == Some(true));
+    toggle(cx, 2);
+    draw(cx, "");
+    assert_eq!(view.read_with(cx, |app, _| in_gutter(app)), Some(true));
+    toggle(cx, 2);
 
     // Long hints are cut off, and can have space around them.
     let hints = |app: &Workbench| -> Vec<String> {

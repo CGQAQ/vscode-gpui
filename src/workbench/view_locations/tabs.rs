@@ -7,11 +7,12 @@ use gpui::App;
 pub(super) const NATIVE: &str = "vscode";
 
 impl Bottom {
-    pub const TABS: [Self; 8] = [
+    pub const TABS: [Self; 9] = [
         Self::Problems,
         Self::Output,
         Self::Debug,
         Self::Terminal,
+        Self::Ports,
         Self::Comments,
         Self::Tasks,
         Self::TestResults,
@@ -26,6 +27,7 @@ impl Bottom {
             Self::Debug => 2,
             Self::Terminal | Self::TestResults => 3,
             Self::Tasks => 4,
+            Self::Ports => 5,
             Self::Comments => 10,
             Self::RefactorPreview | Self::Views => return None,
         })
@@ -37,6 +39,7 @@ impl Bottom {
             Self::Output => "Output",
             Self::Debug => "Debug Console",
             Self::Terminal => "Terminal",
+            Self::Ports => "Ports",
             Self::Comments => "Comments",
             Self::Tasks => "Tasks",
             Self::TestResults => "Test Results",
@@ -51,6 +54,7 @@ impl Bottom {
             Self::Output => "workbench.panel.output",
             Self::Debug => "workbench.panel.repl",
             Self::Terminal => "terminal",
+            Self::Ports => "~remote.forwardedPortsContainer",
             Self::Comments => "workbench.panel.comments",
             Self::Tasks => "workbench.panel.tasks",
             Self::TestResults => "workbench.panel.testResults",
@@ -63,6 +67,7 @@ impl Bottom {
         match self {
             Self::Problems => "workbench.panel.markers.view",
             Self::Debug => "workbench.panel.repl.view",
+            Self::Ports => "~remote.forwardedPorts",
             Self::TestResults => "workbench.panel.testResults.view",
             other => other.container(),
         }
@@ -178,6 +183,7 @@ impl Workbench {
             Bottom::Problems => return self.focus_problems(w, cx),
             Bottom::TestResults => return w.focus(&self.results.focus, cx),
             Bottom::Comments => return self.focus_comment_list(w, cx),
+            Bottom::Ports => return self.focus_ports(w, cx),
             Bottom::RefactorPreview => return w.focus(&self.refactor.focus, cx),
             Bottom::Debug if self.repl.enabled() => {
                 return w.focus(&self.repl.input.focus_handle(cx), cx);
@@ -241,7 +247,7 @@ mod tests {
         let mut layout = Locations::default();
         assert!(layout.plain(Bottom::Problems));
         layout.add_tabs();
-        assert_eq!(layout.stacks(Side::Panel).len(), 8);
+        assert_eq!(layout.stacks(Side::Panel).len(), 9);
         assert!(Bottom::TABS.into_iter().all(|tab| layout.plain(tab)));
         let problems = Bottom::Problems;
         // Problems beside the terminal, as many people have it.
@@ -249,7 +255,7 @@ mod tests {
         assert!(!layout.plain(problems) && !layout.plain(Bottom::Terminal));
         assert!(layout.plain(Bottom::Output));
         let stacks = layout.stacks(Side::Panel);
-        assert_eq!(stacks.len(), 7);
+        assert_eq!(stacks.len(), 8);
         let shared = stacks.iter().find(|stack| stack.id == "terminal").unwrap();
         assert_eq!(shared.views, ["terminal", "workbench.panel.markers.view"]);
         layout.places.clear();
@@ -257,7 +263,7 @@ mod tests {
         assert!(!layout.plain(Bottom::Terminal) && layout.plain(problems));
         assert_eq!(layout.side("terminal"), Side::Primary);
         layout.idle = vec![Bottom::Comments.view()];
-        assert_eq!(layout.stacks(Side::Panel).len(), 6);
+        assert_eq!(layout.stacks(Side::Panel).len(), 7);
     }
 
     #[test]

@@ -155,6 +155,7 @@ impl Workbench {
                 Bottom::Tasks => "Tasks",
                 Bottom::Debug => "Debug Console",
                 Bottom::Terminal => "Terminal",
+                Bottom::Ports => "Ports",
                 Bottom::TestResults => "Test Results",
                 Bottom::Views => {
                     let place = self.shown_place(Side::Panel);

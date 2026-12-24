@@ -483,6 +483,9 @@ impl Workbench {
         self.refresh_color_themes(None, cx);
         self.problems.clear();
         self.quiet_problems.clear();
+        self.problem_view.marks.clear();
+        self.ports.receive(vec![]);
+        self.ports.edit = None;
         self.refresh_problems();
         self.receive_comments(Default::default(), window, cx);
         self.comments.opened = false;
@@ -654,6 +657,14 @@ impl Workbench {
             Event::TimelineCommand { id, path } => self.timeline_command(&id, path, window, cx),
             Event::Timeline { id, loading, more, items, menus } => self.timeline.receive(id, loading, more, items, menus),
             Event::TimelineMenus { id, menus } => self.timeline.receive_menus(id, menus),
+            Event::Ports { ports } => self.ports.receive(ports),
+            Event::PortInput {
+                request_id,
+                kind,
+                key,
+                value,
+            } => self.ask_port(request_id, &kind, key, value, window, cx),
+            Event::DismissPortInput { request_id } => self.dismiss_port_edit(request_id, cx),
             Event::FileDecorations { version, entries } => self.file_decorations.receive(version, entries),
             Event::RevealRange {
                 path,
@@ -1066,6 +1077,7 @@ impl Workbench {
                 let (quiet, items) = (items.into_iter()).partition(|item| item.severity == "hint");
                 self.quiet_problems = quiet;
                 if self.problems != items {
+                    self.problem_view.marks = problems::marks(&items);
                     self.problems = items;
                     self.refresh_problems();
                 }

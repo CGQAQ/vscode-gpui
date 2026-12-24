@@ -5,6 +5,7 @@ import { createPortAttributes } from './port-attributes.mjs';
 
 const privateOnly = options => (options.public === undefined || options.public === false)
   && (options.privacy === undefined || ['private', 'constantPrivate'].includes(options.privacy));
+const view = '~remote.forwardedPorts.focus';
 const webProtocol = value => value === 'http' || value === 'https';
 const label = value => typeof value === 'string' ? value.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').trim().slice(0, 100) : '';
 const notices = {
@@ -16,6 +17,12 @@ const notices = {
   openPreview: 'Opening a preview was suggested. No preview will open automatically.',
 };
 
+// What VS Code takes for a row of the Ports view, and what extensions get for a port.
+function targetOf(value) {
+  if (value?.tunnelType && value.remoteHost && value.source) return endpoint(value.remoteHost, value.remotePort);
+  if (value?.tunnelRemoteHost && value.tunnelRemotePort) return endpoint(value.tunnelRemoteHost, value.tunnelRemotePort);
+}
+
 async function bounded(work, milliseconds) {
   let timer;
   try {
@@ -25,7 +32,7 @@ async function bounded(work, milliseconds) {
   } finally { clearTimeout(timer); }
 }
 
-export function createTunnels({ browserNetwork, ext, extensions, configuration, ui, request, send, log, newSource }) {
+export function createTunnels({ browserNetwork, ext, extensions, configuration, ui, request, send, log, newSource, saveSetting, visit, preview }) {
   const api = ext.ExtHostTunnelService;
   const attributes = createPortAttributes({ api, configuration, newSource, log });
   const owners = new Map(extensions.map(e => [e.identifier.value, e.enabledApiProposals ?? []]));
@@ -35,7 +42,16 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
   const active = () => [...sessions.values()].filter(item => item.dto);
   const current = item => sessions.get(item.key) === item;
   const notify = (text, level = 'info') => { if (!stopped) send({ type: 'message', level, text }); };
-  const changed = () => { if (!stopped) api.$onDidTunnelsChange().catch(() => log('Cannot publish forwarded ports.')); };
+  // The rows of the Ports view.
+  const publish = () => send({ type: 'ports', ports: active().map(item => ({
+    key: item.key, port: item.remote.port, label: item.label ?? '', address: item.dto.localAddress,
+    protocol: item.dto.protocol, origin: item.requester ?? 'User Forwarded',
+  })).sort((a, b) => a.port - b.port || (a.key < b.key ? -1 : 1)) });
+  const changed = () => {
+    if (stopped) return;
+    publish();
+    api.$onDidTunnelsChange().catch(() => log('Cannot publish forwarded ports.'));
+  };
 
   async function close(item, byProvider = false) {
     if (!current(item)) return;
@@ -66,7 +82,8 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
     return typeof local === 'string' ? parseEndpoint(local) : endpoint(local?.host, local?.port);
   }
 
-  async function open(options, requester, parent) {
+  // `known` is the answer to an earlier review of the same port.
+  async function open(options, requester, parent, known) {
     if (stopped) return;
     const remote = endpoint(options?.remoteAddress?.host, options?.remoteAddress?.port);
     if (!remote || !privateOnly(options) || (options.protocol !== undefined && !webProtocol(options.protocol))) {
@@ -86,7 +103,8 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
     try {
       const info = await attributes.describe(remote);
       if (!current(item) || item.source.token.isCancellationRequested) return;
-      item.label = label(info.label) || label(options.label);
+      item.label = label(known?.label) || label(info.label) || label(options.label);
+      item.asked = options.protocol;
       const protocol = webProtocol(info.protocol) ? info.protocol : options.protocol ?? 'http';
       const offered = protocol === 'https' && provider?.protocol === false ? undefined : provider;
       const detail = [
@@ -99,8 +117,10 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
       ].filter(Boolean).join('\n');
       const buttons = [{ handle: 0, title: 'Cancel', isCloseAffordance: true }, { handle: 1, title: 'Forward Locally' }];
       if (offered) buttons.push({ handle: 2, title: 'Use Extension Provider' });
-      const answer = await ui.modalMessage('warn', 'Forward port ' + remote.port + '?', detail, buttons, item.source.token);
+      const reviewed = known && (known.answer !== 2 || (offered && known.provider === offered));
+      const answer = reviewed ? known.answer : await ui.modalMessage('warn', 'Forward port ' + remote.port + '?', detail, buttons, item.source.token);
       if (!current(item) || item.source.token.isCancellationRequested || (answer !== 1 && answer !== 2)) return;
+      item.answer = answer;
       startLease(item.lease);
       let local;
       if (answer === 2) {
@@ -162,6 +182,8 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
 
   async function forward(source) {
     const title = 'Forward a Port';
+    // The view opens behind the question.
+    void show();
     let candidates = [];
     try {
       candidates = (await bounded(attributes.suggestions(), 3000)).filter(p => !sessions.has(address(p)));
@@ -184,12 +206,82 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
     if (!source.token.isCancellationRequested) await open({ remoteAddress }, undefined, source.token);
   }
 
+  // The window shows an input in a row of the Ports view.
+  async function edit(source, kind, item, value) {
+    const reply = await request({ type: 'portInput', kind, key: item?.key, value }, source.token);
+    if (!source.token.isCancellationRequested && reply.ok && typeof reply.value === 'string') return reply.value.trim();
+  }
+
+  async function forwardInline(source) {
+    const remoteAddress = parseEndpoint(await edit(source, 'new', undefined, ''), true);
+    if (remoteAddress) await open({ remoteAddress }, undefined, source.token);
+  }
+
+  async function rename(source, item) {
+    const before = item.label || String(item.remote.port);
+    const value = await edit(source, 'label', item, before);
+    if (value === undefined || value === before || !current(item)) return;
+    item.label = label(value);
+    publish();
+    return { port: item.remote.port, label: item.label };
+  }
+
+  async function move(source, item) {
+    const value = await edit(source, 'localPort', item, '');
+    if (!value || !current(item)) return;
+    const { remote, asked, requester, answer, provider: by } = item;
+    await close(item);
+    const localAddressPort = Number(value);
+    const dto = await open({ remoteAddress: remote, localAddressPort, protocol: asked }, requester, source.token,
+      { answer, provider: by, label: item.label });
+    const port = dto && parseEndpoint(dto.localAddress)?.port;
+    if (localAddressPort && port && port !== localAddressPort) {
+      notify('The local port ' + value + ' is not available. Port number ' + port + ' has been used instead', 'warn');
+    }
+  }
+
+  // The choice stays in the user settings, for this port in every window.
+  async function setProtocol(item, protocol) {
+    const setting = 'remote.portsAttributes', port = String(item.remote.port);
+    const mine = configuration.userLocal.getValue(setting) ?? {};
+    await saveSetting(setting, { ...mine, [port]: { ...mine[port], protocol } });
+  }
+
+  function settingsChanged() {
+    let some = false;
+    for (const item of active()) {
+      const info = attributes.setting(item.remote) ?? {};
+      const protocol = webProtocol(info.protocol) ? info.protocol : item.asked ?? 'http';
+      const text = label(info.label) || item.label;
+      if (protocol === item.dto.protocol && text === item.label) continue;
+      some = true;
+      item.label = text;
+      item.dto = { ...item.dto, protocol };
+    }
+    if (some) changed();
+  }
+
+  const link = item => item.dto.protocol + '://' + item.dto.localAddress;
+  const browse = (item, guest) => visit(link(item), !guest);
+
+  async function chooseToOpen(source, guest) {
+    const list = active(), last = list.length;
+    const chosen = await pick(source, 'Open Port in Browser', 'Choose the port to open', [
+      ...list.map((item, handle) => ({ handle, label: item.dto.localAddress + ' → ' + item.key, description: item.label })),
+      { handle: last, label: last ? 'Open the Ports view...'
+        : 'No ports currently forwarded. Open the Ports view to get started.' },
+    ]);
+    if (chosen === last) return show();
+    if (list[chosen] && current(list[chosen])) return browse(list[chosen], guest);
+  }
+  const show = () => request({ type: 'nativeCommand', id: view });
+
   async function manage(source, mode) {
     const verify = mode === 'verify';
     const list = active().filter(item => !verify || (item.listener && !item.provider && item.dto.protocol === 'http'));
     if (verify && !list.length) return notify('Forward a local HTTP port before verifying a browser connection.');
     if (!list.length) return notify('No ports are forwarded in this window.');
-    const title = verify ? 'Verify Browser Connection' : mode === 'stop' ? 'Stop Forwarding' : mode === 'copy' ? 'Copy Local Address' : 'Forwarded Ports';
+    const title = verify ? 'Verify Browser Connection' : mode === 'stop' ? 'Stop Forwarding' : 'Copy Local Address';
     const choice = await pick(source, title, 'Choose a forwarded port', list.map((item, handle) => ({
       handle, label: item.dto.localAddress + ' → ' + item.key, description: item.label,
       detail: (item.requester ?? 'Manual') + ' · ' + (item.provider?.owner ?? 'Local forwarding'),
@@ -205,33 +297,40 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
       } finally { subscription.dispose(); }
       return;
     }
-    if (!mode) {
-      const operation = await pick(source, item.dto.localAddress, 'Choose an action', [
-        { handle: 0, label: 'Copy Local Address' }, { handle: 1, label: 'Stop Forwarding' },
-      ]);
-      if (operation === undefined || !current(item)) return;
-      mode = operation === 1 ? 'stop' : 'copy';
-    }
-    if (mode === 'stop') {
-      await close(item);
-      notify('Stopped forwarding ' + item.key + '.');
-    } else {
-      await ui.writeClipboard(item.dto.localAddress, source.token);
-    }
+    await (mode === 'stop' ? stop(item) : copy(source, item));
+  }
+
+  const copy = (source, item) => ui.writeClipboard(item.dto.localAddress, source.token);
+  async function stop(item) {
+    await close(item);
+    notify('Stopped forwarding ' + item.key + '.');
   }
 
   function command(action) {
-    return async () => {
+    return async (arg, guest = false) => {
       if (stopped) return;
       menu?.cancel();
       const source = menu = newSource();
-      try { await action(source); }
+      try { return await action(source, arg, guest); }
       catch (error) { if (!source.token.isCancellationRequested) notify(error.message, 'warn'); }
       finally {
         if (menu === source) menu = undefined;
         source.dispose();
       }
     };
+  }
+
+  // Without a row from a menu or an extension, the selected one is meant.
+  function forRow(action) {
+    return command(async (source, arg, guest) => {
+      const target = targetOf(arg);
+      let item = target && sessions.get(address(target));
+      if (!target) {
+        const reply = await request({ type: 'portInput', kind: 'selected' }, source.token);
+        item = reply.ok ? sessions.get(reply.value) : undefined;
+      }
+      if (item?.dto && !source.token.isCancellationRequested) return action(source, item, guest);
+    });
   }
 
   function reset() {
@@ -242,11 +341,20 @@ export function createTunnels({ browserNetwork, ext, extensions, configuration, 
   }
 
   return {
-    service,
+    service, settingsChanged,
     commands: new Map([
       ['codeGPUI.ports.verifyBrowserConnection', command(source => manage(source, 'verify'))],
       ['remote.tunnel.forwardCommandPalette', command(forward)],
-      ['~remote.forwardedPorts.focus', command(source => manage(source))],
+      ['remote.tunnel.forwardInline', command(forwardInline)],
+      ['remote.tunnel.label', forRow(rename)],
+      ['remote.tunnel.changeLocalPort', forRow(move)],
+      ['remote.tunnel.closeInline', forRow((_, item) => stop(item))],
+      ['remote.tunnel.copyAddressInline', forRow(copy)],
+      ['remote.tunnel.open', forRow((_, item, guest) => browse(item, guest))],
+      ['remote.tunnel.openPreview', forRow((_, item) => preview(link(item)))],
+      ['remote.tunnel.openCommandPalette', command((source, _, guest) => chooseToOpen(source, guest))],
+      ['remote.tunnel.setProtocolHttp', forRow((_, item) => setProtocol(item, 'http'))],
+      ['remote.tunnel.setProtocolHttps', forRow((_, item) => setProtocol(item, 'https'))],
       ['remote.tunnel.closeCommandPalette', command(source => manage(source, 'stop'))],
       ['remote.tunnel.copyAddressCommandPalette', command(source => manage(source, 'copy'))],
     ]),

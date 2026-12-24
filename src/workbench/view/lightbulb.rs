@@ -9,9 +9,10 @@ const PREFERRED: char = '\u{eb13}';
 const WIDTH: f32 = 16.;
 
 impl Workbench {
+    /// Lines with breakpoints count from 1, rows of the editor from 0.
     fn has_breakpoint(&self, path: &Path, row: usize) -> bool {
         let mut points = self.debug.points.iter();
-        points.any(|point| point.path == path && point.line == row)
+        points.any(|point| point.path == path && point.line == row + 1)
     }
 
     /// Where the lightbulb goes in the window.

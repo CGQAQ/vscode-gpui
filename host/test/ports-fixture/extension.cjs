@@ -59,6 +59,7 @@ exports.activate = context => {
         }
         return true;
       case 'end': await v.commands.executeCommand('ports.end' + value); return true;
+      case 'execute': return v.commands.executeCommand(...value);
       case 'release': release(); return true;
       case 'state': return { list: await v.workspace.tunnels, log };
       default: return false;
