@@ -3,6 +3,7 @@ name = "code-gpui"
 version = "0.508.0"
 edition = "2024"
 publish = false
+default-run = "code-gpui"
 
 [dependencies]
 anyhow = "1"

@@ -1,4 +1,18 @@
-# Local desktop bundles
+# Desktop bundles and installers
+
+## Publish a release
+
+Open **Actions** on GitHub, choose **Release** and then **Run workflow**. It always builds the newest commit of `main`, whatever branch you select, and publishes that version with
+
+- `CodeGPUI-<version>-macos-arm64.dmg` for Macs with Apple silicon,
+- `CodeGPUI-<version>-windows-x64-setup.exe` for Windows on x64, which installs for the current user,
+- `SHA256SUMS.txt` with the checksums of both.
+
+Select **Make a draft that only maintainers see** to look at the release before others can. The notes come from the [changelog](../CHANGELOG.md) and have every version since the last published release. A version can be released once. To repeat it, remove the release and its tag first.
+
+The installers have no signature of a registered developer. macOS and Windows warn before they open them for the first time.
+
+To make the installers on your computer, follow the steps for [Windows](#windows) or [macOS](#macos) below. Then run `node scripts/package-setup.mjs` on Windows, which needs [Inno Setup 6](https://jrsoftware.org/isinfo.php), or `bash scripts/package-dmg.sh` on macOS.
 
 ## Windows
 
@@ -15,7 +29,7 @@ node scripts/package-windows.mjs
 
 Packaging uses the local npm and Cargo caches. If a dependency is missing, repeat the corresponding build step with network access before packaging again. Use `cargo build --locked` and `node scripts/package-windows.mjs --debug` for debug builds.
 
-Keep the generated `dist\Code GPUI` folder together. It includes the editor, Node.js, the extension host and third-party notices. The folder is unsigned and uses the system WebView2 Runtime. The build checks executable architecture, versions, bundled files and host behavior before publishing. The SHA-256 inventory helps detect accidental changes. If the output has changed, move it aside before rebuilding. The verification command needs the checkout for test fixtures. It does not exercise the desktop UI.
+Keep the generated `dist\Code GPUI` folder together. It includes the editor, Node.js, the extension host and third-party notices. Open `bin\code-gpui-window.exe` to start the editor without a console window. In a terminal, use `bin\code-gpui.exe`. The folder is unsigned and uses the system WebView2 Runtime. The build checks executable architecture, versions, bundled files and host behavior before publishing. The SHA-256 inventory helps detect accidental changes. If the output has changed, move it aside before rebuilding. The verification command needs the checkout for test fixtures. It does not exercise the desktop UI.
 
 ### Windows desktop checks
 
@@ -47,4 +61,4 @@ For a debug bundle, run `cargo build --locked` and `scripts/package-macos.sh --d
 
 The app uses its own Node executable and Code - OSS host. Run `node scripts/smoke-package.mjs` after packaging to verify the runtime and the bundled TypeScript, JSON, CSS, HTML, Markdown and Emmet extensions with an empty `PATH`. The HTML checks include CSS value and JavaScript DOM completions. Pass `--extension` with a trusted extension directory or VSIX when launching the executable. Extensions have your user account's access to files and processes.
 
-This bundle is for local development. The script skips Developer ID signing and notarization. Third-party notices are in `Contents/Resources/Notices`.
+The scripts skip Developer ID signing and notarization. Third-party notices are in `Contents/Resources/Notices`.

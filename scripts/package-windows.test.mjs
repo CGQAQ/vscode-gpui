@@ -8,7 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
 import { version as codeOSS } from '../host/code-oss.mjs';
 import { hostFiles, hostFolders, iconFiles, licenses, stageResources } from './package-resources.mjs';
-import { checkPE, publish, seal, verify } from './windows-bundle.mjs';
+import { checkPE, programs, publish, seal, verify } from './windows-bundle.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
 const version = '1.2.3';
@@ -59,7 +59,7 @@ function fixture(t) {
     stageResources(source, resources, join(source, 'node/LICENSE'));
     put(join(resources, 'Notices/THIRD-PARTY-NOTICES.txt'));
     put(join(resources, 'host/node_modules/sample/package.json'), JSON.stringify({ name: 'sample', version: '0.1.0' }));
-    for (const name of ['code-gpui.exe', 'node.exe']) put(join(root, 'bin', name), pe(settings.arch));
+    for (const name of [...programs, 'node.exe']) put(join(root, 'bin', name), pe(settings.arch));
     seal(root, settings);
   }
   return { dir, source, dist, output, assemble };

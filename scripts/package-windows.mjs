@@ -3,7 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { checkPE, publish, seal, verify } from './windows-bundle.mjs';
+import { checkPE, programs, publish, seal, verify } from './windows-bundle.mjs';
 import { copyAsset, hostFiles, stageResources } from './package-resources.mjs';
 
 const repo = resolve(import.meta.dirname, '..');
@@ -43,13 +43,13 @@ function build(profile) {
   if (!target || (selected || native) !== target) {
     throw new Error('Use matching x64 or ARM64 Node.js and MSVC Rust toolchains.');
   }
-  const binary = resolve(repo, process.env.CARGO_TARGET_DIR || 'target', selected || '', profile, 'code-gpui.exe');
+  const built = resolve(repo, process.env.CARGO_TARGET_DIR || 'target', selected || '', profile);
   checkPE(runtime, arch);
-  checkPE(binary, arch);
+  for (const name of programs) checkPE(join(built, name), arch);
   const metadata = run('cargo.exe', ['metadata', '--locked', '--offline', '--format-version', '1',
     '--filter-platform', target]);
   return publish(dist, root => {
-    copyAsset(binary, join(root, 'bin/code-gpui.exe'));
+    for (const name of programs) copyAsset(join(built, name), join(root, 'bin', name));
     copyAsset(runtime, join(root, 'bin/node.exe'));
     const resources = join(root, 'Resources');
     const pkg = stageResources(repo, resources, join(nodeDir, 'LICENSE'));

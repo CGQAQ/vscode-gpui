@@ -1065,6 +1065,10 @@ See [packaging notes](scripts/README.md) for runtime lookup and signing. The gen
 
 After building the host and release editor on Windows, run `node scripts/package-windows.mjs` to stage the editor and Node.js in `dist\Code GPUI`. The [Windows packaging guide](scripts/README.md#windows) lists toolchain requirements and the verification command.
 
+### Publish a release
+
+The workflow **Release** in the **Actions** tab of the repository builds the current `main` when you start it. It publishes a disk image for macOS and a setup program for Windows. See [how to publish a release](scripts/README.md#publish-a-release).
+
 ## Choose a language
 
 The editor knows the [languages of VS Code](docs/languages.md) with their files, comments, brackets, snippets and colors. Click the language in the status bar to choose another one or to give one to all files with the same ending.

@@ -51,6 +51,14 @@ fn main() -> Result<()> {
     if let Some(code) = cli::helper::run(&env::args_os().skip(1).collect::<Vec<_>>()) {
         std::process::exit(code);
     }
+    // The shortcuts of the installer have the same name. A window that is pinned
+    // to the taskbar then starts as they do, without a console.
+    // SAFETY: The text is a constant, and no window exists yet.
+    #[cfg(windows)]
+    unsafe {
+        use ::windows::{Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID, core::w};
+        let _ = SetCurrentProcessExplicitAppUserModelID(w!("CodeGPUI.Editor"));
+    }
     workbench::developer::startup::begin();
     let mut args: Vec<_> = env::args_os().skip(1).collect();
     if let Some(done) = elevated::worker(&args) {

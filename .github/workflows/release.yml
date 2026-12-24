@@ -1,0 +1,143 @@
+name: Release
+
+# Started by hand: Actions, Release, Run workflow. It builds the newest commit of
+# main and publishes its version with installers for macOS and Windows.
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Make a draft that only maintainers see
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      sha: ${{ steps.main.outputs.sha }}
+      version: ${{ steps.main.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - name: Find the version of main
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/version.mjs --check
+          version=$(node -p 'JSON.parse(fs.readFileSync("host/package.json", "utf8")).version')
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$version" > /dev/null 2>&1; then
+            echo "::error::Version $version is released already. Remove that release and its tag, or wait for the next version on main."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: macOS (Apple silicon)
+    needs: version
+    # Xcode 16 of this image has the Metal compiler. Later ones download it.
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      # As in scripts/Info.plist, which follows Node.js 24.
+      MACOSX_DEPLOYMENT_TARGET: '13.5'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install
+      - run: npm ci --prefix host
+      - run: npm run build --prefix host
+      - run: cargo build --locked --release
+      - run: scripts/package-macos.sh
+      - name: Try the packaged extension host
+        run: node scripts/smoke-package.mjs
+      - run: bash scripts/package-dmg.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  windows:
+    name: Windows (x64)
+    needs: version
+    runs-on: windows-2025
+    timeout-minutes: 180
+    steps:
+      # The sources have LF line ends on every system.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: rustup toolchain install
+      - run: npm ci --prefix host
+      - run: npm run build --prefix host
+      - run: cargo build --locked --release
+      - run: node scripts/package-windows.mjs
+      - run: node scripts/package-setup.mjs
+      - name: Install it, start it and remove it
+        run: |
+          $setup = (Get-Item dist\*-setup.exe).FullName
+          $quiet = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
+          $done = Start-Process $setup $quiet -Wait -PassThru
+          if ($done.ExitCode) { throw "The setup program ended with $($done.ExitCode)." }
+          $app = "$env:LOCALAPPDATA\Programs\Code GPUI"
+          $version = & "$app\bin\code-gpui.exe" --version
+          if ($version -ne 'Code GPUI ${{ needs.version.outputs.version }}') { throw "Found $version" }
+          if (-not (Test-Path "$app\bin\code-gpui-window.exe")) { throw 'The program for the Start menu is missing.' }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Code GPUI.lnk")) { throw 'The Start menu has no entry.' }
+          $done = Start-Process "$app\unins000.exe" $quiet -Wait -PassThru
+          if ($done.ExitCode) { throw "Removing it ended with $($done.ExitCode)." }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*-setup.exe
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: [version, macos, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHA: ${{ needs.version.outputs.sha }}
+      VERSION: ${{ needs.version.outputs.version }}
+      DRAFT: ${{ inputs.draft }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.version.outputs.sha }}
+      - uses: actions/download-artifact@v8
+        with:
+          path: installers
+          merge-multiple: true
+      - name: Publish the release
+        run: |
+          (cd installers && sha256sum -- * > SHA256SUMS.txt)
+          previous=$(gh release view --json tagName --jq .tagName 2> /dev/null || true)
+          node scripts/release-notes.mjs "$VERSION" "${previous#v}" > notes.md
+          gh release create "v$VERSION" installers/* --target "$SHA" \
+            --title "Code GPUI $VERSION" --notes-file notes.md --draft="$DRAFT"

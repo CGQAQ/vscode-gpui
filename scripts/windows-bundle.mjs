@@ -12,6 +12,8 @@ import { version as codeOSS } from '../host/code-oss.mjs';
 import { checkHost, hostFiles, iconFiles, licenses } from './package-resources.mjs';
 
 const marker = 'code-gpui-bundle.json';
+// The editor, and what starts it without a console window.
+export const programs = ['code-gpui.exe', 'code-gpui-window.exe'];
 const product = 'local.code-gpui.editor/windows/1';
 const machines = new Map([['x64', 0x8664], ['arm64', 0xaa64]]);
 const info = path => lstatSync(path, { throwIfNoEntry: false });
@@ -63,8 +65,7 @@ function inventory(root) {
 }
 
 function checkLayout(root, version, arch) {
-  checkPE(join(root, 'bin/code-gpui.exe'), arch);
-  checkPE(join(root, 'bin/node.exe'), arch);
+  for (const name of [...programs, 'node.exe']) checkPE(join(root, 'bin', name), arch);
   const resources = join(root, 'Resources');
   const host = join(resources, 'host');
   const required = [
