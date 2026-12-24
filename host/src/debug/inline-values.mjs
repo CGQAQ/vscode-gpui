@@ -1,6 +1,7 @@
 import { raceCancellation, raceTimeout } from 'vs/base/common/async.js';
 import { CancellationTokenSource } from 'vs/base/common/cancellation.js';
 import { Range } from 'vs/editor/common/core/range.js';
+import { StandardTokenType } from 'vs/editor/common/encodedTokenAttributes.js';
 import { URI } from 'vs/base/common/uri.js';
 
 // Bound extension data and automatic DAP work independently of regular
@@ -27,6 +28,13 @@ export function inlineScopes(scopes, frame) {
 function lineText(positions, lineNumber) {
   const start = positions.offset(lineNumber, 1);
   return positions.text.slice(start, start + positions.getLineLength(lineNumber));
+}
+
+/** Words in comments and texts are not variables. Without an answer all words count. */
+async function onlyCode(segments, kinds) {
+  const places = segments.map(({ line, column }) => ({ line: line - 1, character: column - 1 }));
+  const found = places.length ? await raceTimeout(kinds(places), 1000).catch(() => {}) : undefined;
+  return found?.length === segments.length ? segments.filter((_, i) => found[i] === StandardTokenType.Other) : segments;
 }
 
 // The explicit "on" setting permits plain-name matching without a language
@@ -122,7 +130,7 @@ function hints(segments, positions) {
   }));
 }
 
-export async function inlineHints({ doc, range, positions, frame, parent, handles, features }) {
+export async function inlineHints({ doc, range, positions, frame, parent, handles, features, kinds }) {
   try {
     positions.offset(range.startLineNumber, range.startColumn);
     positions.offset(range.endLineNumber, range.endColumn);
@@ -133,7 +141,7 @@ export async function inlineHints({ doc, range, positions, frame, parent, handle
     if (!handles.length) {
       const scopes = await frame.scopes(token);
       if (!scopes.length || token.isCancellationRequested) return [];
-      return fallback(positions, range, frame, scopes);
+      return onlyCode(fallback(positions, range, frame, scopes), kinds);
     }
     const uri = URI.file(doc.path);
     // DebugEditorContribution converts the frame columns to this API's

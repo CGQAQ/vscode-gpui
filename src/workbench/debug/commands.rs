@@ -39,12 +39,15 @@ pub(in crate::workbench) fn handles(id: &str) -> bool {
         || selection::handles(id)
         || stack::handles(id)
         || disassembly::handles(id)
+        || id == scripts::COLLAPSE
 }
 
 /// Commands that work for a chosen row or have no name in Code - OSS.
 pub(in crate::workbench) fn hidden(id: &str) -> bool {
-    matches!(id, SWITCH_LINE | exception_box::CLOSE)
-        || disassembly::needs_row(id)
+    matches!(
+        id,
+        SWITCH_LINE | exception_box::CLOSE | scripts::COLLAPSE | "debug.chooseLaunch"
+    ) || disassembly::needs_row(id)
         || list::handles(id)
         || value_commands::handles(id)
         || (stack::handles(id) && !stack::is_part(id))
@@ -337,6 +340,7 @@ impl Workbench {
             PRESENTATION => self.switch_presentation(cx),
             memory_range::ADD => self.ask_memory(None, window, cx),
             exception_box::CLOSE => self.close_exception(window, cx),
+            scripts::COLLAPSE => self.collapse_scripts(cx),
             NEXT | PREVIOUS => self.go_to_point(id == NEXT, window, cx),
             EDIT | INLINE | SWITCH_LINE => self.cursor_point(id, window, cx),
             _ if value_commands::handles(id) => self.value_command(id, window, cx),

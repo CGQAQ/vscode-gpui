@@ -14,11 +14,12 @@ pub(crate) enum StackRow {
 }
 
 /// The commands that move into a part of Run and Debug, with its section.
-const PARTS: [(&str, usize); 4] = [
+const PARTS: [(&str, usize); 5] = [
     ("workbench.debug.action.focusVariablesView", 0),
     ("workbench.debug.action.focusCallStackView", 1),
     ("workbench.debug.action.focusBreakpointsView", 2),
     ("workbench.debug.action.focusWatchView", 3),
+    (scripts::FOCUS, scripts::SECTION),
 ];
 
 pub(super) fn handles(id: &str) -> bool {
@@ -81,13 +82,18 @@ impl Debugger {
                 self.list.is_focused(window),
                 "workbench.debug.breakPointsView",
             ),
+            (
+                self.scripts.list.is_focused(window),
+                "workbench.debug.loadedScriptsView",
+            ),
         ];
         let mut views = views.into_iter();
         views.find(|(is_focused, _)| *is_focused).map(|(_, id)| id)
     }
 
-    /// What Code - OSS calls the kind of the chosen row in Watch and Call Stack.
-    pub(in crate::workbench) fn chosen_types(&self) -> [&'static str; 2] {
+    /// What Code - OSS calls the kind of the chosen row in Watch, Call Stack
+    /// and Loaded Scripts.
+    pub(in crate::workbench) fn chosen_types(&self) -> [&'static str; 3] {
         let watched = match self.watch.list.chosen.as_ref().map(Vec::len) {
             None => "",
             Some(1) => "expression",
@@ -98,7 +104,7 @@ impl Debugger {
             Some(StackRow::Frame(_)) => "stackFrame",
             _ => "",
         };
-        [watched, called]
+        [watched, called, self.scripts.chosen_type()]
     }
 }
 
@@ -175,6 +181,7 @@ impl Workbench {
             return;
         }
         self.debug.collapsed[section] = false;
+        self.watch_scripts();
         let focus = match section {
             0 | 3 => {
                 let pane = match section {
@@ -197,6 +204,17 @@ impl Workbench {
                 if !list.chosen.as_ref().is_some_and(|row| rows.contains(row)) {
                     list.chosen = rows.into_iter().next();
                 }
+                list.reveal.set(true);
+                list.focus.clone()
+            }
+            scripts::SECTION => {
+                let rows = self.debug.scripts.rows();
+                let mut keys = rows.into_iter().map(|row| row.key);
+                let chosen = self.debug.scripts.list.chosen.clone();
+                let first = keys.next();
+                let is_known = chosen == first || keys.any(|key| Some(key) == chosen);
+                let list = &mut self.debug.scripts.list;
+                list.chosen = if is_known { chosen } else { first };
                 list.reveal.set(true);
                 list.focus.clone()
             }

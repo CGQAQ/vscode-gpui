@@ -283,6 +283,38 @@ pub(super) fn literals(language: &str, source: &str) -> Option<Vec<Range<usize>>
     Some(ranges)
 }
 
+/// The kinds of the tokens at places in the order of the text.
+pub(super) fn kinds(language: &str, source: &str, places: &[Pos]) -> Option<Vec<u8>> {
+    let (first, last) = (places.first()?.line, places.last()?.line);
+    let mut starts = std::iter::once(0).chain(source.match_indices('\n').map(|(at, _)| at + 1));
+    let start = starts.nth(first)?;
+    let end = match last.checked_sub(first)? {
+        0 => starts.next(),
+        lines => starts.nth(lines),
+    };
+    let mut kinds = vec![];
+    let mut places = places.iter().peekable();
+    let (mut line, mut column) = (first, 0);
+    let window = start..end.unwrap_or(source.len());
+    visit(language, source, window, |span, _, kind| {
+        for c in span.chars() {
+            while places
+                .next_if(|place| (place.line, place.character) <= (line, column))
+                .is_some()
+            {
+                kinds.push(kind);
+            }
+            if c == '\n' {
+                (line, column) = (line + 1, 0);
+            } else {
+                column += c.len_utf16();
+            }
+        }
+        Some(())
+    })?;
+    places.next().is_none().then_some(kinds)
+}
+
 pub(super) fn at_position(language: &str, source: &str, pos: Pos) -> Option<Value> {
     if source.len() > MAX_BYTES {
         return None;
@@ -410,6 +442,18 @@ pub(super) fn inspect(language: &str, source: &str, at: usize) -> Option<Found> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_in_comments_and_texts_are_told_from_code() {
+        let source = "let b = 0;\nlet a = '😀 a'; // a\n/* a\na */ a";
+        let at = |line, character| Pos { line, character };
+        let places = [at(1, 4), at(1, 12), at(1, 19), at(2, 3), at(3, 0), at(3, 5)];
+        let found = kinds("javascript", source, &places);
+        assert_eq!(found, Some(vec![0, 2, 1, 1, 1, 0]));
+        assert_eq!(kinds("javascript", source, &[at(9, 0)]), None);
+        assert_eq!(kinds("javascript", source, &[at(3, 60)]), None);
+        assert_eq!(kinds("javascript", source, &[]), None);
+    }
 
     fn check(
         language: &str,

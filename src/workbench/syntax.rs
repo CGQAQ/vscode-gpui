@@ -135,6 +135,24 @@ impl Workbench {
         self.send(json!({"type":"colorTheme","id":active.id,"kind":active.kind,"syntaxRevision":revision}));
     }
 
+    pub(super) fn token_kinds(
+        &self,
+        request_id: u64,
+        language: String,
+        source: String,
+        places: Vec<Pos>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(host) = &self.host else { return };
+        let sender = host.sender.clone();
+        cx.background_spawn(async move {
+            let value = syntax_tokens::kinds(&language, &source, &places);
+            let _ = sender
+                .send(json!({"type":"result","requestId":request_id,"ok":true,"value":value}));
+        })
+        .detach();
+    }
+
     pub(super) fn syntax_tokens(
         &self,
         request_id: u64,

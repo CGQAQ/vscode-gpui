@@ -5359,6 +5359,17 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ),
     ("debug.terminateThread", "Debug: Terminate Thread", ""),
     ("debug.configure", "Debug: Open 'launch.json'", ""),
+    ("debug.addConfiguration", "Debug: Add Configuration…", ""),
+    (
+        "debug.chooseLaunch",
+        "Debug: Debug Launch Configurations",
+        "",
+    ),
+    (
+        "debug.installAdditionalDebuggers",
+        "Debug: Install Additional Debuggers…",
+        "",
+    ),
     ("debug.stopAll", "Debug: Stop All Sessions", ""),
     ("debug.nextSession", "Debug: Focus Next Session", ""),
     ("debug.nextThread", "Debug: Focus Next Paused Thread", ""),
@@ -5582,6 +5593,12 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
         "Run and Debug: Focus on Breakpoints View",
         "",
     ),
+    (
+        "workbench.debug.loadedScriptsView.focus",
+        "Run and Debug: Focus on Loaded Scripts View",
+        "",
+    ),
+    ("scripts.collapse", "Loaded Scripts: Collapse All", ""),
     (
         "workbench.debug.viewlet.action.copyValue",
         "Variables: Copy Value",
@@ -6488,6 +6505,9 @@ impl Workbench {
         }
         if side == Sidebar::Testing {
             self.test_action("open", None, cx);
+        }
+        if side == Sidebar::Debug {
+            self.refresh_launch();
         }
         if side == Sidebar::Git {
             self.refresh_git(cx);

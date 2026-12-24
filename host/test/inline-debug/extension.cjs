@@ -278,6 +278,7 @@ function adapter({ configuration }) {
               { name: 'compiled.py', path: configuration.program, sourceReference: 42 },
               { name: 'missing.js', sourceReference: 43 }, { name: 'slow.js', sourceReference: 44 },
             ] },
+            ...(configuration.scriptPaths ?? []).map((path, index) => ({ path, sourceReference: 100 + index })),
           ] });
         }
         case 'listRequests': return respond(message, { count: listRequests });

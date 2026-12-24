@@ -112,15 +112,28 @@ test('unsupported adapters use already loaded locals and honor capability change
   await h.stop();
 });
 
-test('bare identifier fallback is bounded and never constructs calls or property accesses', async t => {
+test('without a provider the path up to the cursor is the expression, never a call or an operator', async t => {
   const { h, controls, lookup } = await fixture(t, {
-    name: 'main.txt', text: '😀 世界 hello() x.prop 123abc foo->child (x + 10)',
+    name: 'main.txt', text: '😀 世界 hello() x.prop.deep foo->child ...rest (x + 10)',
   });
-  assert.match((await lookup('世界')).markdown, /世界: string = Main/);
-  for (const word of ['hello', 'prop', '123abc', 'child', '+']) {
-    assert.equal((await lookup(word)).markdown, '');
+  const found = {};
+  for (const word of ['世界', 'hello', 'prop', 'child', 'rest']) {
+    const { markdown, hovers: [{ range }] } = await lookup(word);
+    found[markdown.match(/\n(.*): string = Main/)[1]] = [range.start.character, range.end.character];
   }
-  assert.deepEqual((await controls()).map(r => r.expression), ['世界']);
+  assert.deepEqual(found, { 世界: [3, 5], hello: [6, 11], 'x.prop': [14, 20], 'foo->child': [26, 36], rest: [40, 44] });
+  assert.equal((await lookup('+')).markdown, '');
+  assert.deepEqual((await controls()).map(r => r.expression), Object.keys(found));
+  await h.stop();
+});
+
+test('without its own answer for hovers a debugger lists the variables along the path', async t => {
+  const { h, controls, lookup } = await fixture(t, { name: 'main.txt', text: '  hello() x.prop.deep twin x.none', hover: false, nested: true });
+  assert.match((await lookup('hello')).markdown, /hello = world/);
+  assert.match((await lookup('deep')).markdown, /x\.prop\.deep = 7/);
+  assert.equal((await lookup('twin')).markdown, '');
+  assert.equal((await lookup('none')).markdown, '');
+  assert.deepEqual(await controls(), []);
   await h.stop();
 });
 

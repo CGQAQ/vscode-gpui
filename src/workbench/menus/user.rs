@@ -223,8 +223,8 @@ pub(in crate::workbench) struct Keys {
     debug_can: [bool; 3],
     debug_console: bool,
     point_type: &'static str,
-    /// The kinds of the chosen rows in Watch and Call Stack.
-    debug_types: [&'static str; 2],
+    /// The kinds of the chosen rows in Watch, Call Stack and Loaded Scripts.
+    debug_types: [&'static str; 3],
     debug_view: Option<&'static str>,
     formatters: host::Formatters,
     several_profiles: bool,
@@ -573,6 +573,7 @@ impl Keys {
             "breakpointItemType" => return Some(self.point_type),
             "watchItemType" => return Some(self.debug_types[0]),
             "callStackItemType" => return Some(self.debug_types[1]),
+            "loadedScriptsItemType" => return Some(self.debug_types[2]),
             "focusedView" => return self.debug_view,
             "variablesFocused" => self.debug_view == Some("workbench.debug.variablesView"),
             "watchExpressionsFocused" => {
@@ -938,8 +939,11 @@ pub(in crate::workbench) fn alias(id: &str) -> Option<&'static str> {
         "workbench.view.scm" => "scm",
         "workbench.view.extension.test" => "workbench.view.testing",
         "workbench.view.extensions" => "extensions",
-        "workbench.view.debug" => "debug.view",
-        "workbench.action.debug.selectDebugConsole" => "debug.selectConsole",
+        "workbench.view.debug" | "debug.openView" => "debug.view",
+        "workbench.debug.loadedScriptsView" => debug::scripts::FOCUS,
+        "workbench.action.debug.selectDebugConsole" | "workbench.action.debug.selectRepl" => {
+            "debug.selectConsole"
+        }
         "workbench.action.debug.nextConsole" => "debug.nextConsole",
         "workbench.action.debug.prevConsole" => "debug.prevConsole",
         "workbench.debug.action.focusRepl" => "debug.console",

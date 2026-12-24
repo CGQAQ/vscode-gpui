@@ -1,8 +1,10 @@
 mod disassembly;
 mod exception;
 mod exception_box;
+mod launcher;
 mod memory;
 mod points;
+mod scripts;
 mod values;
 use super::*;
 use crate::workbench::debug::{
@@ -46,10 +48,7 @@ fn section(
     row()
         .id(("debug-section", index))
         .cursor_pointer()
-        .on_click(cx.listener(move |app, _, _, cx| {
-            app.debug.collapsed[index] = !app.debug.collapsed[index];
-            cx.notify();
-        }))
+        .on_click(cx.listener(move |app, _, _, cx| app.toggle_debug_section(index, cx)))
         .flex_shrink_0()
         .h(px(27.))
         .gap(px(5.))
@@ -367,8 +366,9 @@ impl Workbench {
         let selected = self.debug.active_session();
         let can_pause = !selected.is_some_and(|s| s.no_debug);
         let paused = self.debug.status == Status::Paused && can_pause;
+        let shows_children = self.debug_flag("debug.showSubSessionsInToolBar");
         let stop_label = match selected {
-            Some(s) if s.managed => "Stop Parent and Managed Sessions (⇧F5)",
+            Some(s) if s.managed && !shows_children => "Stop Parent and Managed Sessions (⇧F5)",
             Some(s) if s.stop_all => "Stop Launch Group (⇧F5)",
             _ => "Stop (⇧F5)",
         };
@@ -435,7 +435,9 @@ impl Workbench {
             ),
         ];
         let floating = location == Toolbar::Floating;
-        let switch = location != Toolbar::Docked && self.debug.sessions.len() > 1;
+        let (count, session_name) = self.debug.toolbar_sessions(shows_children);
+        let session_name = session_name.to_owned();
+        let switch = location != Toolbar::Docked && count > 1;
         let controls = toolbar
             .into_iter()
             .filter(|item| item.0)
@@ -525,7 +527,7 @@ impl Workbench {
         bar.children(controls).when(switch, |s| {
             s.child(
                 control(
-                    "debug.selectSession",
+                    "debug.selectToolbarSession",
                     row()
                         .flex_1()
                         .min_w_0()
@@ -535,7 +537,7 @@ impl Workbench {
                                 .flex_1()
                                 .truncate()
                                 .text_size(px(12.))
-                                .child(self.debug.name.clone()),
+                                .child(session_name),
                         )
                         .child(icon(icons::CHEVRON_DOWN, 12., colors.text)),
                     "Select Debug Session",
@@ -608,6 +610,7 @@ impl Workbench {
             points_closed,
             watches_closed,
             exception_closed,
+            _,
         ] = self.debug.collapsed;
         let mut body = col().id("debug-summary").flex_shrink_0();
         if self.debug.sessions.len() > 1 {
@@ -726,23 +729,6 @@ impl Workbench {
                 cx,
             )));
         }
-        if self.debug.sessions.iter().any(|session| {
-            self.debug.session_id.as_ref() == Some(&session.id)
-                && session.loaded_sources
-                && matches!(session.status, Status::Paused | Status::Running)
-        }) {
-            body = body.child(
-                row().px(px(6.)).flex_shrink_0().child(control(
-                    "debug.loadedSources",
-                    row()
-                        .gap(px(6.))
-                        .child(icon(icons::CODE, 15., colors.link))
-                        .child("Loaded Sources…"),
-                    "Open Loaded Script",
-                    cx,
-                )),
-            );
-        }
         if let Some(info) = &self.debug.exception_info {
             body = body.child(exception::section_view(info, exception_closed, cx));
         }
@@ -810,6 +796,7 @@ impl Workbench {
             }
             body = body.child(stack);
         }
+        body = body.children(self.script_section(cx));
         body = body.child(self.points_header(points_closed, cx));
         if !points_closed {
             body = body.child(self.point_list(cx));

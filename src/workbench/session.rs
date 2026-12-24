@@ -204,6 +204,8 @@ struct Snapshot {
     data_breakpoints: Vec<host::debug::DataBreakpoint>,
     #[serde(default)]
     exception_settings: Vec<host::debug::ExceptionSetting>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    launch: Option<host::debug::Launch>,
     #[serde(default)]
     closed_editors: reopen::History,
     /// Files that Quick Open lists first.
@@ -758,6 +760,7 @@ impl Workbench {
             function_breakpoints: self.debug.functions.clone(),
             data_breakpoints: self.debug.persisted_data(),
             exception_settings: self.debug.exception_settings.clone(),
+            launch: self.debug.launch.clone(),
             watches: self
                 .debug
                 .watches
@@ -889,6 +892,7 @@ impl Workbench {
         self.debug.restore_functions(state.function_breakpoints);
         self.debug.restore_data(state.data_breakpoints);
         self.debug.exception_settings = state.exception_settings;
+        self.debug.launch = state.launch;
         self.closed_editors = state.closed_editors;
         self.quick.opened.recall(state.recent_files);
         self.completion.memory = state.suggestions;
@@ -2084,6 +2088,7 @@ mod tests {
             function_breakpoints: vec![],
             data_breakpoints: vec![],
             exception_settings: vec![],
+            launch: None,
             closed_editors: Default::default(),
             recent_files: vec![],
             suggestions: Default::default(),

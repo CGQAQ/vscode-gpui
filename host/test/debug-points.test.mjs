@@ -141,7 +141,7 @@ exports.activate = () => {
   });
   const names = ['allowBreakpointsEverywhere', 'gutterMiddleClickAction', 'showBreakpointsInOverviewRuler', 'showInlineBreakpointCandidates',
     'showVariableTypes', 'autoExpandLazyVariables', 'focusWindowOnBreak', 'focusEditorOnBreak', 'openExplorerOnEnd',
-    'closeReadonlyTabsOnEnd', 'breakpointsView.presentation', 'disassemblyView.showSourceCode', 'onTaskErrors', 'hideSlowPreLaunchWarning', 'saveBeforeStart', 'confirmOnExit',
+    'closeReadonlyTabsOnEnd', 'breakpointsView.presentation', 'disassemblyView.showSourceCode', 'showSubSessionsInToolBar', 'hideLauncherWhileDebugging', 'onTaskErrors', 'hideSlowPreLaunchWarning', 'saveBeforeStart', 'confirmOnExit',
     ...['wordWrap', 'historySuggestions', 'collapseIdenticalLines', 'acceptSuggestionOnEnter', 'maximumLines'].map(name => 'console.' + name)];
   const config = workspace.getConfiguration('debug');
   window.showInformationMessage(JSON.stringify(names.map(name => config.inspect(name).defaultValue)));
@@ -151,7 +151,7 @@ exports.activate = () => {
   const send = (action, data) => h.send({ type: 'debug', action, ...data });
   const { path } = info;
   assert.deepEqual(await h.message(), [false, 'logpoint', false, true, false, 'auto', true, true, false,
-    false, 'list', true, 'prompt', false, 'allEditorsInActiveGroup', 'never', true, true, true, 'off', 10000]);
+    false, 'list', true, false, false, 'prompt', false, 'allEditorsInActiveGroup', 'never', true, true, true, 'off', 10000]);
   const row = { id: 'a', path, line: 2, column: 4, enabled: true };
   send('points', { added: [row, { id: 'b', path, line: 1, enabled: true }] });
   assert.deepEqual(await h.message(), [[['a', 1, 3, true], ['b', 0, 0, true]], [], []]);

@@ -49,7 +49,7 @@ const placeKeys = {
 
 export function createLanguage({
   ext, docs, activate, send, request, execute, readDocument, applyEdits, providers, background,
-  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles, opens, readText,
+  workspaceSymbols, formatting, active, configuration, edit, selections, sameSelections, lookup: words, fromDisk, snippetFiles, opens, readText, tokenKinds,
 }) {
   const api = new Map(providerCommands);
   for (const name of ['Hover', 'Definition', 'Declaration', 'TypeDefinition', 'Implementation', 'Reference']) {
@@ -59,7 +59,7 @@ export function createLanguage({
   // Some providers implement a family of commands that share registration.
   const hierarchies = createHierarchies({ ext, docs, activate, providers, active, readDocument, send, changed: () => featuresChanged() });
   const editorProviders = createEditorProviders({
-    ext, docs, activate, providers, active, configuration, edit, request, send, inlayHints: background.inlayHints,
+    ext, docs, activate, providers, active, configuration, edit, request, send, inlayHints: background.inlayHints, tokenKinds,
   });
   const families = { formatting, hierarchies, editorProviders, ...background };
   for (const [name, provider] of Object.entries(families)) {

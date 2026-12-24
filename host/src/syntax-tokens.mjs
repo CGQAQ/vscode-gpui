@@ -105,6 +105,16 @@ export function createSyntaxTokens({ request, languages, extensions = [], model,
       }
     },
 
+    /** The kind of the token at each place. The places have the order of the text. */
+    async kinds(name, source, places) {
+      const language = resolve(name);
+      if (!validSource(source)) return;
+      const rows = await grammars.tokenize(language, source, undefined, undefined);
+      if (rows) return places.map(({ line, character }) => rows[line]?.find(([, end]) => end > character)?.[3]);
+      const reply = await request({ type: 'syntaxTokens', source, language, places });
+      return reply.ok ? reply.value ?? undefined : undefined;
+    },
+
     async $computeFullSyntaxHighlighting(source, languageId) {
       if (typeof source !== 'string') return unstyled(0);
       if (!validSource(source)) return unstyled(source.length);

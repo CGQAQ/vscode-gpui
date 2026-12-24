@@ -8,6 +8,7 @@ pub(crate) mod exception_box;
 mod exceptions;
 mod functions;
 mod inline;
+mod launcher;
 pub(crate) mod links;
 pub(crate) mod list;
 pub(crate) mod memory;
@@ -16,6 +17,7 @@ mod modes;
 mod points;
 mod presentation;
 pub(super) use presentation::Toolbar;
+pub(crate) mod scripts;
 mod selection;
 mod session;
 pub(crate) mod stack;
@@ -40,6 +42,7 @@ use host::debug::{
     Breakpoint, DataBreakpoint, Frame, FunctionBreakpoint, GeneratedBreakpoint, SourceBinding,
     Status, Update, Variable,
 };
+pub(super) use launcher::INSTALL as INSTALL_DEBUGGERS;
 pub(super) use list::step;
 pub(super) use points::glyph;
 pub(super) use session::session_menu;
@@ -74,6 +77,13 @@ pub(super) struct Debugger {
     pub status: Status,
     pub sessions: Vec<host::debug::Session>,
     pub last_launch: Option<String>,
+    /// What the user started or chose last.
+    pub launch: Option<host::debug::Launch>,
+    /// The choice, or another one, is in the files now.
+    pub can_launch: bool,
+    pub scripts: scripts::Scripts,
+    /// The host sends the loaded scripts.
+    watches_scripts: bool,
     pub toolbar_position: Option<(f32, f32)>,
     pub session_id: Option<String>,
     pub threads: Vec<host::debug::Thread>,
@@ -81,7 +91,7 @@ pub(super) struct Debugger {
     pub thread_revision: u64,
     pub single_thread: bool,
     pub supports_step_back: bool,
-    pub collapsed: [bool; 5],
+    pub collapsed: [bool; 6],
     exception_stop: Option<u64>,
     pub exception_info: Option<host::debug::ExceptionInfo>,
     /// The debugger still looks for the details.
@@ -170,6 +180,8 @@ impl Debugger {
             values: values::Tree::new(cx),
             watch: values::Tree::new(cx),
             stack: list::List::new(cx),
+            scripts: scripts::Scripts::new(cx),
+            collapsed: std::array::from_fn(|section| section == scripts::SECTION),
             ..Self::default()
         }
     }
@@ -195,11 +207,10 @@ impl Debugger {
         previous.is_some()
     }
 
-    // The F5 binding continues a paused frame. An explicit Start command
-    // always opens the launch picker, including when another program is paused.
+    // The F5 binding continues a paused frame.
     fn route<'a>(&self, action: &'a str) -> Option<&'a str> {
         match (action, &self.status) {
-            ("selectAndStart", _) | ("start", Status::Idle) => Some("start"),
+            ("start", Status::Idle) => Some("start"),
             ("start" | "continue", Status::Paused) => Some("continue"),
             ("start" | "continue", _) => None,
             _ => Some(action),
@@ -522,6 +533,14 @@ impl Workbench {
                 self.debug.modes = modes;
                 return;
             }
+            Update::Launch { launch } => {
+                self.debug.receive_launch(launch);
+                return;
+            }
+            Update::Scripts { sessions } => {
+                self.debug.scripts.receive(sessions);
+                return;
+            }
             Update::Languages { languages } => {
                 self.debug.languages = Some(languages);
                 return;
@@ -811,6 +830,7 @@ impl Workbench {
                 self.debug.watch.list.chosen = None;
                 cx.notify();
             }
+            "installAdditionalDebuggers" => self.find_debuggers(None, window, cx),
             "toggleConsole" if self.tab_open(Bottom::Debug) => {
                 self.lower_tab(Bottom::Debug);
                 self.focus_editor(window, cx);
@@ -838,6 +858,11 @@ impl Workbench {
                     cx,
                 );
             }
+            "selectAndStart" => self.browse_launches(None, window, cx),
+            // The toolbar can have fewer sessions than the view.
+            "selectToolbarSession" => self.send(
+                json!({"type":"debug","action":"selectSession","isToolbar":true,"file":self.active_path()}),
+            ),
             "runToCursor" | "jumpToCursor" => {
                 self.debug_cursor(action == "jumpToCursor", window, cx)
             }
@@ -923,7 +948,13 @@ impl Workbench {
                 };
                 let session_id = if matches!(
                     action,
-                    "stopAll" | "start" | "run" | "selectSession" | "configure"
+                    "stopAll"
+                        | "start"
+                        | "run"
+                        | "selectSession"
+                        | "configure"
+                        | "chooseLaunch"
+                        | "addConfiguration"
                 ) {
                     None
                 } else {
@@ -964,18 +995,16 @@ mod tests {
     }
 
     #[test]
-    fn explicit_launch_and_f5_have_distinct_meanings_while_paused() {
+    fn f5_starts_or_continues_a_program() {
         let mut debug = Debugger::default();
         assert_eq!(debug.route("start"), Some("start"));
         assert_eq!(debug.route("continue"), None);
         for status in [Status::Starting, Status::Running] {
             debug.status = status;
             assert_eq!(debug.route("start"), None);
-            assert_eq!(debug.route("selectAndStart"), Some("start"));
         }
         debug.status = Status::Paused;
         assert_eq!(debug.route("start"), Some("continue"));
-        assert_eq!(debug.route("selectAndStart"), Some("start"));
         assert_eq!(debug.route("selectSession"), Some("selectSession"));
     }
 

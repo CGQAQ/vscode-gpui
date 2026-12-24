@@ -3,7 +3,7 @@
   "publisher": "test",
   "version": "1.0.0",
   "engines": { "vscode": "^1.90.0" },
-  "activationEvents": ["onDebugInitialConfigurations"],
+  "activationEvents": ["onDebugInitialConfigurations", "onDebugDynamicConfigurations:threaded"],
   "main": "./extension.cjs",
   "contributes": {
     "keybindings": [{
@@ -16,7 +16,11 @@
       "label": "Threaded",
       "configurationAttributes": {
         "launch": { "properties": { "console": { "type": "boolean", "description": "Whether expressions can be evaluated." } } }
-      }
+      },
+      "configurationSnippets": [{
+        "label": "Threaded: Launch",
+        "body": { "name": "${1:Threads}", "type": "threaded", "request": "launch" }
+      }]
     }]
   }
 }

@@ -78,6 +78,12 @@ function createDebugAdapterDescriptor({ configuration }) {
         ] : [{ name: 'Locals', variablesReference: 31 }] });
         case 'variables':
           if (configuration.inlineScopes) controls.push({ command, ...args });
+          if (configuration.nested) {
+            controls.push({ command, ...args });
+            const row = (name, value, variablesReference = 0) => ({ name, value, variablesReference });
+            return reply({ variables: { 31: [row('hello', 'world'), row('x', '{…}', 41), row('twin', '1'), row('twin', '2')],
+              41: [row('prop', '{…}', 42)], 42: [row('deep', '7')] }[args.variablesReference] });
+          }
           return reply({ variables: [{ name: 'owner', variablesReference: 0,
             value: args.variablesReference === 33 ? 'Inner' : threads.get(selected) }] });
         case 'completions': {
@@ -246,6 +252,9 @@ exports.activate = context => {
     commands.registerCommand('threaded.dropHover', () => hover.dispose()),
     vscode.languages.registerHoverProvider(selector, { provideHover: () => new vscode.Hover('Language docs') }),
     debug.registerDebugAdapterDescriptorFactory('threaded', { createDebugAdapterDescriptor }),
+    debug.registerDebugConfigurationProvider('threaded', {
+      provideDebugConfigurations: folder => [{ name: 'Found in ' + folder.name, type: 'threaded', request: 'launch' }],
+    }, vscode.DebugConfigurationProviderTriggerKind.Dynamic),
     debug.onDidChangeActiveStackItem(item => focus.push(serialize(item))),
     commands.registerCommand('threaded.event', (event, body) => debug.activeDebugSession.customRequest('event', { event, body })),
     commands.registerCommand('threaded.flush', () => debug.activeDebugSession.customRequest('flush')),

@@ -319,7 +319,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
   const documentColors = createDocumentColors({ ...context, configuration });
   const grammars = createGrammars(extensions);
   const semanticTokens = createSemanticTokens({ ...context, configuration, grammars });
-  const { scopes: syntaxScopes, ...syntaxTokens } = createSyntaxTokens({
+  const { scopes: syntaxScopes, kinds: tokenKinds, ...syntaxTokens } = createSyntaxTokens({
     request, languages, extensions, grammars, configuration,
     model(uri) {
       if (uri.scheme !== 'file') return texts.get(keyOf(uri)) ?? cellDocument?.(uri);
@@ -1045,7 +1045,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     language, cancelLookup, invalidateLookup, services, unregister, hierarchies, renameSuggestions, linkedEditing, api, runApi,
     actionProviders, apiQueries, hovers, codeActions, editorFeatures, placeTexts,
   } = createLanguage({
-    ...context, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read,
+    ...context, request, execute, readDocument, applyEdits, background, workspaceSymbols, formatting, edit, selections, sameSelections, lookup, fromDisk, snippetFiles, opens, readText: virtual.read, tokenKinds,
   });
   const transfers = createTransferEdits({ folders, ...context, request, applyEdits, selections, sameSelections, endpoints, versionsOfDocuments });
   queries.push(apiQueries, transfers, renameSuggestions, codeActions, editorFeatures);

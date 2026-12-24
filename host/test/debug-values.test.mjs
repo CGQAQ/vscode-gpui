@@ -90,12 +90,14 @@ test('an extension names the expression at the cursor for Watch', async t => {
 
 test('odd answers of a debugger do no harm', async () => {
   assert.deepEqual(describe({ value: null, type: 7, evaluateName: '' }),
-    { value: '', reference: 0, type: undefined, evaluateName: undefined, lazy: undefined });
+    { value: '', reference: 0, type: undefined, evaluateName: undefined, lazy: undefined, memory: undefined });
+  assert.equal(describe({ value: '1', memoryReference: '' }).memory, undefined);
+  assert.equal(describe({ value: '1', memoryReference: '0x10' }).memory, '0x10');
   const lazy = { name: 'size', value: '…', type: 'number', variablesReference: 4, presentationHint: { lazy: true } };
   const answer = (...variables) => async () => ({ variables });
   assert.equal(await resolveLazy(answer(), lazy), lazy);
   assert.equal(await resolveLazy(answer({}, {}), lazy), lazy);
   const real = await resolveLazy(answer({ name: '', value: '3', variablesReference: 0 }), lazy);
-  assert.deepEqual(describe(real), { value: '3', reference: 0, type: 'number', evaluateName: undefined, lazy: undefined });
+  assert.deepEqual(describe(real), { value: '3', reference: 0, type: 'number', evaluateName: undefined, lazy: undefined, memory: undefined });
   assert.equal(real.name, 'size');
 });

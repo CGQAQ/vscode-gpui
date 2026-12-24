@@ -1,5 +1,23 @@
 # Milestones
 
+## 0.498.0
+
+Adds a launcher to the title of Run and Debug: a green arrow that starts the configuration beside it at once, a list to choose another one, and a gear for `launch.json`. The choice stays for the next time.
+
+**Select and Start Debugging…** and `debug ` in Quick Open also list what debuggers find by themselves and a row for a new configuration, with the last configuration first.
+
+Uses `presentation` in `launch.json`: hidden configurations, groups and their order.
+
+Adds **Debug: Add Configuration…**, which makes room in `launch.json` and shows suggestions there, and **Debug: Install Additional Debuggers…**.
+
+Adds **Loaded Scripts** to Run and Debug, with the scripts of the running programs in folders. It replaces the button **Loaded Sources…**.
+
+The debug toolbar shows a program once, without its sub-sessions. `debug.showSubSessionsInToolBar` lists and stops each of them.
+
+A hover while the program is paused shows the value of a path such as `user.name`, also without help from an extension.
+
+Values at the ends of lines no longer come from words in comments and texts. Debuggers can ask for new values while the program is paused.
+
 ## 0.497.0
 
 New files **get their language from the text**. Paste a script into an untitled file, and it has its colors half a second later. The language follows the text until you choose one. Files without an ending work the same way if their name says nothing.

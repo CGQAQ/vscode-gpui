@@ -114,6 +114,7 @@ impl Workbench {
             json: enabled("codeGPUI.json.enabled", "CODE_GPUI_JSON_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_TEXTS_PROBE")
                 || enabled("codeGPUI.json.enabled", "CODE_GPUI_EXTENSION_EDITING_PROBE")
+                || enabled("codeGPUI.json.enabled", "CODE_GPUI_LAUNCHER_PROBE")
                 || enabled(
                     "codeGPUI.json.enabled",
                     "CODE_GPUI_CONFIGURATION_FILES_PROBE",
@@ -301,6 +302,8 @@ impl Workbench {
         if !self.debug.points.is_empty() {
             self.send(json!({"type":"debug","action":"sync","points":self.debug.points}));
         }
+        self.refresh_launch();
+        self.restart_scripts();
         if self.debug.is_inactive {
             self.send(json!({"type":"debug","action":"activate","value":false}));
         }
@@ -1224,7 +1227,8 @@ impl Workbench {
                 let ok = self.apply_inline(edit, remaining, window, cx);
                 self.reply(id, ok, Value::Null);
             }
-            Event::SyntaxTokens{request_id,language,source,position,runs}=>self.syntax_tokens(request_id,language,source,position,runs,cx),
+            Event::SyntaxTokens{request_id,language,source,places:Some(places),..}=>self.token_kinds(request_id,language,source,places,cx),
+            Event::SyntaxTokens{request_id,language,source,position,runs,..}=>self.syntax_tokens(request_id,language,source,position,runs,cx),
             Event::HighlightProviders { enabled } => {
                 self.highlights.enabled = enabled;
                 self.refresh_highlights(true, cx);

@@ -46,7 +46,6 @@ export class Session {
   #resuming = new WeakSet();
   #completion;
   #hover;
-  #locals;
   #scopeLoad;
   #frames = [];
   #more = false;
@@ -251,7 +250,7 @@ export class Session {
       clientID: 'code-gpui', clientName: 'Code GPUI', adapterID: this.dto.type, locale: 'en',
       linesStartAt1: true, columnsStartAt1: true, pathFormat: 'path', supportsVariableType: true,
       supportsRunInTerminalRequest: true, supportsArgsCanBeInterpretedByShell: false, supportsStartDebuggingRequest: true,
-      supportsMemoryReferences: true, supportsMemoryEvent: true,
+      supportsMemoryReferences: true, supportsMemoryEvent: true, supportsInvalidatedEvent: true,
     });
     this.#capabilities = capabilities ?? {};
     this.registerModes(this.#capabilities.breakpointModes);
@@ -347,6 +346,7 @@ export class Session {
       }
       case 'process':
       case 'module': break;
+      case 'invalidated': return this.#invalidated(body.areas);
       case 'memory':
         this.publish({ kind: 'memoryChanged', reference: String(body.memoryReference), offset: body.offset || 0, count: body.count || 0 });
         break;
@@ -404,7 +404,6 @@ export class Session {
     this.setInlineFrame(undefined);
     this.#scopeLoad = undefined;
     this.#hover?.cancel();
-    this.#locals = undefined;
     this.cancelCompletions();
     this.loaded.cancel();
     this.#pendingTarget?.source.cancel();
@@ -473,7 +472,7 @@ export class Session {
     // A focus change replays the paused state, but only a fresh breakpoint
     // can automatically reveal Run and Debug.
     if (reason === 'breakpoint') this.publish({ kind: 'revealDebugView', breakpoint: true });
-    await this.#showThread(threadId, true);
+    await this.#showThread(threadId, { stopped: true });
     if (!hitBreakpointIds && reason === 'breakpoint' && transition === this.#transition) {
       await this.#pointHit(undefined, this.#frames[0]);
     }
@@ -487,7 +486,18 @@ export class Session {
     }
   }
 
-  async #showThread(thread, stopped = false) {
+  /** The debugger has new values or frames although the program did not go on. */
+  async #invalidated(areas) {
+    if (!this.context) return;
+    const wanted = Array.isArray(areas) && areas.length ? areas : ['all'];
+    if (!['threads', 'stacks', 'all'].some(area => wanted.includes(area))) {
+      return this.selectFrame(this.#frame, this.context, { quiet: true });
+    }
+    void this.#refreshThreads();
+    await this.#showThread(this.#thread, { quiet: true });
+  }
+
+  async #showThread(thread, { stopped = false, quiet = false } = {}) {
     const stop = this.#threads.stops.get(thread);
     if (!stop || this.#stopping) return;
     this.#clearFrame();
@@ -501,7 +511,7 @@ export class Session {
     if (epoch !== this.#epoch) return;
     if (!await this.#loadFrames(stop.levels ?? PAGE_SIZE) || epoch !== this.#epoch) return;
     const frame = this.#frames.find(frame => frame.id === stop.frame) ?? this.#topFrame(stop);
-    if (frame) await this.selectFrame(frame.id, undefined, { stopped });
+    if (frame) await this.selectFrame(frame.id, undefined, { stopped, quiet });
   }
 
   /** The first frame with something to show. */
@@ -639,7 +649,6 @@ export class Session {
       name: scope.name, value: '', reference: scope.variablesReference,
     })) });
     const locals = scopes.find(scope => !scope.expensive && scope.variablesReference);
-    this.#locals = locals?.variablesReference;
     if (locals) await this.variables(locals.variablesReference);
     return scopes;
   }
@@ -870,10 +879,11 @@ export class Session {
         if (!valid()) return;
         markdown = hoverMarkdown(expression, reply?.result, reply?.type);
       } else {
-        // Never send evaluate without opt-in. Match only the focused frame's
-        // cached locals, not identically named children of unrelated variables.
-        const local = this.#variables.get(this.#locals)?.find(v => v.name === expression);
-        if (local) markdown = hoverMarkdown(expression, local.value, local.type);
+        // Never send evaluate without opt-in. Only read the variables of the frame.
+        const names = expression.split('.').map(name => name.trim()).filter(Boolean);
+        const found = await raceTimeout(this.#findVariable(names, valid), 3000, () => source.cancel());
+        if (!valid()) return;
+        if (found) markdown = hoverMarkdown(expression, found.value, found.type);
       }
       if (markdown) return { markdown, range };
     } catch {
@@ -883,6 +893,28 @@ export class Session {
       cancellation?.dispose();
       source.dispose();
     }
+  }
+
+  /** Follow a path such as `a.b` through the variables. Two different values are no answer. */
+  async #findVariable(names, valid) {
+    const children = async reference => this.#variables.get(reference) ??
+      (await this.request('variables', { variablesReference: reference }))?.variables ?? [];
+    const follow = async reference => {
+      let found;
+      for (const name of names) {
+        if (!reference || !valid()) return;
+        const same = (await children(reference)).filter(child => child.name === name);
+        if (same.length !== 1) return;
+        [found] = same;
+        reference = found.variablesReference;
+      }
+      return found;
+    };
+    const scopes = await this.#scopeLoad ?? [];
+    const found = await Promise.all(scopes.filter(scope => !scope.expensive)
+      .map(scope => follow(scope.variablesReference).catch(() => undefined)));
+    const [first, ...others] = found.filter(Boolean);
+    return others.every(other => other.value === first.value) ? first : undefined;
   }
 
   cancelCompletions(id) {

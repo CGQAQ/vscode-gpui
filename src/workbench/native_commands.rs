@@ -89,6 +89,10 @@ impl Workbench {
                 self.open_report(id, arg, w, cx);
                 return true;
             }
+            debug::INSTALL_DEBUGGERS if arg.is_string() => {
+                self.find_debuggers(arg.as_str(), w, cx);
+                return true;
+            }
             id if gallery::commands::takes_argument(id) => {
                 return self.gallery_request(id, arg, w, cx);
             }

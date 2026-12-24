@@ -205,6 +205,10 @@ impl Workbench {
                 has_pointer,
             ),
             ("canViewMemory", debug.chosen_memory().is_some()),
+            (
+                "loadedScriptsSupported",
+                (debug.active_session()).is_some_and(|session| session.loaded_sources),
+            ),
         ]
         .into_iter()
     }

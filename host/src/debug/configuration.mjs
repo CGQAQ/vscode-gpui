@@ -1,34 +1,8 @@
 import { collectInputs } from '../configuration-inputs.mjs';
-import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
-import { parse } from 'vs/base/common/json.js';
+import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
 import { URI } from 'vs/base/common/uri.js';
 import { containingFolder, namedFolder } from '../workspace.mjs';
-
-// Only read workspace settings on an explicit request to start debugging.
-// Task references are handled separately by the native task approval flow.
-function configurations(file, workspaceFile = false) {
-  if (!existsSync(file)) return {};
-  const errors = [];
-  const value = parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''), errors, { allowTrailingComma: true });
-  if (errors.length) throw new Error('Invalid debug configuration file: ' + file);
-  if (workspaceFile && value?.launch === undefined) return {};
-  const launch = workspaceFile ? value.launch : value;
-  if (launch?.configurations === undefined && Array.isArray(launch?.compounds)) launch.configurations = [];
-  if (!Array.isArray(launch?.configurations) || !Array.isArray(launch.compounds ?? [])) throw new Error('Invalid launch configurations in ' + file);
-  return launch;
-}
-
-// Show the effective program and adapter type in the native picker, including
-// platform-specific launch settings.
-function platformOptions(value) {
-  const platform = process.platform === 'darwin' ? 'osx' : process.platform === 'win32' ? 'windows' : 'linux';
-  const config = { ...value, ...value?.[platform] };
-  delete config.osx;
-  delete config.linux;
-  delete config.windows;
-  return config;
-}
+import { configurations, isSame, launchPath, optionsOf, platformOptions, targetOf, visible } from './choices.mjs';
 
 // DAP startDebugging reuses the requesting adapter. Apply platform overrides
 // first so they cannot silently switch the reviewed request or debugger type.
@@ -111,40 +85,16 @@ function members({ compound, folder }, options, workspace) {
   return [...selected];
 }
 
-export function launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions }) {
-  return async ({ file, requested, folderUri, noDebug, startedByUser }, token) => {
+export function launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions, choices, chosen }) {
+  const { scopeLabel } = choices;
+  return async ({ file, requested, folderUri, noDebug, startedByUser, wanted, browses, query }, token) => {
     const uri = URI.revive(folderUri);
     const scoped = uri && workspace.folders.find(f => f.uri.toString() === uri.toString());
     if (uri && !scoped) throw new Error('Debug request is outside the workspace');
     const active = scoped ?? (file && containingFolder(workspace.folders, file)) ?? workspace.folders[0];
     const roots = scoped ? [scoped] : active ? [active, ...workspace.folders.filter(f => f !== active)] : [];
-    function scopeLabel(folder) {
-      if (!folder) return workspace.configuration ? 'Workspace' : '';
-      if (workspace.folders.length === 1 && !workspace.configuration) return '';
-      if (workspace.folders.some(other => other !== folder && other.name === folder.name)) {
-        return folder.name + ' (' + folder.uri.fsPath + ')';
-      }
-      return folder.name;
-    }
-    const options = [];
-    const add = ({ configurations: configs = [], inputs, compounds = [] }, folder) => {
-      for (const candidate of configs) {
-        const config = platformOptions(candidate);
-        if (!config.type || typeof config.type !== 'string' ||
-            (config.name !== undefined && typeof config.name !== 'string')) throw new Error('Invalid debug configuration');
-        options.push({ config, folder, inputs });
-      }
-      for (const compound of compounds) {
-        if (typeof compound?.name !== 'string' || !compound.name.trim()) throw new Error('Invalid debug compound');
-        options.push({ compound, folder });
-      }
-    };
-    if (requested && typeof requested === 'object') {
-      add({ configurations: [requested] }, active);
-    } else {
-      for (const folder of roots) add(configurations(join(folder.uri.fsPath, '.vscode', 'launch.json')), folder);
-      if (!scoped && workspace.configuration) add(configurations(workspace.configuration.fsPath, true));
-    }
+    const options = requested && typeof requested === 'object' ? optionsOf({ configurations: [requested] }, active)
+      : choices.fromFiles(roots, !!scoped);
     if (!options.length && !requested) {
       await activate('onDebug');
       await activate('onDebugInitialConfigurations');
@@ -152,30 +102,21 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
         for (const [handle, provider] of providers) {
           if (!provider.initial) continue;
           const provided = await api.$provideDebugConfigurations(handle, folder?.uri, token);
-          add({ configurations: provided ?? [] }, folder);
+          options.push(...optionsOf({ configurations: provided ?? [] }, folder));
         }
         for (const { initialConfigurations } of contributions) {
-          if (Array.isArray(initialConfigurations)) add({ configurations: initialConfigurations }, folder);
+          if (Array.isArray(initialConfigurations)) options.push(...optionsOf({ configurations: initialConfigurations }, folder));
         }
       }
     }
-    const choices = options.filter(item => typeof requested !== 'string' ||
-      (item.compound ?? item.config).name === requested);
-    if (!choices.length) throw new Error('Add a configuration to .vscode/launch.json for your debugger extension.');
-    const { ok, value } = await request({
-      type: 'pick', title: 'Run and Debug', placeholder: 'Choose a trusted configuration to start',
-      items: choices.map(({ config, compound, folder }, handle) => {
-        const targets = compound && Array.isArray(compound.configurations)
-          ? compound.configurations.map(ref => typeof ref === 'string' ? ref : ref?.folder + '/' + ref?.name) : [];
-        const details = compound ? ['Compound', ...targets] : [config.type, config.request, config.program];
-        return {
-          label: compound?.name ?? (config.name || config.type),
-          description: [scopeLabel(folder), ...details].filter(Boolean).join(' · '), handle,
-        };
-      }),
-    }, token);
-    if (!ok || !Number.isInteger(value) || !choices[value]) return;
-    const choice = choices[value];
+    const shown = requested ? options.filter(item => typeof requested !== 'string' || (item.compound ?? item.config).name === requested)
+      : visible(options);
+    if (!shown.length && !browses) throw new Error('Add a configuration to .vscode/launch.json for your debugger extension.');
+    // The user started this one by its name, so there is nothing to ask.
+    const choice = shown.find(item => isSame(item, wanted)) ?? await choices.choose(shown, {
+      browses, query, placeholder: 'Choose a trusted configuration to start' }, token);
+    if (!choice) return;
+    if (startedByUser && !requested && !choice.isDynamic) chosen(targetOf(choice));
     const { compound } = choice;
     if (scoped && Array.isArray(compound?.configurations)) {
       // Explicit extension requests select within their folder. A chosen
@@ -185,9 +126,9 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
       const names = new Set(refs.map(ref => ref?.folder));
       for (const folder of workspace.folders) {
         if (folder === scoped || !(outside || names.has(folder.name))) continue;
-        add(configurations(join(folder.uri.fsPath, '.vscode', 'launch.json')), folder);
+        options.push(...optionsOf(configurations(launchPath(folder)), folder));
       }
-      if (outside && workspace.configuration) add(configurations(workspace.configuration.fsPath, true));
+      if (outside && workspace.configuration) options.push(...optionsOf(configurations(workspace.configuration.fsPath, true)));
     }
     const selected = compound ? members(choice, options, workspace) : [choice];
     for (const { config } of selected) {
@@ -227,7 +168,7 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
     }
     return { launches, name: compound?.name, stopAll: compound?.stopAll, preLaunchTask: compound?.preLaunchTask, folderUri: choice.folder?.uri };
 
-    async function resolveLaunch({ config, folder, inputs }) {
+    async function resolveLaunch({ config, folder, inputs, isDynamic }) {
       const type = config.type;
       const name = config.name, original = JSON.stringify(config);
       // Configuration providers see Run Without Debugging before they
@@ -248,7 +189,7 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
       // Extension-supplied configurations can also reference inputs declared
       // by the selected folder. Avoid touching launch.json for unrelated runs.
       if (inputs == null && folder && JSON.stringify(config).includes('${input:')) {
-        inputs = configurations(join(base, '.vscode', 'launch.json')).inputs;
+        inputs = configurations(launchPath(folder)).inputs;
       }
       const values = new Map(), prompts = [];
       collectInputs(config, {
@@ -285,8 +226,8 @@ export function launchPicker({ workspace, contributions, types, adapterFor, requ
         source: { requested: name, folderUri: folder?.uri },
         /** Whether the file has another configuration with this name by now. */
         isChanged() {
-          const file = folder ? join(folder.uri.fsPath, '.vscode', 'launch.json') : workspace.configuration?.fsPath;
-          if (!name || !file || typeof requested === 'object') return false;
+          const file = folder ? launchPath(folder) : workspace.configuration?.fsPath;
+          if (!name || !file || isDynamic || typeof requested === 'object') return false;
           const found = configurations(file, !folder).configurations?.find(item => item?.name === name);
           return !!found && JSON.stringify(platformOptions(found)) !== original;
         },

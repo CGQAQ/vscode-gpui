@@ -2,6 +2,7 @@
 
 - [Breakpoints](#breakpoints)
 - [Variables, Watch and Call Stack](#variables-watch-and-call-stack)
+- [See the instructions and the memory](#see-the-instructions-and-the-memory)
 - [Start, restart and leave a program](#start-restart-and-leave-a-program)
 - [Debug Console](#debug-console)
 - [Open the page of a server](#open-the-page-of-a-server)
@@ -122,9 +123,15 @@ Select an expression while the program is paused and right-click it.
 
 Right-click a row in **Call Stack** and choose **Copy Call Stack** to copy all its lines as text.
 
+### Loaded scripts
+
+Some debuggers can tell which scripts a program has loaded. Then Run and Debug has the section **Loaded Scripts** while the program runs. Click its title to open it. The scripts are in folders, and parts of the runtime come last. With several programs each one has its own row.
+
+Click a script to look at it, or press Space. Double-click it or press Enter to go on in the editor. Left and Right close and open a folder. The magnifying glass in the title finds a script by its name.
+
 ### Go to a list
 
-**Run and Debug: Focus on Variables View**, **Focus on Watch View**, **Focus on Call Stack View** and **Focus on Breakpoints View** open the list and move the keyboard to it. They have no shortcut at first.
+**Run and Debug: Focus on Variables View**, **Focus on Watch View**, **Focus on Call Stack View**, **Focus on Loaded Scripts View** and **Focus on Breakpoints View** open the list and move the keyboard to it. They have no shortcut at first.
 
 ## See the instructions and the memory
 
@@ -157,7 +164,35 @@ Point at a value in **Variables** or **Watch** and click **View Binary Data**, o
 
 ## Start, restart and leave a program
 
-**Debug: Open 'launch.json'** opens the file with your configurations at the one that ran last. If the folder has none, it writes one with the suggestions of a debugger.
+### Choose what starts
+
+Press F5 to choose a configuration. The one that you started last is selected, so Enter starts it again.
+
+The title of Run and Debug shows this configuration too. Click the green arrow to start it at once. Click its name to choose another one for the arrow. While a program runs, the arrow starts one more program beside it.
+
+**Debug: Select and Start Debugging…** lists more than F5: first the last configuration, then the others, then the debuggers that can find something to start by themselves, and last a row for a new configuration. You can also type `debug ` in Quick Open.
+
+The title is hidden while the debug toolbar is docked in the view and a program runs. Set `debug.hideLauncherWhileDebugging` to `true` to hide it whenever a program runs.
+
+### Write a configuration
+
+**Debug: Open 'launch.json'** opens the file with your configurations at the one that ran last. If the folder has none, it writes one with the suggestions of a debugger. The gear in the title of Run and Debug does the same.
+
+**Debug: Add Configuration…** makes room for a new configuration at the top of the list in this file, and shows suggestions there.
+
+A configuration or a compound can have `presentation`. It changes the lists, not the program.
+
+| Property | What it does |
+| --- | --- |
+| `hidden` | `true` leaves it out. Compounds can still start it |
+| `group` | Puts it beside the ones with the same group. Groups have the order of the alphabet, and come before configurations without a group |
+| `order` | A number for the place in its group. Smaller ones come first |
+
+**Debug: Install Additional Debuggers…** looks for extensions with a debugger.
+
+### Programs that start other programs
+
+Some debuggers have a session for each part of a program. The debug toolbar only shows the session that the others belong to, and its **Stop** ends all of them. Set `debug.showSubSessionsInToolBar` to `true` to choose every session there, and to stop one alone. The list in Run and Debug always has every session.
 
 ### Restart
 

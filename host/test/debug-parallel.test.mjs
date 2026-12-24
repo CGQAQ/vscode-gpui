@@ -377,6 +377,36 @@ test('cancelling a child approval by stopping its parent cannot start an orphan 
   await h.stop();
 });
 
+for (const shows of [false, true]) {
+  test('the toolbar has sub-sessions only with debug.showSubSessionsInToolBar=' + shows, async t => {
+    const { h, action, command, running, pick, start, inspect } = await setup(t, { settings: { 'debug.showSubSessionsInToolBar': shows } });
+    await start('Server');
+    const { selected: server } = await running(1);
+    await start('Front');
+    const { selected: parent } = await running(2);
+    command('inline.startChild', 'Child', true);
+    await pick('Child');
+    await h.message();
+    const { selected: child, sessions } = await running(3);
+    assert.equal(sessions.find(s => s.id === child).parent, parent);
+    action('selectSession', { isToolbar: true });
+    const picker = await h.next('pick');
+    const names = picker.items.map(item => item.label);
+    assert.deepEqual(names, ['Server', 'Front', ...shows ? ['Child'] : [], 'Start a New Debug Session']);
+    assert.deepEqual(picker.items.filter(item => item.description?.startsWith('Active')).map(item => item.label), [shows ? 'Child' : 'Front']);
+    h.result(picker, 0);
+    for (;;) if ((await running(3)).selected === server) break;
+    // The list of all sessions has every one.
+    action('selectSession');
+    await pick('Child');
+    for (;;) if ((await running(3)).selected === child) break;
+    action('stop');
+    await running(shows ? 2 : 1);
+    assert.deepEqual((await inspect()).map(s => s.name), shows ? ['Server', 'Front'] : ['Server']);
+    await h.stop();
+  });
+}
+
 for (const managed of [true, false]) {
   test('extension child exposes parentSession and honors lifecycleManagedByParent=' + managed, async t => {
     const { h, command, running, pick, start, inspect } = await setup(t);

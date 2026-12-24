@@ -12,7 +12,7 @@ const linkedCommand = '_executeLinkedEditingProvider';
 const none = CancellationToken.None;
 
 export function createEditorProviders(context) {
-  const { ext, docs, activate, providers, active, configuration, edit, send, inlayHints } = context;
+  const { ext, docs, activate, providers, active, configuration, edit, send, inlayHints, tokenKinds } = context;
   const features = ext.ExtHostLanguageFeatures;
   const values = new Map(), events = new Map();
   const formatters = new Map(), triggers = new Map();
@@ -44,7 +44,8 @@ export function createEditorProviders(context) {
       if (!fresh(doc) || parent.isCancellationRequested || !frame.current()) return [];
       const handles = providers(values, doc);
       if (!handles.length && mode === 'auto') return [];
-      return await inlineHints({ doc, range, positions, frame, parent, handles, features });
+      return await inlineHints({ doc, range, positions, frame, parent, handles, features,
+        kinds: places => tokenKinds(doc.languageId, positions.text, places) });
     } catch (error) {
       if (!parent.isCancellationRequested) console.warn(error);
       return [];

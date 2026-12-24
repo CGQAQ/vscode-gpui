@@ -103,6 +103,7 @@ export function debugSources({ docs, send, request, init, sessions, setting }) {
 
   return {
     revealSource,
-    createLoadedSources: session => loadedSources({ session, docs, send, request, load, sourceInfo }),
+    createLoadedSources: session => loadedSources({ session, docs, send, request, load, sourceInfo,
+      folders: () => init.workspace.folders }),
   };
 }

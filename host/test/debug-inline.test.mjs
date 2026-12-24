@@ -126,8 +126,25 @@ test('on without a matching provider uses local names through the paused line an
   assert.deepEqual(await hints(), []);
   command('inline.setting', 'on');
   await refresh();
-  assert.deepEqual(await hints(), [hint(0, 18, 'owner = Main')]);
+  const plain = hints();
+  h.result(await h.next('syntaxTokens'), undefined, false);
+  assert.deepEqual(await plain, [hint(0, 18, 'owner = Main')]);
   assert.deepEqual((await controls()).filter(c => c.command === 'evaluate'), []);
+  await h.stop();
+});
+
+test('without a provider words in comments and texts have no values', async t => {
+  const { h, request } = await setup(t, {
+    name: 'plain.txt', text: '"owner" # owner\n', settings: { 'editor.inlayHints.enabled': 'off', 'debug.inlineValues': 'on' },
+  });
+  for (const [kinds, expected] of [[[2, 1], []], [[2, 0], [hint(0, 15, 'owner = Main')]], [undefined, [hint(0, 15, 'owner = Main')]]]) {
+    const session = request();
+    const question = await h.next('syntaxTokens');
+    assert.deepEqual([question.language, question.places], ['plaintext', [position(0, 1), position(0, 10)]]);
+    h.result(question, kinds);
+    const reply = await h.next('inlayHints');
+    assert.deepEqual([reply.session, reply.items], [session, expected]);
+  }
   await h.stop();
 });
 

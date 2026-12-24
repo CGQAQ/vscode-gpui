@@ -355,9 +355,55 @@ impl Output {
     }
 }
 
+/// A configuration or a compound that the user can start.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct Launch {
+    pub name: String,
+    /// The folder of its launch.json. Without it, it is in the file of the workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// What the folder is called, if there are several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+
+impl Launch {
+    pub fn title(&self) -> String {
+        match &self.scope {
+            Some(scope) => format!("{} ({scope})", self.name),
+            None => self.name.clone(),
+        }
+    }
+}
+
+/// A source that a program has loaded.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Script {
+    pub id: String,
+    pub path: String,
+    /// The folders that a person knows, and the name.
+    pub parts: Vec<String>,
+    /// Smaller ones come first.
+    pub rank: u32,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ScriptSession {
+    pub id: String,
+    pub name: String,
+    pub rows: Vec<Script>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Update {
+    /// What Run and Debug offers to start.
+    Launch {
+        launch: Option<Launch>,
+    },
+    Scripts {
+        sessions: Vec<ScriptSession>,
+    },
     ShowHover,
     ClearHover,
     FocusConsole,

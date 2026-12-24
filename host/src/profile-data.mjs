@@ -92,6 +92,7 @@ const toggles = new Set([
   'debug.showVariableTypes', 'debug.focusWindowOnBreak', 'debug.focusEditorOnBreak', 'debug.openExplorerOnEnd',
   'debug.closeReadonlyTabsOnEnd', 'debug.hideSlowPreLaunchWarning',
   'debug.showBreakpointsInOverviewRuler', 'debug.showInlineBreakpointCandidates', 'debug.disassemblyView.showSourceCode',
+  'debug.showSubSessionsInToolBar', 'debug.hideLauncherWhileDebugging',
   'search.searchOnType', 'search.smartCase', 'search.showLineNumbers', 'search.useReplacePreview',
   'search.quickOpen.includeHistory', 'search.quickOpen.includeSymbols', 'search.quickAccess.preserveInput',
   'workbench.quickOpen.closeOnFocusLost', 'workbench.quickOpen.preserveInput', 'workbench.commandPalette.preserveInput',

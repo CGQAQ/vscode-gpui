@@ -2179,6 +2179,8 @@ pub enum Event {
         source: String,
         position: Option<Pos>,
         runs: Option<Vec<(usize, String)>>,
+        /// Only the kinds of the tokens at these places matter.
+        places: Option<Vec<Pos>>,
     },
     HighlightProviders {
         enabled: bool,

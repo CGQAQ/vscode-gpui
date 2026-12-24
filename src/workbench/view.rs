@@ -530,6 +530,7 @@ impl Workbench {
             .when(side == Sidebar::Search, |s| {
                 s.children(self.search_buttons(cx))
             })
+            .when(side == Sidebar::Debug, |s| s.children(self.launcher(cx)))
             .when(side == Sidebar::Testing, |s| {
                 let s = s.when(self.testing.history_size > 0, |s| {
                     s.child(tool(

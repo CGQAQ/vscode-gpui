@@ -1083,6 +1083,7 @@ for await (const line of input) {
     if (['document', 'tabs', 'close', 'virtualChanged'].includes(event.type)) editorInsets.sync();
     if (['document', 'tabs', 'close', 'blur', 'save', 'panelFocus'].includes(event.type)) custom.invalidate();
     if (['document', 'tabs', 'close', 'blur', 'save'].includes(event.type)) scm.quick.info.schedule();
+    if (event.type === 'save') debug.saved(event.path);
     speech.observe();
     share.observe();
     reviews.observe();

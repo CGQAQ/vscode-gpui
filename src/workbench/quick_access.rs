@@ -362,8 +362,9 @@ impl Workbench {
                 self.command(&Cmd("runTask"), w, cx);
             }
             Mode::Debug => {
+                let term = text.strip_prefix(find(text).text);
                 self.dismiss(w, cx);
-                self.command(&Cmd("debug.selectAndStart"), w, cx);
+                self.browse_launches(term, w, cx);
             }
         }
     }

@@ -1,11 +1,12 @@
 import { PositionOffsetTransformer } from 'vs/editor/common/core/text/positionToOffset.js';
+import { getExactExpressionStartAndEnd } from 'vs/workbench/contrib/debug/common/debugUtils.js';
 
 // Reuse the line index for repeated pointer movement over the same snapshot.
 const offsets = new WeakMap();
 
 // VS Code asks all matching evaluatable-expression providers and uses the
-// first result in selector order. An explicit refusal is meaningful. Only
-// fall back to a bare identifier when no provider matched this document.
+// first result in selector order. An explicit refusal is meaningful. Without
+// a provider for this document it finds a path such as `a.b.c` up to the cursor.
 export async function debugExpression(doc, { lineNumber, column }, handles, provide) {
   let index = offsets.get(doc);
   if (!index || index.text !== doc.text) {
@@ -22,19 +23,10 @@ export async function debugExpression(doc, { lineNumber, column }, handles, prov
   // A keyboard hover can place the caret immediately after the final word.
   const hit = Math.min(column, length);
   if (!handles.length) {
-    for (const match of line.matchAll(/[$\u200C\u200D\p{ID_Continue}]+/gu)) {
-      const expression = match[0];
-      const startColumn = match.index + 1;
-      const endColumn = startColumn + expression.length;
-      if (startColumn > hit) break;
-      if (endColumn <= hit) continue;
-      if (!/^[$_\p{ID_Start}]/u.test(expression) || expression.length > 1024) return;
-      // Never manufacture a member access, index, invocation or assignment.
-      if (/(?:\.|::|->)\s*$/.test(line.slice(0, match.index)) ||
-          /^\s*\(/.test(line.slice(endColumn - 1))) return;
-      return { expression, range: { startLineNumber: lineNumber, endLineNumber: lineNumber, startColumn, endColumn } };
-    }
-    return;
+    const { start: startColumn, end } = getExactExpressionStartAndEnd(line, hit, hit);
+    const expression = line.slice(startColumn - 1, end);
+    if (!startColumn || expression.length > 1024 || !expression.isWellFormed()) return;
+    return { expression, range: { startLineNumber: lineNumber, endLineNumber: lineNumber, startColumn, endColumn: end + 1 } };
   }
   const results = await Promise.allSettled(handles.map(provide));
   for (const result of results) {

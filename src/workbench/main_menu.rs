@@ -470,6 +470,7 @@ fn run() -> Menu {
         line(),
         item("Select and Start Debugging…", "debug.selectAndStart"),
         item("Open Configurations", "debug.configure"),
+        item("Add Configuration…", "debug.addConfiguration"),
         item("Select Debug Session…", "debug.selectSession"),
         item("Stop Launch Group", "debug.stopGroup"),
         item("Stop All Debug Sessions", "debug.stopAll"),
@@ -503,6 +504,11 @@ fn run() -> Menu {
         line(),
         item("Add Watch Expression…", "debug.watchAdd"),
         item("Evaluate Expression…", "debug.evaluate"),
+        line(),
+        item(
+            "Install Additional Debuggers…",
+            "debug.installAdditionalDebuggers",
+        ),
     ])
 }
 

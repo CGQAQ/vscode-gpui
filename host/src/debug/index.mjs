@@ -2,10 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { launchReviews } from './launches.mjs';
 import { launchFiles } from './launch-file.mjs';
+import { loadedScripts } from './scripts.mjs';
 import { restarts } from './restarts.mjs';
 import { URI } from 'vs/base/common/uri.js';
 import { ExecutableDebugAdapter } from 'vs/workbench/contrib/debug/node/debugAdapter.js';
 import { filePath } from '../documents.mjs';
+import { launchChoices, launchPath, targetOf, visible } from './choices.mjs';
 import { childConfiguration, launchPicker } from './configuration.mjs';
 import { chooseDataPoint, dataRows, findDataPoint, memoryDataPoint, validDataPoint } from './data.mjs';
 import { exceptionFilters } from './exceptions.mjs';
@@ -40,9 +42,16 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       throw new Error('No debug adapter is registered for ' + type);
     }
   }
-  const pick = launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions });
   const publish = update => send({ type: 'debug', update });
+  const launchFile = launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting,
+    written: () => showLaunch() });
+  const choices = launchChoices({ workspace, contributions, extensions, providers, activate, api, request,
+    addConfiguration: folder => folder ? launchFile.add(folder.uri) : launchFile.addToWorkspace() });
+  const showLaunch = target => publish({ kind: 'launch', launch: choices.current(target) });
+  const pick = launchPicker({ workspace, contributions, types, adapterFor, request, resolveInputs, activate, api, providers, sessions,
+    choices, chosen: showLaunch });
   const modes = breakpointModes(publish);
+  const scripts = loadedScripts(sessions, publish);
   const files = windowPoints({
     contributions: extensions.flatMap(item => item.contributes?.breakpoints || []), menus, breakpoints,
     active: () => active, change, sync, group: bp => pointGroup(bp), resend, notify: notifyPoints, publish,
@@ -57,7 +66,6 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       return resend(session);
     },
   });
-  const launchFile = launchFiles({ workspace, contributions, providers, activate, api, request, docs, send, setting });
 
   // Each DAP request replaces its own set. Data, instruction and function breakpoints
   // have no source path, but must never be sent or invalidated together.
@@ -299,6 +307,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       }
       return;
     }
+    if (update.kind === 'sources') return scripts.changed();
+    if (update.kind === 'sourceSupport' || update.kind === 'state') scripts.look(session);
     if (update.kind === 'sourceSupport' || update.kind === 'sessionSupport') return notifySessions();
     if (update.kind === 'sourceRemoved') return publish(update);
     if (update.kind === 'state') notifySessions();
@@ -337,9 +347,20 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     return focus(children.find(session => session.status === 'paused') ?? children[0] ?? owner);
   }
 
+  function root(session) {
+    for (;;) {
+      const parent = sessions.get(groups.get(session)?.parent);
+      if (!parent) return session;
+      session = parent;
+    }
+  }
+
   async function selectSession(event) {
+    // The toolbar has one place for a program and its sub-sessions.
+    const onlyRoots = event.isToolbar && !showsChildren();
     const choice = await reviews.review(undefined, async token => {
-      const running = [...sessions.values()].filter(session => !session.stopping);
+      const running = [...sessions.values()].filter(session => !session.stopping && (!onlyRoots || root(session) === session));
+      const current = active && onlyRoots ? root(active) : active;
       // A wrapper with compact children labels those children in the picker
       // instead of taking another row. The wrapper remains a real session
       // for stop, focus, console ownership and the extension API.
@@ -349,7 +370,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         const group = groups.get(session);
         const parent = sessions.get(group.parent)?.label;
         const state = session.status === 'paused' ? 'Paused' : session.status === 'starting' ? 'Starting' : 'Running';
-        const description = [session === active && 'Active', state, group.name, !group.presentation.compact && parent]
+        const description = [session === current && 'Active', state, group.name, !group.presentation.compact && parent]
           .filter(Boolean).join(' · ');
         return { label: session.label, description, group: group.presentation.compact ? parent : undefined, handle };
       });
@@ -362,7 +383,12 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       return answer.value === available.length ? 'start' : available[answer.value]?.id;
     });
     if (choice === 'start') return start({ ...event, startedByUser: true });
-    if (choice) return focus(sessions.get(choice));
+    const chosen = choice && sessions.get(choice);
+    if (!chosen) return;
+    // A parent that runs no code itself stands for the child that waits.
+    const paused = onlyRoots && chosen.status !== 'paused' &&
+      [...sessions.values()].find(session => root(session) === chosen && session.status === 'paused');
+    return focus(paused || chosen);
   }
 
   function dependents(session) {
@@ -386,9 +412,12 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       session.stop(session !== disconnected, chosen.has(session) ? how : undefined)));
   }
 
+  /** Whether the toolbar treats sub-sessions like other ones. */
+  const showsChildren = () => setting('debug.showSubSessionsInToolBar') === true;
+
   /** A managed subsession leaves its fate to its parent. */
   function manager(session) {
-    while (groups.get(session)?.managed) {
+    while (groups.get(session)?.managed && !showsChildren()) {
       const parent = sessions.get(session.dto.parent);
       if (!parent) break;
       session = parent;
@@ -428,6 +457,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
 
   function ended(session, group, launched, file) {
     sessions.delete(session.id);
+    scripts.changed();
     adapters.delete(session.handle);
     groups.delete(session);
     recent.delete(session);
@@ -676,6 +706,9 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       case 'disconnect': return disconnect(active);
       case 'disconnectAndSuspend': return disconnect(active, true);
       case 'configure': return launchFile.open(active?.dto.folderUri, active?.dto.name ?? event.name);
+      case 'launch': return showLaunch(event.recent);
+      case 'chooseLaunch': return chooseLaunch(event);
+      case 'addConfiguration': return addConfiguration();
       case 'focus': return focus(sessions.get(event.id));
       case 'focusConsole': return focusConsole(event.id);
       case 'stop': return stop(active?.id);
@@ -720,6 +753,8 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       case 'loadedSources':
         if (active && !active.stopping && ['paused', 'running'].includes(active.status)) return active.loaded.pick();
         return send({ type: 'message', level: 'info', text: 'Start a debug session to browse loaded sources.' });
+      case 'scripts': return scripts.watch(event.value === true);
+      case 'openScript': return sessions.get(event.session)?.loaded.open(event.id, { pinned: event.pinned, preserveFocus: event.preserveFocus });
       case 'completions': return active?.completions(event);
       case 'cancelCompletions': return active?.cancelCompletions(event.id);
       case 'repl': return active?.evaluate(event.expression, event.context);
@@ -733,6 +768,22 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       }
       default: return active?.control(event.action, event);
     }
+  }
+
+  /** Choose what the title of Run and Debug starts. Something that a debugger finds itself starts at once. */
+  async function chooseLaunch({ file }) {
+    const found = await reviews.review(undefined, token => choices.choose(visible(choices.fromFiles(workspace.folders)), {
+      browses: true, placeholder: 'Choose the configuration to start next' }, token));
+    if (found?.isDynamic) {
+      return start({ file, requested: found.config, wanted: targetOf(found), folderUri: found.folder.uri, startedByUser: true });
+    }
+    if (found) showLaunch(targetOf(found));
+  }
+
+  /** `uri` is a launch.json. Without it the one of the last program is the right one. */
+  function addConfiguration(uri) {
+    const folder = workspace.folders.find(folder => URI.file(launchPath(folder)).toString() === uri);
+    return launchFile.add(folder?.uri ?? active?.dto.folderUri);
   }
 
   /** End debugging and let the program run. */
@@ -761,10 +812,11 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         line: (pos?.line ?? 0) + 1, column: (pos?.character ?? 0) + 1 });
     });
   }
-  const launch = (requested, noDebug) => start({ file: docs.activeFile(), requested, startedByUser: true, options: { noDebug } });
+  const launch = (requested, noDebug, browses) =>
+    start({ file: docs.activeFile(), requested, browses, startedByUser: true, options: { noDebug } });
   commands.set('workbench.action.debug.start', options => launch(options?.config, options?.noDebug));
   commands.set('workbench.action.debug.run', () => launch(undefined, true));
-  commands.set('workbench.action.debug.selectandstart', (_, options) => launch(undefined, options?.noDebug));
+  commands.set('workbench.action.debug.selectandstart', (_, options) => launch(undefined, options?.noDebug, true));
   commands.set('debug.startFromConfig', requested => start({ file: docs.activeFile(), requested }));
   commands.set('workbench.action.debug.selectDebugSession', () => selectSession({ file: docs.activeFile() }));
   commands.set('workbench.action.debug.focusProcess', session =>
@@ -782,6 +834,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   commands.set('workbench.action.debug.disconnectAndSuspend', (_, context) => disconnect(target(context), true));
   commands.set('workbench.action.debug.terminateThread', (_, context) => target(context)?.endThread(context?.threadId));
   commands.set('workbench.action.debug.configure', () => launchFile.open(active?.dto.folderUri, active?.dto.name));
+  commands.set('debug.addConfiguration', addConfiguration);
   commands.set('editor.debug.action.stepIntoTargets', () => action({ action: 'stepIntoTarget', context: active?.context }));
   commands.set('workbench.action.debug.continue', (_, context) => {
     const session = typeof context?.sessionId === 'string' ? sessions.get(context.sessionId) : active;
@@ -791,6 +844,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
     if (active?.context) publish({ kind: 'showHover' });
   });
   commands.set('workbench.action.debug.showLoadedScripts', () => action({ action: 'loadedSources' }));
+  commands.set('workbench.action.debug.selectRepl', session => session?.id ? focusConsole(session.id) : publish({ kind: 'selectConsole' }));
   for (const [name, kind] of [['selectDebugConsole', 'selectConsole'], ['nextConsole', 'nextConsole'], ['prevConsole', 'prevConsole']]) {
     commands.set('workbench.action.debug.' + name, () => publish({ kind }));
   }
@@ -802,6 +856,10 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
   return {
     action, commands, refreshLanguages: files.refreshLanguages,
     hover: (...args) => active?.hover(...args),
+    /** The user saved a file. A new configuration shows at once. */
+    saved(path) {
+      if (path === workspace.configuration?.fsPath || workspace.folders.some(folder => launchPath(folder) === path)) showLaunch();
+    },
     addWatch: expression => publish({ kind: 'addWatch', expression }),
     cancelReviews() { reviews.cancel(); terminals.reset(); },
     shutdown() { reviews.shutdown(); return stop(); },
@@ -818,7 +876,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
       $registerDebugAdapterDescriptorFactory(type, handle) { factories.set(handle, type); },
       $unregisterDebugAdapterDescriptorFactory(handle) { factories.delete(handle); },
       $registerDebugConfigurationProvider(type, trigger, provide, resolve, substituted, handle) {
-        providers.set(handle, { type, initial: trigger === 1 && provide, resolve, substituted });
+        providers.set(handle, { type, initial: trigger === 1 && provide, dynamic: trigger === 2 && provide, resolve, substituted });
       },
       $unregisterDebugConfigurationProvider(handle) { providers.delete(handle); },
       $startDebugging: (folderUri, requested, options) => start({ folderUri, requested, options, file: docs.activeFile(),
@@ -829,6 +887,7 @@ export function createDebug({ ext, init, configuration, docs, request, resolveIn
         if (!session) return;
         session.dto.name = name;
         label(session);
+        scripts.changed();
         notifySessions();
         return api.$acceptDebugSessionNameChanged(session.wire, name);
       },

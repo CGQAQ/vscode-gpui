@@ -686,6 +686,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = peek_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_LAUNCHER_PROBE").is_some() {
+        let launch = launcher_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_DISASSEMBLY_PROBE").is_some() {
         let launch = disassembly_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -1979,6 +1983,8 @@ mod inset_probe;
 mod jupyter_probe;
 #[path = "smoke/languages.rs"]
 mod languages_probe;
+#[path = "smoke/launcher.rs"]
+mod launcher_probe;
 #[path = "smoke/layout.rs"]
 mod layout_probe;
 #[path = "smoke/line_ends.rs"]
@@ -3103,6 +3109,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_PEEK_PROBE").is_some() {
         peek_probe::exercise(&view, cx, draw, key, drag, modified_click).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_LAUNCHER_PROBE").is_some() {
+        launcher_probe::exercise(&view, cx, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_DISASSEMBLY_PROBE").is_some() {

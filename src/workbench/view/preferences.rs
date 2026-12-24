@@ -3179,6 +3179,18 @@ const SETTINGS: &[Setting] = &[
         values: &["true", "false"],
     },
     Setting {
+        key: "debug.showSubSessionsInToolBar",
+        title: "Debug · Show Sub Sessions in Tool Bar",
+        help: "List sub-sessions in the debug toolbar, and stop them alone. Otherwise the toolbar only knows their parent.",
+        values: &["false", "true"],
+    },
+    Setting {
+        key: "debug.hideLauncherWhileDebugging",
+        title: "Debug · Hide Launcher While Debugging",
+        help: "Hide the button and the list for a new program in the title of Run and Debug while a program runs.",
+        values: &["false", "true"],
+    },
+    Setting {
         key: "debug.showBreakpointsInOverviewRuler",
         title: "Debug · Show Breakpoints in Overview Ruler",
         help: "Mark the lines with breakpoints beside the scroll bar.",
