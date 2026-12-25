@@ -322,7 +322,7 @@ pub(super) mod commands;
 #[cfg(test)]
 mod conform;
 mod contents;
-mod defaults;
+pub(super) mod defaults;
 mod editor;
 pub(super) mod files;
 pub(super) mod filtered;

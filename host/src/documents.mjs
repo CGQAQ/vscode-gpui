@@ -442,6 +442,12 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
     return { path: id, compared: version, size };
   }
 
+  /** An open file in an editor that is none of a tab, such as the other half of a split one. */
+  function openTarget(id) {
+    const doc = visible.has(id) && more.document(id);
+    return doc && docs.get(doc.path) === doc ? { path: doc.path } : undefined;
+  }
+
   /** A text that is in no tab, with the version that the window knows. */
   function seenText(id) {
     const doc = more.has(id) ? more.document(id) : undefined;
@@ -1366,7 +1372,7 @@ export function createDocuments({ comments, lookup, languageStatus, applyNoteboo
       MainThreadTextEditors: {
         ...decorations.services,
         $trySetOptions(id, options) {
-          const target = fileTarget(id) ?? textTarget(id);
+          const target = fileTarget(id) ?? textTarget(id) ?? openTarget(id);
           if (target) send({ type: 'editorOptions', ...target, version: texts.get(target.path).version, options });
         },
         $tryApplyEdits: editEditor,

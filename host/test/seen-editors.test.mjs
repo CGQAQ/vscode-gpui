@@ -191,3 +191,42 @@ test('a file that only a peek or a list shows can be changed', async t => {
   assert.equal(await run('text', 'b.txt'), 'some word\n');
   await h.stop();
 });
+
+test('both halves of a split editor are editors, and the one in use has the column', async t => {
+  const { h, run, path, tabs, more } = await open(t);
+  const file = path('c.txt');
+  h.send({ type: 'document', path: file, version: 3, languageId: 'plaintext', text: 'one\na word\n', dirty: false, active: true });
+  tabs({ id: 'text:1', kind: 'text', path: file, title: 'c.txt', dirty: false });
+  const half = { id: 'more:half 1', uri: fileUri(file), version: 3, languageId: 'plaintext', ranges: lines(1, 2), selections: [[at(1, 0), at(1, 1)]] };
+  more([half]);
+  assert.deepEqual(await run('list'), [['c.txt', 'plaintext', null], ['c.txt', 'plaintext', 1]]);
+  assert.deepEqual([await run('active'), await run('ranges', 'c.txt'), await run('selections', 'c.txt')], ['c.txt', [[1, 0, 2, 0]], [[1, 0, 1, 1]]]);
+  await run('mark', 'word');
+  const marked = [];
+  while (marked.length < 2) {
+    const { update } = await h.next('decorations');
+    if (update.kind === 'set') marked.push([update.path, update.tabId ?? null, update.ranges]);
+  }
+  assert.deepEqual(marked.sort(), [[file, null, [[1, 2, 1, 6]]], [half.id, null, [[1, 2, 1, 6]]]].sort());
+  await run('select', 'c.txt', [0, 0, 0, 3]);
+  assert.equal((await h.next('moreSelect')).id, half.id);
+  await run('options', 'c.txt', { tabSize: 7 });
+  const { path: changed, tabId, options } = await h.next('editorOptions');
+  assert.deepEqual([changed, tabId, options], [file, undefined, { tabSize: 7 }]);
+  // An edit goes to the text that both show.
+  h.send({ type: 'command', id: 'seen.run', args: ['insert', 'c.txt', 'x'] });
+  const typed = await h.next('edit');
+  assert.deepEqual([typed.path, typed.text], [file, 'xone\na word\n']);
+  h.result(typed);
+  assert.equal(await h.message(), true);
+  await run('events');
+  more([]);
+  assert.deepEqual(await run('list'), [['c.txt', 'plaintext', 1]]);
+  assert.deepEqual(await run('events'), [['visible', 1]]);
+
+  // The default settings beside a file can have the keyboard.
+  const defaults = { id: 'more:half 1', uri: 'vscode://defaultsettings/defaultSettings.jsonc', version: 0, languageId: 'jsonc' };
+  more([defaults], [{ id: defaults.id, version: 0, text: '{}\n' }], defaults.id);
+  assert.deepEqual([await run('active'), await run('text', 'vscode:defaultSettings.jsonc')], ['vscode:defaultSettings.jsonc', '{}\n']);
+  await h.stop();
+});

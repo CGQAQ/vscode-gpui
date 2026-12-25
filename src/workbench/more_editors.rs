@@ -1,10 +1,12 @@
 //! Extensions have an editor for each text on the screen, as in VS Code:
 //! besides those of the tabs also for the output, the file in a peek, both
-//! sides of comparisons and the texts that a merge starts from. The extension
-//! host hears about them here, and gets back what extensions do with them.
+//! sides of comparisons, the other half of a split editor and the texts that a
+//! merge starts from. The extension host hears about them here, and gets back
+//! what extensions do with them.
 use super::{decorations::Update, *};
 use gpui::{App, EntityId};
 use gpui_kit::component::input::Rope;
+use halves::Other;
 use serde::Serialize;
 use source_control::merge::MergeEditor;
 use std::{
@@ -28,6 +30,9 @@ enum Place {
     },
     /// The left or right side of a merge, or its base.
     Input(EntityId),
+    /// The half without the keyboard in this tab. The one with it is the
+    /// editor of the tab.
+    Half(u64),
 }
 
 /// What an editor has.
@@ -322,7 +327,9 @@ impl Workbench {
                 Tab::Doc(doc) => {
                     let merge = self.merge_for(doc);
                     list.extend(merge.into_iter().flat_map(|merge| shown_inputs(merge, cx)));
+                    list.extend(self.shown_half(tab, cx));
                 }
+                Tab::Linked(_) => list.extend(self.shown_half(tab, cx)),
                 Tab::Diff(diff, _) => list.extend(self.shown_sides(&tab.tab_id(), None, diff, cx)),
                 Tab::Changes(page) => {
                     for (file, diff, _) in page.shown_texts() {
@@ -372,6 +379,34 @@ impl Workbench {
                 id: format!("{PREFIX}peek {}", preview.path.display()),
                 version: open.map_or(0, |doc| doc.version),
                 content: Content::text(address(&preview.path)?, Some(&preview.language)),
+                selections: selections(editor),
+                ranges: shown(editor),
+            },
+        })
+    }
+
+    fn shown_half(&self, tab: &Tab, cx: &App) -> Option<More> {
+        let tab = linked::view_id(tab)?;
+        let half = self.halves.iter().find(|half| half.tab == tab)?;
+        let (version, content) = match &half.other {
+            Other::View(view) => {
+                let doc = self.text_in(view.owner.entity_id())?;
+                let uri = address(doc.key()?)?;
+                (doc.version, Content::text(uri, Some(doc.language())))
+            }
+            Other::Defaults(defaults) => {
+                let uri = settings::defaults::SETTINGS.to_owned();
+                (defaults.version, Content::text(uri, Some(halves::JSON)))
+            }
+        };
+        let editor = half.other.editor().read(cx);
+        Some(More {
+            place: Place::Half(tab),
+            known: matches!(half.other, Other::View(_)),
+            seen: Seen {
+                id: format!("{PREFIX}half {tab}"),
+                version,
+                content,
                 selections: selections(editor),
                 ranges: shown(editor),
             },
@@ -442,6 +477,9 @@ impl Workbench {
                 return at(place);
             }
         }
+        if self.defaults_in_front(self.active).is_some() {
+            return at(Place::Half(self.half_id(self.active)));
+        }
         let diff = self.front_comparison()?;
         let version = diff.version;
         if self.compared_side(w, cx) == Some(true) {
@@ -460,7 +498,8 @@ impl Workbench {
 
     /// What changed the cursors there last.
     fn source_there(&self, place: Place, w: &Window) -> &'static str {
-        match self.editor_there(place).filter(|_| place == Place::Peek) {
+        let is_text = matches!(place, Place::Peek | Place::Half(_));
+        match self.editor_there(place).filter(|_| is_text) {
             Some(editor) => self.selection_input.source(editor),
             None if w.last_input_was_keyboard() => "keyboard",
             None => "mouse",
@@ -473,7 +512,13 @@ impl Workbench {
             Place::Peek => Some(&self.peek.as_ref()?.preview.as_ref()?.editor),
             Place::Side { version, is_new } => self.comparison(version)?.editor_of(is_new),
             Place::Input(id) => self.merge_with(id)?.input(id),
+            Place::Half(tab) => Some(self.half_in(tab)?.editor()),
         }
+    }
+
+    fn half_in(&self, tab: u64) -> Option<&Other> {
+        let mut halves = self.halves.iter();
+        Some(&halves.find(|half| half.tab == tab)?.other)
     }
 
     /// The text of this editor, if it is one of these.
@@ -497,6 +542,10 @@ impl Workbench {
                 self.comparison(version)?.document_of(is_new),
             ),
             Place::Input(id) => (Some(self.merge_with(id)?.path().to_owned()), None),
+            Place::Half(tab) => match self.half_in(tab)? {
+                Other::View(view) => (view.path.clone(), self.text_in(view.owner.entity_id())),
+                Other::Defaults(_) => (None, None),
+            },
         };
         Some(Elsewhere {
             id: &more.seen.id,
@@ -623,7 +672,9 @@ impl Workbench {
         let more = self.more.find(id.to_str()?)?;
         let now = match more.place {
             Place::Output => self.channels.version,
-            Place::Peek | Place::Side { .. } | Place::Input(_) => more.seen.version,
+            Place::Peek | Place::Side { .. } | Place::Input(_) | Place::Half(_) => {
+                more.seen.version
+            }
         };
         if matches!(more.place, Place::Side { .. }) && version != now {
             return None;
@@ -643,7 +694,7 @@ impl Workbench {
             return;
         };
         match place {
-            Place::Output | Place::Peek | Place::Input(_) => {
+            Place::Output | Place::Peek | Place::Input(_) | Place::Half(_) => {
                 if let Some(editor) = self.editor_there(place) {
                     Self::reveal_editor(editor, start, end, kind, cx);
                 }
@@ -721,13 +772,14 @@ impl Workbench {
             return Some(output::letters(cx));
         }
         let (path, language) = if let Some(merge) = self.merge_with(editor) {
-            (merge.path(), document::language(merge.path()))
+            (Some(merge.path()), document::language(merge.path()))
+        } else if self.tab_beside(editor).is_some() {
+            (None, halves::JSON)
         } else {
             let preview = self.peek.as_ref()?.preview.as_ref();
             let preview = preview.filter(|_| is_it(Place::Peek))?;
-            (preview.path.as_path(), preview.language.as_str())
+            (Some(preview.path.as_path()), preview.language.as_str())
         };
-        let path = Some(path);
         let height = gpui::px(self.metrics(path, language).height);
         Some((self.letters(path, language, cx), height))
     }

@@ -139,7 +139,7 @@ Both halves have the same text and the same undo steps. Each has its own cursor 
 
 Drag the line between the halves to resize them, and double-click it to make them equal. **Toggle Layout of Split Editor in Group** puts them one above the other, as does `vertical` in `workbench.editor.splitInGroupLayout`. The halves are still there after a restart.
 
-Extensions only see the half that you use.
+Extensions see both halves and can mark text in each of them. For them, the half that you use is always the same editor: when you go to the other one, they hear that both cursors have moved.
 
 ## Name tabs
 

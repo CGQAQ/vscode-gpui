@@ -320,7 +320,47 @@ pub(super) async fn exercise(
         rows.is_some_and(|rows| rows.contains(&(last - 1)))
     });
     picture(cx, "results-end").await;
+
+    // Both halves of a split editor. The one with the keyboard has the column.
+    with!(|app, w, c| app.open_file(&other, None, w, c));
+    with!(|app, w, c| app.command(&Cmd(halves::SPLIT), w, c));
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "half", cx) == [3]);
+    let own = |app: &Workbench| {
+        let editor = app.tabs[app.active].editor().unwrap();
+        app.decorations.all_ranges(editor).len()
+    };
+    wait_for!(|app: &Workbench, _: &App| own(app) == 3);
+    let list = ask!(json!(["list"]));
+    let both = r#"["other.txt","plaintext",null],["other.txt","plaintext",1]"#;
+    assert!(list.contains(both), "{list}");
+    ask!(json!(["select", "other.txt", [50, 0, 50, 5]]));
+    ask!(json!(["reveal", "other.txt", 50, 3]));
+    let half = view.read_with(cx, |app, _| app.more_editor("half").unwrap().clone());
+    wait_for!(|_: &Workbench, cx: &App| {
+        let half = half.read(cx);
+        let rows = half.visible_row_range();
+        half.selected_text() == WORD && rows.is_some_and(|rows| rows.contains(&50))
+    });
+    assert_eq!(ask!(json!(["selections", "other.txt"])), "[[50,0,50,5]]");
+    picture(cx, "half").await;
+    // Both have what is typed, and the marks move with the text.
+    let typed = ask!(json!(["insert", "other.txt", format!("{WORD} first\n")]));
+    assert_eq!(typed, "true");
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "half", cx) == [4] && own(app) == 4);
+    let said = ["**plaintext**", "other.txt alpha", "seen 52"];
+    hover!("half", line(51), said, "half-hover");
+    // The cursors change places with the halves.
+    with!(|app, w, c| app.command(&Cmd(halves::OTHER), w, c));
+    wait_for!(|app: &Workbench, cx: &App| {
+        let editor = app.tabs[app.active].editor().unwrap();
+        editor.read(cx).selected_text() == WORD
+    });
+    assert_ne!(ask!(json!(["selections", "other.txt"])), "[[51,0,51,5]]");
+    with!(|app, w, c| app.command(&Cmd(halves::JOIN), w, c));
+    wait_for!(|app: &Workbench, cx: &App| marks(app, "half", cx).is_empty());
+    let list = ask!(json!(["list"]));
+    assert!(!list.contains(both), "{list}");
     println!(
-        "Verified marks of extensions in every editor on the screen: the output while it grows, a peek, the staged and the committed text in a comparison, both sides in a list of files, and the results in a Search Editor, with what is selected and in sight there, and hovers over the marks."
+        "Verified marks of extensions in every editor on the screen: the output while it grows, a peek, the staged and the committed text in a comparison, both sides in a list of files, both halves of a split editor, and the results in a Search Editor, with what is selected and in sight there, and hovers over the marks."
     );
 }

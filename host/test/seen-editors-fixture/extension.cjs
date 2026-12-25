@@ -43,6 +43,7 @@ exports.activate = context => {
     reveal: (text, line, kind) => editor(text).revealRange(new Range(line, 0, line, 1), kind),
     select: (text, ...all) => { editor(text).selections = all.map(([a, b, c, d]) => new Selection(a, b, c, d)); },
     insert: (text, value) => editor(text).edit(edit => edit.insert(new Position(0, 0), value)),
+    options: (text, options) => { Object.assign(editor(text).options, options); },
     snippet: (text, value) => editor(text).insertSnippet(new SnippetString(value), new Position(0, 0)),
     hovers: () => { context.subscriptions.push(languages.registerHoverProvider('*', { provideHover: (document, at) =>
       new Hover(['**' + document.languageId + '**', name(document.uri) + ' ' + document.getText(document.getWordRangeAtPosition(at))]) })); },

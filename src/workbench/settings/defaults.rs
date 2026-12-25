@@ -3,7 +3,7 @@ use super::*;
 use host::Preference;
 use serde::Serialize as _;
 
-pub(super) const SETTINGS: &str = "vscode://defaultsettings/defaultSettings.jsonc";
+pub(in crate::workbench) const SETTINGS: &str = "vscode://defaultsettings/defaultSettings.jsonc";
 pub(super) const KEYS: &str = "vscode://defaultsettings/keybindings.json";
 
 fn pretty(value: &Value) -> String {

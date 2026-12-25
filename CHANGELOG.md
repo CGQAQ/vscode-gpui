@@ -1,5 +1,11 @@
 # Milestones
 
+## 0.739.0
+
+Extensions see both halves of an editor that is split in its tab. They can mark text in each of them, for example with colors for errors or notes behind a line, and they know what is selected and in sight there. Hovers work in both halves too.
+
+The default settings beside your own `settings.json` are an editor for them as well.
+
 ## 0.738.0
 
 Comparisons of images, sounds and videos open again after a restart, and so do comparisons in the editor of an extension. Both sides are read when you go to the tab. An image that only an extension has doesn't come back.

@@ -22,6 +22,9 @@ pub(super) const SPLIT_JSON: &str = "workbench.settings.useSplitJSON";
 pub(super) const SHOW_DEFAULTS: &str = "workbench.settings.openDefaultSettings";
 pub(super) const SHOW_DEFAULT_KEYS: &str = "workbench.settings.openDefaultKeybindings";
 
+/// The language of the default settings.
+pub(super) const JSON: &str = "jsonc";
+
 /// The smallest half, as the smallest group.
 const LEAST: [f32; 2] = [220., 70.];
 
@@ -40,7 +43,7 @@ pub(crate) fn key_context(id: &str) -> Option<&'static str> {
 
 pub(super) struct Half {
     /// The `view_id` of the tab.
-    tab: u64,
+    pub tab: u64,
     /// The editor of the tab is the second one.
     pub second: bool,
     /// How much of the room the first one has.
@@ -61,6 +64,7 @@ pub(super) struct Defaults {
     pub editor: Entity<EditorState>,
     in_front: bool,
     outdated: bool,
+    pub version: u64,
 }
 
 /// What the session keeps of the half without the keyboard.
@@ -122,7 +126,7 @@ impl Workbench {
     ) -> Option<(&Entity<EditorState>, Option<&Path>, &str)> {
         Some(match &self.half(ix)?.other {
             Other::View(view) => (&view.editor, view.path.as_deref(), &view.language),
-            Other::Defaults(defaults) => (&defaults.editor, None, "jsonc"),
+            Other::Defaults(defaults) => (&defaults.editor, None, JSON),
         })
     }
 
@@ -370,11 +374,12 @@ impl Workbench {
                         return false;
                     };
                     if let Some((editor, edits, ranges)) = view.follow(doc, cx) {
-                        let text = doc.text.clone();
+                        let (text, version) = (doc.text.clone(), doc.version);
                         self.colors_edited(editor.entity_id(), &edits);
                         self.folds_edited(editor.entity_id(), &edits);
                         let keep = tracked::Keep::Top;
                         self.edit_text(&editor, &edits, &text, ranges, keep, w, cx);
+                        self.decorations.follow(&editor, &edits, version, cx);
                     }
                 }
                 Other::Defaults(defaults) => {
@@ -384,6 +389,7 @@ impl Workbench {
                     }
                     if std::mem::take(&mut defaults.outdated) {
                         let text = self.default_settings();
+                        defaults.version += 1;
                         defaults.editor.update(cx, |state, cx| {
                             let y = state.scroll_y_f64();
                             state.set_value(text, w, cx);
@@ -410,7 +416,7 @@ impl Workbench {
         let text = self.default_settings();
         let editor = cx.new(|cx| {
             let mut state = EditorState::new(w, cx)
-                .language(document::highlighter("jsonc"))
+                .language(document::highlighter(JSON))
                 .indent_guides(false)
                 .searchable(false)
                 .default_value(text);
@@ -422,6 +428,7 @@ impl Workbench {
             editor,
             in_front: false,
             outdated: false,
+            version: 0,
         })
     }
 
