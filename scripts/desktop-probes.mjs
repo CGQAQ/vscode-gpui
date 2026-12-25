@@ -428,6 +428,8 @@ export const probes = [
     'Verified the find box of an editor: options, regular expressions, replacing, find in selection, history, settings, extensions, other files and a separate window.'],
   ['editor', 'SELECTING', 'smoke/selecting.rs',
     'Verified how selections, repeated text and found text look, dragging text, line numbers, double and middle clicks, column selection, cursor keys and limits.'],
+  ['editor', 'TEXT_DRAG', 'smoke/text_drag.rs',
+    "Verified selected text that is dragged to another group, another half, a cell, a separate window and back, with copies, undo, Escape, scrolling and files that can't be edited."],
   ['editor', 'COMPOSING', 'smoke/composing.rs',
     'Verified text from input methods at every cursor, in selections, pairs, snippets, overtype mode, separate windows and notebook cells.'],
   ['editor', 'LINKED_EDITING', 'smoke/linked_editing.rs',

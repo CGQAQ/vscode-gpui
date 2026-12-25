@@ -16,6 +16,10 @@ use std::{
     time::Instant,
 };
 
+mod text_drag;
+#[cfg(feature = "smoke")]
+pub(in crate::workbench) use text_drag::{place_in, target_in};
+
 /// How far the mouse can move before it scrolls.
 const REST: f32 = 5.;
 /// How far it can move before it drags text.
@@ -98,8 +102,10 @@ enum Gesture {
         range: Range<usize>,
         start: Point<Pixels>,
         moved: bool,
-        /// Where the text would go.
+        /// Where the text would go in this editor.
         to: Option<usize>,
+        /// Which editor the mouse is in.
+        place: text_drag::Place,
         copies: bool,
         stops: Option<usize>,
     },
@@ -145,6 +151,7 @@ type HasLink = Rc<dyn Fn(usize, &App) -> bool>;
 /// What the mouse needs to know about the text of an editor.
 #[derive(Clone)]
 pub(in crate::workbench) struct Text {
+    pub owner: WeakEntity<Workbench>,
     pub brackets: Option<Entity<brackets::Brackets>>,
     pub has_link: HasLink,
 }
@@ -244,6 +251,9 @@ impl Pointer {
                 matches!(held.gesture, Gesture::Text { .. } | Gesture::Scroll { .. })
             });
         let stopped = held.is_some();
+        if stopped {
+            text_drag::clear(cx);
+        }
         if let Some(editor) = held.and_then(|held| held.editor.upgrade()) {
             repaint(&editor, cx);
         }
@@ -364,6 +374,7 @@ impl Pointer {
                         start: event.position,
                         moved: false,
                         to: None,
+                        place: Default::default(),
                         copies: false,
                         stops: mouse.stops,
                     };
@@ -447,6 +458,36 @@ impl Pointer {
         self.follow(w);
     }
 
+    /// Find the editor under the mouse while it drags text.
+    fn seek(&self, editor: &Entity<EditorState>, w: &mut Window, cx: &mut App) {
+        let (range, copies, at) = match &*self.0.held.borrow() {
+            Some(Held {
+                gesture:
+                    Gesture::Text {
+                        range,
+                        copies,
+                        moved: true,
+                        ..
+                    },
+                at,
+                ..
+            }) => (range.clone(), *copies, *at),
+            _ => return,
+        };
+        let next = text_drag::seek(editor, &range, copies, at, w, cx);
+        let mut held = self.0.held.borrow_mut();
+        if let Some(Gesture::Text { place, to, .. }) = held.as_mut().map(|held| &mut held.gesture)
+            && *place != next
+        {
+            *place = next;
+            if next.is_other() {
+                *to = None;
+            }
+            drop(held);
+            repaint(editor, cx);
+        }
+    }
+
     /// Apply the place of the mouse to what it selects or drags.
     fn extend(&self, editor: &Entity<EditorState>, cx: &mut App) {
         let mut held = self.0.held.borrow_mut();
@@ -478,9 +519,10 @@ impl Pointer {
                 to,
                 copies,
                 moved: true,
+                place,
                 stops,
                 ..
-            } => {
+            } if !place.is_other() => {
                 let offset = stops::nearest(state.text(), offset, *stops);
                 let next = Some(offset).filter(|to| takes(range, *to, *copies));
                 if *to != next {
@@ -550,6 +592,7 @@ impl Pointer {
         if event.pressed_button != Some(button) {
             *held = None;
             drop(held);
+            text_drag::clear(cx);
             repaint(editor, cx);
             return false;
         }
@@ -562,6 +605,7 @@ impl Pointer {
             };
             self.replay(PlatformInput::MouseMove(event), w, cx);
         } else {
+            self.seek(editor, w, cx);
             self.extend(editor, cx);
         }
         true
@@ -608,10 +652,15 @@ impl Pointer {
             } => {
                 let state = editor.read(cx);
                 let to = stops::nearest(state.text(), place(state, event.position), stops);
-                if moved {
-                    put(editor, range, to, copying(&event.modifiers), w, cx);
-                } else {
+                let copies = copying(&event.modifiers);
+                if !moved {
                     set_caret(editor, to, cx);
+                } else {
+                    match text_drag::seek(editor, &range, copies, event.position, w, cx) {
+                        text_drag::Place::Own => put(editor, range, to, copies, w, cx),
+                        text_drag::Place::Other => text_drag::release(editor, range, copies, cx),
+                        _ => {}
+                    }
                 }
             }
             Gesture::Lines { .. } | Gesture::Scroll { .. } => {}
@@ -638,12 +687,17 @@ impl Pointer {
         let time = current.since.elapsed().as_secs_f32();
         current.since = Instant::now();
         let at = current.at;
+        let mut other = false;
         let by = match &mut current.gesture {
             Gesture::Translated { .. } => return,
             Gesture::Scroll { start, moved, .. } => {
                 let by = speed(at - *start);
                 *moved |= by != Point::default();
                 by
+            }
+            Gesture::Text { place, .. } if place.is_other() => {
+                other = true;
+                Point::default()
             }
             _ => {
                 let view = editor.read(cx).input_bounds();
@@ -652,6 +706,10 @@ impl Pointer {
             }
         };
         drop(held);
+        if other {
+            text_drag::scroll(time, cx);
+            self.seek(&editor, w, cx);
+        }
         // This is the distance for 32 milliseconds.
         let by = by * (time / 0.032);
         if by != Point::default() {
@@ -863,8 +921,8 @@ pub(in crate::workbench) fn keys(
     let (this, editor) = (pointer.clone(), state.clone());
     let pointer = pointer.clone();
     parent
-        .on_modifiers_changed(move |event, _, cx| {
-            this.copies(&editor, copying(&event.modifiers), cx);
+        .on_modifiers_changed(move |event, w, cx| {
+            this.copies(&editor, copying(&event.modifiers), w, cx);
         })
         .capture_key_down(move |event, _, cx| {
             if pointer.cancel(cx) && event.keystroke.key == "escape" {
@@ -893,11 +951,14 @@ pub(in crate::workbench) fn after(
             }
             if pointer.is_held(&state) {
                 pointer.paint(editor, w, cx);
+            } else if let Some(to) = text_drag::target_in(&state) {
+                paint_target(editor, to, w, cx);
             }
             let (this, target) = (pointer.clone(), state.clone());
+            let shown = text_drag::show(&state, text.owner.clone(), area, mouse, w);
             w.on_mouse_event(move |event: &MouseDownEvent, phase, w, cx| {
                 if phase.bubble()
-                    && area.is_hovered(w)
+                    && shown.area.is_hovered(w)
                     && !w.default_prevented()
                     && this.press(&target, mouse, &text, event, w, cx)
                 {
@@ -912,9 +973,23 @@ pub(in crate::workbench) fn after(
     .size_full()
 }
 
+/// The place where dragged text would go.
+fn paint_target(editor: &EditorState, to: usize, w: &mut Window, cx: &App) {
+    let Some(bounds) = editor.range_to_bounds(&(to..to)) else {
+        return;
+    };
+    let color = theme::ink(cx, "editorCursor.foreground", 0xaeafadff, 0x000000ff);
+    let mut top = bounds.top();
+    while top < bounds.bottom() {
+        let dot = Bounds::new(point(bounds.left(), top), size(px(2.), px(2.)));
+        w.paint_quad(fill(dot, rgba(color)));
+        top += px(4.);
+    }
+}
+
 impl Pointer {
     /// The key for a copy was pressed or released.
-    fn copies(&self, editor: &Entity<EditorState>, now: bool, cx: &mut App) {
+    fn copies(&self, editor: &Entity<EditorState>, now: bool, w: &mut Window, cx: &mut App) {
         if !self.is_held(editor) {
             return;
         }
@@ -925,6 +1000,7 @@ impl Pointer {
         if *copies != now {
             *copies = now;
             drop(held);
+            self.seek(editor, w, cx);
             self.extend(editor, cx);
             repaint(editor, cx);
         }
@@ -934,24 +1010,19 @@ impl Pointer {
         let held = self.0.held.borrow();
         match held.as_ref().map(|held| &held.gesture) {
             Some(Gesture::Text {
-                to: Some(to),
-                copies,
+                place: text_drag::Place::Refused,
                 ..
-            }) => {
+            }) => w.set_window_cursor_style(CursorStyle::OperationNotAllowed),
+            Some(Gesture::Text {
+                to, place, copies, ..
+            }) if to.is_some() || place.is_other() => {
                 w.set_window_cursor_style(if *copies {
                     CursorStyle::DragCopy
                 } else {
                     CursorStyle::Arrow
                 });
-                let Some(bounds) = editor.range_to_bounds(&(*to..*to)) else {
-                    return;
-                };
-                let color = theme::ink(cx, "editorCursor.foreground", 0xaeafadff, 0x000000ff);
-                let mut top = bounds.top();
-                while top < bounds.bottom() {
-                    let dot = Bounds::new(point(bounds.left(), top), size(px(2.), px(2.)));
-                    w.paint_quad(fill(dot, rgba(color)));
-                    top += px(4.);
+                if let Some(to) = to {
+                    paint_target(editor, *to, w, cx);
                 }
             }
             Some(Gesture::Scroll { start, .. }) => {

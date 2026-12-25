@@ -282,6 +282,30 @@ impl Workbench {
         self.focus_editor(w, cx);
     }
 
+    /// The tab and the side of a view without the keyboard.
+    pub(super) fn half_of(&self, editor: &Entity<EditorState>) -> Option<(u64, bool)> {
+        let mut halves = self.halves.iter();
+        let half = halves.find(|half| half.other.editor() == editor)?;
+        Some((half.tab, !half.second))
+    }
+
+    /// Go to one side of a tab.
+    pub(super) fn enter_half(
+        &mut self,
+        tab: u64,
+        second: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut halves = self.halves.iter();
+        if halves.any(|half| half.tab == tab && half.second != second) {
+            return self.take_half(tab, w, cx);
+        }
+        if let Some(ix) = (self.tabs.iter()).position(|one| view_id(one) == Some(tab)) {
+            self.activate(ix, w, cx);
+        }
+    }
+
     pub(super) fn drag_halves(&mut self, tab: u64, at: Point<Pixels>) {
         let axis = usize::from(self.stacks_halves());
         let Some(half) = self.halves.iter_mut().find(|half| half.tab == tab) else {

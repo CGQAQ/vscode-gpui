@@ -488,6 +488,7 @@ impl Notebook {
         let tab_size = cell.doc.indent.tab_size;
         let mouse = app.settings.mouse(path, &cell.language, tab_size);
         let text = pointer::Text {
+            owner: cx.weak_entity(),
             brackets: app.brackets.of(cell.editor.entity_id()).cloned(),
             has_link: {
                 let (owner, target) = (cx.weak_entity(), cell.editor.entity_id());

@@ -20,6 +20,10 @@ Set `editor.doubleClickSelectsBlock` to `false` if a double-click should always 
 
 Drag selected text to another place, also in the same line. Hold Ctrl when you let go to make a copy, or Option on macOS. Press Esc to cancel. One undo takes the move back.
 
+You can let go in another editor, too: in another group, the other half of a split editor, a cell of a notebook or another window. A dotted mark shows where the text goes. The editor scrolls while the mouse is near its upper or lower edge. If two files changed, Undo asks whether to take the change back in both.
+
+Nothing happens if you let go beside the editors or in a file that you can't change.
+
 Set `editor.dragAndDrop` to `false` to start a new selection there instead.
 
 ## Select columns
@@ -79,5 +83,6 @@ A double-click still selects everything between two spaces or signs.
 ## Limits
 
 - The marks for the same text do not appear in files over 20 MB, and an editor shows at most 999 of them.
-- Text cannot be dragged to another editor or another program.
+- Text can't be dragged to another program or from there. Between windows with different folders, each file has its own undo step.
+- On Linux with Wayland, text can't be dragged to another window, because programs don't learn where their windows are.
 - Comparisons do not use these settings.

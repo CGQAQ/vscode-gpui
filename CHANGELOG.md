@@ -1,5 +1,13 @@
 # Milestones
 
+## 0.647.0
+
+You can drag selected text to another editor: to another group, to the other half of a split editor, into a cell of a notebook and out of it, and to an editor in a window of its own and back. Ctrl, or Option on macOS, leaves a copy behind.
+
+A dotted mark shows where the text goes. The editor scrolls while the mouse is near its upper or lower edge, and the mouse shows it if a file can't be changed.
+
+Dragging text to another file is one step. **Undo** asks whether to take it back in both files. Text that you let go beside the editors stays where it was. `editor.dragAndDrop` turns all of this off.
+
 ## 0.646.0
 
 Tests are beside the line numbers of their file. The button of a line shows how its tests ended, runs them with a click and debugs them with Alt+click. A right click opens a menu: run, debug, run with coverage or another profile, look at the error of a failed test, and find the test in **Testing**. For a line with several tests, the menu can run all of them or one of them, and extensions can add entries.

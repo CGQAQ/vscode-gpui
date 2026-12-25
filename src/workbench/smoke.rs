@@ -328,6 +328,10 @@ pub(crate) fn run(cx: &mut App) {
         let launch = selecting_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
     }
+    if std::env::var_os("CODE_GPUI_TEXT_DRAG_PROBE").is_some() {
+        let launch = text_drag_probe::launch(&root);
+        return open_probe(project, root, file, launch, cx);
+    }
     if std::env::var_os("CODE_GPUI_PARTS_PROBE").is_some() {
         let launch = parts_probe::launch(&root);
         return open_probe(project, root, file, launch, cx);
@@ -2789,6 +2793,8 @@ mod test_commands_probe;
 mod test_marks_probe;
 #[path = "smoke/test_results.rs"]
 mod test_results_probe;
+#[path = "smoke/text_drag.rs"]
+mod text_drag_probe;
 #[path = "smoke/textmate.rs"]
 mod textmate_probe;
 #[path = "smoke/texts.rs"]
@@ -3421,6 +3427,10 @@ async fn exercise(
     }
     if std::env::var_os("CODE_GPUI_SELECTING_PROBE").is_some() {
         selecting_probe::exercise(&view, cx, &root, draw, key).await;
+        return;
+    }
+    if std::env::var_os("CODE_GPUI_TEXT_DRAG_PROBE").is_some() {
+        text_drag_probe::exercise(&view, cx, &root, draw, key).await;
         return;
     }
     if std::env::var_os("CODE_GPUI_PARTS_PROBE").is_some() {

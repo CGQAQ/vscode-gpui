@@ -160,6 +160,7 @@ impl Workbench {
         let (edit_marks, edit) = self.edit_layers(state, &letters, tab, cx).unzip();
         let grey = self.grey_layer(state, &letters, tab);
         let text = pointer::Text {
+            owner: cx.weak_entity(),
             brackets: self.brackets.of(target).cloned(),
             has_link: {
                 let owner = cx.weak_entity();

@@ -429,6 +429,7 @@ impl Render for EditorWindow {
             banner.and_then(|marks| view::letter_banner::bar(marks, &self.owner, glyphs, cx)),
         );
         let text = view::pointer::Text {
+            owner: self.owner.clone(),
             brackets: self.brackets.clone(),
             has_link: {
                 let (owner, id) = (self.owner.clone(), input.entity_id());
