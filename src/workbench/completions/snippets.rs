@@ -171,7 +171,7 @@ impl Workbench {
             snippet.advance(backwards);
             let snippet = doc.snippet.take();
             // One GPUI replacement and one undo step for all affected mirrors.
-            self.apply_snippet_text(text, vec![], snippet, None, window, cx);
+            self.apply_snippet_text(text, vec![], snippet, &[], None, window, cx);
         } else {
             // Keep the user's original text and allow navigation out of a
             // field even when the extension's expression exceeded its limits.

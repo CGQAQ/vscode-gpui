@@ -153,7 +153,6 @@ impl Workbench {
         let Some((edits, text)) = without(&doc.text) else {
             return;
         };
-        doc.snippet = None;
         let ranges = edits.follow(&state.selections());
         let editor = doc.editor.clone();
         let keep = tracked::Keep::Offset;

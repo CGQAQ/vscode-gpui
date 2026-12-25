@@ -57,6 +57,9 @@ pub struct Model {
     /// What fits the text now, best first.
     pub rows: Vec<Row>,
     leading: String,
+    /// What was in front of the cursor when it was measured how close the
+    /// words are. That doesn't count anywhere else.
+    pub measured: String,
     filtered: bool,
     /// Whether some source has more for other text.
     pub incomplete: bool,
@@ -124,7 +127,10 @@ impl Model {
             }
         }
         let snippet = |row: &Row| self.items[row.item].data.kind == Some(SNIPPET);
-        let distance = |row: &Row| self.items[row.item].distance;
+        let distance = |row: &Row| match self.measured == self.leading {
+            true => self.items[row.item].distance,
+            false => 0,
+        };
         rows.sort_by(|(at, a), (bt, b)| {
             let kinds = match self.rules.snippets {
                 Snippets::Top => snippet(b).cmp(&snippet(a)),
@@ -286,5 +292,15 @@ mod tests {
         list.filter("");
         assert_eq!(labels(&list), ["two", "one"]);
         assert_eq!(list.best().count(), 2);
+        // Later letters keep the order, and it starts anew without them.
+        let mut list = model(&["other", "outer", "opted"], Rules::default());
+        list.items[0].distance = 3;
+        list.measured = "o".into();
+        list.filter("o");
+        assert_eq!(labels(&list), ["outer", "opted", "other"]);
+        list.filter("oe");
+        assert_eq!(labels(&list), ["outer", "opted", "other"]);
+        list.filter("");
+        assert_eq!(labels(&list), ["other", "outer", "opted"]);
     }
 }

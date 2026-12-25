@@ -7918,7 +7918,9 @@ impl Workbench {
             id if indentation::handles(id) => {
                 self.indent_command(id, window, cx);
             }
-            id if folding::is_command(id) => self.fold_command(id, window, cx),
+            id if folding::is_command(id) => {
+                self.fold_command(id, &Default::default(), window, cx);
+            }
             sticky::TOGGLE
             | sticky::FOCUS
             | sticky::NEXT

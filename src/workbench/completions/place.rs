@@ -31,7 +31,7 @@ pub(super) fn byte(text: &str, column: usize) -> usize {
 }
 
 /// Whether JavaScript would read this word as a number.
-fn is_number(word: &str) -> bool {
+pub(super) fn is_number(word: &str) -> bool {
     let digits = |radix: u32| move |c: char| c.is_digit(radix);
     let low = word.to_ascii_lowercase();
     for (start, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {

@@ -46,7 +46,7 @@ import { createLanguageModels } from './language-models.mjs';
 import { createAccounts } from './accounts.mjs';
 import { createAccountStore } from './account-store.mjs';
 import { movementCommands, moveCursor } from './cursor-move.mjs';
-import { foldingCommands } from './folding.mjs';
+import { foldingArguments, foldingCommands } from './folding.mjs';
 import { hierarchyCommands } from './hierarchies.mjs';
 import { createMenus } from './menus.mjs';
 import { createPlaceMenus } from './place-menus.mjs';
@@ -634,7 +634,7 @@ async function execute(id, args = [], current) {
   if (id === 'editor.action.wordHighlight.next' || id === 'editor.action.wordHighlight.prev') {
     return send({ type: 'navigateHighlight', previous: id.endsWith('.prev') });
   }
-  if (foldingCommands.includes(id)) return send({ type: 'foldingCommand', id });
+  if (foldingCommands.includes(id)) return send({ type: 'foldingCommand', id, args: foldingArguments(id, args[0]) });
   if (id === 'editor.action.wordHighlight.trigger') return send({ type: 'triggerHighlight' });
   if (id === 'editor.action.openLink') return send({ type: 'openDocumentLink' });
   if (id === 'editor.action.triggerSuggest') return send({ type: 'triggerSuggest', automatic: args[0]?.auto === true });

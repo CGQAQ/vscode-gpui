@@ -665,13 +665,14 @@ impl Workbench {
         let edits = cx.subscribe(
             &editor,
             |this, editor, event: &gpui_kit::component::input::InputEditsEvent, cx| {
+                let known = tracked::parts_of(&editor, event, cx);
                 this.note_edits(&editor, event, cx);
                 this.in_text_of(&editor, |this| {
                     if let Some(doc) = this
                         .text_editor_index(&editor)
                         .and_then(|ix| this.tabs[ix].text_mut())
                         && let Some(snippet) = &mut doc.snippet
-                        && !snippet.update(event)
+                        && !snippet.update(event, known.as_ref())
                     {
                         doc.snippet = None;
                     }

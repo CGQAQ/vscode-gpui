@@ -1419,7 +1419,7 @@ impl Workbench {
                 items,
                 others,
             } => self.receive_highlights(session, &path, version, items, others,cx),
-            Event::FoldingCommand { id } => self.fold_command(&id, window, cx),
+            Event::FoldingCommand { id, args } => self.fold_command(&id, &args, window, cx),
             Event::RefreshFolding { enabled } => {
                 self.refresh_folding(enabled, cx);
                 // Registration can arrive after layout, even in a background

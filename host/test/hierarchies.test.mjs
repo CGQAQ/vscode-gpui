@@ -269,6 +269,9 @@ test('native folding uses validated exclusive GPUI boundaries and preserves lang
   assert.equal((await h.next('foldingRanges')).session, 4);
   h.command('editor.foldAll');
   assert.deepEqual(await h.next('foldingCommand'), { type: 'foldingCommand', id: 'editor.foldAll' });
+  const args = { levels: 2, direction: 'up', selectionLines: [3] };
+  h.send({ type: 'command', id: 'editor.fold', args: [args] });
+  assert.deepEqual(await h.next('foldingCommand'), { type: 'foldingCommand', id: 'editor.fold', args });
   await h.stop();
 });
 

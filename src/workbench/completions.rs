@@ -635,5 +635,6 @@ impl Workbench {
             character: trigger.place.column,
         };
         self.measure(doc, caret.byte(rope), trigger.place.typed(), model, &rules);
+        model.measured.clone_from(&trigger.place.leading);
     }
 }

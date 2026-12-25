@@ -122,8 +122,9 @@ With the name of a group, it writes only that one:
 | `lines` | Lines, words, comments, brackets and several cursors |
 | `smart` | **Expand Selection** and **Shrink Selection** |
 | `typing` | Typing, deleting, cursor keys and undo |
+| `snippets` | Made-up snippets, and keys that go through their fields |
 
-The script can also make up texts, cursors and commands. The kinds are `lines`, `words`, `cursors`, `comments`, `brackets`, `smart` and `indents`. The check then only counts what agrees and writes the differences to `conform.txt` in the temporary folder.
+The script can also make up texts, cursors and commands. The kinds are `lines`, `words`, `cursors`, `comments`, `brackets`, `smart`, `indents` and `snippets`. The check then only counts what agrees and writes the differences to `conform.txt` in the temporary folder.
 
 ```sh
 node scripts/conform.mjs fuzz words 1500 1 target/words.json

@@ -84,7 +84,9 @@ impl Memory {
         match mode {
             Mode::First => preferred(),
             Mode::Recent => {
-                if leading.ends_with(char::is_whitespace) {
+                // What the source prefers goes in front of older choices.
+                let prefers = model.best().any(|(_, item)| item.data.preselect);
+                if prefers || leading.ends_with(char::is_whitespace) {
                     return preferred();
                 }
                 let known = model.best().filter_map(|(ix, item)| {
@@ -99,8 +101,9 @@ impl Memory {
             }
             Mode::Prefix if word.is_empty() => preferred(),
             Mode::Prefix => {
-                // The longest text that starts what is typed now.
-                let ends = word.char_indices().map(|(at, c)| at + c.len_utf8()).rev();
+                // The longest text that starts what is typed now, or none.
+                let ends = word.char_indices().map(|(at, c)| at + c.len_utf8());
+                let ends = std::iter::once(0).chain(ends).rev();
                 let kept = ends
                     .filter_map(|end| self.prefixes.get(&format!("{language}/{}", &word[..end])))
                     .next();
@@ -134,18 +137,21 @@ mod tests {
     fn an_accepted_suggestion_is_selected_the_next_time() {
         let mut memory = Memory::default();
         let mut list = model(&["foa", "fob", "foc"], "fo");
-        list.items[2].data.preselect = true;
         let select = |memory: &Memory, mode| memory.select(mode, "js", "fo", "fo", &list);
-        assert_eq!(select(&memory, Mode::First), 2);
-        assert_eq!(select(&memory, Mode::Recent), 2);
+        assert_eq!(select(&memory, Mode::Recent), 0);
         memory.keep(Mode::Recent, "js", "fo", &list, 0);
         memory.keep(Mode::Recent, "js", "fo", &list, 1);
         memory.keep(Mode::First, "js", "fo", &list, 0);
         assert_eq!(select(&memory, Mode::Recent), 1);
-        assert_eq!(select(&memory, Mode::Prefix), 2);
-        assert_eq!(memory.select(Mode::Recent, "ts", "fo", "fo", &list), 2);
+        assert_eq!(select(&memory, Mode::Prefix), 0);
+        assert_eq!(memory.select(Mode::Recent, "ts", "fo", "fo", &list), 0);
         // After a blank nothing was typed that could tell.
-        assert_eq!(memory.select(Mode::Recent, "js", "fo ", "", &list), 2);
+        assert_eq!(memory.select(Mode::Recent, "js", "fo ", "", &list), 0);
+        // The source knows better.
+        list.items[2].data.preselect = true;
+        for mode in [Mode::First, Mode::Recent, Mode::Prefix] {
+            assert_eq!(memory.select(mode, "js", "fo", "fo", &list), 2);
+        }
     }
 
     #[test]
@@ -156,7 +162,9 @@ mod tests {
         let select = |word: &str| memory.select(Mode::Prefix, "js", word, word, &list);
         assert_eq!(select("con"), 1);
         assert_eq!(select("c"), 0);
-        assert_eq!(select(""), 0);
+        memory.keep(Mode::Prefix, "js", "", &list, 2);
+        let select = |word: &str| memory.select(Mode::Prefix, "js", word, word, &list);
+        assert_eq!((select("con"), select("c"), select("")), (1, 2, 0));
         let saved = serde_json::to_string(&memory).unwrap();
         assert_eq!(serde_json::from_str::<Memory>(&saved).unwrap(), memory);
     }

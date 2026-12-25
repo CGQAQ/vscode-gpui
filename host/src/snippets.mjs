@@ -97,7 +97,7 @@ function renderSnippet(snippet, boundaries) {
   const random = new RandomBasedVariableResolver();
   const defaults = new Map();
   const parts = [];
-  const tabstops = [];
+  let tabstops = [];
   const seen = new Set();
   let choiceBudget = 64 * 1024, transformBudget = 64 * 1024;
   function addChoices(stop, choice) {
@@ -118,19 +118,21 @@ function renderSnippet(snippet, boundaries) {
     stop.choices = choices;
   }
 
-  let offset = 0, bytes = 0, valid = true, final = false;
-  let whitespace = '', leading = true, last;
+  let offset = 0, bytes = 0, valid = true;
+  let whitespace = '', leading = true, last = '';
   // The template can use tabs. The file gets its own indentation.
   function indented(value) {
     value = padLines(value, indent, maxBytes - bytes);
     if (!indentation) return value;
     const { tabSize, indentSize, insertSpaces } = indentation;
-    const first = !offset || last === '\n' ? 0 : 1;
+    const first = !last || last === '\n' ? 0 : 1;
     return value.split('\n').map((line, i) =>
       i < first ? line : normalizeIndentation(line, indentSize ?? tabSize, insertSpaces)).join('\n');
   }
 
-  function append(value) {
+  // Like Code - OSS, a variable only counts with its default for the
+  // indentation of what follows.
+  function append(value, written = value) {
     bytes += Buffer.byteLength(value);
     if (bytes > maxBytes) throw new Error('Expanded snippet exceeds 16 MiB');
     const lineStart = value.lastIndexOf('\n') + 1;
@@ -145,12 +147,12 @@ function renderSnippet(snippet, boundaries) {
     }
     parts.push(value);
     offset += value.length;
-    last = value.at(-1) ?? last;
+    last = written.at(-1) ?? last;
   }
 
   // Render once, recording UTF-16 spans after all substitutions and
   // indentation. Insert selection text literally, never as snippet syntax.
-  function render(marker, nested = false) {
+  function render(marker, depth = 0) {
     if (marker instanceof Variable) {
       let value;
       if (marker.name === 'TM_SELECTED_TEXT' || marker.name === 'SELECTION') {
@@ -162,16 +164,15 @@ function renderSnippet(snippet, boundaries) {
         value = time.resolve(marker) ?? random.resolve(marker) ?? workspace?.resolve(marker);
       }
       if (marker.transform) value = replaceMatches(marker.transform, value ?? '', maxBytes - bytes);
-      if (value !== undefined) return append(value);
+      if (value !== undefined) return append(value, marker.children.join(''));
     }
     let stop;
     if (valid && marker instanceof Placeholder) {
       const { index } = marker;
-      if (nested || tabstops.length >= 512 || !Number.isSafeInteger(index) || index > 0xffff_ffff || (index === 0 && final)) {
+      if (tabstops.length >= 512 || !Number.isSafeInteger(index) || index > 0xffff_ffff) {
         valid = false;
       } else {
-        if (index === 0) final = true;
-        stop = { index, start: offset };
+        stop = { index, start: offset, ...depth && { depth } };
         // Keep transformed occurrences linked while the field is active.
         // The native editor sends their current text back on Tab/Shift+Tab.
         if (index && marker.transform) {
@@ -185,22 +186,35 @@ function renderSnippet(snippet, boundaries) {
     }
     // Do not regenerate a random or context-dependent default on every
     // linked occurrence. The native editor expects identical initial spans.
-    if (stop?.index && defaults.has(stop.index)) {
-      append(defaults.get(stop.index));
+    const source = stop?.index && marker.children.map(child => child.toTextmateString()).join('');
+    const known = stop?.index && defaults.get(stop.index);
+    if (known?.source === source && known) {
+      const from = offset;
+      append(known.text);
       stop.end = offset;
+      for (const field of known.fields) {
+        const at = { start: from + field.start, end: from + field.end, depth: depth + field.depth };
+        tabstops.push({ ...field, ...at });
+      }
+      valid &&= tabstops.length <= 512;
       return;
     }
-    const first = parts.length;
+    const first = parts.length, inner = tabstops.length;
     if (marker.len()) append(indented(marker.toString()));
-    for (const child of marker.children) render(child, nested || marker instanceof Placeholder);
-    if (valid && stop?.index) defaults.set(stop.index, parts.slice(first).join(''));
-    if (stop) stop.end = offset;
+    for (const child of marker.children) render(child, depth + (marker instanceof Placeholder ? 1 : 0));
+    if (!stop) return;
+    stop.end = offset;
+    if (!valid || !stop.index) return;
+    const relative = ({ choices, ...field }) =>
+      ({ ...field, start: field.start - stop.start, end: field.end - stop.start, depth: field.depth - depth });
+    if (!known) defaults.set(stop.index, { source, text: parts.slice(first).join(''), fields: tabstops.slice(inner).map(relative) });
   }
   for (const child of snippet.children) {
     const fragment = boundaries.get(child);
     if (fragment) {
       const { before, context } = fragment;
       if (before) append(lf(before));
+      if (child === snippet.children[0]) last = '';
       indent = context.indent ?? '';
       indentation = context.indentation;
       whitespace = indent;
@@ -216,13 +230,19 @@ function renderSnippet(snippet, boundaries) {
     }
   }
   const text = parts.join('');
-  return valid && final ? { text, tabstops } : { text };
+  if (!valid) return { text };
+  // Text with nothing but a cursor behind it needs no fields.
+  const [only, ...others] = tabstops;
+  if (only && !others.length && !only.index && only.end === text.length && snippet.rightMostDescendant instanceof Placeholder) {
+    tabstops = [{ ...only, alone: true }];
+  }
+  return { text, tabstops };
 }
 
 // Convert the insertion point only once, after earlier edits (e.g. imports)
 // have been included. JavaScript string offsets already count UTF-16 units.
-export function absoluteTabstops(tabstops, text, insertion = text.length) {
+export function absoluteTabstops(tabstops, text, insertion = text.length, cursor = 0) {
   if (!tabstops) return undefined;
   const base = text.slice(0, insertion).replace(/\r\n/g, '\n').length;
-  return tabstops.map(stop => ({ ...stop, start: base + stop.start, end: base + stop.end }));
+  return tabstops.map(stop => ({ ...stop, start: base + stop.start, end: base + stop.end, ...cursor && { cursor } }));
 }

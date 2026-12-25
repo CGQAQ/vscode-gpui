@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 const LINES: &str = include_str!("conform/lines.json");
 const SMART: &str = include_str!("conform/smart.json");
 const TYPING: &str = include_str!("conform/typing.json");
+const SNIPPETS: &str = include_str!("conform/snippets.json");
 /// Cases that end in another way here, with the reason.
 const KNOWN: &str = include_str!("conform/differences.json");
 
@@ -283,7 +284,7 @@ pub(super) async fn exercise(
             .collect(),
         // Expand Selection asks the extension host as soon as there is one,
         // and that only knows the settings in files.
-        None => [SMART, LINES, TYPING].map(String::from).into(),
+        None => [SMART, LINES, TYPING, SNIPPETS].map(String::from).into(),
     };
     let mut counts = BTreeMap::<String, (usize, usize)>::new();
     let mut differences = vec![];
@@ -340,7 +341,7 @@ pub(super) async fn exercise(
                         insert_spaces: case.tabs.1,
                         indent_size: None,
                     };
-                    doc.apply_indent(indent, None, cx);
+                    doc.apply_indent(indent, app.host.as_ref(), cx);
                     let editor = doc.editor.clone();
                     // Nothing to undo is left of the case before.
                     editor.update(cx, |state, cx| {
@@ -398,12 +399,14 @@ pub(super) async fn exercise(
                     .unwrap();
                 let changes = sorted(&before.1) != sorted(&step.at) || result != before.0;
                 let is_snippet = step.run == "editor.action.insertSnippet";
-                if changes && (has_words || is_snippet) {
+                // A snippet can also leave everything as it is.
+                if changes && has_words || is_snippet {
                     let is_ready = view.read_with(cx, |app, _| {
                         app.developer.marks.has(developer::startup::READY)
                     });
                     // The first snippet starts the extension host.
-                    for _ in 0..if is_ready { 40 } else { 1000 } {
+                    let most = if is_ready && !changes { 40 } else { 1000 };
+                    for _ in 0..most {
                         if view.read_with(cx, state) != before {
                             break;
                         }

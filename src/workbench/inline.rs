@@ -631,19 +631,15 @@ impl Workbench {
         {
             return false;
         }
-        // Plain text becomes a part of the field that it is in.
-        let mut snippet = None;
-        if edit.tabstops.is_empty()
-            && let Some(doc) = self.tabs[self.active].text_mut()
-        {
-            snippet = doc.snippet.take();
-        }
-        let is_done = self.insert_suggestion(text, Some(edit.position), edit.tabstops, window, cx);
-        if snippet.is_some()
-            && let Some(doc) = self.tabs[self.active].text_mut()
-        {
-            doc.snippet = snippet;
-        }
+        let is_done = self.insert_suggestion_eol(
+            text,
+            Some(edit.position),
+            edit.tabstops,
+            &edit.spans,
+            None,
+            window,
+            cx,
+        );
         if !is_done {
             return false;
         }

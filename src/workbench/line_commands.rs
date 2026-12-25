@@ -200,8 +200,7 @@ impl Workbench {
         cx: &mut Context<Self>,
     ) {
         if changed {
-            if let Some(doc) = self.tabs[self.active].text_mut() {
-                doc.snippet = None;
+            if self.tabs[self.active].text().is_some() {
                 self.changed(self.active, w, cx);
             }
             return cx.notify();

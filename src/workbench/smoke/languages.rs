@@ -142,7 +142,7 @@ pub(super) async fn exercise(
     wait_for!(|app: &Workbench, cx: &App| folds(app, cx) == [(0, 5), (1, 3)]);
     view.downgrade()
         .update_in(cx, |app, w, cx| {
-            app.fold_command("editor.foldAllMarkerRegions", w, cx);
+            app.fold_command("editor.foldAllMarkerRegions", &Default::default(), w, cx);
         })
         .unwrap();
     view.read_with(cx, |app, cx| {

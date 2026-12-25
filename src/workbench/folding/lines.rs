@@ -3,6 +3,7 @@
 use super::Ranges;
 use crate::{host::PatternSource, workbench::auto_indent};
 use gpui_kit::component::input::FoldRange;
+use std::collections::BTreeMap;
 
 /// What a language says about its lines.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -134,6 +135,29 @@ pub(super) fn ranges(text: &str, size: usize, limit: usize, rules: &Rules) -> Ra
     ranges
 }
 
+/// The folds that start with a comment or a region, according to their text.
+pub(super) fn starts(
+    text: &str,
+    folds: &[FoldRange],
+    rules: &Rules,
+    kind: &str,
+) -> BTreeMap<usize, String> {
+    let region = rules.region.as_ref().filter(|_| kind == "region");
+    let region = region.and_then(|[start, _]| auto_indent::pattern(start));
+    let comment = rules.comment.as_deref().filter(|_| kind == "comment");
+    let is_start = |line: &str| {
+        comment.is_some_and(|start| line.trim_start().starts_with(start))
+            || region.as_ref().is_some_and(|start| start.test(line))
+    };
+    let mut folds = folds.iter().map(|fold| fold.start_line).peekable();
+    let lines = text.split('\n').enumerate();
+    lines
+        .filter(|(line, _)| folds.next_if_eq(line).is_some())
+        .filter(|(_, text)| is_start(text.trim_end_matches('\r')))
+        .map(|(line, _)| (line, kind.to_owned()))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +220,11 @@ mod tests {
             let few = ranges(text, 4, limit, &rules).folds;
             few.iter().map(|fold| fold.start_line).collect()
         };
+        let text = "a {\n  /*b\n    c*/\n  d\n}\n";
+        let all = ranges(text, 4, 5000, &rules).folds;
+        let comments = super::starts(text, &all, &rules, "comment");
+        assert_eq!(comments, [(1, "comment".to_owned())].into());
+        assert!(super::starts(text, &all, &rules, "region").is_empty());
         assert_eq!(starts(3), [0, 3, 8]);
         assert_eq!(starts(2), [0, 3]);
     }

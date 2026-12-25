@@ -22,6 +22,8 @@ const groups = {
     .map(name => `editor/test/${name}.test.ts`),
   // Its test only says how many characters are selected.
   smart: [],
+  // Made up, and always the same ones.
+  snippets: [],
 };
 const temp = mkdtempSync(join(tmpdir(), 'conform-'));
 const run = (script, ...args) => {
@@ -47,6 +49,7 @@ try {
       return file(`${n}.json`);
     });
     if (group === 'smart') run('smart.mjs', file('in.json'));
+    else if (group === 'snippets') run('fuzz.mjs', file('in.json'), 'snippets', 200, 1);
     else run('cases.mjs', file('in.json'), ...records);
     run('replay.cjs', editor, file('in.json'), file('out.json'));
     run('finish.mjs', join(root, `src/workbench/smoke/conform/${group}.json`), file('out.json'));

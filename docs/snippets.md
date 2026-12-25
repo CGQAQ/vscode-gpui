@@ -35,7 +35,7 @@ Run **Snippets: Insert Snippet** to see all snippets for the file. Your own come
 
 ### Go through the fields
 
-**Tab** goes to the next field and **Shift+Tab** to the one before. **Escape** leaves the snippet and keeps its text. You can [give these commands other keys](settings.md#add-a-shortcut-in-json):
+**Tab** goes to the next field and **Shift+Tab** to the one before. A field that you have emptied is skipped. **Escape** leaves the snippet and keeps its text. You can [give these commands other keys](settings.md#add-a-shortcut-in-json):
 
 | Command | What it does | Condition |
 | --- | --- | --- |
@@ -45,6 +45,10 @@ Run **Snippets: Insert Snippet** to see all snippets for the file. Your own come
 | `acceptSnippet` | Goes to the end of the snippet | `inSnippetMode` |
 
 `inSnippetChoice` tells whether a field has a list of values.
+
+You can insert another snippet in a field. **Tab** then goes through its fields first, and on to those of the outer snippet.
+
+With several cursors, each one gets a copy. You fill in the same field of all copies at once.
 
 ## Surround a selection
 

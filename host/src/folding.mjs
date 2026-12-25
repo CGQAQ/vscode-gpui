@@ -14,6 +14,19 @@ export const foldingCommands = [
   'editor.gotoParentFold', 'editor.gotoPreviousFold', 'editor.gotoNextFold', ...Array.from({ length: 7 }, (_, i) => 'editor.foldLevel' + (i + 1)),
 ];
 
+const isNumber = value => typeof value === 'number' && !Number.isNaN(value);
+
+/** What `editor.fold` and `editor.unfold` can be told. */
+export function foldingArguments(id, args) {
+  if (args === undefined || args === null || id !== 'editor.fold' && id !== 'editor.unfold') return undefined;
+  const { levels, direction, selectionLines } = args;
+  const fits = typeof args === 'object' && !Array.isArray(args)
+    && (levels === undefined || isNumber(levels)) && (direction === undefined || typeof direction === 'string')
+    && (selectionLines === undefined || Array.isArray(selectionLines) && selectionLines.every(isNumber));
+  if (!fits) throw Error('argument does not match one of these constraints: arg instanceof constraint, arg.constructor === constraint, nor constraint(arg) === true');
+  return { levels, direction, selectionLines: selectionLines?.filter(line => Number.isInteger(line) && line >= 0) };
+}
+
 export function createFolding({ ext, providers, configuration, docs, activate, send }) {
   const registry = new Map();
   const events = new Map();

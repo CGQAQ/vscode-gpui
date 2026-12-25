@@ -70,6 +70,12 @@ CREATE TABLE orders (
 
 **Fold All Regions** closes these parts. With `"editor.foldingStrategy": "indentation"` every language folds this way.
 
+**Fold Level 1** to **Fold Level 7** fold all parts on one level, except those with a cursor. In `keybindings.json`, `editor.fold` and `editor.unfold` take the number of levels, the direction and the lines, counted from 0. This folds the part at the cursor and the one around it:
+
+```json
+{ "key": "ctrl+k f", "command": "editor.fold", "args": { "levels": 2, "direction": "up" } }
+```
+
 You can also choose the lines yourself. Select them and press **Ctrl+K Ctrl+,** (macOS: **⌘K ⌘,**), and they fold into the first one. Such a part takes the place of others that it overlaps. It moves along when you change the text, and it is still there when you open the file again. **Ctrl+K Ctrl+.** (macOS: **⌘K ⌘.**) removes the one at the cursor. With a selection it removes all parts in it, and with the cursor outside of them it removes all of the file.
 
 These commands move the cursor. They have no keys until you give them some in Keyboard Shortcuts.

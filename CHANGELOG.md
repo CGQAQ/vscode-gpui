@@ -1,5 +1,17 @@
 # Milestones
 
+## 0.644.0
+
+Snippets follow VS Code. Fields can be inside of other fields, a snippet inserted in a field becomes a part of the outer one, and several cursors each get a copy with the same fields. Edits outside of the current field don't end the snippet, and Tab skips a field that you have emptied.
+
+`editor.fold` and `editor.unfold` take `levels`, `direction` and `selectionLines` from `keybindings.json` and extensions. **Fold All Except Selected**, **Fold Level** 1 to 7 and the commands for a selection of several lines fold exactly what VS Code folds. **Fold All Block Comments** and **Fold All Regions** also work without a language extension.
+
+Suggestions: with `editor.suggestSelection`, a suggestion that the language prefers goes before an earlier choice of yours. Words close to the cursor only count for the text where they were measured.
+
+Quick Open sorts names with accents and emoji as VS Code does, and finds a path with other letters than A to Z in any case. The Command Palette finds `é` when you type `e`. In Find, **Match Whole Word** treats line breaks as VS Code does. A key that inserts a snippet also works as the first thing in a new window.
+
+An installed app knows what belongs into `tsconfig.json`, `jsconfig.json` and `package.json` of a project without the internet.
+
 ## 0.643.0
 
 A `when` in `keybindings.json`, or in the menus and shortcuts of an extension, can ask for about 200 more names of VS Code. **Developer: Inspect Context Keys** shows all of them.

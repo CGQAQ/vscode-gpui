@@ -5,11 +5,15 @@ use gpui::App;
 use gpui_kit::component::input::{FoldRange, RopeExt};
 use std::{
     collections::{BTreeSet, HashSet},
+    ops::Range,
     rc::Rc,
 };
 
+mod commands;
 mod lines;
 mod own;
+use crate::host::FoldArgs;
+use commands::{Folds, contains};
 pub(super) use lines::Rules;
 
 #[derive(Default)]
@@ -71,7 +75,7 @@ struct Session {
     _timer: Option<Task<()>>,
     ranges: Option<Rc<Ranges>>,
     pending: bool,
-    queued: Option<(String, (Pos, Pos))>,
+    queued: Option<(String, FoldArgs, (Pos, Pos))>,
 }
 
 impl Session {
@@ -448,12 +452,12 @@ impl Workbench {
             // The provider is gone. The syntax decides again.
             editor.update(cx, |state, cx| state.refresh(cx));
         }
-        if let Some((command, selection)) = session.queued.take()
+        if let Some((command, args, selection)) = session.queued.take()
             && ix == self.active
             && editor == doc.editor
             && selection == doc.current_selection(cx)
         {
-            session.run(&command, doc, &self.folding.own, cx);
+            session.run(&command, &args, doc, &self.folding.own, cx);
         }
     }
 }
@@ -468,107 +472,27 @@ pub(super) fn is_command(id: &str) -> bool {
         || own::handles(id)
 }
 
-fn contains(range: &FoldRange, line: usize) -> bool {
-    range.start_line <= line && line < range.end_line
-}
-
-fn changes(
-    id: &str,
-    candidates: &[FoldRange],
-    folded: &BTreeSet<usize>,
-    lines: &[usize],
-    kinds: Option<&BTreeMap<usize, String>>,
-) -> BTreeMap<usize, bool> {
-    let mut updates = BTreeMap::new();
-    let fold = !id.starts_with("editor.unfold");
-    let kind = match id {
-        "editor.foldAllBlockComments" => Some("comment"),
-        "editor.foldAllMarkerRegions" | "editor.unfoldAllMarkerRegions" => Some("region"),
-        "editor.toggleImportFold" => Some("imports"),
-        _ => None,
-    };
-    if let Some(kind) = kind {
-        let starts = kinds
-            .into_iter()
-            .flatten()
-            .filter(|(_, value)| value.as_str() == kind)
-            .map(|(&line, _)| line);
-        let collapse = if kind == "imports" {
-            !starts.clone().any(|line| folded.contains(&line))
-        } else {
-            fold
-        };
-        updates.extend(starts.map(|line| (line, collapse)));
-    } else if id.ends_with("AllExcept") {
-        for range in candidates {
-            if !lines.iter().any(|&line| contains(range, line)) {
-                updates.insert(range.start_line, fold);
-            }
-        }
-    } else {
-        let recursive = id.ends_with("Recursively");
-        let toggle = id.starts_with("editor.toggle");
-        for &line in lines {
-            let Some(root) = candidates.iter().rev().find(|r| {
-                contains(r, line) && (toggle || recursive || folded.contains(&r.start_line) != fold)
-            }) else {
-                continue;
-            };
-            let collapse = if toggle {
-                !folded.contains(&root.start_line)
-            } else {
-                fold
-            };
-            updates.insert(root.start_line, collapse);
-            if recursive {
-                for range in candidates {
-                    if range.start_line > root.start_line && range.end_line <= root.end_line {
-                        updates.insert(range.start_line, collapse);
-                    }
-                }
-            }
-        }
-    }
-    updates
+/// What a key says to `editor.fold` and `editor.unfold`.
+pub(super) fn arguments(id: &str, value: &serde_json::Value) -> Option<FoldArgs> {
+    let takes = matches!(id, "editor.fold" | "editor.unfold") && value.is_object();
+    takes.then(|| serde_json::from_value(value.clone()).ok())?
 }
 
 fn apply_command(
     id: &str,
+    args: &FoldArgs,
     state: &mut EditorState,
-    kinds: Option<&BTreeMap<usize, String>>,
+    kinds: &BTreeMap<usize, String>,
     cx: &mut Context<EditorState>,
 ) {
-    match id {
-        "editor.foldAll" => state.fold_all(cx),
-        "editor.unfoldAll" => state.unfold_all(cx),
-        _ => {
-            if let Some(level) = id
-                .strip_prefix("editor.foldLevel")
-                .and_then(|n| n.parse::<usize>().ok())
-            {
-                state.fold_at_level(level, cx);
-            } else {
-                let folded = state
-                    .display_map()
-                    .folded_ranges()
-                    .iter()
-                    .map(|r| r.start_line)
-                    .collect();
-                let lines = state
-                    .selections()
-                    .iter()
-                    .map(|(range, reversed)| {
-                        state
-                            .text()
-                            .offset_to_point(if *reversed { range.start } else { range.end })
-                            .row
-                    })
-                    .collect::<Vec<_>>();
-                for (line, fold) in changes(id, state.fold_candidates(), &folded, &lines, kinds) {
-                    state.set_folded(line, fold, cx);
-                }
-            }
-        }
+    let closed = state.display_map().folded_ranges();
+    let closed = closed.iter().map(|fold| fold.start_line).collect();
+    let row = |(range, _): &(Range<usize>, bool)| state.text().offset_to_point(range.start).row;
+    let lines = args.selection_lines.clone();
+    let lines = lines.unwrap_or_else(|| state.selections().iter().map(row).collect());
+    let folds = Folds::new(state.fold_candidates(), closed);
+    for (line, closes) in folds.changes(id, args, &lines, kinds) {
+        state.set_folded(line, closes, cx);
     }
     // The display map hides buffer lines, but keyboard input still targets
     // buffer offsets. Never leave a caret typing into an invisible line.
@@ -595,12 +519,19 @@ fn apply_command(
 
 impl Session {
     /// Fold or unfold. Before the cursor moves, this only looks for the folds.
-    fn run(&mut self, id: &str, doc: &Document, own: &own::Store, cx: &mut Context<Workbench>) {
+    fn run(
+        &mut self,
+        id: &str,
+        args: &FoldArgs,
+        doc: &Document,
+        own: &own::Store,
+        cx: &mut Context<Workbench>,
+    ) {
         let empty = self.editor.read(cx).fold_candidates().is_empty();
         // A shortcut can arrive before a language provider's first result.
         // Replay only in the same document, at the same selection.
         if self.pending && empty && self.ranges.is_none() {
-            self.queued = Some((id.to_owned(), doc.current_selection(cx)));
+            self.queued = Some((id.to_owned(), args.clone(), doc.current_selection(cx)));
             return;
         }
         if self.ranges.is_none() && (self.options.indent || empty) {
@@ -613,19 +544,39 @@ impl Session {
         if own::goes(id) {
             return;
         }
-        let mut kinds = self.ranges.as_ref().map(|r| r.kinds.clone());
-        if let Some(kinds) = &mut kinds {
-            for part in own.of(&self.editor, self.editor.read(cx).text()) {
+        let kinds = self.kinds(id, &doc.text, own, cx);
+        self.editor
+            .update(cx, |state, cx| apply_command(id, args, state, &kinds, cx));
+    }
+
+    /// What the folds of a kind are, from the provider or else from the text.
+    fn kinds(&self, id: &str, text: &str, own: &own::Store, cx: &App) -> BTreeMap<usize, String> {
+        let state = self.editor.read(cx);
+        let ranges = self.ranges.as_ref().filter(|_| !self.is_local());
+        if let Some(ranges) = ranges.filter(|ranges| !ranges.kinds.is_empty()) {
+            let mut kinds = ranges.kinds.clone();
+            for part in own.of(&self.editor, state.text()) {
                 kinds.remove(&part.start);
             }
+            return kinds;
         }
-        self.editor
-            .update(cx, |state, cx| apply_command(id, state, kinds.as_ref(), cx));
+        let kind = match id {
+            "editor.foldAllBlockComments" => "comment",
+            "editor.foldAllMarkerRegions" | "editor.unfoldAllMarkerRegions" => "region",
+            _ => return BTreeMap::new(),
+        };
+        lines::starts(text, state.fold_candidates(), &self.rules, kind)
     }
 }
 
 impl Workbench {
-    pub(super) fn fold_command(&mut self, id: &str, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn fold_command(
+        &mut self,
+        id: &str,
+        args: &FoldArgs,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.sync_folding(w, cx);
         let Some(doc) = self.tabs.get(self.active).and_then(Tab::open_text) else {
             return;
@@ -641,7 +592,7 @@ impl Workbench {
         let editor = doc.editor.clone();
         match id {
             own::CREATE | own::REMOVE => self.change_own_folds(id == own::CREATE, &editor, cx),
-            _ => session.run(id, doc, &self.folding.own, cx),
+            _ => session.run(id, args, doc, &self.folding.own, cx),
         }
         if own::goes(id) {
             let state = editor.read(cx);
@@ -731,34 +682,55 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cursor_finds_innermost_block_parent_and_recursive_children() {
-        let mut ranges = vec![
+    fn the_first_open_fold_around_a_line_closes() {
+        let ranges = [
             FoldRange::new(0, 6),
             FoldRange::new(1, 4),
             FoldRange::new(6, 8),
         ];
-        let mut folded = BTreeSet::new();
-        let fold = changes("editor.fold", &ranges, &folded, &[2], None);
-        assert_eq!(fold, BTreeMap::from([(1, true)]));
-        folded.insert(1);
+        let run = |id: &str, args: Value, closed: &[usize], line: usize| {
+            let folds = Folds::new(&ranges, closed.iter().copied().collect());
+            let args = serde_json::from_value(args).unwrap();
+            folds.changes(id, &args, &[line], &BTreeMap::new())
+        };
+        let none = json!({});
         assert_eq!(
-            changes("editor.fold", &ranges, &folded, &[1], None),
+            run("editor.fold", none.clone(), &[], 2),
+            BTreeMap::from([(1, true)])
+        );
+        assert_eq!(
+            run("editor.fold", none.clone(), &[1], 1),
             BTreeMap::from([(0, true)])
         );
         assert_eq!(
-            changes("editor.unfold", &ranges, &folded, &[1], None),
+            run("editor.unfold", none.clone(), &[1], 1),
             BTreeMap::from([(1, false)])
         );
         assert_eq!(
-            changes("editor.foldRecursively", &ranges, &folded, &[0], None),
+            run("editor.foldRecursively", none.clone(), &[1], 0),
+            BTreeMap::from([(0, true)])
+        );
+        // What is around or inside of the fold of the line stays as it is.
+        assert_eq!(
+            run("editor.foldAllExcept", none.clone(), &[], 0),
+            BTreeMap::from([(6, true)])
+        );
+        assert_eq!(
+            run("editor.foldLevel1", none.clone(), &[1], 7),
+            BTreeMap::from([(0, true)])
+        );
+        let up = json!({"levels": 2, "direction": "up", "selectionLines": [3]});
+        assert_eq!(arguments("editor.fold", &up).unwrap().levels, Some(2.));
+        assert_eq!(arguments("editor.foldAll", &up), None);
+        assert_eq!(arguments("editor.fold", &json!({"levels": "2"})), None);
+        assert_eq!(
+            run("editor.fold", up, &[], 2),
             BTreeMap::from([(0, true), (1, true)])
         );
         assert_eq!(
-            changes("editor.foldAllExcept", &ranges, &folded, &[2], None),
-            BTreeMap::from([(6, true)])
+            run("editor.fold", json!({"levels": 1}), &[1], 2),
+            BTreeMap::new()
         );
-        ranges.clear();
-        assert!(changes("editor.toggleFold", &ranges, &folded, &[0], None).is_empty());
     }
 
     #[test]
@@ -780,24 +752,14 @@ mod tests {
             5000,
         );
         assert_eq!(ranges.folds, [FoldRange::new(0, 3), FoldRange::new(1, 3)]);
+        let folds = Folds::new(&ranges.folds, BTreeSet::from([0]));
+        let run = |id: &str| folds.changes(id, &FoldArgs::default(), &[0], &ranges.kinds);
         assert_eq!(
-            changes(
-                "editor.foldAllBlockComments",
-                &ranges.folds,
-                &BTreeSet::new(),
-                &[0],
-                Some(&ranges.kinds)
-            ),
+            run("editor.foldAllBlockComments"),
             BTreeMap::from([(1, true)])
         );
         assert_eq!(
-            changes(
-                "editor.unfoldAllMarkerRegions",
-                &ranges.folds,
-                &BTreeSet::new(),
-                &[0],
-                Some(&ranges.kinds)
-            ),
+            run("editor.unfoldAllMarkerRegions"),
             BTreeMap::from([(0, false)])
         );
     }

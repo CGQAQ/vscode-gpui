@@ -220,7 +220,6 @@ impl Workbench {
                 };
                 doc.apply_indent(style, self.host.as_ref(), cx);
                 if doc.text.as_ref() != text {
-                    doc.snippet = None;
                     let editor = doc.editor.clone();
                     let edits = document::Tracked::between(&doc.text, &text);
                     let keep = tracked::Keep::Reveal;

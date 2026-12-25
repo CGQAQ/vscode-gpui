@@ -148,7 +148,6 @@ impl Workbench {
                 continue;
             }
             self.edit_for_extension(ix, &text, &step.spans, None, w, cx);
-            self.tabs[ix].text_mut().unwrap().snippet = None;
             self.changed_with_eol(ix, Some(step.crlf), w, cx);
         }
         applied

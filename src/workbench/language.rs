@@ -540,11 +540,10 @@ impl Workbench {
         // Every version and disk snapshot has passed preflight. Only
         // the focused text editor should start navigating placeholders.
         if self.is_active(view) && !tabstops.is_empty() && self.tabs[ix].open_text().is_some() {
-            self.insert_suggestion_eol(text, None, tabstops, crlf, window, cx);
+            self.insert_suggestion_eol(text, None, tabstops, &spans, crlf, window, cx);
             return;
         }
         let doc = self.tabs[ix].text_mut().unwrap();
-        doc.snippet = None;
         if doc.text.as_ref() != text {
             let keep = format.map(|_| tracked::Keep::Cursor);
             self.edit_for_extension(ix, &text, &spans, keep, window, cx);

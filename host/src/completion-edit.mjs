@@ -6,6 +6,7 @@ import { SnippetParser } from 'vs/editor/contrib/snippet/browser/snippetParser.j
 import { absoluteTabstops, asWritten, expandSnippet } from './snippets.mjs';
 import { mostText } from './text-encoding.mjs';
 import { EditPositions } from './text-edits.mjs';
+import { trackedSpans } from './tracked-edits.mjs';
 
 const maxEdits = 2000;
 
@@ -73,7 +74,7 @@ export function completionEdit({ text: source, path, selections, item, before, a
       throw new Error('Overlapping or invalid completion edits');
     }
     text += source.slice(cursor, edit.start);
-    if (edit.cursorIndex !== undefined && snippet) tabstops.push(...absoluteTabstops(edit.tabstops, text) ?? []);
+    if (edit.cursorIndex !== undefined && snippet) tabstops.push(...absoluteTabstops(edit.tabstops, text, text.length, edit.cursorIndex) ?? []);
     text += edit.text.replace(/\r\n|\r|\n/g, newline);
     if (edit.cursorIndex !== undefined) ends[edit.cursorIndex] = text.length;
     if (edit.start === edit.end) lastInsertion = edit.start;
@@ -86,5 +87,6 @@ export function completionEdit({ text: source, path, selections, item, before, a
     const { lineNumber, column } = result.getPosition(end);
     return { line: lineNumber - 1, character: column - 1 };
   });
-  return { text, position, ...others.length && { others }, ...tabstops.length && { tabstops } };
+  const spans = trackedSpans(source, edits.map(edit => ({ ...edit, forceMoveMarkers: false })));
+  return { text, position, spans, ...others.length && { others }, ...tabstops.length && { tabstops } };
 }

@@ -59,7 +59,7 @@ fn walk(typed: &[char], name: &[char], at: usize, places: &mut Vec<usize>) -> bo
     let Some((first, rest)) = typed.split_first() else {
         return true;
     };
-    if (name.get(at)).is_none_or(|c| c.to_ascii_lowercase() != *first) {
+    if (name.get(at)).is_none_or(|c| !c.to_lowercase().eq([*first])) {
         return false;
     }
     places.push(at);

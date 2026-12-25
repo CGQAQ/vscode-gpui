@@ -34,7 +34,7 @@ test('a package has what was built and what its files load', t => {
   const own = ['builtin', 'src'].flatMap(name => filesIn(join(host, name))).filter(file => /\.[mc]js$/.test(file));
   for (const file of [join(host, 'dist/host.mjs'), ...own]) {
     const text = readFileSync(file, 'utf8');
-    for (const [, name] of text.matchAll(/^(?:import |export |\} )(?:[^'"`;]* )?(?:from )?["']([^"']+)["'];?$/gm)) {
+    for (const [, name] of text.matchAll(/^(?:import |export |\} )(?:[^'"`;=]* )?(?:from )?["']([^"']+)["'];?$/gm)) {
       const found = name.startsWith('.') ? existsSync(join(file, '..', name))
         : isBuiltin(name) || name.match(/^(@[^/]+\/)?[^/]+/)[0] in dependencies;
       assert(found, file.slice(host.length + 1) + ' loads ' + name);

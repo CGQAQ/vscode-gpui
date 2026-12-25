@@ -899,9 +899,14 @@ impl Workbench {
         {
             return;
         }
+        // The extension host makes the text of a snippet.
+        let is_snippet = id == "editor.action.insertSnippet" && arg.is_some();
+        if is_snippet && self.host.is_none() && !self.start_host(window, cx) {
+            return;
+        }
         if let Some(native) = user::alias(id)
             && !task_filter
-            && !(id == "editor.action.insertSnippet" && arg.is_some())
+            && !is_snippet
         {
             self.command(&Cmd(native), window, cx);
         } else {
@@ -1323,6 +1328,8 @@ impl Workbench {
             && let Some(fields) = arg.as_ref().filter(|arg| arg.is_object())
         {
             self.native_command(id, fields, window, cx);
+        } else if let Some(args) = arg.as_ref().and_then(|arg| folding::arguments(id, arg)) {
+            self.fold_command(id, &args, window, cx);
         } else if custom
             && let Some(arg) = &arg
             && self.run_terminal_command(id, arg, window, cx)

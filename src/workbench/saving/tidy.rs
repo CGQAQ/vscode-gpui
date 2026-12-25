@@ -218,8 +218,7 @@ impl Workbench {
         self.edit_text(&editor, &edits, &next, selections, keep, w, cx);
         // A save in progress must not schedule another one for its own edit.
         let applying = std::mem::replace(&mut self.saves.applying, true);
-        if let Tab::Doc(doc) = &mut self.tabs[ix] {
-            doc.snippet = None;
+        if matches!(self.tabs[ix], Tab::Doc(_)) {
             self.changed(ix, w, cx);
         } else {
             self.virtual_changed(ix, None, w, cx);

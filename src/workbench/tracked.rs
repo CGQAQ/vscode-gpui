@@ -24,7 +24,8 @@ pub(super) enum Keep {
     Line,
 }
 
-/// The latest change of an editor, until its document has it.
+/// The latest change of an editor.
+#[derive(Clone)]
 struct Change {
     editor: EntityId,
     edits: Tracked,
@@ -34,9 +35,23 @@ struct Change {
     is_replayed: bool,
 }
 
+impl Change {
+    /// Whether an event of the editor is about this change.
+    fn led_to(&self, editor: &Entity<EditorState>, event: &InputEditsEvent) -> bool {
+        let last = event.edits().last();
+        self.editor == editor.entity_id() && last.is_some_and(|(_, text)| is_same(text, &self.text))
+    }
+}
+
+/// It stays here until its document has it.
 #[derive(Default)]
 struct Trail(Option<Change>);
 impl Global for Trail {}
+
+/// The same change, until the next one.
+#[derive(Default)]
+struct Latest(Option<Change>);
+impl Global for Latest {}
 
 /// Say how the text of an editor just changed, before the editor reports it.
 pub(super) fn note(editor: &Entity<EditorState>, edits: Tracked, cx: &mut App) {
@@ -45,13 +60,14 @@ pub(super) fn note(editor: &Entity<EditorState>, edits: Tracked, cx: &mut App) {
 }
 
 fn leave(editor: &Entity<EditorState>, edits: Tracked, is_replayed: bool, cx: &mut App) {
-    let text = editor.read(cx).text().clone();
-    cx.set_global(Trail(Some(Change {
+    let change = Change {
         editor: editor.entity_id(),
         edits,
-        text,
+        text: editor.read(cx).text().clone(),
         is_replayed,
-    })));
+    };
+    cx.set_global(Latest(Some(change.clone())));
+    cx.set_global(Trail(Some(change)));
 }
 
 /// Whether the change that a document has not taken yet comes from undoing or
@@ -67,10 +83,21 @@ pub(super) fn is_replayed(editor: &Entity<EditorState>, cx: &mut App) -> bool {
 /// what lies between the first and the last of them as one edit.
 fn is_noted(editor: &Entity<EditorState>, event: &InputEditsEvent, cx: &mut App) -> bool {
     let trail = &cx.default_global::<Trail>().0;
-    let last = event.edits().last().map(|(_, text)| text);
-    trail.as_ref().is_some_and(|change| {
-        change.editor == editor.entity_id() && last.is_some_and(|last| is_same(last, &change.text))
-    })
+    trail
+        .as_ref()
+        .is_some_and(|change| change.led_to(editor, event))
+}
+
+/// The edits that the editor reports as one, even if the document has taken
+/// them already.
+pub(super) fn parts_of(
+    editor: &Entity<EditorState>,
+    event: &InputEditsEvent,
+    cx: &mut App,
+) -> Option<Tracked> {
+    let change = cx.default_global::<Latest>().0.as_ref()?;
+    let is_one = event.edits().len() == 1 && change.led_to(editor, event);
+    (is_one && !change.is_replayed).then(|| change.edits.clone())
 }
 
 fn is_same(a: &Rope, b: &Rope) -> bool {
@@ -499,6 +526,7 @@ impl Workbench {
         } else {
             // What is known is about an earlier change.
             cx.set_global(Trail(None));
+            cx.set_global(Latest(None));
             pairs::forget(editor, cx);
         }
     }

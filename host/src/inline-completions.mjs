@@ -9,6 +9,7 @@ import {
 import { applied, inlineEdit, renameIn } from './inline-edits.mjs';
 import { absoluteTabstops, expandSnippet } from './snippets.mjs';
 import { mostText } from './text-encoding.mjs';
+import { trackedSpans } from './tracked-edits.mjs';
 import { EditPositions } from './text-edits.mjs';
 import { documentSettings } from './settings.mjs';
 import { resourceOf } from './texts.mjs';
@@ -66,6 +67,7 @@ function transaction({ doc, caret }, entry, insert) {
   return {
     path, version, text, position: { line: lineNumber - 1, character: column - 1 },
     tabstops: absoluteTabstops(entry.tabstops, doc.text, entry.start),
+    spans: trackedSpans(doc.text, [{ start: caret, end: caret, text: insert, forceMoveMarkers: false }]),
   };
 }
 

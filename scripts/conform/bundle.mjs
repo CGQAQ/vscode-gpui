@@ -16,7 +16,7 @@ await build({
     ...${load('editor/browser/coreCommands.ts')}, ...${load('editor/common/viewModel/viewModelImpl.ts')}, ...${load('editor/common/model/textModel.ts')},
     ...${load('editor/common/languages/languageConfigurationRegistry.ts')}, ...${load('editor/common/core/selection.ts')}, ...${load('editor/common/languages/language.ts')}, ...${load('platform/commands/common/commands.ts')},
     ...${load('platform/storage/common/storage.ts')}, ...${load('platform/instantiation/common/serviceCollection.ts')}, ...${load('editor/contrib/find/browser/findController.ts')},
-    ...${load('editor/common/languages.ts')} };\n`
+    ...${load('editor/common/languages.ts')}, ...${load('platform/contextkey/common/contextkey.ts')} };\n`
     + `globalThis.recorder?.(module.exports);\n`
     + tests.map(t => `globalThis.testFile = ${JSON.stringify(t)}; ${load(t)}; globalThis.loaded?.();`).join('\n'), resolveDir: here, loader: 'js' },
   outfile: resolve(out), bundle: true, format: 'cjs', platform: 'node', target: 'node24',

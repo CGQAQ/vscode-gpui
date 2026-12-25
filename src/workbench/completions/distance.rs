@@ -1,6 +1,9 @@
 //! How far away the same word is, counted in blocks around the cursor. With
 //! "editor.suggest.localityBonus" closer words come first.
-use super::{model::Item, place::byte};
+use super::{
+    model::Item,
+    place::{byte, is_number},
+};
 use crate::workbench::auto_indent::Rules;
 use std::{
     collections::HashMap,
@@ -118,7 +121,10 @@ impl Around<'_> {
             let line = whole.trim_end_matches(['\r', '\n']);
             for word in rules.words(line) {
                 let at = from + byte(line, word.start)..from + byte(line, word.end);
-                words.entry(&self.text[at.clone()]).or_default().push(at);
+                let word = &self.text[at.clone()];
+                if !is_number(word) {
+                    words.entry(word).or_default().push(at);
+                }
             }
             from += whole.len();
         }
@@ -131,7 +137,7 @@ impl Around<'_> {
             if item.data.kind == Some(KEYWORD) {
                 continue;
             }
-            let after = places.partition_point(|place| place.start <= self.caret);
+            let after = places.partition_point(|place| place.start < self.caret);
             let best = &places[after.saturating_sub(1)];
             let inside = |block: &&Range<usize>| block.start <= best.start && best.end <= block.end;
             item.distance = blocks.len() - blocks.iter().take_while(inside).count();

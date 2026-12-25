@@ -186,7 +186,7 @@ impl Workbench {
             line: caret.line as usize,
             character: caret.character as usize,
         };
-        self.apply_snippet_text(text, vec![caret], None, None, window, cx);
+        self.apply_snippet_text(text, vec![caret], None, &[], None, window, cx);
         self.note_input(Cause::Typed, None, window, cx);
     }
 }

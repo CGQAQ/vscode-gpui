@@ -1,5 +1,7 @@
 //! How well names match what was typed, and where. This follows the scoring
 //! of Quick Open in VS Code, so that the same file comes first.
+use crate::{document::units, workspace::tree::name_key};
+use icu_normalizer::DecomposingNormalizerBorrowed;
 use std::{cmp::Ordering, ops::Range};
 
 pub type Marks = Vec<Range<usize>>;
@@ -227,7 +229,10 @@ impl Scorer {
             .path
             .is_some_and(|path| match cfg!(target_os = "linux") {
                 true => path == query.path,
-                false => path.eq_ignore_ascii_case(&query.path),
+                false => {
+                    path.eq_ignore_ascii_case(&query.path)
+                        || !path.is_ascii() && path.to_lowercase() == query.path.to_lowercase()
+                }
             })
         {
             let whole = |text: &str| match text.len() {
@@ -313,8 +318,8 @@ impl Scorer {
     }
 }
 
-fn length(marks: &[Range<usize>]) -> Option<usize> {
-    Some(marks.last()?.end - marks.first()?.start)
+fn length(text: &str, marks: &[Range<usize>]) -> Option<usize> {
+    Some(units(&text[marks.first()?.start..marks.last()?.end]))
 }
 
 /// Which of two items that match comes first.
@@ -327,26 +332,29 @@ pub fn compare((a, one): (Item, &Score), (b, other): (Item, &Score), query: &Que
             return Ordering::Equal;
         }
         let compact = || match one.value < PREFIX && other.value < PREFIX {
-            true => match (length(&one.title), length(&other.title)) {
+            true => match (length(a.title, &one.title), length(b.title, &other.title)) {
                 (Some(a), Some(b)) => a.cmp(&b),
                 (a, b) => b.is_some().cmp(&a.is_some()),
             },
             false => Ordering::Equal,
         };
-        let shorter = || a.title.len().cmp(&b.title.len());
+        let shorter = || units(a.title).cmp(&units(b.title));
         better().then_with(compact).then_with(shorter)
     };
     let distance = |item: Item, score: &Score| {
         let title = score.title.last().map(|mark| {
             let detail = match score.detail.is_empty() {
                 true => 0,
-                false => item.detail.len(),
+                false => units(item.detail),
             };
-            mark.end + detail
+            units(&item.title[..mark.end]) + detail
         });
-        let first = score.detail.first().or(score.title.first());
-        let end = title.or_else(|| Some(score.detail.last()?.end));
-        end.zip(first).map(|(end, first)| end - first.start)
+        let in_detail = |at: usize| units(&item.detail[..at]);
+        let detail = score.detail.first().map(|mark| in_detail(mark.start));
+        let title_start = || Some(units(&item.title[..score.title.first()?.start]));
+        let first = detail.or_else(title_start);
+        let end = title.or_else(|| Some(in_detail(score.detail.last()?.end)));
+        end.zip(first).map(|(end, first)| end - first)
     };
     let distances = || match (distance(a, one), distance(b, other)) {
         (Some(a), Some(b)) => a.cmp(&b),
@@ -362,8 +370,8 @@ pub fn compare((a, one): (Item, &Score), (b, other): (Item, &Score), query: &Que
 
 /// Short names first, then those that start or end like the text.
 fn fallback(a: Item, b: Item, query: &Query) -> Ordering {
-    let length = |item: Item| item.title.len() + item.detail.len();
-    let path = |item: Item| item.path.unwrap_or_default().len();
+    let length = |item: Item| units(item.title) + units(item.detail);
+    let path = |item: Item| units(item.path.unwrap_or_default());
     let typed: String = query.pieces.iter().flat_map(|piece| &piece.lower).collect();
     let text = |one: &str, other: &str| {
         let (one, other) = (one.to_lowercase(), other.to_lowercase());
@@ -371,7 +379,7 @@ fn fallback(a: Item, b: Item, query: &Query) -> Ordering {
         let end = |text: &str| !text.ends_with(&typed);
         (start(&one).cmp(&start(&other)))
             .then_with(|| end(&one).cmp(&end(&other)))
-            .then_with(|| one.cmp(&other))
+            .then_with(|| name_key(&one).cmp(&name_key(&other)))
     };
     (length(a).cmp(&length(b)))
         .then_with(|| path(a).cmp(&path(b)))
@@ -458,10 +466,24 @@ impl Words<'_> {
     }
 }
 
+/// Lower-case letters without accents, if that keeps their number.
+fn plain(text: &str) -> Vec<char> {
+    let accent = |c: &char| matches!(c, '\u{300}'..='\u{36f}');
+    let mut chars: Vec<_> = text.chars().collect();
+    if !text.is_ascii() {
+        let parts = DecomposingNormalizerBorrowed::new_nfd().normalize(text);
+        let bases: Vec<_> = parts.chars().filter(|c| !accent(c)).collect();
+        if bases.len() == chars.len() {
+            chars = bases;
+        }
+    }
+    chars.iter_mut().for_each(|c| *c = lower(*c));
+    chars
+}
+
 /// Finds the typed text as it is, or its letters at the beginnings of words.
 pub fn words(typed: &str, target: &str) -> Option<Marks> {
-    let typed: Vec<_> = typed.chars().map(lower).collect();
-    let text: Vec<_> = target.chars().map(lower).collect();
+    let (typed, text) = (plain(typed), plain(target));
     if typed.is_empty() {
         return Some(vec![]);
     }

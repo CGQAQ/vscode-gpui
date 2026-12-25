@@ -127,6 +127,17 @@ pub struct Port {
     pub origin: String,
 }
 
+/// What somebody can say to the commands `editor.fold` and `editor.unfold`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct FoldArgs {
+    pub levels: Option<f64>,
+    /// "up" or "down".
+    pub direction: Option<String>,
+    /// Lines in place of those with a selection.
+    pub selection_lines: Option<Vec<usize>>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct FileDecoration {
     pub path: PathBuf,
@@ -1569,6 +1580,8 @@ pub struct CompletionEdit {
     /// Where the further cursors go.
     #[serde(default)]
     pub others: Vec<Pos>,
+    #[serde(default)]
+    pub spans: Vec<Span>,
 }
 /// What a problem is called, with a page that explains it.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
@@ -2681,6 +2694,8 @@ pub enum Event {
     },
     FoldingCommand {
         id: String,
+        #[serde(default)]
+        args: FoldArgs,
     },
     RefreshFolding {
         enabled: bool,

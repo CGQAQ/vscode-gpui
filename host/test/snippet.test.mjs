@@ -101,7 +101,7 @@ test('A lazy import shifts a completion tabstop in LF coordinates while the docu
   const edit = await complete('answer');
   const prefix = 'import { answer } from "./answer";\n// 🐈\nanswer()';
   assert.equal(edit.text, prefix.replaceAll('\n', '\r\n') + '\r\ntail');
-  assert.deepEqual(edit.tabstops, [stop(0, prefix.length)]);
+  assert.deepEqual(edit.tabstops, [{ ...stop(0, prefix.length), alone: true }]);
   h.result(edit, undefined, false);
   await h.stop();
 });
@@ -128,16 +128,21 @@ test('An unchanged selection still starts a snippet and propagates a rejected na
   await h.stop();
 });
 
-test('Complex snippets and multiple ranges fall back to plain rendered edits', async t => {
+test('Fields can be inside of others and in several ranges', async t => {
   const { h, insert } = await setup(t, 'ab');
-  for (const [template, expected, positions] of [
-    ['${1:${2:inner}}', 'innerab'],
+  const inside = stop => ({ ...stop, depth: 1 }), second = stop => ({ ...stop, cursor: 1 });
+  for (const [template, expected, stops, positions] of [
+    ['${1:${2:inner}}', 'innerab', [stop(1, 0, 5), inside(stop(2, 0, 5)), stop(0, 5)]],
+    // The first text counts for all places of a field, with the fields inside of it.
+    ['${1:a${2:b}} $1 ${1:c}', 'ab ab abab',
+      [stop(1, 0, 2), inside(stop(2, 1, 2)), stop(1, 3, 5), inside(stop(2, 4, 5)), stop(1, 6, 8), inside(stop(2, 7, 8)), stop(0, 8)]],
+    ['($0)$0', '()ab', [stop(0, 1), stop(0, 2)]],
+    ['${1:x}', 'xabx', [stop(1, 0, 1), stop(0, 1), second(stop(1, 3, 4)), second(stop(0, 4))], [[0, 0], [0, 2]]],
     ['x' + '$1'.repeat(512), 'xab'],
-    ['${1:x}', 'xabx', [[0, 0], [0, 2]]],
   ]) {
     const edit = await insert(template, positions);
     assert.equal(edit.text, expected);
-    assert.equal(edit.tabstops, undefined);
+    assert.deepEqual(edit.tabstops, stops);
     h.result(edit, undefined, false);
     assert.equal(await h.message(), false);
   }

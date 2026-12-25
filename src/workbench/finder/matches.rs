@@ -80,12 +80,13 @@ impl Matcher {
         let Some(separators) = &self.separators else {
             return true;
         };
-        let is_letter = |c: Option<char>| {
-            c.is_some_and(|c| !matches!(c, ' ' | '\t' | '\n' | '\r') && !separators.contains(c))
-        };
+        let separates = |c: char| matches!(c, ' ' | '\t') || separators.contains(c);
         let found = &part[hit.clone()];
-        let ends =
-            |outer, inner: Option<char>| !is_letter(outer) || inner.is_some() && !is_letter(inner);
+        // A line break is only the end of a word if it is next to the match.
+        let ends = |outer: Option<char>, inner: Option<char>| {
+            outer.is_none_or(|c| matches!(c, '\n' | '\r') || separates(c))
+                || inner.is_some_and(separates)
+        };
         let (before, after) = (&part[..hit.start], &part[hit.end..]);
         ends(before.chars().next_back(), found.chars().next())
             && ends(after.chars().next(), found.chars().next_back())

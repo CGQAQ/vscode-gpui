@@ -191,9 +191,10 @@ export function change(before, after) {
 
 function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrlf, tracking) {
   const positions = new EditPositions(source);
-  let size = 0, stops, deadline;
+  let size = 0, stops = [], deadline;
   const replacements = edits.map(({ range, text, eol, template, insertAsSnippet, keepWhitespace, reversed, forceMoveMarkers }, cursorIndex) => {
     // TextEditorEdit.delete sends null and an end-of-line edit has no text.
+    let fields;
     text ??= '';
     if (eol !== undefined) endOfLine = eol;
     const [start, end] = positions.span(range);
@@ -207,20 +208,27 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
       context.deadline = deadline;
       const snippet = expandSnippet(template, context);
       text = snippet.text;
-      if (edits.length === 1) stops = snippet.tabstops;
+      fields = snippet.tabstops;
     }
     if (typeof text !== 'string' || !text.isWellFormed() || text.includes('\0')) throw new Error('Invalid extension text');
     size += Buffer.byteLength(text);
     if (size > mostText) throw new Error('Extension edits are too large');
-    return { start, end, text, insertAsSnippet, keepWhitespace, forceMoveMarkers, cursorIndex };
+    return { start, end, text, fields, insertAsSnippet, keepWhitespace, forceMoveMarkers, cursorIndex };
   });
   replacements.sort((a, b) => a.start - b.start || a.end - b.end);
-  let cursor = 0;
+  let cursor = 0, length = 0;
   const chunks = [];
   const fragments = [];
-  for (const { start, end, text, insertAsSnippet, keepWhitespace, cursorIndex } of replacements) {
+  const add = text => {
+    chunks.push(text);
+    length += text.replace(/\r\n/g, '\n').length;
+  };
+  for (const { start, end, text, fields, insertAsSnippet, keepWhitespace, cursorIndex } of replacements) {
     if (start < cursor) throw new Error('Overlapping extension edits');
-    chunks.push(source.slice(cursor, start));
+    add(source.slice(cursor, start));
+    // The cursors go through the fields of all of them together.
+    if (fields) stops.push(...fields.map(({ start, end, ...stop }) =>
+      ({ ...stop, start: length + start, end: length + end, ...cursorIndex && { cursor: cursorIndex } })));
     if (insertAsSnippet) {
       const context = snippetContext(positions, path, start, end);
       if (keepWhitespace) Object.assign(context, asWritten);
@@ -228,7 +236,7 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
       fragments.push({ template: text, context, before: chunks.join('') });
       chunks.length = 0;
     } else {
-      chunks.push(text);
+      add(text);
     }
     cursor = end;
   }
@@ -245,10 +253,8 @@ function composeEdits(source, edits, endOfLine, path, snippetContext, currentCrl
   const crlf = endOfLine === undefined ? undefined : endOfLine === 1;
   const newline = eol(crlf ?? currentCrlf ?? source.includes('\r\n'));
   const text = chunks.join('').replace(/\r\n|\r|\n/g, newline);
-  // A multi-selection snippet still edits every range, without attempting
-  // to drive independent tabstop sessions from the single native caret.
   if (Buffer.byteLength(text) > mostText) throw new Error('Extension result is too large');
-  const tabstops = fragments.length ? stops : stops && absoluteTabstops(stops, source, replacements[0].start);
+  const tabstops = stops?.length ? stops : undefined;
   return { text, tabstops, crlf, spans: fragments.length ? undefined : trackedSpans(source, replacements, tracking) };
 }
 

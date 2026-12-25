@@ -139,7 +139,8 @@ impl Workbench {
                 && !doc.editor.read(cx).is_composing()
         });
         let carets = std::iter::once(edit.position).chain(edit.others).collect();
-        let done = fits && self.insert_suggestion_at(edit.text, carets, edit.tabstops, window, cx);
+        let done = fits
+            && self.insert_suggestion_at(edit.text, carets, edit.tabstops, &edit.spans, window, cx);
         if done {
             self.keep_others(accepting.others, cx);
         }
@@ -239,14 +240,17 @@ impl Workbench {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        self.insert_suggestion_eol(text, position, stops, None, window, cx)
+        self.insert_suggestion_eol(text, position, stops, &[], None, window, cx)
     }
 
+    /// `spans` tell which parts of the text are new.
+    #[allow(clippy::too_many_arguments)]
     pub(in crate::workbench) fn insert_suggestion_eol(
         &mut self,
         text: String,
         position: Option<Pos>,
         stops: Vec<Tabstop>,
+        spans: &[document::Span],
         crlf: Option<bool>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -257,7 +261,7 @@ impl Workbench {
         let text = text.replace("\r\n", "\n");
         let snippet = Snippet::new(&text, stops);
         let carets = position.into_iter().collect();
-        self.apply_snippet_text(text, carets, snippet, crlf, window, cx)
+        self.apply_snippet_text(text, carets, snippet, spans, crlf, window, cx)
     }
 
     /// The text gets a cursor at every one of these places.
@@ -266,6 +270,7 @@ impl Workbench {
         text: String,
         carets: Vec<Pos>,
         stops: Vec<Tabstop>,
+        spans: &[document::Span],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
@@ -274,14 +279,16 @@ impl Workbench {
         }
         let text = text.replace("\r\n", "\n");
         let snippet = Snippet::new(&text, stops);
-        self.apply_snippet_text(text, carets, snippet, None, window, cx)
+        self.apply_snippet_text(text, carets, snippet, spans, None, window, cx)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_snippet_text(
         &mut self,
         text: String,
         carets: Vec<Pos>,
         snippet: Option<Snippet>,
+        spans: &[document::Span],
         crlf: Option<bool>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -310,12 +317,21 @@ impl Workbench {
             };
             vec![(caret..caret, false)]
         };
-        doc.snippet = None;
+        // Inside of another snippet the fields become a part of that one.
+        // Text without fields only makes the current field longer.
+        let inside = doc.snippet.is_some();
+        let snippet = snippet.filter(|snippet| match (snippet.goes_on(), inside) {
+            (true, _) => !snippet.is_final(),
+            (_, true) => !snippet.is_plain(),
+            _ => (changed || !snippet.is_empty()) && !snippet.is_final(),
+        });
+        let snippet = snippet.map(|snippet| snippet.since(doc.text.clone()));
         let editor = doc.editor.clone();
         if changed {
             // Undoing the suggestion also undoes its additional edits. An
             // import that it adds does not move the text on the screen.
-            let edits = document::Tracked::between(&doc.text, &text);
+            let edits = document::Tracked::from_spans(&doc.text, &text, spans)
+                .unwrap_or_else(|| document::Tracked::between(&doc.text, &text));
             let keep = tracked::Keep::Line;
             self.edit_text(&editor, &edits, &text, selections, keep, window, cx);
             editor.update(cx, scrolling::nearest);
@@ -323,14 +339,14 @@ impl Workbench {
             editor.update(cx, |state, cx| state.set_selections(selections, cx));
         }
         // Track only subsequent edits, after GPUI has delivered the insertion.
-        if let Some(snippet) = snippet.filter(|s| !s.is_final()) {
+        if let Some(snippet) = snippet {
             cx.defer_here(window, move |app, window, cx| {
                 if let Some(ix) = app.text_editor_index(&editor)
                     && let Some(doc) = app.tabs[ix].text_mut()
-                    && snippet.contains(&editor.read(cx).selections())
+                    && snippet.is_at(&editor.read(cx).selections())
                 {
                     let finishes = snippet.finishes;
-                    doc.snippet = Some(snippet);
+                    doc.snippet = snippet.within(doc.snippet.take());
                     if ix != app.active {
                         return;
                     }

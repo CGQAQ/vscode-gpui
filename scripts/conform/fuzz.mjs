@@ -11,6 +11,7 @@ const random = n => {
 const pick = list => list[random(list.length)];
 const a = (prefix, names) => names.split(' ').map(n => prefix + n);
 const groups = {
+  snippets: [],
   lines: [...a('editor.action.', 'copyLinesUpAction copyLinesDownAction duplicateSelection moveLinesUpAction moveLinesDownAction sortLinesAscending sortLinesDescending removeDuplicateLines trimTrailingWhitespace deleteLines indentLines outdentLines insertLineBefore insertLineAfter joinLines transpose transposeLetters reverseLines transformToUppercase transformToLowercase transformToTitlecase transformToSnakecase transformToCamelcase transformToPascalcase transformToKebabcase indentationToSpaces indentationToTabs insertFinalNewLine moveCarretLeftAction moveCarretRightAction'), 'deleteAllLeft', 'deleteAllRight', 'deleteInsideWord', 'outdent', 'tab', 'lineBreakInsert', 'deleteLeft', 'deleteRight'],
   words: ['deleteWordStartLeft', 'deleteWordEndLeft', 'deleteWordLeft', 'deleteWordStartRight', 'deleteWordEndRight', 'deleteWordRight', 'deleteWordPartLeft', 'deleteWordPartRight', 'cursorWordPartLeft', 'cursorWordPartRight', 'cursorWordPartLeftSelect', 'cursorWordPartRightSelect', 'deleteInsideWord',
     ...a('cursorWord', 'StartLeft EndLeft Left StartLeftSelect EndLeftSelect LeftSelect StartRight EndRight Right StartRightSelect EndRightSelect RightSelect AccessibilityLeft AccessibilityRight AccessibilityLeftSelect AccessibilityRightSelect')],
@@ -23,6 +24,18 @@ const groups = {
 };
 const plain = ['', 'one', 'one two three\n    four five\n\n\tsix  seven \n  eight', 'beta 2\nalpha 10\nBeta 2\n\nalpha 9\nalpha 10\n', 'fooBar foo_bar FOO-bar\nHTTPServer2Go parseURL\n  _private $dollar x', 'a.b(c, d); e += "f g";\n\tif (x) {\n\t\ty();\n\t}\n', 'über straße Éa\n日本語 テキスト\n😀 emoji 👨‍👩‍👧 end\nx', '  \n\t\n   x   \ny\t \n', 'foo bar foo\nfoobar Foo foo\nbar', 'same\nsame\nother\nsame\n'];
 const code = ['function f(a, b) {\n    if (a) {\n        g(b);\n    } else {\n        h([a, b]);\n    }\n    return a;\n}\n', 'a();\n  b();\n\n// c\n//d\n  // e\nf();', '/* a */ b\n  c /* d\n e */ f\n', 'x = {\ny: 1,\nz: [\n1,\n2\n]\n}\nif (a)\nb();\nc();\n', '\tfoo(1, (2 + 3), [4]);\n\t{ bar }\n)('];
+// Snippets with fields, and keys that go through them.
+const inside = [];
+const many = (count, make) => Array.from({ length: count }, make);
+const field = depth => {
+  const free = [1, 1, 1, 2, 2, 3, 4].filter(n => !inside.includes(n)), n = pick(inside.length ? [...free, 5 + inside.length] : free);
+  const nested = () => { inside.push(n); const text = `\${${n}:${body(depth + 1)}}`; inside.pop(); return text; };
+  return pick([() => '$' + n, () => '$' + n, () => `\${${n}:${pick(['x', 'foo', 'a b'])}}`, nested, () => `\${${n}|one,two|}`, () => depth ? 'k' : '$0', () => '$TM_LINE_NUMBER'])();
+};
+const body = depth => many(depth ? random(3) : 1 + random(5), () => pick([() => field(depth), () => field(depth), () => pick(['a', '(', ')', ' = ', ', ', ';']), () => depth ? 'k' : pick(['\n', '\n\t', '\t'])])()).join('');
+const insert = () => ({ run: 'editor.action.insertSnippet', args: { snippet: body(0) } });
+const key = () => pick([() => ({ run: 'jumpToNextSnippetPlaceholder' }), () => ({ run: 'jumpToNextSnippetPlaceholder' }), () => ({ run: 'jumpToPrevSnippetPlaceholder' }), insert,
+  () => ({ run: 'type', args: { text: pick(['v', 'w', ' ']) } }), () => ({ run: 'deleteLeft' })])();
 const texts = ['comments', 'brackets', 'indents', 'smart'].includes(group) ? code : plain;
 const script = { comments: { lineComment: '//', blockComment: ['/*', '*/'] }, brackets: [['{', '}'], ['[', ']'], ['(', ')']],
   indentationRules: { decreaseIndentPattern: { regex: '^((?!.*?/\\*).*\\*/)?\\s*[\\}\\]].*$', flags: '' }, increaseIndentPattern: { regex: '^((?!//).)*(\\{[^}"\'`]*|\\([^)"\'`]*|\\[[^\\]"\'`]*)$', flags: '' } } };
@@ -37,8 +50,9 @@ for (let i = 0; i < +count; i++) {
     const before = (x, y) => x[0] < y[0] || x[0] === y[0] && x[1] < y[1];
     return before(e, t) || before(f, s);
   }));
-  const own = groups[group], many = ['cursors', 'smart'].includes(group) ? 1 + random(5) : 1 + random(2);
-  const steps = Array.from({ length: many }, (_, n) => ({ ...!n && { from: apart }, run: pick(own) }));
+  const own = groups[group], length = group === 'snippets' ? 2 + random(7) : ['cursors', 'smart'].includes(group) ? 1 + random(5) : 1 + random(2);
+  const next = n => group !== 'snippets' ? { run: pick(own) } : n ? key() : insert();
+  const steps = many(length, (_, n) => ({ ...!n && { from: apart }, ...next(n) }));
   list.push({ name: group + ' ' + i, language: texts === code ? 'script' : 'plaintext', rules: texts === code ? script : {}, tabs: pick([{ size: 4, indent: 4, spaces: true }, { size: 4, indent: 4, spaces: false }, { size: 2, indent: 2, spaces: true }]), options: {}, text, steps });
 }
 writeFileSync(out, JSON.stringify(list));
